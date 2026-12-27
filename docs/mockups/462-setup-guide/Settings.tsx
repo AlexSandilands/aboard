@@ -43,7 +43,9 @@ import {
 import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 import { Segments } from "./GuideWindow";
+import { lanesOf } from "./boards";
 import {
+  disconnect,
   type Mock,
   missing,
   NAMES,
@@ -51,12 +53,13 @@ import {
   openStep,
   PAGE_OF,
   type PageId,
+  setAutos,
   setMock,
   type StepId,
   stepsOf,
   useMock,
 } from "./state";
-import { ACCOUNT, AGENTS, AtOnceRow, Status, STEPS } from "./steps";
+import { ACCOUNT, AGENTS, AtOnceRow, autosOf, Status, STEPS } from "./steps";
 
 const GROUPS: Array<{ label: string; pages: Array<[PageId, string, LucideIcon]> }> = [
   {
@@ -301,7 +304,7 @@ function GuideRow({ mock }: { mock: Mock }) {
           ) : undefined
         }
         control={
-          <Button size="sm" variant="outline" onClick={openGuide}>
+          <Button size="sm" variant="outline" onClick={() => openGuide()}>
             {!started ? "Start" : left.length === 0 ? "Open" : "Continue"}
           </Button>
         }
@@ -311,7 +314,7 @@ function GuideRow({ mock }: { mock: Mock }) {
           title={path === "sail" ? NAMES[names].sailIs : NAMES[names].meIs}
           description="How you use the board. Changing it asks only for what is missing."
           control={
-            <Button size="sm" variant="ghost-muted" className="max-sm:-ms-2.5" onClick={() => openStep("choose")}>
+            <Button size="sm" variant="ghost-muted" className="max-sm:-ms-2.5" onClick={() => openGuide("choose")}>
               Change
             </Button>
           }
@@ -324,7 +327,7 @@ function GuideRow({ mock }: { mock: Mock }) {
 const Fixed = ({ label, on = true }: { label: string; on?: boolean }) => <Switch aria-label={label} defaultChecked={on} />;
 
 function Page({ page, mock }: { page: PageId; mock: Mock }): ReactNode {
-  const { marks, picked, project, atOnce, repository, facts } = mock;
+  const { marks, connected, atOnce, repository, facts, autos, paused } = mock;
   const sailOn = marks.sail === "done";
   switch (page) {
     case "general":
@@ -356,7 +359,7 @@ function Page({ page, mock }: { page: PageId; mock: Mock }): ReactNode {
       return (
         <SettingsSection title="Providers">
           {AGENTS.map(({ id, name, version }) => {
-            const on = marks.agents === "done" && picked[id];
+            const on = connected[id];
             return (
               <SettingsRow
                 key={id}
@@ -379,7 +382,12 @@ function Page({ page, mock }: { page: PageId; mock: Mock }): ReactNode {
                   <Switch
                     aria-label={name}
                     checked={on}
-                    onCheckedChange={() => (on ? null : openStep("agents", "settings"))}
+                    onCheckedChange={() => {
+                      if (on) return disconnect(id);
+                      // Ticked already in the step, which says what it writes and asks.
+                      setMock({ picked: { ...connected, [id]: true } });
+                      openStep("agents", "settings");
+                    }}
                   />
                 }
               />
@@ -411,9 +419,21 @@ function Page({ page, mock }: { page: PageId; mock: Mock }): ReactNode {
     case "projects":
       return (
         <SettingsSection title="Projects">
-          <SettingsRow title="General" description="Work that isn't code · 0 tasks" />
-          {project ? <SettingsRow title={project} description={`github.com/acme/${project} · 0 tasks`} /> : null}
-          <SettingsRow title="Add project" control={<Button size="sm" variant="outline">Add…</Button>} />
+          {lanesOf(mock).map(({ name, counts }) => {
+            const tasks = counts.reduce((sum, count) => sum + count, 0);
+            return (
+              <SettingsRow
+                key={name}
+                title={name}
+                description={`${name === "General" ? "Work that isn't code" : `github.com/acme/${name}`} · ${tasks} tasks`}
+              />
+            );
+          })}
+          <SettingsRow title="Add project" control={
+              <Button size="sm" variant="outline" onClick={() => openStep("project", "settings")}>
+                Add…
+              </Button>
+            } />
         </SettingsSection>
       );
     case "automations":
@@ -423,36 +443,45 @@ function Page({ page, mock }: { page: PageId; mock: Mock }): ReactNode {
             <SettingsRow
               title={
                 <span className="flex items-center gap-2">
-                  <StatusDot tone={sailOn ? "success" : "muted"} label="" />
-                  {sailOn ? "Sail is on" : "Nothing is on"}
+                  <StatusDot tone={paused ? "warning" : sailOn ? "success" : "muted"} label="" />
+                  {paused ? "Sail is paused" : sailOn ? "Sail is on" : "Nothing is on"}
                 </span>
               }
               description={
-                sailOn
+                paused
+                  ? "No new runs start."
+                  : sailOn
                   ? `Up to ${atOnce} ${atOnce === 1 ? "agent" : "agents"} at once`
                   : "Sail does nothing until you switch an automation on."
               }
               control={
-                <Button size="sm" variant="ghost-muted" onClick={() => setMock({ settings: "agent-controls" })}>
-                  Agent controls
-                </Button>
+                paused ? (
+                  <Button size="sm" variant="outline" onClick={() => setMock({ paused: false })}>
+                    Resume
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="ghost-muted" onClick={() => setMock({ settings: "agent-controls" })}>
+                    Agent controls
+                  </Button>
+                )
               }
             />
           </SettingsGroup>
           <SettingsSection title="Automations">
-            {["Start planned tasks", "Orchestrate", "Review PRs", "Fix PRs", "Merge ready PRs", "Auto-archive Done"].map(
-              (name, index) => {
-                const inSet = mock.set === "hands_off" || [2, 3, 5].includes(index);
-                return (
-                  <SettingsRow
-                    key={name}
-                    title={name}
-                    status={sailOn && inSet ? "On" : "Off"}
-                    control={<Switch aria-label={name} checked={sailOn && inSet} />}
+            {autosOf("hands_off").map((name) => (
+              <SettingsRow
+                key={name}
+                title={name}
+                status={autos.includes(name) ? "On" : "Off"}
+                control={
+                  <Switch
+                    aria-label={name}
+                    checked={autos.includes(name)}
+                    onCheckedChange={(on) => setAutos(on ? [...autos, name] : autos.filter((one) => one !== name))}
                   />
-                );
-              },
-            )}
+                }
+              />
+            ))}
           </SettingsSection>
         </>
       );

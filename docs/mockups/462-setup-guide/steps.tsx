@@ -26,7 +26,20 @@ import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 import { Frame } from "./Frame";
-import { type AgentId, goOn, openStep, setMock, settle, type StepId, useMock } from "./state";
+import { OLD_BOARDS } from "./boards";
+import {
+  type AgentId,
+  bringBack,
+  connectPicked,
+  goOn,
+  type Mock,
+  openStep,
+  setAutos,
+  setMock,
+  settle,
+  type StepId,
+  useMock,
+} from "./state";
 
 export const ACCOUNT = "robin-hale";
 
@@ -60,10 +73,11 @@ export const AGENTS: Array<{ id: AgentId; name: string; version: string; config:
 ];
 
 function AgentsStep() {
-  const { facts, picked, marks, t3Connected, path } = useMock();
+  const { facts, picked, connected, t3Connected, path } = useMock();
   const { busy, wait } = useWait();
-  const done = marks.agents === "done";
-  const chosen = AGENTS.filter(({ id }) => picked[id]);
+  const done = AGENTS.some(({ id }) => connected[id]);
+  // Ticked and not connected yet: what the button would write for, now or later.
+  const chosen = AGENTS.filter(({ id }) => picked[id] && !connected[id]);
   if (!facts.agents) {
     return (
       <Frame
@@ -90,13 +104,13 @@ function AgentsStep() {
       title="Connect your agents"
       line="They were found on this computer. Once connected, they can read and update your tasks."
       primary={
-        done
+        done && chosen.length === 0
           ? { label: "Continue", onClick: () => goOn("agents", "done") }
           : {
               label: chosen.length === 1 ? `Connect ${chosen[0]?.name}` : `Connect ${chosen.length || ""} agents`,
               disabled: chosen.length === 0,
               busy,
-              onClick: () => wait(() => settle("agents"), 1300),
+              onClick: () => wait(connectPicked, 1300),
             }
       }
     >
@@ -111,14 +125,14 @@ function AgentsStep() {
               </span>
             }
             status={
-              done && picked[id] ? (
+              connected[id] ? (
                 <Status tone="success">Connected to the board</Status>
               ) : (
                 <Status tone="muted">{`Signed in · v${version}`}</Status>
               )
             }
             control={
-              done && picked[id] ? (
+              connected[id] ? (
                 <CheckIcon aria-hidden className="size-4 text-success" />
               ) : (
                 <Switch
@@ -132,7 +146,7 @@ function AgentsStep() {
           />
         ))}
       </SettingsGroup>
-      {done || chosen.length === 0 ? null : (
+      {chosen.length === 0 ? null : (
         <section className="space-y-2">
           <h3 className="text-xs font-medium text-foreground/80">What connecting adds</h3>
           <ul className="space-y-1.5 text-xs text-muted-foreground">
@@ -255,15 +269,19 @@ export const FOLDERS = [
 ];
 
 function ProjectStep() {
-  const { project, marks } = useMock();
+  const { project, marks, boards } = useMock();
   const done = marks.project === "done";
   const [picked, setPicked] = useState(project);
   const { busy, wait } = useWait();
   return (
     <Frame
       id="project"
-      title="Add your first project"
-      line="Pick its folder on this computer. Each task gets a copy of its own, so your files stay as they are."
+      title={boards.length > 0 ? "Give a project its folder" : "Add your first project"}
+      line={
+        boards.length > 0
+          ? "Your projects came back, but not their folders. Pick one on this computer for Sail to work in."
+          : "Pick its folder on this computer. Each task gets a copy of its own, so your files stay as they are."
+      }
       primary={
         done && picked === project
           ? { label: "Continue", onClick: () => goOn("project", "done") }
@@ -333,9 +351,13 @@ const TITLES: Record<string, string> = {
 /** The built-in automations' names, from what their keys say. */
 const titleOf = (key: string) => Object.entries(TITLES).find(([word]) => key.includes(word))?.[1] ?? key;
 
+/** The automations a set switches on, by name. */
+export const autosOf = (set: Mock["set"]) => AUTOMATION_SETS[set].items.map(({ automation }) => titleOf(automation));
+
 function SailStep() {
-  const { set, atOnce, marks } = useMock();
-  const done = marks.sail === "done";
+  const { set, atOnce, autos } = useMock();
+  const wanted = autosOf(set);
+  const done = wanted.length === autos.length && wanted.every((name) => autos.includes(name));
   const { busy, wait } = useWait();
   const items = AUTOMATION_SETS[set].items;
   return (
@@ -346,7 +368,15 @@ function SailStep() {
       primary={
         done
           ? { label: "Continue", onClick: () => goOn("sail", "done") }
-          : { label: "Turn on Sail", busy, onClick: () => wait(() => goOn("sail", "done"), 600) }
+          : {
+              label: autos.length > 0 ? "Save" : "Turn on Sail",
+              busy,
+              onClick: () =>
+                wait(() => {
+                  setAutos(wanted);
+                  goOn("sail", "done");
+                }, 600),
+            }
       }
     >
       <MissingForSail />
@@ -403,9 +433,12 @@ function SailStep() {
   );
 }
 
+/** The app's own limit (`maxConcurrent`). */
+const MOST_AT_ONCE = 10;
+
 /** Agent controls' own row, here because it is easy to miss there. */
 export function AtOnceRow({ value }: { value: number }) {
-  const save = (next: number) => setMock({ atOnce: Math.min(20, Math.max(1, next)) });
+  const save = (next: number) => setMock({ atOnce: Math.min(MOST_AT_ONCE, Math.max(1, next)) });
   return (
     <SettingsRow
       title="Agents at once"
@@ -416,7 +449,7 @@ export function AtOnceRow({ value }: { value: number }) {
           aria-label="Agents at once"
           value={value}
           onChange={(event) => save(Number(event.target.value.replace(/\D/g, "")) || 1)}
-          stepper={{ label: "agents at once", canUp: value < 20, canDown: value > 1, onStep: (by) => save(value + by) }}
+          stepper={{ label: "agents at once", canUp: value < MOST_AT_ONCE, canDown: value > 1, onStep: (by) => save(value + by) }}
         />
       }
     />
@@ -458,7 +491,7 @@ const ToStep = ({ id, children }: { id: StepId; children: ReactNode }) => (
   <button
     type="button"
     className="cursor-pointer rounded-sm text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    onClick={() => openStep(id)}
+    onClick={() => openStep(id, "sail")}
   >
     {children}
   </button>
@@ -468,22 +501,20 @@ const ToStep = ({ id, children }: { id: StepId; children: ReactNode }) => (
 
 const KEY =
   "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExample0 board-backup";
-const OLD_BOARDS = [
-  { name: "Main", line: "84 tasks · backed up yesterday" },
-  { name: "Side projects", line: "19 tasks · backed up yesterday" },
-];
 
 function BackupStep() {
-  const { marks, repository, facts, broughtBack } = useMock();
+  const { marks, repository, facts, boards, back, path, project } = useMock();
+  // Opened from the first question, by someone who had a board before.
+  const bringing = path === null && back.at(-1) === "choose";
   const done = marks.backup === "done";
   const [at, setAt] = useState<"address" | "key" | "found">("address");
   const [address, setAddress] = useState(repository);
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const { busy, wait } = useWait();
   const name = address.trim().replace(/^https?:\/\//, "").replace(/\/$/, "");
-  const coming = OLD_BOARDS.length - left.size;
+  const coming = OLD_BOARDS.filter((board) => !left.has(board.name)).map((board) => board.name);
 
-  if (done) {
+  if (done && at !== "found") {
     return (
       <Frame
         id="backup"
@@ -496,9 +527,11 @@ function BackupStep() {
             title={repository}
             status={
               <Status tone="success">
-                {broughtBack > 0
-                  ? `Backed up just now · ${broughtBack} ${broughtBack === 1 ? "board" : "boards"} brought back`
-                  : "Backed up just now"}
+                {boards.length > 0
+                  ? `Backed up just now · ${boards.join(" and ")} came back`
+                  : bringing
+                    ? "Backed up just now · No other boards were in it"
+                    : "Backed up just now"}
               </Status>
             }
           />
@@ -511,21 +544,26 @@ function BackupStep() {
       <Frame
         id="backup"
         title="This repository has boards in it"
-        line="They aren't on this computer. Bring them back and carry on where you left off, or leave them where they are."
-        skippable={false}
-        back={() => setAt("key")}
+        line="Bring them back here? Each is added as a board, as it was last saved."
+        later={() => goOn("backup", "done")}
+        noBack
         primary={{
-          label: coming === 0 ? "Leave them there" : `Bring back ${coming} ${coming === 1 ? "board" : "boards"}`,
+          label: `Bring back ${coming.length || ""} ${coming.length === 1 ? "board" : "boards"}`,
+          disabled: coming.length === 0,
           busy,
-          onClick: () => wait(() => settle("backup", { repository: name, broughtBack: coming })),
+          onClick: () =>
+            wait(() => {
+              bringBack(coming);
+              setAt("address");
+            }),
         }}
       >
         <SettingsGroup>
-          {OLD_BOARDS.map(({ name: board, line }) => (
+          {OLD_BOARDS.map(({ name: board, tasks }) => (
             <SettingsRow
               key={board}
               title={board}
-              description={line}
+              description={`${tasks} tasks · Saved yesterday`}
               control={
                 <Switch
                   aria-label={`Bring back ${board}`}
@@ -543,6 +581,16 @@ function BackupStep() {
             />
           ))}
         </SettingsGroup>
+        <div className="space-y-1.5 text-xs text-muted-foreground">
+          <p>
+            {project === null
+              ? "The empty board you started with makes way for them."
+              : "The board you started with stays, beside them."}
+          </p>
+          {marks.sail === "done" ? (
+            <p>Sail is paused on every board until you resume it, so nothing starts by itself.</p>
+          ) : null}
+        </div>
       </Frame>
     );
   }
@@ -559,10 +607,14 @@ function BackupStep() {
         }
         back={() => setAt("address")}
         primary={{
-          label: busy ? "Backing up…" : "Back up now",
+          label: bringing ? "Look for boards" : busy ? "Backing up…" : "Back up now",
           busy,
           onClick: () =>
-            wait(() => (facts.oldBoards ? setAt("found") : settle("backup", { repository: name, broughtBack: 0 }))),
+            wait(() => {
+              // Backed up from here on, whatever is done with the boards in it.
+              if (facts.oldBoards) setAt("found");
+              settle("backup", { repository: name });
+            }),
         }}
       >
         <ol className="space-y-4">
@@ -582,14 +634,20 @@ function BackupStep() {
   return (
     <Frame
       id="backup"
-      title="Back up your boards"
-      line="They are only on this computer. Save them to a private GitHub repository of yours, every hour."
+      title={bringing ? "Bring your boards back" : "Back up your boards"}
+      line={
+        bringing
+          ? "From the GitHub repository they were backed up to. This computer backs up there too from now on."
+          : "They are only on this computer. Save them to a private GitHub repository of yours, every hour."
+      }
       primary={{ label: "Next", disabled: !/^github\.com\/[^/]+\/[^/]+$/.test(name), onClick: () => setAt("key") }}
     >
-      <Button size="sm" variant="outline">
-        New repository on GitHub
-        <ExternalLinkIcon />
-      </Button>
+      {bringing ? null : (
+        <Button size="sm" variant="outline">
+          New repository on GitHub
+          <ExternalLinkIcon />
+        </Button>
+      )}
       <label htmlFor="mock-address" className="flex flex-col gap-1.5 text-sm font-medium">
         Its address
         <Input
@@ -599,9 +657,6 @@ function BackupStep() {
           onChange={(event) => setAddress(event.target.value)}
           onFocus={() => !address && setAddress(`https://github.com/${ACCOUNT}/board-backup`)}
         />
-        <span className="text-xs font-normal text-muted-foreground">
-          Had a board before? Use the repository it was backed up to, and bring it back.
-        </span>
       </label>
     </Frame>
   );

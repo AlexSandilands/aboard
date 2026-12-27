@@ -5,7 +5,8 @@ import { SailIcon } from "~/components/sail/SailIcon";
 import { ProviderIcon } from "~/components/settings/agents/ProviderIcon";
 import { cn } from "~/lib/utils";
 import { InWindow } from "./Frame";
-import { choose, NAMES, type Path, stepsOf, useMock } from "./state";
+import { Button } from "~/components/ui/button";
+import { choose, NAMES, openStep, type Path, stepsOf, useMock } from "./state";
 
 export function Choose() {
   const mock = useMock();
@@ -48,6 +49,22 @@ export function Choose() {
           Plan a task and flag it. Sail, the board's own automation, starts an agent on it, then has its pull request
           reviewed and fixed.
         </Card>
+      </div>
+      {/* Asked here, not at the backup: once a project is added, the empty first board no longer makes way. */}
+      <div className="mt-4 flex min-h-8 items-center gap-2 text-sm text-muted-foreground">
+        {mock.boards.length > 0 ? (
+          <>
+            <CheckIcon aria-hidden className="size-4 text-success" />
+            {mock.boards.join(" and ")} {mock.boards.length === 1 ? "is" : "are"} back, and backed up every hour.
+          </>
+        ) : mock.path === null && mock.marks.backup !== "done" ? (
+          <>
+            Had a board before?
+            <Button size="sm" variant="outline" onClick={() => openStep("backup", "choose")}>
+              Bring it back
+            </Button>
+          </>
+        ) : null}
       </div>
     </div>
   );

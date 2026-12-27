@@ -22,6 +22,8 @@ export function Frame({
   primary,
   back,
   skippable = true,
+  later,
+  noBack = false,
 }: {
   id: StepId;
   title: string;
@@ -32,12 +34,17 @@ export function Frame({
   back?: (() => void) | undefined;
   /** Not once the step is done, as there is nothing left to skip. */
   skippable?: boolean;
+  /** What Not now does, where the step is done but still has something to offer. */
+  later?: (() => void) | undefined;
+  /** Where what came before can't be undone. */
+  noBack?: boolean;
 }) {
   const inWindow = use(InWindow);
-  const { guide, marks } = useMock();
+  const { back: from, marks } = useMock();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), [title]);
-  const only = guide?.only === true;
+  const alone = from.length > 0;
+  const fromSettings = from.at(-1) === "settings";
   return (
     <>
       <div className={cn("min-h-0 flex-1 overflow-y-auto", inWindow ? "px-5 pt-6 pb-6 sm:px-8 sm:pt-7" : "px-4 py-5")}>
@@ -57,15 +64,15 @@ export function Frame({
           inWindow ? "px-5 py-3.5 sm:px-8" : "px-4 py-3",
         )}
       >
-        {back || (inWindow && !only) ? (
+        {!noBack && (back || (alone ? !fromSettings : inWindow)) ? (
           <Button variant="ghost" className="-ms-3" onClick={back ?? (() => goBack(id))}>
             Back
           </Button>
         ) : null}
         <span className="flex-1" />
-        {skippable && marks[id] !== "done" ? (
-          <Button variant="ghost-muted" onClick={() => goOn(id, "skipped")}>
-            {only ? "Not now" : "Skip"}
+        {later || (skippable && marks[id] !== "done") ? (
+          <Button variant="ghost-muted" onClick={later ?? (() => goOn(id, "skipped"))}>
+            {alone || later ? "Not now" : "Skip"}
           </Button>
         ) : null}
         <Button busy={primary.busy} disabled={primary.disabled} onClick={primary.onClick}>

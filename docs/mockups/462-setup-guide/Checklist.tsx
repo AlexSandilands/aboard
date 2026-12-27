@@ -20,7 +20,7 @@ export function Checklist() {
   // On a phone the list and a step take turns, as on the Settings pages.
   const [opened, setOpened] = useState(true);
   const pick = (next: Mock["item"]) => {
-    setMock({ item: next });
+    setMock({ item: next, back: [] });
     setOpened(true);
   };
   return (
@@ -41,14 +41,14 @@ export function Checklist() {
           className="ms-auto"
           aria-label="Close the list. It stays in Settings"
           title="Close the list. It stays in Settings"
-          onClick={() => setMock({ list: false })}
+          onClick={() => setMock({ list: false, back: [] })}
         >
           <XIcon />
         </Button>
       </header>
       {path === null ? (
         <div className="rounded-xl border border-border/60 bg-card/40 shadow-xs/5">
-          <Choose />
+          {item === "backup" ? <Step /> : <Choose />}
         </div>
       ) : (
         <SplitCard
@@ -99,7 +99,7 @@ export function Checklist() {
 function doneLine(id: keyof typeof STEPS, mock: Mock): string {
   switch (id) {
     case "agents": {
-      const count = Object.values(mock.picked).filter(Boolean).length;
+      const count = Object.values(mock.connected).filter(Boolean).length;
       return `${count} connected`;
     }
     case "github":

@@ -3,6 +3,7 @@ import { create } from "zustand";
 
 export type Path = "me" | "sail";
 export type StepId = "agents" | "github" | "project" | "sail" | "backup";
+export type Place = "choose" | StepId | "end";
 export type AgentId = "claude-code" | "codex" | "antigravity";
 export type PageId =
   | "general"
@@ -38,19 +39,30 @@ export interface Mock {
   marks: Partial<Record<StepId, "done" | "skipped">>;
   /** Steps the user said not to be reminded of. */
   quiet: Partial<Record<StepId, true>>;
-  /** Version 1's window. `only`: opened from Settings for one step, and goes back there. */
-  guide: { at: "choose" | StepId | "end"; only?: boolean } | null;
+  /** The window: version 1's guide, and in both versions the one step Settings opens. */
+  guide: { at: Place } | null;
+  /** Where a step opened on its own goes back to, the last one first to return to. */
+  back: Array<"settings" | Place>;
   /** Version 2's list on the board: which item is open, and whether the list is there. */
-  item: "choose" | StepId | "end";
+  item: Place;
   list: boolean;
   settings: PageId | null;
+  /** Agents ticked, and those that are connected: a tick writes nothing by itself. */
   picked: Record<AgentId, boolean>;
+  connected: Record<AgentId, boolean>;
   t3Connected: boolean;
   project: string | null;
   set: "hands_off" | "assist";
+  /** The automations that are on. */
+  autos: string[];
+  /** Bringing boards back pauses Sail, as in the app. */
+  paused: boolean;
   atOnce: number;
   repository: string;
-  broughtBack: number;
+  /** Boards brought back, the open one, and whether the empty board of a new install is still there. */
+  boards: string[];
+  openBoard: string;
+  starter: boolean;
 }
 
 const FIRST: Mock = {
@@ -61,16 +73,22 @@ const FIRST: Mock = {
   marks: {},
   quiet: {},
   guide: { at: "choose" },
+  back: [],
   item: "choose",
   list: false,
   settings: null,
   picked: { "claude-code": true, codex: true, antigravity: false },
+  connected: { "claude-code": false, codex: false, antigravity: false },
   t3Connected: false,
   project: null,
   set: "hands_off",
+  autos: [],
+  paused: false,
   atOnce: 5,
   repository: "",
-  broughtBack: 0,
+  boards: [],
+  openBoard: "Main",
+  starter: true,
 };
 
 export const useMock = create<Mock>(() => FIRST);
@@ -103,18 +121,27 @@ export function restart(over: Partial<Mock> = {}) {
 export function choose(path: Path) {
   const m = get();
   const next = stepsOf({ ...m, path }).find((id) => m.marks[id] !== "done") ?? "end";
-  set({ path, item: next, ...(m.guide ? { guide: { at: next } } : {}) });
+  set({ path, back: [], ...show(m, next) });
 }
 
-/** On from a step, done or skipped: the next one that isn't done, or the end. */
+/** Shows a screen where the guide is now: in the window, or in the list. */
+const show = (m: Mock, place: Place): Partial<Mock> => (m.guide ? { guide: { at: place } } : { item: place });
+
+/** Back to where the step was opened from; null when it is part of the guide's own row of steps. */
+function comeBack(m: Mock): Partial<Mock> | null {
+  const from = m.back.at(-1);
+  if (from === undefined) return null;
+  return { back: m.back.slice(0, -1), ...(from === "settings" ? { guide: null } : show(m, from)) };
+}
+
+/** On from a step, done or skipped: back where it was opened, else the next one that isn't done, or the end. */
 export function goOn(id: StepId, mark: "done" | "skipped") {
   const m = get();
-  const marks = { ...m.marks, [id]: m.marks[id] === "done" ? "done" : mark } as Mock["marks"];
+  // Before a path is chosen nothing was asked for, so nothing is skipped.
+  const marks = mark === "skipped" && (m.path === null || m.marks[id] === "done") ? m.marks : { ...m.marks, [id]: mark };
   const steps = stepsOf({ ...m, marks });
   const next = steps.slice(steps.indexOf(id) + 1).find((step) => marks[step] !== "done") ?? "end";
-  const guide = !m.guide || m.guide.only ? null : ({ at: next } as const);
-  // From Settings, one step was all that was asked for.
-  set({ marks, guide, item: next });
+  set({ marks, ...(comeBack(m) ?? show(m, next)) });
 }
 
 /** Marks a step done and stays on it, to show what came of it. */
@@ -123,22 +150,47 @@ export const settle = (id: StepId, over: Partial<Mock> = {}) => set({ marks: { .
 export function goBack(id: StepId) {
   const m = get();
   const steps = stepsOf(m);
-  const before = steps[steps.indexOf(id) - 1] ?? "choose";
-  set({ item: before, ...(m.guide ? { guide: { at: before } } : {}) });
+  set(comeBack(m) ?? show(m, steps[steps.indexOf(id) - 1] ?? "choose"));
 }
 
-/** Opens one step, from a mark in Settings or the end's list. */
-export function openStep(id: StepId | "choose", from: "settings" | "guide" = "guide") {
-  if (get().version === "board") set({ settings: null, list: true, item: id });
-  else set({ guide: { at: id, only: from === "settings" && id !== "choose" } });
-}
-
-/** The guide again, from Settings: at what is left, or at the first question when nothing is. */
-export function openGuide() {
+/** Opens one step on its own, which goes back to where it was opened. */
+export function openStep(id: StepId, from: "settings" | Place) {
   const m = get();
-  const at = m.path === null ? "choose" : (stepsOf(m).find((id) => m.marks[id] !== "done") ?? "choose");
-  if (m.version === "board") set({ settings: null, list: true, item: at });
-  else set({ guide: { at } });
+  if (from === "settings") set({ guide: { at: id }, back: ["settings"] });
+  else set({ back: [...m.back, from], ...show(m, id) });
+}
+
+/** The guide again, from Settings: at what is left, or at the first question. */
+export function openGuide(at?: Place) {
+  const m = get();
+  const place = at ?? (m.path === null ? "choose" : (stepsOf(m).find((id) => m.marks[id] !== "done") ?? "choose"));
+  if (m.version === "board") set({ settings: null, list: true, item: place, back: [] });
+  else set({ guide: { at: place }, back: [] });
+}
+
+/** Connects the ticked agents, or takes one out again: its address and skills go. */
+export function connectPicked() {
+  const m = get();
+  set({ connected: { ...m.picked }, marks: { ...m.marks, agents: "done" } });
+}
+export function disconnect(id: AgentId) {
+  const m = get();
+  const connected = { ...m.connected, [id]: false };
+  const { agents: _agents, ...rest } = m.marks;
+  set({ connected, picked: connected, marks: Object.values(connected).some(Boolean) ? m.marks : rest });
+}
+
+/** What is on, however it was switched; with nothing on, Sail isn't set up. */
+export function setAutos(autos: string[]) {
+  const { sail: _sail, ...rest } = get().marks;
+  set({ autos, marks: autos.length > 0 ? { ...rest, sail: "done" } : rest });
+}
+
+/** As the app does it: the untouched first board makes way, and Sail pauses if it was on. */
+export function bringBack(boards: string[]) {
+  const m = get();
+  const starter = m.project !== null;
+  set({ boards, starter, openBoard: (starter ? undefined : boards[0]) ?? m.openBoard, paused: m.marks.sail === "done" });
 }
 
 export const setMock = set;

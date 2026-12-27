@@ -1,26 +1,37 @@
 // The mockup's own bar: which version, which names, and what is on the made-up computer. Not part of the design.
 import { type ReactNode, useState } from "react";
 import { useTheme } from "~/hooks/useTheme";
+import { autosOf } from "./steps";
 import { type Facts, type Mock, NAMES, restart, setMock, useMock } from "./state";
+
+const BOTH = { "claude-code": true, codex: true, antigravity: false };
+// The skipped states need a computer they can happen on, and the bar then shows that.
+const SOME_SKIPPED: Partial<Mock> = {
+  path: "sail",
+  project: "storefront",
+  connected: BOTH,
+  autos: autosOf("hands_off"),
+  marks: { agents: "done", github: "skipped", project: "done", sail: "done", backup: "skipped" },
+};
+const someSkipped = (): Partial<Mock> => ({
+  ...SOME_SKIPPED,
+  facts: { ...useMock.getState().facts, agents: true, gh: false },
+});
 
 const JUMPS: Record<string, { label: string; to: () => Partial<Mock> }> = {
   settings: { label: "Settings, nothing set up", to: () => ({ guide: null, settings: "general" }) },
   skipped: {
     label: "Settings, some skipped",
     to: () => ({
+      ...someSkipped(),
       guide: null,
       settings: "general",
-      path: "sail",
-      project: "storefront",
-      marks: { agents: "done", github: "skipped", project: "done", sail: "done", backup: "skipped" },
     }),
   },
   end: {
     label: "The end, some skipped",
     to: () => ({
-      path: "sail",
-      project: "storefront",
-      marks: { agents: "done", github: "skipped", project: "done", sail: "done", backup: "skipped" },
+      ...someSkipped(),
       item: "end",
       ...(useMock.getState().version === "window" ? { guide: { at: "end" } } : {}),
     }),
@@ -29,6 +40,8 @@ const JUMPS: Record<string, { label: string; to: () => Partial<Mock> }> = {
     label: "The end, first path",
     to: () => ({
       path: "me",
+      connected: BOTH,
+      facts: { ...useMock.getState().facts, agents: true },
       marks: { agents: "done", backup: "done" },
       repository: "github.com/robin-hale/board-backup",
       item: "end",

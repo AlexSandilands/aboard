@@ -9,23 +9,25 @@ import { missing, type Mock, openStep, setMock, stepsOf, useMock } from "./state
 import { AGENTS, STEPS } from "./steps";
 
 /** What to paste first. Only Hands-off starts work, so only there is a flag any use. */
-export const firstPrompt = ({ path, marks, set }: Mock) =>
-  path !== "sail"
+const starts = ({ autos }: Mock) => autos.includes("Start planned tasks");
+
+export const firstPrompt = (mock: Mock) =>
+  mock.path !== "sail"
     ? "Add what we're working on to the board, with a plan, and keep it up to date as you go."
-    : marks.sail === "done" && set === "hands_off"
+    : starts(mock)
       ? "Plan a task on the board with me: … Once I'm happy with the plan, flag it for Sail."
       : "Plan a task on the board with me, then build it and open a pull request: …";
 
 export function End() {
   const mock = useMock();
-  const { path, marks, picked, atOnce, version, project, set } = mock;
+  const { path, marks, connected: agents, atOnce, version, project, paused, boards } = mock;
   const inWindow = use(InWindow);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   const skipped = stepsOf(mock).filter((id) => marks[id] !== "done");
   const connected = marks.agents === "done";
-  const agent = AGENTS.find(({ id }) => picked[id])?.name ?? "your agent";
-  const close = () => setMock(version === "board" ? { list: false } : { guide: null });
+  const agent = AGENTS.find(({ id }) => agents[id])?.name ?? "your agent";
+  const close = () => setMock(version === "board" ? { list: false, back: [] } : { guide: null, back: [] });
   return (
     <>
       <div className={cn("min-h-0 flex-1 overflow-y-auto", inWindow ? "px-5 pt-6 pb-6 sm:px-8 sm:pt-7" : "px-4 py-5")}>
@@ -37,7 +39,7 @@ export function End() {
         </h2>
         <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground">
           {!connected
-            ? "The board stays empty until one can see it. Once it can, paste this to it:"
+            ? `${boards.length > 0 ? "None can see the board yet." : "The board stays empty until one can see it."} Once it can, paste this to it:`
             : path === "sail"
             ? `Now start your first task. Paste this to ${agent}${project ? ` in ${project}` : ""}:`
             : `Now give the board its first task. Paste this to ${agent} in any project:`}
@@ -49,7 +51,18 @@ export function End() {
               <>
                 <Next>The task appears on the board, with its plan.</Next>
                 <Next>
-                  {marks.sail === "done" && set === "assist"
+                  {paused ? (
+                    <>
+                      Sail is paused while you look over the boards that came back.{" "}
+                      <button
+                        type="button"
+                        className="cursor-pointer rounded-sm text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={() => setMock({ paused: false })}
+                      >
+                        Resume it
+                      </button>
+                    </>
+                  ) : marks.sail === "done" && !starts(mock)
                     ? "Sail reviews its pull request and fixes what it finds."
                     : marks.sail === "done" && !project
                     ? "Sail starts it once you've added its project."
@@ -80,7 +93,7 @@ export function End() {
                     }
                     description={STEPS[id].without}
                     control={
-                      <Button size="sm" variant="outline" onClick={() => openStep(id)}>
+                      <Button size="sm" variant="outline" onClick={() => openStep(id, "end")}>
                         Set up
                       </Button>
                     }

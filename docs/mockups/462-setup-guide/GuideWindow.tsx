@@ -9,11 +9,11 @@ import { InWindow } from "./Frame";
 import { type Mock, setMock, type StepId, stepsOf, useMock } from "./state";
 import { STEPS } from "./steps";
 
-const close = () => setMock({ guide: null });
+const close = () => setMock({ guide: null, back: [] });
 
 export function GuideWindow({ at }: { at: "choose" | StepId | "end" }) {
   const mock = useMock();
-  const only = mock.guide?.only === true;
+  const only = mock.back.length === 1 && mock.back[0] === "settings";
   const popup = useRef<HTMLDivElement>(null);
   useEffect(() => {
     popup.current?.focus();
@@ -65,7 +65,7 @@ export function GuideWindow({ at }: { at: "choose" | StepId | "end" }) {
 
 /** A segment for each step, as a task's plan has. Nothing to count before a path is chosen. */
 function Progress({ mock, at }: { mock: Mock; at: "choose" | StepId | "end" }) {
-  if (at === "choose") return <span className="text-xs font-medium text-muted-foreground">Setup</span>;
+  if (at === "choose" || mock.path === null) return <span className="text-xs font-medium text-muted-foreground">Setup</span>;
   const steps = stepsOf(mock);
   const now = at === "end" ? steps.length : steps.indexOf(at);
   return (
