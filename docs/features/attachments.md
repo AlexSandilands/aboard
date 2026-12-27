@@ -12,7 +12,7 @@ stored on the board and written into the text as a pill; agents get its file pat
 - **In the text:** a token, `![name](attachment:<id>)`. The editor ([rich-editor.md](rich-editor.md)) shows it as
   the same small pill with the name as rendered text does. Thumbnails of the images the text refers to sit under
   rendered text, and under the editor only when it falls back to a plain textarea (which shows the token). A click
-  on either opens the image in a preview dialog, where a step's images can be [stepped through](#the-screenshots-section). In the task window ([board-layout](board-layout.md#the-task-window))
+  on either opens the image in a preview dialog, where a text's images can be [stepped through](#the-screenshots-section). In the task window ([board-layout](board-layout.md#the-task-window))
   the description and plan context show each image in place instead, at most the column's width
   (`InlineAttachment`, falling back to the pill if it fails to load), and step screenshots get larger thumbnails.
 - **While it uploads:** the rich editor shows an "Uploading image…" pill (a node that writes no Markdown), swapped
@@ -43,8 +43,8 @@ stored on the board and written into the text as a pill; agents get its file pat
   not trusted) and applies the same rules as an upload: PNG, JPEG, GIF or WebP, up to 5 MB, signature checked.
   Every path is checked before any is stored, so one bad path attaches nothing. Each image's token is appended
   to the step's notes, which is what shows its thumbnail under the step. `captions`, one per image in the same order,
-  is written as the token's name in place of the file name; a list of another length is refused before anything is
-  stored. The server doesn't shrink images, so a
+  is written as the token's name in place of the file name. A list longer than `images` is refused before anything is
+  stored; an image with no caption, or an empty one, keeps its file name. The server doesn't shrink images, so a
   file over 5 MB is refused with a message to save it as JPEG or WebP or scale it down; agents are told to do that
   up front. Cortex can't read an agent's files, so a call made to it directly answers `NEEDS_RUNNER`; on a machine the
   runner reads them and sends them along (below).
@@ -63,8 +63,8 @@ Review without starting the app.
   "No screenshots attached" (`sectionApplies`). An image whose file isn't there keeps its place, with the words
   below.
 - **The large view** (`ImagePreviewDialog`) opens at the image clicked and steps through the rest with its buttons or
-  the arrow keys, stopping at each end, with the caption and "2 of 5" (`imagePreview.logic.ts`). The thumbnails under a
-  step open it on that step's images; any other image opens alone.
+  the arrow keys, stopping at each end, with the caption and "2 of 5" (`imagePreview.logic.ts`). The thumbnails under
+  a text (a step's notes, the description) step through that text's images; a pill or an image shown in place opens alone.
 - **On the card,** in Review only, a small image mark gives the count (`TaskSummary.screenshots`, counted from the plan
   the summary already reads).
 
