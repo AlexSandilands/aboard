@@ -1,7 +1,7 @@
 import type { Db } from "../database.ts";
 import { createActivityRepo } from "./activity.ts";
 import { createProjectFoldersRepo } from "./projectFolders.ts";
-import { createChanges } from "./changes.ts";
+import { changesIn } from "./changes.ts";
 import { createAttachmentsRepo } from "./attachments.ts";
 import { createAttentionDismissalsRepo } from "./attentionDismissals.ts";
 import { createPasskeysRepo } from "./passkeys.ts";
@@ -56,7 +56,7 @@ export function createRepos(db: Db, { inCloud = false }: { inCloud?: boolean } =
      * board says it has the gate.
      */
     gated: (): boolean => inCloud || workingCopies.state(GATED_STATE) === "1",
-    changes: createChanges(db),
+    changes: changesIn(db),
     projects: createProjectsRepo(sql),
     tasks: createTasksRepo(sql),
     plans: createPlansRepo(sql),

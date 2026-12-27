@@ -258,6 +258,23 @@ export function readTransaction<T>(db: Db, fn: () => T): T {
   }
 }
 
+/**
+ * Another connection to the database file at `path` that sees it as it is now, whatever is written meanwhile, until it is
+ * closed. Reads only. Close it soon: the write-ahead log can't be cut short while it is open.
+ */
+export function openSnapshot(path: string): Db {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    db.exec("PRAGMA busy_timeout = 5000; BEGIN");
+    // SQLite picks the moment at the first read, not at BEGIN.
+    db.prepare("SELECT count(*) FROM sqlite_master").get();
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
 export function nowIso(): string {
   return new Date().toISOString();
 }

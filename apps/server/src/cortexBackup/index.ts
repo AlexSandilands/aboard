@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { setImmediate as nextTurn } from "node:timers/promises";
 import {
   agreedTo,
   backupFailure,
@@ -18,6 +17,7 @@ import {
   type DeployKeyCheck,
   type OpenRepository,
 } from "@repo/contracts";
+import type { AppContext } from "../app.ts";
 import type { BoardHost } from "../boards/host.ts";
 import type { BoardSummary, ReadableBoard } from "../boards/types.ts";
 import { AppError } from "../errors.ts";
@@ -25,7 +25,7 @@ import { commitMessage, createBackupClone, type RunGit } from "../integrations/b
 import { createBackupKeys, isPublic, keysUrlOf, remoteOf, urlOf } from "../integrations/backup/githubKeys.ts";
 import { messageOf, type Logger } from "../integrations/util.ts";
 import { createServerSecretsService } from "../services/access/secrets.ts";
-import { MACHINE_INFO_FILE, writeDumpDir } from "../services/backup/files.ts";
+import { MACHINE_INFO_FILE, writeDumpDirInPieces } from "../services/backup/files.ts";
 import { writeRepoIndex } from "../services/backup/repo.ts";
 import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
 import { createRestoring, type Restoring } from "./restore.ts";
@@ -120,10 +120,49 @@ export function createCortexBackup(
   /** Each board's folder, on GitHub or still on its way there. */
   const foldersNow = (): Record<string, string> => ({ ...state().folders, ...state().unpushed });
 
-  /** Writes a board into its folder: the one that is its own by the manifest, else a new one with its name. */
-  const writeBoard = (board: BoardSummary, claimed: Set<string>, using: (folder: string) => void): void => {
+  /** What was last written of each board, and the folder as git then had it: while both are the same it needn't be again. */
+  const lastWritten = new WeakMap<AppContext, { stamp: string; folder: string; tree: string }>();
+
+  /** A board as it was read, to write into its folder. */
+  interface ReadBoard {
+    board: BoardSummary;
+    ctx: AppContext;
+    dump: BoardDump;
+    /** Another one once anything that is written of it changed; null when that can't be told. */
+    stamp: string | null;
+  }
+
+  /** Reads a board as it is at the call, however long that takes: every hour, changed or not, which tells one that can't be. */
+  const readBoard = async (board: BoardSummary): Promise<ReadBoard> => {
     const ctx = host.moving.contextOf(board.id);
     if (!ctx) throw new Error(board.error ?? "It can't be opened");
+    const about = {
+      name: board.name,
+      color: store.boards.get(board.id)!.color,
+      archived: board.state === "archived",
+    };
+    const machineName = computer();
+    const changes = ctx.services.backup.changes();
+    const dump = await ctx.services.backup.dumpInPieces();
+    dump.manifest = {
+      ...dump.manifest,
+      instanceId: ctx.instanceId,
+      machineName,
+      board: { ...about, tasks: dump.tasks.filter((bundle) => bundle.task.deleted_at == null).length },
+    };
+    return { board, ctx, dump, stamp: changes && JSON.stringify([changes, about, machineName]) };
+  };
+
+  /**
+   * Writes a board into its folder: the one that is its own by the manifest, else a new one with its name. Leaves it alone
+   * when it has the board as it is, by what git has in it (`trees`). Says whether all of the board is there now.
+   */
+  const writeBoard = async (
+    { board, ctx, dump, stamp }: ReadBoard,
+    trees: ReadonlyMap<string, string>,
+    claimed: Set<string>,
+    using: (folder: string) => void,
+  ): Promise<boolean> => {
     const free = clone.folders().filter((f) => !claimed.has(f.folder));
     const before = foldersNow()[board.id]?.toLowerCase();
     const own =
@@ -132,22 +171,13 @@ export function createCortexBackup(
     const folder = own?.folder ?? backupFolderName(board, [...clone.names(), ...claimed]);
     claimed.add(folder);
     using(folder);
-    const dump = ctx.services.backup.dump();
-    dump.manifest = {
-      ...dump.manifest,
-      instanceId: ctx.instanceId,
-      machineName: computer(),
-      board: {
-        name: board.name,
-        color: store.boards.get(board.id)!.color,
-        archived: board.state === "archived",
-        tasks: dump.tasks.filter((bundle) => bundle.task.deleted_at == null).length,
-      },
-    };
+    const last = lastWritten.get(ctx);
+    if (last && last.stamp === stamp && last.folder === folder && trees.get(folder) === last.tree) return true;
     const path = join(clone.dir, folder);
-    writeDumpDir(path, dump, host.moving.attachmentsDirOf(board.id));
+    const { missing } = await writeDumpDirInPieces(path, dump, host.moving.attachmentsDirOf(board.id));
     // What tasks moved between machines by, until that went.
     rmSync(join(path, MACHINE_INFO_FILE), { force: true });
+    return missing === 0;
   };
 
   /**
@@ -167,9 +197,16 @@ export function createCortexBackup(
 
   /**
    * Writes every board, each on its own: one that can't be read keeps its last backup, and the rest go on. Returns the
-   * folders `written`, by board, and those of boards that failed `halfway`, which may hold half of one.
+   * folders `written`, by board, those of boards that failed `halfway`, which may hold half of one, and what `remember`s
+   * the rest once they are committed.
    */
-  const writeBoards = async (): Promise<{ written: Record<string, string>; halfway: string[] }> => {
+  const writeBoards = async (): Promise<{
+    written: Record<string, string>;
+    halfway: string[];
+    remember: () => Promise<void>;
+  }> => {
+    const trees = await clone.trees();
+    const whole = new Map<string, { ctx: AppContext; stamp: string }>();
     /** The folder of each board that failed, to put back; null while it had none yet. */
     const failed = new Map<string, string | null>();
     const written: Record<string, string> = {};
@@ -177,26 +214,38 @@ export function createCortexBackup(
     const unread: typeof before = {};
     const claimed = new Set<string>();
 
-    /** Reads a board and writes it in one go. Once more, it goes into the folder it had. */
-    const save = (id: string): void => {
-      const board = boards().find((b) => b.id === id);
-      if (!board) return;
-      const earlier = written[id] ?? failed.get(id);
-      if (earlier) claimed.delete(earlier);
-      let used: string | null = null;
-      try {
-        writeBoard(board, claimed, (folder) => (used = folder));
-        written[id] = used!;
-        failed.delete(id);
-        delete unread[id];
-      } catch (error) {
-        const why = messageOf(error);
-        log.warn(`[backup] couldn't back up ${board.name}: ${why}`);
-        unread[id] = { since: before[id]?.since ?? now().toISOString(), error: why };
-        if (earlier) claimed.add(earlier);
-        failed.set(id, used ?? earlier ?? null);
-        delete written[id];
+    /**
+     * Reads boards, all as they are at the call, and writes each. Once more, one goes into the folder it had. One that
+     * failed is put back.
+     */
+    const save = async (ids: Iterable<string>): Promise<void> => {
+      const listed = boards().filter(({ id }) => [...ids].includes(id));
+      const reads = listed.map((board) => ({ board, read: readBoard(board) }));
+      // Each is waited for in turn below, and one that failed before its turn isn't unhandled.
+      for (const { read } of reads) read.catch(() => {});
+      for (const { board: listing, read } of reads) {
+        const { id, name } = listing;
+        const earlier = written[id] ?? failed.get(id);
+        if (earlier) claimed.delete(earlier);
+        let used: string | null = null;
+        whole.delete(id);
+        try {
+          const board = await read;
+          const all = await writeBoard(board, trees, claimed, (folder) => (used = folder));
+          written[id] = used!;
+          if (all && board.stamp) whole.set(id, { ctx: board.ctx, stamp: board.stamp });
+          failed.delete(id);
+          delete unread[id];
+        } catch (error) {
+          const why = messageOf(error);
+          log.warn(`[backup] couldn't back up ${name}: ${why}`);
+          unread[id] = { since: before[id]?.since ?? now().toISOString(), error: why };
+          if (earlier) claimed.add(earlier);
+          failed.set(id, used ?? earlier ?? null);
+          delete written[id];
+        }
       }
+      for (const { board } of reads) await putBack(board.id);
     };
     const putBack = async (id: string): Promise<void> => {
       const folder = failed.get(id);
@@ -207,29 +256,30 @@ export function createCortexBackup(
     const seen = new Set(projectMoves.done().map((move) => move.id));
     const starter = leftOut();
     const ids = new Set(boards().flatMap(({ id }) => (id === starter ? [] : [id])));
-    for (const id of ids) {
-      // The server answers between two boards.
-      await nextTurn();
-      save(id);
-      await putBack(id);
-    }
-    // A project that moved meanwhile may be in the folders of both its boards, or of neither. They are written again with
-    // nothing in between, so that both are of one moment.
+    // One at a time, as each is in memory whole.
+    for (const id of ids) await save([id]);
+    // A project that moved meanwhile may be in the folders of both its boards, or of neither. They are read again
+    // together, so that both are of one moment.
     for (;;) {
       const moves = projectMoves.done().filter((move) => !seen.has(move.id));
       if (moves.length === 0) break;
       const sides = new Set(moves.flatMap((move) => [move.fromBoard, move.toBoard]));
       for (const { id } of moves) seen.add(id);
-      for (const id of sides) {
-        ids.add(id);
-        save(id);
-      }
-      for (const id of sides) await putBack(id);
+      for (const id of sides) ids.add(id);
+      await save(sides);
     }
     patch({ unread });
     const errors = Object.values(unread);
     if (errors.length > 0 && errors.length === ids.size) throw new Error(`No board can be read: ${errors[0]!.error}`);
-    return { written, halfway: [...failed.values()].filter((folder) => folder !== null) };
+    const remember = async () => {
+      const committed = await clone.trees();
+      for (const [id, { ctx, stamp }] of whole) {
+        const folder = written[id]!;
+        const tree = committed.get(folder);
+        if (tree) lastWritten.set(ctx, { stamp, folder, tree });
+      }
+    };
+    return { written, halfway: [...failed.values()].filter((folder) => folder !== null), remember };
   };
 
   /** What the board's manifest calls it, also while the board can't be opened. */
@@ -355,9 +405,10 @@ export function createCortexBackup(
       // Offline, the run still commits here; the next one pushes it.
       error = await clone.pull();
       await clone.moveFlat(() => backupFolderName({ id: "old-board", name: "Old board" }, clone.names()));
-      const { written, halfway } = await writeBoards();
+      const { written, halfway, remember } = await writeBoards();
       writeRepoIndex(clone.dir);
       await clone.commitAll(commitMessage, halfway);
+      await remember();
       const { unpushed, instances } = state();
       const owners = Object.keys(written).flatMap((id) => {
         const instance = instanceOf(id);
