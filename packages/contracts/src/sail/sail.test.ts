@@ -106,6 +106,13 @@ describe("Sail session names", () => {
     expect(sailSessionName("Review PRs", null)).toBe("Sail · Review PRs");
   });
 
+  it("keeps the name on one line, whatever whitespace the title or label holds", () => {
+    const task = { number: 7, title: " Add\r\na\t cart\n" };
+    expect(sailSessionName("Fix\nPRs", task)).toBe("#7 Add a cart · Sail: Fix PRs");
+    expect(sailSessionName(" Fix\r\n PRs ")).toBe("Sail · Fix PRs");
+    expect(sailSessionName("\n")).toBe("Sail session");
+  });
+
   it("recognises the names it makes, and nothing a person would give a session", () => {
     const task = { number: 7, title: "Add a cart" };
     expect(isSailSessionName(sailSessionName("Review #7", task))).toBe(true);

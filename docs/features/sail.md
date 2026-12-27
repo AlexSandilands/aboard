@@ -2252,8 +2252,9 @@ with that error.
 - **`label`** is what the run is, short, and leaves the task's number out: "Review PRs · PR #73 round 1",
   "Fix PRs · PR #73", "Start planned", "<custom name>", "Dream". Each automation supplies it, and the runner
   names the session with `sailSessionName(label, task)`. A run on a task is `#<n> <task title> · Sail:
-<label>` (the title cut to about 60 characters with `…`, the automation part never cut), the task first like a
-  thread started by hand, so the useful part survives a truncated sidebar. A run with no task (Dream, Orchestrate,
+<label>` (the title cut to about 60 characters with `…`, the automation part never cut; any whitespace becomes a
+  single space, as cmd.exe can't be passed a line break), the task first like a thread started by
+  hand, so the useful part survives a truncated sidebar. A run with no task (Dream, Orchestrate,
   a scheduled or item-driven custom agent) is `Sail · <label>`, and `Sail session` without a label. That
   one name is the session link's label, `claude --name` and the T3 thread's title (`TaskThreadInput.title`, default
   the task's number and title). `isSailSessionName` still recognises the old `Sail · ` prefix, so session

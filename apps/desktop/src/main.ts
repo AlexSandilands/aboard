@@ -135,6 +135,9 @@ import {
 import { createThisComputer } from "./thisComputer.ts";
 import { syncTitleBar, titleBarOptions } from "./titleBar.ts";
 import { Updater } from "./updater.ts";
+import { writeWindowLog } from "./windowLog.ts";
+import { createWindowRecovery, type RecoveryAnswer, type RecoveryQuestion } from "./windowRecovery.ts";
+import { reloadTarget } from "./windowRecovery.logic.ts";
 
 /**
  * Set by `pnpm desktop` and the sandbox shell: the window loads Cortex's pages from this Vite dev server, and the app
@@ -482,7 +485,10 @@ function createWindow(show: boolean): BrowserWindow {
     event.preventDefault();
     if (event.isMainFrame) openExternally(event.url);
   });
-  win.webContents.on("did-navigate", (_event, url) => onNavigated(url));
+  win.webContents.on("did-navigate", (_event, url) => {
+    recovery.onLoaded();
+    onNavigated(url);
+  });
   win.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
     if (isMainFrame) onNavigated(url);
   });
@@ -497,7 +503,77 @@ function createWindow(show: boolean): BrowserWindow {
   win.webContents.on("will-frame-navigate", (event) => {
     if (!event.isMainFrame && !allowSubFrameNavigation(event.url)) event.preventDefault();
   });
+  win.webContents.on("render-process-gone", (_event, { reason, exitCode }) => recovery.gone(reason, exitCode));
+  win.on("unresponsive", () => recovery.unresponsive());
+  win.on("responsive", () => recovery.responsive());
+  win.on("show", () => recovery.onShown());
+  win.on("restore", () => recovery.onShown());
+  win.on("hide", () => recovery.onHidden());
+  win.on("minimize", () => recovery.onHidden());
   return win;
+}
+
+/** Brings the window back when its page crashes or stops responding. */
+const recovery = createWindowRecovery({
+  quitting: () => quitting,
+  shown: () => window !== null && window.isVisible() && !window.isMinimized(),
+  log(what) {
+    try {
+      writeWindowLog(join(app.getPath("logs"), "window.log"), what, window?.webContents.getURL() ?? "");
+    } catch (error) {
+      console.error(`[${BRAND.id}] window log:`, error);
+    }
+  },
+  // Not from inside the event that says the page is gone: Chromium is still taking its process down.
+  reload: () => void setImmediate(reloadWindow),
+  endPage: endWindowPage,
+  openLogs: () => void shell.openPath(app.getPath("logs")),
+  ask: askAboutWindow,
+});
+
+/**
+ * Ends the page's process. Killed outright: `forcefullyCrashRenderer` asks a sandboxed one on Linux in a way it can
+ * ignore, and a page in an endless loop then stayed for many seconds.
+ */
+function endWindowPage(): void {
+  if (!window) return;
+  const pid = window.webContents.getOSProcessId();
+  try {
+    // 0 is no process, and as a pid it means this app's own group.
+    if (pid <= 0) throw new Error("no process");
+    process.kill(pid, "SIGKILL");
+  } catch {
+    window.webContents.forcefullyCrashRenderer();
+  }
+}
+
+/** Loads again what was on screen after its page is gone: the app's own page, or the board at the address it was on. */
+function reloadWindow(): void {
+  if (!window || quitting) return;
+  const target = reloadTarget(shellPage, window.webContents.getURL(), cortexPages());
+  if (target.kind === "shell-page") showShellPage(target.page);
+  else if (target.kind === "url") void window.loadURL(target.url);
+  else void loadShown();
+}
+
+async function askAboutWindow(question: RecoveryQuestion, signal: AbortSignal): Promise<RecoveryAnswer> {
+  const crashed = question === "crashed";
+  const answers: RecoveryAnswer[] = crashed ? ["reload", "open-logs"] : ["wait", "reload"];
+  const options: Electron.MessageBoxOptions = {
+    type: "warning",
+    title: productName,
+    message: crashed ? `${productName}'s window keeps crashing` : `${productName} isn't responding`,
+    detail: crashed
+      ? "It was reloaded, but crashed again. The log folder has the details, in window.log."
+      : "You can wait for it, or reload the window. Reloading loses any text you haven't saved.",
+    buttons: crashed ? ["Reload", "Open log folder"] : ["Wait", "Reload"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+    signal,
+  };
+  const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
+  return answers[response] ?? answers[0]!;
 }
 
 /** Windows has no numeric badge, only an overlay image the page drew; macOS and Linux take the count itself. */
@@ -1646,6 +1722,7 @@ if (app.requestSingleInstanceLock()) {
   });
   app.on("before-quit", (event) => {
     quitting = true;
+    recovery.stop();
     updater.stop();
     const quitAfter = (work: Promise<unknown>) => {
       event.preventDefault();
