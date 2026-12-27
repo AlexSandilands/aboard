@@ -1109,6 +1109,21 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(jobs).toEqual([]);
     });
 
+    it("fails for the network when it is the base that isn't there", async () => {
+      const { jobs, start } = setup();
+      cutOff();
+      const failure = await start({
+        options: { runner: "headless" },
+        workspace: { baseRef: "epic/new", fromOrigin: true },
+      }).then(
+        () => null,
+        (error: unknown) => error as Error,
+      );
+      expect(failure?.message).toMatch(/^Couldn't fetch origin: .*Couldn't add a worktree from epic\/new/s);
+      expect(isPassingError(failure?.message)).toBe(true);
+      expect(jobs).toEqual([]);
+    });
+
     it("starts all the same when the clone has the commit", async () => {
       const { jobs, start } = setup();
       const head = git(repo.checkout, "rev-parse", "feature");

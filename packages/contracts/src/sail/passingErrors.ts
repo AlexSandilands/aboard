@@ -14,7 +14,10 @@ const LOCKED: readonly RegExp[] = [
   /\bcannot lock ref 'refs\/remotes\/[^'\n]+': reference already exists\b/i,
 ];
 
-/** The network failing, as git, ssh, Node and the git host's client word it. */
+/**
+ * The network failing, as git, ssh, Node and the git host's client word it. Not a git command stopped at its time limit:
+ * that may be the network, but also a prompt nobody answers or a fetch too large for it, which stay.
+ */
 const NETWORK: readonly RegExp[] = [
   /\bunable to access '[^'\n]*': (?:Could not resolve host|Failed to connect to|Resolving timed out|(?:Connection|Operation) timed out|(?:Recv|Send) failure: (?:Connection reset by peer|(?:Connection|Operation) timed out))/i,
   /\bssh: Could not resolve hostname /i,

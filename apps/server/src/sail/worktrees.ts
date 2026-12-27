@@ -192,7 +192,12 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
   if (existsSync(path)) throw new Error(`${path} already exists`);
   mkdirSync(dirname(path), { recursive: true });
   const added = await runGit(["worktree", "add", "--no-track", "-b", branch, path, start], checkout);
-  if (added.code !== 0) throw gitError(`Couldn't add a worktree from ${start}`, added);
+  if (added.code !== 0) {
+    const refused = gitError(`Couldn't add a worktree from ${start}`, added);
+    if (!fetchError || (await refExists(runGit, checkout, start))) throw refused;
+    // As for a branch that isn't there: with the fetch failed, the base may only be missing here.
+    throw new Error(`${fetchError}. ${refused.message}`);
+  }
   // For whoever pushes the work later without having made the worktree (fleet/runner/leftovers.ts). Best effort.
   if (pushTo && !req.readOnly) await runGit(["config", pushToKey(branch), pushTo], checkout).catch(() => null);
   let pushGuard: PushGuard | null = null;
