@@ -8,6 +8,21 @@
       name="claude:search"
       content="A clickable mockup of a setup guide for a task board used by coding agents. Pick who starts the agents, then click through connecting them, GitHub, a project, automation and a backup. A yellow bar on top switches between two versions, three pairs of names, and dark or light. Also called onboarding, a first-run wizard or a setup checklist."
     />
+    <script>
+      // A page shown in a sandboxed frame has no storage, and the theme switch needs one.
+      try {
+        localStorage.getItem("theme");
+      } catch {
+        const kept = new Map();
+        Object.defineProperty(window, "localStorage", {
+          value: {
+            getItem: (key) => kept.get(key) ?? null,
+            setItem: (key, value) => void kept.set(key, String(value)),
+            removeItem: (key) => void kept.delete(key),
+          },
+        });
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
