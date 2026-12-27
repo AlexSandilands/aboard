@@ -1359,6 +1359,29 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(session).toMatchObject({ ref: { harness: "codex", sessionId: CODEX_ID } });
     });
 
+    it("says a run's file reads weren't confined before Codex starts, so a run that fails keeps it", async () => {
+      const detailAtStart: Array<string | null | undefined> = [];
+      const detail = () => patches.findLast((patch) => patch.detail !== undefined)?.detail;
+      const { h, start, patches } = setup({
+        executor: createHeadlessExecutor({
+          platform: "linux",
+          cliVersion: () => Promise.resolve("codex-cli 0.179.0"),
+          runAgent: () => {
+            detailAtStart.push(detail());
+            return Promise.reject(new Error("Codex didn't finish within 30 minutes"));
+          },
+          log: { ...console, warn: () => {} },
+        }),
+      });
+      h.services.settings.update({ providers: [{ id: "codex", enabled: true, cliPath: "/opt/codex" }] });
+      const run = start({ options: { runner: "headless" }, access: "read-only", untrustedInput: true });
+      await expect(run).rejects.toThrow("didn't finish");
+      expect(detailAtStart).toEqual([expect.stringContaining("it is codex-cli 0.179.0")]);
+      expect(detail()).toBe(detailAtStart[0]);
+      // Below the provider's own note, not in its place.
+      expect(detail()!.split("\n").length).toBeGreaterThan(1);
+    });
+
     it("runs agy over ACP in the worktree, with this board, and links its session as soon as it starts", async () => {
       const agent = writeFakeAcpAgent();
       const server = await startRunToolsServer();

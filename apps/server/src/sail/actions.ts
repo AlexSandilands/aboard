@@ -205,6 +205,9 @@ const prBaseNote = (prBase: string | null | undefined, source: TargetSource) =>
       ? ` Open your pull request against \`${prBase}\`, the epic's integration branch (\`gh pr create --base ${prBase}\`), not the default branch; Sail merges it there once it is reviewed and green.`
       : "";
 
+/** Adds lines to what a run's detail says so far, with the rest of a patch in the same update. */
+type AddDetail = (notes: readonly string[], patch?: RunPatch) => void;
+
 /** What a headless agent is told about where it works and how its work leaves the worktree. */
 export function headlessWorkspaceNote(
   worktree: Worktree,
@@ -331,21 +334,18 @@ export function createSailRunner(deps: {
   const guardReplaced = (
     task: TaskSummary | null,
     update: (patch: RunPatch) => void,
-    detail: string,
+    addDetail: AddDetail,
     note = GUARD_REPLACED_NOTE,
-  ) => flagRun(task, update, note, detail);
+  ) => flagRun(task, update, addDetail, note);
 
   /**
    * Flags the run (needsAttention) and notes why on its task. The task's Sail flag is the user's to change. A run
-   * with no task has no card to note on, so the note goes in its detail, after `detail` (what it holds so far).
+   * with no task has no card to note on, so the note goes in its detail.
    */
-  const flagRun = (task: TaskSummary | null, update: (patch: RunPatch) => void, note: string, detail?: string) => {
+  const flagRun = (task: TaskSummary | null, update: (patch: RunPatch) => void, addDetail: AddDetail, note: string) => {
     log.warn(`[sail] ${task ? taskLabel(task) : "a run with no task"}: ${note}`);
     if (!task || carried.has(task)) {
-      update({
-        needsAttention: true,
-        detail: [detail, note].filter(Boolean).join("\n"),
-      });
+      addDetail([note], { needsAttention: true });
       return;
     }
     update({ needsAttention: true });
@@ -803,6 +803,12 @@ export function createSailRunner(deps: {
       : undefined;
     if (!beforeStart) linkPreset();
     update({ detail: plan.note });
+    // A patch replaces the detail, so each note goes in with the ones before it.
+    const said = [plan.note];
+    const addDetail: AddDetail = (notes, patch) => {
+      said.push(...notes);
+      update({ ...patch, detail: said.filter(Boolean).join("\n") });
+    };
     const found = (id: string) => {
       if (sessionId) return;
       sessionId = id;
@@ -812,7 +818,7 @@ export function createSailRunner(deps: {
     const guard = where.pushGuard ?? null;
     // Before the agent starts: the guard as written, and the way the agent's own git will run it.
     const armed = guard ? await armPushGuard(guard, probeHooks) : null;
-    if (armed?.replaced) guardReplaced(task, update, plan.note);
+    if (armed?.replaced) guardReplaced(task, update, addDetail);
     // The window the push check reads the clone's reflog in: from just before the agent starts to after it ends.
     let pushStart: PushCheckStart | null = null;
     if (task && where.pushTo && access === "edit") {
@@ -822,7 +828,7 @@ export function createSailRunner(deps: {
           branch: where.pushTo,
         });
       } catch (error) {
-        update({ detail: [plan.note, pushCheckUnknown([messageOf(error)])].filter(Boolean).join("\n") });
+        addDetail([pushCheckUnknown([messageOf(error)])]);
       }
     }
     try {
@@ -849,11 +855,12 @@ export function createSailRunner(deps: {
         // Right before the agent's process is created, after its tools and MCP setup (ADR 0048).
         ...(beforeStart ? { beforeStart } : {}),
         onSessionId: found,
+        onNote: (note) => addDetail([note]),
         ...(request.runTools ? { runTools: { runId: request.run.id, scope: request.runTools } } : {}),
       });
       if (outcome.costUsd !== null) update({ costUsd: outcome.costUsd });
       // How the driver ran it (a conversation that can't be reopened, tool calls it refused), after the model's note.
-      if (outcome.notes?.length) update({ detail: [plan.note, ...outcome.notes].filter(Boolean).join("\n") });
+      if (outcome.notes?.length) addDetail(outcome.notes);
       // A run whose session keeps a transcript is read from it; one that keeps none is stored from its own output.
       try {
         await deps.services().usage.recordRun({
@@ -876,13 +883,13 @@ export function createSailRunner(deps: {
       // However the run ended: a hook installer the agent ran may have written over the folder guard's pre-push.
       if (guard) {
         try {
-          if (checkPushGuard(guard, armed?.mode) && !armed?.replaced) guardReplaced(task, update, plan.note);
+          if (checkPushGuard(guard, armed?.mode) && !armed?.replaced) guardReplaced(task, update, addDetail);
         } catch (error) {
           // Something took the guard away and it couldn't be put back: as much a reason to look as a replaced one.
-          guardReplaced(task, update, plan.note, guardLostNote(messageOf(error)));
+          guardReplaced(task, update, addDetail, guardLostNote(messageOf(error)));
         }
       }
-      if (pushStart) await checkPushes(where.cwd, pushStart, task, update, plan.note);
+      if (pushStart) await checkPushes(where.cwd, pushStart, task, update, addDetail);
     }
   };
 
@@ -895,12 +902,12 @@ export function createSailRunner(deps: {
     start: PushCheckStart,
     task: TaskSummary | null,
     update: (patch: RunPatch) => void,
-    detail: string,
+    addDetail: AddDetail,
   ) => {
     let unknown: string[];
     try {
       const checked = await checkRunPushes(runGit, cwd, start);
-      if (checked.flagged.length > 0) flagRun(task, update, pushCheckNote(checked.flagged));
+      if (checked.flagged.length > 0) flagRun(task, update, addDetail, pushCheckNote(checked.flagged));
       unknown = checked.unknown;
     } catch (error) {
       unknown = [messageOf(error)];
@@ -908,7 +915,7 @@ export function createSailRunner(deps: {
     if (unknown.length === 0) return;
     const note = pushCheckUnknown(unknown);
     log.warn(`[sail] ${task ? taskLabel(task) : "a run with no task"}: ${note}`);
-    update({ detail: [detail, note].filter(Boolean).join("\n") });
+    addDetail([note]);
   };
 
   const startHeadless = async (

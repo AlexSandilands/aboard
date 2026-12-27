@@ -7,6 +7,7 @@ import { RUN_TOKEN_ENV, type HookSlice, type RunToolScope } from "../../mcp/runT
 import {
   BOARD_TOKEN_ENV,
   boardMcpConfig,
+  headlessEnvironment,
   keepsUserMcpServers,
   mcpWaitEnv,
   runHeadlessAgent,
@@ -57,6 +58,11 @@ export interface HeadlessRunJob {
   beforeStart?: () => Promise<void>;
   /** Called once as soon as the run's session id is known (for drivers whose CLI picks its own). */
   onSessionId?: (sessionId: string) => void;
+  /**
+   * Called with what the run's owner should know about how it is held (its file reads aren't confined, and why), before
+   * the agent's process is created: a run that then fails, times out or is stopped was held that way too.
+   */
+  onNote?: (note: string) => void;
   /** Board-served run tools (`/mcp/run`) the executor mints before the run and revokes when it ends. */
   runTools?: { runId?: string; scope: RunToolScope };
   /**
@@ -82,10 +88,11 @@ export interface HeadlessExecutorDeps {
   /** Resolves a harness to its driver; defaults to `headlessDriverFor`. */
   driverFor?: (harness: AgentHarness) => HeadlessDriver;
   /**
-   * What a driver's CLI prints for `--version`, asked before a run whose lockdown depends on it (`confinesReads`).
-   * Defaults to the CLI itself, or to null beside a fake `runAgent`, where there is no CLI to ask.
+   * What a driver's CLI prints for `--version`, asked before a run whose lockdown depends on it (`confinesReads`), with
+   * the job's CLI, folder and environment, so the CLI that answers is the one that runs. Defaults to the CLI
+   * itself, or to null beside a fake `runAgent`, where there is no CLI to ask.
    */
-  cliVersion?: (driver: HeadlessDriver, cli: string | null) => Promise<string | null>;
+  cliVersion?: (driver: HeadlessDriver, job: Pick<HeadlessRunJob, "cli" | "cwd" | "env">) => Promise<string | null>;
   /** The platform the runs are on; this process's by default. */
   platform?: NodeJS.Platform;
   /** Finds the git folder of a run's checkout (`sharedGitFolder`). */
@@ -113,11 +120,14 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
   const realProcess = deps.runAgent === undefined;
   const platform = deps.platform ?? process.platform;
   const runGit = deps.runGit ?? defaultRunGit;
-  const cliVersion =
+  const cliVersion: NonNullable<HeadlessExecutorDeps["cliVersion"]> =
     deps.cliVersion ??
     (realProcess
-      ? async (driver: HeadlessDriver, cli: string | null) =>
-          executableVersion(cliPath(cli, driver.command, driver.label), driver.label)
+      ? async (driver, { cli, cwd, env }) =>
+          executableVersion(cliPath(cli, driver.command, driver.label), driver.label, {
+            cwd,
+            env: headlessEnvironment(env),
+          })
       : () => Promise.resolve(null));
 
   /**
@@ -130,17 +140,19 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
     job: HeadlessRunJob,
     input: AgentArgsInput,
     readDirs: readonly string[],
-  ): Promise<{ confinedReads?: AgentArgsInput["confinedReads"]; note?: string }> => {
-    const version = () => cliVersion(driver, job.cli);
+  ): Promise<AgentArgsInput["confinedReads"]> => {
+    const version = () => cliVersion(driver, job);
     const answer = await driver.confinesReads?.({ input, platform, version });
     if (!answer?.confined) {
-      if (!answer?.why) return {};
-      log.warn(`[headless] ${answer.why}`);
-      return { note: answer.why };
+      if (answer?.why) {
+        log.warn(`[headless] ${answer.why}`);
+        job.onNote?.(answer.why);
+      }
+      return undefined;
     }
-    if (input.untrusted) return { confinedReads: { alsoRead: [] } };
+    if (input.untrusted) return { alsoRead: [] };
     const gitFolder = await sharedGitFolder(runGit, job.cwd);
-    return { confinedReads: { alsoRead: await bothSpellings([...(gitFolder ? [gitFolder] : []), ...readDirs]) } };
+    return { alsoRead: await bothSpellings([...(gitFolder ? [gitFolder] : []), ...readDirs]) };
   };
 
   /**
@@ -250,7 +262,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
       const refusal =
         own && deps.userHome ? await driver.ownMcpRefusal?.({ input: argsInput, userHome: deps.userHome }) : null;
       if (refusal) throw new Error(refusal);
-      const { confinedReads: confined, note: unconfined } = await confinedReads(driver, job, argsInput, readDirs);
+      const confined = await confinedReads(driver, job, argsInput, readDirs);
       if (confined) argsInput.confinedReads = confined;
       const env: Record<string, string> = {
         ...job.env,
@@ -342,7 +354,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
       const outcome = driver.parse(stdout, argsInput.outputSchema);
       // A run whose id came only in its final output (a fake, or a line the stream split oddly) is still linked.
       if (outcome.sessionId && !driver.capabilities.presetSessionId) reportSessionId?.(outcome.sessionId);
-      return unconfined ? { ...outcome, notes: [...(outcome.notes ?? []), unconfined] } : outcome;
+      return outcome;
     } finally {
       await tools?.release();
       await own?.release();
@@ -411,6 +423,7 @@ export function noToolsFallback(job: HeadlessRunJob, cwd: string): HeadlessRunJo
     ...(job.env ? { env: job.env } : {}),
     ...(job.signal ? { signal: job.signal } : {}),
     ...(job.onSessionId ? { onSessionId: job.onSessionId } : {}),
+    ...(job.onNote ? { onNote: job.onNote } : {}),
     // Still asked right before the process: a machine's start lease and Start planned's last word (ADR 0048).
     ...(job.beforeStart ? { beforeStart: job.beforeStart } : {}),
   };

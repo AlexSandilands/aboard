@@ -1,6 +1,6 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { z } from "zod";
 import { childEnvironment } from "../childEnv.ts";
@@ -14,7 +14,9 @@ export const VERSION_TIMEOUT_MS = 15_000;
 
 /**
  * Resolves a command name to an executable path the way the shell would, so it can be spawned without a shell
- * (no quoting of the JSON schema argument, no command injection). Paths are returned as given when they exist.
+ * (no quoting of the JSON schema argument, no command injection). An absolute path is returned as given when it exists;
+ * a relative one, set by the user or found through a relative PATH entry, is made absolute from the server's folder,
+ * where it was looked up: spawned as it is, it would name a file in the run's own folder, which a checkout can supply.
  */
 export function resolveExecutable(
   command: string,
@@ -25,13 +27,15 @@ export function resolveExecutable(
   // `.cmd` shim, and only the shim can be spawned.
   const exts = platform === "win32" ? [...(env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";").filter(Boolean), ""] : [""];
   const candidates = (base: string) => exts.map((ext) => base + ext);
+  const absolute = (path: string) => (isAbsolute(path) ? path : resolvePath(path));
   if (isAbsolute(command) || command.includes("/") || command.includes("\\")) {
-    return candidates(command).find((c) => existsSync(c)) ?? null;
+    const found = candidates(command).find((c) => existsSync(c));
+    return found ? absolute(found) : null;
   }
   for (const dir of (env.PATH ?? env.Path ?? "").split(delimiter)) {
     if (!dir) continue;
     const found = candidates(join(dir, command)).find((c) => existsSync(c));
-    if (found) return found;
+    if (found) return absolute(found);
   }
   return null;
 }
@@ -341,9 +345,20 @@ export async function claudeOutput(
   return result.stdout;
 }
 
-/** `<exe> --version` for any CLI (Claude Code, Codex, Copilot): the first line it prints. Throws when it can't run. */
-export async function executableVersion(exe: string, label?: string): Promise<string> {
-  const result = await runCli(exe, ["--version"], { timeoutMs: VERSION_TIMEOUT_MS, ...(label ? { label } : {}) });
+/**
+ * `<exe> --version` for any CLI (Claude Code, Codex, Copilot): the first line it prints. Throws when it can't run.
+ * `where` asks it as a run there would start it: a version manager's wrapper picks the CLI by folder and environment.
+ */
+export async function executableVersion(
+  exe: string,
+  label?: string,
+  where: { cwd?: string; env?: NodeJS.ProcessEnv } = {},
+): Promise<string> {
+  const result = await runCli(exe, ["--version"], {
+    ...where,
+    timeoutMs: VERSION_TIMEOUT_MS,
+    ...(label ? { label } : {}),
+  });
   if (result.code !== 0) throw new Error(result.stderr.trim() || `exited with code ${result.code}`);
   return result.stdout.trim().split(/\r?\n/)[0] ?? "";
 }

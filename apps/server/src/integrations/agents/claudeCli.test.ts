@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
@@ -40,6 +40,13 @@ describe("claude CLI", () => {
     const env = { PATH: dir, PATHEXT: ".EXE;.cmd" };
     expect(resolveExecutable("copilot", env, "win32")?.toLowerCase()).toBe(join(dir, "copilot.cmd").toLowerCase());
     expect(resolveExecutable("copilot", env, "linux")).toBe(join(dir, "copilot"));
+  });
+  it("makes a relative path absolute, so the folder a CLI is started in can't supply another file for it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "headless-"));
+    writeFileSync(join(dir, "codex"), "");
+    const from = relative(process.cwd(), dir);
+    expect(resolveExecutable(join(from, "codex"), {}, "linux")).toBe(join(dir, "codex"));
+    expect(resolveExecutable("codex", { PATH: from }, "linux")).toBe(join(dir, "codex"));
   });
   describe("the command line for a Windows shim", () => {
     const shim = "C:\\Program Files\\nodejs\\claude.cmd";

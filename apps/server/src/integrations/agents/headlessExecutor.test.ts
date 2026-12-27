@@ -494,10 +494,13 @@ describe("confining Codex's file reads", () => {
   const setup = (version: () => Promise<string | null>, platform: NodeJS.Platform = "linux") => {
     const seen: string[][] = [];
     const warnings: string[] = [];
-    const notes: Array<string[] | undefined> = [];
+    const notes: string[] = [];
+    /** What had been said on the run each time the CLI was started. */
+    const notesAtStart: string[][] = [];
     const executor = createHeadlessExecutor({
       runAgent: async (job) => {
         seen.push(job.args);
+        notesAtStart.push([...notes]);
         return answered;
       },
       cliVersion: version,
@@ -505,18 +508,18 @@ describe("confining Codex's file reads", () => {
       log: { ...console, warn: (message: string) => void warnings.push(message) },
     });
     const run = async (cwd: string, extra: Partial<AgentArgsInput>, readDirs: string[] = []) => {
-      const outcome = await executor.run(codexDriver, {
+      await executor.run(codexDriver, {
         cli: null,
         cwd,
+        onNote: (note) => void notes.push(note),
         readDirs,
         prompt: "p",
         timeoutMs: 5_000,
         input: { access: "read-only", sessionId: "", model: null, defaultBranch: null, ...extra },
       });
-      notes.push(outcome.notes);
       return seen.at(-1)!;
     };
-    return { run, warnings, notes };
+    return { run, warnings, notes, notesAtStart };
   };
   const tried = () => Promise.resolve("codex-cli 0.180.0");
   /** The folders the profile lets the run read, or null when it runs in the read-only sandbox. */
@@ -571,16 +574,21 @@ describe("confining Codex's file reads", () => {
       [() => Promise.reject(new Error("no such file")), "no such file"],
     ];
     for (const [version, why] of unconfined) {
-      const { run, warnings, notes } = setup(version);
+      const { run, warnings, notesAtStart } = setup(version);
       expect(readable(await run(worktree, { untrusted: true }))).toBeNull();
       expect(warnings).toEqual([expect.stringContaining(why)]);
-      expect(notes).toEqual([[expect.stringContaining(why)]]);
+      // Before the CLI starts, so a run that never comes back says it too.
+      expect(notesAtStart).toEqual([[expect.stringContaining(why)]]);
     }
+    // A no-tools run is another job, made by the seam.
+    const noTools = setup(() => Promise.resolve("codex-cli 0.179.0"));
+    await noTools.run(worktree, { access: "none" });
+    expect(noTools.notesAtStart).toEqual([[expect.stringContaining("0.179.0")]]);
     const mac = setup(tried, "darwin");
     expect(readable(await mac.run(worktree, { untrusted: true }))).toBeNull();
     const confined = setup(tried);
     await confined.run(worktree, { untrusted: true });
-    expect([mac.notes, mac.warnings, confined.notes, confined.warnings]).toEqual([[undefined], [], [undefined], []]);
+    expect([mac.notes, mac.warnings, confined.notes, confined.warnings]).toEqual([[], [], [], []]);
   });
 
   // A shell script stands in for the CLI, so not on Windows, where no run takes the profile anyway.
@@ -608,6 +616,39 @@ describe("confining Codex's file reads", () => {
     expect(readable(await argsWith("codex-cli 0.180.0"))).toEqual(OWN);
     expect(readable(await argsWith("codex-cli 0.179.0"))).toBeNull();
   });
+
+  // A version manager's wrapper: which Codex it starts depends on the folder and the environment it is started in.
+  it.skipIf(process.platform === "win32")(
+    "asks the version of the CLI the run's folder and environment pick",
+    async () => {
+      const cli = join(fx.root, "codex-wrapper");
+      const events = join(fx.root, "events");
+      writeFileSync(events, answered);
+      writeFileSync(
+        cli,
+        `#!/bin/sh\nversion="\${PICKED:-$(cat .codex-version 2>/dev/null || echo none)}"\nif [ "$1" = --version ]; then echo "codex-cli $version"; exit 0; fi\ncat > /dev/null\nprintf '%s\\n' "$version" "$@" > "${join(fx.root, "argv")}"\ncat "${events}"\n`,
+      );
+      chmodSync(cli, 0o755);
+      const executor = createHeadlessExecutor({ platform: "linux", log: { ...console, warn: () => {} } });
+      const ranIn = async (picks: string, env?: Record<string, string>) => {
+        const cwd = mkdtempSync(join(fx.root, "picks-"));
+        writeFileSync(join(cwd, ".codex-version"), picks);
+        await executor.run(codexDriver, {
+          cli,
+          cwd,
+          prompt: "p",
+          timeoutMs: PROCESS_TEST_TIMEOUT,
+          ...(env ? { env } : {}),
+          input: { access: "read-only", untrusted: true, sessionId: "", model: null, defaultBranch: null },
+        });
+        const [version, ...args] = readFileSync(join(fx.root, "argv"), "utf8").split("\n");
+        return { version, confined: readable(args) !== null };
+      };
+      expect(await ranIn("0.180.0")).toEqual({ version: "0.180.0", confined: true });
+      expect(await ranIn("0.179.0")).toEqual({ version: "0.179.0", confined: false });
+      expect(await ranIn("0.180.0", { PICKED: "0.179.0" })).toEqual({ version: "0.179.0", confined: false });
+    },
+  );
 
   it("keeps the read-only sandbox for a run that keeps the user's config", async () => {
     const { run } = setup(tried);

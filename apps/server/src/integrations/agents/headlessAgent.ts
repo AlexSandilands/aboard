@@ -446,7 +446,7 @@ export interface HeadlessDriver {
    * Whether this run's file reads can be held to named folders, for a CLI where that depends on the machine and its
    * version. The executor asks before each run and sets `confinedReads` on a yes. `version` is what `--version` prints,
    * and throws when it can't be read. A `why` is a no that the run's lockdown note doesn't explain, because it is about
-   * the CLI found here: the executor puts it on the run and in the log.
+   * the CLI found here: the executor tells the run (`onNote`) and the log before the CLI starts.
    */
   confinesReads?: (ctx: {
     input: AgentArgsInput;
@@ -491,6 +491,9 @@ export const claudeDriver: ArgvHeadlessDriver = {
 /** Runs one headless agent to the end and returns its stdout. */
 export type RunAgent = (job: AgentJob) => Promise<string>;
 
-export const runHeadlessAgent: RunAgent = (job) =>
+export const runHeadlessAgent: RunAgent = (job) => runClaude({ ...job, env: headlessEnvironment(job.env) });
+
+/** The environment a headless CLI is started in, with the job's own variables. */
+export const headlessEnvironment = (extra?: Record<string, string>): Record<string, string> =>
   // A missing credential must fail the push instead of waiting for input nobody will type.
-  runClaude({ ...job, env: childEnvironment({ ...job.env, GIT_TERMINAL_PROMPT: "0" }) });
+  childEnvironment({ ...extra, GIT_TERMINAL_PROMPT: "0" });

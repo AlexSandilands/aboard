@@ -805,7 +805,7 @@ head>`, ignoring case): when the file differs, or the PR touches a file it names
   both run headless. Its timeout is the board's [agent defaults](#agent-defaults) unless it overrides
   them, and it follows the **Review skill**
   chosen (the built-in `aboard-review` by default; another is inlined into the prompt as the board holds it, [the board's skills](mcp.md#the-boards-skills);
-  the built-in one stands in for a skill only a machine has, which the reviewer can't read). The prompt calls the
+  the built-in one stands in for a skill only a machine has, which the reviewer can't count on reading). The prompt calls the
   PR's text untrusted, and says nothing is recorded on the board. The reviewer has no board tools, so the prompt's
   **The task** section (`taskSection`) carries the spec it judges against: the task's description, plan context and
   plan (a checklist with each step's status and notes), each fenced and cut at 16k, 8k and 12k characters. It also
@@ -2476,7 +2476,10 @@ and keeps every server on an edit run; it runs such automations anyway, with the
     `sandbox_mode` in any config Codex loads makes it ignore the profile, without saying so.
   - **Everything else keeps `--sandbox read-only`**, an unreadable version included, and so the
     [note](#lockdown-notes). On Linux, where the note reads as if the run was confined, an older or unreadable version is
-    also said on the run (its detail, where it has one) and in the server's log. The grade stays relaxed for that reason: it can't tell which machine and
+    also said on the run (its detail, where it has one) and in the server's log, before Codex starts (`onNote`), so a run
+    that fails, times out or is stopped says it too. The version is asked with the run's own CLI, folder and environment:
+    a version manager's wrapper can pick another Codex in another folder. A relative CLI path is made absolute from the
+    server's folder first (`resolveExecutable`), so a checkout can't supply the Codex that answers or runs. The grade stays relaxed for that reason: it can't tell which machine and
     version a run will meet.
   - **What it may read besides its folder** (`confinedReads`, `headlessExecutor.ts`). An isolated run, which reads the
     user's own work: the job's `readDirs` (the task's screenshots) and, in a linked worktree, the git folder it shares
