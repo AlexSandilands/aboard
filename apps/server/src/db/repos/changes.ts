@@ -10,7 +10,14 @@ export interface Changes {
    * Runs writes that leave the stamp as it is. Only for what nothing kept under the stamp shows, neither a task's summary
    * nor a backup: when a machine was last heard of, say, which is written every half minute.
    */
-  quietly<T>(write: () => T): T;
+  quietly: <T>(write: () => T) => T;
+  /**
+   * The same for what only this task's own summary shows, and no backup has: when a link of it was last checked, say.
+   * `ofTask` tells what was kept of the task from what it is now.
+   */
+  quietlyFor: <T>(taskId: string, write: () => T) => T;
+  /** Another number after every `quietlyFor` this task, to be compared together with the stamp. */
+  ofTask: (taskId: string) => number;
 }
 
 const known = new WeakMap<Db, Changes>();
@@ -24,6 +31,16 @@ export function changesIn(db: Db): Changes {
   const committed = db.prepare("PRAGMA data_version");
   const rows = () => (written.get() as { n: number }).n;
   let quiet = 0;
+  const perTask = new Map<string, number>();
+  const quietly = <T>(write: () => T): T => {
+    const [before, already] = [rows(), quiet];
+    try {
+      return write();
+    } finally {
+      // Those of a quiet write within this one are counted already.
+      quiet = already + rows() - before;
+    }
+  };
   const changes: Changes = Object.assign(
     () => {
       if (db.isTransaction) return null;
@@ -31,14 +48,13 @@ export function changesIn(db: Db): Changes {
       return `${rows() - quiet}.${version}`;
     },
     {
-      quietly<T>(write: () => T): T {
-        const before = rows();
-        try {
-          return write();
-        } finally {
-          quiet += rows() - before;
-        }
+      quietly,
+      quietlyFor<T>(taskId: string, write: () => T): T {
+        // Counted also when it is rolled back, which only has the task read again.
+        perTask.set(taskId, (perTask.get(taskId) ?? 0) + 1);
+        return quietly(write);
       },
+      ofTask: (taskId: string) => perTask.get(taskId) ?? 0,
     },
   );
   known.set(db, changes);

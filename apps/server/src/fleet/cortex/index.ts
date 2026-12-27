@@ -296,6 +296,26 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       : null;
   };
   const changed = () => deps.bus.publish({ type: "fleet.changed" });
+  /** What an automation can go by of each machine, as it was when the machine last answered. */
+  const toldOf = new Map<string, string>();
+  /**
+   * After a machine answered, every half minute. The pages always read it again, for when it was last heard from; Sail
+   * only looks at the whole board when there is something else to tell, its free slots included.
+   */
+  const heardFrom = (entry: Live, { lastSeenAt: _shown, ...record }: MachineRecord) => {
+    const now = JSON.stringify([
+      record,
+      entry.status,
+      entry.capabilities,
+      entry.updatesWithApp,
+      entry.update,
+      entry.link.state().connection,
+      readings.get(record.id)?.reading.freeSlots,
+    ]);
+    const same = toldOf.get(record.id) === now;
+    toldOf.set(record.id, now);
+    deps.bus.publish({ type: "fleet.changed", ...(same ? { onlyShown: true } : {}) });
+  };
   const targetOf = (machine: MachineRecord, url: string): MachineTarget => ({ instanceId: machine.instanceId, url });
 
   /** Runs the machine itself says are going count too: the board may not have heard of one yet. */
@@ -534,7 +554,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
         `${machine.name} runs ${descriptor.version}${machine.version ? ` (was ${machine.version})` : ""}`,
       );
     }
-    fleet().observe(id, {
+    const observed = fleet().observe(id, {
       version: descriptor.version,
       protocolVersion: descriptor.protocolVersion,
       platform: status?.platform ?? null,
@@ -560,7 +580,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     ) {
       await sendUpdate(machine, url, false);
     }
-    changed();
+    if (observed) heardFrom(entry, observed);
+    else changed();
     if (status && descriptor.capabilities.includes("folderRemotes")) await noticeRemotes(machine, url);
   }
 
@@ -764,6 +785,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     // And its runs going as the board last heard: nothing will end them now.
     deps.services().sail.endMachineRuns(id, `${machine.name} was removed before this run finished`);
     fleet().remove(id);
+    toldOf.delete(id);
     changed();
   }
 

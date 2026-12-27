@@ -539,6 +539,7 @@ export function createSailEngine(deps: {
       unsubscribe = deps.bus.subscribe((event) => {
         // Notifications are the board telling the user something, not a change an automation could act on.
         if (own > 0 || IGNORED_EVENTS.has(event.type)) return;
+        if (event.type === "fleet.changed" && event.onlyShown) return;
         schedule();
       });
       timer = setInterval(() => void pass(), tickMs);

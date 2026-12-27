@@ -612,7 +612,9 @@ export function createHoldsService(
           cursor = stored.id;
           applied += 1;
         }
-        holds.setSync({ machineId, epoch: response.epoch, appliedLogId: cursor });
+        // Each machine is asked every few seconds, and mostly has nothing new.
+        if (sync.epoch !== response.epoch || sync.appliedLogId !== cursor)
+          holds.setSync({ machineId, epoch: response.epoch, appliedLogId: cursor });
         // What the machine lost stays until it has been told and has answered (gaveUp), never by a read of its log.
         return { applied, appliedLogId: cursor, error, more: error === null && cursor < response.head };
       };

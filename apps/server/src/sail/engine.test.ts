@@ -1016,8 +1016,8 @@ describe("failures and attention", () => {
 describe("events", () => {
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  it("passes after board changes, but not after changes it made itself", async () => {
-    const { s, engine, task, checks } = setup();
+  it("passes after board changes, but not after changes it made itself or that are only shown", async () => {
+    const { s, bus, engine, task, checks } = setup();
     s.sail.setScope("board", null, "noop", { mode: "on" });
     engine.start();
     await wait(40);
@@ -1032,6 +1032,15 @@ describe("events", () => {
     await wait(40);
     await engine.idle();
     expect(checks()).toBe(2);
+
+    // A machine was heard from, which the pages show and nothing here goes by; then one that has room again.
+    bus.publish({ type: "fleet.changed", onlyShown: true });
+    await wait(40);
+    expect(checks()).toBe(2);
+    bus.publish({ type: "fleet.changed" });
+    await wait(40);
+    await engine.idle();
+    expect(checks()).toBe(3);
   });
 });
 

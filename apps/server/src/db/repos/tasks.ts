@@ -25,15 +25,10 @@ import type {
 import { parseJson } from "../database.ts";
 import { jsonList, type Sql } from "./sql.ts";
 
-const parseMovedTo = (json: string | null): MovedTo | null => {
-  const parsed = MovedTo.safeParse(parseJson(json));
-  return parsed.success ? parsed.data : null;
-};
-
-const parseMovedFrom = (json: string | null): MovedFrom | null => {
-  const parsed = MovedFrom.safeParse(parseJson(json));
-  return parsed.success ? parsed.data : null;
-};
+/** A JSON column, or null when it is empty or none of the shape (a hand-edited database). */
+const stored = <T extends z.ZodType>(schema: T, json: string | null): z.infer<T> | null =>
+  // Most are empty, and zod's error for each cost a third of the time it takes to read a board.
+  json === null ? null : (schema.safeParse(parseJson(json)).data ?? null);
 
 /** A tasks row in domain shape. */
 export interface TaskRecord {
@@ -182,12 +177,6 @@ interface TaskRow {
   approval_json: string | null;
 }
 
-/** A stored reviewers override, or null when it is none of the shapes (a hand-edited database). */
-const parsePrReviewers = (json: string | null): TaskPrReviewers | null => {
-  const parsed = TaskPrReviewers.safeParse(parseJson(json));
-  return parsed.success ? parsed.data : null;
-};
-
 const toRecord = (r: TaskRow): TaskRecord => ({
   id: r.id,
   number: r.number,
@@ -208,8 +197,8 @@ const toRecord = (r: TaskRow): TaskRecord => ({
   resolution: r.resolution,
   resolvedByTaskId: r.resolved_by_task_id,
   autoReview: r.auto_review === null ? null : r.auto_review !== 0,
-  reviewModel: overrideValue(parseModelChoice(parseJson(r.review_model_json))),
-  prReviewers: parsePrReviewers(r.pr_reviewers_json),
+  reviewModel: r.review_model_json ? overrideValue(parseModelChoice(parseJson(r.review_model_json))) : null,
+  prReviewers: stored(TaskPrReviewers, r.pr_reviewers_json),
   operationModels: readTaskOperationModels(parseJson(r.operation_models_json)),
   sail: r.sail === null ? null : r.sail !== 0,
   autoMerge: r.auto_merge === null ? null : r.auto_merge !== 0,
@@ -226,18 +215,18 @@ const toRecord = (r: TaskRow): TaskRecord => ({
   integrationBranchAdopted: r.integration_branch_adopted !== 0,
   targetBranch: r.target_branch,
   integrationMergedAt: r.integration_merged_at,
-  movedTo: parseMovedTo(r.moved_to_json),
-  movedFrom: parseMovedFrom(r.moved_from_json ?? null),
+  movedTo: stored(MovedTo, r.moved_to_json),
+  movedFrom: stored(MovedFrom, r.moved_from_json ?? null),
   deletedAt: r.deleted_at,
   runOn: r.run_on,
   ranOn:
     r.ran_on_machine_name !== null
       ? { machineId: r.ran_on_machine_id, name: r.ran_on_machine_name, prefix: r.ran_on_machine_prefix ?? "" }
       : null,
-  workingBranch: WorkingBranch.safeParse(parseJson(r.working_branch_json)).data ?? null,
-  origin: TaskOrigin.safeParse(parseJson(r.origin_json)).data ?? null,
+  workingBranch: stored(WorkingBranch, r.working_branch_json),
+  origin: stored(TaskOrigin, r.origin_json),
   // One that can't be read is none: the task waits for the owner rather than start on it.
-  approval: StoredApproval.safeParse(parseJson(r.approval_json)).data ?? null,
+  approval: stored(StoredApproval, r.approval_json),
 });
 
 const toRow = (t: TaskRecord): TaskRow => ({

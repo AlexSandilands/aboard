@@ -964,8 +964,12 @@ export const BoardEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("time_zone.changed"), timeZone: TimeZone }),
   /** The whole board was replaced (restored from a backup); clients refetch everything. */
   z.object({ type: z.literal("board.reset") }),
-  /** A connected machine was added, changed or removed, or its connection changed; Settings refetches the list. */
-  z.object({ type: z.literal("fleet.changed") }),
+  /**
+   * A connected machine was added, changed or removed, or its connection changed; Settings refetches the list.
+   * `onlyShown` when an automation can't go by what changed, as when a machine was last heard from: Sail doesn't look
+   * at the board for it.
+   */
+  z.object({ type: z.literal("fleet.changed"), onlyShown: z.literal(true).optional() }),
   /** One of the server's boards was made, changed, archived, restored or deleted; sent to every board's pages. */
   z.object({ type: z.literal("boards.changed") }),
   /**

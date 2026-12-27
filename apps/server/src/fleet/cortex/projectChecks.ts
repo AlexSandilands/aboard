@@ -83,7 +83,8 @@ export function createProjectChecks(deps: {
   const now = deps.now ?? Date.now;
   const entries = new Map<string, Entry>();
   const key = (machineId: string, projectId: string) => `${machineId}\0${projectId}`;
-  const changed = () => deps.bus.publish({ type: "fleet.changed" });
+  // They are shown, and no more: nothing Sail does waits for one, and each project's run again every few minutes.
+  const changed = () => deps.bus.publish({ type: "fleet.changed", onlyShown: true });
   let timer: NodeJS.Timeout | null = null;
 
   const entryOf = (machineId: string, projectId: string): Entry => {

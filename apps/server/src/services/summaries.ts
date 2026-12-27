@@ -23,6 +23,7 @@ import {
   type TaskImport,
   type TaskRelation,
   type TaskReview,
+  type TaskStatus,
   type TaskSummary,
   type IntegrationMerge,
   type TaskLink,
@@ -120,27 +121,51 @@ function lastWorkIn(repos: Repos, epic: TaskRecord, ofProject: (link: TaskLink) 
   return lastMergeInto(epic.integrationBranch, repos.links.forTasks(children).map(toLink).filter(ofProject));
 }
 
-/** What was assembled since the database last changed, per board. */
-const kept = new WeakMap<Repos, { stamp: string; tasks: Map<string, AssembledTask> }>();
+interface Kept {
+  stamp: string;
+  tasks: Map<string, { task: AssembledTask; written: number }>;
+  /** Every task that isn't archived, in lane order. */
+  listed: TaskRecord[] | null;
+}
+
+/** What was read since the database last changed, per board. */
+const kept = new WeakMap<Repos, Kept>();
+
+/** Null inside a write: what it did so far may be rolled back. */
+function keptNow(repos: Repos): Kept | null {
+  const stamp = repos.changes();
+  if (stamp === null) return null;
+  let now = kept.get(repos);
+  if (now?.stamp !== stamp) {
+    now = { stamp, tasks: new Map(), listed: null };
+    kept.set(repos, now);
+  }
+  return now;
+}
 
 /**
  * Summaries (and ordered phases) for many tasks, in the order of `records`. Kept until anything in the database changes:
  * a pass of Sail asks for a whole project once per automation, and most passes find that nothing did. They are made of
- * the database alone, so its stamp is all there is to compare. Shared between callers, so never change one.
+ * the database alone, so its stamp is all there is to compare, with the task's own count for what is written of it
+ * quietly (db/repos/changes.ts). Shared between callers, so never change one.
  */
 export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]): Map<string, AssembledTask> {
-  const stamp = repos.changes();
-  // Inside a write: what it did so far may be rolled back.
-  if (stamp === null) return assemble(repos, records);
-  let now = kept.get(repos);
-  if (now?.stamp !== stamp) {
-    now = { stamp, tasks: new Map() };
-    kept.set(repos, now);
-  }
+  const now = keptNow(repos);
+  if (!now) return assemble(repos, records);
   const { tasks } = now;
-  const missing = records.filter((r) => !tasks.has(r.id));
-  for (const [id, task] of assemble(repos, missing)) tasks.set(id, task);
-  return new Map(records.map((r) => [r.id, tasks.get(r.id)!]));
+  const missing = records.filter((r) => tasks.get(r.id)?.written !== repos.changes.ofTask(r.id));
+  for (const [id, task] of assemble(repos, missing)) tasks.set(id, { task, written: repos.changes.ofTask(id) });
+  return new Map(records.map((r) => [r.id, tasks.get(r.id)!.task]));
+}
+
+/** The tasks that aren't archived, in lane order, kept as their summaries are: don't change them either. */
+export function listTasks(repos: Repos, filter: { projectId?: string; status?: TaskStatus } = {}): TaskRecord[] {
+  const now = keptNow(repos);
+  if (!now) return repos.tasks.list(filter);
+  now.listed ??= repos.tasks.list();
+  return now.listed.filter(
+    (t) => (!filter.projectId || t.projectId === filter.projectId) && (!filter.status || t.status === filter.status),
+  );
 }
 
 /** Builds them with a fixed number of queries. */

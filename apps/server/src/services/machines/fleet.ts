@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
   alwaysOnFrom,
   lastDays,
@@ -19,7 +20,7 @@ import type { MachineRecord } from "../../db/repos/fleet.ts";
 import { sharedFieldsOf, type MachineSwitch, type ServerMachineRecord } from "../../db/repos/serverMachines.ts";
 import { AppError, notFound } from "../../errors.ts";
 import type { Core } from "../core.ts";
-import { assembleSummaries } from "../summaries.ts";
+import { assembleSummaries, listTasks } from "../summaries.ts";
 
 // The machines a board is connected to, as stored (docs/features/fleet.md#connecting-a-machine): who each
 // is, its prefix and its routes. Reaching them is fleet/cortex; this is only what is remembered.
@@ -174,6 +175,17 @@ export function createFleetService(
     if (!machine) throw notFound("Machine", id);
     return machine;
   };
+  /**
+   * Stores a machine just heard from, as `next`. Mostly nothing of it is new but the time, twice a minute for each
+   * machine, which no task's summary shows and no backup has.
+   */
+  const keepSeen = (before: MachineRecord, next: MachineRecord): MachineRecord => {
+    const seen = { ...next, lastSeenAt: core.now().toISOString() };
+    const store = () => repo.update(seen);
+    if (isDeepStrictEqual(before, next)) core.repos.changes.quietly(store);
+    else store();
+    return seen;
+  };
   const prefixes = (exceptId?: string) =>
     repo
       .all()
@@ -194,7 +206,7 @@ export function createFleetService(
     if (!core.repos.inCloud || repo.all().length > 2) return;
     // Only the board's lanes: an archived project's tasks aren't on it (services/board.ts).
     const lanes = new Set(core.repos.projects.list(false).map((p) => p.id));
-    const planned = core.repos.tasks.list({ status: "planned" }).filter((t) => lanes.has(t.projectId));
+    const planned = listTasks(core.repos, { status: "planned" }).filter((t) => lanes.has(t.projectId));
     for (const { summary } of assembleSummaries(core.repos, planned).values()) {
       // Paired as every write's are: an open panel reads its task again on the second, its flags with it.
       core.bus.publish({ type: "task.upserted", task: summary });
@@ -300,22 +312,21 @@ export function createFleetService(
           logins: seen.logins ?? machine.logins,
           timeZone: seen.timeZone ?? machine.timeZone,
           kind: seen.kind ?? machine.kind,
-          lastSeenAt: core.now().toISOString(),
         };
-        repo.update(next);
-        return next;
+        return keepSeen(machine, next);
       });
     },
 
     noteUptime(online, watchedMs, at) {
       const day = at.toISOString().slice(0, 10);
-      core.write(() => {
+      const store = () => {
         for (const machine of repo.all()) {
           core.repos.machineUptime.add(machine.id, day, Math.min(watchedMs, online.get(machine.id) ?? 0), watchedMs);
         }
         // A week is more than the pick reads.
         core.repos.machineUptime.prune(lastDays(day, 7).at(-1)!);
-      });
+      };
+      core.write(() => core.repos.changes.quietly(store));
     },
 
     alwaysOn(id, at) {
@@ -326,7 +337,7 @@ export function createFleetService(
     seen(id) {
       core.write(() => {
         const machine = repo.get(id);
-        if (machine) repo.update({ ...machine, lastSeenAt: core.now().toISOString() });
+        if (machine) keepSeen(machine, machine);
       });
     },
 

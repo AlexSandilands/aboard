@@ -282,3 +282,53 @@ describe("what git couldn't read", () => {
     expect(state.unreadUnpushed).toEqual(["feature"]);
   });
 });
+
+describe("a machine that answers with nothing new", () => {
+  const LOAD = { cpuBusy: 0.1, cpus: 4, memoryFree: 8e9, memoryTotal: 16e9 };
+
+  it("is told to the pages only, until something Sail can go by changed, its free slots too", async () => {
+    const pair = await createBoardAndRunner({ boardRole: "cortex" });
+    stops.push(pair.stop);
+    const { board, machine, net } = pair;
+    const { fleet } = board.integrations;
+    const route = board.services.fleet.get(machine.id).routes[0]!;
+    const deviceId = route.kind === "socket" ? route.deviceId : "";
+    const answers = async () => {
+      board.events.length = 0;
+      await fleet.check(machine.id);
+      return board.events.filter((e) => e.type === "fleet.changed").map((e) => e.onlyShown ?? false);
+    };
+    fleet.heartbeat(deviceId, { ...LOAD, freeSlots: 0 });
+    await answers();
+    // Told every time, as the pages show when it was last heard from.
+    expect(await answers()).toEqual([true]);
+    // Busier or not, it has as much room as before.
+    fleet.heartbeat(deviceId, { ...LOAD, cpuBusy: 0.9, freeSlots: 0 });
+    expect(await answers()).toEqual([true]);
+    fleet.heartbeat(deviceId, { ...LOAD, freeSlots: 1 });
+    expect(await answers()).toEqual([false]);
+    expect(await answers()).toEqual([true]);
+
+    net.rewrite = async (path, res) =>
+      path === FLEET_STATUS_PATH ? Response.json({ ...((await res.json()) as object), kind: "laptop" }) : res;
+    expect(await answers()).toEqual([false]);
+    expect(await answers()).toEqual([true]);
+  });
+
+  it("leaves what the board keeps of its tasks as it is, but for when it was last heard from", async () => {
+    const pair = await createBoardAndRunner({ boardRole: "cortex" });
+    stops.push(pair.stop);
+    const { board, machine } = pair;
+    const { fleet, holds } = board.services;
+    await board.integrations.fleet.check(machine.id);
+    const log = { epoch: "one", head: 0, entries: [] };
+    holds.apply(machine.id, log);
+    const stamp = board.services.backup.changes();
+    const { lastSeenAt } = fleet.get(machine.id);
+    pair.clock.now = new Date(pair.clock.now.getTime() + 30_000);
+    await board.integrations.fleet.check(machine.id);
+    holds.apply(machine.id, log);
+    expect(fleet.get(machine.id).lastSeenAt! > lastSeenAt!).toBe(true);
+    expect(board.services.backup.changes()).toBe(stamp);
+  });
+});

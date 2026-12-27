@@ -38,7 +38,7 @@ import { AppError, deletedError, notFound, planRequired } from "../errors.ts";
 import { pointerOf } from "../projectMoves/pointers.ts";
 import { positionAmong, type Core, type Effects } from "./core.ts";
 import { withSuggestedModel, type PlansModule } from "./plans.ts";
-import { assembleSummaries, epicMergeOf, taskRef, type AssembledTask } from "./summaries.ts";
+import { assembleSummaries, epicMergeOf, listTasks, taskRef, type AssembledTask } from "./summaries.ts";
 import { approveEpicMachine, type ApprovalsService } from "./approvals.ts";
 import { actsAsOwner, isOwner } from "./requester.ts";
 import type { AttachmentsService } from "./attachments.ts";
@@ -531,7 +531,7 @@ export function createTasksService(
 
   const service: TasksService = {
     summaries(query: TaskQuery = {}): TaskSummary[] {
-      const records = repos.tasks.list(query);
+      const records = query.includeArchived ? repos.tasks.list(query) : listTasks(repos, query);
       // A filter, not a label list: no cap, and a term that normalises to nothing just matches nothing.
       const labels = query.labels?.length ? query.labels.map(normalizeLabel) : null;
       return [...assembleSummaries(repos, records).values()]
