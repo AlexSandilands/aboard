@@ -61,14 +61,39 @@ code on our side would still have to be written.
 | **Connect outward as a device that can be revoked** ([ADR 0027](../decisions/0027-runners-connect-outward.md)) | **No.** Nothing connects; the agent only calls the board's tools | **Partly.** Cortex calls Anthropic instead, with a key |
 | **Take a job and report on it** ([work](../features/fleet.md#work-on-the-machine)) | **Partly.** `/fire` starts one; no result comes back except what the agent writes on the board | **Met.** [Sessions and their events][ma-events] |
 | **Start within the lease** ([ADR 0048](../decisions/0048-the-start-lease.md)) | **No.** Nothing asks Cortex just before it starts, and `/fire` can start twice | **Partly.** Cortex makes the call itself, so it can check first; what a lost answer leaves behind is unknown |
-| **Hold a task, and give it up** ([held tasks](../features/fleet.md#held-tasks), [giving up](../features/fleet.md#the-old-machine-gives-up)) | **No.** A task started this way has no machine, and nothing can make the session let go | **Partly.** An interrupt lets go; the hold needs a new kind of holder |
+| **Hold a task, and give it up** ([held tasks](../features/fleet.md#held-tasks), [giving up](../features/fleet.md#the-old-machine-gives-up)) | **No.** A task started this way has no machine, and nothing can make the session let go | **Partly.** An interrupt only stops the work. Giving up is more ([below](#giving-up-a-task-and-counting-agents)), and ours to build |
 | **Folder, checks and worktrees** ([projects](../features/fleet.md#projects-on-a-machine), [checklist](../features/fleet.md#a-projects-checklist)) | **Partly.** [A fresh VM][env] with a clone and a setup script; no checks reach the board, and unpushed work is lost if the VM is reclaimed | **Partly.** [A sandbox][ma-sandbox] with the repository mounted; the checks would be ours to write |
 | **Pass agents' calls to Cortex, named by machine** ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)) | **Partly.** The agent calls Cortex directly, under its credential's name | **Partly.** The same |
 | **Report status, transcript, usage and commits** ([ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)) | **Partly.** [Telemetry][otel] can send tokens, cost, tool use and, if switched on, the text; the rest is what the agent reports and the pull request | **Met** for [status, events and usage][ma-events]; commits come from GitHub |
 | **Stop a running task** ([stopping](../features/fleet.md#stopping-a-running-task)) | **No.** No documented way from a server; the user opens it on claude.ai | **Met.** [`user.interrupt`][ma-events] |
 | **Run every operation** ([ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md)) | **No.** No structured result, no read-only or no-tools run set by the board | **Unknown.** Tools and permissions can be set per agent; each operation would have to be proven |
-| **Keep to limits** ([limits](../features/fleet.md#a-machines-note-and-its-limit)) | **Partly.** `/fire` answers 429 with a wait; telemetry gives tokens and cost, not the share of the plan's limit | **Met.** Rate limits and a [hard budget per session][ma-budgets] |
+| **Keep to limits** ([limits](../features/fleet.md#a-machines-note-and-its-limit)) | **No.** The limit is how many agents run at once, and Cortex can't count these reliably ([below](#giving-up-a-task-and-counting-agents)) | **Partly.** Cortex could count its own sessions by their [status][ma-ops]; the counting is ours to build |
 | **Carry skills and settings** | **Partly.** [The repository's own carry over][carry], the user's `~/.claude` doesn't | **Partly.** [Repository skills load][ma-github]; [`CLAUDE.md` doesn't][ma-migration] |
+
+### Giving up a task, and counting agents
+
+**Giving up is more than stopping.** [Stopping a task](../features/fleet.md#stopping-a-running-task) leaves it held.
+[Giving it up](../features/fleet.md#the-old-machine-gives-up) also saves what wasn't pushed, reports what was saved and what
+couldn't be, and answers for that one loss by its [fence count](../features/fleet.md#the-dispatch-fence), so that a late answer can't
+release a later hold. With Managed Agents:
+
+- **Stop:** [`user.interrupt`][ma-events], then wait for the session to go `idle`. That says nothing about uncommitted work.
+- **Unpushed work:** a further message could ask the agent to commit and push, but that is a request to a model, not a guarantee. Whether
+  the API can read or save a sandbox's uncommitted files by itself is **unknown**. [Deleting a session][ma-ops] deletes its sandbox, so it
+  must wait until the work is safe.
+- **Fence and release:** nothing in the API knows of our holds. Cortex would have to keep the fence count beside the session's id, write
+  the report and release the hold itself.
+
+**The machine's limit is agents at once.** The [limit](../features/fleet.md#a-machines-note-and-its-limit) is a number the owner sets, shared by
+all boards. API rate limits, `/fire`'s hourly limits and a [budget per session][ma-budgets] are other things: none stops a second agent from
+starting when the last slot is taken.
+
+- **Managed Agents:** Cortex makes every start, so it could reserve a slot first, keep it while the session is `running` or `rescheduling`, and
+  free it at `idle` or `terminated`, from the [events][ma-events] or by reading the [status][ma-ops]. `idle` can also mean that the agent waits for an
+  approval, so what it waits for has to be read too. After a lost answer to a start, the slot must stay taken until Cortex has
+  [listed the sessions][ma-ops] and found out whether one was made. Whether a start can be repeated safely is **unknown**.
+- **Cloud sessions:** the user starts one from the link without Cortex being asked, and no id comes back. `/fire` returns an id, but a lost answer can
+  hide a session. Neither gives a certain end, as telemetry only falls silent. So a slot could be freed too early or never.
 
 ### Following and stopping a cloud session
 
@@ -193,22 +218,28 @@ This is a reading of the pages, not legal advice.
 what the board can't see. Leave `/fire` out at first: it saves one press of Enter, and brings an experimental API, a token
 per project, starts that can double and an open question in the terms.
 
-Before building even that, try it once by hand: open a filled-in link for a real task and see whether the agent
-reaches Cortex, which of the board's tools it has, and whether it links its pull request and moves the task. That settles most of the unknowns below.
+Before building even that, try it once by hand, on a test Cortex and a test repository that hold nothing real: open a filled-in link
+and see whether the agent reaches that Cortex, which of the board's tools it has, and whether it links its pull request and moves the
+task. That settles most of the unknowns below. Real work comes only after that, with the credential of follow-up 2.
 
 ### Follow-up tasks it would need
 
 Not logged on the board; which of them to do is the owner's choice.
 
-1. **Try one by hand**, as above, on a task that isn't flagged for auto-merge.
-   - First allow Cortex's address in the environment, and put a `.mcp.json` on a test branch.
-   - Make the credential last: it [stops working if unused for 10 minutes](../guide/hosting.md#connecting-an-agent).
-   - Open the link and pick the test branch in the form before pressing Enter; on the default branch the session has no
-     `.mcp.json` and never reaches Cortex.
-   - Have the prompt open the pull request against the test branch, so the `.mcp.json` doesn't reach `main` with it.
-   - Try the token as a variable, then as a network secret. Note the branch name, the commit's author, whether the
-     connector's tools show up, and where to turn them off.
-2. **A credential fit for a cloud agent**: a coding agent's tools without merge, and longer than 10 minutes to first use. With it, a
+1. **Try one by hand, apart from anything real.** The session can read its token, can flag a task for auto-merge itself, and may get the owner's
+   connectors, so leaving a task unflagged is not enough.
+   - **Set apart:** a separate test Cortex on a public address with made-up tasks, a test repository with the `.mcp.json` on its default
+     branch, and a Claude environment used for nothing else that allows only what the test needs, the test Cortex's address included.
+   - **Keep the real connector out first:** before starting, [disconnect Claude](../guide/connect-an-app.md#disconnect-it) from the real
+     Cortex, which refuses its next call whatever the session was given. Turn off Claude's other connectors too. Then connect Claude
+     to the test Cortex alone, to see whether connectors come along.
+   - **Make the credential last**, on the test Cortex: it [stops working if unused for 10 minutes](../guide/hosting.md#connecting-an-agent), and once used
+     it works until it is disconnected.
+   - **Try** the token as a variable, then as a network secret. Note the branch name, the commit's author, whether the connector's
+     tools show up, and where to turn them off.
+   - **Clean up:** disconnect the credential and the connector on the test Cortex, and delete the environment and the test Cortex.
+   - **Stop there** if the connector's tools come along and can't be kept out: no real task until they can.
+2. **A credential fit for a cloud agent**: a coding agent's tools without merge or the auto-merge flag, and longer than 10 minutes to first use. With it, a
    guide page for the environment, the `.mcp.json` (and what it does on the user's own computers) and keeping the owner's connector out.
 3. **A cloud variant of the hand-off prompt**: the repository and branches by name, `gh api` instead of `gh pr`, push early, and
    link the session by its address. With it, the exception for that address in `CORTEX_INSTRUCTIONS` and `NO_SELF_LINK_ON_CORTEX`.
@@ -235,6 +266,7 @@ Not logged on the board; which of them to do is the owner's choice.
 - Whether the owner's connectors are on in a session started by the link, and where to turn one off for that session.
 - Whether a product may store users' `/fire` tokens.
 - What a real task of ours costs on Managed Agents.
+- Whether Managed Agents can save a sandbox's uncommitted files without the agent, or repeat a start safely.
 
 ## Sources
 
@@ -243,7 +275,7 @@ All read on 2026-12-27.
 - Claude Code: [quickstart for the web][prefill], [on the web][web], [cloud environments][env], [scheduled tasks][routines],
   [MCP][mcp-env], [permission modes][connector-ask], [monitoring][otel], [managed settings][managed], [running without a terminal][headless], [self-hosted environments][self-hosted] and [testing them][ci], [GitHub Actions][actions],
   [legal and compliance][legal]
-- Claude Platform: [starting a scheduled task by API][fire], Managed Agents ([overview][ma], [events][ma-events],
+- Claude Platform: [starting a scheduled task by API][fire], Managed Agents ([overview][ma], [events][ma-events], [session operations][ma-ops],
   [sandboxes][ma-sandbox], [GitHub][ma-github], [vaults][ma-vaults], [budgets][ma-budgets], [migration][ma-migration],
   [reference][ma-ref]), [pricing][price], [API credits for subscribers][credits], [MCP tunnels][tunnels]
 - Anthropic: [consumer terms][consumer] (in effect since 2025-10-08), [custom connectors][connector]
@@ -283,6 +315,7 @@ All read on 2026-12-27.
 [ma-sandbox]: https://platform.claude.com/docs/en/managed-agents/cloud-sandboxes-reference
 [ma-github]: https://platform.claude.com/docs/en/managed-agents/github
 [ma-vaults]: https://platform.claude.com/docs/en/managed-agents/vaults
+[ma-ops]: https://platform.claude.com/docs/en/managed-agents/session-operations
 [ma-budgets]: https://platform.claude.com/docs/en/managed-agents/budgets
 [ma-migration]: https://platform.claude.com/docs/en/managed-agents/migration
 [ma-ref]: https://platform.claude.com/docs/en/managed-agents/reference
