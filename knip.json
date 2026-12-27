@@ -2,7 +2,9 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreExportsUsedInFile": true,
   "workspaces": {
-    ".": {},
+    ".": {
+      "ignore": ["docs/mockups/**"]
+    },
     "apps/server": {
       "entry": ["src/test/afterFile/*.case.ts"]
     },
