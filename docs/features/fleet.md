@@ -1433,7 +1433,8 @@ Between one machine and Any machine is a list ([ADR 0053](../decisions/0053-a-ta
 - **[Approval](cortex.md#approval)** covers the list, and the pick changes nothing of it. An agent's change of the list takes it back.
 - **What the user sees.** **Several machines…** in the Runs on menu of a task, an epic, a project, an automation and the hand-off window opens
   `SeveralMachinesDialog.tsx`, from two machines on or with a list saved before, with a row for each and what stands in its way (`severalRows`). Save is
-  off, with why, while the ticks leave nothing to run on, or it is still being read whether the project is set up on any of them (`severalChoice`). The chip, a project's row and the card say the list
+  off, with why, while the ticks leave nothing to run on, or it is still being read whether the project is set up on any of them (`severalChoice`); an automation's saves
+  either way (`unsetUp`). The chip, a project's row and the card say the list
   in a few words (`machineListText`: "engine, bridge or 2 more"), with every name in the title. A card names its task's own list or
   its epic's, not its project's (`cardListWords`). While none can take the task they say "Waiting for engine or bridge", with
   each machine's reason in the panel. The Logbook and agents get every name (`machineListPhrase`).

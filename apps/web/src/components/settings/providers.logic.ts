@@ -189,7 +189,7 @@ export function mcpProviderSelect(
   return { items, warning: warnings[0] ?? null };
 }
 
-/** `machine` null: it can run on any, or any on its list (`listed`), and `lists` has what the best of them has. */
+/** `machine` null: it can run on any, or any it may go to (`listed`), and `lists` has what the best of them has. */
 function mcpWarning(
   servers: readonly string[],
   looked: readonly AgentHarness[],

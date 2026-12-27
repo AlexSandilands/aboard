@@ -1988,7 +1988,7 @@ user may want a server in one provider only so it doesn't add to the others' con
   automation's agent run (the runner checks once it has the provider, listing from the run's own worktree, where Claude
   Code also loads the project's `.mcp.json`); Antigravity's driver refuses the same way; the ticket system and
   automation editors warn (`mcpProviderSelect`), for the machine picked for the ticket system or the ones a schedule is
-  on in, by name, and for any machine, or any on its list, where one of them runs there (`userMcpOver`, `automationPlaces`), from lists taken outside any project, so a project's own servers aren't in them. A list that can't be read refuses nothing, though Codex's driver refuses a
+  on in, by name, and, where each run picks its machine, for those it may go to (`SailPlace.among`: its list, without machines that take no such work) (`userMcpOver`, `automationPlaces`), from lists taken outside any project, so a project's own servers aren't in them. A list that can't be read refuses nothing, though Codex's driver refuses a
   read-only run it couldn't switch the other servers off for.
 - **Built-in tools.** A rule like `WebFetch` is Claude Code's. An edit run elsewhere has its CLI's own tools anyway, so
   it asks nothing; a ticket import elsewhere reads without it, and the log says so.

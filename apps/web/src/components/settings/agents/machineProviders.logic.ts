@@ -43,7 +43,7 @@ export interface PlacedUserMcp extends UserMcp {
   pinned: Array<{ machine: string; lists: UserMcp["lists"] }>;
   /** Some of it can go to any machine, or none is chosen: then one machine must have them, and `lists` is over all. */
   any: boolean;
-  /** `lists` is over the machines of a list alone, so a machine that isn't on it may have the servers. */
+  /** `lists` is over the machines a run may go to alone, so another may have the servers. */
   listed?: boolean;
 }
 
@@ -51,7 +51,7 @@ export interface PlacedUserMcp extends UserMcp {
 export interface McpPlaces {
   machines: readonly string[];
   any: boolean;
-  /** `any` within these alone: lists of machines (ADR 0053) are all that let it pick. */
+  /** `any` within these alone: what a list allows (ADR 0053), without machines kept for picked tasks. */
   among?: readonly string[];
 }
 
@@ -98,7 +98,7 @@ export function automationPlaces(places: readonly SailPlace[], automation: strin
   // On Any machine, `machineId` is only today's pick.
   const machines = [...new Set(on.flatMap((place) => (place.machineId && !place.any ? [place.machineId] : [])))];
   const open = on.filter((place) => place.any);
-  // One that can go to any machine at all makes it all of them.
+  // One that doesn't say which makes it all of them.
   const among = open.length > 0 && open.every((place) => place.among) ? open.flatMap((place) => place.among!) : null;
   return {
     machines,

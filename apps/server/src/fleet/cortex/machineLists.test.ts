@@ -321,6 +321,14 @@ describe("Takes new work: only tasks I pick it for", () => {
       projectOn(choice);
       expect(workMachine(s, fleet, work, true)).toMatchObject({ machine: { id: engine } });
     }
+    // The editor's warnings look only at the machines a run may go to.
+    expect(sailPlace(s, fleet, work).among).toEqual([engine]);
+    projectOn(ANY_MACHINE);
+    expect(sailPlace(s, fleet, work).among).toEqual([engine, shuttle]);
+    s.fleet.update(shuttle, { takesWork: "no" });
+    expect(sailPlace(s, fleet, work).among).toEqual([engine]);
+    s.fleet.update(shuttle, { takesWork: "yes" });
+    projectOn(except(shuttle));
     offline(engine);
     expect(pick(task).reason).toBe("Bridge only takes tasks you pick it for; Engine is offline");
     expect(pickForOperation(s, fleet, {})).toMatchObject({ machineId: shuttle });

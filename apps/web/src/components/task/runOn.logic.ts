@@ -555,7 +555,7 @@ export interface SeveralRow {
   name: string;
   detail: string | null;
   note?: string;
-  /** Known not to be set up for the project: a list of such machines only is refused. */
+  /** Known not to be set up for the project: a list of such machines only is refused, but an automation's. */
   notSetUp: boolean;
   /** Whether it is set up there is still being read. */
   checking: boolean;
@@ -572,7 +572,7 @@ export function severalRows(options: readonly RunOnOption[], mode: MachineList["
       : o.group === "ready"
         ? null
         : o.detail.replace(TASKS_WAIT, "");
-    // Said also of a machine whose menu line says something else, or nothing: a list of such machines is refused.
+    // Said also of a machine whose menu line says something else, or nothing: a list of such machines is refused, but an automation's.
     const why = o.checking ? "Checking…" : (reason ?? (o.notSetUp ? WAIT_DETAIL["not-set-up"] : null));
     return [
       {
