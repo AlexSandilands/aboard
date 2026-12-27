@@ -14,6 +14,13 @@ export const SYSTEMD_UNIT = `${BRAND.id}-runner.service`;
  */
 export const SERVICE_FLAG = "--service";
 
+/**
+ * What the server's Node is started with: new objects get 12 MB instead of 48, which a server that mostly waits never
+ * needs and would still keep (docs/architecture.md#memory). On the command line, not in `NODE_OPTIONS`, which the
+ * agents it starts would inherit.
+ */
+export const SERVER_NODE_FLAGS = ["--max-semi-space-size=4"] as const;
+
 /** In the runner's data dir. Missing: the defaults below. */
 export const SERVICE_SWITCHES_FILE = "service.json";
 

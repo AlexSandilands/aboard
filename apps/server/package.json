@@ -11,7 +11,8 @@
   },
   "scripts": {
     "dev": "node scripts/dev.ts",
-    "start": "node --import tsx src/main.ts --cortex",
+    "prestart": "node scripts/bundle.ts",
+    "start": "node --max-semi-space-size=4 dist/server.mjs --cortex",
     "bundle": "node scripts/bundle.ts",
     "sandbox": "node --import tsx scripts/sandbox.ts",
     "sandbox:measure": "node --import tsx scripts/measure.ts",

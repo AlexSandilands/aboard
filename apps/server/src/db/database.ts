@@ -61,9 +61,15 @@ export function skipCommitSync(): void {
   commitSync = "NORMAL";
 }
 
+/**
+ * How much of the file a connection keeps in memory, in kB; SQLite's own default is 2 MB. On two boards of 37 MB, 4 MB
+ * reads a third as much from the files at rest, for 4 MB of memory in all; 8 MB a tenth, for 12.
+ */
+const CACHE_KB = 4_096;
+
 export function configure(db: Db): void {
   db.exec(
-    `PRAGMA journal_mode = WAL; PRAGMA synchronous = ${commitSync}; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;`,
+    `PRAGMA journal_mode = WAL; PRAGMA synchronous = ${commitSync}; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA cache_size = -${CACHE_KB};`,
   );
 }
 

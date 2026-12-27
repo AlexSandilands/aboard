@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node --import tsx src/main.ts",
+    "prestart": "node scripts/bundle.ts",
+    "start": "node --max-semi-space-size=4 dist/cortex.mjs",
     "bundle": "node scripts/bundle.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"

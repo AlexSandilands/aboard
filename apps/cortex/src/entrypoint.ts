@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BRAND, DEFAULT_CORTEX_PORT, brandEnv } from "@repo/contracts";
+import { BRAND, DEFAULT_CORTEX_PORT, SERVER_NODE_FLAGS, brandEnv } from "@repo/contracts";
 import { loadBucket, type BucketConfig } from "@repo/server/bucket";
 import { boardDatabase, BOARDS_FOLDER, SERVER_DB_FILE } from "@repo/server/on-disk";
 import { applySwitch } from "@repo/server/server-move-switch";
@@ -141,7 +141,7 @@ function start(command: string | undefined, args: string[], given: NodeJS.Proces
         `to GitHub, which Settings can connect. Set ${brandEnv("BUCKET")} ` +
         "and its keys to copy it to an S3 bucket (docs/guide/hosting.md).",
     );
-    become(process.execPath, [SERVER], env);
+    become(process.execPath, [...SERVER_NODE_FLAGS, SERVER], env);
   }
 
   say(`backing up to the bucket ${bucket.name}`);
@@ -152,7 +152,7 @@ function start(command: string | undefined, args: string[], given: NodeJS.Proces
   // Litestream watches it from the start, so it has to be there.
   mkdirSync(join(dataDir, BOARDS_FOLDER), { recursive: true });
   configure(replicateConfig(bucket, dataDir));
-  become(LITESTREAM, ["replicate", "-exec", `${process.execPath} ${SERVER}`], env);
+  become(LITESTREAM, ["replicate", "-exec", [process.execPath, ...SERVER_NODE_FLAGS, SERVER].join(" ")], env);
 }
 
 const [command, ...args] = process.argv.slice(2);

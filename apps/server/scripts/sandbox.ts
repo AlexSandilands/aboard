@@ -39,6 +39,7 @@ import {
   JOIN_CODES_PATH,
   NewJoinCode,
   OutwardStatus,
+  SERVER_NODE_FLAGS,
   brandEnv,
   desktopSandboxEnv,
   type ServerRole,
@@ -605,7 +606,7 @@ async function start(argv: string[]): Promise<void> {
   );
   // Absolute paths put this checkout in each child's command line, which `ownedPids` checks.
   const serverMain = bundle ? join(serverDir, "dist", "server.mjs") : join(serverDir, "src", "main.ts");
-  const watching = bundle ? [] : [tsxBin, "watch", "--clear-screen=false"];
+  const watching = bundle ? SERVER_NODE_FLAGS : [tsxBin, "watch", "--clear-screen=false"];
   if (bundle) {
     const { bundleServer } = await import("./bundleServer.ts");
     await bundleServer({ server: join(serverDir, "src", "main.ts") }, dirname(serverMain));

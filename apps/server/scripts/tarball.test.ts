@@ -1,8 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, SERVER_LAUNCHER_NAME as LAUNCHER_NAME, brandEnv, serverReleaseName } from "@repo/contracts";
+import {
+  BRAND,
+  SERVER_LAUNCHER_NAME as LAUNCHER_NAME,
+  SERVER_NODE_FLAGS,
+  brandEnv,
+  serverReleaseName,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { launcherScript } from "./tarball.ts";
 
@@ -28,7 +34,7 @@ describe("server tarball", () => {
       writeFileSync(join(release, "bin", LAUNCHER_NAME), launcherScript(), { mode: 0o755 });
       // A stand-in Node that prints what it was given.
       const env = brandEnv("LAUNCHER");
-      writeFileSync(join(release, "lib", "node"), `#!/bin/sh\necho "$1|$2|$\{${env}}|$NODE_NO_WARNINGS"\n`, {
+      writeFileSync(join(release, "lib", "node"), `#!/bin/sh\necho "$1|$2|$3|$\{${env}}|$NODE_NO_WARNINGS"\n`, {
         mode: 0o755,
       });
       mkdirSync(join(dir, "bin"));
@@ -37,7 +43,8 @@ describe("server tarball", () => {
 
       const out = spawnSync(link, ["--runner"], { encoding: "utf8", env: { PATH: process.env.PATH } });
       expect(out.status).toBe(0);
-      const [script, arg, launcher, warnings] = out.stdout.trim().split("|");
+      const [flag, script, arg, launcher, warnings] = out.stdout.trim().split("|");
+      expect([flag]).toEqual(SERVER_NODE_FLAGS);
       expect(script).toMatch(/release\/lib\/server\.mjs$/);
       expect(arg).toBe("--runner");
       // The symlink, not the file behind it: a service keeps the stable path.
@@ -45,4 +52,13 @@ describe("server tarball", () => {
       expect(warnings).toBe("1");
     },
   );
+
+  it("starts Node from this repo as the release does", () => {
+    for (const path of ["../package.json", "../../cortex/package.json"]) {
+      const { scripts } = JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8")) as {
+        scripts: { start: string };
+      };
+      expect(scripts.start).toContain(`node ${SERVER_NODE_FLAGS.join(" ")} dist/`);
+    }
+  });
 });
