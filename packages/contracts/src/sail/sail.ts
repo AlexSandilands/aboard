@@ -152,10 +152,13 @@ const SAIL_TITLE_MAX = 60;
 // The shape `sailSessionName` gives a run on a task, with or without a label.
 const SAIL_TASK_NAME = /^#\d+ .* · Sail(: .+)?$/s;
 
+/** Text on one line: a name is a command-line argument, and cmd.exe can't be passed a line break. */
+const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+
 /** A task title cut to about 60 characters, ending in "…" when it was cut, so the automation behind it survives. */
 const shortTaskTitle = (title: string): string => {
   // By code point, so the cut never leaves half of an emoji.
-  const chars = Array.from(title.trim());
+  const chars = Array.from(title);
   return chars.length <= SAIL_TITLE_MAX
     ? chars.join("")
     : `${chars
@@ -169,9 +172,9 @@ const shortTaskTitle = (title: string): string => {
  * like a thread started by hand. A run without one: the run's label behind "Sail · ", or just "Sail session".
  */
 export const sailSessionName = (label: string | undefined, task?: { number: number; title: string } | null): string => {
-  const what = label?.trim();
+  const what = oneLine(label ?? "");
   if (!task) return what ? `${SAIL_LABELLED_PREFIX}${what}` : SAIL_UNLABELLED_NAME;
-  const head = `${taskLabel(task)} ${shortTaskTitle(task.title)}`;
+  const head = `${taskLabel(task)} ${shortTaskTitle(oneLine(task.title))}`;
   return what ? `${head}${SAIL_TASK_MARKER}${what}` : `${head} · Sail`;
 };
 
@@ -362,9 +365,9 @@ export type SailScopeEntry = z.infer<typeof SailScopeEntry>;
 // ── Engine ───────────────────────────────────────────────────────────────
 
 /**
- * Where an agent run goes. Auto: a T3 Code thread when T3 is connected, else headless. Terminal is no longer offered
- * (Sail opens no terminal): old settings and migrated boards may still hold it, and it runs headless
- * (readRunnerOptions, effectiveRunner).
+ * Where an agent run goes. Auto: a T3 Code thread when T3 is connected, else headless. A run whose model is a CLI
+ * provider's goes headless whatever this says. Terminal is no longer offered (Sail opens no terminal): old settings and
+ * migrated boards may still hold it, and it runs headless (readRunnerOptions, effectiveRunner).
  */
 export const RunnerChoice = z.enum(["auto", "t3", "headless", "terminal"]);
 export type RunnerChoice = z.infer<typeof RunnerChoice>;
@@ -567,6 +570,8 @@ export const SailAutoPause = z.object({
   /** "Failed 3 times in a row. The last: …". */
   reason: z.string(),
   pausedAt: z.string(),
+  /** When it lifts itself, as only passing errors caused it; null when it waits for the user. */
+  resumeAt: z.string().nullable(),
 });
 export type SailAutoPause = z.infer<typeof SailAutoPause>;
 

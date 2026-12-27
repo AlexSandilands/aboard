@@ -38,6 +38,8 @@ export function serverEnv(env: Env): Env {
     BIND: "public",
     PORT: read(env, "PORT"),
     PROXY: read(env, "RAILWAY_PROJECT_ID") && "railway",
+    // How it is updated (docs/features/cortex.md#new-versions).
+    RUN_BY: read(env, "RAILWAY_PROJECT_ID") ? "railway" : "docker",
     // Not beside a redirect URL set by hand, which may name another address of the server, and gives it its own. No
     // redirect URL by default: WorkOS's comes from this address, and one of Railway's own would refuse a `PUBLIC_URL`
     // set by hand for a domain of the user's.

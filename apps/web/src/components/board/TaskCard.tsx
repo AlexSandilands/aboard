@@ -2,7 +2,7 @@ import { taskLabel } from "@repo/contracts";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Machine, Project, TaskSummary } from "@repo/contracts";
-import { ArchiveIcon, LockIcon, StarIcon } from "lucide-react";
+import { ArchiveIcon, ImageIcon, LockIcon, StarIcon } from "lucide-react";
 import { memo, useCallback, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { SailBadge } from "~/components/sail/SailBadge";
 import { EditingControls } from "~/components/layout/OfflineBanner";
@@ -23,7 +23,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { AttentionIcon } from "./attention";
-import { attentionLabel, PRIORITY_ROW_ID, ticketKeys, topAttention } from "./board.logic";
+import { attentionLabel, PRIORITY_ROW_ID, screenshotsLabel, ticketKeys, topAttention } from "./board.logic";
 import { useBoardContext } from "./BoardContext";
 import { isPickClick, isWindowPress } from "./boardSelection.logic";
 import { CardContextMenu } from "./CardContextMenu";
@@ -134,6 +134,7 @@ export const TaskCardContent = memo(function TaskCardContent({
             {fetching}
           </span>
         ) : null}
+        <ScreenshotsMark task={task} />
         {blocked ? (
           <span title={blocked} className="flex shrink-0 text-muted-foreground">
             <LockIcon aria-hidden className="size-3.5" />
@@ -206,6 +207,7 @@ function CompactCardLine({
       <span className="min-w-0 flex-1 truncate font-medium text-foreground/90">{task.title}</span>
       <SailBadge task={task} />
       {pr ? <PrStatusChip link={pr} /> : null}
+      <ScreenshotsMark task={task} />
       {blocked ? (
         <span title={blocked} className="flex shrink-0 text-muted-foreground">
           <LockIcon aria-hidden className="size-3.5" />
@@ -219,6 +221,19 @@ function CompactCardLine({
         </span>
       ) : null}
     </div>
+  );
+}
+
+/** In Review, how many screenshots the change came with: they are in the task's Screenshots section. */
+function ScreenshotsMark({ task }: { task: TaskSummary }) {
+  const label = screenshotsLabel(task);
+  if (!label) return null;
+  return (
+    <span title={label} className="flex shrink-0 items-center gap-0.5 text-2xs text-muted-foreground tabular-nums">
+      <ImageIcon aria-hidden className="size-3.5" />
+      <span aria-hidden>{task.screenshots}</span>
+      <span className="sr-only">{label}</span>
+    </span>
   );
 }
 

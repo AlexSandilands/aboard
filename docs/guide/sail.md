@@ -284,7 +284,8 @@ You can add your own automations too: a trigger you pick and an agent prompt or 
 ## How agents run
 
 Where an agent runs, its time limit and its T3 Code access are set once for every automation, in
-Settings → Agent controls; an automation can override any of them under its Advanced settings. The **runner**:
+Settings → Agent controls; an automation can override any of them under its Advanced settings. The **runner**, for any run
+whose model isn't a provider's own (that one always runs headless, below):
 
 - **Auto** (the default): a new T3 Code thread when T3 Code is connected, otherwise a headless Claude Code run.
 - **T3 Code only**: the thread gets the task's model (below), and never more access than T3 Code's
@@ -306,7 +307,9 @@ that thread's model.
 
 Each agent automation also has a **Model**: **Inherit** (the default), a tier, one of your **Custom models** from
 Settings → Models, or a provider's model with its effort, picked in the same model picker as everywhere else (a
-provider that can't do what the automation needs is greyed out, with the reason). For a run on a task, Inherit takes the
+provider that can't do what the automation needs is greyed out, with the reason). A provider's model always runs
+headless on that provider's CLI, even with the runner on **T3 Code only**, and the run's details say so. To run on a
+model in T3 Code, pick a tier or custom model with a T3 Code model set. For a run on a task, Inherit takes the
 task's own: a custom model one of its labels picks (say a `codex61` label on a model set to T3 Code's Codex), else its
 suggested tier, else the Light tier. Orchestrate and PR reviews default to a tier of their own (Standard). Settings → Models shows under **Used by** what runs on each tier.
 
@@ -626,7 +629,12 @@ under **Needs you**:
 
 **Auto-pause.** When an automation fails 3 times in a row in a project, it pauses itself there and you get a
 notification. It keeps running in your other projects. The automation's row says where it is paused, and its detail
-and Needs you show why, with **Resume**. Resuming starts the count again.
+and Needs you show why, with **Resume**. Resuming starts the count again. Several failures on the same version of a pull
+request, such as those of its reviewers, count as one.
+
+When only passing problems caused it, such as the network being down or two git commands getting in each other's way, it
+goes on by itself after 30 minutes, and the notification says so. Anything else waits for you. Agents see that an
+automation is paused, and why, but can't resume it. A review that failed all its tries needs **Retry**, also after the pause.
 
 ## Limits
 

@@ -6,7 +6,13 @@ import { AGENT_HARNESSES, LAUNCHABLE_HARNESSES, type ProviderId } from "@repo/co
 import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { asOwner } from "../../test/signIn.ts";
-import { createReadinessDetector, loginShellEnvironment, parseSudoCheck, SUDO_CHECK_SCRIPT } from "./readiness.ts";
+import {
+  createReadinessDetector,
+  loginShellEnvironment,
+  newReadinessChecks,
+  parseSudoCheck,
+  SUDO_CHECK_SCRIPT,
+} from "./readiness.ts";
 
 // What a machine is ready for (docs/features/fleet.md#ready-for): the runner's own check of tmux and the CLIs in use.
 
@@ -99,6 +105,41 @@ describe("the runner's check of what a CLI session there would find", () => {
     // Inside the minute's cache of the rest.
     state = "ok";
     expect((await found.within(1_000))?.items.at(-1)).toMatchObject({ state: "ok" });
+  });
+
+  it("is one check for the stores of a runner that look for the same CLIs, kept longer when nothing is missing", async () => {
+    let now = 0;
+    let out = "tmux=yes\ncli.codex=no\nchecked\n";
+    let shells = 0;
+    const checks = newReadinessChecks();
+    const store = (...enabled: ProviderId[]) =>
+      createReadinessDetector(
+        { enabledProviders: () => enabled, checks, now: () => now },
+        {
+          platform: "linux",
+          run: () => {
+            shells += 1;
+            return Promise.resolve({ code: 0, stdout: out, stderr: "" });
+          },
+        },
+      );
+    const [first, second, other] = [store("codex"), store("codex"), store("claude-code")];
+    const states = async (of: typeof first) => (await of.within(1_000))?.items.map((i) => `${i.id} ${i.state}`);
+    expect(await states(first)).toEqual(["tmux ok", "cli:codex missing"]);
+    expect(await states(second)).toEqual(["tmux ok", "cli:codex missing"]);
+    const one = shells;
+    // Another board's CLIs are looked for by themselves, and its answer is its own.
+    out = "tmux=yes\ncli.claude-code=yes\nchecked\n";
+    expect(await states(other)).toEqual(["tmux ok", "cli:claude-code ok"]);
+    expect(shells).toBeGreaterThan(one);
+
+    // What was missing is looked for again after a minute, and what was there after five.
+    out = "tmux=yes\ncli.codex=yes\ncli.claude-code=no\nchecked\n";
+    now += 61_000;
+    expect(await states(second)).toEqual(["tmux ok", "cli:codex ok"]);
+    expect(await states(other)).toEqual(["tmux ok", "cli:claude-code ok"]);
+    now += 5 * 60_000;
+    expect(await states(other)).toEqual(["tmux ok", "cli:claude-code missing"]);
   });
 
   it("starts the login shell with what sshd gives a session, not the service's PATH", () => {

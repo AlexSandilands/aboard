@@ -14,20 +14,21 @@ import {
   BRAND,
   customEnvName,
   implementingThread,
+  ProviderId,
+  providerOffered,
+  providerSetting,
   type AppSettings,
   type AgentSessionRef,
   type T3ThreadRef,
   type Project,
   type MachineJobState,
   type MachineT3Status,
-  type ProviderId,
   type ProvidersStatus,
   type TaskLink,
   type TaskSummary,
 } from "@repo/contracts";
 import { z } from "zod";
-import { needsHeadless } from "../../sail/actions.ts";
-import { effectiveRunner, readRunnerOptions } from "../../sail/runnerOptions.ts";
+import { effectiveRunner, needsHeadless, readRunnerOptions, withNote } from "../../sail/runnerOptions.ts";
 import { RunAbandonedError, type Runner, type RunnerRequest, type RunPatch } from "../../sail/types.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
@@ -37,6 +38,7 @@ import type { RunShell } from "../../integrations/shellCommand.ts";
 import type { TaskStopper } from "../../integrations/agents/stopTask.ts";
 import { redact } from "../../integrations/agents/claudeTranscript.ts";
 import type { RunToolScope } from "../../mcp/runTokens.ts";
+import { track } from "../../integrations/loopMonitor.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { CarriedLinker } from "./carriedLinks.ts";
 import type { JobHandler, MachineJobs } from "./jobs.ts";
@@ -142,10 +144,6 @@ export const isOwnThread = (link: ThreadLinkOf, machineId: string, environmentId
     ? link.ref.machine.id === machineId && (environmentId === null || link.ref.environmentId === environmentId)
     : environmentId !== null && link.ref.environmentId === environmentId;
 
-/** Adds a note above whatever detail a run records, as the run's first line. */
-const withNote = <P extends { detail?: string | null | undefined }>(note: string, patch: P): P =>
-  patch.detail !== undefined ? { ...patch, detail: [note, patch.detail].filter(Boolean).join("\n") } : patch;
-
 /**
  * The runner a machine's runs go through, whoever started them (its own Sail, or a job its board sent): a run
  * set to T3 Code (or Auto) starts a thread in this machine's T3 Code when it is connected and has the task's project
@@ -166,9 +164,11 @@ export function createMachineRunner(deps: {
       const name = s.settings.get().machineName;
       // A Cortex's task comes with the run (ADR 0042); a held one is read here.
       const task = request.carriedTask ?? (request.run.taskId ? s.tasks.summary(request.run.taskId) : null);
-      const configured = readRunnerOptions(request.options, s.sail.engine().agentDefaults).runner;
-      // The task's own pick for the run's operation over the board's runner, as the runner here applies it.
-      const runner = effectiveRunner(configured, task, request.operation);
+      const configured = readRunnerOptions(request.options, s.sail.engine().agentDefaults);
+      // The task's own pick and the run's model over the board's runner, as the runner here applies them. Cortex has
+      // counted them already, unless it is an older one.
+      const { runner, note } = effectiveRunner(request, configured, task, s.settings.get());
+      const headlessNote = note ?? request.headlessNote;
       const wantsT3 = task !== null && runner !== "headless" && !needsHeadless(request);
       const notes: string[] = [];
       if (request.kind === "nudge") {
@@ -185,16 +185,17 @@ export function createMachineRunner(deps: {
           `Started afresh on ${name}: ${thread ? "the task's T3 Code thread is in another T3 Code" : "the task has no T3 Code thread to nudge"}.`,
         );
       }
+      if (headlessNote) notes.push(headlessNote);
       const blocker = task && wantsT3 ? await deps.t3Blocker(task) : null;
       const keep = wantsT3 && !blocker;
       if (wantsT3 && blocker) notes.push(`Ran headless on ${name}: ${blocker}.`);
       // The runner as decided here, the task's pick included: a T3 Code pick over a headless automation stays T3.
       const sent = asRunnerRequest(keep ? { ...request, options: { ...request.options, runner } } : request, keep);
       if (notes.length === 0) return deps.local.start(sent, update);
-      const note = notes.join("\n");
-      update({ detail: note });
-      const result = await deps.local.start(sent, (patch) => update(withNote(note, patch)));
-      return withNote(note, result);
+      const top = notes.join("\n");
+      update({ detail: top });
+      const result = await deps.local.start(sent, (patch) => update(withNote(top, patch)));
+      return withNote(top, result);
     },
   };
 }
@@ -350,14 +351,17 @@ export function createRunnerWork(deps: {
       const stillAllowed = lease ? () => lease.check() : undefined;
       await stillAllowed?.();
       try {
-        return await operation.run({
-          args: args.data,
-          cwd,
-          signal,
-          update,
-          ...(stillAllowed ? { stillAllowed } : {}),
-          exec: operationExec(cwd, signal, deadline, stillAllowed),
-        });
+        const run = () =>
+          operation.run({
+            args: args.data,
+            cwd,
+            signal,
+            update,
+            ...(stillAllowed ? { stillAllowed } : {}),
+            exec: operationExec(cwd, signal, deadline, stillAllowed),
+          });
+        // An agent's goes on for minutes, waiting: it would be named in every stall.
+        return await (spec.agent ? run() : track(`operation ${spec.id}`, run));
       } catch (error) {
         // A refusal of its lease (or of its start) is told as the abandonment it is, not as the operation failing.
         if (signal.aborted || error instanceof RunAbandonedError) throw error;
@@ -481,7 +485,7 @@ export function createRunnerWork(deps: {
             }
             // The skill its automation names, as Cortex says this machine should have it: in place before the agent looks.
             const skills = CarriedSkills.safeParse(sent.carriedSkills);
-            if (skills.success) s.skillSync.install(skills.data);
+            if (skills.success) await s.skillSync.install(skills.data);
           };
           // Stoppable while it readies: the task's integration branch waits its turn and is fetched, which takes no signal,
           // so a stop ends the wait at once. A fetch going on finishes by itself, and nothing after it starts.
@@ -688,13 +692,19 @@ export function createRunnerWork(deps: {
       if (input.providers) {
         // Which providers are on is the board's; where each CLI is on this machine is as the board set it for this
         // machine (a path, or null where it cleared one) or, for a provider it never set, as it was here.
-        input.providers = input.providers.map((p) => {
-          const set = cliPaths?.[p.id];
-          return {
-            ...p,
-            cliPath: set !== undefined ? set : (own.providers.find((o) => o.id === p.id)?.cliPath ?? null),
-          };
+        const listed = input.providers;
+        const pathOf = (id: ProviderId): string | null => {
+          const set = cliPaths?.[id];
+          return set !== undefined ? set : (providerSetting(own, id)?.cliPath ?? null);
+        };
+        // One off the board's list keeps its path here, switched off, so adding it later runs the same CLI.
+        const unlisted = ProviderId.options.flatMap((id) => {
+          const cliPath = pathOf(id);
+          if (!cliPath || listed.some((p) => p.id === id)) return [];
+          // The settings drop a new entry of a provider that isn't offered, which would read as a change every time.
+          return providerOffered(id) || providerSetting(own, id) ? [{ id, enabled: false, cliPath }] : [];
         });
+        input.providers = [...listed.map((p) => ({ ...p, cliPath: pathOf(p.id) })), ...unlisted];
       }
       const changed = Object.entries(input).some(
         ([key, value]) => JSON.stringify(value) !== JSON.stringify(own[key as keyof AppSettings]),

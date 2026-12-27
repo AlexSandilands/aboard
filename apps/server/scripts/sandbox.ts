@@ -547,6 +547,7 @@ async function start(argv: string[]): Promise<void> {
     "SIGN_IN",
     "COOKIE_SECRET",
     "SANDBOX_LIVE",
+    "RUN_BY",
   ]) {
     delete env[brandEnv(name)];
   }

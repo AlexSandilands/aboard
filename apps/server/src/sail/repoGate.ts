@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { normalizeWorkspaceKey } from "@repo/contracts";
+import { isLockedError, normalizeWorkspaceKey } from "@repo/contracts";
 import type { RunGit } from "../integrations/backup/backup.ts";
 import { canonicalPath, folderKey } from "./worktrees.ts";
 
@@ -8,7 +8,7 @@ import { canonicalPath, folderKey } from "./worktrees.ts";
 // race for its ref locks and the loser fails, which is how parallel T3 launches lost their workspaces: each one's
 // worktree starts with a fetch. Sail's T3 launches hold the gate until T3 has fetched, and its other fetches (an epic's
 // branch, its headless worktrees', a check's) wait for it. A user's own don't: a hold can last minutes. Those, which
-// may then meet one of Sail's, try again when git says a ref is locked (`retryLockedFetches`).
+// may then meet one of Sail's, try again when git says a ref is locked (`retryLockedGit`).
 
 export interface RepoGate {
   /**
@@ -71,24 +71,26 @@ export function gateFetches(runGit: RunGit, gate: RepoGate): RunGit {
     args[0] === "fetch" ? gate.run(cwd, () => runGit(args, cwd, env, signal)) : runGit(args, cwd, env, signal);
 }
 
-/** What git says when another process holds a ref's lock, or moved the ref since this one read it. */
-const REF_LOCKED = /cannot lock ref|unable to (?:lock|update local) ref|unable to create '[^']*\.lock'/i;
+/** How long a git command that met a lock waits before each new try. */
+export const LOCKED_GIT_WAITS_MS: readonly number[] = [250, 1_000, 3_000];
 
-/** How long a fetch that met a locked ref waits before each new try. */
-export const LOCKED_FETCH_WAITS_MS: readonly number[] = [250, 1_000, 3_000];
+/** What is tried again: it writes refs in a repository others work in, and made nothing when a lock refused it. */
+const retriesLocked = (args: readonly string[]): boolean =>
+  args[0] === "fetch" || (args[0] === "worktree" && args[1] === "add");
 
 /**
- * `runGit` with a `git fetch` that met another one in the same repository tried again after a short wait, a few times.
- * For what doesn't queue at the gate, and for what does but may meet those, or a fetch of the user's own.
+ * `runGit` with a `git fetch` or `git worktree add` that met another git in the same repository (`isLockedError`) tried
+ * again after a short wait, a few times. For what doesn't queue at the gate, and for what does but may meet those, or a
+ * git of the user's own.
  */
-export function retryLockedFetches(runGit: RunGit, waits: readonly number[] = LOCKED_FETCH_WAITS_MS): RunGit {
+export function retryLockedGit(runGit: RunGit, waits: readonly number[] = LOCKED_GIT_WAITS_MS): RunGit {
   return async (args, cwd, env, signal) => {
-    if (args[0] !== "fetch") return runGit(args, cwd, env, signal);
+    if (!retriesLocked(args)) return runGit(args, cwd, env, signal);
     // In English whatever the user's language, since what git says decides.
     const english = { ...env, LC_ALL: "C" };
     for (const wait of waits) {
       const result = await runGit(args, cwd, english, signal);
-      if (result.code === 0 || !REF_LOCKED.test(`${result.stderr}\n${result.stdout}`)) return result;
+      if (result.code === 0 || !isLockedError(`${result.stderr}\n${result.stdout}`)) return result;
       await new Promise((done) => setTimeout(done, wait));
       signal?.throwIfAborted();
     }

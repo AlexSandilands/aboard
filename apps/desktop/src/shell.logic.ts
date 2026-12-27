@@ -2,15 +2,15 @@ import {
   BRAND,
   type AnyServerRole,
   GITHUB_APP_CONNECT_PATH,
-  GitHubApiRelease,
   Health,
   INSIDERS_PACKAGE_TYPE,
+  isNewerVersion,
+  isPrereleaseVersion,
+  isReleaseVersion,
   splitBoardPath,
-  splitReleaseNotes,
   DesktopBoardChoice,
   type DesktopBadge,
   type DesktopNotification,
-  type DesktopRelease,
   type DesktopTheme,
   type DesktopUpdateMode,
   type DesktopUpdateState,
@@ -169,43 +169,6 @@ export function linuxAutostartEntry(name: string, exe: string, args: readonly st
     "X-GNOME-Autostart-enabled=true",
     "",
   ].join("\n");
-}
-
-/**
- * Release versions are semver: `1.4.2`, or an Insiders pre-release `1.5.0-rc.1` (see scripts/release-version.ts). The
- * committed `0.0.0` is a build from source, and so is anything else.
- */
-const RELEASE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-rc\.([1-9]\d*))?$/;
-
-/** Major, minor, patch and rc number; a release counts as rc Infinity, since it comes after its own rcs. */
-function releaseParts(version: string): number[] | null {
-  const match = RELEASE_VERSION.exec(version);
-  if (!match) return null;
-  const parts = match.slice(1, 4).map(Number);
-  return parts.some((part) => part > 0) ? [...parts, match[4] ? Number(match[4]) : Infinity] : null;
-}
-
-export function isReleaseVersion(version: string): boolean {
-  return releaseParts(version) !== null;
-}
-
-/** An Insiders pre-release (`1.5.0-rc.1`), which only an install with Insiders on is offered. */
-export function isPrereleaseVersion(version: string): boolean {
-  return isReleaseVersion(version) && version.includes("-");
-}
-
-/**
- * Whether `candidate` is a later release than `current`, as semver orders them: `1.5.0-rc.2` after `1.5.0-rc.1`, and
- * `1.5.0` after both. Anything that isn't a release version never is.
- */
-export function isNewerVersion(candidate: string, current: string): boolean {
-  const a = releaseParts(candidate);
-  const b = releaseParts(current);
-  if (!a || !b) return false;
-  for (let i = 0; i < 4; i++) {
-    if (a[i] !== b[i]) return a[i]! > b[i]!;
-  }
-  return false;
 }
 
 export interface UpdateEnvironment {
@@ -375,12 +338,6 @@ export function feedVersion(yaml: string): string | null {
   return match?.[1] ?? null;
 }
 
-/** The release page of a version, or the list of releases. */
-export function releaseNotesUrl(repo: GitHubRepository, version: string | null): string {
-  const base = `https://github.com/${repo.owner}/${repo.repo}/releases`;
-  return version ? `${base}/tag/v${version}` : base;
-}
-
 /** The feed a notice-only install reads: the latest release's, which GitHub redirects to. */
 export function latestFeedUrl(repo: GitHubRepository): string {
   return `https://github.com/${repo.owner}/${repo.repo}/releases/latest/download/latest-linux.yml`;
@@ -471,45 +428,6 @@ export function updateNotification(state: DesktopUpdateState): { title: string; 
     return { title: `${BRAND.name} v${state.version} is available`, body: how };
   }
   return null;
-}
-
-/** Newest first; anything that isn't a release version sorts last. */
-function byVersionDesc(a: DesktopRelease, b: DesktopRelease): number {
-  if (isNewerVersion(a.version, b.version)) return -1;
-  if (isNewerVersion(b.version, a.version)) return 1;
-  return 0;
-}
-
-/**
- * The published releases in a GitHub API response, newest first. Drafts are dropped, and so is any tag that isn't
- * `v<semver>` or `v<semver>-rc.N`: the rolling `pacman` release (docs/features/releases.md) and anything hand-made.
- * Insiders pre-releases (a `-rc.N` tag, or a release GitHub marks as a pre-release) are kept only with `insiders`. An
- * entry that doesn't fit the shape is skipped, not fatal; a response that isn't a list is null.
- */
-export function parseGitHubReleases(value: unknown, insiders = false): DesktopRelease[] | null {
-  if (!Array.isArray(value)) return null;
-  const releases: DesktopRelease[] = [];
-  const seen = new Set<string>();
-  for (const entry of value) {
-    const parsed = GitHubApiRelease.safeParse(entry);
-    if (!parsed.success) continue;
-    const release = parsed.data;
-    if (release.draft) continue;
-    const version = /^v(\d+\.\d+\.\d+(?:-rc\.\d+)?)$/.exec(release.tag_name)?.[1];
-    if (!version || !isReleaseVersion(version) || seen.has(version)) continue;
-    if ((release.prerelease || isPrereleaseVersion(version)) && !insiders) continue;
-    seen.add(version);
-    const { highlights, details } = splitReleaseNotes(release.body);
-    releases.push({
-      version,
-      name: release.name?.trim() || `v${version}`,
-      publishedAt: release.published_at ?? null,
-      url: release.html_url,
-      highlights,
-      details,
-    });
-  }
-  return releases.sort(byVersionDesc);
 }
 
 /**

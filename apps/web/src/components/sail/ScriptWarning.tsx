@@ -2,6 +2,7 @@ import { TriangleAlertIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+import { isKeyboardFocus } from "~/lib/lastInput";
 
 /** Where the code runs: the server runs nothing itself, so always on a machine, as the user its runner runs as. */
 function OnMachinesNote({ className }: { className?: string }) {
@@ -63,7 +64,7 @@ export function RunsAsYouBadge({ kind }: { kind: "command" | "script" }) {
         // Base UI opens on hover and click; keyboard focus opens it too, so it isn't hover-only. A mouse click also
         // focuses the trigger, so only a focus that shows a ring (the keyboard's) opens it here, or the click would close it.
         onFocus={(event) => {
-          if (!closedHere.current && event.currentTarget.matches(":focus-visible")) setOpen(true);
+          if (!closedHere.current && isKeyboardFocus(event.currentTarget)) setOpen(true);
         }}
         onBlur={() => {
           closedHere.current = false;

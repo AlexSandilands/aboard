@@ -1,11 +1,13 @@
-import { BRAND, type DesktopReleaseList, type GitHubRepository } from "@repo/contracts";
 import {
-  describeReleasesError,
+  BRAND,
+  type DesktopReleaseList,
+  type GitHubRepository,
   isNewerVersion,
   isReleaseVersion,
   parseGitHubReleases,
   releaseNotesUrl,
-} from "./shell.logic.ts";
+} from "@repo/contracts";
+import { describeReleasesError } from "./shell.logic.ts";
 
 const FETCH_TIMEOUT_MS = 20_000;
 /** GitHub's most per page; a year of weekly releases. Older ones stay on the release page. */

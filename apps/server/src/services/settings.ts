@@ -83,6 +83,7 @@ const DEFAULTS: StoredSettings = {
   keybindings: {},
   socialNetwork: false,
   trashRetentionDays: DEFAULT_TRASH_RETENTION_DAYS,
+  checkForUpdates: true,
   machineName: null,
   timeZone: null,
 };
@@ -121,6 +122,7 @@ export const EXPORTED_SETTINGS: ReadonlySet<string> = new Set<string>([
     "savedViews",
     "keybindings",
     "trashRetentionDays",
+    "checkForUpdates",
   ] satisfies Array<keyof StoredSettings>),
 ]);
 
@@ -475,6 +477,7 @@ export function createSettingsService(
         if (input.keybindings !== undefined) repos.settings.set("keybindings", input.keybindings);
         if (input.socialNetwork !== undefined) repos.settings.set("socialNetwork", input.socialNetwork);
         if (input.trashRetentionDays !== undefined) repos.settings.set("trashRetentionDays", input.trashRetentionDays);
+        if (input.checkForUpdates !== undefined) repos.settings.set("checkForUpdates", input.checkForUpdates);
         if (input.notifications !== undefined) {
           // Only the switches the user set are stored, not the merged record: one that isn't there follows the
           // default, so changing a default later reaches everyone who never touched that switch.

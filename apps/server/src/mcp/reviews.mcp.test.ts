@@ -409,7 +409,7 @@ describe("local review loop over MCP", () => {
       prFix: { model: { provider: "codex", model: "gpt-5.5" } },
     });
     expect((await call(agent, "get_task", { task: taskRef })).text).toContain(
-      "Sail models: Start task on deep, Fix PR on codex:gpt-5.5 (set on this task)",
+      "Sail models: Start task on deep, Fix PR on codex:gpt-5.5 (headless) (set on this task)",
     );
     await call(agent, "update_task", { task: taskRef, operationModels: { taskRun: null } });
     expect(h.services.tasks.summary(id()).operationModels).toEqual({

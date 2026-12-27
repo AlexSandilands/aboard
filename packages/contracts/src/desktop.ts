@@ -117,20 +117,6 @@ export const DesktopWhatsNew = z.object({
 });
 export type DesktopWhatsNew = z.infer<typeof DesktopWhatsNew>;
 
-/**
- * The fields of an entry in GitHub's `GET /repos/{owner}/{repo}/releases` that the shell reads for the release notes;
- * the rest is ignored. Here rather than in the shell, which has no zod of its own.
- */
-export const GitHubApiRelease = z.object({
-  tag_name: z.string(),
-  name: z.string().nullable().optional(),
-  body: z.string().nullable().optional(),
-  draft: z.boolean().optional(),
-  prerelease: z.boolean().optional(),
-  published_at: z.string().nullable().optional(),
-  html_url: z.string(),
-});
-
 /** A release body split into what the dialog shows first and the generated list it folds away. */
 export interface ReleaseNotesParts {
   highlights: string;

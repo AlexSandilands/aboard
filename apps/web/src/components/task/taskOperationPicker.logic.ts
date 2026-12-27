@@ -1,7 +1,11 @@
 import {
   INHERIT,
+  resolveOperationChoice,
   runnerShort,
   type ModelChoice,
+  type OperationContext,
+  type OperationId,
+  type OperationSettings,
   type RunnerChoice,
   type T3ModelCatalog,
   type T3ModelSelection,
@@ -41,6 +45,17 @@ export function runsSuffix(choice: TaskOperationChoice | null | undefined): stri
 export const t3Choice = (catalog: T3ModelCatalog, selection: T3ModelSelection): TaskOperationChoice => ({
   t3: { selection, label: selectionLabel(catalog, selection) },
 });
+
+/**
+ * Where inherit runs, given the automation's runner: headless when it comes down to a provider's model, whatever the
+ * runner (the server's effectiveRunner). Null when no one automation applies.
+ */
+export const inheritRunner = (
+  op: OperationId,
+  ctx: OperationContext,
+  settings: OperationSettings,
+  runner: RunnerChoice | null,
+): RunnerChoice | null => (runner && resolveOperationChoice(op, ctx, settings).explicit ? "headless" : runner);
 
 /**
  * What inherit comes down to for the task: the model, and where the automation runs it at the task's scope ("Opus 5.5 ·

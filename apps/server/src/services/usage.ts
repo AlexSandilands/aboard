@@ -19,7 +19,7 @@ import { claudeUsageReader } from "../integrations/usage/claudeUsage.ts";
 import { codexUsageReader } from "../integrations/usage/codexUsage.ts";
 import type { RunModelUsage } from "../integrations/usage/runUsage.ts";
 import type { T3ThreadUsage } from "../integrations/usage/t3Usage.ts";
-import { createUsageLocator } from "../integrations/usage/usageLocator.ts";
+import { createUsageLocator, type UsageLocator } from "../integrations/usage/usageLocator.ts";
 import {
   fileSize,
   localDay,
@@ -104,13 +104,14 @@ export interface UsageService {
   /**
    * Reads what was appended to an agent session's files since the last read; true when anything was added. Reads of
    * one session wait for each other, so no line is counted twice. `fresh` searches for its files even when they
-   * weren't found lately (a link just made).
+   * weren't found lately (a link just made); `eager`, sooner than the hour (`UsageLocator.files`).
    */
   scanSession(ref: {
     harness: AgentHarness;
     sessionId: string;
     cwd?: string | null;
     fresh?: boolean;
+    eager?: boolean;
   }): Promise<boolean>;
   /** Reads a T3 thread: each provider session behind it from its transcript, else from T3's turns. */
   scanThread(threadId: string): Promise<boolean>;
@@ -170,6 +171,8 @@ export function createUsageService(
     /** Fetches a T3 thread's usage; null when T3 Code can't be asked (not running, no token). */
     fetchThread?: (threadId: string) => Promise<T3ThreadUsage | null>;
     modelPrices?: ModelPrices;
+    /** Shared with the machine's other stores, on a runner; this one's own unless set. */
+    locator?: UsageLocator;
   },
 ): UsageService {
   const modelPrices = deps.modelPrices ?? BUILT_IN_ONLY;
@@ -216,7 +219,7 @@ export function createUsageService(
     }
   };
 
-  const locator = createUsageLocator(deps.dirs, () => core.now().getTime());
+  const locator = deps.locator ?? createUsageLocator(deps.dirs, () => core.now().getTime());
   /** Bumped by stop(), so a sweep that started before it stops at its next session. */
   let sweepGeneration = 0;
 
@@ -240,13 +243,13 @@ export function createUsageService(
     harness: AgentHarness,
     sessionId: string,
     cwd: string | null | undefined,
-    fresh = false,
+    look: { fresh?: boolean; eager?: boolean } = {},
   ): Promise<boolean | null> => {
     const id = sessionId.toLowerCase();
     const reader = readerFor(harness, id);
     if (!reader) return Promise.resolve(null);
     return exclusive(`${harness}:${id}`, async () => {
-      const files = await locator.files(harness, id, cwd, { fresh });
+      const files = await locator.files(harness, id, cwd, look);
       if (files.length === 0) return null;
       return readFiles({ harness, sessionId: id }, files, reader);
     });
@@ -296,8 +299,9 @@ export function createUsageService(
     return added;
   };
 
-  const scanSession: UsageService["scanSession"] = async ({ harness, sessionId, cwd, fresh }) => {
-    const added = (await readSession(harness, sessionId, cwd, fresh)) ?? false;
+  const scanSession: UsageService["scanSession"] = async ({ harness, sessionId, cwd, fresh, eager }) => {
+    const added =
+      (await readSession(harness, sessionId, cwd, { fresh: fresh === true, eager: eager === true })) ?? false;
     if (added) touch(usage.tasksForSession({ harness, sessionId: sessionId.toLowerCase() }).map((t) => t.id));
     return added;
   };
@@ -320,9 +324,10 @@ export function createUsageService(
       // to T3's turns then would count the same turns twice.
       const readBefore = native !== null && usage.cursorFiles(native).length > 0;
       // T3 doesn't say where a provider session ran, so with no cwd only the full search can find a Claude transcript:
-      // until one is found, search every time rather than let one early miss leave the thread on T3's turns for an
-      // hour.
-      const fromTranscript = native ? await readSession(native.harness, provider.nativeId!, null, !readBefore) : null;
+      // one early miss mustn't leave the thread on T3's turns for an hour.
+      const fromTranscript = native
+        ? await readSession(native.harness, provider.nativeId!, null, { eager: !readBefore })
+        : null;
       if (provider.harness && provider.nativeId && (fromTranscript !== null || readBefore)) {
         behind.push({ harness: provider.harness, sessionId: provider.nativeId });
         added ||= fromTranscript ?? false;
@@ -429,7 +434,9 @@ export function createUsageService(
     for (const s of sessions) {
       const key: SessionKey = { harness: s.harness, sessionId: s.sessionId.toLowerCase() };
       try {
-        await scanSession({ ...s, fresh: true });
+        // Not `fresh`: a machine is asked for every session its board links, those cleaned up long ago too, and searching
+        // for each means the whole tree of transcripts.
+        await scanSession({ ...s, eager: true });
       } catch {
         // A file it can't read now is read next time; what is stored still goes.
       }

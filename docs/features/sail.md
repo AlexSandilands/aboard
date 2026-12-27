@@ -432,8 +432,12 @@ How each automation is doing, on its detail in Settings → Automations and in N
   changes: a newer give-up or failure, other tasks, another interval, another day.
 
 - **Auto-pause.** After a real run in a project fails, `autoPauseAfter` (service `finish`) reads the automation's
-  finished runs there since it was last resumed and counts failures in a row (`failureStreak`: a success ends the
-  streak; skipped runs, dry runs and runs the board's restart failed neither count nor break it). At
+  failed runs there since its newest success, or since it was last resumed, and counts failures in a row (`failureStreak`: a success ends the
+  streak; skipped runs, dry runs and runs the board's restart failed neither count nor break it). Failures on one pull
+  request at one head commit count once (`failureSubject`, read from the dedupe key): a pull request's reviewers start
+  together, so one problem fails them all. A custom automation's tries on new commits (`pr_head:`) and on a merged pull
+  request (`pr_merged:`) count so too. On failing checks, a conflict or a newly linked pull request each try counts by itself, as their
+  keys don't name the head. At
   `SAIL_AUTO_PAUSE_FAILURES` (3) it pauses the automation in that project (`sail_auto_pauses`, migration 045)
   with a reason ("Failed 3 times in a row. The last: …"), publishes `sail.changed` and sends a
   `sail_failed` notification. The engine then leaves the project out of the automation's check (a custom
@@ -447,6 +451,38 @@ How each automation is doing, on its detail in Settings → Automations and in N
   succeeded after all (a machine that couldn't be reached says so once it can,
   [Fleet](fleet.md#a-machine-that-couldnt-be-reached)), the pause is lifted as by Resume, except
   that `counted_from` stays. A pause another failure caused stays. Auto-pauses aren't in backups.
+
+  **A pause that lifts itself.** When every failure counted was a [passing error](#passing-errors), the pause gets a
+  `resume_at` 30 minutes on (`SAIL_PASSING_PAUSE_MINUTES`, migration 121), and the notification says so. The engine
+  lifts the due ones at the start of a pass (`liftDuePauses`), as Resume does, and wakes for the next (`wakeAt`); the
+  first pass after a restart lifts one that came due meanwhile. While an outage lasts, three more failures pause it
+  again. One lasting failure among them, also of a run that was still going when it paused, leaves `resume_at` null:
+  only the user lifts that one. That holds when a success came between the pause and that failure too, though the success
+  starts the count again. A lifted pause doesn't retry the runs that failed: a review that used up its tries still needs a Retry.
+
+  **What agents are told.** `get_task` (of an open task), `board_overview` and `epic_overview` name each automation
+  paused in the project, since when, why, and what ends it; `retry_sail_run` says that the retry waits for that
+  (`sail/pauseText.ts`), and names the pause when there is no run to retry, as for a pull request opened during it. The reason a task isn't merging names it too, for Review PRs and Merge ready PRs, in the panel as
+  well. No tool resumes one.
+
+### Passing errors
+
+`isPassingError` (`packages/contracts/src/sail/passingErrors.ts`) says which failures pass on their own: another git
+holding a lock or having moved a ref (`isLockedError`), and the network failing as git, ssh, Node and the git host's
+client word it. The list is short and strict on purpose, since a loose match could hide a real fault: anything not
+listed is lasting, and so is a listed one said beside a cause that stays (a branch in the way of another, permissions, a
+full disk). A machine that can't be reached isn't on it either: its agent may still be working there, and how the run
+really ended is read once it can be ([Fleet](fleet.md#a-machine-that-couldnt-be-reached)). Three things go by it:
+
+- A `git fetch` or `git worktree add` that meets a lock is tried again within seconds (`retryLockedGit`,
+  [Runners](#runners)).
+- A review, a task's or another person's pull request's, that meets a passing error before its agent has started is
+  tried again a minute later, up to its three tries, without using a round or settling the head
+  (`sail/reviewRetry.ts`). The fetch before its worktree is best effort, so when the pull request's branch or head then
+  isn't there, the error says why the fetch failed (`Worktree.fetchError`) and is judged by that. GitHub asked for the
+  pull request's base or head before the agent starts is tried again the same way, also for a failure of its own such as
+  `HTTP 502` (`hostReadMayPass`).
+- A pause that only passing errors made lifts itself, above.
 
 ### Needs attention
 
@@ -831,7 +867,9 @@ head>`, ignoring case): when the file differs, or the PR touches a file it names
   rather than only the subtype). GitHub failing in passing (`isTransientHostError`: "try again", "internal error",
   `HTTP 5xx`, a timeout or the network) while posting ends the run `skipped` ("will retry"), not a round used, with
   `output.retry`; each try is a full review, as the agent runs again. The next pass reviews the same head again under the key `review:pr:<linkId>:<headOid>:<n>`, up to
-  `REVIEW_ATTEMPTS` (3) tries, after which it fails, flagged. Any other failed run is never retried, so there is one
+  `REVIEW_ATTEMPTS` (3) tries, after which it fails, flagged. A [passing error](#passing-errors) before the agent started
+  (making its worktree, say) ends the run the same way, with `output.notStarted`, and those tries wait a minute after
+  the last one (`reviewRetryAt`), or a pass could use them all up in seconds. Any other failed run is never retried, so there is one
   review per head commit even when posting failed.
 - **Hand-off.** `handoff` says what comes next: `clean` (nothing at or above the bar: the loop ends), `fix`
   (something is, with rounds left) `gave_up` (something is, on the last round: the run ends flagged "Sail
@@ -1085,7 +1123,8 @@ server does it all with its GitHub login, and only the reviewing agent runs on a
   run. `counted: false` is honoured for an approval or a ready-for-approval in `delta` or `followup`, so small re-checks
   don't walk a PR into the round limit. GitHub failing in passing while posting (`isTransientHostError`) skips the run
   with `output.retry`, and the next pass tries again under `<key>:a<n>`, up to `REPO_REVIEW_ATTEMPTS` (3); so does
-  GitHub failing in passing on the read before the post. A try finds the post an earlier one made if GitHub took it
+  GitHub failing in passing on the read before the post, and a [passing error](#passing-errors) before the agent
+  started, a minute later. A try finds the post an earlier one made if GitHub took it
   and still answered with an error (`postedSince`: a post of its own at this head after the plan's `lastPostAt`), and
   then posts nothing.
 - **Hand-offs.** The head is read again first; a moved PR skips the run with nothing posted or written. One comment
@@ -2218,8 +2257,9 @@ with that error.
 - **`label`** is what the run is, short, and leaves the task's number out: "Review PRs · PR #73 round 1",
   "Fix PRs · PR #73", "Start planned", "<custom name>", "Dream". Each automation supplies it, and the runner
   names the session with `sailSessionName(label, task)`. A run on a task is `#<n> <task title> · Sail:
-<label>` (the title cut to about 60 characters with `…`, the automation part never cut), the task first like a
-  thread started by hand, so the useful part survives a truncated sidebar. A run with no task (Dream, Orchestrate,
+<label>` (the title cut to about 60 characters with `…`, the automation part never cut; any whitespace becomes a
+  single space, as cmd.exe can't be passed a line break), the task first like a thread started by
+  hand, so the useful part survives a truncated sidebar. A run with no task (Dream, Orchestrate,
   a scheduled or item-driven custom agent) is `Sail · <label>`, and `Sail session` without a label. That
   one name is the session link's label, `claude --name` and the T3 thread's title (`TaskThreadInput.title`, default
   the task's number and title). `isSailSessionName` still recognises the old `Sail · ` prefix, so session
@@ -2280,8 +2320,8 @@ so the model is the run's model ([Models](#models)) when its T3 model is ready, 
   shares (`runnerHost.repoGate`, made in `fleet/runner/stores.ts`), so two boards' runs in one checkout fetch in turn. What the user asks for doesn't, since a hold can last minutes:
   launches from the dialog and `start_task_thread`, sessions, and switching an epic to its own branch. A wait for an
   unreachable T3 lets the gate go meanwhile.
-- **A fetch that meets a locked ref is tried again** after 0.25, 1 and 3 seconds (`retryLockedFetches`), only when git says
-  it "cannot lock ref". The fetches outside the gate need it, and those inside it can still meet one of them. T3's own fetch
+- **A fetch or `git worktree add` that meets a lock is tried again** after 0.25, 1 and 3 seconds (`retryLockedGit`), only
+  when another git was in the way (`isLockedError`, [Passing errors](#passing-errors)). The fetches outside the gate need it, and those inside it can still meet one of them. T3's own fetch
   has the retry below.
 - **A failed preparation is retried once.** When the thread's run goes `failed` during that wait, the runner asks T3
   to prepare it again in the same thread (`retryPreparation`: T3's `prepared-run.retry` command, id
@@ -3123,18 +3163,30 @@ operations set; one left out follows the automation, then the board. Each is a `
 where the run happens as well as its model:
 
 - `{ model, runs? }`: a `ModelChoice`, and for a provider's model `runs: "headless"` (a stored `terminal` runs
-  headless too). With no `runs` (a tier or custom model) the automation's runner applies. The model sits above the automation's Model
-  field (`taskChoiceModel`, read by `runContext` in `sail/actions.ts`), so a task can run on a model its
+  headless too). With no `runs`, a provider's model (as an agent sets it) still runs headless, and a tier or custom
+  model runs where the automation's runner says. The model sits above the automation's Model
+  field (`taskChoiceModel`, read by `runContext` in `sail/runnerOptions.ts`), so a task can run on a model its
   automation doesn't.
 - `{ t3: { selection, label } }` (`T3ModelBinding`): a T3 Code model. The run is a T3 thread on that model:
   `startT3` passes the selection as `AutoLaunchChoice.modelSelection`, which wins over the tier's suggestion; a T3
   provider that isn't ready falls back to T3's default and the launch says so (`unavailable`). The run records
   provider `t3-code` and the label, with source `task`.
 
-**Where it runs** comes from `effectiveRunner(runner, task, op)` (`sail/runnerOptions.ts`): the pick's runner
-(`taskChoiceRunner`: `t3`, or its `runs`) over the automation's. The runner applies it after the needs-headless check,
-so a run held to read-only or given tools stays headless on the automation's model (`runContext` leaves the task's
-pick out for it). The server, sending a task's run to its machine, applies it too. A machine's runnerWork sends the run to its local runner with `runnerDecided`, so the pick
+**Where it runs** comes from `effectiveRunner(request, options, task, settings)` (`sail/runnerOptions.ts`), the first
+that says:
+
+1. The task's pick (`taskChoiceRunner`: `t3`, or its `runs`).
+2. The model that applies (`resolveOperationChoice`): one typed for a CLI provider, whether on the task, the automation,
+   its action or in Settings, runs headless on that CLI, even with the runner on T3 Code only. T3 Code can't be asked
+   for it, and its default never runs in its place. A CLI that isn't signed in fails the run with the CLI's reason. The
+   run's detail starts with why ("Ran headless, not in T3 Code: …", `notingHeadless`), unless the runner is Auto and
+   T3 Code isn't one of the user's providers. The Model fields say it too (`PROVIDER_MODEL_HEADLESS`).
+3. The automation's runner.
+
+The runner applies it after the needs-headless check, so a run held to read-only or given tools stays headless on the automation's model (`runContext` leaves the task's
+pick out for it). The server, sending a task's run to its machine, applies it first and
+sends that line along (`headlessNote`), so a restart of Cortex doesn't lose it; for an older machine it adds the line to
+what the machine reports. A machine's runnerWork sends the run to its local runner with `runnerDecided`, so the pick
 isn't applied a second time over a headless fallback it chose because its T3 Code can't take the run. Fix PRs' live-thread
 nudge and Review PRs' hand-off ignore the task's `prFix` pick and go by the automation's runner alone: the pick says
 how a session of Fix PRs' own runs, and a nudge into the task's live T3 thread keeps that thread and its model.
@@ -3168,7 +3220,8 @@ machine (found, version, sign-in, path) or T3 Code's pairing, its [board access]
 the machines' last reports ([Plan limits](plan-limits.md#each-machines-report) says how they are read and kept). A CLI's path is set per machine: `PUT /api/fleet/:id/cli-path` keeps it in `fleet.cli_paths_json`, and
 each machine is sent its own `cliPaths` beside the board's other settings (`MACHINE_SETTING_KEYS`), whose `providers`
 go as `{id, enabled}` only, so one machine's path never lands on another. A CLI the board never set a path for on a
-machine keeps the machine's own.
+machine keeps the machine's own, also while the board's list leaves its provider out: the machine holds it, switched
+off, so adding the provider later runs the same CLI.
 
 **Which provider runs it** (`resolveOperationModel`, pure, so the web can show it too). Only offered providers the
 user added and switched on (Settings → Providers) that can do what the operation needs (`HEADLESS_CAPABILITIES`, and what the run
@@ -3193,8 +3246,8 @@ Every fallback (another provider, no model for it, a deleted custom model) goes 
 `SailRun.model` (`sail_runs.model_json`: `{provider, model, effort, source}`). A **T3** launch passes the
 tier or custom model the run's operation resolved to on to `launchTaskThread` (`modelChoice`), whatever picked it, so
 the default for new sessions (`launch`) never replaces it; there it is checked against T3's providers
-(`resolveSuggestion`). A model typed for a CLI provider, or the light fallback, has no T3 model: the launch gets
-`defaultModel` and T3's default runs. The run records `{provider: "t3-code", model}` with the T3 model it asked for
+(`resolveSuggestion`). A model typed for a CLI provider never gets there ([it runs headless](#per-task-models)). The
+light fallback has no T3 model: the launch gets `defaultModel` and T3's default runs. The run records `{provider: "t3-code", model}` with the T3 model it asked for
 (null when T3 couldn't use it, or there was none).
 
 041_operation_models moved what was saved before into this shape: see [ADR 0012](../decisions/0012-provider-neutral-operation-models.md).

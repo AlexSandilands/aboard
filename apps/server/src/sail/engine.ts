@@ -469,6 +469,16 @@ export function createSailEngine(deps: {
     }
   };
 
+  /** Lifts the automations' own pauses that are due by `at`, and wakes for the next one. */
+  const liftPauses = (s: Services, at: Date) => {
+    try {
+      const next = self(() => s.sail.liftDuePauses(at));
+      if (next) wakeAt(Date.parse(next));
+    } catch (error) {
+      log.warn(`[sail] couldn't lift the pauses that are due: ${messageOf(error)}`);
+    }
+  };
+
   const runPass = async (): Promise<void> => {
     const s = deps.services();
     const at = now();
@@ -484,9 +494,12 @@ export function createSailEngine(deps: {
     }
     const turn = takingTurns();
     let due = track("Sail: what is on", () => whatIsOn(s, at));
-    for (const { key } of due?.automations ?? []) {
-      const automation = due?.automations.find((a) => a.key === key);
-      if (!due || !automation || (deps.placement && !deps.placement.runsHere(automation))) continue;
+    if (!due) return;
+    // Before the checks, so what a due pause held is looked at in this pass.
+    liftPauses(s, at);
+    for (const { key } of due.automations) {
+      const automation = due.automations.find((a) => a.key === key);
+      if (!automation || (deps.placement && !deps.placement.runsHere(automation))) continue;
       const { engine, held } = due;
       const look = () => runAutomation(s, automation, engine, at, held);
       await track(`Sail: ${automation.key}`, look).catch((error: unknown) => {
@@ -499,6 +512,8 @@ export function createSailEngine(deps: {
       due = track("Sail: what is on", () => whatIsOn(s, at));
       if (!due) return;
     }
+    // Again for a pause this pass made.
+    liftPauses(s, at);
   };
 
   /** What a pass goes by, and the automations there are; null while Sail is paused. */

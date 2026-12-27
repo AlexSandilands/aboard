@@ -13,7 +13,6 @@ import {
   describeResolution,
   describeRunModel,
   harnessCliSetting,
-  taskChoiceModel,
   taskOperationChoice,
   resolveOperationChoice,
   isRequestShapeId,
@@ -74,8 +73,17 @@ import {
   type PushGuard,
 } from "./pushGuard.ts";
 import { checkRunPushes, pushCheckNote, pushCheckUnknown, startPushCheck, type PushCheckStart } from "./pushCheck.ts";
-import { createRepoGate, gateFetches, retryLockedFetches, type RepoGate } from "./repoGate.ts";
-import { effectiveRunner, readRunnerOptions, type RunnerOptions } from "./runnerOptions.ts";
+import { createRepoGate, gateFetches, retryLockedGit, type RepoGate } from "./repoGate.ts";
+import {
+  effectiveRunner,
+  needsHeadless,
+  notingHeadless,
+  readRunnerOptions,
+  runContext,
+  type HeadlessNeeds,
+  type RunnerOptions,
+  type RunTask,
+} from "./runnerOptions.ts";
 import {
   MachineWaitError,
   RunAbandonedError,
@@ -92,29 +100,6 @@ import { createWorktree, defaultBranchOf, folderKey, removeWorktree, type Worktr
 
 /** The T3 command id of a run's launch or nudge: T3 de-duplicates by it, so a retry never starts a second thread. */
 export const runCommandId = (runId: string) => `sail-${runId}`;
-
-/** The fields of a run's task its model is resolved against. */
-type RunTask = Pick<TaskSummary, "labels" | "suggestedModel" | "operationModels">;
-
-/**
- * What a run resolves its model against: the task's own choice for the operation (`operationModels`), the automation's
- * choices, config first, and the task's own model.
- */
-/** What decides whether a run can only be headless (`needsHeadless`). */
-type HeadlessNeeds = Pick<RunnerRequest, "access" | "tools" | "outputSchema" | "runTools">;
-
-const runContext = (
-  request: Pick<RunnerRequest, "operation" | "modelChoice" | "mcpProvider"> & HeadlessNeeds,
-  options: RunnerOptions,
-  task: RunTask | null,
-) => ({
-  task: task ? { labels: task.labels, suggestedModel: task.suggestedModel } : null,
-  // A run that must be headless keeps the automation's model too: the task's pick was made for its ordinary runs, and
-  // its provider may not be able to do what this one needs.
-  taskOverride: needsHeadless(request) ? null : taskChoiceModel(taskOperationChoice(task, request.operation)),
-  automation: [options.modelChoice, request.modelChoice],
-  ...(request.mcpProvider ? { mcpProvider: { provider: request.mcpProvider, where: "set on this automation" } } : {}),
-});
 
 /**
  * The driver, model and note of a headless run: the provider and model resolveOperationModel picks for the run's
@@ -147,16 +132,6 @@ export function headlessRun(
   const note = [resolved.note, describeResolution(resolved)].filter(Boolean).join("\n");
   return { driver: driverFor(resolved.provider), resolved, note };
 }
-
-/**
- * Whether a run can only be headless, whatever its automation's runner: a T3 thread can't be held to read-only, given
- * tools (its own or the board's run tools) or asked for structured output.
- */
-export const needsHeadless = (request: HeadlessNeeds): boolean =>
-  (request.access ?? "edit") !== "edit" ||
-  (request.tools?.length ?? 0) > 0 ||
-  Boolean(request.outputSchema) ||
-  Boolean(request.runTools);
 
 /** Whether T3 Code can take a run now: detected, with a token that works. */
 const t3Ready = (status: ReturnType<T3Integration["status"]>) => status.detected && status.liveStatus === "ok";
@@ -307,7 +282,7 @@ export function createSailRunner(deps: {
   // an epic to a branch of its own, a launch from the dialog) doesn't queue behind them: a hold can last minutes. So one
   // of these may still meet one of those, and tries again.
   const gate = deps.gate ?? createRepoGate();
-  const runGit = gateFetches(retryLockedFetches(deps.runGit ?? defaultRunGit), gate);
+  const runGit = gateFetches(retryLockedGit(deps.runGit ?? defaultRunGit), gate);
   const newSessionId = deps.newSessionId ?? randomUUID;
   const log = deps.log ?? console;
   const executor =
@@ -527,7 +502,7 @@ export function createSailRunner(deps: {
     // does (resolveSuggestion), so there is no model to speak of.
     const fallback = model.source === "fallback";
     const described = fallback ? null : describeRunModel(model);
-    // T3 Code runs a tier's or custom model's T3 model; a model typed for a CLI provider has none.
+    // T3 Code runs a tier's or custom model's T3 model. One picked for a CLI never gets here (effectiveRunner).
     const t3Selection = fallback ? null : (model.profile?.setting.t3?.selection.model ?? null);
     // What the run says about its model, and why T3's default ran instead when the model's T3 model couldn't be used.
     const t3Note = (unavailable: string | null) =>
@@ -540,8 +515,8 @@ export function createSailRunner(deps: {
         .join("\n");
     return {
       // The model this run's operation resolved to, whatever picked it: the launch would otherwise resolve it again
-      // as a new session (the "launch" operation), on the task's own model. A typed CLI model or
-      // the light fallback has no T3 model, so T3's default runs, as the run's detail says.
+      // as a new session (the "launch" operation), on the task's own model. The light fallback has no T3 model, so
+      // T3's default runs.
       launch:
         model.profile && !fallback
           ? { modelChoice: model.profile.tier ? { tier: model.profile.tier } : { profile: model.profile.id } }
@@ -553,13 +528,9 @@ export function createSailRunner(deps: {
         source: model.source,
       }),
       before: t3Note(
-        fallback
-          ? null
-          : model.explicit
-            ? "It is a model for a CLI provider, which T3 Code doesn't run."
-            : model.profile && !model.profile.setting.t3
-              ? "It has no T3 Code model in Settings → Models."
-              : null,
+        !fallback && model.profile && !model.profile.setting.t3
+          ? "It has no T3 Code model in Settings → Models."
+          : null,
       ),
       unavailable: described ? (why: string) => t3Note(why) : null,
     };
@@ -703,15 +674,21 @@ export function createSailRunner(deps: {
     return { runner: "t3", threadUrl: launch.url, result: null };
   };
 
-  /** Throws when the worktree isn't at `expected`, saying whether the branch merely moved ahead of it. */
-  const checkHead = async (cwd: string, expected: string): Promise<void> => {
+  /**
+   * Throws when the worktree isn't at `expected`, saying whether the branch merely moved ahead of it, or that the fetch
+   * before it failed, which is then why it is behind.
+   */
+  const checkHead = async (worktree: Worktree, expected: string): Promise<void> => {
+    const cwd = worktree.path;
     const head = (await runGit(["rev-parse", "HEAD"], cwd)).stdout.trim();
     if (head === expected) return;
     const moved = (await runGit(["merge-base", "--is-ancestor", expected, head], cwd)).code === 0;
     throw new WorktreeHeadError(
       moved
         ? `The branch moved on: the worktree is at ${head.slice(0, 7)}, past ${expected.slice(0, 7)}`
-        : `The worktree is at ${head.slice(0, 7)}, not the PR's head ${expected.slice(0, 7)}: is the branch on origin up to date, and is it the PR's repository?`,
+        : worktree.fetchError
+          ? `${worktree.fetchError}. The worktree is at ${head.slice(0, 7)}, not the PR's head ${expected.slice(0, 7)}`
+          : `The worktree is at ${head.slice(0, 7)}, not the PR's head ${expected.slice(0, 7)}: is the branch on origin up to date, and is it the PR's repository?`,
       head,
       moved,
     );
@@ -970,7 +947,7 @@ export function createSailRunner(deps: {
     // Before the agent costs anything: it must be reading the commit it was asked about.
     if (request.expectHead) {
       try {
-        await checkHead(worktree.path, request.expectHead);
+        await checkHead(worktree, request.expectHead);
       } catch (error) {
         await discard();
         throw error;
@@ -1131,7 +1108,7 @@ You are running unattended as ${BRAND.name} Sail, with no task and no worktree, 
       });
       if (request.expectHead) {
         try {
-          await checkHead(worktree.path, request.expectHead);
+          await checkHead(worktree, request.expectHead);
         } catch (error) {
           await dropCheckout(worktree, request.repo);
           throw error;
@@ -1195,16 +1172,15 @@ You are running unattended as ${BRAND.name} Sail, with no task and no worktree, 
           throw new Error("This action needs a headless run, but the automation runs only in T3 Code");
         return startHeadless(request, task, configured, update);
       }
-      // The task's own pick for this kind of run says where it goes when it names a place: T3 Code for a T3 Code
-      // model, a CLI pick's Runs. Otherwise the automation's runner applies.
-      const options = {
-        ...configured,
-        // A machine's runnerWork has already counted the pick, and may have sent the run headless on purpose.
-        runner: request.runnerDecided ? configured.runner : effectiveRunner(configured.runner, task, request.operation),
-      };
+      // The task's own pick and the run's model may say where it goes, over the automation's runner. A machine's
+      // runnerWork has already counted them, and may have sent the run headless on purpose.
+      const { runner, note } = request.runnerDecided
+        ? { runner: configured.runner, note: null }
+        : effectiveRunner(request, configured, task, deps.services().settings.get());
+      const options = { ...configured, runner };
       // A runner decided elsewhere may still say "terminal" (an older machine): Sail opens no terminal, so it runs headless.
       if (options.runner === "headless" || options.runner === "terminal") {
-        return startHeadless(request, task, options, update);
+        return notingHeadless(note, request, update, (noted) => startHeadless(request, task, options, noted));
       }
       // T3 Code makes a worktree for every thread, which a folder with no git repository can't give it: Auto runs
       // headless there instead.

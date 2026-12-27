@@ -12,12 +12,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
 import { agentMcpBlocker } from "../../fleet/runner/runnerWork.ts";
 import {
+  createProviderChecks,
   createProviders,
   codexMcpEntries,
   mcpEntriesOf,
   parseClaudeMcpList,
   parseClaudeMcpScope,
   sameMcpUrl,
+  type ProviderChecks,
   type ProviderProbes,
 } from "./providers.ts";
 import type { TerminalHost } from "../terminal.ts";
@@ -149,6 +151,7 @@ function service(
     models?: (harness: string, refresh: boolean) => Promise<AgentModelsStatus>;
     onChange?: () => void;
     userHome?: string;
+    checks?: ProviderChecks;
   } = {},
 ) {
   const settings = {
@@ -188,6 +191,7 @@ function service(
       ...probes,
     },
     ...(opts.now ? { now: opts.now } : {}),
+    ...(opts.checks ? { checks: opts.checks } : {}),
   });
   return {
     svc,
@@ -447,6 +451,27 @@ describe("providers: refresh", () => {
     claudeMcp.mockImplementation((_exe, args) => Promise.resolve(args[1] === "get" ? "" : LIST));
     await svc.status(true);
     expect(lists()).toBe(2);
+  });
+});
+
+describe("providers: the boards of one runner", () => {
+  it("share a check when they are set up alike, and keep apart when only a switched-off provider's path differs", async () => {
+    const checks = createProviderChecks();
+    const version = vi.fn<ProviderProbes["version"]>((path) => Promise.resolve(`of ${path}`));
+    const board = (codexPath: string) => {
+      const made = service({ version }, { checks });
+      made.settings.providers = [
+        { id: "claude-code", enabled: true, cliPath: null },
+        { id: "codex", enabled: false, cliPath: codexPath },
+      ];
+      return made.svc;
+    };
+    const codexOf = async (svc: ReturnType<typeof board>) => providerOf(await svc.status(), "codex").cli;
+    expect(await codexOf(board("codex-work"))).toMatchObject({ version: "of /bin/codex-work" });
+    const asked = version.mock.calls.length;
+    expect(await codexOf(board("codex-work"))).toMatchObject({ version: "of /bin/codex-work" });
+    expect(version).toHaveBeenCalledTimes(asked);
+    expect(await codexOf(board("codex-play"))).toMatchObject({ version: "of /bin/codex-play" });
   });
 });
 

@@ -1,4 +1,5 @@
 import type { BridgeRequestMethod } from "@repo/contracts";
+import { untilShared } from "../../integrations/sharing.ts";
 import { ASK_WITHIN_MS, CortexUnreachableError, type CortexLink } from "./cortexLink.ts";
 
 // A runner's way to ask its Cortex something: over the connection the runner opened (ADR 0042), at once. And how
@@ -10,7 +11,10 @@ export interface BridgeChannel {
    * one or it doesn't answer in time.
    */
   request(method: BridgeRequestMethod, params: unknown, timeoutMs?: number): Promise<unknown>;
-  /** Resolves when the change log grew (`wake`), or after `ms`. */
+  /**
+   * Resolves when the change log grew (`wake`), or after about `ms`: when the waits of the machine's other boards end, so
+   * that what each board asks next comes together and is read once (docs/features/fleet.md#one-machine-many-boards).
+   */
   wait(ms: number): Promise<void>;
   /** Ends every `wait`. */
   wake(): void;
@@ -35,7 +39,7 @@ export function createBridgeChannel(deps: {
           sleepers.delete(done);
           resolve();
         };
-        const timer = setTimeout(done, ms);
+        const timer = setTimeout(done, untilShared(ms));
         timer.unref();
         sleepers.add(done);
       });

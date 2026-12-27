@@ -45,6 +45,13 @@ describe("serverEnv", () => {
     expect(own[brandEnv("WORKOS_REDIRECT_URL")]).toBeUndefined();
   });
 
+  it("says whether Railway or another host runs the image", () => {
+    const runBy = (env: Env) => serverEnv(env)[brandEnv("RUN_BY")];
+    expect(runBy({})).toBe("docker");
+    expect(runBy({ RAILWAY_PROJECT_ID: "p" })).toBe("railway");
+    expect(runBy(branded({ RUN_BY: "other" }))).toBe("other");
+  });
+
   it("lets what is set by hand win, and takes a blank for unset", () => {
     const railway = { RAILWAY_PROJECT_ID: "p", RAILWAY_PUBLIC_DOMAIN: "board.up.railway.app", PORT: "8080" };
     const own = branded({

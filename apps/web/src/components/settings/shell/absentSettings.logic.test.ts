@@ -37,6 +37,7 @@ const neither = { ...repository, repository: null } as Project;
 const facts = (over: Partial<ServerFacts> = {}): ServerFacts => ({
   signIn: "local",
   backups: { bucket: null },
+  cortexUpdate: { runBy: "docker" },
   oldBoards: { data: { found: false } as OldBoardsView, error: null },
   move: { move: null, arrived: null, movedTo: null },
   github: undefined,
@@ -69,6 +70,17 @@ describe("absentSettings", () => {
     expect(absentSettings({ ...unknown, oldBoards: { data: undefined, error: null } })).toEqual(
       absentSettings(facts()),
     );
+  });
+
+  it("leaves the version out of a build from source, and the check to the desktop app that runs Cortex", () => {
+    const shown = (cortexUpdate: ServerFacts["cortexUpdate"]) => {
+      const ids = absentSettings(facts({ cortexUpdate }));
+      return ["version", "check"].filter((row) => !ids.has(`server.updates.${row}`));
+    };
+    expect(shown({ runBy: "service" })).toEqual(["version", "check"]);
+    expect(shown({ runBy: "desktop" })).toEqual(["version"]);
+    expect(shown({ runBy: "source" })).toEqual([]);
+    expect(shown(undefined)).toEqual([]);
   });
 
   it("keeps the bucket's row on a hosted Cortex, set or not", () => {

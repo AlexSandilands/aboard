@@ -40,6 +40,11 @@ estimate what agents' tokens would cost at API prices. Nothing about you or your
 is kept in `~/.aboard-cortex/model-prices.json`, so being offline still has prices; until there is one, estimates use
 the prices built into the board.
 
+Once a day Cortex also asks GitHub which versions of it are out, so that **Settings → Cortex** can say when there is a newer
+one. The request says nothing about you, your boards or the version you run. Switch it off with **Check for new
+versions** on that page. A Cortex that the desktop app runs doesn't ask, as the app looks for its own updates, and
+neither does one built from source.
+
 ## Who gets in
 
 Cortex on this computer uses `local` sign-in: anything that calls it from this computer, you, the desktop app and your
@@ -120,7 +125,7 @@ The desktop app, for Windows and Linux, starts Cortex for you and keeps it runni
 - If Cortex is already running on its port, the app uses it instead of starting a second one.
 - Links to PRs, tickets and T3 Code threads open in your browser or T3 Code, not inside the app.
 - Server logs are in `%APPDATA%\Aboard\logs\server.log` on Windows and `~/.config/Aboard/logs/server.log` on
-  Linux.
+  Linux. `window.log` beside it says when the window crashed or stopped responding.
 - On Linux the tray icon needs a desktop with a system tray: KDE Plasma has one, GNOME needs the
   AppIndicator extension. **Start at login** adds the app to `~/.config/autostart`.
 

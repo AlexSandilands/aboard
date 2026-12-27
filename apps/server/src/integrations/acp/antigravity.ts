@@ -340,5 +340,5 @@ export const antigravityAcpProfile: AcpProfile = {
   },
   // agy reports a turn it couldn't run (a tool whose schema it can't read, say) as the reply, then ends the turn.
   // Only a reply that opens with agy's marker: a reply that quotes it (from a file it read) is no failure.
-  failureIn: (text) => /^\s*⚠ agent executor error:\s*([\s\S]+)/.exec(text)?.[1]?.trim() ?? null,
+  failureIn: (text) => /^\s*\u26a0 agent executor error:\s*([\s\S]+)/.exec(text)?.[1]?.trim() ?? null,
 };

@@ -55,6 +55,7 @@ and `darwin-arm64`, with `SHA256SUMS-server.txt`. Each carries its own Node runt
   bin/<id>-server      launcher (POSIX sh)
   lib/node             Node, pinned in apps/server/scripts/tarball.ts
   lib/server.mjs       the bundled server, the same file the desktop app runs
+  lib/server.mjs.LEGAL.txt   the licences of the packages in it
   lib/migrations/
   lib/web/             the built web app, for the service's Cortex
   lib/NODE-LICENSE
@@ -798,7 +799,8 @@ While a machine is connected Cortex reads `GET /fleet/status` on every check and
 ```
 
 A runner needs its own logins; Cortex only reports what is missing. `fleet/runner/logins.ts` checks them on the
-runner, with the service's `PATH`, at most once a minute:
+runner, with the service's `PATH`: a login that isn't `ok` at most once a minute, so signing in shows soon, and one that
+is every five minutes (`LOGIN_OK_CACHE_MS`), as each check starts a program:
 
 | Login    | How it is checked                                                                                                                                                                                              |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -888,7 +890,8 @@ provider.
 one check script (`fleet/runner/checkScript.ts`) the way sshd runs a session's command: through the user's own
 shell (`$SHELL -c "sh -lc '…'"`, the account's shell first), so the PATH that shell's startup files set (fish's
 config.fish, zsh's .zshenv) reaches it, starting from only what sshd gives a session (`HOME`, `USER`, a plain `PATH`,
-…). At most once a minute, and `/fleet/status` waits at most 4 seconds for it, as for the logins. The script puts the
+…). At most once a minute while something is missing and every five minutes while nothing is (`READY_CACHE_MS`), and
+`/fleet/status` waits at most 4 seconds for it, as for the logins. The script puts the
 folders installers use on `PATH` (`~/.local/bin`, `~/bin`, `~/.npm-global/bin`, `/opt/homebrew/bin`, `/usr/local/bin`)
 and prints a `key=value` line per finding: `tmux`, each CLI in use, the OS (os-release's `ID` and `PRETTY_NAME`, or
 macOS) and the first package manager found (pacman, apt-get, dnf, zypper, apk, brew), then `checked`. The status gains
@@ -896,7 +899,7 @@ macOS) and the first package manager found (pacman, apt-get, dnf, zypper, apk, b
 `t3:antigravity-links`), both read tolerantly: null from an older runner, an item Cortex can't read dropped. The last
 is T3 Code's Antigravity skill links ([Antigravity in T3 Code](agent-sessions.md#antigravity-in-t3-code)): reported
 only where T3 Code has an Antigravity profile, `failing` while a stray file blocks a link, and read afresh at each
-status rather than once a minute (`liveItems`: a few `lstat`s), so a repair shows at once. A failing one makes the T3
+status rather than kept (`liveItems`: a few `lstat`s), so a repair shows at once. A failing one makes the T3
 Code threads group partial. On Windows nothing runs: tmux reads as missing, since sessions there can't hold one, and the
 Cortex page doesn't count it as something to fix.
 
@@ -1145,8 +1148,9 @@ is mostly empty. Entries of the kinds a machine wrote of the copies it once kept
 passed over.
 
 Cortex reads it with `GET /fleet/changes?after=<last id applied>&wait=<ms>` (`fleet/cortex/sync.ts`), one loop per
-connected machine. The runner holds the request open up to `wait` (8 seconds) while it has nothing to say, and
-answers the moment the log grows. Each answer also says which revision of Cortex's Sail settings and of its settings
+connected machine. The runner holds the request open for `wait` (8 seconds; to
+[the moment its other boards' end](#one-machine-many-boards)) while it has nothing to say, and answers the moment the
+log grows. Each answer also says which revision of Cortex's Sail settings and of its settings
 the runner has (`ChangesResponse.sail`, `settingsRevision`), so a Cortex that restarted, or a runner whose database was
 replaced, is set right on the next round. `services/machines/holds.ts` `apply` takes one answer in one write:
 
@@ -2678,6 +2682,34 @@ so their branches stay. While the store is being removed it takes no call, the s
 `fleet/runner/stores.ts`); one it took before is waited for, and it looks again for work after git is done, before the store
 closes.
 
+<a id="one-machine-many-boards"></a>**One machine, many boards.** A runner stays on all day, so an idle one must cost next to nothing, and no more with
+five boards than with one. What a store reads of the computer it reads through `MachineReads`
+(`integrations/machineReads.ts`), which `createRunnerStores` makes once and gives to every store:
+
+| Shared by the stores | How |
+| --- | --- |
+| T3 Code's discovery and threads, the sessions' files | One timer per kind for all stores (`createSharedTimers`), so their polls fall in the same turn and join one read (`createJoinedReads`) |
+| Usage | One sweep at a time (`createTurns`), and one memory of where each transcript is |
+| CLI versions, `mcp list`, model lists | One cache, by the settings an answer depends on (`createSharedCache`) |
+| Logins, prerequisites, who `gh` is signed in as | Checked for the machine, once |
+| Installed skills | One sync at a time, and a file is read and hashed again only when its size or times change (`createSkillFolders`) |
+
+It holds only what is true of the computer. Which threads, sessions and projects are a board's is in its own store,
+which picks them out of the shared answer, so one board's never reach another. A read is joined only before it starts:
+Cortex takes an answer to be as new as its question. Who asks after that gets a read of their own at once, never the wait
+for a slow one.
+
+Day to day it is Cortex that asks, each board by itself, how the sessions and threads of its tasks are doing
+(`POST /fleet/links/status`). It does so after each read of the machine's log, so those that had nothing to say all end on
+the same moment (`untilShared`), and the first board to ask waits a tenth of a second for the others (`createGathering`).
+Asked about sessions alone, a runner leaves T3 Code be. A runner has no tasks, so it doesn't poll for pull requests.
+
+A board that joins hangs its jobs on the timers, and one that leaves takes them off; the last stops the timer.
+
+A runner also leaves out what only Cortex needs, such as the [model price list](token-usage.md#litellms-price-list).
+`fleet/runner/idle.test.ts` runs one board and three through half an hour on a fake clock: what is read and started must be
+the same for both and under a limit. A new poll or check of the computer belongs in `MachineReads`, and in that test.
+
 **Takes new work.** A machine works for every board, a new one too. One switch on
 [the Cortex page](#the-cortex-page) stops it taking anything new from any of them (`PATCH /api/fleet/:id {takesWork}`,
 `machines.takes_work`): it finishes what it holds, and a task set to run there waits (the wait reason `not-taking-work`).
@@ -2860,6 +2892,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/services/machines/fleet.ts`                                                         | The machines as stored; prefixes                                                                                                                   |
 | `apps/server/src/boards/boardMachines.ts`, `db/repos/serverMachines.ts`                          | The server's list of machines, which boards each works for, and its limits (ADR 0038)                                                              |
 | `apps/server/src/fleet/runner/stores.ts`, `route.ts`, `share.ts`                                  | A store for each board on the runner, which store an agent's call is for, what the other stores use of the machine                                 |
+| `apps/server/src/integrations/machineReads.ts`, `sharing.ts` | What a runner reads of its computer, once for all its stores; the shared timers, joined reads and turns under it (`fleet/runner/idle.test.ts` counts them) |
 | `apps/server/src/fleet/cortex/index.ts`                                               | Admitting and placing a connecting machine, one link per machine, status and update requests, removing                                             |
 | `apps/server/src/fleet/cortex/link.ts`, `tunnel.ts`                                   | The link's state, its waits and checks; opening the route                                                                                          |
 | `apps/server/src/services/machines/replacements.ts`                                                  | A new install in the place of a lost machine                                                                                                       |

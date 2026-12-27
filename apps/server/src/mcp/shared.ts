@@ -281,13 +281,15 @@ export const operationModelsField = z
   .describe(
     "The model Sail runs this task's work on, per operation: each a tier (light, standard or deep), the id of " +
       "one of the user's custom models, or provider:model. Operations left out stay as they are; null for the whole " +
-      "field clears them all. Setting one replaces a T3 Code pick made in the task panel with this model on " +
-      "Sail's own runner. Set it only when the user has asked for it; never on your own.",
+      "field clears them all. A provider:model always runs headless on that provider's CLI, never in T3 Code; a tier " +
+      "or custom model runs where the automation's runner says. Setting one replaces a T3 Code pick made in the task " +
+      "panel. Set it only when the user has asked for it; never on your own.",
   );
 
 /**
  * The change a tool's `operationModels` argument makes, each model read as `reviewModelValue` reads it. A model set
- * this way keeps the automation's runner: a terminal or T3 Code pick is made in the task panel.
+ * this way names no place: a provider's runs headless, any other where the automation's runner says (effectiveRunner).
+ * A T3 Code pick is made in the task panel.
  */
 export const operationModelsValue = (
   value: Partial<Record<TaskOperationId, string | null>> | null,

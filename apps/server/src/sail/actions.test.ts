@@ -23,6 +23,7 @@ import {
   type ProviderSetting,
   type T3IntegrationStatus,
   type TaskOperationModels,
+  isPassingError,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { childEnvironment } from "../integrations/childEnv.ts";
@@ -1079,6 +1080,59 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     });
   });
 
+  describe("with origin out of reach", () => {
+    // Nothing listens there, so git fails as it does when the network is down, without needing one.
+    const cutOff = () => git(repo.checkout, "remote", "set-url", "origin", "http://127.0.0.1:1/app.git");
+    const review = (start: ReturnType<typeof setup>["start"], branch: string, expectHead: string) =>
+      start({ options: { runner: "headless" }, access: "read-only", workspace: { branch }, expectHead }).then(
+        () => null,
+        (error: unknown) => error as Error,
+      );
+
+    it("fails for the network, not for the branch the clone hasn't fetched yet", async () => {
+      const { jobs, start } = setup();
+      cutOff();
+      const failure = await review(start, "brand-new", "a".repeat(40));
+      expect(failure?.message).toMatch(/^Couldn't fetch origin: .*\n?.*No branch brand-new to work on$/s);
+      expect(isPassingError(failure?.message)).toBe(true);
+      expect(jobs).toEqual([]);
+    });
+
+    it("fails for the network, not for the old commit the clone has of a branch pushed to since", async () => {
+      const { jobs, start } = setup();
+      cutOff();
+      const failure = await review(start, "feature", "a".repeat(40));
+      // Still the head's error, so a pull request that moved on meanwhile is told apart.
+      expect(failure).toBeInstanceOf(WorktreeHeadError);
+      expect(failure).toMatchObject({ moved: false });
+      expect(isPassingError(failure?.message)).toBe(true);
+      expect(jobs).toEqual([]);
+    });
+
+    it("fails for the network when it is the base that isn't there", async () => {
+      const { jobs, start } = setup();
+      cutOff();
+      const failure = await start({
+        options: { runner: "headless" },
+        workspace: { baseRef: "epic/new", fromOrigin: true },
+      }).then(
+        () => null,
+        (error: unknown) => error as Error,
+      );
+      expect(failure?.message).toMatch(/^Couldn't fetch origin: .*Couldn't add a worktree from epic\/new/s);
+      expect(isPassingError(failure?.message)).toBe(true);
+      expect(jobs).toEqual([]);
+    });
+
+    it("starts all the same when the clone has the commit", async () => {
+      const { jobs, start } = setup();
+      const head = git(repo.checkout, "rev-parse", "feature");
+      cutOff();
+      expect(await review(start, "feature", head)).toBeNull();
+      expect(jobs).toHaveLength(1);
+    });
+  });
+
   it("lets a read-only agent read the default branch, but never an agent that can push", async () => {
     const { jobs, start } = setup({ agent: async () => result({ result: "ok" }) });
     await start({ options: { runner: "headless" }, access: "read-only", workspace: { branch: "main" } });
@@ -1690,14 +1744,54 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     h.services.tasks.update(task.id, { suggestedModel: { tier: "deep" } }, "test");
     await start({ options: { runner: "t3" } });
     expect(launches[0]).toMatchObject({ modelChoice: { tier: "standard" } });
-    // With nothing chosen and no tier, or a model typed for a CLI, T3's default runs.
+    // With nothing chosen and no tier, T3's default runs.
     const bare = setup({ t3: T3_UP });
     await bare.start({ options: { runner: "t3" } });
     expect(bare.launches[0]).toMatchObject({ defaultModel: true });
     expect(bare.launches[0]).not.toHaveProperty("modelChoice");
-    const typed = setup({ t3: T3_UP });
-    await typed.start({ options: { runner: "t3", modelChoice: { provider: "codex", model: "gpt-5.5" } } });
-    expect(typed.launches[0]).toMatchObject({ defaultModel: true });
+  });
+
+  describe("a model picked for a CLI, with T3 Code up", () => {
+    const HAIKU = { provider: "claude-code" as const, model: "haiku" };
+    const WHY = "Ran headless, not in T3 Code: its model, haiku, is set to run on Claude Code.";
+
+    it("runs headless on that CLI when Settings picks it, even with T3 Code only, and says why", async () => {
+      const { h, jobs, launches, start, patches } = setup({ t3: T3_UP });
+      h.services.settings.update({ operationModels: { taskRun: HAIKU } });
+      expect((await start({ options: { runner: "t3" } })).runner).toBe("headless");
+      expect(launches).toEqual([]);
+      expect(jobs[0]!.args.join(" ")).toContain("--model haiku");
+      const details = patches.flatMap((p) => (p.detail ? [p.detail] : []));
+      expect(details.at(-1)).toBe(`${WHY}\nModel: haiku on Claude Code`);
+      expect(details.every((d) => d.startsWith(WHY))).toBe(true);
+    });
+
+    it("runs headless on the model an agent set on the task", async () => {
+      const { h, task, jobs, launches, start } = setup({ t3: T3_UP });
+      h.services.tasks.update(task.id, { operationModels: { taskRun: { model: HAIKU } } }, "test");
+      expect((await start({ options: { runner: "auto" } })).runner).toBe("headless");
+      expect(launches).toEqual([]);
+      expect(jobs[0]!.args.join(" ")).toContain("--model haiku");
+    });
+
+    it("fails with the CLI's reason when it isn't signed in, and starts nothing in T3 Code", async () => {
+      const { launches, start, patches } = setup({
+        t3: T3_UP,
+        agent: () => Promise.reject(new Error("Invalid API key · Please run /login")),
+      });
+      await expect(start({ options: { runner: "t3", modelChoice: HAIKU } })).rejects.toThrow("Please run /login");
+      expect(launches).toEqual([]);
+      expect(patches.flatMap((p) => p.detail ?? []).at(-1)).toContain(WHY);
+    });
+
+    it("still nudges the task's running thread", async () => {
+      const { h, task, jobs, sent, start, patches } = setup({ t3: T3_UP });
+      h.services.links.add(task.id, { t3Thread: { environmentId: "env-1", threadId: "thread-1" } }, "x");
+      expect((await start({ kind: "nudge", options: { runner: "auto", modelChoice: HAIKU } })).runner).toBe("t3");
+      expect(sent).toHaveLength(1);
+      expect(jobs).toEqual([]);
+      expect(patches.flatMap((p) => p.detail ?? [])).toEqual([]);
+    });
   });
 
   describe("the task's own pick for the run", () => {
