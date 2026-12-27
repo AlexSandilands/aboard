@@ -129,7 +129,7 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const b = await backupServer();
     b.github.createRepository(REPO);
     const { backup } = contextOf(b.s, (await b.s.list())[0]!).services;
-    const dump = vi.spyOn(backup, "dump").mockImplementation(() => {
+    const dump = vi.spyOn(backup, "dumpInPieces").mockImplementation(() => {
       throw new Error("database disk image is malformed");
     });
     expect((await b.connect()).status.lastError).toContain("No board can be read");
@@ -225,7 +225,7 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const before = git(b.github.folderOf(REPO), "rev-parse", "main:broken");
 
     const { backup } = contextOf(b.s, broken).services;
-    const dump = vi.spyOn(backup, "dump").mockImplementation(() => {
+    const dump = vi.spyOn(backup, "dumpInPieces").mockImplementation(() => {
       throw new Error("database disk image is malformed");
     });
     addTask(b.s, main, "Saved");
@@ -245,7 +245,7 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
     // With none to read there is no backup.
     for (const board of [main, broken]) {
-      vi.spyOn(contextOf(b.s, board).services.backup, "dump").mockImplementation(() => {
+      vi.spyOn(contextOf(b.s, board).services.backup, "dumpInPieces").mockImplementation(() => {
         throw new Error("nope");
       });
     }
@@ -273,7 +273,7 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const cannot = () => {
       throw new Error("database disk image is malformed");
     };
-    const dump = vi.spyOn(backup, "dump").mockImplementation(cannot);
+    const dump = vi.spyOn(backup, "dumpInPieces").mockImplementation(cannot);
     failing = null;
     const without = await b.run();
     expect(without).toMatchObject({ boards: 1, waiting: 0, status: { lastError: null } });
@@ -284,7 +284,7 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     dump.mockRestore();
     failing = "push";
     expect(await b.run()).toMatchObject({ boards: 1, waiting: 1, unread: [] });
-    vi.spyOn(backup, "dump").mockImplementation(cannot);
+    vi.spyOn(backup, "dumpInPieces").mockImplementation(cannot);
     expect((await b.run()).unread).toMatchObject([{ name: "Broken", saved: false }]);
     failing = null;
     const all = await b.run();
@@ -377,7 +377,7 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
     // Its own folder never got there, and it can't be written again: the one on GitHub is the other's.
     const { backup } = contextOf(two.s, trips).services;
-    const dump = vi.spyOn(backup, "dump").mockImplementation(() => {
+    const dump = vi.spyOn(backup, "dumpInPieces").mockImplementation(() => {
       throw new Error("database disk image is malformed");
     });
     const view = await two.run();
@@ -407,9 +407,9 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       [main, personal],
     ] as const) {
       const { backup } = contextOf(b.s, main).services;
-      const read = backup.dump.bind(backup);
+      const read = backup.dumpInPieces.bind(backup);
       const moving: Array<Promise<unknown>> = [];
-      const dump = vi.spyOn(backup, "dump").mockImplementation(() => {
+      const dump = vi.spyOn(backup, "dumpInPieces").mockImplementation(() => {
         const dumped = read();
         if (moving.length === 0) {
           const input = { projectId: task.projectId, into: null, to: { board: to.id } };
@@ -423,6 +423,59 @@ describe("the backup of every board", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(contextOf(b.s, to).services.tasks.summaries({})).toHaveLength(1);
       expect(taskFiles().map((file) => file.split("/")[0])).toEqual([to.name.toLowerCase()]);
     }
+  });
+
+  it("writes only boards that changed since their last backup, or whose folder did", async () => {
+    const b = await backupServer();
+    b.github.createRepository(REPO);
+    const [main] = (await b.s.list()) as [ListedBoard];
+    const personal = await b.s.add("Personal");
+    const task = addTask(b.s, personal, "Buy milk");
+    addTask(b.s, main, "Plan it");
+    await b.connect();
+    const folder = (name: string) => join(b.s.config.homeDir, "git-backup", name);
+    /** Which boards a run looks into the files of: it takes away what an old version left there. */
+    const written = async () => {
+      const left = ["main", "personal"].map((name) => join(folder(name), "tasks", ".git", "x.json.tmp"));
+      for (const file of left) {
+        // In a folder git neither tracks nor clears.
+        mkdirSync(join(file, ".."), { recursive: true });
+        writeFileSync(file, "");
+      }
+      expect((await b.run()).status.lastError).toBeNull();
+      return ["main", "personal"].filter((_, i) => !existsSync(left[i]!));
+    };
+    expect(await written()).toEqual([]);
+
+    addTask(b.s, main, "Ship it");
+    expect(await written()).toEqual(["main"]);
+    expect(await written()).toEqual([]);
+
+    // A new name or colour is in the manifest, and isn't in the board's own database.
+    await b.s.json(`${BOARDS_PATH}/${personal.id}`, { method: "PATCH", json: { color: 10 } });
+    expect(await written()).toEqual(["personal"]);
+    expect(b.read("personal/manifest.json")).toMatchObject({ board: { color: 10 } });
+
+    // What every board shares is in each one's backup.
+    contextOf(b.s, main).services.skills.add({ body: "---\nname: triage\ndescription: Triage\n---\nLook." });
+    expect(await written()).toEqual(["main", "personal"]);
+
+    // Somebody changed the backup on GitHub: it is put right, though the board is as it was.
+    const file = b.files().find((path) => path.startsWith("personal/tasks/"))!;
+    pushTo(b.github, REPO, (work) => writeFileSync(join(work, file), "{}\n"));
+    expect(await written()).toEqual(["personal"]);
+    expect(b.read(file)).toMatchObject({ task: { id: task.id } });
+
+    // An image whose file isn't there yet comes with a later backup, though the board doesn't change again.
+    const image = { taskId: task.id, filename: "shot.png", mime: "image/png", bytes: PNG };
+    const { id } = contextOf(b.s, personal).services.attachments.upload(image);
+    const path = join(b.s.host.moving.attachmentsDirOf(personal.id), task.id, `${id}.png`);
+    rmSync(path);
+    expect(await written()).toEqual(["personal"]);
+    writeFileSync(path, PNG);
+    expect(await written()).toEqual(["personal"]);
+    expect(b.files()).toContain(`personal/attachments/${task.id}/${id}.png`);
+    expect(await written()).toEqual([]);
   });
 
   it("goes on after a run that was killed amid a rebase, with folders half written", async () => {

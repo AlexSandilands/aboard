@@ -12,6 +12,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { BRAND, brandEnv } from "../../../packages/contracts/src/brand.ts";
+import { SERVER_NODE_FLAGS } from "../../../packages/contracts/src/fleet/machineService.ts";
 import {
   RUNNER_INSTALL_SCRIPT,
   SERVER_CHECKSUMS,
@@ -62,7 +63,7 @@ export ${launcherEnv}
 # node:sqlite prints an experimental warning on every start.
 NODE_NO_WARNINGS="\${NODE_NO_WARNINGS:-1}"
 export NODE_NO_WARNINGS
-exec "$lib/node" "$lib/server.mjs" "$@"
+exec "$lib/node" ${SERVER_NODE_FLAGS.join(" ")} "$lib/server.mjs" "$@"
 `;
 }
 

@@ -61,9 +61,15 @@ export function skipCommitSync(): void {
   commitSync = "NORMAL";
 }
 
+/**
+ * How much of the file a connection keeps in memory, in kB; SQLite's own default is 2 MB. On two boards of 37 MB, 4 MB
+ * reads a third as much from the files at rest, for 4 MB of memory in all; 8 MB a tenth, for 12.
+ */
+const CACHE_KB = 4_096;
+
 export function configure(db: Db): void {
   db.exec(
-    `PRAGMA journal_mode = WAL; PRAGMA synchronous = ${commitSync}; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;`,
+    `PRAGMA journal_mode = WAL; PRAGMA synchronous = ${commitSync}; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA cache_size = -${CACHE_KB};`,
   );
 }
 
@@ -255,6 +261,23 @@ export function readTransaction<T>(db: Db, fn: () => T): T {
   } finally {
     depths.delete(db);
     db.exec("COMMIT");
+  }
+}
+
+/**
+ * Another connection to the database file at `path` that sees it as it is now, whatever is written meanwhile, until it is
+ * closed. Reads only. Close it soon: the write-ahead log can't be cut short while it is open.
+ */
+export function openSnapshot(path: string): Db {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    db.exec("PRAGMA busy_timeout = 5000; BEGIN");
+    // SQLite picks the moment at the first read, not at BEGIN.
+    db.prepare("SELECT count(*) FROM sqlite_master").get();
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
   }
 }
 

@@ -293,6 +293,14 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
     return name !== undefined && (await ownerAt("HEAD", name)) === instanceId;
   };
 
+  /** What the last commit has in each folder at the top, by the hash of all that is in it. None before the first commit. */
+  const trees = async (): Promise<Map<string, string>> => {
+    const listed = await runGit(["ls-tree", "-d", "-z", "HEAD"], dir);
+    const lines = listed.code === 0 ? listed.stdout.split("\0").filter(Boolean) : [];
+    // "040000 tree <hash>\t<name>"
+    return new Map(lines.map((line) => [line.slice(line.indexOf("\t") + 1), line.split(/[ \t]/)[2]!]));
+  };
+
   /**
    * Every place a board's backup has been, newest first, each with the commits it was there: its folder, the names that had
    * before a rename, and "" for the repo's root before folders. Found by following its manifest across the commits that
@@ -409,6 +417,7 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
     moveFlat,
     discard,
     hasCommitted,
+    trees,
     placeAt,
     history,
     withTree,

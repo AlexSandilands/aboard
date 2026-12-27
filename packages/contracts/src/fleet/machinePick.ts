@@ -78,17 +78,24 @@ const spareOf = (load: MachineLoad): number => 1 - load.cpuBusy + memoryFreeShar
 const freshOf = (c: PickCandidate): MachineLoad | null =>
   c.load && c.load.ageMs <= READING_STALE_AFTER_MS ? c.load.reading : null;
 
+/** Why a machine with this fresh reading is skipped, or null when it isn't. */
+export function overloadOf(load: MachineLoad): "busy" | "memory" | null {
+  if (load.cpuBusy >= PICK_MAX_CPU_BUSY) return "busy";
+  return memoryFreeShare(load) <= PICK_MIN_MEMORY_FREE ? "memory" : null;
+}
+
 /** Why `c` can't be picked, or null when it can. */
 function skipOf(c: PickCandidate): { skip: PickSkip; detail: string } | null {
   if (c.wait) return { skip: "wait", detail: c.wait.detail };
   if (c.freeSlots <= 0) return { skip: "full", detail: `${c.name} has no free slot` };
   // Only a fresh reading skips: an old one may no longer hold, and a machine shouldn't be left out for it.
   const load = freshOf(c);
-  if (load && load.cpuBusy >= PICK_MAX_CPU_BUSY) {
-    return { skip: "busy", detail: `${c.name}'s processor is ${percent(load.cpuBusy)} busy` };
+  const skip = load && overloadOf(load);
+  if (load && skip === "busy") {
+    return { skip, detail: `${c.name}'s processor is ${percent(load.cpuBusy)} busy` };
   }
-  if (load && memoryFreeShare(load) <= PICK_MIN_MEMORY_FREE) {
-    return { skip: "memory", detail: `${c.name} has ${percent(memoryFreeShare(load))} of its memory free` };
+  if (load && skip === "memory") {
+    return { skip, detail: `${c.name} has ${percent(memoryFreeShare(load))} of its memory free` };
   }
   return null;
 }

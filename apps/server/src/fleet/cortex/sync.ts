@@ -91,10 +91,10 @@ class HandBackSuperseded extends AppError {
   }
 }
 
-/** Why a finished task comes back by itself, or null for one that isn't finished. */
 /** Per task a machine held when its links were read: the hold's generation then, and the ids of its links there. */
 type ReadLinks = Map<string, { generation: number; links: Set<string> }>;
 
+/** Why a finished task comes back by itself, or null for one that isn't finished. */
 function handBackReason(task: TaskSummary): HandBackReason | null {
   if (task.archivedAt !== null) return "archived";
   if (task.status !== "done") return null;

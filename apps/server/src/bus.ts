@@ -1,4 +1,5 @@
 import type { BoardEvent } from "@repo/contracts";
+import { trackSlow } from "./integrations/loopMonitor.ts";
 
 type Listener = (event: BoardEvent) => void;
 
@@ -21,13 +22,16 @@ export class EventBus {
   }
 
   publish(event: BoardEvent): void {
-    for (const listener of this.listeners) {
-      try {
-        listener(event);
-      } catch (error) {
-        console.error("[bus] listener failed", error);
+    // What follows a change runs here and now, in the middle of whatever made it.
+    trackSlow(`what follows ${event.type}`, () => {
+      for (const listener of this.listeners) {
+        try {
+          listener(event);
+        } catch (error) {
+          console.error("[bus] listener failed", error);
+        }
       }
-    }
+    });
   }
 
   subscribe(listener: Listener): () => void {

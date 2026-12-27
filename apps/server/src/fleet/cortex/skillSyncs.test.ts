@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { BRAND, SKILLS_SYNC_OPERATION } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { activeJobs } from "../../integrations/loopMonitor.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { signInBrowser } from "../../test/signIn.ts";
 
@@ -254,6 +255,20 @@ describe("the board's skills on its machines", () => {
     vi.spyOn(board.integrations.remoteWork, "taskless").mockRejectedValue(new Error("no space left."));
     const view = await syncs.sync(machine.id);
     expect(view).toMatchObject({ state: "failed", error: "Couldn't sync the skills on engine: no space left." });
+  });
+
+  it("isn't named in the freeze log while it waits for the machine to answer", async () => {
+    const { board, machine, syncs } = await pair();
+    let fail!: (error: Error) => void;
+    vi.spyOn(board.integrations.remoteWork, "taskless").mockImplementation(
+      () => new Promise((_, reject) => (fail = reject)),
+    );
+    const before = activeJobs();
+    const going = syncs.sync(machine.id);
+    expect(syncs.get(machine.id).state).toBe("syncing");
+    expect(activeJobs()).toEqual(before);
+    fail(new Error("gone"));
+    expect((await going).state).toBe("failed");
   });
 
   it("reads one of the machine's own skills, and says when it has none of that name", async () => {

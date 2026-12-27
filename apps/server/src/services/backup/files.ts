@@ -22,6 +22,7 @@ import {
   type TaskBundle,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
+import { allAtOnce, inPieces, type Pieces } from "../../pieces.ts";
 
 // The folder form of a dump, laid out for git: one file per task, sharded by the month it was created so old
 // folders stop changing, and events by the month they happened (they only grow at the end). Every file is
@@ -73,17 +74,25 @@ const monthOf = (iso: unknown): string => {
   return match ? match[0] : "undated";
 };
 
-/** One row per line, so a change to a row is a one-line diff. */
-const rowsJson = (rows: readonly BackupRow[], indent = ""): string =>
-  rows.length === 0 ? "[]" : `[\n${rows.map((r) => `${indent}  ${JSON.stringify(r)}`).join(",\n")}\n${indent}]`;
+/** Rows turned into JSON between two chances to be interrupted. */
+const ROWS_AT_ONCE = 200;
 
-const taskJson = (bundle: TaskBundle): string =>
-  [
-    "{",
-    `  "task": ${JSON.stringify(bundle.task)},`,
-    TASK_BUNDLE_TABLES.map((table) => `  "${table}": ${rowsJson(bundle[table], "  ")}`).join(",\n"),
-    "}",
-  ].join("\n");
+/** One row per line, so a change to a row is a one-line diff. */
+function* rowsJson(rows: readonly BackupRow[], indent = ""): Pieces<string> {
+  if (rows.length === 0) return "[]";
+  const lines: string[] = [];
+  for (const row of rows) {
+    lines.push(`${indent}  ${JSON.stringify(row)}`);
+    if (lines.length % ROWS_AT_ONCE === 0) yield;
+  }
+  return `[\n${lines.join(",\n")}\n${indent}]`;
+}
+
+function* taskJson(bundle: TaskBundle): Pieces<string> {
+  const tables: string[] = [];
+  for (const table of TASK_BUNDLE_TABLES) tables.push(`  "${table}": ${yield* rowsJson(bundle[table], "  ")}`);
+  return ["{", `  "task": ${JSON.stringify(bundle.task)},`, tables.join(",\n"), "}"].join("\n");
+}
 
 export const taskFilePath = (task: BackupRow): string =>
   // A machine-numbered task (#E7) has its prefix in the name, so it never shares a file with the board's #7.
@@ -98,36 +107,43 @@ export const attachmentRelPath = (row: BackupRow): string | null =>
     ? `${String(row.task_id)}/${String(row.id)}.${attachmentExtension(String(row.mime)) ?? "bin"}`
     : null;
 
-/** The dump as folder files: relative path (with "/") to contents. */
-export function dumpFiles(dump: BoardDump): Map<string, string> {
-  const files = new Map<string, string>();
-  const add = (path: string, body: string) => files.set(path, `${body}\n`);
-  add(ROOT_FILES.manifest, JSON.stringify(dump.manifest, null, 2));
-  add(ROOT_FILES.settings, rowsJson(dump.settings));
-  add(ROOT_FILES.projects, rowsJson(dump.projects));
-  add(ROOT_FILES.label_colors, rowsJson(dump.label_colors));
-  add(ROOT_FILES.task_relations, rowsJson(dump.task_relations));
-  add(ROOT_FILES.counters, rowsJson(dump.counters));
-  add(ROOT_FILES.sail_settings, rowsJson(dump.sail_settings));
-  add(ROOT_FILES.sail_recurring, rowsJson(dump.sail_recurring));
-  add(ROOT_FILES.sail_custom, rowsJson(dump.sail_custom));
-  add(ROOT_FILES.skills, rowsJson(dump.skills));
-  add(ROOT_FILES.suggestions, rowsJson(dump.suggestions));
-  add(ROOT_FILES.task_transfers, rowsJson(dump.task_transfers));
-  add(ROOT_FILES.applied_transfers, rowsJson(dump.applied_transfers));
-  add(ROOT_FILES.project_moves, rowsJson(dump.project_moves));
-  add(ROOT_FILES.moved_tasks, rowsJson(dump.moved_tasks));
-  add(ROOT_FILES.session_usage, rowsJson(dump.session_usage));
-  add(ROOT_FILES.session_usage_cursor, rowsJson(dump.session_usage_cursor));
-  add(ROOT_FILES.session_usage_thread, rowsJson(dump.session_usage_thread));
-  for (const bundle of dump.tasks) add(taskFilePath(bundle.task), taskJson(bundle));
+function* manifestJson(dump: BoardDump): Pieces<string> {
+  yield;
+  return JSON.stringify(dump.manifest, null, 2);
+}
+
+/** The dump's folder files: each one's path (with "/"), and how to make its contents, one file at a time. */
+function filesOf(dump: BoardDump): Map<string, () => Pieces<string>> {
+  const files = new Map<string, () => Pieces<string>>();
+  files.set(ROOT_FILES.manifest, () => manifestJson(dump));
+  const rows = (path: string, of: readonly BackupRow[]) => files.set(path, () => rowsJson(of));
+  rows(ROOT_FILES.settings, dump.settings);
+  rows(ROOT_FILES.projects, dump.projects);
+  rows(ROOT_FILES.label_colors, dump.label_colors);
+  rows(ROOT_FILES.task_relations, dump.task_relations);
+  rows(ROOT_FILES.counters, dump.counters);
+  rows(ROOT_FILES.sail_settings, dump.sail_settings);
+  rows(ROOT_FILES.sail_recurring, dump.sail_recurring);
+  rows(ROOT_FILES.sail_custom, dump.sail_custom);
+  rows(ROOT_FILES.skills, dump.skills);
+  rows(ROOT_FILES.suggestions, dump.suggestions);
+  rows(ROOT_FILES.task_transfers, dump.task_transfers);
+  rows(ROOT_FILES.applied_transfers, dump.applied_transfers);
+  rows(ROOT_FILES.project_moves, dump.project_moves);
+  rows(ROOT_FILES.moved_tasks, dump.moved_tasks);
+  rows(ROOT_FILES.session_usage, dump.session_usage);
+  rows(ROOT_FILES.session_usage_cursor, dump.session_usage_cursor);
+  rows(ROOT_FILES.session_usage_thread, dump.session_usage_thread);
+  for (const bundle of dump.tasks) files.set(taskFilePath(bundle.task), () => taskJson(bundle));
   const months = new Map<string, BackupRow[]>();
   for (const event of dump.logbook_entries) {
     const month = monthOf(event.at);
-    months.set(month, [...(months.get(month) ?? []), event]);
+    const events = months.get(month);
+    if (events) events.push(event);
+    else months.set(month, [event]);
   }
   for (const [month, events] of [...months].sort(([a], [b]) => a.localeCompare(b))) {
-    add(`${EVENTS_DIR}/${month}.json`, rowsJson(events));
+    rows(`${EVENTS_DIR}/${month}.json`, events);
   }
   return files;
 }
@@ -161,6 +177,8 @@ function removeEmptyDirs(dir: string): void {
 export interface WriteResult {
   written: string[];
   removed: string[];
+  /** Images the dump names that have no file to copy: one may still come. */
+  missing: number;
 }
 
 /**
@@ -174,7 +192,15 @@ export function writeDumpDir(
   /** The data dir's attachments folder, whose images are copied next to the JSON. */
   attachmentsDir?: string,
 ): WriteResult {
-  const files = dumpFiles(dump);
+  return allAtOnce(writing(dir, dump, attachmentsDir));
+}
+
+/** `writeDumpDir` while the server goes on answering. A dump is a copy, so what changes meanwhile isn't in it. */
+export const writeDumpDirInPieces = (dir: string, dump: BoardDump, attachmentsDir?: string): Promise<WriteResult> =>
+  inPieces(writing(dir, dump, attachmentsDir));
+
+function* writing(dir: string, dump: BoardDump, attachmentsDir?: string): Pieces<WriteResult> {
+  const files = filesOf(dump);
   // Temp files a crash left behind would otherwise be committed with the next backup.
   const leftovers = [
     ...(existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".json.tmp")) : []),
@@ -183,7 +209,10 @@ export function writeDumpDir(
   ];
   for (const path of leftovers) rmSync(join(dir, path));
   const written: string[] = [];
-  for (const [path, contents] of files) {
+  let missing = 0;
+  for (const [path, make] of files) {
+    yield;
+    const contents = `${yield* make()}\n`;
     const full = join(dir, path);
     if (existsSync(full) && readFileSync(full, "utf8") === contents) continue;
     writeAtomic(full, contents);
@@ -202,9 +231,14 @@ export function writeDumpDir(
     );
     // An image never changes once stored (its id is its name), so one already copied is left alone.
     for (const rel of wanted) {
+      yield;
       const to = join(dir, ATTACHMENTS_DIR, rel);
       const from = join(attachmentsDir, rel);
-      if (existsSync(to) || !existsSync(from)) continue;
+      if (existsSync(to)) continue;
+      if (!existsSync(from)) {
+        missing += 1;
+        continue;
+      }
       mkdirSync(dirname(to), { recursive: true });
       copyFileSync(from, to);
       written.push(`${ATTACHMENTS_DIR}/${rel}`);
@@ -218,7 +252,7 @@ export function writeDumpDir(
     removed.push(...stale);
     removeEmptyDirs(join(dir, ATTACHMENTS_DIR));
   }
-  return { written, removed };
+  return { written, removed, missing };
 }
 
 const readJson = (path: string): unknown => {

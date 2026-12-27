@@ -6,6 +6,7 @@ import type { HeldFreshness } from "../fleet/cortex/freshness.ts";
 import { elapsed, logInfo, messageOf } from "../integrations/util.ts";
 import type { Logger } from "../integrations/util.ts";
 import { track } from "../integrations/loopMonitor.ts";
+import { takingTurns } from "../pieces.ts";
 import { asRequester } from "../services/requester.ts";
 import type { Services } from "../services/types.ts";
 import { agentsFull, machineAgentsFull } from "./limits.ts";
@@ -130,7 +131,7 @@ export function createSailEngine(deps: {
     if (debounce) clearTimeout(debounce);
     debounce = setTimeout(() => {
       debounce = null;
-      void pass();
+      void passByItself();
     }, deps.debounceMs ?? SAIL_DEBOUNCE_MS);
   };
 
@@ -303,7 +304,7 @@ export function createSailEngine(deps: {
     if (wakeTimer) clearTimeout(wakeTimer.timer);
     const handle = setTimeout(() => {
       wakeTimer = null;
-      void pass();
+      void passByItself();
     }, at - time);
     handle.unref?.();
     wakeTimer = { at, timer: handle };
@@ -315,7 +316,9 @@ export function createSailEngine(deps: {
     engine: SailEngineSettings,
     at: Date,
     held: ReadonlyMap<string, string>,
-  ) => {
+    /** Gives others their turn once the pass kept the thread long enough; null for a pass that isn't by itself. */
+    turn: (() => Promise<boolean>) | null,
+  ): Promise<"all" | "changed"> => {
     const board = s.sail.resolve(automation, null);
     // A project is looked at where it is on, and where one of its epics is: the check returns every task of the
     // project there, and the per-task resolve below keeps the ones the epic's setting reaches.
@@ -340,7 +343,7 @@ export function createSailEngine(deps: {
           : [],
       );
     const boardConfig = board.enabled ? board.config : null;
-    if (projects.length === 0 && !boardConfig) return;
+    if (projects.length === 0 && !boardConfig) return "all";
     // A check that is only previewing anywhere it looks hears so.
     const allDry = projects.every((p) => p.dryRun) && (!boardConfig || board.preview);
 
@@ -385,7 +388,13 @@ export function createSailEngine(deps: {
           }
         : {}),
     });
-    for (const found of candidates) {
+    for (const [i, found] of candidates.entries()) {
+      // A board that just got Auto-archive may have hundreds of tasks due. What the check found, and the settings read
+      // since, stand while nobody else wrote anything; else the rest is for a pass that looks again.
+      if (turn && i > 0) {
+        const stamp = s.backup.changes();
+        if ((await turn()) && (!unsubscribe || s.backup.changes() !== stamp)) return "changed";
+      }
       let candidate = found;
       // A task's run belongs to the task's project and epic, whatever the check said, so their switches apply.
       let epicId: string | null = null;
@@ -419,7 +428,7 @@ export function createSailEngine(deps: {
       const resolved = projectId ? resolveFor(projectId, epicId) : board;
       const config = resolved.enabled ? resolved.config : null;
       if (!config) continue;
-      if (s.sail.status().paused) return;
+      if (s.sail.status().paused) return "all";
       // Judged on every task in the project: held ones wait for their machine's log after a wake (unrecorded, so the
       // next pass after it has been read runs it).
       if (automation.judgesHeldTasks && projectId && !s.tasks.summaries({ projectId }).every((t) => judgeable(t))) {
@@ -466,6 +475,7 @@ export function createSailEngine(deps: {
       // the background.
       if (!automation.needsAgent && !automation.background) await done;
     }
+    return "all";
   };
 
   /** Lifts the automations' own pauses that are due by `at`, and wakes for the next one. */
@@ -491,7 +501,36 @@ export function createSailEngine(deps: {
     } catch (error) {
       log.warn(`[sail] reminders failed: ${messageOf(error)}`);
     }
-    if (s.sail.status().paused) return;
+    // A pass over a large board takes a while: once it runs by itself, others get their turn between its parts.
+    const turn = unsubscribe ? takingTurns() : null;
+    let due = track("Sail: what is on", () => whatIsOn(s, at));
+    if (!due) return;
+    // Before the checks, so what a due pause held is looked at in this pass.
+    liftPauses(s, at);
+    for (const { key } of due.automations) {
+      const automation = due.automations.find((a) => a.key === key);
+      if (!automation || (deps.placement && !deps.placement.runsHere(automation))) continue;
+      const { engine, held } = due;
+      const look = () => runAutomation(s, automation, engine, at, held, turn);
+      const looked = await track(`Sail: ${automation.key}`, look).catch((error: unknown) => {
+        log.warn(`[sail] ${automation.key} failed: ${messageOf(error)}`);
+        return "all" as const;
+      });
+      if (!turn) continue;
+      if (looked === "changed") again = true;
+      if (!(await turn()) && looked === "all") continue;
+      // Stopped meanwhile, or paused, a limit changed or an automation deleted.
+      if (!unsubscribe) return;
+      due = track("Sail: what is on", () => whatIsOn(s, at));
+      if (!due) return;
+    }
+    // Again for a pause this pass made.
+    liftPauses(s, at);
+  };
+
+  /** What a pass goes by, and the automations there are; null while Sail is paused. */
+  const whatIsOn = (s: Services, at: Date) => {
+    if (s.sail.status().paused) return null;
     const engine = s.sail.engine();
     // Work deferred for a rate limit is taken up again once it reset; until then its host holds new work.
     let held = new Map<string, string>();
@@ -501,17 +540,7 @@ export function createSailEngine(deps: {
       log.warn(`[sail] couldn't release rate-limited runs: ${messageOf(error)}`);
     }
     for (const until of held.values()) wakeAt(Date.parse(until) + RESET_SLACK_MS);
-    // Before the checks, so what a due pause held is looked at in this pass.
-    liftPauses(s, at);
-    for (const automation of s.sail.automations()) {
-      if (deps.placement && !deps.placement.runsHere(automation)) continue;
-      const look = () => runAutomation(s, automation, engine, at, held);
-      await track(`Sail: ${automation.key}`, look).catch((error: unknown) => {
-        log.warn(`[sail] ${automation.key} failed: ${messageOf(error)}`);
-      });
-    }
-    // Again for a pause this pass made.
-    liftPauses(s, at);
+    return { engine, held, automations: s.sail.automations() };
   };
 
   const pass = (): Promise<void> => {
@@ -531,6 +560,17 @@ export function createSailEngine(deps: {
     return passing;
   };
 
+  /** The passes the engine starts itself: with the board read first, a few tasks at a time. */
+  const passByItself = async (): Promise<void> => {
+    try {
+      await track("Sail: reading the board", () => deps.services().tasks.readAhead());
+    } catch (error) {
+      // Its board was closed meanwhile; anything else each automation meets, and says, by itself.
+      if (unsubscribe) log.warn(`[sail] couldn't read the board ahead: ${messageOf(error)}`);
+    }
+    if (unsubscribe) await pass();
+  };
+
   return {
     pass,
     async idle() {
@@ -546,9 +586,10 @@ export function createSailEngine(deps: {
       unsubscribe = deps.bus.subscribe((event) => {
         // Notifications are the board telling the user something, not a change an automation could act on.
         if (own > 0 || IGNORED_EVENTS.has(event.type)) return;
+        if (event.type === "fleet.changed" && event.onlyShown) return;
         schedule();
       });
-      timer = setInterval(() => void pass(), tickMs);
+      timer = setInterval(() => void passByItself(), tickMs);
       schedule();
     },
     stop() {

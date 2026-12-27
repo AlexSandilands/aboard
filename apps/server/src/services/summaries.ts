@@ -24,11 +24,14 @@ import {
   type TaskImport,
   type TaskRelation,
   type TaskReview,
+  type TaskStatus,
   type TaskSummary,
   type IntegrationMerge,
   type TaskLink,
 } from "@repo/contracts";
+import type { Mark } from "../db/repos/changes.ts";
 import type { Repos } from "../db/repos/index.ts";
+import type { Pieces } from "../pieces.ts";
 import type { StartGrantRecord } from "../db/repos/holds.ts";
 import { toLink } from "../db/repos/links.ts";
 import type { ImportRecord } from "../db/repos/imports.ts";
@@ -121,27 +124,127 @@ function lastWorkIn(repos: Repos, epic: TaskRecord, ofProject: (link: TaskLink) 
   return lastMergeInto(epic.integrationBranch, repos.links.forTasks(children).map(toLink).filter(ofProject));
 }
 
-/** What was assembled since the database last changed, per board. */
-const kept = new WeakMap<Repos, { stamp: string; tasks: Map<string, AssembledTask> }>();
+interface Kept {
+  mark: Mark;
+  tasks: Map<string, AssembledTask>;
+  /** Every task that isn't archived, in lane order. */
+  listed: TaskRecord[] | null;
+}
+
+/** What was read of the board so far that still stands, per board. */
+const kept = new WeakMap<Repos, Kept>();
+
+/** Null inside a write: what it did so far may be rolled back. */
+function keptNow(repos: Repos): Kept | null {
+  const mark = repos.changes.mark();
+  if (mark === null) return null;
+  const now = kept.get(repos);
+  if (now?.mark.rest !== mark.rest) {
+    const fresh: Kept = { mark, tasks: new Map(), listed: null };
+    kept.set(repos, fresh);
+    return fresh;
+  }
+  if (now.mark.writes !== mark.writes) {
+    forget(repos, now, repos.changes.tasksSince(now.mark.writes));
+    now.mark = mark;
+  }
+  return now;
+}
 
 /**
- * Summaries (and ordered phases) for many tasks, in the order of `records`. Kept until anything in the database changes:
- * a pass of Sail asks for a whole project once per automation, and most passes find that nothing did. They are made of
- * the database alone, so its stamp is all there is to compare. Shared between callers, so never change one.
+ * Drops what the `written` tasks show, on their own card and on those that name them: their epic's, its tasks', the ones
+ * they block or wait for, and the ones closed against them.
+ */
+function forget(repos: Repos, now: Kept, written: ReadonlySet<string>): void {
+  const fresh = new Map(repos.tasks.getMany([...written]).map((t) => [t.id, t]));
+  // An epic whose branch existed already goes by its tasks' pull requests too, and a link says only whose it is.
+  const epics = new Set([...fresh.values()].flatMap((t) => (t.parentId ? [t.parentId] : [])));
+  // As the relations are now; those gone with a write are still in what was kept.
+  const related = new Set(repos.relations.neighbours([...written]));
+  const isWritten = (id: string | null) => id !== null && written.has(id);
+  for (const [id, { record, summary }] of now.tasks) {
+    if (
+      written.has(id) ||
+      epics.has(id) ||
+      related.has(id) ||
+      isWritten(record.parentId) ||
+      isWritten(record.resolvedByTaskId) ||
+      summary.blocks.some((t) => written.has(t.id)) ||
+      summary.blockedBy.some((t) => written.has(t.id))
+    )
+      now.tasks.delete(id);
+  }
+  now.listed = relisted(now.listed, written, fresh);
+}
+
+/** The list with the `written` tasks as they are now, or null when one of them came, went or moved in it. */
+function relisted(
+  listed: readonly TaskRecord[] | null,
+  written: ReadonlySet<string>,
+  fresh: ReadonlyMap<string, TaskRecord>,
+): TaskRecord[] | null {
+  if (!listed) return null;
+  let found = 0;
+  const next = listed.map((was) => {
+    const task = written.has(was.id) ? fresh.get(was.id) : was;
+    if (task && task !== was) found += 1;
+    return task;
+  });
+  const stays = next.every((task, i): task is TaskRecord => {
+    const was = listed[i]!;
+    return (
+      task !== undefined &&
+      task.archivedAt === null &&
+      task.projectId === was.projectId &&
+      task.status === was.status &&
+      task.position === was.position
+    );
+  });
+  const live = [...fresh.values()].filter((t) => t.archivedAt === null).length;
+  return stays && found === live ? next : null;
+}
+
+/**
+ * Summaries (and ordered phases) for many tasks, in the order of `records`. Each is kept until something it shows is
+ * written: a pass of Sail asks for a whole project once per automation, and most passes find that little or nothing
+ * changed. They are made of the database alone, so what was written to it is all there is to know
+ * (db/repos/changes.ts). Shared between callers, so never change one.
  */
 export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]): Map<string, AssembledTask> {
-  const stamp = repos.changes();
-  // Inside a write: what it did so far may be rolled back.
-  if (stamp === null) return assemble(repos, records);
-  let now = kept.get(repos);
-  if (now?.stamp !== stamp) {
-    now = { stamp, tasks: new Map() };
-    kept.set(repos, now);
-  }
+  const now = keptNow(repos);
+  if (!now) return assemble(repos, records);
   const { tasks } = now;
   const missing = records.filter((r) => !tasks.has(r.id));
   for (const [id, task] of assemble(repos, missing)) tasks.set(id, task);
   return new Map(records.map((r) => [r.id, tasks.get(r.id)!]));
+}
+
+/** The tasks that aren't archived, in lane order, kept as their summaries are: don't change them either. */
+export function listTasks(repos: Repos, filter: { projectId?: string; status?: TaskStatus } = {}): TaskRecord[] {
+  const now = keptNow(repos);
+  if (!now) return repos.tasks.list(filter);
+  now.listed ??= repos.tasks.list();
+  return now.listed.filter(
+    (t) => (!filter.projectId || t.projectId === filter.projectId) && (!filter.status || t.status === filter.status),
+  );
+}
+
+/** Few enough to assemble in a few milliseconds. */
+const AT_ONCE = 25;
+
+/**
+ * Assembles the board's summaries a few at a time, for whoever asks for all of them next: together they take a large
+ * board long enough to hold up the server. One written meanwhile is read again when it is asked for.
+ */
+export function* readSummaries(repos: Repos): Pieces<void> {
+  const records = listTasks(repos);
+  for (let i = 0; i < records.length; i += AT_ONCE) {
+    yield;
+    const there = keptNow(repos)?.tasks;
+    const missing = records.slice(i, i + AT_ONCE).flatMap((r) => (there?.has(r.id) ? [] : [r.id]));
+    // As it is now: the task may have changed since it was listed, or gone.
+    if (missing.length > 0) assembleSummaries(repos, repos.tasks.getMany(missing));
+  }
 }
 
 /** Builds them with a fixed number of queries. */
