@@ -1,15 +1,23 @@
 import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { BRAND, JOIN_ONLY_EXIT_CODE, ServiceSwitches } from "@repo/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { openDatabase } from "../db/database.ts";
 import type { StoredConnection } from "../fleet/runner/connectionFile.ts";
 import { JoinError } from "../fleet/runner/join.ts";
 import type { ServiceDeps } from "./cli.ts";
-import { runJoinHereCommand, type JoinHereDeps } from "./joinHere.ts";
+import { dataRefusal, runJoinHereCommand, type JoinHereDeps } from "./joinHere.ts";
 
 const URL = "https://cortex.example.com";
+/** Another board of the server. */
+const SECOND = randomUUID();
 const CODE = "K7P4-9QXM";
 const RUNNER = "http://127.0.0.1:4318";
 const board = randomUUID();
+const TAILNET = "http://100.64.0.1:4319";
 
 const connectionTo = (instanceId: string, url = URL): StoredConnection => ({
   url,
@@ -31,6 +39,12 @@ interface Computer {
   /** What the board does with the code. */
   code?: "good" | "expired";
   noBoard?: boolean;
+  /** Whether the board it works for still takes its credential; true unless said. */
+  credentialWorks?: boolean | null;
+  /** The boards that answer at an address, instead of the one at every address. */
+  boards?: Record<string, string>;
+  /** Only the desktop app is installed. */
+  noCommand?: boolean;
 }
 
 /** A computer in some state: records what changed it, in order. */
@@ -82,15 +96,24 @@ function computer(state: Computer = {}) {
     service,
     board: async (url) => {
       if (state.noBoard) throw new JoinError(`Nothing answers at ${url}.`);
-      return { instanceId: board };
+      const instanceId = state.boards ? state.boards[url.replace(/\/$/, "")] : board;
+      if (!instanceId) throw new JoinError(`Nothing answers at ${url}.`);
+      return { instanceId };
     },
+    credentialWorks: async () => state.credentialWorks ?? (state.credentialWorks === null ? null : true),
+    hasCommand: () => !state.noCommand,
     connect: async (args) => {
       changes.push(`connect ${args.join(" ")}`);
       if (state.code === "expired") {
         lines.push("That code doesn't work.");
         return 1;
       }
-      connection = { ...connectionTo(board), token: "new.secret" };
+      // As the real one: the credential goes only to the address it is saved for, and the board wants it while it works.
+      if (connection && connection.url !== args[0] && state.credentialWorks !== false) {
+        lines.push("This machine is engine on the board, and its credential still works.");
+        return 1;
+      }
+      connection = { ...connectionTo(board, args[0]), token: "new.secret" };
       return 0;
     },
     connection: () => connection,
@@ -137,11 +160,32 @@ describe("a computer that may join", () => {
   it("may work for the same board already, and joins it again", async () => {
     const { check, joins, changes } = computer({
       runner: { version: BRAND.version, service: true },
-      connection: connectionTo(board, "http://100.64.0.1:4319"),
+      connection: connectionTo(board),
     });
     expect(await check()).toBe(0);
     expect(await joins()).toBe(0);
     expect(changes).toEqual([JOINED]);
+  });
+
+  it("joins the same board at another address once its credential there is revoked", async () => {
+    const { joins, changes } = computer({
+      runner: { version: BRAND.version, service: true },
+      connection: connectionTo(board, TAILNET),
+      credentialWorks: false,
+    });
+    expect(await joins()).toBe(0);
+    expect(changes).toEqual([JOINED]);
+  });
+
+  it("is told by the board what to do when the address it had doesn't answer, not to get code after code", async () => {
+    const { joins, lines } = computer({
+      runner: { version: BRAND.version, service: true },
+      connection: connectionTo(board, TAILNET),
+      credentialWorks: null,
+    });
+    expect(await joins()).toBe(1);
+    expect(lines.at(-2)).toContain("its credential still works");
+    expect(lines.at(-1)).toContain("Once that is put right");
   });
 
   it("gets its runner switched on again", async () => {
@@ -160,10 +204,56 @@ describe("a computer that may not join", () => {
       { connection: connectionTo(randomUUID(), "http://127.0.0.1:4319") },
       "runs its own",
     ],
-    ["works for another board", { connection: connectionTo(randomUUID()) }, "already works for another board, Work"],
+    [
+      "works for another board",
+      { connection: connectionTo(randomUUID(), "https://other.example.com"), boards: { [URL]: board } },
+      "already works for another board, Work at https://other.example.com, and a machine serves one. End that first: " +
+        "remove this machine there, in Settings › Cortex, or run `connect stop`",
+    ],
+    [
+      "works for another board, with only the desktop app installed",
+      {
+        connection: connectionTo(randomUUID(), "https://other.example.com"),
+        boards: { [URL]: board },
+        noCommand: true,
+      },
+      "or choose again in the desktop app",
+    ],
+    [
+      "works for a board that was at this address before",
+      { connection: connectionTo(randomUUID()), credentialWorks: false },
+      "already works for another board",
+    ],
+    [
+      "works for this board at another address",
+      { connection: connectionTo(board, TAILNET), runner: { version: "0.0.0-old", service: true } },
+      "machine of this board already",
+    ],
+    ["works for another board of this server", { connection: connectionTo(randomUUID()) }, "Nothing needs doing"],
+    [
+      "works for another board of this server, at another address",
+      {
+        connection: connectionTo(SECOND, `${TAILNET}/b/aaaaaaaa`),
+        boards: { [URL]: board, [`${URL}/b/aaaaaaaa`]: SECOND },
+      },
+      "Nothing needs doing",
+    ],
+    [
+      "has lost its connection to another board of this server",
+      {
+        connection: connectionTo(SECOND, `${URL}/b/aaaaaaaa`),
+        boards: { [URL]: board, [`${URL}/b/aaaaaaaa`]: SECOND },
+        credentialWorks: false,
+      },
+      "from the Add machine window of Work instead",
+    ],
     [
       "works for another board through the app",
-      { connection: connectionTo(randomUUID()), runner: { version: BRAND.version, service: false } },
+      {
+        connection: connectionTo(randomUUID(), "https://other.example.com"),
+        boards: { [URL]: board },
+        runner: { version: BRAND.version, service: false },
+      },
       "already works for another board",
     ],
     ["has data a newer version wrote", { dataRefusal: "A newer version has run here." }, "A newer version"],
@@ -191,7 +281,7 @@ describe("a join that goes wrong", () => {
   it("asks for a new code when this one has expired, and pasting again only joins", async () => {
     const { joins, changes, lines } = computer({ code: "expired" });
     expect(await joins()).toBe(1);
-    expect(lines.at(-1)).toContain("With a new code");
+    expect(lines.at(-1)).toContain("with a new code");
     changes.length = 0;
     await joins();
     expect(changes).toEqual([JOINED]);
@@ -203,5 +293,20 @@ describe("a join that goes wrong", () => {
       expect(await runJoinHereCommand(args, deps)).toBe(2);
     }
     expect(changes).toEqual([]);
+  });
+});
+
+describe("the runner's data", () => {
+  it("is refused once a newer version has written it, and not before", () => {
+    const home = mkdtempSync(join(tmpdir(), `${BRAND.id}-join-here-`));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    expect(dataRefusal(home, {})).toBeNull();
+    const db = openDatabase(join(home, "data.sqlite"));
+    db.close();
+    expect(dataRefusal(home, {})).toBeNull();
+    const newer = new DatabaseSync(join(home, "data.sqlite"));
+    newer.prepare("INSERT INTO migrations (name, applied_at) VALUES (?, ?)").run("9999_newer.sql", "2099-01-01");
+    newer.close();
+    expect(dataRefusal(home, {})).toContain("A newer version");
   });
 });

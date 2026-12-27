@@ -87,7 +87,7 @@ export function guardRunnerTools(server: McpServer, tc: ToolContext, boards: Age
   const refusal =
     `UNAVAILABLE: ${tc.services.settings.get().machineName} isn't connected to a board yet, so nothing on a board can ` +
     "be read or changed from here. Ask the user to connect it: they choose Add machine on their board in Cortex and " +
-    `run the command it shows on this machine (\`${rejoinCommand(null)}\`). Keep working on the code meanwhile.`;
+    `paste the line it shows on this machine (or run \`${rejoinCommand(null)}\`). Keep working on the code meanwhile.`;
   const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
   server.registerTool = ((name: string, config: unknown) =>
     register(name, config, () => errorResult(refusal))) as typeof server.registerTool;

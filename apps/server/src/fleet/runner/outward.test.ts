@@ -29,7 +29,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Config } from "../../config.ts";
-import { runConnectCommand } from "../../cli/connect.ts";
+import { credentialWorks, runConnectCommand } from "../../cli/connect.ts";
 import { openDatabase } from "../../db/database.ts";
 import { startServer, type RunningServer } from "../../server.ts";
 import { STAND_IN_OWNER } from "../../signInConfig.ts";
@@ -537,6 +537,17 @@ describe("the connect command", { timeout: 30_000 }, () => {
       text: expect.stringContaining("could be read on the way"),
     });
     expect(existsSync(join(homeOf(runner), "connection.json"))).toBe(false);
+  });
+
+  it("knows whether the board still takes a machine's credential, or can't say", async () => {
+    const board = await start({});
+    const { token, device } = await credential(board);
+    const saved = { url: board.url, token };
+    expect(await credentialWorks(saved)).toBe(true);
+    board.ctx.services.devices.revoke(device.id);
+    expect(await credentialWorks(saved)).toBe(false);
+    await board.close();
+    expect(await credentialWorks(saved)).toBeNull();
   });
 
   it("keeps a machine to one board", async () => {

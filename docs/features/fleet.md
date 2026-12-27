@@ -113,7 +113,7 @@ What it does without `--join`, on Linux x64 or arm64 and macOS arm64, needing `c
    The service runs `~/.local/bin/<id>-server`, so an update only repoints `current`.
 
 5. Runs `<id>-server service install`, with `brandEnv("PORT")` for `--port`.
-6. Says to choose Add machine on the board and run the `connect` command it shows.
+6. Says to choose Add machine on the board and paste the line it shows.
 
 Other options: `--version <v>` and `--base-url <url>` (the release files somewhere else, `file://` included). Nothing in
 the script reads stdin, so it can be piped into `sh`. Running it again installs over what is there, which is also how a
@@ -138,9 +138,11 @@ release it has just downloaded and checked, whose hidden command `join-here` mak
 | Has the service, on this version                                      | Only joins; the runner isn't restarted                                                          |
 | Has the service, on an older version                                  | Updates it, keeping the service's settings (`withServiceSettings`), and joins                   |
 | Has the service, on a newer version                                   | Keeps that version and joins                                                                    |
-| Is a machine of this board already                                    | Joins again as [the same machine](#joining-with-a-code)                                         |
+| Is a machine of this board already, at this address                   | Joins again as [the same machine](#joining-with-a-code)                                         |
+| Is one at another address, which still takes its credential           | Stops: nothing needs doing, or its credential is revoked first to change the address             |
+| Is a machine of another board of this server                          | Stops: it [works for every board there](#a-machine-for-several-boards) already                   |
 | Runs a runner that isn't the service's (the desktop app's)            | That one joins; nothing is installed beside it, and it is connected only while that runner runs |
-| Runs its own Cortex, or works for another board                       | Stops, and says how to end that first                                                           |
+| Runs its own Cortex, or works for another server                      | Stops, and says how to end that first                                                           |
 | Can't have the service (no systemd session), or can't reach the board | Stops, and says why                                                                             |
 | Has runner data from a newer version, with no service of that version | Stops: [migrations only go forward](#updates)                                                   |
 
@@ -730,12 +732,12 @@ the credential its `connection.json` names, not by its instance id (`services/ma
 
 **The window** (`AddMachineDialog.tsx`, `JoinMachinePart.tsx`) makes the code as it opens and asks after it every 2
 seconds (`state/joinCodes.ts`). It leads with the one line to paste (`joinCommands` in `joinMachine.logic.ts`), then the
-code's countdown and **New code**; the `connect` command, and **Use this computer** for a machine with the desktop app, are
-behind **Already installed?**. Closing it cancels a code nobody used. Once
+code's countdown and **New code**; the `connect` command, the code alone (for `setup`, or `connect` when it asks), and
+**Use this computer** for a machine with the desktop app are behind **Already installed?**. Closing it cancels a code nobody used. Once
 somebody has used the code it says who is connecting and then who joined, with Remove for the wrong machine and Replace
 for a new install of a lost one. It makes no code while other computers can't reach Cortex at the address
 ([a board on the user's network](#a-board-on-the-users-network)); the variable that sets the address is behind an
-info. **Set it up with a script instead** makes a credential by hand.
+info. **Make a credential for your own script** makes a credential by hand.
 
 `joinBoard` (`fleet/runner/join.ts`) is the machine's side without the command, for code to call: a Cortex joins
 its own runner with it ([Cortex](cortex.md#this-computers-runner)).

@@ -270,11 +270,10 @@ describe("a machine that connects", () => {
 });
 
 describe("the Fleet API", () => {
-  it("lists machines with the command for installing by hand, and checks, renames and removes one", async () => {
+  it("lists machines with what the line to install one needs, and checks, renames and removes one", async () => {
     const { board, id, net } = await setup();
     const list = FleetResponse.parse(await (await board.request("/api/fleet")).json());
-    expect(list).toMatchObject({ machines: [{ id }], releaseAvailable: false });
-    expect(list.installCommand).toContain(`/v${BRAND.version}/install-runner.sh | sh`);
+    expect(list).toMatchObject({ machines: [{ id }], releaseAvailable: false, releaseUrl: null });
 
     // Checking, renaming and removing a machine decide what tasks are started with: the owner's, from a browser.
     const owner = await signInBrowser(board);

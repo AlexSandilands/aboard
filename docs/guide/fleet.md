@@ -20,8 +20,9 @@ A machine always connects to the board, never the other way round, so it works f
 The window then says which machine has joined. Not the one you meant? Click **Remove** there.
 
 You can paste it on a machine that has the runner already: it updates the runner if it is older than the board, and
-connects it. When a machine can't join, because it runs its own board or works for another one, the line says so, says
-how to end that, and installs nothing. If something fails before the code is used, put it right and paste the same line
+connects it. When a machine can't join, because it runs its own board or works for another server, the line says so, says
+how to end that, and installs nothing. A machine that already works for this server, at another of its addresses or for
+another of its boards, is told that nothing needs doing. If something fails before the code is used, put it right and paste the same line
 again; the line says when you need a new code.
 
 **Already installed?** in the window has a shorter command, for a machine with the runner:
@@ -29,6 +30,8 @@ again; the line says when you need a new code.
 ```sh
 aboard-server connect https://<the board's address> K7P4-9QXM
 ```
+
+It also has the code by itself, for a command that asks for it, such as `aboard-server setup`.
 
 **In the desktop app**, showing a board that runs elsewhere, the page asks **Run agents on this computer too?** at the top:
 click **Use this computer**, and the app asks you before this computer joins. A computer works for one Cortex at a time.

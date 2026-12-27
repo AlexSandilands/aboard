@@ -94,7 +94,7 @@ describe.skipIf(platform === null)("install-runner.sh", () => {
     const out = run("--port", "4400");
     expect(out.stderr).toBe("");
     expect(out.status).toBe(0);
-    expect(out.stdout).toContain(`${SERVER_LAUNCHER_NAME} connect command`);
+    expect(out.stdout).toContain("choose Add machine there and paste the line it");
     expect(readlinkSync(join(root, "current"))).toBe(`releases/${name}`);
     expect(readlinkSync(join(home, ".local", "bin", SERVER_LAUNCHER_NAME))).toBe(
       join(root, "current", "bin", SERVER_LAUNCHER_NAME),

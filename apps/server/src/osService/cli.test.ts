@@ -1,6 +1,9 @@
 import { BRAND, SYSTEMD_UNIT, ServiceSwitches, brandEnv } from "@repo/contracts";
-import { describe, expect, it } from "vitest";
-import { runServiceCommand, type ServiceDeps } from "./cli.ts";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { runServiceCommand, withServiceSettings, type ServiceDeps } from "./cli.ts";
 import { LAUNCHD_LABEL, launchdPlist, serviceEnvironment, systemdUnit } from "./definitions.ts";
 
 const LAUNCHER = `/opt/runner/current/bin/${BRAND.id}-server`;
@@ -87,6 +90,28 @@ describe("the settings in a service file", () => {
     expect(serviceEnvironment(launchdPlist(spec, "/Users/u").contents)).toEqual(environment);
     expect(serviceEnvironment("[Service]\n")).toEqual({});
   });
+
+  it.runIf(process.platform === "linux")(
+    "keep the runner's folder and port for a shell that has none, and give way to one that does",
+    () => {
+      const config = mkdtempSync(join(tmpdir(), `${BRAND.id}-service-`));
+      onTestFinished(() => rmSync(config, { recursive: true, force: true }));
+      const bare = { PATH: "/shell", XDG_CONFIG_HOME: config };
+      expect(withServiceSettings(bare)).toEqual(bare);
+      const [home, port] = [brandEnv("HOME"), brandEnv("PORT")];
+      const environment = {
+        PATH: "/service",
+        [home]: join(config, "mine"),
+        [port]: "4555",
+        [brandEnv("SERVICE")]: "1",
+      };
+      const unit = systemdUnit({ command: ["/opt/x"], environment, logFile: "/l" }, config);
+      mkdirSync(dirname(unit.path), { recursive: true });
+      writeFileSync(unit.path, unit.contents);
+      expect(withServiceSettings(bare)).toEqual({ ...bare, [home]: join(config, "mine"), [port]: "4555" });
+      expect(withServiceSettings({ ...bare, [port]: "4600" })[port]).toBe("4600");
+    },
+  );
 });
 
 describe("service install", () => {

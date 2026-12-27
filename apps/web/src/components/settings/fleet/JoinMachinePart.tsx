@@ -6,7 +6,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { useNow } from "~/hooks/useNow";
 import { boardBase } from "~/lib/boardAddress";
 import type { JoinCode } from "~/state/joinCodes";
-import { CommandSnippet, InfoHover, StatusDot } from "../shell/settingsLayout";
+import { CommandSnippet, CopyButton, InfoHover, StatusDot } from "../shell/settingsLayout";
 import {
   canJoinAt,
   countdown,
@@ -62,7 +62,8 @@ function Outcome({ step, onClose }: { step: JoinStep; onClose: () => void }) {
           <Spinner className="size-3.5" /> {step.name} has used the code and is connecting…
         </p>
         <Hint>
-          Stuck? Run <Code>{SERVER_LAUNCHER_NAME} connect status</Code> on the machine.
+          Stuck? Run <Code>{SERVER_LAUNCHER_NAME} connect status</Code> on the machine. If it has the desktop app
+          instead, check that the app is open.
         </Hint>
       </div>
     );
@@ -167,6 +168,9 @@ export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; 
       {/* One test for the command and the warning: never a command for an address the machine can't reach. */}
       {command ? (
         <div className="flex min-w-0 flex-col gap-1.5">
+          {commands.install ? null : (
+            <Hint>This server runs from source, so first install a runner of its version there.</Hint>
+          )}
           <span>
             {commands.install ? "Paste this line in a terminal there, or over SSH:" : "Run this on the machine:"}
           </span>
@@ -180,9 +184,11 @@ export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; 
       ) : (
         <NotListening />
       )}
-      {code ? (
+      {!code ? (
+        <div>{newCode("Get the line to paste", "default")}</div>
+      ) : command ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          {command ? <Outcome step={step} onClose={onClose} /> : null}
+          <Outcome step={step} onClose={onClose} />
           <span className="ms-auto flex items-center gap-3 text-xs text-muted-foreground">
             <span>
               Expires in <span className="tabular-nums">{countdown(code.expiresAt, now)}</span>
@@ -190,9 +196,7 @@ export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; 
             {newCode("New code", "outline")}
           </span>
         </div>
-      ) : (
-        <div>{newCode("Get the line to paste", "default")}</div>
-      )}
+      ) : null}
       {failure}
       {data.joinAddress.fixed ? null : (
         <div className="flex min-w-0 flex-col gap-1">
@@ -209,10 +213,7 @@ export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; 
           />
         </div>
       )}
-      {commands && !commands.install ? (
-        <Hint>This server runs from source, so install a runner of its version there first.</Hint>
-      ) : null}
-      {commands?.install ? (
+      {code && commands?.install ? (
         <details className="text-sm">
           <summary className="cursor-pointer text-muted-foreground">Already installed?</summary>
           <div className="mt-2 flex min-w-0 flex-col gap-3">
@@ -220,6 +221,10 @@ export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; 
               <span>With the runner there, this is enough:</span>
               <CommandSnippet wrap command={commands.connect} />
             </div>
+            <p className="flex items-center gap-1">
+              The code alone: <code className="ms-1 font-mono">{code.code}</code>
+              <CopyButton text={code.code} label="Copy code" />
+            </p>
             <p>
               With the desktop app there, open this page in it and click{" "}
               <strong className="font-semibold">Use this computer</strong>.

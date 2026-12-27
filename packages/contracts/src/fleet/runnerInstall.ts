@@ -233,7 +233,7 @@ if [ -n "$join_url" ]; then
 fi
 "$bin/${launcher}" service install </dev/null || fail "The runner is installed in $root, but its service didn't start."
 
-echo "The ${BRAND.name} runner is installed. To work for a board, choose Add machine there and run the"
-echo "${launcher} connect command it shows on this machine."
+echo "The ${BRAND.name} runner is installed. To work for a board, choose Add machine there and paste the line it"
+echo "shows on this machine."
 `;
 }

@@ -22,7 +22,6 @@ import {
   countAgents,
   machineProtocolCompatible,
   machineWait,
-  runnerInstallCommand,
   type MachineLoad,
   FIRST_STORE,
   splitBoardPath,
@@ -794,7 +793,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
         machines: fleet()
           .list()
           .map((machine) => compose(machine, agents)),
-        installCommand: runnerInstallCommand(BRAND.version, { baseUrl: deps.releaseUrl }),
         releaseUrl: deps.releaseUrl,
         releaseAvailable,
         providersInUse: providersInUse(deps.services()),

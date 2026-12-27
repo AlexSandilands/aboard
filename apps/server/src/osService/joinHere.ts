@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import {
   BRAND,
   DEFAULT_CORTEX_PORT,
@@ -8,12 +9,12 @@ import {
   brandEnv,
   standaloneRunner,
 } from "@repo/contracts";
-import { connectCommand, defaultDeps as connectDeps, runConnectCommand } from "../cli/connect.ts";
+import { connectCommand, credentialWorks, defaultDeps as connectDeps, runConnectCommand } from "../cli/connect.ts";
 import { runnerRefusal } from "../boards/legacyFolder.ts";
 import { serviceConfigs } from "../config.ts";
 import { createConnectionFile, type StoredConnection } from "../fleet/runner/connectionFile.ts";
 import { JoinError, findBoard } from "../fleet/runner/join.ts";
-import { FleetClientError } from "../fleet/shared/addresses.ts";
+import { FleetClientError, boardAddress } from "../fleet/shared/addresses.ts";
 import { messageOf } from "../integrations/util.ts";
 import { runningServer } from "../serverFile.ts";
 import {
@@ -41,12 +42,16 @@ export interface JoinHereDeps {
   connect: (args: string[]) => Promise<number>;
   /** What this computer's runner connects to, running or not. */
   connection: () => StoredConnection | null;
+  /** Whether the board this computer works for still takes its credential; null when it can't say. */
+  credentialWorks: (connection: StoredConnection) => Promise<boolean | null>;
   /** The version of the runner that runs here, or null. */
   runnerVersion: () => Promise<string | null>;
   /** Why no runner of this version may open the runner's folder, or null. */
   dataRefusal: () => string | null;
   /** The command that ends the connection. */
   disconnect: string;
+  /** This computer has the launcher's command. One with only the desktop app doesn't, and a refused line leaves none. */
+  hasCommand: () => boolean;
   cortexPort: number;
 }
 
@@ -59,6 +64,52 @@ const othersRunner = async ({ service }: JoinHereDeps): Promise<string | null> =
   return url && !serviceRunning(service) ? url : null;
 };
 
+const IN_THE_APP = "in the desktop app, with Where the server runs… in its tray menu";
+
+/** Whether the server at `url` has the board this computer joined too, whichever of its boards and addresses that is. */
+async function hasOurBoard(url: string, connection: StoredConnection, deps: JoinHereDeps): Promise<boolean> {
+  const there = await deps.board(`${new URL(url).origin}${new URL(connection.url).pathname}`).catch(() => null);
+  return there?.instanceId === connection.board.instanceId;
+}
+
+/**
+ * Why a computer that works for a board already can't join the one at `url` with this line, or null when it can: that
+ * board has to be the same one. At another address the board takes it back only once its credential is revoked, as the
+ * credential is sent nowhere but where it is saved for (cli/connect.ts).
+ */
+async function boundElsewhere(
+  url: string,
+  instanceId: string,
+  connection: StoredConnection,
+  deps: JoinHereDeps,
+): Promise<string | null> {
+  const { board } = connection;
+  const at = `${board.name} at ${connection.url}`;
+  if (board.instanceId === instanceId && connection.url === boardAddress(url)) return null;
+  const works = (await deps.credentialWorks(connection)) === true;
+  if (board.instanceId === instanceId) {
+    if (!works) return null;
+    return (
+      `This computer is a machine of this board already: it connects to ${at}, which works, so nothing needs doing. To ` +
+      "have it connect to the new address instead, first revoke its credential on the board, in Settings › Sign-in & " +
+      "devices, then paste the line again."
+    );
+  }
+  const sameOrigin = new URL(url).origin === new URL(connection.url).origin;
+  if ((works && sameOrigin) || (await hasOurBoard(url, connection, deps))) {
+    if (works)
+      return `This computer works for every board of that server already: it connects to ${at}. Nothing needs doing.`;
+    return (
+      `This computer is a machine of that server already, through its board ${at}, but can't connect there now. ` +
+      `Paste the line from the Add machine window of ${board.name} instead: it then works for every board there.`
+    );
+  }
+  return (
+    `This computer already works for another board, ${at}, and a machine serves one. End that first: remove this ` +
+    `machine there, in Settings › Cortex, or ${deps.hasCommand() ? `run ${deps.disconnect}` : `choose again ${IN_THE_APP}`}.`
+  );
+}
+
 /** Throws a Refusal when this computer may not join the board at `url`. Changes nothing. */
 async function check(url: string, deps: JoinHereDeps): Promise<{ othersRunner: string | null }> {
   const { service } = deps;
@@ -70,17 +121,15 @@ async function check(url: string, deps: JoinHereDeps): Promise<{ othersRunner: s
   ) {
     throw new Refusal(
       `This computer runs its own ${BRAND.name} server, Cortex, and is a machine of that one already. To make it a ` +
-        "machine of another, first choose the other in the desktop app, with Where the server runs… in its tray menu. " +
-        `Without the app: \`${SERVER_LAUNCHER_NAME} service cortex off\`, which keeps its data, then ${deps.disconnect}.`,
+        `machine of another, first choose the other ${IN_THE_APP}.` +
+        (deps.hasCommand()
+          ? ` Without the app: \`${SERVER_LAUNCHER_NAME} service cortex off\`, which keeps its data, then ${deps.disconnect}.`
+          : ""),
     );
   }
   const board = await deps.board(url);
-  if (connection && connection.board.instanceId !== board.instanceId) {
-    throw new Refusal(
-      `This computer already works for another board, ${connection.board.name} at ${connection.url}, and a machine ` +
-        `serves one. End that first: remove this machine there, in Settings › Cortex, or run ${deps.disconnect}.`,
-    );
-  }
+  const bound = connection && (await boundElsewhere(url, board.instanceId, connection, deps));
+  if (bound) throw new Refusal(bound);
   const other = await othersRunner(deps);
   if (other) return { othersRunner: other };
   const cant = deps.dataRefusal() ?? cantInstall(service);
@@ -108,8 +157,8 @@ async function joinHere(url: string, code: string, deps: JoinHereDeps): Promise<
   const joined = await deps.connect([url, code]);
   if (joined !== 0 && deps.connection()?.token === before) {
     service.out(
-      `This computer hasn't joined.${other ? "" : " Its runner is installed and waits."} With a new code from the Add ` +
-        "machine window, paste the line again.",
+      `This computer hasn't joined.${other ? "" : " Its runner is installed and waits."} Once that is put right, paste ` +
+        "the line again, with a new code from the Add machine window if this one was used or has expired.",
     );
   }
   return joined;
@@ -132,6 +181,16 @@ export async function runJoinHereCommand(args: string[], deps: JoinHereDeps = de
   }
 }
 
+/** Why no runner of this version may open the folder `dataDir`, or null. */
+export function dataRefusal(dataDir: string, env: NodeJS.ProcessEnv): string | null {
+  const refused = runnerRefusal(dataDir, brandEnv("HOME"), env[brandEnv("HOME")]?.trim() === dataDir);
+  if (refused || !dataIsNewer({ dbPath: join(dataDir, "data.sqlite"), homeDir: dataDir })) return refused;
+  return (
+    `A newer version of ${BRAND.name} than ${BRAND.version} has run on this computer, the desktop app perhaps, and ` +
+    "its runner's data can't go back. Update the board first, or open the app here and join from it."
+  );
+}
+
 function defaultDeps(): JoinHereDeps {
   const env = withServiceSettings();
   const service = serviceDeps(env);
@@ -142,16 +201,14 @@ function defaultDeps(): JoinHereDeps {
     // Read only now: it makes the runner's folder, which a check must not.
     connect: (args) => runConnectCommand(args, connectDeps(serviceConfigs(env).runner)),
     connection: () => createConnectionFile(dataDir).read(),
+    credentialWorks,
     runnerVersion: async () => (await runningServer(dataDir))?.health.version ?? null,
-    dataRefusal: () => {
-      const refused = runnerRefusal(dataDir, brandEnv("HOME"), env[brandEnv("HOME")]?.trim() === dataDir);
-      if (refused || !dataIsNewer({ dbPath: join(dataDir, "data.sqlite"), homeDir: dataDir })) return refused;
-      return (
-        `A newer version of ${BRAND.name} than ${BRAND.version} has run on this computer, the desktop app perhaps, and ` +
-        "its runner's data can't go back. Update the board first, or open the app here and join from it."
-      );
-    },
+    dataRefusal: () => dataRefusal(dataDir, env),
     disconnect: connectCommand("stop", dataDir, env),
+    hasCommand: () =>
+      [...(env.PATH ?? "").split(delimiter), join(service.userHome, ".local", "bin")].some(
+        (dir) => dir !== "" && existsSync(join(dir, SERVER_LAUNCHER_NAME)),
+      ),
     cortexPort: Number(env[brandEnv("CORTEX_PORT")]) || DEFAULT_CORTEX_PORT,
   };
 }

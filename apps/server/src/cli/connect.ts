@@ -63,6 +63,7 @@ function howToStart({ homeDir, port }: Config): string {
 
 /** A refusal to say to the user, as it stands. */
 class ConnectError extends Error {}
+class CredentialRefused extends ConnectError {}
 
 async function boardAt(url: string, token: string): Promise<FleetConnectInfo> {
   let last: unknown;
@@ -80,7 +81,7 @@ async function boardAt(url: string, token: string): Promise<FleetConnectInfo> {
       continue;
     }
     if (res.status === 401)
-      throw new ConnectError(
+      throw new CredentialRefused(
         "The board doesn't accept that credential. Was it copied whole, revoked, or left unused for 10 minutes?",
       );
     if (res.status === 403)
@@ -94,6 +95,18 @@ async function boardAt(url: string, token: string): Promise<FleetConnectInfo> {
     return info.data;
   }
   throw new ConnectError(`Nothing answers at ${url}${last ? ` (${messageOf(last)})` : ""}.`);
+}
+
+/** Whether the board a machine connects to still takes its credential, asked where it is saved for; null when it can't say. */
+export async function credentialWorks({ url, token }: { url: string; token: string }): Promise<boolean | null> {
+  try {
+    await boardAt(url, token);
+    return true;
+  } catch (error) {
+    if (error instanceof CredentialRefused) return false;
+    if (error instanceof ConnectError || error instanceof FleetClientError) return null;
+    throw error;
+  }
 }
 
 /**
