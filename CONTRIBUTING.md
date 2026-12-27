@@ -52,12 +52,12 @@ The README GIF (`demo.gif`) and the task panel screenshot (`task-panel.png`) in 
 from `pnpm sandbox --seed showcase`, a busy example board, so they never show real work. Take new ones from it
 too.
 
-`pnpm demo:record` records the GIF again, in a minute or two. It needs ffmpeg, and Playwright's Chromium
-(`pnpm exec playwright install chromium`). It starts a sandbox of its own, photographs the real app frame by frame in a
-browser without a window, and adds the captions and the space around it. The code is in `scripts/demo/`: what happens in the
-app is in `takes.ts`, and the order, timing and captions are in `film.ts`. What the example board has no data for (the
-machines, and Sail being on) is made up in the page only. Try a change with `--out /tmp/demo.gif`, and add `--keep` to
-look at the frames.
+`pnpm demo:record` records the GIF again, in about two minutes. It needs ffmpeg, and Playwright's Chromium
+(`pnpm exec playwright install chromium`). It starts a sandbox of its own, uses the real app in a browser without a
+window, and photographs it frame by frame. The code is in `scripts/demo/`: what happens in the app, and where the camera
+goes, is in `take.ts`; the pointer, the change from one map to the next and the end card are drawn in `stage.ts`. What the
+example board has no data for (the machines, Sail at work, the checks of a pull request, the started session) is made up
+in the page only. Try a change with `--out /tmp/demo.gif`, and add `--keep` to look at the frames.
 
 ## Checks
 

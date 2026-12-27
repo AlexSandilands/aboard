@@ -37,11 +37,10 @@ function holdAnimations(): void {
 export interface Clip {
   /** Moves time on by one frame and photographs it. */
   frame(): Promise<void>;
-  /** The same for as many frames as fit in `ms`, running `each` (0 to 1 along the way) before every one. */
-  roll(ms: number, each?: (progress: number) => Promise<unknown>): Promise<void>;
+  /** Moves time on by one frame that is not in the film. */
+  skip(): Promise<void>;
   /** Lets real time pass while the page's stands still, for what comes from the server. */
   settle(ms?: number): Promise<void>;
-  readonly length: number;
 }
 
 export interface Box {
@@ -59,9 +58,12 @@ export async function startClip(page: Page, dir: string, fps: number, clip: Box)
   const cdp: CDPSession = await page.context().newCDPSession(page);
   let count = 0;
   const step = 1000 / fps;
-  const frame = async () => {
+  const skip = async () => {
     await page.clock.runFor(step);
     await page.evaluate((ms) => window.demoStep!(ms), step);
+  };
+  const frame = async () => {
+    await skip();
     const { data } = await cdp.send("Page.captureScreenshot", {
       format: "png",
       optimizeForSpeed: true,
@@ -72,16 +74,14 @@ export async function startClip(page: Page, dir: string, fps: number, clip: Box)
   };
   return {
     frame,
-    async roll(ms, each) {
-      const frames = Math.round(ms / step);
-      for (let i = 1; i <= frames; i++) {
-        await each?.(i / frames);
-        await frame();
+    skip,
+    async settle(ms = 250) {
+      const until = Date.now() + ms;
+      // Whatever starts to move meanwhile has to wait at its start for the next frame.
+      while (Date.now() < until) {
+        await page.evaluate(() => window.demoStep!(0));
+        await new Promise((done) => setTimeout(done, 5));
       }
-    },
-    settle: (ms = 250) => new Promise((done) => setTimeout(done, ms)),
-    get length() {
-      return count;
     },
   };
 }

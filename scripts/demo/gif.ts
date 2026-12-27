@@ -338,7 +338,8 @@ async function scene(job: Job): Promise<{ data: Buffer; frames: number; drawn: n
       // Grain only where no colour is right, and no more of it than the colour is off; never on an edge, so not in text.
       if (job.grain > 0 && miss > 2.5 && smooth(frame, i, x, y)) {
         const grain = GRAIN[((y & 7) << 3) | (x & 7)]! * Math.min(14, miss * 2) * job.grain;
-        to = match(Math.max(0, r + grain), Math.max(0, g + grain), Math.max(0, b + grain));
+        const grained = (v: number) => Math.min(255, Math.max(0, v + grain));
+        to = match(grained(r), grained(g), grained(b));
       }
       if (n > 0 && to === shown[i]) {
         target[i] = CLEAR;

@@ -1,13 +1,121 @@
 /// <reference lib="dom" />
-/** Puts the film's pictures together in a page: the takes, the captions, and space behind them. */
+/** Makes the film from the take, in a page: what the camera sees, the pointer and the keys, and the name at the end. */
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser } from "playwright";
 import { BRAND } from "../../packages/contracts/src/brand.ts";
-import { CORTEX_GLOW, CORTEX_LOOK_CSS, cortexSky } from "../../packages/contracts/src/cortexLook/index.ts";
-import { FRAME, LENGTH, type Picture, pictureAt, WINDOW } from "./film.ts";
-import { CORTEX_AT, FONT_CSS, FPS, type Take, type TakeName } from "./takes.ts";
+import { APP, FPS, type Take, type View } from "./take.ts";
+
+export const FRAME = { width: 1280, height: 768 };
+
+/** In frames: how long the end card comes, stays and gives way. */
+const CARD_IN = 0.6 * FPS;
+const CARD = 2.2 * FPS;
+const LOOP = 0.6 * FPS;
+
+/** How long the film is, in frames, for a take of so many. */
+export const filmLength = (frames: number) => frames + CARD + LOOP;
+
+interface Layer {
+  /** The take's frame. */
+  frame: number;
+  view: View;
+  alpha: number;
+}
+
+/** All there is to one frame of the film. */
+interface Picture {
+  layers: Layer[];
+  pointer: { x: number; y: number; alpha: number };
+  /** Rings where a button was pressed, from 0 as it was to 1 as they are gone. */
+  clicks: { x: number; y: number; progress: number }[];
+  key: { label: string; alpha: number; drop: number } | null;
+  /** The end card, and how much of the app's first frame has come over it. */
+  card: number;
+  loop: number;
+}
+
+const clamp = (v: number) => Math.min(1, Math.max(0, v));
+const soft = (p: number) => p * p * (3 - 2 * p);
+
+const sameView = (a: View, b: View) => a.x === b.x && a.y === b.y && a.width === b.width;
+
+/**
+ * The stretches of film the encoder takes on their own, each with colours of its own: a new one wherever a scene of the
+ * take starts, and wherever the camera sets off or arrives. While it moves nobody can tell a colour that is a little
+ * off, and exact ones cost the most.
+ */
+export function shotsOf(take: Take): { first: number; look: "app" | "space" | "move" }[] {
+  const shots: ReturnType<typeof shotsOf> = [];
+  let moved = false;
+  take.frames.forEach(({ view }, n) => {
+    const moves = n > 0 && !sameView(view, take.frames[n - 1]!.view);
+    const scene = take.scenes.findLast((s) => s.at <= n)!;
+    if (moves !== moved || scene.at === n) shots.push({ first: n, look: moves ? "move" : scene.look });
+    moved = moves;
+  });
+  // The end card, and the board again.
+  const end = take.frames.length;
+  return [
+    ...shots,
+    { first: end, look: "move" },
+    { first: end + CARD_IN - 1, look: "app" },
+    { first: end + CARD - 1, look: "app" },
+  ];
+}
+
+function pictureAt(n: number, take: Take): Picture {
+  const last = take.frames.length - 1;
+  const { view, pointer } = take.frames[Math.min(n, last)]!;
+  const start = take.frames[0]!;
+  const inFilm = (x: number, y: number, seen = view) => ({
+    x: ((x - seen.x) / seen.width) * FRAME.width + FRAME.width / 2,
+    y: ((y - seen.y) / seen.width) * FRAME.width + FRAME.height / 2,
+  });
+  // The map never rests, so where the camera does every other frame of it is enough.
+  const rests = n > 0 && n <= last && sameView(view, take.frames[n - 1]!.view);
+  const space = take.scenes.findLast((s) => s.at <= n)!.look === "space";
+  const shown = rests && space && n % 2 === 1 ? n - 1 : Math.min(n, last);
+  const layers: Layer[] = [{ frame: shown, view, alpha: 1 }];
+  const cut = take.cuts.findLast(({ at }) => at <= n);
+  const over = cut ? (n - cut.at + 1) / (cut.frames + 1) : 1;
+  if (cut && over < 1) {
+    // The old map goes on under the new one as the camera moves, its Cortex under the other's.
+    const scale = cut.from.width / cut.to.width;
+    const under = {
+      x: cut.from.x + (view.x - cut.to.x) * scale,
+      y: cut.from.y + (view.y - cut.to.y) * scale,
+      width: view.width * scale,
+    };
+    layers[0]!.alpha = soft(over);
+    layers.unshift({ frame: cut.at - 1, view: under, alpha: 1 });
+  }
+  const card = soft(clamp((n - last) / CARD_IN));
+  const loop = soft(clamp((n - last - CARD) / LOOP));
+  const key = take.keys.findLast((k) => k.at <= n);
+  const held = key ? (n - key.at) / (1.1 * FPS) : 1;
+  return {
+    layers,
+    pointer:
+      loop > 0
+        ? { ...inFilm(start.pointer.x, start.pointer.y, start.view), alpha: loop }
+        : { ...inFilm(pointer.x, pointer.y), alpha: 1 - card },
+    clicks: take.clicks
+      .filter((c) => n >= c.at && n < c.at + 0.45 * FPS)
+      .map((c) => ({ ...inFilm(c.x, c.y), progress: (n - c.at + 0.5) / (0.45 * FPS) })),
+    key:
+      key && held < 1
+        ? {
+            label: key.label,
+            alpha: Math.min(1, held / 0.12, (1 - held) / 0.2),
+            drop: 8 * (1 - Math.min(1, held / 0.12)),
+          }
+        : null,
+    card,
+    loop,
+  };
+}
 
 const root = new URL("../../", import.meta.url);
 /** The app's own mark, as its page names it. */
@@ -18,109 +126,74 @@ const icon = () => {
 };
 
 const html = () => `<!doctype html><html style="color-scheme:dark"><head><meta charset="utf-8"><style>
-${CORTEX_LOOK_CSS}
-${FONT_CSS}
-:root{--canvas:#0a0a0a;--border:transparent}
 *{margin:0;box-sizing:border-box}
-body{width:${FRAME.width}px;height:${FRAME.height}px;overflow:hidden;position:relative;color:#f5f6f8;font-family:Geist}
-.sky{z-index:0}
-.map{position:absolute;inset:0;overflow:hidden}
-.map img{position:absolute;left:0;max-width:none}
-#window{position:absolute;left:${WINDOW.x}px;top:${WINDOW.y}px;width:${WINDOW.width}px;border-radius:14px;overflow:hidden;
-  box-shadow:0 0 0 1px rgb(255 255 255 / .13)}
-#window img{display:block;width:100%}
-#caption{position:absolute;left:${WINDOW.x}px;top:644px;font-size:40px;line-height:52px;font-weight:500;letter-spacing:-.035em;
-  white-space:pre;color:#8f9bb0}
-#caption span{display:inline-block}
-#caption .strong{color:#fff;font-weight:600}
-#search{position:absolute;left:50%;top:22px;width:300px;height:46px;margin-left:-150px;overflow:hidden;border-radius:13px;
-  border:1px solid rgb(255 255 255 / .17);background:#0b0d11}
-#search img{position:absolute;max-width:none}
-#flash{position:absolute;left:${CORTEX_AT.x}px;top:${CORTEX_AT.y}px;width:560px;height:560px;margin:-280px;border-radius:50%;
-  background:radial-gradient(circle,rgb(255 255 255 / .8),rgb(${CORTEX_GLOW.dark.join(" ")} / .55) 16%,rgb(${CORTEX_GLOW.dark.join(" ")} / .16) 40%,transparent 68%)}
-#end{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:30px;
-  font-size:128px;line-height:1;font-weight:600;letter-spacing:-.045em}
-#end svg{width:124px;height:124px}
-</style></head><body>${cortexSky()}
-<div class="map"><img></div><div class="map"><img></div><div id="flash"></div>
-<div id="window"><img></div><div id="search"><img></div><div id="caption"></div>
-<div id="end">${icon()}<div id="name"></div></div></body></html>`;
+body{width:${FRAME.width}px;height:${FRAME.height}px;overflow:hidden;position:relative;color:#fff;background:#0a0a0a;
+  font-family:ui-sans-serif,system-ui,sans-serif}
+.app{position:absolute;left:0;top:0;width:${APP.width}px;height:${APP.height}px;max-width:none;transform-origin:0 0}
+#shot{position:absolute;inset:0}
+#pointer{position:absolute;left:0;top:0;width:26px;height:26px;filter:drop-shadow(0 2px 3px rgb(0 0 0 / .45))}
+.click{position:absolute;width:40px;height:40px;margin:-20px;border-radius:50%;border:2px solid rgb(255 255 255 / .9);
+  background:rgb(255 255 255 / .18)}
+#key{position:absolute;left:50%;bottom:36px;padding:10px 18px;border-radius:12px;font:600 20px/1 ui-sans-serif,system-ui,sans-serif;
+  letter-spacing:.02em;background:rgb(20 20 24 / .92);border:1px solid rgb(255 255 255 / .16);box-shadow:0 8px 30px rgb(0 0 0 / .35)}
+#card{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;
+  background:rgb(10 10 14 / .55);font-weight:700;font-size:76px;line-height:1;letter-spacing:-.02em}
+#card svg{width:112px;height:112px;filter:drop-shadow(0 10px 30px rgb(0 0 0 / .5))}
+</style></head><body><div id="shot"><img class="app"><img class="app"></div><div id="clicks"></div>
+<div id="key"></div><div id="card">${icon()}<div id="name"></div></div><img class="app" id="first">
+<svg id="pointer" viewBox="0 0 26 26"><path d="M4 2.5v18.2l4.6-4.4 3 7 3.2-1.4-3-6.9h6.5z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg></body></html>`;
 
 /** Runs in the page: draws one picture, its images decoded before it returns. */
-async function draw(args: { picture: Picture; takes: Record<TakeName, Take>; cortex: { x: number; y: number } }) {
-  const { picture, takes, cortex } = args;
+async function draw({ picture, frame, app }: { picture: Picture; frame: typeof FRAME; app: typeof APP }) {
   const el = (selector: string) => document.querySelector<HTMLElement>(selector)!;
-  const show = async (img: HTMLImageElement, take: TakeName, frame: number) => {
-    const src = `/${take}/${String(frame).padStart(5, "0")}.png`;
+  const show = async (img: HTMLImageElement, layer: Layer | undefined) => {
+    img.style.opacity = String(layer?.alpha ?? 0);
+    if (!layer) return;
+    const { view } = layer;
+    const scale = frame.width / view.width;
+    img.style.transform = `translate(${frame.width / 2 - view.x * scale}px,${frame.height / 2 - view.y * scale}px) scale(${scale})`;
+    const src = `/${String(layer.frame).padStart(5, "0")}.png`;
     if (img.getAttribute("src") === src) return;
     img.src = src;
     await img.decode();
   };
-  await Promise.all(
-    [...document.querySelectorAll<HTMLElement>(".map")].map(async (host, i) => {
-      const map = picture.maps[i];
-      host.style.display = map ? "" : "none";
-      if (!map) return;
-      const img = host.querySelector("img")!;
-      await show(img, map.take, map.frame);
-      img.style.width = `${takes[map.take].width}px`;
-      // The take may have the map's own bar over it, which stays out of the picture.
-      img.style.top = `${-(takes[map.take].marks.map?.y ?? 0)}px`;
-      host.style.opacity = String(map.alpha);
-      host.style.maskImage =
-        map.reach === undefined
-          ? ""
-          : `radial-gradient(circle ${map.reach}px at ${cortex.x}px ${cortex.y}px, #000 55%, transparent)`;
+  const { layers, pointer, clicks, key, card, loop } = picture;
+  const whole = { x: app.width / 2, y: app.height / 2, width: app.width };
+  const [under, over] = document.querySelectorAll<HTMLImageElement>("#shot img");
+  await Promise.all([
+    show(under!, layers[0]),
+    show(over!, layers[1]),
+    show(
+      document.querySelector<HTMLImageElement>("#first")!,
+      loop > 0 ? { frame: 0, view: whole, alpha: loop } : undefined,
+    ),
+  ]);
+  el("#shot").style.filter = card > 0 ? `blur(${18 * card}px) saturate(${1 + 0.2 * card})` : "";
+  // Or the blur would let the page show at the edges.
+  el("#shot").style.transform = `scale(${1 + 0.06 * card})`;
+  el("#card").style.opacity = String(card);
+  el("#pointer").style.opacity = String(pointer.alpha);
+  el("#pointer").style.transform = `translate(${pointer.x - 4}px,${pointer.y - 2.5}px)`;
+  el("#clicks").replaceChildren(
+    ...clicks.map(({ x, y, progress }) => {
+      const ring = document.createElement("div");
+      ring.className = "click";
+      const out = 1 - (1 - progress) ** 3;
+      ring.style.cssText = `left:${x}px;top:${y}px;opacity:${1 - out};transform:scale(${0.25 + 0.95 * out})`;
+      return ring;
     }),
   );
-  const host = el("#window");
-  const { window: app } = picture;
-  host.style.display = app ? "" : "none";
-  if (app) {
-    await show(host.querySelector("img")!, app.take, app.frame);
-    host.style.opacity = String(app.alpha);
-    host.style.transform = `translate(${app.x}px,${app.y}px) scale(${app.scale})`;
-  }
-  el("#caption").replaceChildren(
-    ...picture.caption.flatMap((word) => {
-      const span = document.createElement("span");
-      span.textContent = word.text;
-      span.className = word.strong ? "strong" : "";
-      span.style.opacity = String(word.alpha);
-      span.style.transform = `translateY(${word.drop * 100}%)`;
-      return [span, " "];
-    }),
-  );
-  const search = el("#search");
-  search.style.opacity = String(picture.search?.alpha ?? 0);
-  if (picture.search) {
-    const img = search.querySelector("img")!;
-    await show(img, "many", picture.search.frame);
-    // The bar's search box, up to its text.
-    const at = takes.many.marks.search!;
-    const scale = 46 / at.height;
-    img.style.width = `${takes.many.width * scale}px`;
-    img.style.left = `${-at.x * scale + 8}px`;
-    img.style.top = `${-at.y * scale - 1}px`;
-  }
-  el("#flash").style.opacity = String(picture.flash);
-  const end = el("#end");
-  end.style.opacity = String(picture.end?.alpha ?? 0);
-  end.style.transform = `translateY(${picture.end?.rise ?? 0}px)`;
+  el("#key").textContent = key?.label ?? "";
+  el("#key").style.opacity = String(key?.alpha ?? 0);
+  el("#key").style.transform = `translate(-50%,${key?.drop ?? 0}px)`;
 }
 
 /**
- * Draws every frame of the film into `dir`, twice the size and then brought
- * down to 1280 px, which is cleaner than the browser drawing it small. Several pages share the work.
+ * Draws every frame of the film into `dir`, twice the size and then brought down to 1280 px, which is cleaner than the
+ * browser drawing it small. Several pages share the work.
  */
-export async function assemble(
-  browser: Browser,
-  takesDir: string,
-  takes: Record<TakeName, Take>,
-  dir: string,
-  pages = 6,
-): Promise<number> {
-  const frames = Array.from({ length: Math.round(LENGTH * FPS) }, (_, i) => i);
+export async function assemble(browser: Browser, takeDir: string, take: Take, dir: string, pages = 6): Promise<number> {
+  const frames = Array.from({ length: filmLength(take.frames.length) }, (_, i) => i);
   const page = html();
   mkdirSync(dir, { recursive: true });
   const work = async (mine: number[]) => {
@@ -130,12 +203,11 @@ export async function assemble(
       const { pathname } = new URL(route.request().url());
       return pathname === "/"
         ? route.fulfill({ contentType: "text/html", body: page })
-        : route.fulfill({ path: join(takesDir, pathname) });
+        : route.fulfill({ path: join(takeDir, pathname) });
     });
     await stage.goto("http://stage/");
-    await stage.evaluate(async (name) => {
+    await stage.evaluate((name) => {
       document.querySelector("#name")!.textContent = name;
-      await Promise.all([500, 600].map((weight) => document.fonts.load(`${weight} 40px Geist`)));
     }, BRAND.name);
     const cdp = await context.newCDPSession(stage);
     // One ffmpeg a page, which numbers its frames from the first it is given.
@@ -152,7 +224,7 @@ export async function assemble(
     // How it ended says why; what was still on its way to it does not.
     scaler.stdin.on("error", () => {});
     for (const n of mine) {
-      await stage.evaluate(draw, { picture: pictureAt(n / FPS, takes, FPS), takes, cortex: CORTEX_AT });
+      await stage.evaluate(draw, { picture: pictureAt(n, take), frame: FRAME, app: APP });
       const { data } = await cdp.send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true });
       if (!scaler.stdin.write(Buffer.from(data, "base64"))) {
         await Promise.race([done, new Promise((r) => scaler.stdin.once("drain", r))]);

@@ -57,6 +57,9 @@ export function fleetOf(sketches: readonly Sketch[], real: FleetResponse): Fleet
   return {
     ...real,
     cortexOn: "cloud",
+    providersInUse: ["claude-code", "codex"],
+    // The real one is this computer's own on its network.
+    joinAddress: { ...real.joinAddress, url: "https://cortex.example.com", listens: true, fixed: true },
     machines: sketches.map(({ name, kind, os, running, note }, i): Machine => {
       const up = running !== null;
       return {
@@ -74,7 +77,11 @@ export function fleetOf(sketches: readonly Sketch[], real: FleetResponse): Fleet
         agentsAtWork: running ?? 0,
         // Nothing known to be missing: only what each is doing shows.
         readiness: [],
-        logins: [],
+        logins: (["claude", "codex", "gh"] as const).map((login) => ({
+          name: login,
+          state: "ok" as const,
+          detail: null,
+        })),
         t3: null,
         projectsSetUp: null,
         note: note ?? null,

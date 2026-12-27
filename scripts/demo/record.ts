@@ -3,23 +3,22 @@
  *
  *   pnpm demo:record [--out <file.gif>] [--keep]
  *
- * It starts a sandbox of this checkout with the `showcase` board, takes pictures of the real app in headless Chromium
- * frame by frame (takes.ts), puts them together with the captions (film.ts, stage.ts), encodes that
- * (gif.ts) and stops the sandbox. It needs ffmpeg, and a minute or two. --out writes somewhere else than
- * .github/assets/demo.gif, and --keep leaves the takes and the film's frames behind, to look at.
+ * It starts a sandbox of this checkout with the `showcase` board, uses the real app on it in headless Chromium and
+ * photographs that frame by frame (take.ts), adds the camera, the pointer and the end card (stage.ts), encodes the
+ * whole (gif.ts) and stops the sandbox. It needs ffmpeg, and about two minutes. --out writes somewhere else than
+ * .github/assets/demo.gif, and --keep leaves the take and the film's frames behind, to look at.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { api, setUpBoard } from "./board.ts";
-import { FRAME, SCENES } from "./film.ts";
 import { encodeGif, type GifScene } from "./gif.ts";
-import { assemble } from "./stage.ts";
-import { FPS, shoot } from "./takes.ts";
+import { assemble, FRAME, shotsOf } from "./stage.ts";
+import { FPS, record } from "./take.ts";
 
 const args = process.argv.slice(2);
 const outAt = args.indexOf("--out");
@@ -28,10 +27,10 @@ const out = outAt >= 0 ? resolve(args[outAt + 1]!) : join(root, ".github/assets/
 const keep = args.includes("--keep");
 
 /** What the encoder may do to each kind of scene, found by trying: as far as it goes unseen. */
-const LOOKS: Record<(typeof SCENES)[number]["look"], Omit<GifScene, "first">> = {
-  app: { still: 8, loss: 9, colours: 255, grain: 1 },
-  space: { still: 11, loss: 14, colours: 127, grain: 0.8 },
-  move: { still: 9, loss: 14, colours: 127, grain: 0.6 },
+const LOOKS: Record<ReturnType<typeof shotsOf>[number]["look"], Omit<GifScene, "first">> = {
+  app: { still: 10, loss: 14, colours: 127, grain: 0.7 },
+  space: { still: 14, loss: 20, colours: 63, grain: 0.5 },
+  move: { still: 22, loss: 40, colours: 63, grain: 0 },
 };
 
 const shell = process.platform === "win32";
@@ -68,20 +67,21 @@ const { url, serverPort } = await startSandbox().catch(async (error: unknown) =>
   throw error;
 });
 try {
-  say("shooting the takes");
-  const takesDir = join(work, "takes");
-  const takes = await shoot({ browser, url, board: await setUpBoard(api(serverPort)), dir: takesDir });
+  say("recording the take");
+  const takeDir = join(work, "take");
+  const take = await record(browser, url, await setUpBoard(api(serverPort)), takeDir);
+  writeFileSync(join(work, "take.json"), JSON.stringify(take));
   say("putting the film together");
   const film = join(work, "film");
-  const frames = await assemble(browser, takesDir, takes, film);
+  const frames = await assemble(browser, takeDir, take, film);
   say("encoding");
-  const scenes = SCENES.map(({ from, look }) => ({ first: Math.round(from * FPS), ...LOOKS[look] }));
+  const scenes = shotsOf(take).map(({ first, look }) => ({ first, ...LOOKS[look] }));
   await encodeGif(film, frames, out, { ...FRAME, fps: FPS, scenes });
   say(`${out}: ${frames / FPS} s, ${(statSync(out).size / 1e6).toFixed(1)} MB`);
 } finally {
   await browser.close();
   pnpm("sandbox", "stop");
-  if (keep) say(`kept the takes and frames in ${work}`);
+  if (keep) say(`kept the take and the frames in ${work}`);
   else rmSync(work, { recursive: true, force: true });
 }
 // The sandbox's own process may take a moment more to go.
