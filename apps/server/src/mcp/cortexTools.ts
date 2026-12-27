@@ -12,10 +12,11 @@ export const CORTEX_INSTRUCTIONS =
   "the machine it is on and the folder: its tasks run on that machine only, and you name it with workspacePath only " +
   "through the runner on that machine, which passes calls on to this server, or by projectId.\n" +
   "- This board runs nothing itself: every task runs on one of the user's machines, the one set on the task, its epic " +
-  "or its project, and nowhere else. A task with none stays in Planned. Set to Any machine, the board picks a ready " +
+  "or its project, and nowhere else. A task with none stays in Planned. Set to Any machine, or to several, the board picks a ready " +
   "machine with room as the task starts, and get_task says which and why. When a result says a task has no " +
   "machine, ask the user which one it should run on, or whether the board should pick (Any machine), and set it with " +
-  'update_task(machine: "<name>" or "any"); never choose for them, even when only one is connected. The machine can ' +
+  'update_task(machine: "<name>" or "any"), or, when they name several, machines: ["<name>", "<name>"] (only these) ' +
+  'or exceptMachines: ["<name>"] (any but these); never choose for them, even when only one is connected. The machine can ' +
   "change until the task starts.\n" +
   "- Nothing starts on a task here until the user has approved it. A task they create on the board is approved, and so " +
   "is one made through the runner inside the board on their own computer. The user sets what becomes of " +
