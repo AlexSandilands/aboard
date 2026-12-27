@@ -300,6 +300,16 @@ describe("a pause that lifts itself", () => {
     expect(s.sail.isAutoPaused("noop", project.id)).toBe(true);
   });
 
+  it("waits for the user after all when a lost run turns out to have failed for a lasting reason", () => {
+    const { s, fail, resumeAt, isPaused } = paused([LOCKED, LOCKED]);
+    const lost = fail("engine couldn't be reached, so what became of this is unknown: read ECONNRESET");
+    s.sail.markUnreachable(lost.id, "engine");
+    expect(resumeAt()).not.toBeNull();
+    s.sail.correctOutcome(lost.id, { status: "failed", error: "No reviewer is set up" }, "engine");
+    expect(isPaused()).toBe(true);
+    expect(resumeAt()).toBeNull();
+  });
+
   it("pauses again after three more failures while an outage lasts", async () => {
     const { engine, fail, isPaused, resumeAt } = paused();
     engine.start();

@@ -172,6 +172,21 @@ describe("why merge it isn't merging", () => {
     const { s, project, task, why } = setup();
     s.sail.setScope("project", project.id, SAIL_REVIEW_PRS, { mode: "on" });
     expect(why()?.reason).toBe("Review PRs hasn't reviewed PR #7 at its head yet");
+    const pauseReviews = (error: string) => {
+      for (const n of [1, 2, 3]) {
+        const candidate = { dedupeKey: `${error}:${n}`, summary: "review", projectId: project.id };
+        const run = s.sail.record({ automation: SAIL_REVIEW_PRS, candidate, dryRun: false })!;
+        s.sail.start(run.id);
+        s.sail.finish(run.id, { status: "failed", error });
+      }
+    };
+    pauseReviews("No reviewer is set up");
+    expect(why()?.reason).toBe(
+      "Review PRs hasn't reviewed PR #7 at its head yet. Review PRs paused itself in this project after failing several " +
+        "times, and waits for the user to resume it",
+    );
+    s.sail.resumeAutoPause(SAIL_REVIEW_PRS, project.id);
+    expect(why()?.reason).toBe("Review PRs hasn't reviewed PR #7 at its head yet");
     s.tasks.move(task.id, { status: "in_progress" }, "agent");
     expect(why()?.reason).toBe("it isn't in Review");
     s.links.add(task.id, { value: "https://github.com/acme/app/pull/8" }, "agent");

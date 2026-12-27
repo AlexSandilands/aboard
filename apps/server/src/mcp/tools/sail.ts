@@ -8,6 +8,7 @@ import {
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
 import { FRESH_BUDGETS_PER_PR, freshBudgetRefusal } from "../../sail/automations/fixPrs.ts";
+import { pauseEnds } from "../../sail/pauseText.ts";
 import { actorField, run, taskField, taskResult, type ToolRegistrar } from "../shared.ts";
 
 /** What an automation is written as, for the tools that take one. */
@@ -51,7 +52,9 @@ export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor,
         "Let Sail try a task's failed or skipped run again, such as a PR review or a start that a board restart " +
         "interrupted (get_task shows it under attention or in its Logbook). Clears its attention flag; on its next " +
         "pass, within a minute, the automation acts again if there is still work, under the user's switches, pause and " +
-        "limits. Rounds and attempts no longer count the retried run. Use it instead of pushing an empty commit to " +
+        "limits. An automation that paused itself in the project after failing there takes nothing up until its pause " +
+        "lifts or the user resumes it; the result says so, with why, and asking again changes nothing. Rounds and " +
+        "attempts no longer count the retried run. Use it instead of pushing an empty commit to " +
         "re-trigger a review. Retry a run once its cause is gone: one that fails the same way again wastes a run. " +
         "Retrying Review PRs' notice that a PR changed after its last review round allows that PR one more review: do " +
         "that only when the user asks for it. Fix PRs' notices " +
@@ -128,11 +131,17 @@ export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor,
         }
         const retried = services.sail.retry(target.id, actor(args.actor));
         const title = titles.get(retried.automation) ?? retried.automation;
+        const projectId = retried.projectId ?? services.tasks.summary(taskId).projectId;
+        const pause = services.sail.autoPausesIn(projectId).find((p) => p.automation === retried.automation);
         return taskResult(
           ctx,
           taskId,
-          `Asked ${title} to try again (${target.summary}). Its next pass acts if there is still work; ` +
-            "follow it in the task's Logbook.",
+          pause
+            ? `Asked ${title} to try again (${target.summary}), but nothing happens yet: ${title} paused itself in this ` +
+                `project after failing there. ${pauseEnds(pause)}. The retry waits until then, so don't ask again. ` +
+                `Why it paused: ${pause.reason}`
+            : `Asked ${title} to try again (${target.summary}). Its next pass acts if there is still work; ` +
+                "follow it in the task's Logbook.",
           { passedOn },
         );
       }),
