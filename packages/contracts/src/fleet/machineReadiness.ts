@@ -67,6 +67,8 @@ export interface AutomationInUse {
   operation: OperationId;
   /** Its model choice there; null or `inherit` takes the board's setting for the operation, then the task's. */
   choice: ModelChoice | null;
+  /** A custom automation's own model, which applies when `choice` inherits or names a custom model since deleted. */
+  actionModel?: ModelChoice | null;
   /** What its runs ask beyond the operation's needs (a custom automation's tools). */
   needs?: readonly OperationNeed[];
   /** The provider picked for the user's own MCP servers its tools name, else what the machines' CLIs have of them. */
@@ -123,12 +125,11 @@ export function configuredProviders(
     ...settings.modelProfiles.flatMap((p) => (p.labels[0] ? [{ labels: [p.labels[0]], suggestedModel: null }] : [])),
   ];
   for (const run of runs) {
+    // In the order a run takes them (runContext in the server's runnerOptions.ts).
+    const automation = [run.choice, run.actionModel];
     if (run.runner === "t3" || run.runner === "auto") used.add("t3-code");
     // T3 Code only: headless just for a model picked for a CLI (effectiveRunner), which no task changes.
-    if (
-      run.runner === "t3" &&
-      !resolveOperationChoice(run.operation, { automation: [run.choice] }, settings).explicit
-    ) {
+    if (run.runner === "t3" && !resolveOperationChoice(run.operation, { automation }, settings).explicit) {
       continue;
     }
     // Each machine runs one that names the user's own MCP servers on the provider that has them there, so every provider
@@ -141,7 +142,7 @@ export function configuredProviders(
       for (const task of OPERATIONS[run.operation].taskScoped ? tasks : [null]) {
         const resolved = resolveOperationModel(
           run.operation,
-          { task, automation: [run.choice], ...(run.needs ? { needs: run.needs } : {}), ...mcp },
+          { task, automation, ...(run.needs ? { needs: run.needs } : {}), ...mcp },
           settings,
         );
         if (resolved.ok) used.add(resolved.provider);

@@ -1,5 +1,4 @@
 import {
-  INHERIT,
   ModelChoice,
   RunnerChoice,
   configuredProviders,
@@ -21,7 +20,6 @@ function automationsInUse(services: Services): AutomationInUse[] {
     ["board", null],
     ...services.projects.list().map((p): ["project", string] => ["project", p.id]),
   ];
-  // A custom automation's own model, which applies while its Model setting inherits.
   const actionModels = new Map(
     services.customAutomations
       .list()
@@ -34,10 +32,10 @@ function automationsInUse(services: Services): AutomationInUse[] {
       if (!entry.enabled || !automation?.needsAgent) continue;
       const field = automation.fields.find((f) => f.kind === "model");
       if (field?.kind !== "model" || !field.operation) continue;
-      const set = ModelChoice.safeParse(entry.effectiveConfig.modelChoice).data ?? INHERIT;
       out.push({
         operation: field.operation,
-        choice: set === INHERIT ? (actionModels.get(entry.automation) ?? null) : set,
+        choice: ModelChoice.safeParse(entry.effectiveConfig.modelChoice).data ?? null,
+        actionModel: actionModels.get(entry.automation) ?? null,
         ...(field.needs ? { needs: field.needs } : {}),
         mcp: automationMcp(services, entry.automation),
         runner: RunnerChoice.safeParse(entry.effectiveConfig.runner).data ?? null,
