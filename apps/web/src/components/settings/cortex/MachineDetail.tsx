@@ -1,6 +1,6 @@
 // One machine's settings: how it is, a handful of settings, where the rest lives, and Remove. The same panel under the
 // map and beside the list (docs/features/fleet.md#the-cortex-page).
-import { type Machine, MACHINE_NOTE_MAX, MachineTrust, shareSessionsCommand } from "@repo/contracts";
+import { type Machine, MACHINE_NOTE_MAX, MachineTrust, shareSessionsCommand, TakesWork } from "@repo/contracts";
 import { ArrowRightIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
@@ -33,7 +33,7 @@ import {
 } from "../shell/settingsLayout";
 import { ConnectT3Dialog } from "./ConnectT3Dialog";
 import { MachineTile } from "./look";
-import { foldersLine, osName, signedInLine } from "./machines.logic";
+import { foldersLine, osName, signedInLine, TAKES_WORK } from "./machines.logic";
 import { MachineStatus } from "./MachineStatus";
 import { type CortexServer, useIsThisComputer } from "./useCortex";
 
@@ -131,13 +131,27 @@ function MachineSettings({ machine, several, here }: { machine: Machine; several
       />
       <SettingsRow
         title="Takes new work"
-        description="When off, it finishes what it has, then rests."
+        description={TAKES_WORK.find((o) => o.value === machine.takesWork)!.line}
         control={
-          <Switch
-            aria-label="Takes new work"
-            checked={machine.takesWork}
-            onCheckedChange={(takesWork) => save({ takesWork })}
-          />
+          <Select
+            items={TAKES_WORK}
+            value={machine.takesWork}
+            onValueChange={(next) => {
+              const picked = TakesWork.safeParse(next);
+              if (picked.success && picked.data !== machine.takesWork) save({ takesWork: picked.data });
+            }}
+          >
+            <SelectTrigger size="sm" className={SETTINGS_TEXT_WIDTH} aria-label="Takes new work">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              {TAKES_WORK.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
         }
       />
       <AgentsAtOnce machineId={machine.id} several={several} />

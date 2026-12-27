@@ -34,13 +34,14 @@ export function placeLine(
   custom?: Pick<CustomAutomation, "trigger">,
   browserZone?: string,
 ): { tone: "info" | "warning"; text: string } {
-  const { machineName, wait, nextAt, timeZone, source, any } = place;
+  const { machineName, wait, nextAt, timeZone, source, any, list } = place;
   if (wait?.reason === "no-repository") return { tone: "info", text: `${wait.detail}.` };
   const next = nextAt ? ` ${nextRunText(nextAt, timeZone, browserZone)}.` : "";
   // Letting go names the machine it waits for, which isn't the one picked here.
   if (wait?.reason === "letting-go") return { tone: "warning", text: `${wait.detail}.` };
   if (any) {
-    const whose = source === "project" ? "Any machine, the project's choice" : "Any machine";
+    const among = list ?? "Any machine";
+    const whose = source === "project" ? `${among}, the project's choice` : among;
     // Each run picks its own, so what one would pick now is only today's answer, and none free now isn't for good.
     if (wait) return { tone: "warning", text: `${whose}: none can take it now (${wait.detail}).${next}` };
     return { tone: "info", text: `${whose}: each run picks one${machineName ? `, now ${machineName}` : ""}.${next}` };

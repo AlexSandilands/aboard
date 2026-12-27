@@ -99,6 +99,7 @@ describe("a machine on the map and in the list", () => {
     expect(line({ agentsAtWork: 1 })).toBe("working: 1 agent running");
     expect(line({ agentsAtWork: 3 })).toBe("working: 3 agents running");
     expect(line({ takesWork: "no" })).toBe("resting: No new work");
+    expect(line({ takesWork: "picked" })).toBe("ready: Only picked tasks");
     // What it has still runs, and shows.
     expect(line({ takesWork: "no", agentsAtWork: 2 })).toBe("working: 2 agents running");
     expect(line({ connection: "unreachable" })).toBe("offline: Offline");
@@ -233,6 +234,10 @@ describe("the status card's first row", () => {
     expect(summary(machine({ ...old, updatesWithApp: true })).line).toContain("part of the app there");
     expect(summary(machine({ ...old, selfUpdate: false })).line).toContain("Run the install command");
     expect(summary(machine({ ...old, versionState: "newer" })).title).toBe("Newer than Cortex");
+  });
+
+  it("says a machine only takes the tasks you pick it for", () => {
+    expect(summary(machine({ takesWork: "picked" })).title).toBe("Ready for tasks you pick it for");
   });
 
   it("says a machine switched off finishes what it has", () => {

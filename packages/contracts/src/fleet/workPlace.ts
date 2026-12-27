@@ -24,8 +24,8 @@ export interface ResolvedWorkPlace {
 
 /**
  * Where an automation's work without a task runs in a project: the machine picked for the automation, else the
- * project's; either may be Any machine, and the project's a list. A machine no longer connected (`known` says which are) counts as no choice, as
- * for a task; so does "here", since a cloud server runs nothing.
+ * project's; either may be Any machine, and the project's a list. A machine no longer connected (`known` says which are)
+ * counts as no choice, as for a task; so does "here", since a cloud server runs nothing.
  */
 export function resolveWorkPlace(
   automationRunOn: string | null | undefined,

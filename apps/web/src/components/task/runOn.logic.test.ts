@@ -5,6 +5,12 @@ import {
   offlineCallout,
   anyMachineNeed,
   anyPreviewText,
+  cardListWords,
+  choiceName,
+  isChosen,
+  severalChoice,
+  severalRows,
+  severalStart,
   epicRunOnChipText,
   canChooseRunOn,
   canMoveForSession,
@@ -184,8 +190,8 @@ describe("Any machine (ADR 0039)", () => {
   it("says why the board picked the machine that holds it", () => {
     const held = placementOf(task({ runOn: "any", hold: hold(), machinePick: pick("engine") }), project, machines);
     expect(placementTitle(held)).toBe(
-      "engine runs this task: its work goes there, and every change to it is made here. The board picked it on " +
-        "Any machine: the most free slots.",
+      "engine runs this task: its work goes there, and every change to it is made here. The board picked it: " +
+        "the most free slots.",
     );
   });
 
@@ -297,6 +303,132 @@ describe("Any machine (ADR 0039)", () => {
   });
 });
 
+describe("several machines (ADR 0053)", () => {
+  const bridge = machine("bridge");
+  const shuttle = { ...machine("shuttle"), takesWork: "picked" as const };
+  const all = [engine, bridge, shuttle];
+  const only = "only:bridge,engine";
+  const except = "except:shuttle";
+
+  it("reads in a few words on the chip and the card, and in full in the tooltip", () => {
+    const two = placementOf(task({ runOn: only }), project, all);
+    expect(runOnChipText(two)).toEqual({ full: "Run on engine or bridge", short: "engine or bridge" });
+    expect(cardListWords(two)?.short).toBe("engine or bridge");
+    expect(placementTitle(two)).toMatch(/^Runs on engine or bridge: when Sail or a session starts it, the board picks/);
+    const but = placementOf(task({ epicRunOn: except }), project, all);
+    expect(runOnChipText(but)).toEqual({ full: "Run on any but shuttle", short: "Any but shuttle" });
+    expect(cardListWords(but)?.short).toBe("Any but shuttle");
+    expect(placementTitle(but)).toMatch(/^Runs on any machine but shuttle, as its epic says: /);
+  });
+
+  it("leaves a project's list off each of its cards, and Any machine too", () => {
+    expect(cardListWords(placementOf(task(), { ...project, runOn: only }, all))).toBeNull();
+    expect(cardListWords(placementOf(task({ runOn: "any" }), project, all))).toBeNull();
+    expect(cardListWords(placementOf(task({ runOn: only, status: "in_progress" }), project, all))).toBeNull();
+  });
+
+  it("names the list on an epic, and as what a default follows", () => {
+    expect(epicRunOnChipText(except, project, all)).toMatchObject({
+      full: "Run on any but shuttle",
+      short: "Any but shuttle",
+    });
+    expect(epicRunOnChipText(only, project, all).title).toMatch(/^This epic's tasks run on engine or bridge, unless/);
+    expect(epicRunOnChipText(null, { runOn: except }, all).title).toContain("(Any but shuttle)");
+    expect(runOnOptions({ ...project, runOn: only }, all)[0]).toMatchObject({ detail: "engine or bridge" });
+    expect(choiceName("only:gone", all)).toBe("No machine left");
+  });
+
+  it("says why it waits: for the machines on the list, or for others once they are gone", () => {
+    const none = { machineId: null, reason: "engine is offline; bridge is offline", skipped: [] };
+    expect(anyMachineNeed(task({ runOn: only }), project, all, none)).toMatchObject({
+      title: "Waiting for engine or bridge",
+      detail: "engine is offline; bridge is offline.",
+    });
+    expect(anyMachineNeed(task({ runOn: except }), project, all, none)?.title).toBe(
+      "Waiting for any machine but shuttle",
+    );
+    expect(runOnChipText(placementOf(task({ runOn: only }), project, all), true).full).toBe(
+      "Waiting for engine or bridge",
+    );
+    const gone = placementOf(task({ runOn: "only:gone" }), { ...project, runOn: "engine" }, all);
+    expect(gone).toMatchObject({ state: "any", source: "task", list: { empty: true } });
+    expect(runOnChipText(gone).full).toBe("No machine left");
+    expect(anyMachineNeed(task({ runOn: "only:gone" }), project, all, none)?.title).toBe("No machine left");
+    expect(placementTitle(gone)).toBe("Every machine on its list has been removed. It waits until you choose others.");
+  });
+
+  it("previews the pick among them in the hand-off window", () => {
+    const { list } = placementOf(task({ runOn: only }), project, all) as Extract<Placement, { state: "any" }>;
+    const pick = { machineId: "bridge", name: "bridge", reason: "the most free slots", runnersUp: [] };
+    expect(anyPreviewText(undefined, list).label).toBe("engine or bridge");
+    expect(anyPreviewText(pick, list).label).toBe("engine or bridge: bridge");
+    expect(anyPreviewText({ machineId: null, reason: "x", skipped: [] }, list).label).toBe(
+      "engine or bridge: none free",
+    );
+  });
+
+  it("is one entry of the menu, ticked for a list, which isn't offered with one machine or for a folder", () => {
+    const several = (value: string | null, of = all) =>
+      runOnOptions(project, of, undefined, undefined, undefined, { value }).find((o) => o.several);
+    expect(several(null)).toMatchObject({ detail: "Only some, or any but some" });
+    expect(several(only)).toMatchObject({ detail: "engine or bridge" });
+    expect(isChosen(several(only)!, only)).toBe(true);
+    expect(isChosen(several(null)!, "any")).toBe(false);
+    expect(several(null, [engine])).toBeUndefined();
+    expect(several(only, [engine])).toBeDefined();
+    const folder = { ...project, onMachine: { machineId: "engine", folder: "/x" } };
+    expect(runOnOptions(folder, all).some((o) => o.several)).toBe(false);
+    // Neither a move nor a reassignment goes to a list.
+    expect(moveOptions(task({ status: "in_progress" }), "#1", project, all).some((o) => o.several)).toBe(false);
+    expect(placeOptions(project, all).map((o) => o.value)).toEqual(["engine", "bridge", "shuttle"]);
+  });
+
+  it("says on Any machine which machines it leaves out", () => {
+    const any = (of: Parameters<typeof runOnOptions>[1]) => runOnOptions(project, of).find((o) => o.value === "any");
+    expect(any(all)?.note).toBe("Leaves out shuttle: only takes tasks you pick it for");
+    expect(any([engine, bridge])?.note).toBeUndefined();
+  });
+
+  it("opens the chooser on the list as it is, without the machines removed since", () => {
+    expect(severalStart("except:gone,shuttle", all)).toEqual({
+      mode: "except",
+      only: [],
+      except: ["shuttle"],
+      removed: 1,
+    });
+    expect(severalStart("engine", all)).toMatchObject({ mode: "only", only: ["engine"], removed: 0 });
+    expect(severalStart("any", all)).toMatchObject({ mode: "only", only: [], except: [] });
+  });
+
+  it("says what the ticks save, and what is in the way", () => {
+    const options = runOnOptions(project, all, (id) =>
+      id === "engine" ? { state: "ready", path: "~/app" } : { state: "not-set-up", path: null },
+    );
+    const rows = severalRows(options, "only");
+    expect(rows.map((r) => [r.name, r.detail])).toEqual([
+      ["engine", null],
+      ["bridge", "Not set up"],
+      ["shuttle", "Not set up"],
+    ]);
+    expect(severalRows(options, "except")[2]!.detail).toBe("Left out already: only takes tasks you pick it for");
+    const choice = (mode: "only" | "except", ...ids: string[]) => severalChoice(mode, new Set(ids), rows);
+    expect(choice("only", "engine", "bridge")).toEqual({
+      value: only,
+      line: "Runs on engine or bridge.",
+      blocked: false,
+    });
+    expect(choice("only", "engine").value).toBe("engine");
+    expect(choice("except", "shuttle")).toMatchObject({
+      value: except,
+      line: "Runs on any machine but shuttle. Ones you add later count too.",
+      blocked: false,
+    });
+    expect(choice("only")).toMatchObject({ blocked: true, line: "Tick the machines to use." });
+    expect(choice("only", "bridge", "shuttle").blocked).toBe(true);
+    expect(choice("except", "engine", "bridge", "shuttle").blocked).toBe(true);
+  });
+});
+
 describe("the chip's words", () => {
   const held = (offline = false) =>
     ({
@@ -372,6 +504,7 @@ describe("choosing the machine", () => {
       },
       { value: "here", label: "No machine", disabled: false },
       { value: "any", label: "Any machine", disabled: false },
+      { label: "Several machines…", detail: "Only some, or any but some", several: true },
       { value: "engine", detail: "Connected", disabled: false },
       { value: "studio", detail: "Can't be reached", disabled: false, group: "offline" },
     ]);
@@ -465,7 +598,7 @@ describe("runOnOptions with each machine's checkout", () => {
     })[id] as ReturnType<CheckoutOf>;
 
   it("shows the folder where the project is set up, and Set up where it isn't", () => {
-    expect(runOnOptions(project, all, checkouts).slice(3)).toMatchObject([
+    expect(runOnOptions(project, all, checkouts).slice(4)).toMatchObject([
       { value: "engine", detail: "~/code/app", group: "ready", needsSetUp: false, disabled: false },
       // code-web-astra R5: under Needs setting up, the row says only what to do.
       { value: "studio", detail: "Set up…", group: "set-up", needsSetUp: true, disabled: false },
@@ -507,7 +640,7 @@ describe("runOnOptions with each machine's checkout", () => {
   it("groups the machines under Ready, Needs setting up and Can't be reached, leaving out empty groups", () => {
     const groups = runOnGroups(runOnOptions(project, all, checkouts));
     expect(groups.map((g) => [g.label, g.options.map((o) => o.value)])).toEqual([
-      [null, [null, "here", "any"]],
+      [null, [null, "here", "any", "several"]],
       ["Ready", ["engine", "box"]],
       ["Needs setting up", ["studio"]],
       ["Can't be reached", ["nas"]],

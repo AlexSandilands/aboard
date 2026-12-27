@@ -25,7 +25,7 @@ import {
   ANY_MACHINE,
   isPickedByBoard,
   machineListOf,
-  machineListText,
+  machineListPhrase,
   goesAtPick,
   notStartedYet,
   runOnLocked,
@@ -1040,7 +1040,7 @@ export function createTasksService(
         const list = machineListOf(next);
         fx.log(id, actor, "run_on", {
           machine: list
-            ? machineListText(list, repos.fleet.all(), { full: true })
+            ? machineListPhrase(list, repos.fleet.all())
             : next === null || next === RUN_HERE || next === ANY_MACHINE
               ? next
               : repos.fleet.get(next)!.name,

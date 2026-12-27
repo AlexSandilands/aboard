@@ -75,7 +75,10 @@ export function useRunOnSetUp({
   /** Saves the choice once the folder is set. */
   apply: (machineId: string) => void;
 }): {
-  pick: (option: RunOnOption, value: string | null) => ReturnType<typeof pickOutcome>["next"];
+  pick: (
+    option: Pick<RunOnOption, "value" | "needsSetUp">,
+    value: string | null,
+  ) => ReturnType<typeof pickOutcome>["next"];
   dialog: ReactNode;
 } {
   const machines = useFleet().data?.machines;
@@ -92,7 +95,7 @@ export function useRunOnSetUp({
   const chose = () => {
     if (projectId) forget({ projectId, target });
   };
-  const pick = (option: RunOnOption, value: string | null) => {
+  const pick = (option: Pick<RunOnOption, "value" | "needsSetUp">, value: string | null) => {
     const outcome = pickOutcome(option, value);
     if (outcome.forget) chose();
     if (outcome.next === "set-up") setMachineId(option.value);

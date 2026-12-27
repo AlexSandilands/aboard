@@ -56,6 +56,12 @@ describe("placeLine", () => {
     );
   });
 
+  it("names the project's list of machines", () => {
+    expect(placeLine(place({ any: true, list: "engine or bridge" })).text).toBe(
+      "engine or bridge, the project's choice: each run picks one, now engine.",
+    );
+  });
+
   it("says on Any machine why none can take it now", () => {
     const wait = { reason: "none-free" as const, detail: "engine has no free slot" };
     expect(placeLine(place({ any: true, machineId: null, machineName: null, wait }))).toEqual({

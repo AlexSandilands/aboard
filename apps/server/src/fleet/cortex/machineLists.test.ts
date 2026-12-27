@@ -149,7 +149,7 @@ describe("saving a list", () => {
     expect(runOn(task, `only:${engine},${bridge},${engine}`).runOn).toBe(only(bridge, engine));
     expect(said()).toEqual({ machine: "Bridge or Engine" });
     expect(runOn(task, except(shuttle)).runOn).toBe(except(shuttle));
-    expect(said()).toEqual({ machine: "Any but shuttle" });
+    expect(said()).toEqual({ machine: "any machine but shuttle" });
     // Only one machine is that machine.
     expect(runOn(task, only(engine)).runOn).toBe(engine);
     expect(said()).toEqual({ machine: "Engine" });
