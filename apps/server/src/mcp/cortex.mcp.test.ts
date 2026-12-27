@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CallToolReply, type CarriedFile } from "@repo/contracts";
 import { asRequester } from "../services/requester.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { asOwner } from "../test/signIn.ts";
 
 describe("MCP on a cloud server", () => {
   let client: Client;
@@ -317,6 +318,41 @@ describe("MCP on a cloud server", () => {
       // Changing the choice of a task is refused, as the one it has stays.
       expect((await call("update_task", { task: "#4", machine: "bridge" })).text).toContain("CONFLICT");
       expect(runOnOf("#4")).toBe(engine.id);
+    });
+
+    it("refuses a new task for other machines than the one its project's folder is on, making nothing", async () => {
+      const [engine] = [addMachine("engine"), addMachine("bridge"), addMachine("shuttle")];
+      const onMachine = { machineId: engine.id, folder: "/srv/site" };
+      const project = asOwner(() => h.services.projects.create({ title: "Site", onMachine }));
+      h.events.length = 0;
+      for (const [tool, extra] of [
+        ["create_task", { phases }],
+        ["add_to_backlog", {}],
+      ] as const) {
+        for (const choice of [
+          { machine: "bridge" },
+          { machine: "any" },
+          { machines: ["bridge", "shuttle"] },
+          { machines: ["engine", "bridge"] },
+          { exceptMachines: ["engine"] },
+        ]) {
+          const { text, isError } = await call(tool, {
+            projectId: project.id,
+            title: "Elsewhere",
+            ...extra,
+            ...choice,
+          });
+          expect(isError).toBe(true);
+          expect(text).toContain("CONFLICT");
+          expect(text).toContain("Site is the folder /srv/site on engine, so its tasks run there only");
+        }
+      }
+      expect(h.services.tasks.summaries()).toEqual([]);
+      expect(h.events).toEqual([]);
+      // Its own machine is fine to name.
+      const made = await call("create_task", { projectId: project.id, title: "There", phases, machine: "engine" });
+      expect(made.isError).toBe(false);
+      expect(runOnOf("#1")).toBe(engine.id);
     });
 
     it("sets several machines, or any but some, when the user named them", async () => {
