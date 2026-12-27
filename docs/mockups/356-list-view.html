@@ -120,7 +120,7 @@ button.proj:hover { background: var(--accent); }
 .pr { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--success-fg); white-space: nowrap; }
 .pr.merged { color: oklch(0.65 0.2 295); } .pr i { width: 6px; height: 6px; border-radius: 3px; background: var(--success); } .pr.bad i { background: var(--error); }
 .pr .ic { font-size: 13px; }
-.live { display: inline-flex; align-items: center; gap: 5px; color: var(--primary); font-size: 12px; white-space: nowrap; }
+.live { display: inline-flex; align-items: center; gap: 5px; color: var(--primary); font-size: 12px; white-space: nowrap; } .push { flex: none; }
 .live i { width: 7px; height: 7px; border-radius: 4px; background: var(--primary); animation: pulse 2s infinite steps(6); }
 @keyframes pulse { 50% { opacity: 0.35; } }
 .segs { display: flex; gap: 2px; width: 42px; flex: none; } .segs.w { width: 66px; }
@@ -296,7 +296,7 @@ td .go { font-weight: 500; font-size: 14px; width: 100%; } td .tag { white-space
 @media (max-width: 860px) { .stage.phone { grid-template-columns: minmax(0, 390px); } }
 @media (max-width: 560px) {
   .bar { flex-wrap: nowrap; padding: 6px 8px; gap: 6px; overflow-x: auto; } .bar h1, .bar label > span, .bar .long, .only-wide { display: none; } .bar .right { gap: 6px; }
-  .seg button { height: 36px; min-width: 36px; justify-content: center; } .bar select { height: 40px; max-width: 118px; } #about { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 9px; font-weight: 600; }
+  .seg { flex: none; } .seg button { height: 36px; width: 36px; padding: 0; justify-content: center; } .bar label { flex: 0 1 118px; min-width: 0; } .bar select { height: 40px; width: 100%; min-width: 0; } #about { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 9px; font-weight: 600; }
   .stage, .stage.phone { padding: 0; gap: 0; grid-template-columns: minmax(0, 1fr); } .device.phone { border-radius: 0; box-shadow: none; }
   .notes { display: none; padding: 20px 16px 40px; } .show-notes .notes { display: block; } .show-notes .fit { display: none; }
 }
