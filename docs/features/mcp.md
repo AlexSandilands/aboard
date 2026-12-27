@@ -87,7 +87,7 @@ A task says which board it is on: `get_task` has a **Board** line ([Results](#re
 | `tools/reviews.ts` | `start_review`, `submit_review`, `resolve_finding` (see [local-review.md](local-review.md))             |
 | `tools/transcripts.ts` | `get_session_transcript`: a condensed, redacted, paged transcript of a Claude Code session linked to the task (read-only; see [agent-sessions.md](agent-sessions.md#transcripts)) |
 | `tools/threads.ts` | `start_task_thread`, `message_task_thread`: a T3 Code thread or CLI session for a task on its machine, in an epic or not (see [epics.md](epics.md#t3-code-threads)) |
-| `tools/sail.ts` | `retry_sail_run`: hands a task's failed or skipped Sail run back to the engine (see [sail.md](sail.md#a-pass)); retrying Review PRs' "rounds used up" notice allows one more round, and, with `freshBudget: true` only, Fix PRs' gave-up notice a fresh budget, up to two per budget per PR ([sail.md](sail.md#automations)) |
+| `tools/sail.ts` | `retry_sail_run`: hands a task's failed or skipped Sail run back to the engine (see [sail.md](sail.md#a-pass)); retrying Review PRs' "rounds used up" notice allows one more round, and, with `freshBudget: true` only, Fix PRs' gave-up notice a fresh budget, up to two per budget per PR ([sail.md](sail.md#automations)). While the automation has [paused itself](sail.md#health-and-hints) in the project, the result says the retry waits, for what and why; with no run to retry, the refusal names the pause |
 | `tools/approvals.ts` | `approve_task`: records the user's spoken yes on a task, offered to the connector only (see [Approval](#approval)) |
 | `tools/stop.ts` | `stop_task`: turns Sail off for a task and stops what works on it on its machine, for the connector only (see [The connector](#the-connector)) |
 | `tools/automations.ts` | `draft_automation`, `get_automation`, and `approve_automation` for the connector only (see [Automations agents write](#automations-agents-write)) |
@@ -447,7 +447,9 @@ text when both are present.
 - `list_tasks` and `board_overview` print one line per task (`summaryLine`), labels after the title:
   `#42 Title [ui] — 3/7, at 2.1 Write tests · PR #12 open`. An epic's line shows `[epic]` and its roll-up
   (`0/3 done · 2 In Progress, 1 Backlog`, then `integration branch epic/…` when it has one); a task in one ends with `in epic #N`. `board_overview` counts only
-  tasks and lists each project's open epics under it.
+  tasks and lists each project's open epics under it, then the automations that paused themselves there. `get_task` and
+  `epic_overview` name those too, with why and what ends the pause (`pauseLines` in `sail/pauseText.ts`,
+  [sail.md](sail.md#health-and-hints)).
 - Errors come back as `isError` results reading `CODE: message`. `move_task` adds a hint to
   `PLAN_REQUIRED` (call `set_plan`, or use `close_task`); `set_plan` adds one to `CONFLICT` (use
   `update_plan`, or pass `allowDeletes`). When a `set_plan` call deleted steps, its result says

@@ -138,6 +138,10 @@ function seed(ctx: Ctx, title = "App") {
     `INSERT INTO sail_settings (scope_kind, scope_id, automation, mode, config_json, updated_at)
      VALUES ('project', ?, ?, 'on', '{}', ?)`,
   ).run(project.id, SAIL_START_PLANNED, at);
+  db.prepare(
+    `INSERT INTO sail_auto_pauses (automation, project_id, paused_at, reason, resume_at)
+     VALUES (?, ?, ?, 'Failed 3 times in a row.', '2026-12-01T10:30:00.000Z')`,
+  ).run(SAIL_START_PLANNED, project.id, at);
   for (const [session, tokens] of [
     ["aaaa-1111", 100],
     ["shared-2222", 50],
@@ -300,6 +304,10 @@ describe("moving a project to another board", () => {
       expect(B.db.prepare("SELECT mode, last_on_mode FROM sail_settings WHERE scope_id = ?").get(project.id)).toEqual({
         mode: "off",
         last_on_mode: "on",
+      });
+      // A pause that lifts itself still does there.
+      expect(B.db.prepare("SELECT resume_at FROM sail_auto_pauses WHERE project_id = ?").get(project.id)).toEqual({
+        resume_at: "2026-12-01T10:30:00.000Z",
       });
       // The session only it linked goes along; the one a task that stays links too stays, so both boards add up.
       const usage = (db: Db) => count(db, "SELECT coalesce(sum(input), 0) AS n FROM session_usage");

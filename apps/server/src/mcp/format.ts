@@ -1055,6 +1055,8 @@ export function renderTaskDetail(
     boardLine?: string | null;
     /** The caller is the user's connector, which may record their approval (approvalLine). */
     canApprove?: boolean;
+    /** The automations that paused themselves in the task's project, a line each (pauseLines). */
+    sailPauses?: readonly string[];
   } = {},
 ): string {
   const lines: string[] = [];
@@ -1120,6 +1122,8 @@ export function renderTaskDetail(
   }
   // An epic's task may have one with no flag: it merges into the epic's branch without.
   if (task.notMerging) lines.push(notMergingLine(task.notMerging, taskTarget(task).source === "epic"));
+  // Nothing of Sail's is left to wait for on a finished task, and it leaves a manual one alone.
+  if (task.status !== "done" && !task.archivedAt && !task.manual) lines.push(...(opts.sailPauses ?? []));
   if (task.priority) lines.push("Priority: yes (shown in the priority lane)");
   if (task.manual) {
     lines.push("Manual task: yes (a to-do for a person; agents and Sail leave it alone, so don't work on it)");

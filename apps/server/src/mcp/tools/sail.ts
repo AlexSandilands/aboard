@@ -8,6 +8,7 @@ import {
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
 import { FRESH_BUDGETS_PER_PR, freshBudgetRefusal } from "../../sail/automations/fixPrs.ts";
+import { pauseEnds, pauseLines } from "../../sail/pauseText.ts";
 import { actorField, run, taskField, taskResult, type ToolRegistrar } from "../shared.ts";
 
 /** What an automation is written as, for the tools that take one. */
@@ -51,7 +52,10 @@ export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor,
         "Let Sail try a task's failed or skipped run again, such as a PR review or a start that a board restart " +
         "interrupted (get_task shows it under attention or in its Logbook). Clears its attention flag; on its next " +
         "pass, within a minute, the automation acts again if there is still work, under the user's switches, pause and " +
-        "limits. Rounds and attempts no longer count the retried run. Use it instead of pushing an empty commit to " +
+        "limits. An automation that paused itself in the project after failing there takes nothing up until its pause " +
+        "lifts or the user resumes it; the result says so, with why, also when there is no run to retry, and asking " +
+        "again changes nothing. Rounds and " +
+        "attempts no longer count the retried run. Use it instead of pushing an empty commit to " +
         "re-trigger a review. Retry a run once its cause is gone: one that fails the same way again wastes a run. " +
         "Retrying Review PRs' notice that a PR changed after its last review round allows that PR one more review: do " +
         "that only when the user asks for it. Fix PRs' notices " +
@@ -84,13 +88,12 @@ export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor,
         const taskId = services.tasks.resolveId(args.task);
         const titles = new Map(services.sail.automations().map((a) => [a.key, a.title]));
         const wanted = args.automation?.toLowerCase();
+        const isWanted = (key: string) => !wanted || key === wanted || titles.get(key)?.toLowerCase() === wanted;
         const all = services.sail.runsForTask(taskId).filter((r) => !r.dryRun);
         // Retrying one of these spends one of the PR's fresh budgets, so it is never the default pick.
         const isNotice = (r: (typeof all)[number]) =>
           r.automation === SAIL_FIX_PRS && r.dedupeKey.startsWith(FIX_GAVE_UP_KEY_PREFIX);
-        const runs = args.freshBudget
-          ? all.filter(isNotice)
-          : all.filter((r) => !wanted || r.automation === wanted || titles.get(r.automation)?.toLowerCase() === wanted);
+        const runs = args.freshBudget ? all.filter(isNotice) : all.filter((r) => isWanted(r.automation));
         // A run the same automation has run again since (its next head, its next try) is history: the service refuses it.
         // A notice for a head the PR has moved past grants nothing: the new head's attempts are counted afresh anyway.
         const heads = new Set(
@@ -114,25 +117,40 @@ export const registerSailTools: ToolRegistrar = (server, { services, ctx, actor,
           throw new AppError("CONFLICT", freshBudgetRefusal(retryable[0], all)!);
         }
         if (!target) {
+          // An agent that asks why nothing runs often has no run to retry: the pause is why, so it is said here too.
+          const paused = pauseLines(services, services.tasks.summary(taskId).projectId, (key) =>
+            args.freshBudget ? key === SAIL_FIX_PRS : isWanted(key),
+          )
+            .map((line) => `\n${line}`)
+            .join("");
           if (args.freshBudget) {
             throw new AppError(
               "NOT_FOUND",
-              "Fix PRs hasn't given up on this task's PR, so there is no budget to renew.",
+              `Fix PRs hasn't given up on this task's PR, so there is no budget to renew.${paused}`,
             );
           }
           const which = args.automation ? `${args.automation} ` : "";
           const notice = runs.some((r) => isNotice(r) && canRetryRun(r, all))
             ? " Fix PRs gave up on its PR: pass freshBudget: true to give it a fresh budget, if what is left is worth it."
             : "";
-          throw new AppError("NOT_FOUND", `This task has no failed or skipped ${which}Sail run to retry.${notice}`);
+          throw new AppError(
+            "NOT_FOUND",
+            `This task has no failed or skipped ${which}Sail run to retry, so nothing was asked of Sail.${notice}${paused}`,
+          );
         }
         const retried = services.sail.retry(target.id, actor(args.actor));
         const title = titles.get(retried.automation) ?? retried.automation;
+        const projectId = retried.projectId ?? services.tasks.summary(taskId).projectId;
+        const pause = services.sail.autoPausesIn(projectId).find((p) => p.automation === retried.automation);
         return taskResult(
           ctx,
           taskId,
-          `Asked ${title} to try again (${target.summary}). Its next pass acts if there is still work; ` +
-            "follow it in the task's Logbook.",
+          pause
+            ? `Asked ${title} to try again (${target.summary}), but nothing happens yet: ${title} paused itself in this ` +
+                `project after failing there. ${pauseEnds(pause)}. The retry waits until then, so don't ask again. ` +
+                `Why it paused: ${pause.reason}`
+            : `Asked ${title} to try again (${target.summary}). Its next pass acts if there is still work; ` +
+                "follow it in the task's Logbook.",
           { passedOn },
         );
       }),

@@ -51,6 +51,7 @@ export * from "./providers/boardAccess.ts";
 export * from "./sail/sail.ts";
 export * from "./sail/sailRunHistory.ts";
 export * from "./sail/sailHealth.ts";
+export * from "./sail/passingErrors.ts";
 export * from "./sail/sailSentence.ts";
 export * from "./sail/sailWhere.ts";
 export * from "./sail/automationSets.ts";

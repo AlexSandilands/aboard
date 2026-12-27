@@ -627,7 +627,12 @@ under **Needs you**:
 
 **Auto-pause.** When an automation fails 3 times in a row in a project, it pauses itself there and you get a
 notification. It keeps running in your other projects. The automation's row says where it is paused, and its detail
-and Needs you show why, with **Resume**. Resuming starts the count again.
+and Needs you show why, with **Resume**. Resuming starts the count again. Several failures on the same version of a pull
+request, such as those of its reviewers, count as one.
+
+When only passing problems caused it, such as the network being down or two git commands getting in each other's way, it
+goes on by itself after 30 minutes, and the notification says so. Anything else waits for you. Agents see that an
+automation is paused, and why, but can't resume it. A review that failed all its tries needs **Retry**, also after the pause.
 
 ## Limits
 

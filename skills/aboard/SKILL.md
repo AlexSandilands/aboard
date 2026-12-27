@@ -187,6 +187,10 @@ number from before the move is answered with where the task is now and its uuid.
    When a Sail run on a task failed or was cut short (a review or a start a board restart interrupted),
    `retry_sail_run(task)` hands it back to Sail, which acts again on its next pass if there is still
    work. Retry once the cause is gone, and never push an empty commit to re-trigger a review.
+   An automation that fails several times in a row pauses itself in the project. `get_task`, `board_overview` and
+   `epic_overview` then say so, with why, and when it lifts by itself if it does. Until then it reviews, starts or merges
+   nothing there and a retry only waits, so don't ask again: only the user can resume it (Settings → Sail →
+   Automations). When no time is given, tell them.
 
    When the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges,
    ..."), `draft_automation(automation, note)` saves it switched **off** and returns a link to its page on the board.

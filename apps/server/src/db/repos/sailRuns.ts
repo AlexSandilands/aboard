@@ -540,16 +540,26 @@ export function createSailRunsRepo(sql: Sql) {
         )
         .map(toRun);
     },
-    /** One automation's real finished runs in a project, finished after `after` (all, when null), newest first. */
-    finishedInProject(automation: string, projectId: string, after: string | null, limit: number): SailRun[] {
+    /**
+     * One automation's real failed runs in a project since its newest success there, finished after `after` (all, when
+     * null), newest first: every one, however many skipped runs came between.
+     */
+    failedSinceSuccess(automation: string, projectId: string, after: string | null): SailRun[] {
+      const scope = "automation = ? AND project_id = ? AND dry_run = 0 AND finished_at > ?";
+      const args = [automation, projectId, after ?? ""] as const;
+      // Read on its own, once: as a subquery SQLite looks for it again for every failed run in the history.
+      const success = sql.get<{ finished_at: string; row: number }>(
+        `SELECT finished_at, rowid AS row FROM sail_runs WHERE ${scope} AND status = 'succeeded'
+         ORDER BY finished_at DESC, rowid DESC LIMIT 1`,
+        ...args,
+      );
       return sql
         .all<RunRow>(
-          `SELECT * FROM sail_runs WHERE automation = ? AND project_id = ? AND dry_run = 0
-           AND finished_at IS NOT NULL AND finished_at > ? ORDER BY finished_at DESC, rowid DESC LIMIT ?`,
-          automation,
-          projectId,
-          after ?? "",
-          limit,
+          `SELECT * FROM sail_runs WHERE ${scope} AND status = 'failed' AND (finished_at, rowid) > (?, ?)
+           ORDER BY finished_at DESC, rowid DESC`,
+          ...args,
+          success?.finished_at ?? "",
+          success?.row ?? 0,
         )
         .map(toRun);
     },

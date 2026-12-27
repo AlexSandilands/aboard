@@ -570,6 +570,8 @@ export const SailAutoPause = z.object({
   /** "Failed 3 times in a row. The last: …". */
   reason: z.string(),
   pausedAt: z.string(),
+  /** When it lifts itself, as only passing errors caused it; null when it waits for the user. */
+  resumeAt: z.string().nullable(),
 });
 export type SailAutoPause = z.infer<typeof SailAutoPause>;
 
