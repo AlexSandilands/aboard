@@ -18,6 +18,7 @@ export const NotificationKind = z.enum([
   "suggestion",
   "agent_request",
   "automation_draft",
+  "start_request",
   "backup_notice",
 ]);
 export type NotificationKind = z.infer<typeof NotificationKind>;
@@ -51,6 +52,7 @@ export const NOTIFICATION_KIND_GROUP: Record<NotificationKind, NotificationGroup
   sail_failed: "sail",
   sail_notice: "sail",
   automation_draft: "sail",
+  start_request: "sail",
   suggestion: "suggestions",
   backup_notice: "backup",
 };
@@ -120,6 +122,7 @@ export const NOTIFICATION_KIND_SWITCH: Record<NotificationKind, NotificationSwit
   review_finished: "needs_you",
   suggestion: "needs_you",
   automation_draft: "needs_you",
+  start_request: "needs_you",
   pr_checks_failing: "pull_requests",
   pr_changes_requested: "pull_requests",
   pr_ready: "pull_requests",

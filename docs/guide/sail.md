@@ -346,7 +346,8 @@ Default or Off is never started.
 
 A task is picked up when it's in **Planned**, flagged On, has a plan and nothing unfinished blocks it, and the
 limits below leave room. A task that came from another machine's agent, an import or an automation may also need
-[your approval](hosting.md#approving-tasks). [Priority](using-the-board.md#priority) tasks go first, then the rest in the order they sit
+[your approval](hosting.md#approving-tasks); when an agent flagged several for you, you
+[say yes to all of them at once](hosting.md#saying-yes-to-several-at-once). [Priority](using-the-board.md#priority) tasks go first, then the rest in the order they sit
 in the Planned column, so drag the one you want first to the top.
 
 The agent gets the same prompt as the **Copy prompt** hand-off in work mode, plus a note that nobody is watching:

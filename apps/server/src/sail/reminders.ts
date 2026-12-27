@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   notificationOn,
   taskLabel,
@@ -8,6 +9,7 @@ import {
   UNSTICK_WAITING_PREFIX,
   implementingThread,
   sessionReasonKey,
+  waitsToStart,
   type NotifyInput,
   type TaskSummary,
 } from "@repo/contracts";
@@ -23,10 +25,57 @@ export const WAITING_AFTER_MS = 30 * MINUTE_MS;
 /** How long after its last blocker finished a dependent still counts as just unblocked. */
 const UNBLOCKED_RECENT_MS = 24 * HOUR_MS;
 
+/** How long the tasks that wait to start are left alone before the user hears of them, so flagging 19 tells them once. */
+export const START_REQUEST_AFTER_MS = 30_000;
+const START_REQUEST_KEY = "start_request:";
+/** How many of them the notification names. */
+const START_REQUEST_NAMED = 3;
+
 const duration = (ms: number): string => {
   const minutes = Math.floor(ms / MINUTE_MS);
   return minutes >= 120 ? `${Math.floor(minutes / 60)}h` : `${minutes}m`;
 };
+
+/** Names a task as it waits to start: another one once it changes. */
+const startMark = (task: TaskSummary): string =>
+  createHash("sha256")
+    .update(`${task.id} ${task.gate?.version ?? ""}`)
+    .digest("base64url")
+    .slice(0, 12);
+
+/**
+ * One notification for all the tasks that wait for the owner's yes to start (`waitsToStart`, ADR 0053). Its dedupe key
+ * lists them, each as it was, so nothing else is stored: another is sent only for a task that isn't in the last one's,
+ * flagged or changed since. A yes to some of them leaves nothing new, also after a restart. The older one is
+ * read when a newer replaces it, and the last when nothing waits.
+ */
+function sendStartRequest(services: Services, now: Date, wakeAt: (at: number) => void): void {
+  const waiting = services.tasks.summaries({ status: "planned" }).filter(waitsToStart);
+  const last = services.notifications.openKey(START_REQUEST_KEY);
+  if (waiting.length === 0) {
+    if (last !== null) services.notifications.resolve({ keyPrefix: START_REQUEST_KEY });
+    return;
+  }
+  if (!notificationOn(services.settings.get().notifications, "start_request")) return;
+  const told = new Set(last?.slice(START_REQUEST_KEY.length).split("."));
+  const marks = waiting.map(startMark);
+  if (marks.every((mark) => told.has(mark))) return;
+  const quietAt = Math.max(...waiting.map((t) => Date.parse(t.updatedAt))) + START_REQUEST_AFTER_MS;
+  if (now.getTime() < quietAt) return wakeAt(quietAt);
+
+  const named = waiting.slice(0, START_REQUEST_NAMED).map((t) => `${taskLabel(t)} ${t.title}`);
+  if (waiting.length > named.length) named.push(`+${waiting.length - named.length} more`);
+  if (last !== null) services.notifications.resolve({ keyPrefix: START_REQUEST_KEY });
+  services.notifications.notify({
+    kind: "start_request",
+    title:
+      waiting.length === 1
+        ? "1 task waits for your yes to start"
+        : `${waiting.length} tasks wait for your yes to start`,
+    body: named.join("\n"),
+    dedupeKey: `${START_REQUEST_KEY}${marks.sort().join(".")}`,
+  });
+}
 
 /**
  * The reminders the engine's tick sends to the inbox (docs/features/notifications.md): an In Progress task gone quiet,
@@ -43,13 +92,16 @@ const duration = (ms: number): string => {
  * keeps waiting for longer than that is reminded of once more, with another note, each time.
  *
  * `judgeable` says whether the board's copy of a task is current: after a wake, a task a machine holds is skipped
- * until that machine's log has been read since (fleet.md#after-a-wake), and judged on the pass after.
+ * until that machine's log has been read since (fleet.md#after-a-wake), and judged on the pass after. `wakeAt` asks for a
+ * pass at a time, for what is told only once things have been still for a while.
  */
 export function sendReminders(
   services: Services,
   now: Date,
   judgeable: (task: TaskSummary) => boolean = () => true,
+  wakeAt: (at: number) => void = () => {},
 ): void {
+  sendStartRequest(services, now, wakeAt);
   const { notifications } = services.settings.get();
   /**
    * Sends one reminder, and adds the note when it was new. A state the retired automation already reported has a run

@@ -477,7 +477,7 @@ export function createSailEngine(deps: {
     lastPassAt = at.getTime();
     // Reminders only tell the user something, so Pause Sail doesn't hold them back.
     try {
-      if (deps.reminders !== false) self(() => track("Sail: reminders", () => sendReminders(s, at, judgeable)));
+      if (deps.reminders !== false) self(() => track("Sail: reminders", () => sendReminders(s, at, judgeable, wakeAt)));
     } catch (error) {
       log.warn(`[sail] reminders failed: ${messageOf(error)}`);
     }

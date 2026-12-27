@@ -8,6 +8,7 @@ import {
   popupsView,
   groupsPresent,
   newAsks,
+  notificationTarget,
   reduceTabs,
   withCreated,
   type DeliveryContext,
@@ -41,6 +42,18 @@ describe("the cached inbox", () => {
     expect(next.items).toHaveLength(100);
     expect(next.items[0]!.id).toBe("new");
     expect(next.unread).toBe(101);
+  });
+});
+
+describe("opening one", () => {
+  it("leads to its task, else to what it is about", () => {
+    const target = (kind: InboxNotification["kind"], taskId: string | null = null) =>
+      notificationTarget({ kind, taskId });
+    expect(target("sail_failed", "t1")).toEqual({ open: "task", taskId: "t1" });
+    expect(target("start_request")).toEqual({ open: "start_tasks" });
+    expect(target("automation_draft")).toEqual({ open: "settings", target: "sail.automations.needs-you" });
+    expect(target("backup_notice")).toEqual({ open: "settings", target: "backups" });
+    expect(target("sail_failed")).toBeNull();
   });
 });
 

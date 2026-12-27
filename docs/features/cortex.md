@@ -968,8 +968,23 @@ dump says came from an email still says so. A task with rows that belong to anot
 
 **On the board**, the task panel's Sail section says "Needs approval", where the task came from and the three ways to
 approve it, or how and when it was approved (`gate.logic.ts`). A waiting task that is flagged or in Planned says that
-didn't approve it: someone else did it, or it changed since. The board has a [Needs approval filter](saved-views.md#filters-are-url-params). There is no badge on the card and no
+didn't approve it: someone else did it, or it changed since. One that is flagged and in Planned links to the window below. The board has a [Needs approval filter](saved-views.md#filters-are-url-params). There is no badge on the card and no
 attention flag. Agents are told in `get_task` and the lists ([MCP](mcp.md#approval)).
+
+**One yes for all that wait** ([ADR 0053](../decisions/0053-one-yes-starts-the-tasks-an-agent-flagged.md)). An agent's flag is
+its request. Every task in Planned with Sail on that needs approval (`waitsToStart` in contracts; not archived, manual or an
+epic, and one that changed after a yes included) is listed in **Start these tasks?** (`sail/StartTasksDialog.tsx`, rules in
+`startTasks.logic.ts`). It opens from the one row at the top of the sidebar's Needs attention, from the `start_request`
+[notification](notifications.md#what-produces-a-notification) and from the task's Sail section.
+
+- Each row is ticked and shows the number, title, project, where it came from, its machine and whether Sail may merge it.
+  The title opens the task; the window keeps what it showed, so opened again it still says what changed.
+- **Start N tasks** sends each ticked task's `sail: true` with the version its row showed as it was ticked. The server answers with the
+  task, and the window goes by its gate: "Approved 14 of 16", with the ones that changed or couldn't be saved still listed.
+- A task whose version changed, or that Sail may now merge or no longer may, is marked **Changed** and unticked. One that came in while the
+  window was open is **New** and unticked. **Select all** leaves out the changed ones. One that started or left Planned goes.
+- **Don't start these** turns Sail off for the ticked ones. Unticked ones stay for later.
+- The bulk menu's **Turn Sail on** also takes flagged cards that need approval (`bulkSail`), each with its version.
 
 The connector is an app the owner [connects by signing in](#connecting-an-app). A `connector` made with `POST /api/devices`
 from the signed-in browser's console works the same way, over `/mcp` alone, with the same [10 minutes](#devices) to be used.

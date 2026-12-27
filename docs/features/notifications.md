@@ -28,6 +28,7 @@ write that made the change, so the change and its notification commit together.
 | `thread_waited` ("A thread or session has waited on me for 30 min") | A task's T3 thread, or an agent session linked to it, has been in `input` or `approval` for 30 minutes (by its snapshot's `lastActivityAt`), found by the reminders below; not a follow-up thread, nor one whose flag was dismissed                                                                                                                                                                                         | `waiting:<linkId>:<lastActivityAt>`                                                                        |
 | `task_quiet` ("In Progress work is quiet for 24 h")                 | An In Progress task, not manual and not an epic, has had no activity by anyone but Sail for 24 hours (the move into In Progress counts as activity)                                                                                                                                                                                                                                                                    | `stale:<taskId>:<lastActivityAt>`                                                                          |
 | `task_unblocked` ("A task's last blocker finished")                 | The last unfinished blocker of a task reached Done (or was closed) in the last 24 hours; a partially unblocked task waits                                                                                                                                                                                                                                                                                                   | `unblock:<taskId>:<latest blocker statusChangedAt>`                                                        |
+| `start_request` | Planned tasks with Sail on wait for the owner's yes ([approval](cortex.md#approval)): one for all of them, 30 seconds after the last of them changed, found by the reminders pass (`sendStartRequest`); task-less, opens **Start these tasks?** | `start_request:` and a hash of each waiting task with its version |
 | `sail_notice`                                                  | Anything else an automation sends through `notify()`                                                                                                                                                                                                                                                                                                                             | the caller's                                                                               |
 | `suggestion`                                                        | An agent suggests a change to a prompt or skill ([suggestions](suggestions.md)); task-less, opens Settings › Skills › Suggested changes from the inbox                                                                                                                                                                                                                                                                                     | `suggestion:<id>`                                                                                          |
 | `automation_draft`                                                  | An agent writes a custom automation, which waits switched off, or proposes a change to one (`draft_automation`, [Cortex](cortex.md#automations-agents-write)); task-less, opens Needs you in Settings › Automations, where the owner says yes                                                                                                                                                                     | `automation_request:<id>:<time>`, the older ones resolved                                                   |
@@ -54,6 +55,11 @@ the stalls from these notifications as well as from those old runs. Migration `0
 unarchived epic with it On) became the setting, and an install with no projects or Sail settings keeps the defaults
 (on, on, and off for `task_unblocked`).
 
+**Tasks that wait to start** are looked for on the same pass, whatever project they are in. The key lists what waits, so nothing else is stored: a
+new notification is sent only when a waiting task isn't in the newest one's key, that is when one was flagged or changed since.
+Approving some of a batch therefore sends none, and a restart repeats none. The pass asks the engine to wake it when the 30 seconds
+are over (`wakeAt`), so it doesn't wait for the next minute. It adds no note to the tasks.
+
 **On a connected machine.** A task that runs on a machine notifies on the board like any other: an agent's
 `request_attention` there is a call to the board, the task's Sail runs are the board's, and the board polls its PRs
 ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)). So each reaches the inbox by the board's switches.
@@ -74,6 +80,7 @@ producer's own write:
 | `session_waiting`      | The session's next snapshot is not `input` or `approval`, its flag is dismissed, or one of its tasks is opened                                                                                                                                                                                    |
 | `thread_waited`        | The thread stops waiting (`links.setSnapshot`, by the key prefix `waiting:<threadLinkId>:`), as for `thread_waiting`                                                                                                                                                                              |
 | `task_quiet`           | Someone but `sail` logs activity on the task (a note or any `logbook_entries` row: `endQuietNotice`, called from `fx.log` and `addNote`)                                                                                                                                                         |
+| `start_request` | No task waits any more, or a newer one took its place (`sendStartRequest`) |
 | `pr_checks_failing`    | The next snapshot's checks are not failing (a later head passes), or the PR is merged or closed                                                                                                                                                                                                   |
 | `pr_changes_requested` | The decision is no longer `changes_requested`, or the PR is merged or closed                                                                                                                                                                                                                      |
 | `agent_request`        | The request is cleared or dismissed                                                                                                                                                                                                                                                               |
@@ -119,7 +126,8 @@ where a pop-up belongs:
 
 - Never when `popup` is false, with **Pop-ups in this browser** off, or while this window has focus (the bell shows it).
 - **Desktop app:** `window.desktopBridge.notify`. The shell validates it, shows an Electron `Notification`,
-  and on click brings the window forward and sends it back, and the page opens the task and marks it read.
+  and on click brings the window forward and sends it back, and the page opens the task and marks it read. One without a
+  task opens what the bell would (`notificationTarget`, `useShowNotification`), its kind read from the inbox by its id.
 - **Browser:** the Notification API, once the user allowed it in Settings, and only from one tab. Tabs elect
   it over a `BroadcastChannel`: the tab focused last delivers; with none focused yet, the tab holding a Web
   Lock does. Inside the desktop app the browser API isn't used. Chrome on Android grants the permission but lets only a
@@ -157,7 +165,7 @@ kinds (`NOTIFICATION_SWITCHES`), on for every board. A group that is off is off 
 
 | Switch                                   | Kinds                                                                                                                         |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| An agent needs you (`needs_you`)         | `thread_waiting`, `session_waiting`, `thread_waited`, `agent_request`, `review_finished`, `suggestion`, `automation_draft` |
+| An agent needs you (`needs_you`)         | `thread_waiting`, `session_waiting`, `thread_waited`, `agent_request`, `review_finished`, `suggestion`, `automation_draft`, `start_request` |
 | Pull requests (`pull_requests`)          | `pr_checks_failing`, `pr_changes_requested`, `pr_ready`                                                                     |
 | Sail ran into trouble (`sail_trouble`)   | `sail_failed`                                                                                                                 |
 | Work has gone quiet (`quiet`)            | `task_quiet`                                                                                                                  |

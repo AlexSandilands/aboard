@@ -77,6 +77,18 @@ export function createNotificationsRepo(sql: Sql) {
         )
         .map((row) => row.dedupe_key);
     },
+    /** The dedupe key of the newest one that starts with `prefix` and isn't resolved, read or not. */
+    openKey(prefix: string): string | null {
+      return (
+        sql.get<{ dedupe_key: string }>(
+          `SELECT dedupe_key FROM notifications
+           WHERE substr(dedupe_key, 1, length(?)) = ? AND instr(dedupe_key, '${RESOLVED_MARK}') = 0
+           ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+          prefix,
+          prefix,
+        )?.dedupe_key ?? null
+      );
+    },
     insert(n: InboxNotification, dedupeKey: string): void {
       sql.insert("notifications", {
         id: n.id,

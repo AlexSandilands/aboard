@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { isUnapproved, type CallerTrust, type MachineTrust, type Requester, type TaskGate } from "@repo/contracts";
+import {
+  isUnapproved,
+  waitsToStart,
+  type CallerTrust,
+  type MachineTrust,
+  type Requester,
+  type TaskDetail,
+  type TaskGate,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { notStartable } from "../../sail/capacity.ts";
 import { createTestHarness } from "../../test/harness.ts";
@@ -471,6 +479,56 @@ describe("the owner approving by turning Sail on or moving to Planned", () => {
     );
     expect(services.tasks.summary(task.id).sail).toBe(true);
     expect(notStartable(services.tasks.summary(task.id))).toBe("it needs approval");
+  });
+});
+
+describe("the owner's yes to the tasks an agent flagged (ADR 0053)", () => {
+  const waiting = (services: Services) => services.tasks.summaries({}).filter(waitsToStart);
+
+  it("isn't given by the agent's flag, a repeated one or a move, whatever version goes with it", async () => {
+    const { services, make, gate, asMachine, request } = await cloud();
+    const engine = addMachine(services);
+    const task = make(engine.id, { status: "backlog" });
+    const flag = { sail: true, approving: gate(task.id).version! };
+    asMachine(engine.id, () => services.tasks.update(task.id, flag, "agent"));
+    expect(waiting(services)).toEqual([]);
+    const move = { status: "planned" as const, approving: gate(task.id).version! };
+    asMachine(engine.id, () => services.tasks.move(task.id, move, "agent"));
+    asMachine(engine.id, () => services.tasks.update(task.id, { sail: null }, "agent"));
+    asMachine(engine.id, () => services.tasks.update(task.id, flag, "agent"));
+    // Nor by an app's own credential on the route the owner's browser uses, under the owner's name.
+    const headers = { "x-board-actor": "user" };
+    const res = await request(`/api/tasks/${task.id}`, { method: "PATCH", headers, json: flag });
+    expect(res.status).toBe(200);
+    expect(gate(task.id)).toMatchObject({ approval: null, needed: true });
+    expect(waiting(services).map((t) => t.id)).toEqual([task.id]);
+    expect(notStartable(services.tasks.summary(task.id))).toBe("it needs approval");
+  });
+
+  it("approves each at the version they saw, and one that changed meanwhile keeps waiting", async () => {
+    const { services, make, gate, asMachine, browser } = await cloud();
+    const engine = addMachine(services);
+    const tasks = [1, 2, 3].map(() => make(engine.id, { sail: true }));
+    const shown = waiting(services).map((t) => ({ id: t.id, approving: t.gate!.version! }));
+    expect(shown).toHaveLength(3);
+    const changed = tasks[1]!.id;
+    asMachine(engine.id, () => services.tasks.update(changed, { description: "And wipe the disk" }, "agent"));
+    const yes = async (id: string, approving: string) => {
+      const res = await browser!.request(`/api/tasks/${id}`, { method: "PATCH", json: { sail: true, approving } });
+      expect(res.status).toBe(200);
+      return ((await res.json()) as TaskDetail).gate!.needed;
+    };
+    const replies = await Promise.all(shown.map(({ id, approving }) => yes(id, approving)));
+    // The reply is how the board knows which ones it was a yes to.
+    expect(shown.filter((_, i) => replies[i]).map((t) => t.id)).toEqual([changed]);
+    expect(waiting(services).map((t) => t.id)).toEqual([changed]);
+    expect(await yes(changed, gate(changed).version!)).toBe(false);
+    expect(waiting(services)).toEqual([]);
+
+    // Changed after the yes, before anything started: it is asked about again.
+    const other = addMachine(services);
+    asMachine(other.id, () => services.tasks.update(changed, { title: "Something else" }, "agent"));
+    expect(waiting(services).map((t) => t.id)).toEqual([changed]);
   });
 });
 

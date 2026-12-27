@@ -1,4 +1,4 @@
-import { taskLabel, LABELS_PER_TASK_MAX, type TaskStatus, type TaskSummary } from "@repo/contracts";
+import { needsApproval, taskLabel, LABELS_PER_TASK_MAX, type TaskStatus, type TaskSummary } from "@repo/contracts";
 
 // What the card menu's bulk actions do with several picked cards: which of them each action applies to, so items that
 // apply to none are disabled and the summary toast can say how many were skipped.
@@ -50,9 +50,12 @@ export const bulkPriority = (tasks: readonly TaskSummary[], on: boolean): TaskSu
  */
 export const automationEligible = (t: TaskSummary): boolean => isOpenTask(t) && !t.manual;
 
-/** Tasks whose Sail flag isn't `on`. Off clears to Default, which reads the same, so only On is a set value. */
+/**
+ * Tasks whose Sail flag isn't `on`. Off clears to Default, which reads the same, so only On is a set value. Turning it on
+ * also approves, so it takes the ones already flagged that still need that (an agent's flag approves nothing).
+ */
 export const bulkSail = (tasks: readonly TaskSummary[], on: boolean): TaskSummary[] =>
-  tasks.filter((t) => automationEligible(t) && (t.sail === true) !== on);
+  tasks.filter((t) => automationEligible(t) && ((t.sail === true) !== on || (on && needsApproval(t))));
 
 /** Tasks whose auto-merge flag isn't `on` (Default and Off both don't merge). */
 export const bulkAutoMerge = (tasks: readonly TaskSummary[], on: boolean): TaskSummary[] =>

@@ -234,7 +234,10 @@ Nothing starts on a task until the user has approved it
   origin and only ever asks for care: such a task needs approval whoever creates it.
 - A start that isn't approved answers `NEEDS_APPROVAL`, with whom to ask. The texts name the three ways the user approves
   on the board: turning Sail on for the task, moving it to Planned, or starting it from the hand-off menu, never "Start":
-  that button in the panel only marks a plan step.
+  that button in the panel only marks a plan step. For a task that is flagged and in Planned, the `Approval:` line of every result
+  (`update_task`, `create_task`, `get_task`) says instead that it waits in the list at the top of Needs attention, where one click says yes to
+  all of them ([ADR 0053](../decisions/0053-one-yes-starts-the-tasks-an-agent-flagged.md)), and that the flag approved nothing.
+  One flagged in Backlog says it joins that list once planned.
 - An agent on a machine the user trusts ([machine trust](cortex.md#machine-trust)) reads how: on Trusted, that its task
   waits in Backlog for the user to move it to Planned, and `move_task` or `update_task` to Planned is refused; on Full
   trust, that Sail starts it only once it is flagged, which it does only when told to. The skill and `CORTEX_INSTRUCTIONS`

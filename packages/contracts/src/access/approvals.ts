@@ -147,6 +147,20 @@ export const awaitsGo = (approval: Pick<TaskApproval, "how" | "trust"> | null | 
 /** Whether the task shows as waiting for the owner's approval. Always false on a board without the gate. */
 export const needsApproval = (task: { gate?: TaskGate | null | undefined }): boolean => task.gate?.needed === true;
 
+/**
+ * Whether the task waits for the owner's yes to be started: Sail is on for it and it is planned, but nobody who may
+ * approve it has, or it changed since. These are the tasks "Start these tasks?" lists (ADR 0053), whoever flagged them;
+ * one in Backlog joins once it is planned.
+ */
+export const waitsToStart = (task: {
+  kind: TaskKind;
+  manual: boolean;
+  status: TaskStatus;
+  archivedAt: string | null;
+  sail: boolean | null;
+  gate?: TaskGate | null | undefined;
+}): boolean => task.sail === true && task.status === "planned" && isGated(task) && needsApproval(task);
+
 const named = (what: string, name: string | null): string => (name ? `${what} ${name}` : what);
 
 /** Where a task came from, to follow "from". `owner` is how the reader knows the owner: agents are told "the user". */

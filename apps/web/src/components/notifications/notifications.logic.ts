@@ -32,6 +32,32 @@ export function groupsPresent(items: ReadonlyArray<InboxNotification>): Notifica
   return NOTIFICATION_GROUPS.filter((g) => present.has(g));
 }
 
+/** What opening a notification shows. */
+export type NotificationTarget =
+  | { open: "task"; taskId: string }
+  | { open: "settings"; target: string }
+  | { open: "start_tasks" }
+  | null;
+
+/** Where a notification leads, from the bell and from its pop-up alike; null when there is nothing to show for it. */
+export function notificationTarget({ taskId, kind }: Pick<InboxNotification, "taskId" | "kind">): NotificationTarget {
+  if (taskId) return { open: "task", taskId };
+  switch (kind) {
+    case "start_request":
+      return { open: "start_tasks" };
+    case "suggestion":
+      return { open: "settings", target: "tasks.suggestions" };
+    // The section lists the drafts waiting, each with a link to its import page.
+    case "automation_draft":
+    case "pr_ready":
+      return { open: "settings", target: "sail.automations.needs-you" };
+    case "backup_notice":
+      return { open: "settings", target: "backups" };
+    default:
+      return null;
+  }
+}
+
 /** "1 unread notification", read aloud for the bell and the taskbar overlay. */
 export function unreadDescription(count: number): string {
   return count === 1 ? "1 unread notification" : `${count} unread notifications`;

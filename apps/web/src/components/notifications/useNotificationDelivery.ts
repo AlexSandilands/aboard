@@ -7,6 +7,7 @@ import { useNotifications, useSessionInfo } from "~/state/queries";
 import { showUnreadCount } from "./badge";
 import { askPopup, newAsks } from "./notifications.logic";
 import { deliverNotification, setNotificationOpener, startTabCoordination, type OpenNotification } from "./delivery";
+import { useShowNotification } from "./useShowNotification";
 
 /**
  * Mount once with the board. Opens the task when a popup is clicked, and keeps the unread count on the taskbar and
@@ -17,7 +18,9 @@ export function useNotificationDelivery() {
   const openTask = useOpenTask();
   const openSettings = useOpenSettings();
   const markRead = useMarkNotificationRead();
-  const inbox = useNotifications().data?.unread;
+  const show = useShowNotification();
+  const list = useNotifications().data;
+  const inbox = list?.unread;
   const asks = useSessionInfo().data?.asks;
   // An ask to manage Cortex counts until it is answered, as in the bell.
   const unread = inbox === undefined ? undefined : inbox + (asks?.length ?? 0);
@@ -28,7 +31,10 @@ export function useNotificationDelivery() {
     // there is nothing to mark.
     if (settingsTarget) return openSettingsAt(settingsTarget);
     markRead.mutate(id);
-    if (taskId) void openTask(taskId);
+    if (taskId) return void openTask(taskId);
+    // A pop-up carries no kind (an older desktop shell would drop it), so what it is about is read from the inbox.
+    const notification = list?.items.find((n) => n.id === id);
+    if (notification) show(notification);
   });
 
   useEffect(() => startTabCoordination(), []);

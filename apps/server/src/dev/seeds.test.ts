@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, codeBranch, prMergeAction, taskTarget } from "@repo/contracts";
+import { BRAND, codeBranch, prMergeAction, taskTarget, waitsToStart } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createContext } from "../context.ts";
 import { readInstanceId } from "../instance.ts";
@@ -85,6 +85,16 @@ describe("seed scenarios", () => {
       ["Split the checkout into steps", "Engine", "Laptop"],
       ["Retry failed card payments", "Engine", null],
     ]);
+  });
+
+  it("starting has 19 tasks an agent flagged that wait for a yes, one of them changed after an earlier one", () => {
+    const { tasks, details } = seeded("starting");
+    const waiting = tasks.filter(waitsToStart);
+    expect(waiting).toHaveLength(19);
+    const cancelled = details.filter((t) => t.events.some((entry) => entry.type === "approval_cancelled"));
+    expect(cancelled.map((t) => t.title)).toEqual(["Remember the chosen delivery slot"]);
+    expect(waiting.filter((t) => t.autoMerge)).toHaveLength(2);
+    expect(waiting.filter((t) => t.runOn)).toHaveLength(5);
   });
 
   it("epics has an epic for each delivery state, and tasks with many links", () => {
