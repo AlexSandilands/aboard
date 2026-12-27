@@ -39,7 +39,7 @@ import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useFleet } from "~/state/fleet";
 import { CLOUD_RESUME_HINT, cloudOpenTitle } from "~/components/handoff/cloudRunner.logic";
-import { useBoard, useSettings } from "~/state/queries";
+import { useSettings, useT3Status } from "~/state/queries";
 import { copyToClipboard } from "./InlineInput";
 import { RemoveItem, T3_UNDETECTED, useRemoveTaskLink } from "./LinksSection";
 import {
@@ -60,10 +60,9 @@ import { useReadOnly } from "~/state/connection";
 
 /** The task's T3 threads and agent sessions, in a section of their own so Links stays PRs, issues, tickets and URLs. */
 export function SessionsSection({ task }: { task: TaskDetail }) {
-  const board = useBoard().data;
   const settings = useSettings().data;
   const remove = useRemoveTaskLink(task.id);
-  const t3 = board?.integrations.t3 ?? T3_UNDETECTED;
+  const t3 = useT3Status() ?? T3_UNDETECTED;
   const [showAll, setShowAll] = useState(false);
   const { sessionRows, folded } = groupLinks(task.links);
   const threads = sessionRows.filter((row) => row.kind === "t3_thread");

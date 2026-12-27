@@ -1,5 +1,5 @@
 import { taskLabel, TASK_STATUSES, type Project } from "@repo/contracts";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { PauseSailButton } from "~/components/sail/PauseSailButton";
 import { useNewGeneralTask } from "~/components/command/useNewGeneralTask";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
@@ -28,7 +28,7 @@ import {
 } from "~/components/ui/menu";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { useBoard } from "~/state/queries";
+import { useBoard, useBoardTask } from "~/state/queries";
 import { useDialogs, usePalette } from "~/state/ui";
 import { useSavedViews } from "~/state/views";
 import { activeView, canAddView } from "~/components/views/views.logic";
@@ -55,8 +55,11 @@ import {
 } from "./boardFilters.logic";
 import { cn } from "~/lib/utils";
 
-/** The board's top bar (52px; 40px under the desktop title bar): title, filters, and the palette hint. */
-export function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<Project> }) {
+/**
+ * The board's top bar (52px; 40px under the desktop title bar): title, filters, and the palette hint. Memoized: the board
+ * around it renders on every change to a task.
+ */
+export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<Project> }) {
   const { isMobile, open } = useSidebar();
   const filters = useBoardFilters();
   const setFilters = useSetBoardFilters();
@@ -193,7 +196,7 @@ export function BoardHeader({ scopedProjects }: { scopedProjects: ReadonlyArray<
       </div>
     </header>
   );
-}
+});
 
 /** A submenu of checkboxes for one list filter (status, tier, Sail flag), with how many are chosen. */
 function ChoiceFilterMenu<T extends string>({
@@ -429,8 +432,8 @@ function LabelFilterGroup({
 function ActiveEpicFilter() {
   const epicId = useEpicFilter();
   const setEpicFilter = useSetEpicFilter();
-  const epic = useBoard().data?.tasks.find((t) => t.id === epicId && t.kind === "epic");
-  if (!epic) return null;
+  const epic = useBoardTask(epicId);
+  if (epic?.kind !== "epic") return null;
   return (
     <span className="inline-flex h-6 max-w-64 min-w-0 shrink-0 items-center gap-1.5 rounded-md border border-border/60 bg-card/40 ps-1.5 pe-0.5 text-xs text-foreground/80">
       <GroupIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />

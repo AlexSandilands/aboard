@@ -37,7 +37,7 @@ import { useResumeAutoPause } from "~/state/sailRunHistory";
 import { useCustomAutomations, useDismissAutomationRequest } from "~/state/customAutomations";
 import { useSailMachines } from "~/state/sailFleet";
 import { useDismissSailRun, useRetrySailRun, useSetSailPaused } from "~/state/mutations";
-import { useCantManage, useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
+import { useBoardProjects, useCantManage, useSailOverview, useSailProjectScopes } from "~/state/queries";
 import { useRunsWindow } from "~/state/runsWindow";
 import { useBoardAutomations } from "./AutomationRows";
 import { automationReach, isOffEverywhere } from "./automationList.logic";
@@ -57,7 +57,7 @@ export function SailAutomations() {
   const { message, items, rejected = 0 } = useBoardAutomations();
   const cantManage = useCantManage();
   const customs = useCustomAutomations().data;
-  const projects = useBoard().data?.projects.filter((p) => p.archivedAt === null) ?? [];
+  const projects = useBoardProjects()?.filter((p) => p.archivedAt === null) ?? [];
   const scopes = useSailProjectScopes(projects.map((p) => p.id));
   const listed: ListedAutomation[] = items.map((item) => ({
     ...item,

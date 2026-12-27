@@ -29,7 +29,13 @@ import { cn } from "~/lib/utils";
 import { useMachineT3Ready, useRescanMachineProviders } from "~/state/fleet";
 import { useUpdateSettings } from "~/state/mutations";
 import { useCustomAutomations } from "~/state/customAutomations";
-import { useBoard, useSailOverview, useSailProjectScopes, useSailScope, useT3ModelCatalog } from "~/state/queries";
+import {
+  useBoardProjects,
+  useSailOverview,
+  useSailProjectScopes,
+  useSailScope,
+  useT3ModelCatalog,
+} from "~/state/queries";
 import { useSettingsNav } from "~/state/ui";
 import { BlurInput } from "../shell/BlurInput";
 import {
@@ -317,7 +323,7 @@ const NO_PROJECTS: Project[] = [];
 
 /** What runs on a tier, from the settings, the projects and Sail's automations in each of them. */
 function useTierUses(tier: ModelTier, settings: ModelsSettings): TierUse[] {
-  const projects = useBoard().data?.projects ?? NO_PROJECTS;
+  const projects = useBoardProjects() ?? NO_PROJECTS;
   const board = useSailScope(null).data;
   const own = useSailProjectScopes(projects.map((p) => p.id));
   return usedByTier(tier, {

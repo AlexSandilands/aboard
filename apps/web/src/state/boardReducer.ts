@@ -1,4 +1,5 @@
 import type { BoardEvent, BoardSnapshot, TaskStatus, TaskSummary } from "@repo/contracts";
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { generateKeyBetween } from "fractional-indexing";
 
 /** Applies a server BoardEvent to the cached board snapshot. Pure; returns the same object when nothing changed. */
@@ -27,8 +28,13 @@ export function applyBoardEvent(board: BoardSnapshot, event: BoardEvent): BoardS
       };
     case "task.upserted": {
       const task = event.task;
-      const others = board.tasks.filter((t) => t.id !== task.id);
-      return { ...board, tasks: task.archivedAt ? others : [...others, task] };
+      if (task.archivedAt) return { ...board, tasks: board.tasks.filter((t) => t.id !== task.id) };
+      const exists = board.tasks.some((t) => t.id === task.id);
+      return {
+        ...board,
+        // In its place: the others keep theirs, and with it their objects (see shareBoard).
+        tasks: exists ? board.tasks.map((t) => (t.id === task.id ? task : t)) : [...board.tasks, task],
+      };
     }
     case "task.deleted":
       return { ...board, tasks: board.tasks.filter((t) => t.id !== event.taskId) };
@@ -61,6 +67,36 @@ export function applyBoardEvent(board: BoardSnapshot, event: BoardEvent): BoardS
     case "board.reset":
       return board;
   }
+}
+
+/** `next` with the objects of `previous` wherever an item says the same, matched by id rather than by place. */
+function shareById<T extends { id: string }>(previous: T[], next: T[]): T[] {
+  if (previous === next) return previous;
+  const before = new Map(previous.map((item) => [item.id, item]));
+  const shared = next.map((item): T => replaceEqualDeep(before.get(item.id), item));
+  return shared.length === previous.length && shared.every((item, i) => item === previous[i]) ? previous : shared;
+}
+
+/**
+ * `next` with the objects of `previous` wherever they say the same: a card is drawn again only when its task is another
+ * object. TanStack's own comparison goes by place in a list, so one task that came or went would make a new object of
+ * every task after it.
+ */
+export function shareBoard(previous: BoardSnapshot | undefined, next: BoardSnapshot): BoardSnapshot {
+  if (!previous || previous === next) return next;
+  const projects = shareById(previous.projects, next.projects);
+  const tasks = shareById(previous.tasks, next.tasks);
+  // The rest, with the lists taken as they were: that comparison goes by place.
+  const shared = replaceEqualDeep(previous, { ...next, projects: previous.projects, tasks: previous.tasks });
+  return shared.projects === projects && shared.tasks === tasks ? shared : { ...shared, projects, tasks };
+}
+
+const isBoard = (data: unknown): data is BoardSnapshot =>
+  typeof data === "object" && data !== null && "tasks" in data && "projects" in data && "integrations" in data;
+
+/** The board query's `structuralSharing`, which TanStack also calls with what each `select` made of the board. */
+export function shareBoardData(previous: unknown, next: unknown): unknown {
+  return isBoard(previous) && isBoard(next) ? shareBoard(previous, next) : replaceEqualDeep(previous, next);
 }
 
 /** Whether the event can change the board snapshot at all: the others are other caches' (see applyBoardEvent). */

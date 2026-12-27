@@ -154,7 +154,9 @@ elsewhere ([Where the server runs](#where-the-server-runs)).
 ### Window and tray
 
 - Closing the window hides it to the tray, so agents keep their MCP endpoint. **Quit** in the tray stops
-  an owned server first.
+  an owned server first. The page stays loaded, as pop-ups, the badge and text not yet saved are in it, but
+  does [next to nothing](live-sync.md#hidden-pages) until it is shown. What is left is memory: about 300 of the 350 MB is
+  what Electron takes for a blank page.
 - The tray menu: Open, the board on screen ([Boards on a Cortex](#boards-on-a-cortex)), **Copy MCP URL** (this computer's
   runner's `/mcp`, `http://127.0.0.1:<runner port>/mcp`, whenever one runs here: agents on this computer register it as
   `cortex`, and it passes every call on to Cortex with what only this computer knows, a folder, a session to link or an

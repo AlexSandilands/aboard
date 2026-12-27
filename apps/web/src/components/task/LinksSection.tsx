@@ -34,7 +34,7 @@ import {
   UserRoundCheckIcon,
   WrenchIcon,
 } from "lucide-react";
-import { useEffect, useState, type FC, type ReactNode } from "react";
+import { useState, type FC, type ReactNode } from "react";
 
 import { FixInMenuItems, usePrSlot } from "~/components/handoff/FixPrMenu";
 import { PR_SAIL_LABEL, PR_SAIL_TITLE } from "~/components/handoff/fixPr.logic";
@@ -58,10 +58,11 @@ import {
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useChecksWait } from "~/hooks/useChecksWait";
+import { useNow } from "~/hooks/useNow";
 import { api } from "~/lib/api";
 import { cn } from "~/lib/utils";
 import { useAddLink, useMergePr, useRefreshLink, useTaskPartEdit } from "~/state/mutations";
-import { useBoard, useSettings } from "~/state/queries";
+import { useSettings, useT3Status } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
 import { copyToClipboard } from "./InlineInput";
 import {
@@ -128,10 +129,9 @@ export function useRemoveTaskLink(taskId: string) {
 
 /** PRs, issues, tickets and URLs. The task's threads and agent sessions are in the Sessions section. */
 export function LinksSection({ task }: { task: TaskDetail }) {
-  const board = useBoard().data;
   const settings = useSettings().data;
   const remove = useRemoveTaskLink(task.id);
-  const t3 = board?.integrations.t3 ?? T3_UNDETECTED;
+  const t3 = useT3Status() ?? T3_UNDETECTED;
   const { links } = groupLinks(task.links);
 
   return (
@@ -288,16 +288,6 @@ export function RemoveItem({ onRemove }: { onRemove: () => void }) {
   );
 }
 
-/** The current time, re-read every `everyMs`, so a "checked Ns ago" label keeps counting. */
-function useNow(everyMs: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), everyMs);
-    return () => clearInterval(timer);
-  }, [everyMs]);
-  return now;
-}
-
 /** The checks icon's tooltip, with the checks that aren't required to merge beside it. */
 function checksHintLabel(label: string, optional: PrSnapshot["optionalChecks"]): string {
   const parts = [
@@ -323,7 +313,7 @@ function PullRequestRow({
   const snapshot = link.snapshot;
   const mergeAction = prMergeAction(task.status, snapshot);
   const slot = usePrSlot(task, link);
-  const checkedAgo = checkedAgoLabel(link.syncedAt, useNow(5_000));
+  const checkedAgo = checkedAgoLabel(link.syncedAt, useNow(5_000).getTime());
   const checksWait = useChecksWait(task, link);
   const state = snapshot ? PR_STATE[snapshot.state] : null;
   const title = snapshot?.title ?? link.label ?? (link.ref ? link.ref.repo : (hostnameOf(link.url) ?? link.url));

@@ -1,5 +1,5 @@
-import type { BoardEvent } from "@repo/contracts";
-import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import type { BoardEvent, SailStatus } from "@repo/contracts";
+import { hashKey, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { eventChangesBoard } from "./boardReducer";
 import { queryKeys } from "./queryKeys";
 
@@ -67,6 +67,43 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
   "time_zone.changed": [["stats"]],
 };
 
+/**
+ * What a run that was queued, started or ended changes of the above. The switches and the custom automations only
+ * change with a write of their own, whose event names the same runs as the one before it.
+ */
+const SAIL_RUN_REFETCHES: ReadonlyArray<QueryKey> = [
+  queryKeys.sailRunsAll,
+  queryKeys.sailOrchestrateAll,
+  queryKeys.sail,
+  // A schedule's next time goes by whether its last one ran.
+  queryKeys.recurring,
+  ["task"],
+];
+
+/** The queries to refetch for an event. `sailBefore` is Sail's status until then, null when others may have come between. */
+export function refetchesOf(event: BoardEvent, sailBefore: SailStatus | null): ReadonlyArray<QueryKey> {
+  if (event.type === "sail.changed" && sailBefore && sailBefore.paused === event.sail.paused) {
+    if (hashKey(sailBefore.active) !== hashKey(event.sail.active)) return SAIL_RUN_REFETCHES;
+  }
+  return EVENT_REFETCHES[event.type] ?? [];
+}
+
+/**
+ * What a hidden page still shows, so what an event refetches at once there too: the badge's unread count and asks to
+ * manage Cortex, and the board's name in the tab's title.
+ */
+export const SHOWN_WHILE_HIDDEN: ReadonlyArray<QueryKey> = [
+  queryKeys.notifications,
+  queryKeys.session,
+  queryKeys.boards,
+];
+
+/** The part of an event's refetches a hidden page can't put off. */
+export const refetchesWhileHidden = (event: BoardEvent): ReadonlyArray<QueryKey> =>
+  event.type === "board.reset"
+    ? SHOWN_WHILE_HIDDEN
+    : (EVENT_REFETCHES[event.type] ?? []).filter((key) => SHOWN_WHILE_HIDDEN.includes(key));
+
 /** Covered by no event's list above, but a reconnect may still have missed a change to them. */
 const RECONNECT_EXTRA: ReadonlyArray<QueryKey> = [
   queryKeys.board,
@@ -75,7 +112,7 @@ const RECONNECT_EXTRA: ReadonlyArray<QueryKey> = [
 ];
 
 /** Drops keys another key in the list already covers as a prefix. */
-function coveringKeys(keys: ReadonlyArray<QueryKey>): QueryKey[] {
+export function coveringKeys(keys: ReadonlyArray<QueryKey>): QueryKey[] {
   const covers = (prefix: QueryKey, key: QueryKey) =>
     prefix.length <= key.length && prefix.every((part, i) => part === key[i]);
   const unique = keys.filter((key, i) => keys.findIndex((other) => covers(other, key) && covers(key, other)) === i);

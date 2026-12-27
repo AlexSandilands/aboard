@@ -86,7 +86,7 @@ import { OpModelRow } from "~/components/settings/OpModelRow";
 import { useSeveralBoards } from "~/state/boards";
 import { useDeleteCustomAutomation } from "~/state/customAutomations";
 import { useReadOnly } from "~/state/connection";
-import { useBoardClock, useCantManage, useSailOverview, useSailProjectScopes, useBoard } from "~/state/queries";
+import { useBoardClock, useBoardProjects, useCantManage, useSailOverview, useSailProjectScopes } from "~/state/queries";
 import { useSettings } from "~/state/queries";
 import { useSetImprove, useSetSailScope } from "~/state/mutations";
 import { AutomationField, type AutomationItem, type ConfigUpdate } from "./AutomationRows";
@@ -1038,7 +1038,7 @@ export function customOf(customs: readonly CustomAutomation[] | undefined, key: 
  * through MCP or an older version of the board), each with a way back to the board's.
  */
 function ProjectsOwnSettings({ automation }: { automation: SailAutomation }) {
-  const projects = useBoard().data?.projects.filter((p) => p.archivedAt === null) ?? [];
+  const projects = useBoardProjects()?.filter((p) => p.archivedAt === null) ?? [];
   const scopes = useSailProjectScopes(projects.map((p) => p.id));
   const own = projects.flatMap((project, i) => {
     const config = scopes[i]?.data?.find((e) => e.automation === automation.key)?.config ?? {};

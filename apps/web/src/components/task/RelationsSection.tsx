@@ -10,7 +10,7 @@ import { Input } from "~/components/ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { cn } from "~/lib/utils";
 import { useUpdateTask } from "~/state/mutations";
-import { useBoard } from "~/state/queries";
+import { useBoardSelect } from "~/state/queries";
 import { PanelControl } from "./PanelControl";
 import { RelationsSummary } from "./SectionSummaries";
 import { TaskSection } from "./TaskSection";
@@ -147,7 +147,7 @@ function AddRelationPopover({ task, side, onAdd }: { task: TaskDetail; side: Edg
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
-  const tasks = useBoard().data?.tasks;
+  const tasks = useBoardSelect((board) => (open ? board.tasks : undefined));
   const options = useMemo(() => {
     if (!open || !tasks) return [];
     return relationCandidates(tasks, task.id, side)

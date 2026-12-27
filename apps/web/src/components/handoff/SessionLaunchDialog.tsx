@@ -35,11 +35,11 @@ import { useT3OfferToast } from "~/components/sessions/useT3OfferToast";
 import { useStartSession } from "~/state/mutations";
 import {
   useAgentModels,
-  useBoard,
+  useBoardTask,
   useFollowupCodeBranch,
+  useMoveCheck,
   usePrFix,
   useSessionLaunchOptions,
-  useMoveCheck,
   useSettingsSelect,
 } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
@@ -98,7 +98,7 @@ const WHERE_LABELS = {
 export function SessionLaunchDialog() {
   const target = useDialogs((s) => s.sessionLaunch);
   const close = useDialogs((s) => s.closeSessionLaunch);
-  const task = useBoard().data?.tasks.find((t) => t.id === target?.taskId);
+  const task = useBoardTask(target?.taskId);
   return (
     <Dialog open={!!target} onOpenChange={(open) => !open && close()}>
       <DialogPopup className="max-w-220">

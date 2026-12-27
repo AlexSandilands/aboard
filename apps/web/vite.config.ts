@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import type { Plugin, ProxyOptions } from "vite";
+import type { Plugin, ProxyOptions, Rolldown } from "vite";
 import { defineConfig } from "vitest/config";
 import { BRAND, brandEnv, storageKey } from "../../packages/contracts/src/brand.ts";
 import { DEFAULT_CORTEX_PORT, DEFAULT_WEB_PORT } from "../../packages/contracts/src/desktop.ts";
@@ -44,6 +44,94 @@ function brandHtml(): Plugin {
   };
 }
 
+/** What is loaded on its own when first used, and fetched ahead once the page is idle: src/lib/idlePreload.ts. */
+const IDLE_CHUNKS = [
+  "components/settings/settingsWindow.ts",
+  "components/stats/StatsPage.tsx",
+  "components/social/SocialFeedPage.tsx",
+  "components/sail/RunHistory.tsx",
+  "components/editor/richEditor.module.ts",
+];
+
+/**
+ * The most the page may load before it shows, in KB before compression: its script with all it imports, and its styles.
+ * The build fails over it, in CI too. Before raising it, see whether what grew can load when it is first used
+ * (`lazyRouteComponent`, `React.lazy`, and `IDLE_CHUNKS` if it has to open while the board is offline).
+ */
+const FIRST_DOWNLOAD_KB = 2_800;
+
+type Bundle = Rolldown.OutputBundle;
+const chunksOf = (bundle: Bundle) => Object.values(bundle).filter((file) => file.type === "chunk");
+
+/** The scripts these load, their own included, by file name. Not what they load later with `import()`. */
+function reach(bundle: Bundle, from: Rolldown.OutputChunk[], seen = new Set<string>()): Set<string> {
+  for (const chunk of from) {
+    if (seen.has(chunk.fileName)) continue;
+    seen.add(chunk.fileName);
+    const imported = chunksOf(bundle).filter((other) => chunk.imports.includes(other.fileName));
+    reach(bundle, imported, seen);
+  }
+  return seen;
+}
+
+const firstScripts = (bundle: Bundle) =>
+  reach(
+    bundle,
+    chunksOf(bundle).filter((chunk) => chunk.isEntry),
+  );
+
+/** Names the scripts of `IDLE_CHUNKS`, and what they import beyond the first download, in a `<meta>` of index.html. */
+function idleChunks(): Plugin {
+  return {
+    name: "idle-chunks",
+    apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler: (html, { bundle = {} }) => {
+        const idle = IDLE_CHUNKS.map((path) => {
+          const found = chunksOf(bundle).find((chunk) =>
+            Object.keys(chunk.modules).some((id) => id.endsWith(`/src/${path}`)),
+          );
+          if (!found) throw new Error(`IDLE_CHUNKS names ${path}, which is in no script of the build`);
+          return found;
+        });
+        const first = firstScripts(bundle);
+        const content = [...reach(bundle, idle)].filter((file) => !first.has(file)).map((file) => `/${file}`);
+        return {
+          html,
+          tags: [{ tag: "meta", attrs: { name: "idle-preload", content: content.join(" ") }, injectTo: "head" }],
+        };
+      },
+    },
+  };
+}
+
+/** Fails the build when the first download grows past `FIRST_DOWNLOAD_KB`. */
+function firstDownloadLimit(): Plugin {
+  return {
+    name: "first-download-limit",
+    apply: "build",
+    // Once written: the scripts have been minified by then.
+    writeBundle(_options, bundle) {
+      const entries = chunksOf(bundle).filter((chunk) => chunk.isEntry);
+      const first = firstScripts(bundle);
+      const styles = new Set(entries.flatMap((chunk) => [...(chunk.viteMetadata?.importedCss ?? [])]));
+      let bytes = 0;
+      for (const file of Object.values(bundle)) {
+        if (file.type === "chunk" && first.has(file.fileName)) bytes += Buffer.byteLength(file.code);
+        if (file.type === "asset" && styles.has(file.fileName)) bytes += Buffer.byteLength(file.source);
+      }
+      const kb = Math.round(bytes / 1024);
+      if (this.environment.config.build.minify !== false && kb > FIRST_DOWNLOAD_KB) {
+        this.error(
+          `The first download is ${kb} KB, over the ${FIRST_DOWNLOAD_KB} KB of FIRST_DOWNLOAD_KB (vite.config.ts)`,
+        );
+      }
+      this.info(`first download: ${kb} KB of ${FIRST_DOWNLOAD_KB}`);
+    },
+  };
+}
+
 const events: ProxyOptions = {
   target,
   changeOrigin,
@@ -57,7 +145,7 @@ const events: ProxyOptions = {
 };
 
 export default defineConfig({
-  plugins: [brandHtml(), react(), tailwindcss()],
+  plugins: [brandHtml(), idleChunks(), firstDownloadLimit(), react(), tailwindcss()],
   resolve: {
     alias: { "~": fileURLToPath(new URL("./src", import.meta.url)) },
   },

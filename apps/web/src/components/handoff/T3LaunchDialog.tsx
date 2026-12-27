@@ -36,12 +36,12 @@ import { ApiError } from "~/lib/api";
 import { cn } from "~/lib/utils";
 import { useStartT3Thread } from "~/state/mutations";
 import {
-  useBoard,
+  useBoardTask,
   useFollowupCodeBranch,
+  useMoveCheck,
   usePrFix,
   useSettings,
   useT3LaunchOptions,
-  useMoveCheck,
 } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
 import {
@@ -123,8 +123,7 @@ type LaunchOptionsQuery = ReturnType<typeof useT3LaunchOptions>;
 export function T3LaunchDialog() {
   const target = useDialogs((s) => s.t3Launch);
   const close = useDialogs((s) => s.closeT3Launch);
-  const board = useBoard().data;
-  const task = target ? board?.tasks.find((t) => t.id === target.taskId) : undefined;
+  const task = useBoardTask(target?.taskId);
   return (
     <Dialog open={!!target} onOpenChange={(open) => !open && close()}>
       <DialogPopup className="max-w-220">

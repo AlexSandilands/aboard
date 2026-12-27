@@ -54,8 +54,10 @@ export function useRichEditor(): RichEditorState {
   return current;
 }
 
-// Loaded when the browser is idle after start, so an editor opened later doesn't wait for it.
-if (typeof window !== "undefined") {
-  const idle = window.requestIdleCallback ?? ((callback: () => void) => window.setTimeout(callback, 1000));
-  idle(() => void loadRichEditor());
-}
+const load = () => void loadRichEditor();
+
+/**
+ * For what a click turns into an editor: loads the editor as the pointer or the focus gets to it, so the click doesn't
+ * wait. The script itself is fetched by then (lib/idlePreload.ts).
+ */
+export const nearRichEditor = { onPointerEnter: load, onFocus: load };

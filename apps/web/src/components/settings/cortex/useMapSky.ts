@@ -23,6 +23,12 @@ const DUST = Array.from({ length: 34 }, (_, i) => ({
   size: 0.6 + noise(i, 7) * 1.1,
   blink: noise(i, 8) * 6,
 }));
+/** How often it is drawn while only the lights move. They are slow: more frames look the same and cost as much again. */
+const FRAME_MS = 1000 / 30;
+/** How long before the next frame is due the timer hands over to the screen's own rhythm. */
+const FRAME_LEAD_MS = 9;
+/** How long the light around Cortex takes to swell and sink. */
+const BREATH_S = 7;
 const wrap = (v: number, size: number) => ((v % size) + size) % size;
 
 interface Scene {
@@ -37,8 +43,8 @@ interface Scene {
 }
 
 /**
- * Draws the scene. It stops while the map is out of sight, behind something (`behind`) or the window hidden, and stands
- * still for reduced motion.
+ * Draws the scene: with every frame while the camera moves, else as often as the lights need. It stops while the map is
+ * out of sight, behind something (`behind`) or the window hidden, and stands still for reduced motion.
  */
 export function useMapSky(
   stageRef: { current: HTMLDivElement | null },
@@ -68,28 +74,53 @@ export function useMapSky(
     let calm = motion.matches;
     let seen = true;
     let frame = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // What stands still behind it all until the camera moves, kept as a picture: the clouds are the dearest part to draw.
+    const sky = document.createElement("canvas");
+    const skyCtx = sky.getContext("2d")!;
+    let skyOf: readonly unknown[] = [];
     let colours = { glow: "", line: "", card: "", rgb: [0, 0, 0] as readonly [number, number, number], dark: true };
     let read = -Infinity;
-    const dot = (x: number, y: number, r: number) => {
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
+    const dot = (x: number, y: number, r: number, on = ctx) => {
+      on.beginPath();
+      on.arc(x, y, r, 0, Math.PI * 2);
+      on.fill();
+    };
+    const star = (on: CanvasRenderingContext2D, s: (typeof STARS)[number], w: number, h: number, t: number) => {
+      const { k, x: px, y: py } = camRef.current;
+      const grow = 1 + (k - 1) * s.depth * 0.12;
+      const x = wrap((s.x * w - w / 2) * grow + w / 2 + px * s.depth * 0.5, w);
+      const y = wrap((s.y * h - h / 2) * grow + h / 2 + py * s.depth * 0.5, h);
+      on.globalAlpha =
+        s.light * (colours.dark ? 1 : 0.62) * (s.blink ? 0.6 + 0.4 * Math.sin(t * s.blink + s.x * 40) : 1);
+      on.fillStyle = s.tint || !colours.dark ? colours.glow : "#fff";
+      dot(x, y, s.size, on);
     };
 
-    const space = (w: number, h: number, t: number) => {
+    const space = (w: number, h: number, ratio: number) => {
+      const { layout: map, cards } = now.current;
+      const { k: zoom, x: atX, y: atY } = camRef.current;
+      const of = [w, h, ratio, map, cards, zoom, atX, atY, colours.glow, colours.dark];
+      if (of.every((value, i) => value === skyOf[i])) return;
+      skyOf = of;
+      sky.width = canvas.width;
+      sky.height = canvas.height;
+      skyCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      paintSpace(w, h);
+    };
+    const paintSpace = (w: number, h: number) => {
       const { layout: l } = now.current;
       const { k, x: px, y: py } = camRef.current;
       const cx = l.cx * k + px;
       const cy = l.cy * k + py;
-      const ink = colours.dark ? "#fff" : colours.glow;
       // Two faint clouds, and the band of the galaxy.
       const cloud = (x: number, y: number, r: number, colour: string, alpha: number) => {
-        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        const g = skyCtx.createRadialGradient(x, y, 0, x, y, r);
         g.addColorStop(0, colour);
         g.addColorStop(1, "transparent");
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, w, h);
+        skyCtx.globalAlpha = alpha;
+        skyCtx.fillStyle = g;
+        skyCtx.fillRect(0, 0, w, h);
       };
       const drift = { x: px * 0.1, y: py * 0.1 };
       cloud(
@@ -107,25 +138,17 @@ export function useMapSky(
         colours.dark ? 0.16 : 0.12,
       );
       cloud(cx, cy, 230 + 60 * Math.min(k, 2.5), colours.glow, colours.dark ? 0.13 : 0.1);
-      for (const s of STARS) {
-        const grow = 1 + (k - 1) * s.depth * 0.12;
-        const x = wrap((s.x * w - w / 2) * grow + w / 2 + px * s.depth * 0.5, w);
-        const y = wrap((s.y * h - h / 2) * grow + h / 2 + py * s.depth * 0.5, h);
-        ctx.globalAlpha =
-          s.light * (colours.dark ? 1 : 0.62) * (s.blink ? 0.6 + 0.4 * Math.sin(t * s.blink + s.x * 40) : 1);
-        ctx.fillStyle = s.tint ? colours.glow : ink;
-        dot(x, y, s.size);
-      }
+      for (const s of STARS) if (!s.blink) star(skyCtx, s, w, h, 0);
       // Orbits: the ones the lights sit on, or a few around Cortex when there are cards.
       const few = now.current.cards;
       const rings = few ? [1, 1.75, 2.6, 3.6].map((n) => ({ x: 118 * n, y: 62 * n })) : l.rings;
-      ctx.strokeStyle = colours.glow;
-      ctx.lineWidth = 1;
+      skyCtx.strokeStyle = colours.glow;
+      skyCtx.lineWidth = 1;
       rings.forEach((r, i) => {
-        ctx.globalAlpha = (colours.dark ? 0.11 : 0.16) * (few ? 1 - i * 0.18 : rings.length > 4 ? 0.62 : 0.9);
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, r.x * k, r.y * k, few ? -0.14 : 0, 0, Math.PI * 2);
-        ctx.stroke();
+        skyCtx.globalAlpha = (colours.dark ? 0.11 : 0.16) * (few ? 1 - i * 0.18 : rings.length > 4 ? 0.62 : 0.9);
+        skyCtx.beginPath();
+        skyCtx.ellipse(cx, cy, r.x * k, r.y * k, few ? -0.14 : 0, 0, Math.PI * 2);
+        skyCtx.stroke();
       });
     };
 
@@ -157,10 +180,14 @@ export function useMapSky(
         canvas.width = Math.round(w * ratio);
         canvas.height = Math.round(h * ratio);
       }
+      space(w, h, ratio);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.globalAlpha = 1;
+      ctx.drawImage(sky, 0, 0);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      ctx.clearRect(0, 0, w, h);
       ctx.setLineDash([]);
-      space(w, h, t);
+      for (const s of STARS) if (s.blink) star(ctx, s, w, h, t);
       const X = (v: number) => v * k + px;
       const Y = (v: number) => v * k + py;
       const cx = X(l.cx);
@@ -276,11 +303,33 @@ export function useMapSky(
         ctx.globalAlpha = 0.18 + 0.42 * (0.5 + 0.5 * Math.sin(t * 0.7 + d.blink));
         dot(cx + x * Math.cos(d.tilt) - y * Math.sin(d.tilt), cy + x * Math.sin(d.tilt) + y * Math.cos(d.tilt), d.size);
       }
+      halo(cx, cy, orb * 1.55, t);
       ctx.globalAlpha = 1;
     };
+    /** The light around Cortex, breathing. Here and not an element of its own, which would have the page drawn with every frame. */
+    const halo = (x: number, y: number, size: number, t: number) => {
+      const breath = calm ? null : (1 - Math.cos((t * Math.PI * 2) / BREATH_S)) / 2;
+      const r = size * (breath === null ? 1 : 0.93 + 0.13 * breath);
+      const [red, green, blue] = colours.rgb;
+      const light = ctx.createRadialGradient(x, y, 0, x, y, r * Math.SQRT2);
+      light.addColorStop(0, `rgba(${red},${green},${blue},0.44)`);
+      light.addColorStop(0.4, `rgba(${red},${green},${blue},0.15)`);
+      light.addColorStop(0.68, `rgba(${red},${green},${blue},0)`);
+      ctx.globalAlpha = breath === null ? 1 : 0.62 + 0.33 * breath;
+      ctx.fillStyle = light;
+      dot(x, y, r);
+    };
+    /** Draws it now, and again when the lights have moved on. */
     const loop = (ms: number) => {
+      stop();
       draw(ms);
-      frame = requestAnimationFrame(loop);
+      timer = setTimeout(() => {
+        frame = requestAnimationFrame(loop);
+      }, FRAME_MS - FRAME_LEAD_MS);
+    };
+    const stop = () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
     };
     const resting = () => calm || !seen || behindRef.current || document.hidden;
     /** One frame, unless nobody can see it: `settle` draws it as it is by the time they can. */
@@ -288,14 +337,16 @@ export function useMapSky(
       if (!behindRef.current) draw(4000);
     };
     const settle = () => {
-      cancelAnimationFrame(frame);
+      stop();
       setStill(resting());
       if (resting()) once();
       else frame = requestAnimationFrame(loop);
     };
     settleRef.current = settle;
+    // In the same frame as the machines the camera moved, however soon after the last one.
     movedRef.current = () => {
       if (resting()) once();
+      else loop(performance.now());
     };
     const sight = new IntersectionObserver(([entry]) => {
       seen = entry!.isIntersecting;
@@ -310,7 +361,7 @@ export function useMapSky(
     document.addEventListener("visibilitychange", settle);
     settle();
     return () => {
-      cancelAnimationFrame(frame);
+      stop();
       movedRef.current = () => {};
       settleRef.current = () => {};
       sight.disconnect();

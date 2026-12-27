@@ -3,12 +3,7 @@
 import { Outlet, useLocation } from "@tanstack/react-router";
 import { ChevronsUpDownIcon, SearchIcon } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import {
-  APP_WINDOW_HEADER_CLASS,
-  AppRouteModal,
-  AppRouteModalClose,
-  closeAppWindow,
-} from "~/components/layout/AppRouteModal";
+import { APP_WINDOW_HEADER_CLASS, AppRouteModal, AppRouteModalClose } from "~/components/layout/AppRouteModal";
 import { ArchivedBanner } from "~/components/boards/ArchivedBanner";
 import { OfflineBanner } from "~/components/layout/OfflineBanner";
 import { Button } from "~/components/ui/button";
@@ -40,7 +35,7 @@ import {
   type SettingsPageId,
   settingsPage,
 } from "./settingsNav.logic";
-import { useLeaveEditor, useLeaveWindow, useOpenSettings } from "./settingsNavigation";
+import { useLeaveWindow, useOpenSettings } from "./settingsNavigation";
 import { useSettingsSetup } from "./useSettingsSetup";
 
 /** `/settings/<page>[/<editor>…]` → the page, and whether an editor sub-page is open. */
@@ -77,13 +72,6 @@ export function SettingsShell() {
       </div>
     </AppRouteModal>
   );
-}
-
-/** What Esc does in Settings: leave an editor for its page, and close the window from a page. */
-export function useSettingsBack(): () => unknown {
-  const { inEditor } = useSettingsLocation();
-  const leaveEditor = useLeaveEditor();
-  return inEditor ? leaveEditor : closeAppWindow;
 }
 
 /**

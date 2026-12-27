@@ -12,7 +12,7 @@ import { useOpenSettings } from "~/components/settings/shell/settingsNavigation"
 import { MenuItem, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger } from "~/components/ui/menu";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
-import { useBoard, useSettingsSelect } from "~/state/queries";
+import { useSettingsSelect, useT3Status } from "~/state/queries";
 import { runCustomHandoff } from "./customHandoffLaunch";
 
 /** Where a flyout has no room, or no hover to open it: a phone-width window, or a touch screen. */
@@ -49,7 +49,7 @@ export function CustomHandoffItems({
   popupProps?: Pick<ComponentProps<"div">, "onClick" | "onPointerDown" | "onKeyDown">;
 }) {
   const settings = useSettingsSelect(selectHandoffSettings);
-  const t3 = useBoard().data?.integrations.t3;
+  const t3 = useT3Status();
   const inline = useMediaQuery(INLINE_SUBMENU);
   const [open, setOpen] = useState(false);
   const openSettings = useOpenSettings();

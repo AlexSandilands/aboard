@@ -10,6 +10,7 @@ import { PencilIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { AttachmentThumbs } from "~/components/attachments/AttachmentThumbs";
+import { nearRichEditor } from "~/components/editor/loadRichEditor";
 import { Markdown } from "~/components/markdown/Markdown";
 import { usePanelTaskLinks } from "./PanelTaskLinks";
 import { Button } from "~/components/ui/button";
@@ -209,7 +210,7 @@ function MarkdownField({
   const large = useReadsLarge();
   const text = value?.trim() ? value : null;
   return (
-    <div className="px-1.5">
+    <div className="px-1.5" {...nearRichEditor}>
       <div className="flex min-h-6 items-center justify-between gap-2">
         <h4 className="text-2xs text-muted-foreground/80 select-none">{title}</h4>
         {text && !editing ? (

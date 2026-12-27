@@ -1,7 +1,9 @@
 import { SAIL_ORCHESTRATE, type Project } from "@repo/contracts";
 import { PauseIcon } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { markOffScreen } from "~/lib/offScreen";
 import { cn } from "~/lib/utils";
 import { useNow } from "~/hooks/useNow";
 import { useProjectHasOrchestrateWork, useSailOverview, useSailScope, useSailStatus } from "~/state/queries";
@@ -40,7 +42,22 @@ export function PillIcon({ state }: { state: PillState }) {
   return state === "paused" ? (
     <PauseIcon className="size-3" />
   ) : (
-    <SailIcon className={cn("sail-pill-icon size-3 shrink-0", state === "active" && "text-primary")} />
+    <>
+      {state === "active" ? <PillLight /> : null}
+      <SailIcon className={cn("sail-pill-icon size-3 shrink-0", state === "active" && "text-primary")} />
+    </>
+  );
+}
+
+/** The arc round an active pill's border and the glow behind it (`.sail-pill` in index.css): they fill the pill around them. */
+function PillLight() {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => markOffScreen(ref.current!.parentElement!), []);
+  return (
+    <>
+      <span ref={ref} aria-hidden className="sail-pill-glow" />
+      <span aria-hidden className="sail-pill-arc" />
+    </>
   );
 }
 

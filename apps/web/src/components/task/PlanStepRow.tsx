@@ -12,6 +12,7 @@ import {
 import { useState } from "react";
 
 import { Markdown } from "~/components/markdown/Markdown";
+import { nearRichEditor } from "~/components/editor/loadRichEditor";
 import { usePanelTaskLinks } from "./PanelTaskLinks";
 import { Badge } from "~/components/ui/badge";
 import { InlineButton } from "~/components/ui/button";
@@ -173,7 +174,7 @@ export function PlanStepRow({
           </div>
 
           {expanded ? (
-            <div className="pb-2">
+            <div className="pb-2" {...nearRichEditor}>
               {editingNotes ? (
                 <EditingControls>
                   <MarkdownEditor

@@ -33,7 +33,7 @@ import { cn } from "~/lib/utils";
 import { useCheckMachine, useMachineProjects, useFleet, useProjectCheckouts } from "~/state/fleet";
 import { useHandOver, usePullBack, useReassign, useSetRunOn } from "~/state/mutations";
 import { useConnection, useReadOnly } from "~/state/connection";
-import { useBoard, useMachinePickPreview, useTaskActiveRun } from "~/state/queries";
+import { useBoardProject, useMachinePickPreview, useTaskActiveRun } from "~/state/queries";
 import {
   anyMachineNeed,
   epicRunOnChipText,
@@ -104,7 +104,7 @@ function useRunFolder(
 /** The machines, the task's project and where the task is, read from the live queries. */
 export function useRunOn(task: RunOnTask, projectOverride?: Pick<Project, "workspaceRoot" | "runOn" | "repository">) {
   const machines = useFleet().data?.machines ?? NO_MACHINES;
-  const boardProject = useBoard().data?.projects.find((p) => p.id === task.projectId);
+  const boardProject = useBoardProject(task.projectId);
   const project = projectOverride ?? boardProject;
   return {
     machines,
@@ -223,7 +223,7 @@ export function RunOnItems({
 /** Why each machine can't take the project's tasks now, from the fleet's last word of it. */
 export function useMachineWaits(projectId: string | undefined) {
   const fleet = useFleet().data;
-  const project = useBoard().data?.projects.find((p) => p.id === projectId);
+  const project = useBoardProject(projectId);
   return (machineId: string) => {
     const machine = fleet?.machines.find((m) => m.id === machineId);
     return machine ? machineWait(machine, project ?? null, fleet?.providersInUse) : null;
@@ -236,7 +236,7 @@ export function useMachineWaits(projectId: string | undefined) {
  */
 export function useMachineNeed(task: RunOnTask) {
   const fleet = useFleet().data;
-  const project = useBoard().data?.projects.find((p) => p.id === task.projectId);
+  const project = useBoardProject(task.projectId);
   const placement = fleet ? placementOf(task, project, fleet.machines) : null;
   const onAny = task.status === "planned" && placement?.state === "any";
   const preview = useMachinePickPreview(task.id, onAny);
@@ -274,7 +274,7 @@ export function MachineNeedCallout({ task }: { task: RunOnTask & Pick<TaskSummar
  */
 export function StuckHandOverButton({ task }: { task: RunOnTask & Pick<TaskSummary, "id" | "attention" | "gate"> }) {
   const fleet = useFleet().data;
-  const project = useBoard().data?.projects.find((p) => p.id === task.projectId);
+  const project = useBoardProject(task.projectId);
   const handOver = useHandOver(task.id);
   const readOnly = useReadOnly();
   const machines = fleet ? stuckPrHandOver(task, project, fleet.machines, fleet.providersInUse) : null;
@@ -652,7 +652,7 @@ function PullBackAction({
 /** Whether RunOnStripControl shows anything for this task, so the strip knows to put a separator after it. */
 export function useRunOnStripShown(task: RunOnTask | undefined): boolean {
   const machines = useFleet().data?.machines ?? NO_MACHINES;
-  const project = useBoard().data?.projects.find((p) => p.id === task?.projectId);
+  const project = useBoardProject(task?.projectId);
   if (!task) return false;
   return stripShowsMachine(placementOf(task, project, machines), canChooseRunOn(task, project, machines));
 }
@@ -841,7 +841,7 @@ export function MachineOfflineCallout({ placement }: { placement: Placement }) {
  */
 export function useMovePick(task: RunOnTask | undefined, writesCode: boolean) {
   const machines = useFleet().data?.machines ?? NO_MACHINES;
-  const project = useBoard().data?.projects.find((p) => p.id === task?.projectId);
+  const project = useBoardProject(task?.projectId);
   const [picked, setPicked] = useState<string | null>(null);
   const offered = !!task && canMoveForSession(task, project, machines, writesCode);
   const code = task ? codeValueOf(task) : RUN_HERE;

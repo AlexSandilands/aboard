@@ -1,12 +1,14 @@
 import { SAIL_ALL_RUNS } from "@repo/contracts";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useCallback } from "react";
+import { closeAppWindow } from "~/components/layout/AppRouteModal";
 import { useRunsWindow } from "~/state/runsWindow";
 import { useSettingsNav } from "~/state/ui";
 import {
   automationOfTarget,
   editorListSection,
   FIRST_SETTINGS_PAGE,
+  isEditorPath,
   isRunsTarget,
   parseSettingsTarget,
   projectKept,
@@ -81,6 +83,13 @@ export function useLeaveEditor() {
     }
     openSettings(section ?? undefined);
   }, [router, openSettings]);
+}
+
+/** What Esc does in Settings: leave an editor for its page, and close the window from a page. */
+export function useSettingsBack(): () => unknown {
+  const inEditor = useLocation({ select: (location) => isEditorPath(location.pathname) });
+  const leaveEditor = useLeaveEditor();
+  return inEditor ? leaveEditor : closeAppWindow;
 }
 
 /**

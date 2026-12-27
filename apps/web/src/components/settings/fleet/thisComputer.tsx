@@ -8,6 +8,7 @@ import { api } from "~/lib/api";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { useReadOnly } from "~/state/connection";
 import { useFleet } from "~/state/fleet";
+import { pageHidden } from "~/state/hiddenPage";
 import { queryKeys } from "~/state/queries";
 import { PageLine } from "../cortex/PageLine";
 import { CommandSnippet } from "../shell/settingsLayout";
@@ -65,6 +66,7 @@ export function useThisComputerLine(data: FleetResponse | undefined): ReactNode 
   useEffect(() => {
     if (!joining) return;
     const timer = setInterval(() => {
+      if (pageHidden()) return;
       void queryClient.invalidateQueries({ queryKey: queryKeys.fleet });
       void queryClient.invalidateQueries({ queryKey: THIS_COMPUTER_KEY });
     }, FOLLOW_MS);

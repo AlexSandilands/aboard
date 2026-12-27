@@ -135,7 +135,7 @@ export function MarkdownInput({
     "relative w-full rounded-lg border border-input bg-background not-dark:bg-clip-padding text-base text-foreground shadow-xs/5 ring-ring/24 transition-shadow focus-within:border-ring focus-within:shadow-none focus-within:ring-[3px] focus-within:ring-inset sm:text-sm dark:bg-input/32",
     className,
   );
-  // Only for the moment the editor's code takes to arrive, usually none: it is loaded once the app is idle.
+  // Only for the moment the editor's code takes to arrive, usually none: see nearRichEditor.
   if (mode === "loading" || (mode === "rich" && !rich)) return <div className={cn(frame, "min-h-16.5")} />;
   if (mode === "rich" && rich) {
     const { RichMarkdownEditor } = rich;

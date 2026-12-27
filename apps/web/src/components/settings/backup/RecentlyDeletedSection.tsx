@@ -7,14 +7,14 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/c
 import { useNow } from "~/hooks/useNow";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { usePurgeTasks, useRestoreTasks, useUpdateSettings } from "~/state/mutations";
-import { useBoard, useTrash } from "~/state/queries";
+import { useBoardProjects, useTrash } from "~/state/queries";
 import { SettingsRow, SettingsSection } from "../shell/settingsLayout";
 import { retentionOptions, timeLeft } from "./trash.logic";
 
 /** The trash: deleted tasks, each with Restore and Delete now, and how long they are kept. */
 export function RecentlyDeletedSection({ settings }: { settings: AppSettings }) {
   const trash = useTrash();
-  const projects = useBoard().data?.projects ?? [];
+  const projects = useBoardProjects() ?? [];
   const updateSettings = useUpdateSettings();
   const restore = useRestoreTasks();
   const purge = usePurgeTasks();
