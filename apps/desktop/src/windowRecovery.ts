@@ -47,6 +47,8 @@ export function createWindowRecovery(deps: WindowRecoveryDeps): WindowRecovery {
   let gaveUp = false;
   let hung = false;
   let hangTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Until when Wait holds, also when the window is hidden and shown meanwhile. */
+  let waitUntil = 0;
   /** The user chose to reload a page that hangs: its end is no crash. */
   let ending = false;
 
@@ -57,6 +59,7 @@ export function createWindowRecovery(deps: WindowRecoveryDeps): WindowRecovery {
 
   function notHung(): void {
     hung = false;
+    waitUntil = 0;
     clearTimeout(hangTimer);
   }
 
@@ -94,7 +97,10 @@ export function createWindowRecovery(deps: WindowRecoveryDeps): WindowRecovery {
     if (answer === "reload") {
       ending = true;
       deps.endPage();
-    } else if (answer !== null) askHungIn(WAIT_AGAIN_MS);
+    } else if (answer !== null) {
+      waitUntil = Date.now() + WAIT_AGAIN_MS;
+      askHungIn(WAIT_AGAIN_MS);
+    }
   }
 
   return {
@@ -137,7 +143,7 @@ export function createWindowRecovery(deps: WindowRecoveryDeps): WindowRecovery {
     onShown() {
       if (deps.quitting()) return;
       if (gaveUp) void askCrashed();
-      else askHungIn(HANG_MS);
+      else askHungIn(Math.max(HANG_MS, waitUntil - Date.now()));
     },
     onHidden() {
       clearTimeout(hangTimer);

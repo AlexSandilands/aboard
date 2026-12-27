@@ -174,11 +174,13 @@ describe("a window that stops responding", () => {
     expect(deps.reload).toHaveBeenCalledTimes(4);
   });
 
-  it("asks again a minute after Wait", async () => {
+  it("asks again a minute after Wait, also when hidden and shown meanwhile", async () => {
     const { deps, recovery, questions } = setUp();
     recovery.unresponsive();
-    await vi.advanceTimersByTimeAsync(HANG_MS);
+    await vi.advanceTimersByTimeAsync(0);
     await questions[0]!.answer("wait");
+    recovery.onHidden();
+    recovery.onShown();
     await vi.advanceTimersByTimeAsync(WAIT_AGAIN_MS - 1);
     expect(questions).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
