@@ -205,6 +205,7 @@ Not logged on the board; which of them to do is the owner's choice.
    - Make the credential last: it [stops working if unused for 10 minutes](../guide/hosting.md#connecting-an-agent).
    - Open the link and pick the test branch in the form before pressing Enter; on the default branch the session has no
      `.mcp.json` and never reaches Cortex.
+   - Have the prompt open the pull request against the test branch, so the `.mcp.json` doesn't reach `main` with it.
    - Try the token as a variable, then as a network secret. Note the branch name, the commit's author, whether the
      connector's tools show up, and where to turn them off.
 2. **A credential fit for a cloud agent**: a coding agent's tools without merge, and longer than 10 minutes to first use. With it, a
