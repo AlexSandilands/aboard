@@ -5,7 +5,7 @@ import { desktopBridge } from "~/lib/desktopBridge";
 import { useMarkNotificationRead } from "~/state/mutations";
 import { useNotifications, useSessionInfo } from "~/state/queries";
 import { showUnreadCount } from "./badge";
-import { askPopup, newAsks } from "./notifications.logic";
+import { askPopup, newAsks, poppedUp } from "./notifications.logic";
 import { deliverNotification, setNotificationOpener, startTabCoordination, type OpenNotification } from "./delivery";
 import { useShowNotification } from "./useShowNotification";
 
@@ -30,11 +30,12 @@ export function useNotificationDelivery() {
     // The shell's own notifications (an update) and an ask to manage Cortex open Settings; neither is in the inbox, so
     // there is nothing to mark.
     if (settingsTarget) return openSettingsAt(settingsTarget);
-    markRead.mutate(id);
-    if (taskId) return void openTask(taskId);
-    // A pop-up carries no kind (an older desktop shell would drop it), so what it is about is read from the inbox.
-    const notification = list?.items.find((n) => n.id === id);
-    if (notification) show(notification);
+    if (taskId) {
+      markRead.mutate(id);
+      return void openTask(taskId);
+    }
+    // A pop-up carries no kind (an older desktop shell would drop it), so what it is about is looked up.
+    void poppedUp(id, list?.items, markRead.mutateAsync(id)).then((found) => found && show(found));
   });
 
   useEffect(() => startTabCoordination(), []);

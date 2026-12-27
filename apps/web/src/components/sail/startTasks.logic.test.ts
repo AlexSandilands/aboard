@@ -13,6 +13,7 @@ import {
   tasksToStart,
   tickableAtOnce,
   waitingTitle,
+  withArrivals,
   withTicks,
 } from "./startTasks.logic";
 
@@ -99,6 +100,36 @@ describe("the ticks", () => {
     ]);
   });
 
+  it("are noted as they come in, so one that changes after that is told, and Select all leaves it out", () => {
+    const opened = looksOnOpen({}, [task(1)]);
+    expect(withArrivals(opened, [task(1)])).toBe(opened);
+    const looks = withArrivals(opened, [task(1), task(2)]);
+    expect(rowsOf([task(1), task(2)], looks)).toEqual([
+      [1, true, null],
+      [2, false, "new"],
+    ]);
+    const now = [task(1), task(2, "v2")];
+    expect(rowsOf(now, looks)[1]).toEqual([2, false, "changed"]);
+    const all = withTicks(looks, tickableAtOnce(startRows(now, looks)), true);
+    expect(rowsOf(now, all)[1]).toEqual([2, false, "changed"]);
+    expect(rowsOf([task(2)], withTicks(looks, [task(2)], true))).toEqual([[2, true, null]]);
+  });
+
+  it("stay off what came in before or while the owner went to read a task", () => {
+    const shown = withArrivals(looksOnOpen({}, [task(1)]), [task(1), task(2), task(3)]);
+    const now = [task(1), task(2), task(3, "v2"), task(4)];
+    expect(rowsOf(now, looksOnOpen(shown, now))).toEqual([
+      [1, true, null],
+      [2, false, "new"],
+      [3, false, "changed"],
+      [4, false, "new"],
+    ]);
+  });
+
+  it("start over when nothing it showed waits any more", () => {
+    expect(rowsOf([task(2)], looksOnOpen(looksOnOpen({}, [task(1)]), [task(2)]))).toEqual([[2, true, null]]);
+  });
+
   it("leave out one that started or went", () => {
     expect(rowsOf([task(2)], looksOnOpen({}, [task(1), task(2)]))).toEqual([[2, true, null]]);
   });
@@ -144,16 +175,39 @@ describe("after a yes", () => {
       { task: task(2), outcome: "changed" as const },
       { task: task(3), outcome: "failed" as const },
     ];
-    expect(startResult(answers.slice(0, 1))).toEqual({ title: "Approved 1 task for Sail to start", problem: null });
-    expect(startResult(answers)).toEqual({
+    const rows = startRows([task(2, "v2"), task(3)], {});
+    expect(startResult(answers.slice(0, 1), rows)).toEqual({
+      title: "Approved 1 task for Sail to start",
+      problem: null,
+    });
+    expect(startResult(answers, rows)).toEqual({
       title: "Approved 1 of 3 tasks",
       problem: "#2 changed since you read it, so it still waits. #3 couldn't be saved. Try again.",
     });
-    expect(dontStartResult(answers.slice(0, 1))).toEqual({ title: "Turned Sail off for 1 task", problem: null });
-    expect(dontStartResult([answers[0]!, answers[2]!])).toEqual({
+    expect(dontStartResult(answers.slice(0, 1), rows)).toEqual({ title: "Turned Sail off for 1 task", problem: null });
+    expect(dontStartResult([answers[0]!, answers[2]!], rows)).toEqual({
       title: "Turned Sail off for 1 of 2 tasks",
       problem: "#3 couldn't be saved. Try again.",
     });
+  });
+});
+
+it("still says which weren't when they left the list, and not to try those again", () => {
+  const answers = [
+    { task: task(1), outcome: "approved" as const },
+    { task: task(2), outcome: "changed" as const },
+    { task: task(3), outcome: "failed" as const },
+  ];
+  expect(startResult(answers, [])).toEqual({
+    title: "Approved 1 of 3 tasks",
+    problem: "#2, #3 left the list meanwhile, so there is nothing to try again for them.",
+  });
+  expect(startResult(answers, startRows([task(2, "v2")], {})).problem).toBe(
+    "#2 changed since you read it, so it still waits. #3 left the list meanwhile, so there is nothing to try again for it.",
+  );
+  expect(dontStartResult([answers[0]!, answers[2]!], [])).toEqual({
+    title: "Turned Sail off for 1 of 2 tasks",
+    problem: "#3 left the list meanwhile, so there is nothing to try again for it.",
   });
 });
 

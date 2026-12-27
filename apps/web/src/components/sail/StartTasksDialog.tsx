@@ -34,11 +34,12 @@ import {
   startRows,
   tasksToStart,
   tickableAtOnce,
+  withArrivals,
   withTicks,
   type Answered,
+  type StartAnswers,
   type StartLooks,
   type StartOutcome,
-  type StartResult,
   type StartRow,
 } from "./startTasks.logic";
 
@@ -62,7 +63,8 @@ export function StartTasksDialog() {
 
   const [looks, setLooks] = useState(NO_LOOKS);
   const [answered, setAnswered] = useState<Answered>({});
-  const [result, setResult] = useState<StartResult | null>(null);
+  // Answers of which some didn't go through. What the window says of them goes by the rows there now.
+  const [left, setLeft] = useState<{ kind: "start" | "dont"; answers: StartAnswers } | null>(null);
   const [busy, setBusy] = useState<"start" | "dont" | null>(null);
   // The rows as they were at a click: the board takes each task off the list as its yes lands. They also stay while the
   // window animates out.
@@ -78,13 +80,19 @@ export function StartTasksDialog() {
     if (open) {
       setLooks(looksOnOpen(looks, waiting));
       setAnswered({});
-      setResult(null);
+      setLeft(null);
       setHeld(null);
     }
+  } else if (open && held === null) {
+    const noted = withArrivals(looks, waiting);
+    if (noted !== looks) setLooks(noted);
   }
 
   const rows = held ?? startRows(waiting, looks, answered);
   const ticked = rows.filter((row) => row.ticked);
+  const resultOf = (kind: "start" | "dont", answers: StartAnswers) =>
+    (kind === "start" ? startResult : dontStartResult)(answers, rows);
+  const result = left && resultOf(left.kind, left.answers);
 
   const dismiss = () => {
     if (busy) return;
@@ -104,7 +112,7 @@ export function StartTasksDialog() {
     if (busy || chosen.length === 0) return;
     setBusy(kind);
     setHeld(rows);
-    setResult(null);
+    setLeft(null);
     const answers = await Promise.all(
       chosen.map(async ({ task }): Promise<{ task: StartRow["task"]; outcome: StartOutcome }> => {
         try {
@@ -118,7 +126,7 @@ export function StartTasksDialog() {
     );
     setBusy(null);
     const done = answers.filter((a) => a.outcome === "approved").map((a) => a.task);
-    const outcome = kind === "start" ? startResult(answers) : dontStartResult(answers);
+    const outcome = resultOf(kind, answers);
     if (!outcome.problem) toastManager.add({ type: "success", title: outcome.title });
     // The ones left unticked stay for later. Saying which not to start is usually the first half of saying yes to the rest.
     if (!outcome.problem && (kind === "start" || done.length === rows.length)) {
@@ -128,7 +136,7 @@ export function StartTasksDialog() {
     }
     setAnswered((was) => ({ ...was, ...Object.fromEntries(done.map((t) => [t.id, t.gate?.version ?? null])) }));
     setHeld(null);
-    if (outcome.problem) setResult(outcome);
+    if (outcome.problem) setLeft({ kind, answers });
     // The pressed button was disabled meanwhile, which drops the keyboard's place: Tab goes on from the result.
     said.current?.focus();
   };
@@ -146,8 +154,7 @@ export function StartTasksDialog() {
         </DialogHeader>
         <DialogPanel className="space-y-3">
           <div ref={said} role="status" tabIndex={-1} className="outline-none empty:mb-0">
-            {/* What it says to try again may go while it is up: another browser, or a task that started. */}
-            {result && rows.length > 0 ? (
+            {result ? (
               <Alert variant="warning">
                 <AlertTitle>{result.title}</AlertTitle>
                 <AlertDescription>{result.problem}</AlertDescription>

@@ -25,6 +25,8 @@ interface Look {
   version: string | null;
   merges: boolean;
   ticked: boolean;
+  /** It came in while the window was open, and the owner hasn't ticked or unticked it. */
+  arrived?: boolean;
 }
 
 /** What the owner has been shown since the window opened, by task id. */
@@ -37,11 +39,25 @@ const lookAt = (task: TaskSummary, ticked: boolean): Look => ({
 });
 
 /**
- * The window opens: every task it hasn't shown is ticked. `kept` is what it showed before the owner went to read one of
- * them, so coming back keeps their ticks and still says what changed.
+ * The window opens, with every task ticked. `kept` is what it showed before the owner went to read one of them: while any
+ * of those still waits this is the same review, so their ticks stay, what changed is still told, and one that came in
+ * meanwhile is as unticked as if the window had stayed open.
  */
-export const looksOnOpen = (kept: StartLooks, waiting: readonly TaskSummary[]): StartLooks =>
-  Object.fromEntries(waiting.map((task) => [task.id, kept[task.id] ?? lookAt(task, true)]));
+export function looksOnOpen(kept: StartLooks, waiting: readonly TaskSummary[]): StartLooks {
+  const back = waiting.filter((task) => task.id in kept);
+  if (back.length > 0) return withArrivals(Object.fromEntries(back.map((task) => [task.id, kept[task.id]!])), waiting);
+  return Object.fromEntries(waiting.map((task) => [task.id, lookAt(task, true)]));
+}
+
+/**
+ * Notes the tasks that came in while the window is open as their rows first show them, unticked, so a later change to one is
+ * told like any other's. The same object when there are none.
+ */
+export function withArrivals(looks: StartLooks, waiting: readonly TaskSummary[]): StartLooks {
+  const arrivals = waiting.filter((task) => !(task.id in looks));
+  if (arrivals.length === 0) return looks;
+  return { ...looks, ...Object.fromEntries(arrivals.map((t) => [t.id, { ...lookAt(t, false), arrived: true }])) };
+}
 
 /** The owner ticks or unticks tasks as their rows show them now, which is what a yes is then for. */
 export const withTicks = (looks: StartLooks, tasks: readonly TaskSummary[], ticked: boolean): StartLooks => ({
@@ -67,7 +83,7 @@ export function startRows(waiting: readonly TaskSummary[], looks: StartLooks, an
     if (task.id in answered && answered[task.id] === now.version) return [];
     const look = looks[task.id];
     const same = look !== undefined && look.version === now.version && look.merges === now.merges;
-    const mark = look === undefined ? "new" : same ? null : "changed";
+    const mark = look === undefined || (same && look.arrived) ? "new" : same ? null : "changed";
     return [{ task, merges: now.merges, ticked: same && look.ticked, mark }];
   });
 }
@@ -112,32 +128,52 @@ export interface StartResult {
   problem: string | null;
 }
 
-/** What the window says after Start: how many were approved, and which weren't. */
-export function startResult(answers: ReadonlyArray<{ task: TaskSummary; outcome: StartOutcome }>): StartResult {
-  const of = (outcome: StartOutcome) => answers.filter((a) => a.outcome === outcome).map((a) => a.task);
-  const [approved, changed, failed] = [of("approved"), of("changed"), of("failed")];
-  if (approved.length === answers.length)
-    return { title: `Approved ${count(approved.length)} for Sail to start`, problem: null };
+export type StartAnswers = ReadonlyArray<{ task: TaskSummary; outcome: StartOutcome }>;
+
+/** Splits the ones that didn't go through by whether their row is still there to try again. */
+function leftOver(answers: StartAnswers, rows: readonly StartRow[]) {
+  const listedNow = new Set(rows.map((row) => row.task.id));
+  const problems = answers.filter((a) => a.outcome !== "approved");
+  const of = (outcome: StartOutcome) =>
+    problems.filter((a) => a.outcome === outcome && listedNow.has(a.task.id)).map((a) => a.task);
+  const gone = problems.filter((a) => !listedNow.has(a.task.id)).map((a) => a.task);
+  return { changed: of("changed"), failed: of("failed"), gone };
+}
+
+const failedText = (failed: readonly TaskSummary[]): string | null =>
+  failed.length > 0 ? `${listed(failed)} couldn't be saved. Try again.` : null;
+/** Archived, deleted, started or answered elsewhere: the board only shows that it no longer waits. */
+const goneText = (gone: readonly TaskSummary[]): string | null =>
+  gone.length > 0
+    ? `${listed(gone)} left the list meanwhile, so there is nothing to try again for ${gone.length === 1 ? "it" : "them"}.`
+    : null;
+
+/** What the window says after Start: how many were approved, and what became of the others, by the `rows` there now. */
+export function startResult(answers: StartAnswers, rows: readonly StartRow[]): StartResult {
+  const approved = answers.filter((a) => a.outcome === "approved").length;
+  if (approved === answers.length) return { title: `Approved ${count(approved)} for Sail to start`, problem: null };
+  const { changed, failed, gone } = leftOver(answers, rows);
   const problems = [
     changed.length > 0
       ? `${listed(changed)} changed since you read ${changed.length === 1 ? "it, so it still waits" : "them, so they still wait"}.`
       : null,
-    failed.length > 0 ? `${listed(failed)} couldn't be saved. Try again.` : null,
+    failedText(failed),
+    goneText(gone),
   ];
   return {
-    title: `Approved ${approved.length} of ${count(answers.length)}`,
+    title: `Approved ${approved} of ${count(answers.length)}`,
     problem: problems.filter(Boolean).join(" "),
   };
 }
 
 /** What it says after Don't start these. */
-export function dontStartResult(answers: ReadonlyArray<{ task: TaskSummary; outcome: StartOutcome }>): StartResult {
-  const failed = answers.filter((a) => a.outcome === "failed").map((a) => a.task);
-  const off = answers.length - failed.length;
-  if (failed.length === 0) return { title: `Turned Sail off for ${count(off)}`, problem: null };
+export function dontStartResult(answers: StartAnswers, rows: readonly StartRow[]): StartResult {
+  const off = answers.filter((a) => a.outcome === "approved").length;
+  if (off === answers.length) return { title: `Turned Sail off for ${count(off)}`, problem: null };
+  const { failed, gone } = leftOver(answers, rows);
   return {
     title: `Turned Sail off for ${off} of ${count(answers.length)}`,
-    problem: `${listed(failed)} couldn't be saved. Try again.`,
+    problem: [failedText(failed), goneText(gone)].filter(Boolean).join(" "),
   };
 }
 

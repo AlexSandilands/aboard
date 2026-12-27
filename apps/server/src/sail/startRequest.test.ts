@@ -1,5 +1,6 @@
 import { waitsToStart, type TaskDetail } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { NOTIFICATION_RETENTION_DAYS } from "../services/notifications.ts";
 import { asRequester } from "../services/requester.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner } from "../test/signIn.ts";
@@ -14,6 +15,7 @@ const SOON = START_REQUEST_AFTER_MS + 1_000;
 const engines: SailEngine[] = [];
 afterEach(() => {
   for (const engine of engines.splice(0)) engine.stop();
+  vi.useRealTimers();
 });
 
 function setup() {
@@ -40,11 +42,13 @@ function setup() {
   const flag = (task: { id: string }) => asAgent(() => s.tasks.update(task.id, { sail: true }, "agent"));
   const yes = ({ id }: { id: string }) =>
     asOwner(() => s.tasks.update(id, { sail: true, approving: s.tasks.summary(id).gate!.version! }, "user"));
-  /** A pass `ms` from now. */
+  /** The pass a change brings about at once, then one `ms` later. */
   const pass = async (ms: number) => {
-    later = ms;
-    await engine.pass();
-    await engine.idle();
+    for (const wait of [0, ms]) {
+      later += wait;
+      await engine.pass();
+      await engine.idle();
+    }
   };
   const inbox = () => s.notifications.list({ kind: "start_request" }).items;
   const unread = () => inbox().flatMap((n) => (n.readAt === null ? [n.title] : []));
@@ -52,7 +56,7 @@ function setup() {
     engine.stop();
     engine = engineOf();
   };
-  return { s, asAgent, planned, flag, yes, pass, inbox, unread, restart };
+  return { s, project, asAgent, planned, flag, yes, pass, inbox, unread, restart };
 }
 
 describe("the notification for tasks that wait for a yes to start", () => {
@@ -77,8 +81,9 @@ describe("the notification for tasks that wait for a yes to start", () => {
     const task = planned("One");
     flag(task);
     const asked: number[] = [];
-    sendReminders(s, new Date(), undefined, (at) => asked.push(at));
-    expect(asked).toEqual([Date.parse(s.tasks.summary(task.id).updatedAt) + START_REQUEST_AFTER_MS]);
+    const now = new Date(Date.parse(s.tasks.summary(task.id).updatedAt) + 5);
+    sendReminders(s, now, undefined, (at) => asked.push(at));
+    expect(asked).toEqual([now.getTime() + START_REQUEST_AFTER_MS]);
   });
 
   it("isn't sent again for a yes to some of them, or for what isn't a change to one", async () => {
@@ -200,6 +205,78 @@ describe("the notification for tasks that wait for a yes to start", () => {
     yes(two);
     await pass(SOON);
     expect(unread()).toEqual([]);
+  });
+
+  it("waits 30 seconds after a change the task only inherits, too", async () => {
+    const { s, project, planned, flag, pass, inbox, unread } = setup();
+    const machine = (name: string) => {
+      const { device } = s.devices.add({ kind: "runner", name });
+      const routes = [{ kind: "socket" as const, deviceId: device.id }];
+      return s.fleet.add({ instanceId: name, name, routes });
+    };
+    const [desk, trusted] = [machine("desk"), machine("trusted")];
+    flag(planned("One"));
+    await pass(SOON);
+    expect(inbox()).toHaveLength(1);
+
+    // The project's other machine changes what a yes would be for, and not the task's row.
+    asOwner(() => s.projects.update(project.id, { runOn: desk.id }));
+    await pass(START_REQUEST_AFTER_MS - 5_000);
+    expect(inbox()).toHaveLength(1);
+    await pass(10_000);
+    expect(inbox()).toHaveLength(2);
+
+    // So does taking back the trust that approved one.
+    const { deviceId } = s.machineTrust.set(trusted.id, "full");
+    asRequester(s.machineTrust.requester(s.fleet.get(trusted.id)), () =>
+      s.tasks.create({ projectId: project.id, title: "Two", plan, sail: true, actor: "agent" }),
+    );
+    await pass(SOON);
+    expect(inbox()).toHaveLength(2);
+    s.machineTrust.set(trusted.id, "ask");
+    s.approvals.trustWithdrawn(deviceId, "ask", "lowered");
+    await pass(START_REQUEST_AFTER_MS - 5_000);
+    expect(inbox()).toHaveLength(2);
+    await pass(10_000);
+    expect(unread()).toEqual(["2 tasks wait for your yes to start"]);
+  });
+
+  it("isn't about the tasks of an archived project, until it is back", async () => {
+    const { s, project, planned, flag, pass, inbox, unread } = setup();
+    flag(planned("One"));
+    asOwner(() => s.projects.update(project.id, { archived: true }));
+    await pass(SOON);
+    expect(inbox()).toEqual([]);
+    asOwner(() => s.projects.update(project.id, { archived: false }));
+    await pass(SOON);
+    expect(unread()).toEqual(["1 task waits for your yes to start"]);
+    asOwner(() => s.projects.update(project.id, { archived: true }));
+    await pass(SOON);
+    expect(unread()).toEqual([]);
+  });
+
+  it("isn't sent again for the same tasks once the inbox has let go of it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { s, planned, flag, yes, pass, inbox } = setup();
+    const one = planned("One");
+    flag(one);
+    await pass(SOON);
+    const other = (key: string) =>
+      s.notifications.notify({ kind: "suggestion", title: "Other", body: "", dedupeKey: key });
+    vi.setSystemTime(Date.now() + (NOTIFICATION_RETENTION_DAYS + 1) * 86_400_000);
+    other("a");
+    expect(inbox()).toEqual([]);
+    expect(s.notifications.openKey("start_request:")).not.toBeNull();
+    await pass(SOON);
+    expect(inbox()).toEqual([]);
+    // Answered, it goes like any other.
+    yes(one);
+    await pass(SOON);
+    expect(s.notifications.openKey("start_request:")).toBeNull();
+    other("b");
+    flag(planned("Two"));
+    await pass(SOON);
+    expect(inbox()).toHaveLength(1);
   });
 
   it("says nothing of a flagged task in Backlog, or one the owner approved", async () => {

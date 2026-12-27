@@ -174,8 +174,14 @@ export function createNotificationsRepo(sql: Sql) {
     markKeyPrefixRead(prefix: string, at: string): number {
       return resolveWhere(sql, "substr(dedupe_key, 1, length(?)) = ?", [prefix, prefix], at);
     },
-    prune(before: string): void {
-      sql.run("DELETE FROM notifications WHERE created_at < ?", before);
+    /** Drops the ones made before `before`, but for those of the `keptOpen` kinds that aren't resolved. */
+    prune(before: string, keptOpen: readonly NotificationKind[]): void {
+      sql.run(
+        `DELETE FROM notifications WHERE created_at < ?
+         AND (instr(dedupe_key, '${RESOLVED_MARK}') > 0 OR kind NOT IN (SELECT value FROM json_each(?)))`,
+        before,
+        jsonList(keptOpen),
+      );
     },
   };
 }

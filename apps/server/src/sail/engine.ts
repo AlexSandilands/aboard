@@ -111,6 +111,8 @@ export function createSailEngine(deps: {
   let unsubscribe: (() => void) | null = null;
   /** A pass at the next time a wait is known to end (`wakeAt`), so what it holds goes on then, not at the next tick. */
   let wakeTimer: { at: number; timer: NodeJS.Timeout } | null = null;
+  /** Since when each task that waits for a yes to start has waited as it is now (`sendReminders`). */
+  const startSeen = new Map<string, number>();
 
   /**
    * Runs one of the engine's own writes. Events published meanwhile are its own and start no pass: dedupe keys
@@ -487,7 +489,8 @@ export function createSailEngine(deps: {
     lastPassAt = at.getTime();
     // Reminders only tell the user something, so Pause Sail doesn't hold them back.
     try {
-      if (deps.reminders !== false) self(() => track("Sail: reminders", () => sendReminders(s, at, judgeable, wakeAt)));
+      if (deps.reminders !== false)
+        self(() => track("Sail: reminders", () => sendReminders(s, at, judgeable, wakeAt, startSeen)));
     } catch (error) {
       log.warn(`[sail] reminders failed: ${messageOf(error)}`);
     }

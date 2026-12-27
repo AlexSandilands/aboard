@@ -19,6 +19,11 @@ import { loadSettings } from "./settings.ts";
 export const NOTIFICATION_RETENTION_DAYS = 30;
 /** Read notifications stay in the list, dimmed, this long after being read; unread ones until they are pruned. */
 export const READ_VISIBLE_DAYS = 7;
+/**
+ * Kinds whose key is the only record of what the user was told, so an unresolved one is kept past the retention, out of
+ * sight: without it the same tasks would be told of again.
+ */
+const KEPT_WHILE_OPEN: readonly NotificationKind[] = ["start_request"];
 const LIST_LIMIT = 100;
 
 const daysAgo = (now: Date, days: number): string => new Date(now.getTime() - days * 86_400_000).toISOString();
@@ -99,7 +104,7 @@ export function createNotificationsService(
       return core.write((fx) => {
         const now = core.now();
         // Pruned here rather than on a timer: nothing is added without passing through, and reads skip old rows.
-        repos.notifications.prune(cutoff(now));
+        repos.notifications.prune(cutoff(now), KEPT_WHILE_OPEN);
         if (repos.notifications.hasKey(input.dedupeKey)) return null;
         const notification: InboxNotification = {
           id: randomUUID(),

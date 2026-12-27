@@ -980,9 +980,10 @@ epic, and one that changed after a yes included) is listed in **Start these task
 [notification](notifications.md#what-produces-a-notification) and from the task's Sail section.
 
 - Each row is ticked and shows the number, title, project, where it came from, its machine and whether Sail may merge it.
-  The title opens the task; the window keeps what it showed, so opened again it still says what changed.
+  The title opens the task; the window keeps what it showed, so opened again it still says what changed, and what came in meanwhile is unticked.
 - **Start N tasks** sends each ticked task's `sail: true` with the version its row showed as it was ticked. The server answers with the
-  task, and the window goes by its gate: "Approved 14 of 16", with the ones that changed or couldn't be saved still listed.
+  task, and the window goes by its gate: "Approved 14 of 16", with the ones that changed or couldn't be saved still listed. One that left the list meanwhile
+  (archived, deleted, answered elsewhere) is named too, also when no row remains.
 - A task whose version changed, or that Sail may now merge or no longer may, is marked **Changed** and unticked. One that came in while the
   window was open is **New** and unticked. **Select all** leaves out the changed ones. One that started or left Planned goes.
 - **Don't start these** turns Sail off for the ticked ones. Unticked ones stay for later.

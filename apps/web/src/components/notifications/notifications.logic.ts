@@ -58,6 +58,19 @@ export function notificationTarget({ taskId, kind }: Pick<InboxNotification, "ta
   }
 }
 
+/**
+ * The notification a clicked pop-up stands for: the cached inbox's, else what marking it read answered with, as the inbox
+ * holds only the newest and may not be loaded. Null when neither has it.
+ */
+export async function poppedUp(
+  id: string,
+  items: readonly InboxNotification[] | undefined,
+  marked: Promise<InboxNotification>,
+): Promise<InboxNotification | null> {
+  const answered = marked.catch(() => null);
+  return items?.find((n) => n.id === id) ?? (await answered);
+}
+
 /** "1 unread notification", read aloud for the bell and the taskbar overlay. */
 export function unreadDescription(count: number): string {
   return count === 1 ? "1 unread notification" : `${count} unread notifications`;

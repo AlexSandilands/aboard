@@ -296,6 +296,8 @@ export interface TaskFilter {
   includeArchived?: boolean;
   /** Only the tasks flagged for Sail. */
   flagged?: boolean;
+  /** Leaves out the tasks of an archived project, as the board does. */
+  onBoard?: boolean;
 }
 
 /**
@@ -372,6 +374,7 @@ export function createTasksRepo(sql: Sql) {
         params.push(filter.status);
       }
       if (filter.flagged) where.push("t.sail = 1");
+      if (filter.onBoard) where.push("p.archived_at IS NULL");
       return sql
         .all<TaskRow>(
           `SELECT t.* FROM tasks t JOIN projects p ON p.id = t.project_id WHERE ${where.join(" AND ")}
