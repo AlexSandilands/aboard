@@ -14,8 +14,8 @@ const NO_MACHINES: Machine[] = [];
 
 /**
  * Project settings › Runs on: the machine its tasks run on unless a task picks another
- * (docs/features/fleet.md#choosing-the-machine). Shown only with more than one machine to choose from, for a
- * project a machine can clone. Machines sit under Ready, Needs setting up and Can't be reached, as in the
+ * (docs/features/fleet.md#choosing-the-machine). Shown with more than one machine to choose from, or a choice
+ * other than the only one, for a project a machine can clone. Machines sit under Ready, Needs setting up and Can't be reached, as in the
  * task's own menu; one under Needs setting up opens Set up, and is chosen once its folder is set. Several machines…
  * opens its chooser.
  */

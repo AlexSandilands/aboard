@@ -16,6 +16,13 @@ describe("projectSettings", () => {
   it("lets a repository's project run anywhere, once there are two machines to choose from", () => {
     expect(has(repository)).toEqual(["repository", "targetBranch", "placed", "runOn", "checks", "move"]);
     for (const machines of [0, 1]) expect(has(repository, { machines })).not.toContain("runOn");
+    expect(has({ ...repository, runOn: "m1" }, { machines: 1 })).not.toContain("runOn");
+  });
+
+  it("still lets one with a list, or Any machine, change it once one machine is left, which it may leave out", () => {
+    for (const runOn of ["except:m1", "only:gone,lost", "any"]) {
+      expect(has({ ...repository, runOn }, { machines: 1 })).toContain("runOn");
+    }
   });
 
   it("keeps a project known by a folder to its machine", () => {

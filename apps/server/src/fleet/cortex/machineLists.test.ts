@@ -237,6 +237,21 @@ describe("Takes new work: only tasks I pick it for", () => {
     expect(pickForOperation(s, fleet, {})).toMatchObject({ machineId: shuttle });
   });
 
+  it("isn't gone back to by a task's automations, unless what the task follows picks it", () => {
+    const { s, bridge, engine, shuttle, fleet, add, projectOn, only, except } = setup();
+    const task = add();
+    s.holds.place(task, bridge, "user");
+    s.holds.unplace(task, "user");
+    const goesTo = (choice: string) => {
+      projectOn(choice);
+      return taskWorkMachine(s, fleet, task, true).machine?.id;
+    };
+    expect(goesTo(ANY_MACHINE)).toBe(bridge);
+    s.fleet.update(bridge, { takesWork: "picked" });
+    expect([goesTo(ANY_MACHINE), goesTo(except(shuttle)), goesTo(engine)]).toEqual([engine, engine, engine]);
+    expect([goesTo(only(bridge, engine)), goesTo(bridge)]).toEqual([bridge, bridge]);
+  });
+
   it("takes what names it, or lists it under Only these", () => {
     const { s, bridge, engine, project, fleet, add, runOn, projectOn, only, pick, work } = setup();
     s.fleet.update(bridge, { takesWork: "picked" });

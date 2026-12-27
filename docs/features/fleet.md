@@ -1266,8 +1266,8 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
   reported it (`useMachineProjects`); nothing while it isn't known. The hand-off window has the same choice in the strip
   under the composer, and it saves onto the task. A card's number carries the machine's prefix (`D182`): outlined for
   a task that will start there, tinted while held, greyed and struck through while the machine can't be reached, and
-  as history once it is back ([where a task ran](#where-a-task-ran)). From two machines on, Settings › Projects has Runs on under Where it
-  runs, grouped the same way. Each machine's state for the project comes from its Projects view (`useProjectCheckouts`), through
+  as history once it is back ([where a task ran](#where-a-task-ran)). From two machines on, or with a project on Any machine or a list, Settings › Projects has
+  Runs on under Where it runs, grouped the same way. Each machine's state for the project comes from its Projects view (`useProjectCheckouts`), through
   `machineOptionOf` in contracts (`MachineOption`: `ready`, `not-set-up`, `unknown`, `unavailable`, `offline`), and
   `runOnOptions` / `runOnGroups` in `runOn.logic.ts`.
 - **Setting up from the menu.** Picking a machine under Needs setting up opens the Set up dialog
@@ -1296,7 +1296,8 @@ project's. No machine owns a task before it starts; the pick only says where it 
   unset; Start planned leaves the task in Planned. With Sail on for the task (its effective flag), the task
   [approved](cortex.md#approval), a repository on the project and a real choice to make (no machine, or more than one),
   it is also in Needs attention (`choose_machine`, computed in `services/summaries.ts`). With Sail off, or with one
-  machine on the board, it isn't: the card says it once. The first and second machines to join (or come in from the
+  machine on the board, it isn't: the card says it once. A task whose [list](#several-machines) allows none of the board's
+  machines is in it however many there are. The first and second machines to join (or come in from the
   server's list) publish the board's planned cards and their detail (`task.upserted`, `task.detail_changed`), an
   archived lane's left out, so open pages and panels follow, as removing one does. Its sidebar row is the badge alone, and the panel's flags
   strip leaves it to the Run on chip (`stripFlags`).
@@ -1409,7 +1410,7 @@ Between one machine and Any machine is a list ([ADR 0053](../decisions/0053-a-ta
   `machineListOf`). `isPickedByBoard` says whether the board picks the machine (Any machine or a list); don't compare with
   `ANY_MACHINE` for that. `resolveRunOn` gives the list beside `any`, for a task, an epic or a project, the first with a
   choice; lists never add up.
-- **Every pick asks `fleet/cortex/pickAmong.ts`**: `machinesFor` (the machines the list allows), `leftOut` (one that only takes
+- **Every pick asks `fleet/cortex/pickAmong.ts`**, and so does a task's automation before it goes back to the machine the task ran on: `machinesFor` (the machines the list allows), `leftOut` (one that only takes
   tasks it is picked for, [below](#a-machine-for-several-boards)) and `noneFor` (why a list leaves none). That is a task's
   start and its preview, reviews and fixes of a task no machine holds, work without a task, reading tickets and trying a merge.
   A review or fix of a held task stays on the machine that holds it, on its list or not.
@@ -1418,7 +1419,8 @@ Between one machine and Any machine is a list ([ADR 0053](../decisions/0053-a-ta
   them; when it is on one, or one can't say, it is saved, and the pick skips the others with the reason. A project keyed by
   a folder on a machine refuses a list.
 - **Machines that leave.** One that was removed is ignored, and the chooser says how many were. Only these with none left
-  waits with "No machine left", and never falls to the epic's or project's choice (`emptyListReason`). One that was
+  waits with "No machine left", and never falls to the epic's or project's choice (`emptyListReason`). With Sail on, a task
+  whose list allows none of the board's machines is in Needs attention (`listAllowsNone`). One that was
   [replaced](#replacing-a-machine) is swapped in the list.
 - **Who may go outside it.** The owner can [reassign](#reassigning-a-task) a task to any machine. An agent on a machine the
   task's own list leaves out can't take the task by moving it (`moveFrom`), as with a task set to another machine; an epic's or

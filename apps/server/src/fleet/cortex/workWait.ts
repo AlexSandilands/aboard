@@ -85,8 +85,8 @@ const heldTo = (services: Services, automation: string | undefined, projectId: s
 };
 
 /**
- * Each machine as a candidate for one run of work in the project on Any machine, or each a list leaves (`chosen`), as pickCandidates sees one for a task:
- * what it can't do now (`machineWorkWait`), and its free slots by its room across every board and what it said itself.
+ * Each machine as a candidate for one run of work in the project on Any machine, or each a list leaves (`chosen`), as
+ * pickCandidates sees one for a task: what it can't do now (`machineWorkWait`), and its free slots by its room across every board and what it said itself.
  * A command or script takes no agent slot, so only its readiness and load tell machines apart. Cortex holds a run to
  * the machine's limit itself (the engine's `machineAgentsFull`), so a full machine is passed over for one that can start
  * it.
@@ -234,7 +234,7 @@ export function workMachine(
 /**
  * Where a run of an automation set off by a task goes when no machine holds the task: the task's own choice, else the
  * machine it ran on, else its epic's or project's; on Any machine or a list, a pick for the run. A machine it ran on that
- * a list leaves out isn't gone back to.
+ * a list leaves out, or that only takes tasks it is picked for, isn't gone back to.
  */
 export function taskWorkMachine(
   services: Services,
@@ -256,11 +256,9 @@ export function taskWorkMachine(
   }
   const where = taskRunsOn(services, taskId);
   const ranOn = task.ranOn?.machineId;
-  const known = (id: string | null | undefined): id is string => !!id && services.fleet.list().some((m) => m.id === id);
-  const choice =
-    where.source === "task" || !known(ranOn) || !listAllows(where.list, ranOn)
-      ? where
-      : { machineId: ranOn, any: false };
+  const before = where.source === "task" ? undefined : services.fleet.list().find((m) => m.id === ranOn);
+  const goesBack = before && listAllows(where.list, before.id) && !leftOut(services, before, where);
+  const choice = goesBack ? { machineId: before.id, any: false } : where;
   return machineFor(services, fleet, choice, task.projectId, needsAgent, now, automation, target);
 }
 

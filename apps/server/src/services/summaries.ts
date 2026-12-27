@@ -4,6 +4,7 @@ import {
   deriveAttention,
   isBlocked,
   needsMachine,
+  listAllowsNone,
   resolveRunOn,
   deriveReviewSummary,
   deriveCurrentStep,
@@ -223,10 +224,12 @@ function assemble(repos: Repos, records: readonly TaskRecord[]): Map<string, Ass
     flagged.flatMap((r) => {
       const project = projects.get(r.projectId);
       // Without a repository Sail doesn't start it anywhere, so a machine wouldn't help.
-      if (!choiceToMake || !project?.repository || holds.has(r.id)) return [];
+      if (!project?.repository || holds.has(r.id)) return [];
       const epicRunOn = r.parentId ? (epicRunOns.get(r.parentId) ?? null) : null;
-      const { machineId, any } = resolveRunOn(r.runOn, project.runOn, (id) => known.has(id), epicRunOn);
-      return machineId === null && !any ? [[r.id, r.statusChangedAt] as const] : [];
+      const { machineId, any, list } = resolveRunOn(r.runOn, project.runOn, (id) => known.has(id), epicRunOn);
+      // A list that allows none of the board's machines waits for the user however many there are.
+      const none = list ? listAllowsNone(list, known) : choiceToMake && machineId === null && !any;
+      return none ? [[r.id, r.statusChangedAt] as const] : [];
     }),
   );
 

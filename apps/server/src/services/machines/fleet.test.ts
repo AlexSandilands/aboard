@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { MachineRoute } from "@repo/contracts";
+import { machineListValue, type MachineRoute } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { createRepos } from "../../db/repos/index.ts";
 import { AppError } from "../../errors.ts";
@@ -77,6 +77,34 @@ describe("fleet", () => {
       join("nas");
       expect(flagged()).toBeNull();
     });
+  });
+
+  it("raises a Sail task whose list allows none of the board's machines, until one it allows is there", () => {
+    const h = createTestHarness();
+    const { services } = h;
+    const add = (name: string) => services.fleet.add({ instanceId: randomUUID(), name, routes }).id;
+    const [engine, studio] = [add("engine"), add("studio")];
+    const project = services.projects.create({ title: "Shop", repository: "github.com/acme/shop" });
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const flagged = (runOn: string) => {
+      const { id } = asOwner(() => services.tasks.create({ projectId: project.id, title: runOn, sail: true, plan }));
+      asOwner(() => services.tasks.setRunOn(id, runOn, "user"));
+      return () => services.tasks.summary(id).attention.some((r) => r.kind === "choose_machine");
+    };
+    const these = flagged(machineListValue("only", [engine, studio]));
+    const others = flagged(machineListValue("except", [engine, studio]));
+    expect([these(), others()]).toEqual([false, true]);
+    // A third machine is one it allows, and open pages hear so of that task alone.
+    h.events.length = 0;
+    const nas = add("nas");
+    expect([these(), others()]).toEqual([false, false]);
+    expect(h.events.filter((e) => e.type === "task.upserted")).toHaveLength(1);
+    services.fleet.remove(engine);
+    expect(these()).toBe(false);
+    // With one machine left, which isn't its choice, it still needs the user.
+    services.fleet.remove(studio);
+    expect(services.fleet.list().map((m) => m.id)).toEqual([nas]);
+    expect([these(), others()]).toEqual([true, false]);
   });
 
   it("refuses Share session history for a machine the server can't switch before saving anything else sent with it", () => {

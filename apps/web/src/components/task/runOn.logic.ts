@@ -124,7 +124,7 @@ export const listWords = (list: MachineList, machines: ReadonlyArray<Pick<Machin
 const onList = (words: Pick<ListWords, "short">) => words.short.replace(/^Any\b/, "any");
 
 /** A task on a list that none of its machines can take now. */
-const waitingForList = (words: ListWords) => (words.empty ? words.short : `Waiting for ${words.phrase}`);
+const waitingForList = (words: ListWords) => (words.empty ? words.short : `Waiting for ${onList(words)}`);
 
 export function placementOf(
   task: RunOnTask,

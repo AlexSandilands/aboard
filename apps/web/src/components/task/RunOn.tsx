@@ -749,11 +749,13 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
           }
         >
           {menu.pending ? <Spinner size="xs" /> : <Icon />}
-          {placement.state === "will"
-            ? placement.machine.name
-            : placement.state === "any"
-              ? anyPreviewText(preview, placement.list).label
-              : "Run on"}
+          <span className="max-w-56 truncate">
+            {placement.state === "will"
+              ? placement.machine.name
+              : placement.state === "any"
+                ? anyPreviewText(preview, placement.list).label
+                : "Run on"}
+          </span>
           <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opacity-60" />
         </MenuTrigger>
         <MenuPopup align="start" className="max-w-80 min-w-64">

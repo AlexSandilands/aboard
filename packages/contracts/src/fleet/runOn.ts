@@ -49,6 +49,10 @@ export const isPickedByBoard = (runOn: string | null | undefined): boolean =>
 export const listAllows = (list: MachineList | null | undefined, machineId: string): boolean =>
   !list || list.ids.includes(machineId) === (list.mode === "only");
 
+/** Whether a list lets none of these machines, the board's, take the task: only another choice, or machine, gets it going. */
+export const listAllowsNone = (list: MachineList, machineIds: Iterable<string>): boolean =>
+  ![...machineIds].some((id) => listAllows(list, id));
+
 /** `runOn` with the machine `from` as `to`: the install of one took the other's place. Any other value as it is. */
 export function withMachineReplaced(runOn: string, from: string, to: string): string {
   if (runOn === from) return to;

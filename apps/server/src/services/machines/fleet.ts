@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import {
   alwaysOnFrom,
   lastDays,
+  listAllowsNone,
   MachinePrefix,
   MachineRoute as MachineRouteSchema,
   suggestMachinePrefix,
   MachineCliPaths,
   MachineProviderReport,
   ProviderReportPart,
+  resolveRunOn,
   type MachineKind,
   type MachineLogin,
   type MachineRoute,
@@ -188,15 +190,22 @@ export function createFleetService(
   };
   /**
    * After a machine is added: a planned task with no machine is in Needs attention only while there is a real choice to
-   * make (none, or several; `summaries.ts`), so the first and second machines change it, and open pages hear so. Only
-   * published, after the write: the tasks themselves didn't change, so nothing that follows a task's change runs.
+   * make (none, or several; `summaries.ts`), so the first and second machines change it, and open pages hear so. A
+   * later one changes it for a task whose list allowed none of the others (Any except these). Only published, after the write: the tasks themselves didn't change, so nothing that follows a task's change runs.
    */
-  const publishWhenTheChoiceChanges = (): void => {
-    if (!core.repos.inCloud || repo.all().length > 2) return;
+  const publishWhenTheChoiceChanges = (addedId: string): void => {
+    if (!core.repos.inCloud) return;
+    const machines = repo.all().map((m) => m.id);
+    const others = machines.filter((id) => id !== addedId);
     // Only the board's lanes: an archived project's tasks aren't on it (services/board.ts).
-    const lanes = new Set(core.repos.projects.list(false).map((p) => p.id));
+    const lanes = new Map(core.repos.projects.list(false).map((p) => [p.id, p.runOn]));
     const planned = core.repos.tasks.list({ status: "planned" }).filter((t) => lanes.has(t.projectId));
     for (const { summary } of assembleSummaries(core.repos, planned).values()) {
+      if (machines.length > 2) {
+        const { runOn, epicRunOn } = summary;
+        const { list } = resolveRunOn(runOn, lanes.get(summary.projectId), (id) => machines.includes(id), epicRunOn);
+        if (list?.mode !== "except" || !listAllowsNone(list, others)) continue;
+      }
       // Paired as every write's are: an open panel reads its task again on the second, its flags with it.
       core.bus.publish({ type: "task.upserted", task: summary });
       core.bus.publish({ type: "task.detail_changed", taskId: summary.id });
@@ -240,7 +249,7 @@ export function createFleetService(
         repo.insert(machine);
         return machine;
       });
-      publishWhenTheChoiceChanges();
+      publishWhenTheChoiceChanges(added.id);
       return added;
     },
 
@@ -419,7 +428,7 @@ export function createFleetService(
         added = true;
         return machine;
       });
-      if (added) publishWhenTheChoiceChanges();
+      if (added) publishWhenTheChoiceChanges(mirrored.id);
       return mirrored;
     },
   };

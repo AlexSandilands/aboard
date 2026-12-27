@@ -1036,7 +1036,7 @@ requests belong to no task, so no machine holds them. The server decides every r
 | ------------------------------------- | ----------------------------------------------------------------- |
 | Orchestrate in a project              | The machine picked for it there, else the project's **Runs on**   |
 | A custom automation on a schedule     | The machine picked for the automation, else the project's         |
-| A custom automation set off by a task | The task's Run on, else the machine it ran on, else the project's |
+| A custom automation set off by a task | The task's Run on, else the machine it ran on (unless the epic's or project's choice leaves that one out), else the epic's or project's |
 | Other people's pull requests          | The project's                                                     |
 
 Any of those choices can be **Any machine**, and a project's, an epic's or a task's a [list of machines](fleet.md#several-machines), which

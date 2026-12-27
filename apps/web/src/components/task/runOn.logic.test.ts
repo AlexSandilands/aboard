@@ -344,9 +344,7 @@ describe("several machines (ADR 0053)", () => {
       title: "Waiting for engine or bridge",
       detail: "engine is offline; bridge is offline.",
     });
-    expect(anyMachineNeed(task({ runOn: except }), project, all, none)?.title).toBe(
-      "Waiting for any machine but shuttle",
-    );
+    expect(anyMachineNeed(task({ runOn: except }), project, all, none)?.title).toBe("Waiting for any but shuttle");
     expect(runOnChipText(placementOf(task({ runOn: only }), project, all), true).full).toBe(
       "Waiting for engine or bridge",
     );
