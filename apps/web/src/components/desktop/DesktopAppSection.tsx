@@ -6,7 +6,7 @@ import { Switch } from "~/components/ui/switch";
 import { SettingsRow, SettingsSection } from "~/components/settings/shell/settingsLayout";
 import { useNow } from "~/hooks/useNow";
 import { useDialogs } from "~/state/ui";
-import { updateStatusView } from "./desktopUpdate.logic";
+import { updateStatusView, type UpdateStatusView } from "./desktopUpdate.logic";
 import { CortexRow } from "./DesktopCortexRow";
 import { useDesktopBoards, type DesktopBoardsControl } from "./useDesktopBoards";
 import { useDesktopUpdate, type DesktopUpdate } from "./useDesktopUpdate";
@@ -21,6 +21,51 @@ export function DesktopAppSection() {
   const boards = useDesktopBoards();
   if (!update) return null;
   return <DesktopAppRows update={update} notes={notes} boards={boards} />;
+}
+
+/** Where an update stands: a badge, a sentence and a download's progress. The Cortex page says the same of its own. */
+export function UpdateStatus({ view }: { view: Pick<UpdateStatusView, "badge" | "text" | "percent"> }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {view.badge ? (
+        <Badge variant={view.badge.tone} size="sm">
+          {view.badge.label}
+        </Badge>
+      ) : null}
+      {view.text ? <span>{view.text}</span> : null}
+      {view.percent !== null ? (
+        <>
+          <span
+            role="progressbar"
+            aria-label="Download progress"
+            aria-valuenow={view.percent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="inline-block h-1 w-32 overflow-hidden rounded-full bg-muted"
+          >
+            <span className="block h-full bg-primary transition-[width]" style={{ width: `${view.percent}%` }} />
+          </span>
+          <span className="font-mono">{view.percent}%</span>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** What to do about the app's update now: check, restart to install it, or read about it. */
+export function UpdateButton({ update, button }: { update: DesktopUpdate; button: UpdateStatusView["button"] }) {
+  const run = () => {
+    if (button.action === "check") update.check();
+    else if (button.action === "install") update.install();
+    else if (button.action === "notes") update.openReleaseNotes();
+  };
+  return (
+    <Button size="sm" variant={button.primary ? "default" : "outline"} disabled={button.action === null} onClick={run}>
+      {button.action === "install" ? <RotateCwIcon /> : null}
+      {button.action === "notes" ? <ExternalLinkIcon /> : null}
+      {button.label}
+    </Button>
+  );
 }
 
 function DesktopAppRows({
@@ -39,12 +84,6 @@ function DesktopAppRows({
   const view = updateStatusView(state, now.getTime());
   // Dev and sandbox shells, builds from source: nothing to check or install.
   const off = state.mode === "disabled";
-  const { button } = view;
-  const run = () => {
-    if (button.action === "check") update.check();
-    else if (button.action === "install") update.install();
-    else if (button.action === "notes") update.openReleaseNotes();
-  };
   return (
     <SettingsSection id="board.desktop.settings" title="Desktop app">
       {boards ? <CortexRow control={boards} /> : null}
@@ -66,31 +105,7 @@ function DesktopAppRows({
             ? "New versions come from the project's GitHub releases; this install is updated the way it was installed."
             : "Updates come from the project's GitHub releases and download in the background."
         }
-        status={
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            {view.badge ? (
-              <Badge variant={view.badge.tone} size="sm">
-                {view.badge.label}
-              </Badge>
-            ) : null}
-            {view.text ? <span>{view.text}</span> : null}
-            {view.percent !== null ? (
-              <>
-                <span
-                  role="progressbar"
-                  aria-label="Download progress"
-                  aria-valuenow={view.percent}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  className="inline-block h-1 w-32 overflow-hidden rounded-full bg-muted"
-                >
-                  <span className="block h-full bg-primary transition-[width]" style={{ width: `${view.percent}%` }} />
-                </span>
-                <span className="font-mono">{view.percent}%</span>
-              </>
-            ) : null}
-          </div>
-        }
+        status={<UpdateStatus view={view} />}
         control={
           <>
             {notes ? (
@@ -103,18 +118,7 @@ function DesktopAppRows({
                 Release notes
               </Button>
             ) : null}
-            {off ? null : (
-              <Button
-                size="sm"
-                variant={button.primary ? "default" : "outline"}
-                disabled={button.action === null}
-                onClick={run}
-              >
-                {button.action === "install" ? <RotateCwIcon /> : null}
-                {button.action === "notes" ? <ExternalLinkIcon /> : null}
-                {button.label}
-              </Button>
-            )}
+            {off ? null : <UpdateButton update={update} button={view.button} />}
           </>
         }
       />

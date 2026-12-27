@@ -799,6 +799,8 @@ export const TaskSummary = z.object({
   /** Per-step statuses in plan order, for segmented progress bars. */
   stepStatuses: z.array(StepStatus),
   currentStep: CurrentStep.nullable(),
+  /** How many screenshots its plan steps carry (planScreenshots). Optional: a copy from before it existed has none. */
+  screenshots: z.number().int().optional(),
   links: z.array(TaskLink),
   /** What needs the user now. Reasons they dismissed are left out and listed in `dismissedAttention`. */
   attention: z.array(AttentionReason),
@@ -1377,6 +1379,8 @@ export const AppSettings = z.object({
   socialNetwork: z.boolean(),
   /** Days a deleted task stays in the trash, restorable, before the purge removes it for good. */
   trashRetentionDays: TrashRetentionDays,
+  /** Cortex asks GitHub once a day whether a newer version is out (docs/features/cortex.md#new-versions). */
+  checkForUpdates: z.boolean(),
   /**
    * The zone Cortex's clock runs in. Null until a browser fills it in, when the server goes by its host's clock.
    */
@@ -1423,6 +1427,7 @@ export const UpdateSettingsInput = z.object({
   keybindings: KeybindingOverrides.optional(),
   socialNetwork: z.boolean().optional(),
   trashRetentionDays: TrashRetentionDays.optional(),
+  checkForUpdates: z.boolean().optional(),
   /** A cloud server's only. */
   timeZone: TimeZone.optional(),
   /** null goes back to the host name. */

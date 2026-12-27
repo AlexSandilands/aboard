@@ -14,13 +14,15 @@ import {
   BRAND,
   customEnvName,
   implementingThread,
+  ProviderId,
+  providerOffered,
+  providerSetting,
   type AppSettings,
   type AgentSessionRef,
   type T3ThreadRef,
   type Project,
   type MachineJobState,
   type MachineT3Status,
-  type ProviderId,
   type ProvidersStatus,
   type TaskLink,
   type TaskSummary,
@@ -686,13 +688,19 @@ export function createRunnerWork(deps: {
       if (input.providers) {
         // Which providers are on is the board's; where each CLI is on this machine is as the board set it for this
         // machine (a path, or null where it cleared one) or, for a provider it never set, as it was here.
-        input.providers = input.providers.map((p) => {
-          const set = cliPaths?.[p.id];
-          return {
-            ...p,
-            cliPath: set !== undefined ? set : (own.providers.find((o) => o.id === p.id)?.cliPath ?? null),
-          };
+        const listed = input.providers;
+        const pathOf = (id: ProviderId): string | null => {
+          const set = cliPaths?.[id];
+          return set !== undefined ? set : (providerSetting(own, id)?.cliPath ?? null);
+        };
+        // One off the board's list keeps its path here, switched off, so adding it later runs the same CLI.
+        const unlisted = ProviderId.options.flatMap((id) => {
+          const cliPath = pathOf(id);
+          if (!cliPath || listed.some((p) => p.id === id)) return [];
+          // The settings drop a new entry of a provider that isn't offered, which would read as a change every time.
+          return providerOffered(id) || providerSetting(own, id) ? [{ id, enabled: false, cliPath }] : [];
         });
+        input.providers = [...listed.map((p) => ({ ...p, cliPath: pathOf(p.id) })), ...unlisted];
       }
       const changed = Object.entries(input).some(
         ([key, value]) => JSON.stringify(value) !== JSON.stringify(own[key as keyof AppSettings]),

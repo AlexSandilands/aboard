@@ -1,5 +1,7 @@
 import {
+  isUiTask,
   needsApproval,
+  planScreenshots,
   taskLabel,
   reviewBadgeLabel,
   type AttentionReason,
@@ -20,6 +22,7 @@ export type TaskPanelLayout = "panel" | "window";
 /** Detail-panel sections the user can collapse, reorder and hide, in default order. */
 export const SECTION_IDS = [
   "labels",
+  "screenshots",
   "sessions",
   "links",
   "review",
@@ -52,6 +55,7 @@ export const LEGACY_SECTION_ORDER: SectionId[] = [
 
 export const SECTION_TITLES: Record<SectionId, string> = {
   labels: "Labels",
+  screenshots: "Screenshots",
   sessions: "Sessions",
   usage: "Usage",
   links: "Links",
@@ -64,8 +68,8 @@ export const SECTION_TITLES: Record<SectionId, string> = {
 };
 
 /**
- * Which column of the task window a section sits in, from about 56rem wide: by default the task's story (Plan,
- * Details, Logbook) in the main column, its properties in the rail beside it. The user can move any section to the
+ * Which column of the task window a section sits in, from about 56rem wide: by default the task's story (Screenshots,
+ * Plan, Details, Logbook) in the main column, its properties in the rail beside it. The user can move any section to the
  * other column (SectionLayout.columns); the saved order, hidden and collapsed choices apply within each column.
  * Narrower, and in the docked panel, the sections are one column in saved order.
  */
@@ -75,6 +79,7 @@ const isSectionColumn = (value: unknown): value is SectionColumn => value === "m
 
 export const SECTION_COLUMNS: Record<SectionId, SectionColumn> = {
   labels: "rail",
+  screenshots: "main",
   sessions: "rail",
   usage: "rail",
   links: "rail",
@@ -111,8 +116,15 @@ export function sectionsInColumn(
   return column ? ids.filter((id) => sectionColumn(columns, id) === column) : [...ids];
 }
 
-/** Sections added after others existed sit before the one they were split from in a saved order, not at the end. */
-const SECTION_ANCHORS: Partial<Record<SectionId, SectionId>> = { sessions: "links", usage: "links" };
+/**
+ * Sections added after others existed sit beside one of those in a saved order, not at the end: before the one they
+ * were split from, or after the one they follow by default.
+ */
+const SECTION_ANCHORS: Partial<Record<SectionId, { before: SectionId } | { after: SectionId }>> = {
+  screenshots: { after: "labels" },
+  sessions: { before: "links" },
+  usage: { before: "links" },
+};
 
 export const isSectionId = (value: unknown): value is SectionId => SECTION_IDS.includes(value as SectionId);
 
@@ -136,8 +148,8 @@ export function normalizeSectionLayout(stored: {
   for (const id of SECTION_IDS.filter((section) => !order.includes(section))) {
     // Anchors only place a section into an order the user saved; with none, the default order stands.
     const anchor = hadOrder ? SECTION_ANCHORS[id] : undefined;
-    const at = anchor ? order.indexOf(anchor) : -1;
-    if (at >= 0) order.splice(at, 0, id);
+    const at = anchor ? order.indexOf("before" in anchor ? anchor.before : anchor.after) : -1;
+    if (at >= 0) order.splice(anchor && "after" in anchor ? at + 1 : at, 0, id);
     else order.push(id);
   }
   const collapsed: SectionLayout["collapsed"] = {};
@@ -236,6 +248,8 @@ export type SectionTask = Pick<
   | "gate"
   | "resolution"
   | "progress"
+  | "status"
+  | "phases"
   | "currentStep"
   | "description"
   | "planContext"
@@ -254,6 +268,8 @@ export function collapsedByDefault(id: SectionId, task: SectionTask): boolean {
     case "labels":
     case "plan":
       return false;
+    case "screenshots":
+      return planScreenshots(task.phases).length === 0;
     case "sessions":
       return !task.links.some(isSessionLink);
     case "usage":
@@ -279,14 +295,20 @@ export function collapsedByDefault(id: SectionId, task: SectionTask): boolean {
  * Whether a section has a place in this task's details at all, whatever the user's layout says. An epic has no plan
  * and isn't reviewed itself (its tasks are). An epic or a task for a person has no Sail flags, so its Sail section is
  * only the runs on it; a closed task or one for a person gets no new review round, so its Local review is only the
- * past ones. With none of those there is nothing to show.
+ * past ones. With none of those there is nothing to show. Screenshots shows once there are some; before that only on a
+ * ui task in Review, which should have come with them.
  */
 export function sectionApplies(
   id: SectionId,
-  task: Pick<SectionTask, "kind" | "manual" | "resolution" | "reviews">,
+  task: Pick<SectionTask, "kind" | "manual" | "resolution" | "reviews" | "labels" | "status" | "phases">,
   { hasSailRuns }: { hasSailRuns: boolean },
 ): boolean {
   switch (id) {
+    case "screenshots":
+      return (
+        planScreenshots(task.phases).length > 0 ||
+        (task.kind !== "epic" && !task.manual && task.status === "review" && isUiTask(task))
+      );
     case "plan":
       return task.kind !== "epic";
     case "review":
@@ -524,6 +546,9 @@ export function sectionAttention(id: SectionId, task: Pick<SectionTask, "attenti
   return kinds ? topAttention(task.attention.filter((a) => kinds.includes(a.kind))) : null;
 }
 
+/** What the Screenshots section says on a ui task in Review that has none. */
+export const NO_SCREENSHOTS = "No screenshots attached";
+
 /** The one-line summary a collapsed section header shows in place of its content. */
 export function summarizeSection(
   id: SectionId,
@@ -535,6 +560,10 @@ export function summarizeSection(
   switch (id) {
     case "labels":
       return task.labels.length ? task.labels.join(", ") : "None";
+    case "screenshots": {
+      const count = planScreenshots(task.phases).length;
+      return count === 0 ? NO_SCREENSHOTS : String(count);
+    }
     case "sessions": {
       const count = task.links.filter(isSessionLink).length;
       if (count === 0) return "None";

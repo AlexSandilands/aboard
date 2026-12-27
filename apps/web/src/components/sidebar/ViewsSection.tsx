@@ -79,7 +79,7 @@ function ViewRow({
         <BookmarkIcon className="size-4" />
         <span className="min-w-0 flex-1 truncate">{view.name}</span>
       </SidebarMenuButton>
-      <div className="absolute end-1 top-1/2 flex -translate-y-1/2 items-center opacity-0 group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100">
+      <div className="absolute end-1 top-1/2 flex -translate-y-1/2 items-center opacity-0 group-has-focus-visible/menu-item:opacity-100 [@media(hover:none)]:group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100">
         <Button variant="ghost-muted" size="icon-xs" aria-label={`Rename view ${view.name}`} onClick={onRename}>
           <PencilIcon className="size-3.5" />
         </Button>

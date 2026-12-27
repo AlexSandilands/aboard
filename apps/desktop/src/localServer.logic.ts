@@ -94,6 +94,8 @@ export function managedServer(setup: DesktopSetup, { env, home }: { env: Env; ho
           // Sign-in is `local`, set here and never left to its default, which is WorkOS (ADR 0041).
           ...localCortexEnv(env, runner),
           [brandEnv("PORT")]: String(port),
+          // It is updated with the app, so it says so rather than ask for releases itself.
+          [brandEnv("RUN_BY")]: "desktop",
           // A token is for a runner: Cortex takes none, and would refuse to start with one.
           [brandEnv("TOKEN")]: undefined,
         },

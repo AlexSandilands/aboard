@@ -26,7 +26,7 @@ const REFUSED: [string, () => unknown, RegExp][] = [
   ["command", () => check("sh", ["-c", "command gh api user"]), /gh/],
   [
     "cmd /c with cross-spawn's quoting",
-    () => check("cmd.exe", ["/d", "/s", "/c", '"\\"C:\\tools\\claude.cmd\\" auth status"']),
+    () => check("cmd.exe", ["/d", "/e:on", "/v:off", "/s", "/c", '""C:\\tools\\claude.cmd" "auth" "status""']),
     /claude/,
   ],
 ];
@@ -35,7 +35,10 @@ const fakeCmd = join(tmpdir(), "bin", "claude.cmd");
 const ALLOWED: [string, () => unknown][] = [
   ["a CLI's name as an argument", () => check("sh", ["-c", "printf '%s' claude"])],
   ["a temp path naming a CLI", () => check("sh", ["-c", `cat ${join(tmpdir(), "claude", "gh.log")}`])],
-  ["a fake .cmd in a temp folder", () => check("cmd.exe", ["/d", "/s", "/c", `"\\"${fakeCmd}\\" auth status"`])],
+  [
+    "a fake .cmd in a temp folder",
+    () => check("cmd.exe", ["/d", "/e:on", "/v:off", "/s", "/c", `""${fakeCmd}" "auth" "status""`]),
+  ],
   ["a fake gh in a temp folder", () => check(join(tmpdir(), "x", "gh"), ["auth", "status"])],
   ["git", () => check("git", ["push", "origin"])],
   ["tar", () => check("tar", ["-xzf", "claude.tgz"])],

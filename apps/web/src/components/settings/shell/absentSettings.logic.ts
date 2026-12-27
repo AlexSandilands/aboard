@@ -1,6 +1,7 @@
 import {
   type Backups,
   type BoardList,
+  type CortexUpdate,
   type CurrentServerMove,
   type DeviceList,
   type GithubStatus,
@@ -21,6 +22,7 @@ import { projectSettings } from "../projects/projectSettings.logic";
 export interface ServerFacts {
   signIn: SessionInfo["signIn"] | undefined;
   backups: Pick<Backups, "bucket"> | undefined;
+  cortexUpdate: Pick<CortexUpdate, "runBy"> | undefined;
   oldBoards: { data: OldBoardsView | undefined; error: Error | null };
   move: CurrentServerMove | undefined;
   github: GithubStatus | undefined;
@@ -43,6 +45,7 @@ export interface ServerFacts {
 export function absentSettings({
   signIn,
   backups,
+  cortexUpdate,
   oldBoards,
   move,
   github,
@@ -66,7 +69,11 @@ export function absentSettings({
       : arrived && (arrived.canMoveBack || arrived.canDeleteOld)
         ? "arrived"
         : null;
+  // A build from source has no version to compare, and the desktop app checks for its own.
+  const runBy = cortexUpdate?.runBy ?? "source";
   const shown: Record<string, boolean> = {
+    "server.updates.version": runBy !== "source",
+    "server.updates.check": runBy !== "source" && runBy !== "desktop",
     "board.data.backup-bucket": (signIn !== undefined && signIn !== "local") || (backups?.bucket ?? null) !== null,
     "server.boards.old": old !== null && old !== "reading",
     "server.moves.move": !move?.move && !move?.movedTo,

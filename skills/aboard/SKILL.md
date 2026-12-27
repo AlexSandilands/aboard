@@ -185,6 +185,10 @@ number from before the move is answered with where the task is now and its uuid.
    When a Sail run on a task failed or was cut short (a review or a start a board restart interrupted),
    `retry_sail_run(task)` hands it back to Sail, which acts again on its next pass if there is still
    work. Retry once the cause is gone, and never push an empty commit to re-trigger a review.
+   An automation that fails several times in a row pauses itself in the project. `get_task`, `board_overview` and
+   `epic_overview` then say so, with why, and when it lifts by itself if it does. Until then it reviews, starts or merges
+   nothing there and a retry only waits, so don't ask again: only the user can resume it (Settings → Sail →
+   Automations). When no time is given, tell them.
 
    When the user asks for an automation of their own ("every morning, triage new defects", "when a PR merges,
    ..."), `draft_automation(automation, note)` saves it switched **off** and returns a link to its page on the board.
@@ -224,8 +228,10 @@ number from before the move is answered with where the task is now and its uuid.
    a sensible width (each must be under 5 MB), and look at every one. Fix whatever looks wrong and capture
    again before moving to Review. Through your machine's runner, attach them in the same call that finishes the step
    (calling Cortex itself, which reads no files, put them in the PR's description instead):
-   `update_step(task, "4.2", status: "done", images: ["/abs/path/menu-open.jpg", ...])` (absolute paths, up to
-   10, PNG/JPEG/WebP/GIF; a bad path attaches nothing). They show under the step and in `get_task`'s Images.
+   `update_step(task, "4.2", status: "done", images: ["/abs/path/menu-open.jpg", ...], captions: ["Menu open, dark", ...])`
+   (absolute paths, up to 10, PNG/JPEG/WebP/GIF; a bad path attaches nothing). `captions` has one short caption per image,
+   in the same order: what it shows, in which state. The user checks the change from them: the task's **Screenshots**
+   section gathers the images of every step, captions under them. They are in `get_task`'s Images too.
    A capture you didn't look at doesn't count; moving a `ui` task to Review without screenshots draws a
    warning, and the reviewer checks them.
 

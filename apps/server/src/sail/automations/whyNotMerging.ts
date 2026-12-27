@@ -12,6 +12,7 @@ import {
 import { autoMergeVerdict } from "../../integrations/git/mergeTaskPr.ts";
 import type { Services } from "../../services/types.ts";
 import { awaitsApproval, headSeenSince, inOtherRepository, isPrLink, notMergeable, type PrLink } from "../mergeGate.ts";
+import { pausedItself } from "../pauseText.ts";
 import { mergeRuns, prsInto } from "./mergeEpicPrs.ts";
 import { mainRuns } from "./mergeIntoMain.ts";
 
@@ -35,9 +36,8 @@ function switchedOff(services: Services, task: TaskSummary, toMain: boolean | st
   const whose = (source: SailModeSource | undefined) =>
     source === "project" ? " for this project" : source === "epic" ? " for its epic" : "";
   if (!resolved.enabled) return because(`Merge ready PRs is off${whose(resolved.source)}`, "merge_ready_prs");
-  if (services.sail.isAutoPaused(automation.key, task.projectId)) {
-    return because("Merge ready PRs paused itself in this project after failing several times", "merge_ready_prs");
-  }
+  const paused = pausedItself(services, automation.key, task.projectId);
+  if (paused) return because(paused, "merge_ready_prs");
   if (toMain && resolved.config?.intoMain !== true) {
     const why = typeof toMain === "string" ? `, and ${toMain}` : "";
     return because(

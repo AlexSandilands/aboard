@@ -73,7 +73,7 @@ import {
   type PushGuard,
 } from "./pushGuard.ts";
 import { checkRunPushes, pushCheckNote, pushCheckUnknown, startPushCheck, type PushCheckStart } from "./pushCheck.ts";
-import { createRepoGate, gateFetches, retryLockedFetches, type RepoGate } from "./repoGate.ts";
+import { createRepoGate, gateFetches, retryLockedGit, type RepoGate } from "./repoGate.ts";
 import {
   effectiveRunner,
   needsHeadless,
@@ -282,7 +282,7 @@ export function createSailRunner(deps: {
   // an epic to a branch of its own, a launch from the dialog) doesn't queue behind them: a hold can last minutes. So one
   // of these may still meet one of those, and tries again.
   const gate = deps.gate ?? createRepoGate();
-  const runGit = gateFetches(retryLockedFetches(deps.runGit ?? defaultRunGit), gate);
+  const runGit = gateFetches(retryLockedGit(deps.runGit ?? defaultRunGit), gate);
   const newSessionId = deps.newSessionId ?? randomUUID;
   const log = deps.log ?? console;
   const executor =
@@ -674,15 +674,21 @@ export function createSailRunner(deps: {
     return { runner: "t3", threadUrl: launch.url, result: null };
   };
 
-  /** Throws when the worktree isn't at `expected`, saying whether the branch merely moved ahead of it. */
-  const checkHead = async (cwd: string, expected: string): Promise<void> => {
+  /**
+   * Throws when the worktree isn't at `expected`, saying whether the branch merely moved ahead of it, or that the fetch
+   * before it failed, which is then why it is behind.
+   */
+  const checkHead = async (worktree: Worktree, expected: string): Promise<void> => {
+    const cwd = worktree.path;
     const head = (await runGit(["rev-parse", "HEAD"], cwd)).stdout.trim();
     if (head === expected) return;
     const moved = (await runGit(["merge-base", "--is-ancestor", expected, head], cwd)).code === 0;
     throw new WorktreeHeadError(
       moved
         ? `The branch moved on: the worktree is at ${head.slice(0, 7)}, past ${expected.slice(0, 7)}`
-        : `The worktree is at ${head.slice(0, 7)}, not the PR's head ${expected.slice(0, 7)}: is the branch on origin up to date, and is it the PR's repository?`,
+        : worktree.fetchError
+          ? `${worktree.fetchError}. The worktree is at ${head.slice(0, 7)}, not the PR's head ${expected.slice(0, 7)}`
+          : `The worktree is at ${head.slice(0, 7)}, not the PR's head ${expected.slice(0, 7)}: is the branch on origin up to date, and is it the PR's repository?`,
       head,
       moved,
     );
@@ -941,7 +947,7 @@ export function createSailRunner(deps: {
     // Before the agent costs anything: it must be reading the commit it was asked about.
     if (request.expectHead) {
       try {
-        await checkHead(worktree.path, request.expectHead);
+        await checkHead(worktree, request.expectHead);
       } catch (error) {
         await discard();
         throw error;
@@ -1102,7 +1108,7 @@ You are running unattended as ${BRAND.name} Sail, with no task and no worktree, 
       });
       if (request.expectHead) {
         try {
-          await checkHead(worktree.path, request.expectHead);
+          await checkHead(worktree, request.expectHead);
         } catch (error) {
           await dropCheckout(worktree, request.repo);
           throw error;

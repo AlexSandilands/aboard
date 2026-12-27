@@ -20,6 +20,7 @@ import {
 } from "@repo/contracts";
 import { describeUnresolved } from "../integrations/git/prMerge.ts";
 import type { Services } from "../services/types.ts";
+import { pausedItself } from "./pauseText.ts";
 import { reviewerAtHeadLabel, taskPrReviewsAtHead } from "./prReviewers.ts";
 
 // The gate every board-made merge passes: Sail's into an epic's branch (automations/mergeEpicPrs.ts), and a flagged
@@ -232,13 +233,16 @@ export function notMergeable(
     const several = at.reviewers.length > 1;
     const names = (list: typeof at.reviewers) =>
       list.map((r) => reviewerAtHeadLabel(r) ?? `reviewer ${r.slot.id}`).join(", ");
+    // Neither a review nor a retry happens while it is paused, so what waits for one says that too.
+    const paused = pausedItself(services, SAIL_REVIEW_PRS, task.projectId);
+    const held = paused ? `. ${paused}` : "";
     if (several && at.stopped.length > 0) {
-      return `Review PRs' ${names(at.stopped)} stopped at PR #${link.ref.number}'s head: retry its run`;
+      return `Review PRs' ${names(at.stopped)} stopped at PR #${link.ref.number}'s head: retry its run${held}`;
     }
     if (!at.combined || at.stopped.length > 0) {
       return several && at.pending.length > 0
-        ? `Review PRs hasn't reviewed PR #${link.ref.number} at its head yet (waiting on ${names(at.pending)})`
-        : `Review PRs hasn't reviewed PR #${link.ref.number} at its head yet`;
+        ? `Review PRs hasn't reviewed PR #${link.ref.number} at its head yet (waiting on ${names(at.pending)})${held}`
+        : `Review PRs hasn't reviewed PR #${link.ref.number} at its head yet${held}`;
     }
     const open = at.combined.reviews.filter((r) => r.actionable > 0);
     if (open.length > 0) {
