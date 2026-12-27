@@ -1,4 +1,12 @@
-import { ModelChoice, RunnerChoice, configuredProviders, type AutomationInUse, type ProviderId } from "@repo/contracts";
+import {
+  INHERIT,
+  ModelChoice,
+  RunnerChoice,
+  configuredProviders,
+  customAutomationKey,
+  type AutomationInUse,
+  type ProviderId,
+} from "@repo/contracts";
 import type { Services } from "../../services/types.ts";
 import { automationMcp } from "./userMcp.ts";
 
@@ -13,6 +21,12 @@ function automationsInUse(services: Services): AutomationInUse[] {
     ["board", null],
     ...services.projects.list().map((p): ["project", string] => ["project", p.id]),
   ];
+  // A custom automation's own model, which applies while its Model setting inherits.
+  const actionModels = new Map(
+    services.customAutomations
+      .list()
+      .map((a) => [customAutomationKey(a.id), a.action.kind === "agent" ? a.action.model : undefined]),
+  );
   const out: AutomationInUse[] = [];
   for (const [kind, id] of scopes) {
     for (const entry of sail.scope(kind, id)) {
@@ -20,9 +34,10 @@ function automationsInUse(services: Services): AutomationInUse[] {
       if (!entry.enabled || !automation?.needsAgent) continue;
       const field = automation.fields.find((f) => f.kind === "model");
       if (field?.kind !== "model" || !field.operation) continue;
+      const set = ModelChoice.safeParse(entry.effectiveConfig.modelChoice).data ?? INHERIT;
       out.push({
         operation: field.operation,
-        choice: ModelChoice.safeParse(entry.effectiveConfig.modelChoice).data ?? null,
+        choice: set === INHERIT ? (actionModels.get(entry.automation) ?? null) : set,
         ...(field.needs ? { needs: field.needs } : {}),
         mcp: automationMcp(services, entry.automation),
         runner: RunnerChoice.safeParse(entry.effectiveConfig.runner).data ?? null,

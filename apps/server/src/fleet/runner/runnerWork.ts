@@ -164,7 +164,8 @@ export function createMachineRunner(deps: {
       const configured = readRunnerOptions(request.options, s.sail.engine().agentDefaults);
       // The task's own pick and the run's model over the board's runner, as the runner here applies them. Cortex has
       // counted them already, unless it is an older one.
-      const { runner, note: headlessNote } = effectiveRunner(request, configured, task, s.settings.get());
+      const { runner, note } = effectiveRunner(request, configured, task, s.settings.get());
+      const headlessNote = note ?? request.headlessNote;
       const wantsT3 = task !== null && runner !== "headless" && !needsHeadless(request);
       const notes: string[] = [];
       if (request.kind === "nudge") {
@@ -188,10 +189,10 @@ export function createMachineRunner(deps: {
       // The runner as decided here, the task's pick included: a T3 Code pick over a headless automation stays T3.
       const sent = asRunnerRequest(keep ? { ...request, options: { ...request.options, runner } } : request, keep);
       if (notes.length === 0) return deps.local.start(sent, update);
-      const note = notes.join("\n");
-      update({ detail: note });
-      const result = await deps.local.start(sent, (patch) => update(withNote(note, patch)));
-      return withNote(note, result);
+      const top = notes.join("\n");
+      update({ detail: top });
+      const result = await deps.local.start(sent, (patch) => update(withNote(top, patch)));
+      return withNote(top, result);
     },
   };
 }

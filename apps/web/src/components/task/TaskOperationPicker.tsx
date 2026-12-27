@@ -3,7 +3,6 @@ import {
   SAIL_START_PLANNED,
   ModelChoice as ModelChoiceSchema,
   RunnerChoice,
-  resolveOperationChoice,
   sameTaskOperationChoice,
   type TaskDetail,
   type TaskOperationChoice,
@@ -25,7 +24,14 @@ import {
   useSettingsSelect,
   useT3ModelCatalog,
 } from "~/state/queries";
-import { choiceForModel, inheritText, pickerValue, runsSuffix, t3Choice } from "./taskOperationPicker.logic";
+import {
+  choiceForModel,
+  inheritRunner,
+  inheritText,
+  pickerValue,
+  runsSuffix,
+  t3Choice,
+} from "./taskOperationPicker.logic";
 
 /** The automation whose runs an operation is, when one is: custom automations each have their own. */
 const AUTOMATION_OF: Record<TaskOperationId, string | null> = {
@@ -91,8 +97,7 @@ export function TaskOperationPicker({
   const automationModel = ModelChoiceSchema.safeParse(config?.modelChoice).data;
   const inherited = { task, automation: [automationModel] };
   const configured = config ? (RunnerChoice.safeParse(config.runner).data ?? null) : null;
-  // A provider's model runs headless whatever the automation's runner (the server's effectiveRunner).
-  const runner = configured && resolveOperationChoice(op, inherited, settings).explicit ? "headless" : configured;
+  const runner = inheritRunner(op, inherited, settings, configured);
   const detail = inheritDetail(op, inherited, settings);
   const t3Reason = t3Ready
     ? null

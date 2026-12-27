@@ -198,9 +198,11 @@ export function effectiveRunner(
   };
 }
 
-/** Adds a note above whatever detail a run records, as the run's first line. */
+/** Adds a note above whatever detail a run records, as the run's first line, unless it has it already. */
 export const withNote = <P extends { detail?: string | null | undefined }>(note: string, patch: P): P =>
-  patch.detail !== undefined ? { ...patch, detail: [note, patch.detail].filter(Boolean).join("\n") } : patch;
+  patch.detail !== undefined && !patch.detail?.split("\n").includes(note)
+    ? { ...patch, detail: [note, patch.detail].filter(Boolean).join("\n") }
+    : patch;
 
 /**
  * Starts a run with `note` (effectiveRunner's, null for none) as the first line of its detail. A nudge gets it only

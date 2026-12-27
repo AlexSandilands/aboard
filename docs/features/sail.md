@@ -3144,8 +3144,9 @@ that says:
 3. The automation's runner.
 
 The runner applies it after the needs-headless check, so a run held to read-only or given tools stays headless on the automation's model (`runContext` leaves the task's
-pick out for it). The server, sending a task's run to its machine, applies it first and writes that line itself,
-so an older machine gets it right too. A machine's runnerWork sends the run to its local runner with `runnerDecided`, so the pick
+pick out for it). The server, sending a task's run to its machine, applies it first and
+sends that line along (`headlessNote`), so a restart of Cortex doesn't lose it; for an older machine it adds the line to
+what the machine reports. A machine's runnerWork sends the run to its local runner with `runnerDecided`, so the pick
 isn't applied a second time over a headless fallback it chose because its T3 Code can't take the run. Fix PRs' live-thread
 nudge and Review PRs' hand-off ignore the task's `prFix` pick and go by the automation's runner alone: the pick says
 how a session of Fix PRs' own runs, and a nudge into the task's live T3 thread keeps that thread and its model.

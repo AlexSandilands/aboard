@@ -143,6 +143,14 @@ describe("a run on a machine", () => {
     );
   });
 
+  it("keeps the reason Cortex sent it headless in its own detail, which a restart of Cortex reads again", async () => {
+    const { start } = setup();
+    const headlessNote = "Ran headless, not in T3 Code: its model, haiku, is set to run on Claude Code.";
+    const { result, patches } = await start({ options: { runner: "headless" }, headlessNote });
+    expect(patches.map((p) => p.detail)).toEqual([headlessNote, `${headlessNote}\nModel: haiku`]);
+    expect(result.detail).toBe(`${headlessNote}\nModel: haiku`);
+  });
+
   it("doesn't ask T3 Code about a run that is headless anyway", async () => {
     const { sent, asked, start } = setup("its T3 Code isn't connected");
     const headless = await start({ options: { runner: "headless" } });

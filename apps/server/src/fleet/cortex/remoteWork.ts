@@ -1182,6 +1182,7 @@ export function createRemoteWork(deps: {
       request: {
         ...sent,
         options: { ...request.options, ...options },
+        ...(note ? { headlessNote: note } : {}),
         ...(task ? { carriedTask: task } : {}),
         ...carriedSkills(machine.id, request.skill),
         ...(userMcpServers(request.tools ?? [], BRAND.id).length > 0
@@ -1220,7 +1221,7 @@ export function createRemoteWork(deps: {
         if (patch.model) model = patch.model;
         update(patch);
       };
-      // The machine is told headless, so why it is falls to Cortex to say.
+      // The machine says why itself, from the request (headlessNote); this is for one too old to.
       const result = await notingHeadless(
         note,
         request,

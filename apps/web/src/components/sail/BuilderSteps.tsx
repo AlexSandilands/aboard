@@ -10,6 +10,7 @@ import {
   describeCustomTrigger,
   INHERIT,
   inputEnvName,
+  PROVIDER_MODEL_HEADLESS,
   type SailAutomation,
   type ModelChoice,
   type OperationNeed,
@@ -618,7 +619,7 @@ function AgentDetails({ form, patch, setForm, projects, automation }: StepProps)
               hint={
                 isSchedule
                   ? "Inherit takes the Light tier, as a scheduled agent has no task."
-                  : "Inherit takes the task's own model, or the Light tier without one."
+                  : `Inherit takes the task's own model, or the Light tier without one. ${PROVIDER_MODEL_HEADLESS}`
               }
             >
               <ActionModelPicker
