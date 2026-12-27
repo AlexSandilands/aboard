@@ -25,12 +25,13 @@ import {
   defaultDeps as serviceDeps,
   runServiceCommand,
   runnerIsServices,
+  servicePath,
   servicePid,
   serviceRunning,
   stopCommand,
   type ServiceDeps,
 } from "./cli.ts";
-import { withServiceSettings } from "./installedService.ts";
+import { ofInstalledService } from "./installedService.ts";
 import { ownCortex } from "./setup.ts";
 import { dataIsNewer } from "./supervisor.ts";
 
@@ -75,10 +76,14 @@ const othersRunner = async ({ service }: JoinHereDeps): Promise<string | null> =
   return url && !(await runnerIsServices(service)) ? url : null;
 };
 
-/** Whether nothing runs on the service's runner, which each run is a process of. A runner too old to join can't be asked. */
+/**
+ * Whether nothing runs on the running service, which each run is a child process of. Asked of the OS: its runner is too old
+ * to say, or doesn't answer.
+ */
 async function runsNothing(service: ServiceDeps): Promise<boolean> {
   const pid = servicePid(service);
   if (pid === null) return false;
+  if (pid === 0) return true;
   for (let look = 0; look < IDLE_LOOKS; look++) {
     if (look > 0) await service.sleep(IDLE_LOOK_MS);
     const { status } = service.run("pgrep", ["-P", String(pid)]);
@@ -148,13 +153,19 @@ interface Checked {
   othersRunner: string | null;
   /** Joined already: only its runner is missing. */
   bound: Served | null;
-  /** The service has to be installed, or started again: it runs no runner, or one too old to join that runs nothing. */
+  /** The service has to be installed, or started again, which it never is while something may run on it. */
   install: boolean;
 }
 
 /** Throws a Refusal when this computer may not join the board at `url`, or has nothing to do for it. Changes nothing. */
 async function check(url: string, deps: JoinHereDeps): Promise<Checked> {
   const { service } = deps;
+  if (serviceRunning(service) && !service.exists(servicePath(service))) {
+    throw new Refusal(
+      `The background service is running here, but its file isn't at ${servicePath(service)}, so which runner it runs ` +
+        "can't be told. Paste the line in a shell with the XDG_CONFIG_HOME it was installed with.",
+    );
+  }
   const connection = deps.connection();
   if (
     service.switches().cortex ||
@@ -187,10 +198,11 @@ async function check(url: string, deps: JoinHereDeps): Promise<Checked> {
   if (runner && !tooOld) return { othersRunner: null, bound, install: false };
   const cant = deps.dataRefusal() ?? cantInstall(service);
   if (cant) throw new Refusal(cant);
-  if (tooOld && !(await runsNothing(service))) {
+  // Also with no runner answering: a busy one may only be slow to.
+  if (serviceRunning(service) && !(await runsNothing(service))) {
     throw new Refusal(
-      `The runner here ${tooOld}, and updating it now could end what runs on it. Paste the line again when nothing ` +
-        `does. To end it now instead, run \`${stopCommand(service)}\` first.`,
+      `The runner here ${tooOld ?? "doesn't answer"}, and starting it again now could end what runs on it. Paste the ` +
+        `line again when nothing does. To end it now instead, run \`${stopCommand(service)}\` first.`,
     );
   }
   return { othersRunner: null, bound, install: true };
@@ -277,7 +289,7 @@ export function dataRefusal(dataDir: string, env: NodeJS.ProcessEnv): string | n
 }
 
 function defaultDeps(): JoinHereDeps {
-  const env = withServiceSettings();
+  const env = ofInstalledService();
   const service = serviceDeps(env);
   const { dataDir } = service;
   return {

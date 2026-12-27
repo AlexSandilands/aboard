@@ -51,6 +51,10 @@ interface Computer {
   credentialWorks?: boolean | null;
   /** The boards that answer at an address, instead of the one at every address. */
   boards?: Record<string, string>;
+  /** The service runs, but its file isn't where this shell looks. */
+  noServiceFile?: boolean;
+  /** launchd has the agent loaded, and it has ended. */
+  ended?: boolean;
   /** Only the desktop app is installed. */
   noCommand?: boolean;
 }
@@ -86,14 +90,18 @@ function computer(state: Computer = {}) {
         return { status: args.at(-1) === "100" ? (state.pgrep ?? 1) : 2, stdout: "", stderr: "" };
       // The agent itself, not the user's desktop session.
       if (/launchctl print .*\//.test(line) && line.includes(`${BRAND.id}.runner`)) {
-        return { status: active ? 0 : 113, stdout: "\tstate = running\n\tpid = 100\n", stderr: "" };
+        return {
+          status: active ? 0 : 113,
+          stdout: state.ended ? "\tstate = not running\n" : "\tstate = running\n\tpid = 100\n",
+          stderr: "",
+        };
       }
       return { status: 0, stdout: "yes", stderr: "" };
     },
     writeFile: (path, contents) => void files.set(path, contents),
     mkdir: () => {},
     removeFile: (path) => void files.delete(path),
-    exists: (path) => files.has(path),
+    exists: (path) => files.has(path) || (active && !state.noServiceFile),
     readFile: (path) => files.get(path) ?? null,
     runnerUrl: async () => (runner ? RUNNER : null),
     runnerPid: async () => (runner ? (runner.service ? 100 : 200) : null),
@@ -192,6 +200,26 @@ describe("a computer that may join", () => {
       }
     },
   );
+
+  it.each<[string, Computer]>([
+    ["doesn't answer", { serviceActive: true }],
+    ["is switched off", { serviceActive: true, switches: { runner: false } }],
+  ])("starts the service again when its runner %s only once nothing runs on it", async (_, state) => {
+    const idle = computer(state);
+    expect(await idle.joins()).toBe(0);
+    expect(idle.changes.filter((change) => change !== "switches")).toEqual(["service started", JOINED]);
+    const busy = computer({ ...state, pgrep: 0 });
+    expect(await busy.check()).toBe(1);
+    expect(await busy.joins()).toBe(1);
+    expect(busy.changes).toEqual([]);
+    expect(busy.lines.at(-1)).toContain("doesn't answer, and starting it again now could end what runs on it");
+  });
+
+  it("starts a launchd agent again that is loaded and has ended", async () => {
+    const { joins, changes } = computer({ platform: "darwin", serviceActive: true, ended: true, pgrep: 0 });
+    expect(await joins()).toBe(0);
+    expect(changes).toEqual(["service started", JOINED]);
+  });
 
   it("joins with a runner that isn't the service's, and installs nothing beside it", async () => {
     // The desktop app's, of a version of its own.
@@ -374,6 +402,7 @@ describe("a computer that may not join", () => {
       { runner: { version: "0.0.0-app", service: false, tooOld: true } },
       "too old to join by itself. Update it",
     ],
+    ["runs a service whose settings can't be found", { serviceActive: true, noServiceFile: true }, "XDG_CONFIG_HOME"],
     ["has data a newer version wrote", { dataRefusal: "A newer version has run here." }, "A newer version"],
     ["has no systemd for the user", { fails: ["systemctl --user show-environment"] }, "systemd doesn't answer"],
     ["is a Mac without a desktop session", { platform: "darwin", fails: ["launchctl print gui/"] }, "desktop session"],

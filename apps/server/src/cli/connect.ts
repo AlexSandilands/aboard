@@ -13,6 +13,7 @@ import {
   SERVER_LAUNCHER_NAME,
   brandEnv,
   machineProtocolCompatible,
+  shellWord,
   type PairedBoard,
 } from "@repo/contracts";
 import { runnerCommandConfig, runnerCommandHome, serviceRunnerHome, type Config } from "../config.ts";
@@ -22,7 +23,8 @@ import { createConnectionFile, credentialId } from "../fleet/runner/connectionFi
 import { JoinError, joinBoard } from "../fleet/runner/join.ts";
 import { boardAddress, FleetClientError, safeBoardAddresses } from "../fleet/shared/addresses.ts";
 import { messageOf } from "../integrations/util.ts";
-import { withServiceSettings } from "../osService/installedService.ts";
+import { ofInstalledService } from "../osService/installedService.ts";
+import { keptEnv } from "../osService/keptEnv.ts";
 import { runningServer } from "../serverFile.ts";
 import { looksLikeJoinCode } from "../services/access/oneTimeCode.ts";
 
@@ -56,15 +58,19 @@ export function connectCommand(args: string, homeDir: string, env: NodeJS.Proces
 
 /** How to start the runner in the config's folder, which the background service may not run. */
 function howToStart({ homeDir, port }: Config): string {
-  const install = `\`${SERVER_LAUNCHER_NAME} service install\``;
-  if (relative(serviceRunnerHome(), homeDir) === "")
-    return `It does so once the runner runs here: ${install} starts it.`;
-  // An install gives the service the settings of the shell it is run in, so that shell needs the ones it has.
-  const settings = `with ${brandEnv("HOME")} set to ${homeDir} and ${brandEnv("PORT")} to ${port}`;
-  return relative(serviceRunnerHome(withServiceSettings()), homeDir) === ""
-    ? `It does so once the runner runs here: ${install}, ${settings}, starts it.`
-    : `It does so once the runner in ${homeDir} runs, which isn't the background service's. Start it with ` +
-        `\`${SERVER_LAUNCHER_NAME} --runner\`, ${settings}.`;
+  const service = ofInstalledService();
+  const home = brandEnv("HOME");
+  if (relative(serviceRunnerHome(service), homeDir) !== "") {
+    return (
+      `It does so once the runner in ${homeDir} runs, which isn't the background service's. Start it with ` +
+      `\`${SERVER_LAUNCHER_NAME} --runner\`, with ${home} set to ${homeDir} and ${brandEnv("PORT")} to ${port}.`
+    );
+  }
+  // An install gives the service the settings of the shell it runs in, so the command brings those that shell lacks.
+  const settings = { ...(process.env[home]?.trim() ? { [home]: homeDir } : {}), ...keptEnv(service) };
+  const missing = Object.entries(settings).filter(([key, value]) => process.env[key] !== value);
+  const given = missing.map(([key, value]) => `${key}=${shellWord(value)} `).join("");
+  return `It does so once the runner runs here: \`${given}${SERVER_LAUNCHER_NAME} service install\` starts it.`;
 }
 
 /** A refusal to say to the user, as it stands. */

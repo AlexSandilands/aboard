@@ -10,6 +10,7 @@ import {
   MACHINE_PROTOCOL_VERSION,
   SERVER_LAUNCHER_NAME,
   brandEnv,
+  shellWord,
 } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultHomeDir, runnerCommandConfig, serviceConfigs, type Config } from "../config.ts";
@@ -47,6 +48,22 @@ const connection = (name: string) => ({
   token: "id.secret",
   board: { instanceId: randomUUID(), name },
 });
+
+/** Connects to a board that takes any credential, with no runner running. */
+const connectTo = (config: Config) => {
+  const info = {
+    id: BRAND.id,
+    protocolVersion: MACHINE_PROTOCOL_VERSION,
+    board: { instanceId: randomUUID(), name: "Work" },
+    device: { id: randomUUID(), name: "engine" },
+  };
+  vi.stubGlobal("fetch", async () => Response.json(info));
+  return runConnectCommand(["http://127.0.0.1:1"], {
+    config,
+    readSecret: () => Promise.resolve({ secret: "id.secret", shown: false }),
+    out: (line) => void said.push(line),
+  });
+};
 
 describe("the runner connect is about", () => {
   const place = (vars: Record<string, string>) => {
@@ -88,11 +105,32 @@ describe.skipIf(process.platform === "win32")(
     let own: string;
     beforeEach(() => {
       own = join(user, "own");
-      const environment = { PATH: "/usr/bin", [brandEnv("HOME")]: own, [brandEnv("PORT")]: "4555" };
+      installed({ [brandEnv("HOME")]: own, [brandEnv("PORT")]: "4555" });
+    });
+    const installed = (settings: Record<string, string>) => {
+      const environment = { PATH: "/usr/bin", ...settings };
       const at = { platform: process.platform, userHome: homedir(), env: {} };
       const file = serviceFileOf({ command: ["/opt/x"], environment, logFile: "/l" }, at);
       mkdirSync(dirname(file.path), { recursive: true });
       writeFileSync(file.path, file.contents);
+    };
+
+    it("says to start the service with the settings it has, which a plain install would drop", async () => {
+      const [home, port] = [brandEnv("HOME"), brandEnv("PORT")];
+      const howTo = async () => {
+        said.length = 0;
+        await runConnectCommand(["stop"]);
+        expect(await connectTo(runnerCommandConfig())).toBe(0);
+        return /`(.*service install)`/.exec(said.join("\n"))?.[1];
+      };
+      const install = `${SERVER_LAUNCHER_NAME} service install`;
+      expect(await howTo()).toBe(`${home}=${shellWord(own)} ${port}=4555 ${install}`);
+      // The default folder, and only the port is its own.
+      installed({ [port]: "4555", [brandEnv("RELEASE_URL")]: "http://files.test/a b" });
+      expect(await howTo()).toBe(`${port}=4555 ${brandEnv("RELEASE_URL")}='http://files.test/a b' ${install}`);
+      vi.stubEnv(brandEnv("RELEASE_URL"), "http://files.test/a b");
+      vi.stubEnv(port, "4555");
+      expect(await howTo()).toBe(install);
     });
 
     it("is about the service's runner, unless the shell names another", () => {
@@ -167,22 +205,6 @@ describe("what connect and setup say to run next, with only RUNNER_HOME set", ()
     vi.stubEnv(brandEnv("RUNNER_HOME"), named);
     vi.stubEnv(brandEnv("RUNNER_PORT"), "5002");
   });
-
-  /** Connects to a board that takes any credential, with no runner running. */
-  const connectTo = (config: Config) => {
-    const info = {
-      id: BRAND.id,
-      protocolVersion: MACHINE_PROTOCOL_VERSION,
-      board: { instanceId: randomUUID(), name: "Work" },
-      device: { id: randomUUID(), name: "engine" },
-    };
-    vi.stubGlobal("fetch", async () => Response.json(info));
-    return runConnectCommand(["http://127.0.0.1:1"], {
-      config,
-      readSecret: () => Promise.resolve({ secret: "id.secret", shown: false }),
-      out: (line) => void said.push(line),
-    });
-  };
 
   it("starts the runner that was connected, not the background service's", async () => {
     expect(await connectTo(runnerCommandConfig())).toBe(0);

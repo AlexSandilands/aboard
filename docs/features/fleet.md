@@ -137,7 +137,11 @@ release it has just downloaded and checked, whose hidden command `join-here` mak
 that: its runner joins as it is, and Cortex [updates it](#updates) once its runs have ended, to the release the script
 has put in place. One from before runners connected by themselves (no `GET /api/connection`) can't join first. It is
 updated by the line when nothing runs on it, which shows as a process with no children (`pgrep -P`, looked at a few times
-as the runner starts short commands too); otherwise the line stops and says to paste it again later.
+as the runner starts short commands too); otherwise the line stops and says to paste it again later. The same goes for
+a running service whose runner doesn't answer, which may only be busy.
+
+**Which folder** is the installed service's, whatever the shell names (`ofInstalledService`): it is the one service this
+computer has, so its connection is the one to look at. A running service whose file isn't found stops the line.
 
 **Whose the runner is** goes by its process: the service holds its runner in its own, so the service's main pid is the
 one in the runner's `server.json` (`runnerIsServices` in `osService/cli.ts`). That the service runs isn't enough: it
@@ -148,6 +152,7 @@ runs on with its runner switched off, and while the desktop app's runner is on t
 | Has nothing                                                           | Installs and joins                                                                                          |
 | Has the service, on this version                                      | Only joins; the runner isn't restarted                                                                      |
 | Has the service, on an older version                                  | Only joins; Cortex updates it once its runs have ended                                                      |
+| Has it running, with a runner that doesn't answer                     | Starts it again, keeping its settings, and joins; when something may run on it, stops                      |
 | Has it on a version too old to connect by itself                      | Updates it, keeping its settings (`withServiceSettings`), and joins; with runs going on, stops              |
 | Has the service, on a newer version                                   | Keeps that version and joins                                                                                |
 | Is a machine of this board already, at this address                   | Joins again as [the same machine](#joining-with-a-code)                                                     |
@@ -222,7 +227,7 @@ Both run the launcher with `--service` and restart it after a crash but not afte
 `PATH` from the shell that installed it, so the runner finds `git`, `gh` and the agent CLIs, plus the variables in the
 table above when set. A token is never written into the service file. A reinstall takes the variables of the shell it
 runs in, so run it with the values used at install (or none, for the defaults). `status`, `uninstall`, the switches,
-`setup` and `join-here` read the ones the shell doesn't have from the installed service file (`withServiceSettings` in
+and `setup` read the ones the shell doesn't have from the installed service file (`withServiceSettings` in
 `osService/installedService.ts`), so they find its runner from any shell.
 
 `install`, on Linux: writes the unit, `systemctl --user daemon-reload`, `enable`, `restart` (so a reinstall
@@ -590,7 +595,8 @@ command works on the runner `HOME` and `PORT` name, else the one `RUNNER_HOME` a
 service's, else the default (`runnerCommandConfig` in `config.ts`), so what a command says to run next works from a bare
 shell, and joining again there doesn't make a second machine; `setup` always connects the service's runner, which doesn't go by `RUNNER_HOME`.
 What `connect` and `setup` tell the user to run next names the folder (`HOME` set to it) when the plain command, or the
-service, would go to another runner (`connectCommand`, `howToStart`). `connect status` and `connect stop` never make the folder or open the runner's database.
+service, would go to another runner (`connectCommand`), and an install to start the service again brings the settings it
+has that the shell lacks, such as its port (`howToStart`). `connect status` and `connect stop` never make the folder or open the runner's database.
 
 **A script** can make the credential itself (`POST /api/devices {"kind":"runner","name":"…"}`, or **Make a credential by
 hand** on the [Sign-in & devices page](cortex.md#the-devices-page)) and pipe its `token` into `connect <address>`. The machine has

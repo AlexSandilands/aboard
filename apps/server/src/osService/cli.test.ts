@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { runServiceCommand, runnerIsServices, type ServiceDeps } from "./cli.ts";
 import { LAUNCHD_LABEL, launchdPlist, serviceEnvironment, systemdUnit } from "./definitions.ts";
-import { withServiceSettings } from "./installedService.ts";
+import { ofInstalledService, withServiceSettings } from "./installedService.ts";
 
 const LAUNCHER = `/opt/runner/current/bin/${BRAND.id}-server`;
 
@@ -112,6 +112,15 @@ describe("the settings in a service file", () => {
       writeFileSync(unit.path, unit.contents);
       expect(withServiceSettings(bare)).toEqual({ ...bare, [home]: join(config, "mine"), [port]: "4555" });
       expect(withServiceSettings({ ...bare, [port]: "4600" })[port]).toBe("4600");
+      // What is about the service itself is never about the folder another shell names.
+      const other = { ...bare, [home]: join(config, "other"), [port]: "4600" };
+      expect(withServiceSettings(other)).toEqual(other);
+      expect(ofInstalledService(other)).toEqual({ ...other, [home]: join(config, "mine") });
+      const usual = systemdUnit({ command: ["/opt/x"], environment: { PATH: "/service" }, logFile: "/l" }, config);
+      writeFileSync(usual.path, usual.contents);
+      expect(ofInstalledService(other)).toEqual({ ...bare, [port]: "4600" });
+      rmSync(usual.path);
+      expect(ofInstalledService(other)).toEqual(other);
     },
   );
 });

@@ -79,7 +79,7 @@ function spec(deps: ServiceDeps, command: string[]): ServiceSpec {
 const serviceFile = (deps: ServiceDeps, command: string[]): ServiceFile => serviceFileOf(spec(deps, command), deps);
 
 /** The service file's path, which doesn't depend on the command. */
-const servicePath = (deps: ServiceDeps) => serviceFile(deps, []).path;
+export const servicePath = (deps: ServiceDeps) => serviceFile(deps, []).path;
 
 const supported = (platform: NodeJS.Platform) => platform === "linux" || platform === "darwin";
 
@@ -130,15 +130,20 @@ export const stopCommand = (deps: ServiceDeps): string =>
     ? `launchctl bootout ${launchdTarget(deps)}/${LAUNCHD_LABEL}`
     : `systemctl --user stop ${SYSTEMD_UNIT}`;
 
-/** The service's process, which holds the servers it runs; null when it isn't running, or the OS doesn't say. */
+/**
+ * The service's process, which holds the servers it runs: null when the OS doesn't say, and 0 when it says there is none,
+ * as of a launchd agent that is loaded and has ended.
+ */
 export function servicePid(deps: ServiceDeps): number | null {
-  const found =
-    deps.platform === "darwin"
-      ? /^\s*pid = (\d+)$/m.exec(
-          deps.run("launchctl", ["print", `${launchdTarget(deps)}/${LAUNCHD_LABEL}`]).stdout,
-        )?.[1]
-      : deps.run("systemctl", ["--user", "show", SYSTEMD_UNIT, "--property=MainPID", "--value"]).stdout;
-  return Number(found?.trim()) || null;
+  if (deps.platform === "darwin") {
+    const { stdout } = deps.run("launchctl", ["print", `${launchdTarget(deps)}/${LAUNCHD_LABEL}`]);
+    const pid = /^\s*pid = (\d+)$/m.exec(stdout)?.[1];
+    if (pid) return Number(pid);
+    const state = /^\s*state = (.+)$/m.exec(stdout)?.[1];
+    return state && state !== "running" ? 0 : null;
+  }
+  const { stdout } = deps.run("systemctl", ["--user", "show", SYSTEMD_UNIT, "--property=MainPID", "--value"]);
+  return Number(stdout.trim()) || null;
 }
 
 /**
