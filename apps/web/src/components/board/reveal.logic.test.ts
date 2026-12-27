@@ -6,6 +6,11 @@ import {
   REVEAL_EXPIRY_MS,
   revealProgressFor,
   revealScrollTarget,
+  SETTLE_FRAMES,
+  SETTLE_MAX_MS,
+  SETTLE_PINNED_MS,
+  settleReveal,
+  type SettleProgress,
   visibleFrom,
   revealStep,
 } from "./reveal.logic";
@@ -218,5 +223,48 @@ describe("visibleFrom", () => {
 
   it("ignores a lane that ends above the header's bottom", () => {
     expect(visibleFrom(50, 37, 60)).toBe(87);
+  });
+});
+
+describe("settleReveal", () => {
+  const FRAME_MS = 16;
+
+  /** Milliseconds at which the reveal ends, for a card and scroll at `place(frame)`, or null if it never does. */
+  function endsAt(place: (frame: number) => { card: number; scroll: number }, pinned = false): number | null {
+    let progress: SettleProgress = { at: null, still: 0 };
+    for (let frame = 0; frame < 200; frame++) {
+      const { card, scroll } = place(frame);
+      const at = { card: { top: card, left: 0 }, scroll: { top: scroll, left: 0 } };
+      const next = settleReveal(progress, at, { elapsed: frame * FRAME_MS, pinned });
+      if (next.done) return frame * FRAME_MS;
+      progress = next;
+    }
+    return null;
+  }
+
+  it("ends once the card and the scroll have been still for a few frames", () => {
+    expect(endsAt(() => ({ card: 300, scroll: 900 }))).toBe(SETTLE_FRAMES * FRAME_MS);
+  });
+
+  it("starts counting again when the card or the scroll moves", () => {
+    const after = (2 + SETTLE_FRAMES) * FRAME_MS;
+    expect(endsAt((frame) => ({ card: frame < 2 ? 700 : 300, scroll: 900 }))).toBe(after);
+    expect(endsAt((frame) => ({ card: 300, scroll: frame < 2 ? 900 : 1300 }))).toBe(after);
+  });
+
+  it("counts less than a pixel as still", () => {
+    expect(endsAt((frame) => ({ card: 300 + (frame % 2) * 0.4, scroll: 900 }))).toBe(SETTLE_FRAMES * FRAME_MS);
+  });
+
+  it("gives a pinned lane time to stick, even with nothing moving", () => {
+    const end = endsAt(() => ({ card: 300, scroll: 900 }), true)!;
+    expect(end).toBeGreaterThanOrEqual(SETTLE_PINNED_MS);
+    expect(end).toBeLessThan(SETTLE_PINNED_MS + FRAME_MS);
+  });
+
+  it("gives up on a card that never keeps still", () => {
+    const end = endsAt((frame) => ({ card: 300 + frame * 10, scroll: 900 }))!;
+    expect(end).toBeGreaterThanOrEqual(SETTLE_MAX_MS);
+    expect(end).toBeLessThan(SETTLE_MAX_MS + FRAME_MS);
   });
 });
