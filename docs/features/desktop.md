@@ -197,6 +197,24 @@ elsewhere ([Where the server runs](#where-the-server-runs)).
   starts a navigation that `will-navigate` has to cancel, which is thought to be what made the page's zoom jump. Use those
   two for any link that may be an app's.
 
+### When the window crashes
+
+The page runs in a process of its own, so it can die while the app goes on, which would leave a blank window
+(`windowRecovery.ts`, its rules in `windowRecovery.logic.ts`).
+
+- **A crash reloads the window** to what it showed: the board at the same address, or the app's own page. Text that
+  wasn't saved is lost. A clean exit, and anything while the app quits, is ignored.
+- **At most twice in 60 seconds**, so a page that crashes as it loads doesn't reload forever. The next crash asks in a
+  native dialog instead: **Reload**, which starts the count again, or **Open log folder**, after which it asks again, as
+  the window is still blank. In the tray it waits until the window is opened. A page loaded some other way
+  (Restart server, say) drops the question.
+- **A window that stops responding** asks **Wait** (the default) or **Reload**, and the question goes when the page
+  recovers. Chromium reports it once input has gone unanswered for 15 seconds, and the app then asks at once. One that
+  was hidden meanwhile gets 10 seconds after it is shown. After Wait it asks again in a minute. Reload kills the page's process,
+  as `forcefullyCrashRenderer` left a looping page running for many seconds on Linux; that doesn't count as a crash.
+- **`window.log`**, in the app's logs folder beside `server.log`, gets a line for each: the time, the reason, the exit
+  code and the page's origin, never its whole address (`windowLog.ts`). Past 1 MB the older half goes.
+
 ### Notifications and badges
 
 Only the board on screen is heard: a switch clears the badge and closes the last board's pop-ups (`forgetBoardSignals`),
@@ -529,6 +547,7 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | `apps/desktop/src/server.ts`                                                  | `connectServer`: probe, attach, spawn, stop                                                                                                                                    |
 | `apps/desktop/src/service.ts`                                                 | Whether the machine's background service runs this computer's Cortex or runner, and starting it                                                                                |
 | `apps/desktop/src/shell.logic.ts`                                             | Pure helpers (tested): health check, navigation, log tail, update mode and state                                                                                               |
+| `apps/desktop/src/windowRecovery.ts`, `windowRecovery.logic.ts`, `windowLog.ts` | Reloading or asking when the window's page crashes or hangs, and `window.log` |
 | `apps/desktop/src/titleBar.ts`                                                | Title bar overlay options and sync                                                                                                                                             |
 | `apps/desktop/src/loginItem.ts`                                               | Start at login: Electron's login item, or an XDG autostart entry on Linux                                                                                                      |
 | `packages/contracts/src/desktop.ts`                                           | `desktopSandboxEnv`, `readDesktopSandbox` (sandbox shell wiring and guard), the ports                                                                                          |
