@@ -981,6 +981,7 @@ epic, and one that changed after a yes included) is listed in **Start these task
 
 - Each row is ticked and shows the number, title, project, where it came from, its machine and whether Sail may merge it.
   The title opens the task; the window keeps what it showed, so opened again it still says what changed, and what came in meanwhile is unticked.
+  So is one that was answered or left the list and was flagged again.
 - **Start N tasks** sends each ticked task's `sail: true` with the version its row showed as it was ticked. The server answers with the
   task, and the window goes by its gate: "Approved 14 of 16", with the ones that changed or couldn't be saved still listed. One that left the list meanwhile
   (archived, deleted, answered elsewhere) is named too, also when no row remains.

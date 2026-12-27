@@ -10,10 +10,13 @@ import {
   startLabel,
   startResult,
   startRows,
+  stillAnswered,
   tasksToStart,
   tickableAtOnce,
   waitingTitle,
   withArrivals,
+  withDepartures,
+  withoutTicks,
   withTicks,
 } from "./startTasks.logic";
 
@@ -152,6 +155,40 @@ describe("the ticks", () => {
       [1, false, "changed"],
       [2, false, null],
     ]);
+  });
+});
+
+describe("a task flagged again during the same review", () => {
+  const opened = looksOnOpen({}, [task(1), task(2)]);
+  const again = [
+    [1, false, "new"],
+    [2, true, null],
+  ];
+
+  it("is unticked after Don't start these, also when the window closed to read another", () => {
+    // Declined, and the board hasn't said so yet.
+    const looks = withoutTicks(opened, ["t1"]);
+    const answered = { t1: "v1" };
+    expect(rowsOf([task(1), task(2)], looks, answered)).toEqual([[2, true, null]]);
+    expect(stillAnswered(answered, [task(1), task(2)])).toBe(answered);
+    // It leaves the list, and an agent flags it again at the same version: with the window open,
+    const after = stillAnswered(answered, [task(2)]);
+    expect(after).toEqual({});
+    expect(rowsOf([task(1), task(2)], withDepartures(looks, [task(2)]), after)).toEqual(again);
+    // and opened again, whether or not the page saw it go.
+    for (const kept of [looks, withDepartures(looks, [task(2)])]) {
+      expect(rowsOf([task(1), task(2)], looksOnOpen(kept, [task(1), task(2)]))).toEqual(again);
+      // The one it was left for gone too.
+      expect(rowsOf([task(1)], looksOnOpen(kept, [task(1)]))).toEqual([[1, false, "new"]]);
+    }
+  });
+
+  it("is unticked when it left the list some other way, until the owner ticks it", () => {
+    const looks = withDepartures(opened, [task(2)]);
+    expect(rowsOf([task(1), task(2)], looks)).toEqual(again);
+    expect(rowsOf([task(1, "v2"), task(2)], looks)[0]).toEqual([1, false, "changed"]);
+    expect(withDepartures(looks, [task(2)])).toBe(looks);
+    expect(rowsOf([task(1)], withTicks(looks, [task(1)], true))).toEqual([[1, true, null]]);
   });
 });
 

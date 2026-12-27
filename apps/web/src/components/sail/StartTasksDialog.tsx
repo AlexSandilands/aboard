@@ -32,9 +32,12 @@ import {
   startLabel,
   startResult,
   startRows,
+  stillAnswered,
   tasksToStart,
   tickableAtOnce,
   withArrivals,
+  withDepartures,
+  withoutTicks,
   withTicks,
   type Answered,
   type StartAnswers,
@@ -73,7 +76,9 @@ export function StartTasksDialog() {
 
   // What it shows is noted as it opens, and not before the board is there to show.
   const open = asked && board !== undefined;
-  const waiting = open ? tasksToStart(board.tasks) : [];
+  // Also while the owner is away reading one: a task that leaves the list meanwhile and comes back is asked for anew.
+  const watching = board !== undefined && (open || Object.keys(looks).length > 0);
+  const waiting = watching ? tasksToStart(board.tasks) : [];
   const [wasOpen, setWasOpen] = useState(false);
   if (open !== wasOpen) {
     setWasOpen(open);
@@ -83,9 +88,13 @@ export function StartTasksDialog() {
       setLeft(null);
       setHeld(null);
     }
-  } else if (open && held === null) {
-    const noted = withArrivals(looks, waiting);
+  } else if (watching && busy === null) {
+    // Not while answers are on their way: a row that couldn't be saved keeps its tick.
+    const kept = withDepartures(looks, waiting);
+    const noted = open && held === null ? withArrivals(kept, waiting) : kept;
     if (noted !== looks) setLooks(noted);
+    const unsettled = stillAnswered(answered, waiting);
+    if (unsettled !== answered) setAnswered(unsettled);
   }
 
   const rows = held ?? startRows(waiting, looks, answered);
@@ -134,6 +143,12 @@ export function StartTasksDialog() {
       close();
       return;
     }
+    setLooks((was) =>
+      withoutTicks(
+        was,
+        done.map((t) => t.id),
+      ),
+    );
     setAnswered((was) => ({ ...was, ...Object.fromEntries(done.map((t) => [t.id, t.gate?.version ?? null])) }));
     setHeld(null);
     if (outcome.problem) setLeft({ kind, answers });

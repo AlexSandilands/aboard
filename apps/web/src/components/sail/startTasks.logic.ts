@@ -25,7 +25,7 @@ interface Look {
   version: string | null;
   merges: boolean;
   ticked: boolean;
-  /** It came in while the window was open, and the owner hasn't ticked or unticked it. */
+  /** It came in, or left the list and came back, since the window opened, and the owner hasn't ticked or unticked it since. */
   arrived?: boolean;
 }
 
@@ -45,7 +45,7 @@ const lookAt = (task: TaskSummary, ticked: boolean): Look => ({
  */
 export function looksOnOpen(kept: StartLooks, waiting: readonly TaskSummary[]): StartLooks {
   const back = waiting.filter((task) => task.id in kept);
-  if (back.length > 0) return withArrivals(Object.fromEntries(back.map((task) => [task.id, kept[task.id]!])), waiting);
+  if (back.length > 0) return withArrivals(withDepartures(kept, waiting), waiting);
   return Object.fromEntries(waiting.map((task) => [task.id, lookAt(task, true)]));
 }
 
@@ -57,6 +57,27 @@ export function withArrivals(looks: StartLooks, waiting: readonly TaskSummary[])
   const arrivals = waiting.filter((task) => !(task.id in looks));
   if (arrivals.length === 0) return looks;
   return { ...looks, ...Object.fromEntries(arrivals.map((t) => [t.id, { ...lookAt(t, false), arrived: true }])) };
+}
+
+/**
+ * Takes the tick off these for good: one flagged again after the owner answered it, or after it left the list, is another
+ * request, though its version is the same. The same object when there is nothing to take off.
+ */
+export function withoutTicks(looks: StartLooks, ids: readonly string[]): StartLooks {
+  const gone = ids.flatMap((id) => {
+    const look = looks[id];
+    return look && !look.arrived ? [[id, { ...look, ticked: false, arrived: true }] as const] : [];
+  });
+  return gone.length === 0 ? looks : { ...looks, ...Object.fromEntries(gone) };
+}
+
+/** Takes the tick off the tasks that left the list, for when they come back. */
+export function withDepartures(looks: StartLooks, waiting: readonly TaskSummary[]): StartLooks {
+  const there = new Set(waiting.map((task) => task.id));
+  return withoutTicks(
+    looks,
+    Object.keys(looks).filter((id) => !there.has(id)),
+  );
 }
 
 /** The owner ticks or unticks tasks as their rows show them now, which is what a yes is then for. */
@@ -75,6 +96,13 @@ export interface StartRow {
 
 /** Tasks already answered, by id, with the version the answer was for: gone from the list before the board says so. */
 export type Answered = Readonly<Record<string, string | null>>;
+
+/** Drops the answered ones the board has taken off the list, so one flagged again shows. The same object when none went. */
+export function stillAnswered(answered: Answered, waiting: readonly TaskSummary[]): Answered {
+  const there = new Set(waiting.map((task) => task.id));
+  const kept = Object.entries(answered).filter(([id]) => there.has(id));
+  return kept.length === Object.keys(answered).length ? answered : Object.fromEntries(kept);
+}
 
 /** The rows: the tasks waiting now, against what the owner was shown. One that started or went is simply not there. */
 export function startRows(waiting: readonly TaskSummary[], looks: StartLooks, answered: Answered = {}): StartRow[] {
