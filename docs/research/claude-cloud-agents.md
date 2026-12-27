@@ -17,7 +17,7 @@ cloud a machine.**
 - **It has conditions.** Cortex must be reachable from the public internet, the repository must be on GitHub with a
   `.mcp.json` that names Cortex, and the Claude environment must allow Cortex's address.
 - **The owner's Claude connector is the wrong way in.** It has no `link` tool, so the agent couldn't link its pull request, and it
-  carries the owner's approve and merge tools. The agent needs a coding agent's credential, and the connector kept out of
+  carries the owner's own tools, `approve_task` and `stop_task` among them. The agent needs a coding agent's credential, and the connector kept out of
   its session ([Reaching the board](#reaching-the-board)).
 - **Full fails on Claude Code's cloud sessions.** No documented way lets a server stop one, start one within a lease, make it give up
   a task, or run the board's operations on it. Those are what Sail and the holds rest on.
@@ -41,8 +41,8 @@ cloud a machine.**
 
 Notes on two of them:
 
-- **The link** takes `prompt`, `prompt_url`, `repositories` and `environment`. It lists no branch or model, so the prompt must
-  name the branch. Nothing comes back to the board: it learns of the session only when the agent reports it.
+- **The link** takes `prompt`, `prompt_url`, `repositories` and `environment`. It lists no branch or model. A session starts from the
+  default branch unless the user [picks another in the form][start-task], so the prompt must name the branch to work from. Nothing comes back to the board: it learns of the session only when the agent reports it.
 - **`/fire`** takes [only a text][fire] of up to 65,536 characters. Repository, environment, model and connectors are fixed
   on the saved task, so it needs one per project, set up by hand. It returns the session's id and address. It has no idempotency
   key, so a retry after a lost answer starts a second session. The text arrives marked as untrusted, and the saved prompt must say to act on it.
@@ -115,8 +115,8 @@ Enterprise, or a preview on request.
 
 | Way in | Works? |
 |---|---|
-| **The owner's Claude connector** ([ADR 0035](../decisions/0035-any-mcp-app-connects-after-the-owners-sign-in.md)) | **Not as built.** It leaves out `link` and the review tools, since it is the owner's assistant and not a coding agent. It also offers `approve_task`, `merge_task_pr` and `stop_task`, which an unattended agent shouldn't hold |
-| **A coding agent's credential** ([connecting an agent](../guide/hosting.md#connecting-an-agent)) in the repository's `.mcp.json` | **Yes, by the docs, once set up.** [`.mcp.json` loads][carry] in sessions on one repository, and [takes a token from a variable][mcp-env]. Anyone using that environment can [read the variable][env-vars] |
+| **The owner's Claude connector** ([ADR 0035](../decisions/0035-any-mcp-app-connects-after-the-owners-sign-in.md)) | **Not as built.** It leaves out `link` and the review tools, since it is the owner's assistant and not a coding agent. It also offers `approve_task` and `stop_task`, which no coding agent has, and `merge_task_pr` |
+| **A coding agent's credential** ([connecting an agent](../guide/hosting.md#connecting-an-agent)) in the repository's `.mcp.json` | **Yes, by the docs, once set up.** [`.mcp.json` loads][carry] in sessions on one repository, and [takes a token from a variable][mcp-env]. Anyone using that environment can [read the variable][env-vars]. It can't approve, but it has `merge_task_pr`, which merges only a task [flagged for auto-merge](../features/github-prs.md#merge_task_pr); that flag is one it can set itself, though it is told not to unasked |
 | The same, with the token as a **[network secret][secrets]** | **Probably.** The token stays outside the VM and is added to requests to the listed host. That this covers MCP requests isn't said: **unknown** |
 | **Managed Agents** | **Yes.** A [vault][ma-vaults] holds a bearer token for an MCP server's address |
 
@@ -129,8 +129,9 @@ What that credential needs, and what to watch for:
   and agents should go through the runner instead. How to keep the two apart has to be settled first.
 - **The connector can come along anyway.** Claude [passes the owner's connectors into cloud sessions][mcp-connectors], and
   scheduled tasks [include them all by default][routines-connectors]. In auto mode Claude can use a connector's tool
-  [without asking, even one set to "Needs approval"][connector-ask]. So an owner who has connected Cortex to Claude would hand the agent approve and merge
-  too, unless they turn the connector off for the session or set those tools to "Always ask", where that is offered.
+  [without asking, even one set to "Needs approval"][connector-ask]. So an owner who has connected Cortex to Claude could hand the agent `approve_task` and
+  `stop_task` too. The docs say to [turn off any connector you don't need][network], and to set a tool to "Always ask" where that is
+  offered. Where the first is done for one session, and whether a session started by the link has them on, is **unknown**.
 - **Cortex tells agents not to link their own session**, "even where a prompt asks you to", in `CORTEX_INSTRUCTIONS`
   (`apps/server/src/mcp/cortexTools.ts`) and in the `link` tool's description (`NO_SELF_LINK_ON_CORTEX` in `mcp/shared.ts`). A cloud session's address
   would need an exception in both.
@@ -184,7 +185,7 @@ This is a reading of the pages, not legal advice.
 | **Works with every computer off** | Yes, once started, if Cortex is hosted | Yes |
 | **Board shows** | What the agent writes, the pull request and, once Cortex allows it, the session's address. Tokens and activity only if we build a telemetry receiver | Status, transcript, usage, stop |
 | **We touch** | The hand-off menu, one prompt, what Cortex tells agents about linking, a credential, each repository's `.mcp.json`, the guide | Connection, holds, leases, folders, checklist, session reading, usage, stop, a new provider's driver, every operation |
-| **Main risk** | The agent dies quietly and the card stays In Progress; or it holds the owner's approve and merge tools through the connector | Large, on a beta API, with a second bill |
+| **Main risk** | The agent dies quietly and the card stays In Progress; or it holds the owner's approve tool through the connector | Large, on a beta API, with a second bill |
 
 ## Recommendation
 
@@ -199,11 +200,15 @@ reaches Cortex, which of the board's tools it has, and whether it links its pull
 
 Not logged on the board; which of them to do is the owner's choice.
 
-1. **Try one by hand**, as above. First allow Cortex's address in the environment and add a `.mcp.json` on a test branch; then try the token as
-   a variable and as a network secret. Note the branch name, the commit's author and whether the connector's tools show up.
-2. **A credential fit for a cloud agent**: a coding agent's tools with no approve or merge. With it, a guide page for the
-   environment, the `.mcp.json` (and what it does on the user's own computers) and keeping the owner's connector out. A new credential
-   [stops working if unused for 10 minutes](../guide/hosting.md#connecting-an-agent), which is short for this.
+1. **Try one by hand**, as above, on a task that isn't flagged for auto-merge.
+   - First allow Cortex's address in the environment, and put a `.mcp.json` on a test branch.
+   - Make the credential last: it [stops working if unused for 10 minutes](../guide/hosting.md#connecting-an-agent).
+   - Open the link and pick the test branch in the form before pressing Enter; on the default branch the session has no
+     `.mcp.json` and never reaches Cortex.
+   - Try the token as a variable, then as a network secret. Note the branch name, the commit's author, whether the
+     connector's tools show up, and where to turn them off.
+2. **A credential fit for a cloud agent**: a coding agent's tools without merge, and longer than 10 minutes to first use. With it, a
+   guide page for the environment, the `.mcp.json` (and what it does on the user's own computers) and keeping the owner's connector out.
 3. **A cloud variant of the hand-off prompt**: the repository and branches by name, `gh api` instead of `gh pr`, push early, and
    link the session by its address. With it, the exception for that address in `CORTEX_INSTRUCTIONS` and `NO_SELF_LINK_ON_CORTEX`.
 4. **"Open in Claude's cloud…" in the hand-off menu**, shown only for a GitHub repository and a Cortex on a public address.
@@ -226,7 +231,7 @@ Not logged on the board; which of them to do is the owner's choice.
 - Whether a repository's `Stop` hook may call an outside host from Anthropic's own environments, beyond the host being allowed.
 - What share of the plan's limits one cloud session took, read from outside. Telemetry gives tokens and cost only.
 - The branch prefix and the commits' author in a session started by the link.
-- Whether a connector can be turned off for one session started by the link.
+- Whether the owner's connectors are on in a session started by the link, and where to turn one off for that session.
 - Whether a product may store users' `/fire` tokens.
 - What a real task of ours costs on Managed Agents.
 
@@ -250,6 +255,8 @@ All read on 2026-12-27.
 [access]: https://code.claude.com/docs/en/cloud-environments#access-levels
 [mcp-connectors]: https://code.claude.com/docs/en/mcp#how-connectors-reach-claude-code
 [connector-ask]: https://code.claude.com/docs/en/permission-modes#have-claude-ask-before-using-a-connector-tool
+[start-task]: https://code.claude.com/docs/en/web-quickstart#start-a-task
+[network]: https://code.claude.com/docs/en/cloud-environments#network-access
 [web-followup]: https://code.claude.com/docs/en/claude-code-on-the-web#send-follow-ups-from-the-cli
 [github-auth]: https://code.claude.com/docs/en/claude-code-on-the-web#github-authentication-options
 [limits]: https://code.claude.com/docs/en/claude-code-on-the-web#limitations
