@@ -14,6 +14,7 @@ import {
   SESSION_INTERVAL_MS,
   SESSION_POLL_TIMEOUT_MS,
   sessionKey,
+  shareSessionReads,
   START_TIME_TTL_MS,
   type AgentSessionServices,
   type LockHolders,
@@ -131,6 +132,28 @@ describe("Claude Code session status", () => {
     const out = await reader.read([claude(A), claude(B)]);
     expect(out.get(sessionKey(claude(A)))).toEqual({ status: "busy", inApp: true });
     expect(out.get(sessionKey(claude(B)))).toEqual({ status: "idle", inApp: false });
+  });
+
+  it("reads once for the boards that ask together, and gives each only the sessions it asked for", async () => {
+    const home = tempHome();
+    home.claudeFile(100, { sessionId: A, status: "busy" });
+    home.claudeFile(200, { sessionId: B, status: "idle" });
+    const inner = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([100, 200]).probe });
+    const asked: number[] = [];
+    const reader = shareSessionReads({
+      ...inner,
+      read: (refs) => {
+        asked.push(refs.length);
+        return inner.read(refs);
+      },
+    });
+    const [work, play] = await Promise.all([reader.read([claude(A)]), reader.read([claude(A), claude(B)])]);
+    expect(asked).toEqual([2]);
+    expect([...work.keys()]).toEqual([sessionKey(claude(A))]);
+    expect([...play.keys()]).toEqual([sessionKey(claude(A)), sessionKey(claude(B))]);
+    // A later question gets a later answer.
+    home.claudeFile(200, { sessionId: B, status: "busy" });
+    expect((await reader.read([claude(B)])).get(sessionKey(claude(B)))?.status).toBe("busy");
   });
 
   it("says not running for a stale file whose pid is gone, or no file at all", async () => {

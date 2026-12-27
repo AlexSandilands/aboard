@@ -21,6 +21,9 @@ import {
   type ServerPlatform,
 } from "../../../packages/contracts/src/fleet/runnerInstall.ts";
 
+/** The licences of the packages in the bundle, which esbuild puts beside it. */
+const LEGAL_FILE = "server.mjs.LEGAL.txt";
+
 /** The Node release every tarball carries. Bump it with the checksums below, from its SHASUMS256.txt. */
 export const NODE_VERSION = "24.22.3";
 
@@ -126,6 +129,7 @@ export async function buildServerTarballs(options: {
       mkdirSync(join(root, "bin"), { recursive: true });
       mkdirSync(join(root, "lib"));
       cpSync(join(distDir, "server.mjs"), join(root, "lib", "server.mjs"));
+      cpSync(join(distDir, LEGAL_FILE), join(root, "lib", LEGAL_FILE));
       cpSync(join(distDir, "migrations"), join(root, "lib", "migrations"), { recursive: true });
       // Beside server.mjs, where config.ts looks for it.
       cpSync(webDir, join(root, "lib", "web"), { recursive: true });

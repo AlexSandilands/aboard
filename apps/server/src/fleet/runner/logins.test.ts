@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { childEnvironment } from "../../integrations/childEnv.ts";
-import { PUSH_FAILED_CACHE_MS, PUSH_OK_CACHE_MS, createLoginDetector, type ProbeResult } from "./logins.ts";
+import {
+  LOGIN_OK_CACHE_MS,
+  PUSH_FAILED_CACHE_MS,
+  PUSH_OK_CACHE_MS,
+  createLoginDetector,
+  type ProbeResult,
+} from "./logins.ts";
 
 const ok: ProbeResult = { code: 0, stdout: "", stderr: "" };
 const failed: ProbeResult = { code: 1, stdout: "", stderr: "" };
@@ -115,9 +121,57 @@ describe("a runner's logins", () => {
     await detector.logins();
     expect(lines).toHaveLength(1);
     answers["gh auth status"] = failed;
-    now += 120_000;
+    now += LOGIN_OK_CACHE_MS;
     await detector.logins();
     expect(lines.at(-1)).toBe("[logins] gh ok → logged-out");
+  });
+
+  it("asks about a login that works every few minutes, and about one that doesn't every minute", async () => {
+    let now = 0;
+    const ran: string[] = [];
+    const detector = createLoginDetector(
+      {
+        env: {},
+        find: (command) => (["claude", "codex"].includes(command) ? `/usr/bin/${command}` : null),
+        run: (exe, args) => {
+          ran.push(`${exe.replace("/usr/bin/", "")} ${args.join(" ")}`);
+          return Promise.resolve(exe.endsWith("claude") ? ok : failed);
+        },
+      },
+      { now: () => now },
+    );
+    const asked = async () => {
+      ran.length = 0;
+      await detector.logins();
+      return ran.filter((line) => /^(claude|codex) /.test(line)).map((line) => line.split(" ")[0]);
+    };
+    expect(await asked()).toEqual(["claude", "codex"]);
+    now += 61_000;
+    expect(await asked()).toEqual(["codex"]);
+    now += LOGIN_OK_CACHE_MS;
+    expect(await asked()).toEqual(["claude", "codex"]);
+    // A new login is asked about at once.
+    detector.forget();
+    expect(await asked()).toEqual(["claude", "codex"]);
+  });
+
+  it("leaves the logins to the machine's detector, on a runner's other stores", async () => {
+    const ran: string[] = [];
+    const probes = {
+      env: {},
+      find: (command: string) => (command === "claude" ? "/usr/bin/claude" : null),
+      run: (exe: string) => {
+        ran.push(exe);
+        return Promise.resolve(ok);
+      },
+    };
+    const first = createLoginDetector(probes);
+    const second = createLoginDetector(probes, { machine: first });
+    expect(await second.logins()).toBe(await first.logins());
+    expect(ran.filter((exe) => exe.endsWith("claude"))).toHaveLength(1);
+    second.forget();
+    await first.logins();
+    expect(ran.filter((exe) => exe.endsWith("claude"))).toHaveLength(2);
   });
 });
 

@@ -123,7 +123,7 @@ export const ProjectIcon = z.discriminatedUnion("kind", [
       .trim()
       .min(1)
       .max(32)
-      .regex(/^[\p{L}\p{N}][\p{L}\p{N}\p{M}‌‍]*$/u),
+      .regex(/^[\p{L}\p{N}][\p{L}\p{N}\p{M}\u200c\u200d]*$/u),
     color: ProjectIconColor,
   }),
   // Inline so icons travel with the project row over REST/SSE with no file route or cleanup. The

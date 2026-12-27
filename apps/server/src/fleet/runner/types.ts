@@ -1,4 +1,6 @@
 import type { CortexLink } from "./cortexLink.ts";
+import type { MachineReads } from "../../integrations/machineReads.ts";
+import type { LoginDetector } from "./logins.ts";
 import type { SelfUpdater } from "./selfUpdate.ts";
 import type { SessionSharingFile } from "./sessionSharing.ts";
 import type { StoreAtWork } from "./share.ts";
@@ -22,7 +24,9 @@ export interface RunnerScope {
   /** The same, with how many of it are an agent. */
   inFlight(): InFlight;
   /** What the first store does for the whole machine; null in the first store itself. */
-  machine: { updater: SelfUpdater } | null;
+  machine: { updater: SelfUpdater; logins: LoginDetector } | null;
+  /** What the stores read of their one computer, read once for all of them; a store alone (a test's) has its own. */
+  reads?: MachineReads;
   /** Every store that is open, this one too, for what is counted across them. */
   stores(): StoreAtWork[];
   /**

@@ -491,7 +491,7 @@ describe("an automation set off by a task no machine holds", () => {
     runOn(machine.id);
     board.services.skills.add({ body: "---\nname: triage\ndescription: Triage\n---\nLook at each defect." });
     const installed: string[] = [];
-    vi.spyOn(runner.services.skillSync, "install").mockImplementation(({ skills }) => {
+    vi.spyOn(runner.services.skillSync, "install").mockImplementation(async ({ skills }) => {
       installed.push(...skills.map((s) => `${s.name}: ${s.body}`));
       // Before the agent: none has started yet.
       expect(did.agents).toEqual([]);

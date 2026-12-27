@@ -22,6 +22,8 @@ import { getPath } from "hono/utils/url";
 import { asConnected, guard } from "../../http/guard.ts";
 import { defaultRunGit } from "../../integrations/backup/backup.ts";
 import type { IntegrationOverrides } from "../../integrations/deps.ts";
+import { createMachineReads } from "../../integrations/machineReads.ts";
+import { track } from "../../integrations/loopMonitor.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import { withLogPrefix } from "../../logging.ts";
 import type { MachinePairing } from "./outward.ts";
@@ -177,6 +179,8 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     repoGate: createRepoGate(),
     ...deps.overrides,
   };
+  // One computer: its T3 Code, sessions, transcripts, CLIs and skills are read once for every board's store.
+  const reads = createMachineReads(config, overrides);
   const log = deps.log ?? overrides?.log ?? console;
   const inMemory = config.dbPath === ":memory:";
   const stores = new Map<string, Store>();
@@ -200,7 +204,14 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     boardId,
     workInFlight,
     inFlight,
-    machine: boardId === null ? null : { updater: firstStore.ctx.integrations.runnerHost.updater },
+    machine:
+      boardId === null
+        ? null
+        : {
+            updater: firstStore.ctx.integrations.runnerHost.updater,
+            logins: firstStore.ctx.integrations.runnerHost.logins,
+          },
+    reads,
     stores: () =>
       all().map((store) => ({
         boardId: store.boardId,
@@ -246,8 +257,10 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   /** The store of `boardId`, opened now if it isn't yet; made when `make`, else null for one that isn't there. */
   const open = (boardId: string, make: boolean): Store | null => {
     if (closed || dropping.has(boardId)) return null;
-    const known = stores.get(boardId);
-    if (known) return known;
+    return stores.get(boardId) ?? track("opening a board's store", () => openNow(boardId, make));
+  };
+
+  const openNow = (boardId: string, make: boolean): Store | null => {
     const folder = folderOf(boardId);
     const dbPath = inMemory ? ":memory:" : join(folder, BOARD_DB_FILE);
     const made = inMemory || !existsSync(dbPath);
@@ -318,7 +331,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     if (dropping.has(boardId)) return "That board's store is being removed already";
     dropping.add(boardId);
     try {
-      return await dropNow(boardId);
+      return await track("removing a board's store", () => dropNow(boardId));
     } finally {
       dropping.delete(boardId);
     }

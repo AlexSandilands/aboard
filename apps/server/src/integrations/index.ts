@@ -1,6 +1,7 @@
 import { dirname, join } from "node:path";
 import { createUsageSweep } from "./usage/usageSweep.ts";
-import { createLoopMonitor } from "./loopMonitor.ts";
+import { createLoopMonitor, track } from "./loopMonitor.ts";
+import { createMachineReads } from "./machineReads.ts";
 import { withMovedT3Branches } from "./agents/sessionLaunch.ts";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -243,6 +244,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       ...(overrides.driverFor ? { driverFor: overrides.driverFor } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
     });
+  const reads = deps.reads ?? createMachineReads(deps.config, overrides);
   const isRunner = deps.config.role === "runner";
   const isCortex = deps.config.role === "cortex";
   /** This server as a link made on it names it, on a runner. */
@@ -254,6 +256,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   // names no machine (one brought from an old board, by the review loop or `message_task_thread`) reaches it.
   const ownT3 = createT3Integration({
     t3Home: deps.config.t3Home,
+    reads: reads.t3,
+    timers: reads.timers,
     bus: deps.bus,
     services: deps.services,
     boardRef: ownBoardRef,
@@ -299,7 +303,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     overrides.listUserMcpServers ??
     ((provider: AgentHarness, cli: string | null, cwd = tmpdir()) =>
       listUserMcpServers(provider, { cli, cwd, userHome: deps.config.userHome }));
-  const userMcpLists = new Map<string, { at: number; list: Promise<string[] | null> }>();
+  const { userMcpLists } = reads;
   const userMcpServersOf = (
     provider: AgentHarness,
     cwd: string = tmpdir(),
@@ -374,6 +378,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     bus: deps.bus,
     dirs: deps.config.sessionDirs,
+    reader: reads.sessions,
+    timers: reads.timers,
     userHome: deps.config.userHome,
     machineId: deps.config.instanceId,
     always: deps.config.role === "runner",
@@ -453,6 +459,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     }
   };
   const agentModels = createAgentModels({
+    lists: reads.modelLists,
     onChange: providersRechecked,
     services: deps.services,
     host: overrides.terminalHost ?? systemTerminalHost,
@@ -466,6 +473,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
   });
   const providers = createProviders({
+    checks: reads.providerChecks,
     services: deps.services,
     mcpUrl: () => `http://127.0.0.1:${deps.config.port}/mcp`,
     host: overrides.terminalHost ?? systemTerminalHost,
@@ -663,7 +671,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const modelPrices = createModelPriceService({
-    cachePath: deps.config.modelPricesPath,
+    // A runner reports the tokens it counted and Cortex prices them, so it needs no list: one is several megabytes.
+    cachePath: isRunner ? null : deps.config.modelPricesPath,
     fetch: overrides.modelPricesFetch ?? ((input, init) => fetch(input, init)),
     ...(deps.server ? { list: deps.server.priceList } : {}),
     ...(overrides.now ? { now: overrides.now } : {}),
@@ -928,6 +937,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   };
   const seenAgents = createSeenAgents();
   const runnerLogins = createLoginDetector(overrides.runnerHost?.logins, {
+    machine: deps.runner?.machine?.logins,
     machineName: () => deps.services().settings.get().machineName,
     pushTargets: () =>
       deps
@@ -941,6 +951,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   });
   const runnerReadiness = createReadinessDetector(
     {
+      checks: reads.readiness,
       enabledProviders: () =>
         deps
           .services()
@@ -1162,11 +1173,14 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     const scans = AgentHarness.options
       .filter((harness) => providerActive(settings, harness))
       .map((harness) => agentModels.harness(harness));
-    Promise.all([providers.status(), ...scans]).catch((error: unknown) => {
+    track("provider checks", () => Promise.all([providers.status(), ...scans])).catch((error: unknown) => {
       (overrides.log ?? console).warn(`[providers] couldn't check the providers at start: ${messageOf(error)}`);
     });
   };
-  const usageSweep = createUsageSweep(() => deps.services().usage, overrides.log ?? console);
+  const usageSweep = createUsageSweep(() => deps.services().usage, overrides.log ?? console, {
+    timers: reads.timers,
+    turns: reads.usageTurns,
+  });
   const loopMonitor = createLoopMonitor({ log: overrides.log ?? console });
 
   const integrations: Integrations = {
@@ -1300,7 +1314,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       poller.start();
       // A runner runs no Sail of its own: Cortex decides every run and sends it as a job (ADR 0044).
       if (!isRunner) sail.start();
-      modelPrices.start();
+      if (!isRunner) modelPrices.start();
       // Review rounds live on Cortex alone (ADR 0042): its watchdog nudges, reviews or stalls them, and puts back the
       // ones a restart cut short. A runner keeps none.
       if (!isRunner) reviews.start();
@@ -1332,7 +1346,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         activityReports.start();
       }
       if (isCortex) return;
-      providers.seedFromDetection().catch((error: unknown) => {
+      track("provider detection", () => providers.seedFromDetection()).catch((error: unknown) => {
         (overrides.log ?? console).warn(`[providers] couldn't add the providers detection found: ${messageOf(error)}`);
       });
       warmTimer = setTimeout(warmProviderCaches, WARM_PROVIDERS_AFTER_MS).unref();
@@ -1351,6 +1365,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       worktrees.stop();
       usageSweep.stop();
       modelPrices.stop();
+      agentModels.close();
+      providers.close();
       fleet.stop();
       fleetSync.stop();
       sailSync.stop();

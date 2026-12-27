@@ -43,6 +43,7 @@ import type { AttachmentsService } from "../../services/attachments.ts";
 import type { LinksService, ProjectsService, SettingsService, TasksService } from "../../services/types.ts";
 import { messageOf } from "../util.ts";
 import { track } from "../loopMonitor.ts";
+import { createJoinedReads, createSharedTimers, type SharedTimers } from "../sharing.ts";
 import {
   autoLaunchSettings,
   type AutoLaunchChoice,
@@ -62,6 +63,12 @@ import type { Logger } from "../util.ts";
 
 export const DISCOVERY_INTERVAL_MS = 60_000;
 export const LIVE_INTERVAL_MS = 20_000;
+/**
+ * With no thread to follow, a connection that works is only looked at this often, to notice a token that was revoked. The
+ * whole shell is the only read that says so, and it can be half a megabyte. One that doesn't work, or a new token, is
+ * looked at on every poll.
+ */
+export const IDLE_CHECK_MS = 10 * 60_000;
 /** A working thread's usage is read at most this often; it is read again when the thread settles. */
 const USAGE_READ_MS = 60_000;
 const DISCOVERY_TIMEOUT_MS = 2_000;
@@ -308,6 +315,24 @@ export async function fetchShell(origin: string, token: string, fetchFn: FetchFn
   const parsed = ShellSnapshot.safeParse(await response.json().catch(() => null));
   if (!parsed.success) throw new ShellError("Unexpected response from T3 Code");
   return parsed.data;
+}
+
+/**
+ * What is read of this computer's T3 Code, once for every board's store on it: a caller joins a read that hasn't started
+ * yet. The answer is the whole T3 Code's, so each store picks out its own threads.
+ */
+export interface T3Reads {
+  discover(): Promise<Discovery>;
+  shell(origin: string, bearer: string): Promise<ShellSnapshot>;
+}
+
+export function createT3Reads(t3Home: string, fetchFn: FetchFn): T3Reads {
+  const discoveries = createJoinedReads<Discovery>();
+  const shells = createJoinedReads<ShellSnapshot>();
+  return {
+    discover: () => discoveries("", () => discoverT3(t3Home, fetchFn)),
+    shell: (origin, bearer) => shells(`${origin}\0${bearer}`, () => fetchShell(origin, bearer, fetchFn)),
+  };
 }
 
 // ── Pairing ──────────────────────────────────────────────────────────────
@@ -660,6 +685,9 @@ export function createT3Integration(deps: {
   log?: Logger;
   /** Poll with no browser connected: a runner has none, and its board shows the status it reads. */
   always?: boolean;
+  /** Shared with the machine's other stores, on a runner; this one's own unless set. */
+  reads?: T3Reads;
+  timers?: SharedTimers;
   /**
    * This machine, on a runner: a thread started here is linked with it (`ref.machine`), so the board knows the thread
    * is in this machine's T3 Code and reaches it through this machine.
@@ -675,6 +703,8 @@ export function createT3Integration(deps: {
   missingProject?: (project: Project) => string;
 }): T3Integration {
   const fetchFn: FetchFn = deps.fetch ?? ((input, init) => fetch(input, init));
+  const reads = deps.reads ?? createT3Reads(deps.t3Home, fetchFn);
+  const sharedTimers = deps.timers ?? createSharedTimers();
   const log = deps.log ?? console;
   const boardRef = () => deps.boardRef?.() ?? null;
   let discovery: Discovery = NOT_DETECTED;
@@ -685,7 +715,9 @@ export function createT3Integration(deps: {
   let discovered = false;
   let discovering: Promise<T3IntegrationStatus> | null = null;
   let polling: Promise<void> | null = null;
-  const timers: NodeJS.Timeout[] = [];
+  /** The last look at the live status: when, and with which token. */
+  let checked: { at: number; bearer: string } | null = null;
+  const leaveTimers: Array<() => void> = [];
 
   const token = (): string | null => {
     try {
@@ -709,7 +741,7 @@ export function createT3Integration(deps: {
   };
 
   const discover = (): Promise<T3IntegrationStatus> => {
-    discovering ??= discoverT3(deps.t3Home, fetchFn).then((next) => {
+    discovering ??= reads.discover().then((next) => {
       discovered = true;
       discovering = null;
       commit({ discovery: next });
@@ -741,10 +773,11 @@ export function createT3Integration(deps: {
       commit({});
       return { shell: null, unreachable: false };
     }
+    checked = { at: Date.now(), bearer };
     try {
       // On the clock runs end by, which never goes back (`links.readStamp`).
       const askedAt = deps.services().links.readStamp();
-      const shell = await fetchShell(discovery.origin, bearer, fetchFn);
+      const shell = await reads.shell(discovery.origin, bearer);
       askedAtOf.set(shell, askedAt);
       commit({ live: { liveStatus: "ok", error: null } });
       return { shell, unreachable: false };
@@ -804,6 +837,17 @@ export function createT3Integration(deps: {
       .services()
       .links.listByKind("t3_thread")
       .filter((link): link is ThreadLink => link.kind === "t3_thread");
+
+  /** Whether the poll has something to find out: a thread to follow, or whether the connection works. */
+  const pollDue = (): boolean => {
+    const bearer = token();
+    if (!bearer) return false;
+    if (live.liveStatus !== "ok" || checked?.bearer !== bearer || Date.now() - checked.at >= IDLE_CHECK_MS) return true;
+    const machineId = deps.machine?.().id;
+    return threadLinks().some(
+      ({ ref }) => ref.environmentId === discovery.environmentId && (!ref.machine || ref.machine.id === machineId),
+    );
+  };
 
   const pollLive = (): Promise<void> => {
     polling ??= (async () => {
@@ -1507,15 +1551,15 @@ export function createT3Integration(deps: {
     start() {
       const discoverTracked = () => void track("T3 discovery", discover);
       discoverTracked();
-      timers.push(setInterval(discoverTracked, DISCOVERY_INTERVAL_MS).unref());
-      timers.push(
-        setInterval(() => {
-          if ((deps.always || deps.bus.size > 0) && token()) void track("T3 poll", pollLive);
-        }, LIVE_INTERVAL_MS).unref(),
+      leaveTimers.push(
+        sharedTimers.every("T3 discovery", DISCOVERY_INTERVAL_MS, discoverTracked),
+        sharedTimers.every("T3 poll", LIVE_INTERVAL_MS, () => {
+          if ((deps.always || deps.bus.size > 0) && pollDue()) void track("T3 poll", pollLive);
+        }),
       );
     },
     stop() {
-      for (const timer of timers.splice(0)) clearInterval(timer);
+      for (const leave of leaveTimers.splice(0)) leave();
     },
   };
 }

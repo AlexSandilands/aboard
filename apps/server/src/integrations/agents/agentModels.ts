@@ -14,7 +14,7 @@ import {
 import type { Services } from "../../services/types.ts";
 import { claudeOutput, executableVersion, resolveExecutable, runClaude } from "./claudeCli.ts";
 import { codexModelPages } from "./codexAppServer.ts";
-import { type CacheRead, staleCache } from "../staleCache.ts";
+import { type CacheRead, createSharedCache, type SharedCache } from "../staleCache.ts";
 import { messageOf } from "../util.ts";
 import type { TerminalHost } from "../terminal.ts";
 
@@ -205,7 +205,25 @@ export interface AgentModelsService {
    * failed scan it gives that failure at once, as `status` does.
    */
   harness(harness: AgentHarness, refresh?: boolean): Promise<AgentModelsStatus>;
+  /** Hears of no more changes: the board's store closes, and the lists may be the machine's. */
+  close(): void;
 }
+
+/** Each CLI's last list, by harness and command. The stores of one runner share it, so a CLI is asked once for them all. */
+export type AgentModelLists = SharedCache<AgentModelsStatus>;
+
+const slotOf = (harness: AgentHarness, command: string): string => `${harness}\0${command}`;
+
+export const createAgentModelLists = (now: () => number = Date.now): AgentModelLists =>
+  createSharedCache((slot) => ({
+    // agy unpacks a whole runtime on each start, so its list is kept until its binary changes or a rescan is asked for.
+    ttlMs: slot.startsWith(slotOf("antigravity", "")) ? Number.POSITIVE_INFINITY : CACHE_MS,
+    now,
+    // A failed scan doesn't replace the last good list. It is kept beside it and served, rather than having every
+    // ask wait on a CLI that keeps failing, while the scan is retried behind it.
+    keep: (status) => status.error === null,
+    retryFailedMs: FAILED_RETRY_MS,
+  }));
 
 export function createAgentModels(deps: {
   services: () => Pick<Services, "settings">;
@@ -214,8 +232,12 @@ export function createAgentModels(deps: {
   now?: () => number;
   /** A scan run behind a served list found something else. */
   onChange?: () => void;
+  /** Shared with the machine's other stores, on a runner; this one's own unless set. */
+  lists?: AgentModelLists;
 }): AgentModelsService {
   const now = deps.now ?? Date.now;
+  const lists = deps.lists ?? createAgentModelLists(now);
+  const close = deps.onChange ? lists.onChange(deps.onChange) : () => {};
   const probes: AgentModelProbes = {
     resolve: (command) => {
       const h = deps.host();
@@ -279,19 +301,6 @@ export function createAgentModels(deps: {
     }
   };
 
-  const cacheOf = (harness: AgentHarness) =>
-    staleCache<AgentModelsStatus>({
-      // agy unpacks a whole runtime on each start, so its list is kept until its binary changes or a rescan is asked for.
-      ttlMs: harness === "antigravity" ? Number.POSITIVE_INFINITY : CACHE_MS,
-      now,
-      // A failed scan doesn't replace the last good list. It is kept beside it and served, rather than having every
-      // ask wait on a CLI that keeps failing, while the scan is retried behind it.
-      keep: (status) => status.error === null,
-      retryFailedMs: FAILED_RETRY_MS,
-      ...(deps.onChange ? { onChange: deps.onChange } : {}),
-    });
-  const caches = new Map(AgentHarness.options.map((harness) => [harness, cacheOf(harness)]));
-
   /**
    * Kept by the CLI it came from, so a changed path rescans. The command is part of the key too, since a CLI that isn't
    * found resolves to nothing whatever path is set, and its kept failure would otherwise be served for a new path.
@@ -301,7 +310,7 @@ export function createAgentModels(deps: {
     const command = configured ?? AGENT_HARNESSES[harness].cli;
     const exe = probes.resolve(command);
     const key = JSON.stringify([command, exe, exe ? probes.mtime(exe) : null]);
-    return caches.get(harness)!(key, read, () => scan(harness, configured));
+    return lists.read(slotOf(harness, command), key, read, () => scan(harness, configured));
   };
 
   return {
@@ -313,5 +322,6 @@ export function createAgentModels(deps: {
     },
     harness: (harness, refresh = false) =>
       statusOf(harness, deps.services().settings.get(), refresh ? "refresh" : "current"),
+    close,
   };
 }

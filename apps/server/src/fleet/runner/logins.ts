@@ -11,6 +11,7 @@ import {
 } from "@repo/contracts";
 import { childEnvironment } from "../../integrations/childEnv.ts";
 import { resolveExecutable } from "../../integrations/agents/claudeCli.ts";
+import { track } from "../../integrations/loopMonitor.ts";
 import { logInfo, type Logger } from "../../integrations/util.ts";
 
 // What a runner can log in to (docs/features/fleet.md#status-and-logins): the agent CLIs it runs and what
@@ -34,6 +35,11 @@ export interface LoginProbes {
 const PROBE_TIMEOUT_MS = 15_000;
 /** How long an answer is reused: the checks start several programs, and the board asks every half minute. */
 const CACHE_MS = 60_000;
+/**
+ * How long a login that works is believed. Asking starts each CLI, on an idle machine too, and a login rarely goes away;
+ * one that is missing is asked about every CACHE_MS, so the user's fix shows within a minute.
+ */
+export const LOGIN_OK_CACHE_MS = 5 * 60_000;
 
 const runProbe: LoginProbes["run"] = (exe, args, timeoutMs, env) =>
   new Promise((resolve) => {
@@ -272,7 +278,7 @@ async function pushCheck(
 }
 
 export interface LoginDetector {
-  /** The runner's logins, checked now or within the last minute. */
+  /** The runner's logins, checked now or within the last minute (LOGIN_OK_CACHE_MS for one that works). */
   logins(): Promise<MachineLogin[]>;
   /**
    * The same, waiting at most `maxWaitMs`: past that, the last answer there was (or every login as unknown), while
@@ -297,6 +303,8 @@ export interface LoginDetectorOptions {
   machineName?: () => string;
   /** Where a change in a login's or a push check's state is said. */
   log?: Logger;
+  /** The machine's one detector, for the other stores of a runner: the logins are its, the push checks each store's. */
+  machine?: Pick<LoginDetector, "logins" | "loginsWithin" | "forget"> | undefined;
 }
 
 const LOGIN_NAMES: MachineLoginName[] = ["claude", "codex", "gh", "git"];
@@ -316,14 +324,31 @@ export function createLoginDetector(
   let cached: { at: number; value: Promise<MachineLogin[]> } | null = null;
   let last: MachineLogin[] | null = null;
 
-  const detect = async (): Promise<MachineLogin[]> => {
+  /** The logins that worked, and when they were asked about. */
+  const working = new Map<MachineLoginName, { at: number; login: MachineLogin }>();
+  const unlessWorking = async (name: MachineLoginName, check: () => Promise<MachineLogin>): Promise<MachineLogin> => {
+    const known = working.get(name);
+    if (known && now() - known.at <= LOGIN_OK_CACHE_MS) return known.login;
+    const at = now();
+    const found = await check();
+    if (found.state === "ok") working.set(name, { at, login: found });
+    else working.delete(name);
+    return found;
+  };
+
+  const detect = (): Promise<MachineLogin[]> => track("login checks", detectNow);
+  const detectNow = async (): Promise<MachineLogin[]> => {
     const [claude, codex, gh] = await Promise.all([
-      cliLogin(probes, "claude", ["auth", "status"], "Run `claude` on the machine and log in."),
-      cliLogin(probes, "codex", ["login", "status"], "Run `codex login` on the machine."),
-      cliLogin(probes, "gh", ["auth", "status"], "Run `gh auth login` on the machine."),
+      unlessWorking("claude", () =>
+        cliLogin(probes, "claude", ["auth", "status"], "Run `claude` on the machine and log in."),
+      ),
+      unlessWorking("codex", () => cliLogin(probes, "codex", ["login", "status"], "Run `codex login` on the machine.")),
+      unlessWorking("gh", () => cliLogin(probes, "gh", ["auth", "status"], "Run `gh auth login` on the machine.")),
     ]);
-    const next = [claude, codex, gh, await gitLogin(probes, gh)];
-    // Said only when one changed since the last check: they are checked every minute while the board looks.
+    // It may push with gh's login.
+    if (gh.state !== "ok") working.delete("git");
+    const next = [claude, codex, gh, await unlessWorking("git", () => gitLogin(probes, gh))];
+    // Said only when one changed since the last check: they are checked every few minutes while the board looks.
     const before = new Map((last ?? []).map((l) => [l.name, l.state]));
     const changes = next
       .filter((l) => before.get(l.name) !== l.state)
@@ -334,6 +359,7 @@ export function createLoginDetector(
   };
 
   const logins = (): Promise<MachineLogin[]> => {
+    if (options.machine) return options.machine.logins();
     if (!cached || now() - cached.at > CACHE_MS) {
       const value = detect();
       cached = { at: now(), value };
@@ -363,7 +389,7 @@ export function createLoginDetector(
   const refreshPush = (target: PushTarget, key: string) => {
     const job = (async () => {
       // gh's login decides a failure's fix text: the cached one, or checked now.
-      const gh = async () => (await logins().catch(() => last ?? [])).find((l) => l.name === "gh");
+      const gh = async () => (await logins().catch((): MachineLogin[] => last ?? [])).find((l) => l.name === "gh");
       const push = await pushCheck(probes, target, { machine: options.machineName?.() || "the machine", gh });
       const before = pushResults.get(key)?.push.state;
       if (before !== push.state) {
@@ -396,11 +422,14 @@ export function createLoginDetector(
       });
     },
     forget() {
+      options.machine?.forget();
       cached = null;
+      working.clear();
       // A check still running finishes into its slot; the next read starts a new one for any other.
       pushResults.clear();
     },
     loginsWithin(maxWaitMs) {
+      if (options.machine) return options.machine.loginsWithin(maxWaitMs);
       let timer: NodeJS.Timeout | undefined;
       const fallback = new Promise<MachineLogin[]>((resolve) => {
         timer = setTimeout(

@@ -9,6 +9,7 @@ import {
   type MachineSudo,
   type ProviderId,
 } from "@repo/contracts";
+import { track } from "../../integrations/loopMonitor.ts";
 import { remoteSh } from "../../integrations/remoteTerminal.ts";
 import { EXTRA_PATH, machineCheckScript, parseMachineCheck } from "./checkScript.ts";
 import type { ProbeResult } from "./logins.ts";
@@ -19,6 +20,8 @@ import type { ProbeResult } from "./logins.ts";
 
 const CHECK_TIMEOUT_MS = 15_000;
 const CACHE_MS = 60_000;
+/** How long an answer with nothing missing is believed: each check starts a login shell, on an idle machine too. */
+const READY_CACHE_MS = 5 * 60_000;
 /**
  * How long what sudo does is believed. A `sudo -n` that wants a password is logged as a failed attempt (auth.log),
  * so it isn't asked every minute; Fix with agent asks it afresh before it starts.
@@ -68,7 +71,10 @@ export interface ReadinessProbes {
 }
 
 export interface ReadinessDetector {
-  /** Checked now or within the last minute, waiting at most `maxWaitMs`; past that the last answer (or null). */
+  /**
+   * Checked now or within the last minute (READY_CACHE_MS when nothing was missing), waiting at most `maxWaitMs`; past
+   * that the last answer (or null).
+   */
   within(maxWaitMs: number): Promise<Readiness | null>;
   /**
    * The providers the board says something would run here; undefined (a board from before) checks every one added
@@ -83,6 +89,14 @@ export interface ReadinessDetector {
   readonly shell: string;
 }
 
+/** The checks' last answers, which the stores of one runner share: by the CLIs looked for, as each board has its own. */
+export interface ReadinessChecks {
+  found: Map<string, { at: number; value: Promise<Readiness>; ready: boolean }>;
+  sudo: { at: number; value: Promise<MachineSudo | null> } | null;
+}
+
+export const newReadinessChecks = (): ReadinessChecks => ({ found: new Map(), sudo: null });
+
 export interface ReadinessOptions {
   /** The providers added and on in this machine's settings (the board's, as last sent). */
   enabledProviders: () => readonly ProviderId[];
@@ -94,6 +108,8 @@ export interface ReadinessOptions {
    * once: T3 Code's Antigravity skill links.
    */
   liveItems?: () => MachineReadinessItem[];
+  /** Shared with the machine's other stores, on a runner; this one's own unless set. */
+  checks?: ReadinessChecks;
 }
 
 /**
@@ -188,7 +204,7 @@ export function createReadinessDetector(
     env,
   };
   let configured: readonly ProviderId[] | undefined;
-  let sudoCached: { at: number; value: Promise<MachineSudo | null> } | null = null;
+  const checks = options.checks ?? newReadinessChecks();
 
   const sudoCheck = (): Promise<MachineSudo | null> => {
     if (probes.platform === "win32") return Promise.resolve(null);
@@ -196,12 +212,11 @@ export function createReadinessDetector(
       .run(SUDO_CHECK_SCRIPT, sudoMs)
       .then((result) => parseSudoCheck(result.stdout))
       .catch(() => null);
-    sudoCached = { at: now(), value };
+    checks.sudo = { at: now(), value };
     return value;
   };
   const sudo = (): Promise<MachineSudo | null> =>
-    sudoCached && now() - sudoCached.at <= SUDO_CACHE_MS ? sudoCached.value : sudoCheck();
-  let cached: { at: number; key: string; value: Promise<Readiness> } | null = null;
+    checks.sudo && now() - checks.sudo.at <= SUDO_CACHE_MS ? checks.sudo.value : sudoCheck();
   let last: Readiness | null = null;
 
   const harnesses = (): AgentHarness[] => {
@@ -282,14 +297,19 @@ export function createReadinessDetector(
   const readiness = (): Promise<Readiness> => {
     const clis = harnesses();
     const key = clis.join(",");
-    if (!cached || cached.key !== key || now() - cached.at > CACHE_MS) {
-      const value = detect(clis).then((r) => (last = r));
-      cached = { at: now(), key, value };
-      value.catch(() => {
-        if (cached?.value === value) cached = null;
-      });
+    let check = checks.found.get(key);
+    if (!check || now() - check.at > (check.ready ? READY_CACHE_MS : CACHE_MS)) {
+      const made = { at: now(), value: track("readiness checks", () => detect(clis)), ready: false };
+      check = made;
+      checks.found.set(key, made);
+      made.value.then(
+        ({ items }) => (made.ready = items.every((i) => i.state === "ok")),
+        () => {
+          if (checks.found.get(key) === made) checks.found.delete(key);
+        },
+      );
     }
-    return cached.value;
+    return check.value.then((found) => (last = found));
   };
 
   return {
@@ -305,7 +325,7 @@ export function createReadinessDetector(
       configured = ids;
     },
     forget() {
-      cached = null;
+      checks.found.clear();
     },
     sudoNow: sudoCheck,
     shell,

@@ -23,7 +23,7 @@ import {
 import type { Services } from "../../services/types.ts";
 import { parse as parseToml } from "smol-toml";
 import { claudeOutput, executableVersion, resolveExecutable } from "./claudeCli.ts";
-import { type CacheRead, staleCache } from "../staleCache.ts";
+import { type CacheRead, createSharedCache, type SharedCache } from "../staleCache.ts";
 import { homeEnvironment } from "../childEnv.ts";
 import { messageOf } from "../util.ts";
 import type { TerminalHost } from "../terminal.ts";
@@ -312,6 +312,24 @@ export interface ProvidersService {
    * hand-off entry the menus showed), once. Resolves to the ids it added.
    */
   seedFromDetection(): Promise<ProviderId[]>;
+  /** Hears of no more changes: the board's store closes, and the checks may be the machine's. */
+  close(): void;
+}
+
+/**
+ * The last checks of the CLIs and of everything but T3 Code, by the settings they depend on. The stores of one runner
+ * share them: `claude mcp list` alone starts every MCP server the user has.
+ */
+export interface ProviderChecks {
+  cli: SharedCache<{ checkedAt: string; cli: Record<AgentHarness, ProviderCliStatus> }>;
+  full: SharedCache<{ checkedAt: string; providers: ProviderStatus[] }>;
+  /** Each binary's version that is asked once (see `versionOf`). */
+  onceVersions: Map<string, Promise<string>>;
+}
+
+export function createProviderChecks(now: () => number = Date.now): ProviderChecks {
+  const options = () => ({ ttlMs: CACHE_MS, now });
+  return { cli: createSharedCache(options), full: createSharedCache(options), onceVersions: new Map() };
 }
 
 export function createProviders(deps: {
@@ -329,8 +347,12 @@ export function createProviders(deps: {
   onChange?: () => void;
   probes?: Partial<ProviderProbes>;
   now?: () => number;
+  /** Shared with the machine's other stores, on a runner; this one's own unless set. */
+  checks?: ProviderChecks;
 }): ProvidersService {
   const now = deps.now ?? Date.now;
+  const { cli: cliCache, full: fullCache, onceVersions } = deps.checks ?? createProviderChecks(now);
+  const unfollow = deps.onChange ? [cliCache.onChange(deps.onChange), fullCache.onChange(deps.onChange)] : [];
   const probes: ProviderProbes = {
     resolve: (command) => {
       const h = deps.host();
@@ -349,7 +371,6 @@ export function createProviders(deps: {
 
   // agy is a PyInstaller bundle that unpacks a whole runtime on each start, so its `--version` is asked once per
   // binary (path and modified time) and again only on a re-check, not on every status refresh.
-  const onceVersions = new Map<string, Promise<string>>();
   const versionOf = (harness: AgentHarness, path: string, refresh: boolean): Promise<string> => {
     const label = AGENT_HARNESSES[harness].label;
     const mtime = harness === "antigravity" ? probes.mtime(path) : null;
@@ -532,15 +553,11 @@ export function createProviders(deps: {
     }
   };
 
-  const cacheOf = <T>() =>
-    staleCache<T>({ ttlMs: CACHE_MS, now, ...(deps.onChange ? { onChange: deps.onChange } : {}) });
-  const cliCache = cacheOf<{ checkedAt: string; cli: Record<AgentHarness, ProviderCliStatus> }>();
-  const fullCache = cacheOf<{ checkedAt: string; providers: ProviderStatus[] }>();
-
   /** Each CLI resolved and its `--version`: quick, so the menus wait on nothing else. Keyed by the configured paths. */
   const clis = (settings: AppSettings, read: CacheRead) => {
     const paths = AgentHarness.options.map((harness) => harnessCliSetting(settings, harness));
-    return cliCache(JSON.stringify(paths), read, async () => {
+    const key = JSON.stringify(paths);
+    return cliCache.read(key, key, read, async () => {
       const checkedAt = new Date(now()).toISOString();
       const found = await Promise.all(
         AgentHarness.options.map((harness, i) => cliOf(harness, paths[i] ?? null, read === "refresh")),
@@ -602,7 +619,7 @@ export function createProviders(deps: {
     const boardUrl = deps.mcpUrl();
     // A new CLI path, or a provider added or switched (which decides whether its models are scanned), asks again.
     const key = JSON.stringify([settings.providers.filter((p) => p.enabled), boardUrl]);
-    return fullCache(key, read, async () => {
+    return fullCache.read(key, key, read, async () => {
       const checkedAt = new Date(now()).toISOString();
       return { checkedAt, providers: await compute(settings, boardUrl, read === "refresh") };
     });
@@ -635,6 +652,9 @@ export function createProviders(deps: {
   return {
     status,
     current: () => report("current", "all"),
+    close() {
+      for (const stop of unfollow) stop();
+    },
     async seedFromDetection() {
       if (!deps.services().settings.providersSeedPending()) return [];
       const found = await status(true);
