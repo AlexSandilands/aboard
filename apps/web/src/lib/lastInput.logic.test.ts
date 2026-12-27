@@ -11,12 +11,21 @@ const press = (key: string, more: Partial<KeyPress> = {}): KeyPress => ({
 });
 
 describe("isKeyboardNavigation", () => {
-  it.each(["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "Enter", " "])(
-    "counts %j on a button",
-    (key) => {
-      expect(isKeyboardNavigation(press(key), "other")).toBe(true);
-    },
-  );
+  it.each([
+    "Tab",
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown",
+    "Enter",
+    " ",
+  ])("counts %j on a button", (key) => {
+    expect(isKeyboardNavigation(press(key), "other")).toBe(true);
+  });
 
   it.each(["Escape", "Shift", "Control", "c", "?", "F5"])("leaves the last input alone for %j", (key) => {
     expect(isKeyboardNavigation(press(key), "other")).toBe(false);

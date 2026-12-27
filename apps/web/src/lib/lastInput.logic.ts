@@ -12,7 +12,7 @@ export interface KeyPress {
 /** Where the key was pressed: a one-line field, one that takes line breaks, or anything else. */
 export type KeyTarget = "line" | "multiline" | "other";
 
-const MOVES = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"]);
+const MOVES = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
 
 /**
  * Whether a key press means the user is finding their way by keyboard. Esc and shortcuts don't: they are pressed with
