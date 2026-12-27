@@ -20,7 +20,7 @@ import { CANT_MANAGE, changesManaged } from "../managePaths.ts";
 import { actorOf, handle, noContent, parseBody, parseQuery, idParam } from "../respond.ts";
 
 /** Board snapshot, links, settings, integrations and the folder picker. */
-export function registerSystemRoutes(app: Hono, { services, integrations, config }: AppContext): void {
+export function registerSystemRoutes(app: Hono, { services, integrations, config, server }: AppContext): void {
   app.get(
     "/api/board",
     handle((c) => c.json(services.board.snapshot())),
@@ -134,7 +134,10 @@ export function registerSystemRoutes(app: Hono, { services, integrations, config
       const input = await parseBody(c, UpdateSettingsInput);
       // The others are open to the owner on every device, so the guard can't tell by the path (managePaths.ts).
       if (config.role === "cortex" && changesManaged(input) && !canManage(c)) return forbidden(c, CANT_MANAGE);
-      return c.json(services.settings.update(input));
+      const settings = services.settings.update(input);
+      // Switched on: an answer now, rather than at the next hour.
+      if (input.checkForUpdates) void server?.updates()?.refresh();
+      return c.json(settings);
     }),
   );
 

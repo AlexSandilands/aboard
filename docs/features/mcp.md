@@ -153,7 +153,7 @@ line when it is set.
 `update_task` takes `operationModels`: `{taskRun?, prFix?, customTask?}`, the model Sail runs Start task, Fix PR
 and custom automations on for this task (each a tier, a custom model's id or `provider:model`; `null` for one follows
 the automation's and then the board's setting, `null` for the whole field clears them all; an unknown operation is
-refused). Operations left out stay as they are ([sail.md](sail.md#per-task-models)). Agents set it only when
+refused). A `provider:model` always runs headless on that CLI. Operations left out stay as they are ([sail.md](sail.md#per-task-models)). Agents set it only when
 the user asks; `get_task` shows a "Sail models:" line when any is set.
 
 `update_task` takes `reviewModel`: a tier name (`light`, `standard`, `deep`) or a model id for the model that reviews the
@@ -639,7 +639,8 @@ unless the last sync failed or what the machine should have changed since: Corte
 last sent), half a second after a skill, its switch or the providers change, and from **Sync now**. The machine
 (`services/skillSync.ts`) installs each skill as `<harness folder>/skills/<name>/SKILL.md` (and the files beside it),
 and answers per agent app what is installed, what **differs** and what it took away, with the skills it has that the
-board didn't put there. Cortex keeps the last answer per machine in memory (`GET /api/skill-sync`), which the Fleet
+board didn't put there. It reads without holding up the runner, one board's sync at a time, and hashes a file again only
+when its size or times changed. Cortex keeps the last answer per machine in memory (`GET /api/skill-sync`), which the Fleet
 card ("Skills: up to date", "Skills: 2 differ") and Settings show.
 
 - The machine records, per board and agent app, the hash of what it wrote (line endings ignored, kept in that board's

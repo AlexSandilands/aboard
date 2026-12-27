@@ -13,6 +13,7 @@ import { othersOnMachine } from "./fleet/runner/share.ts";
 import { withoutComputer } from "./integrations/cortex.ts";
 import { createIntegrations } from "./integrations/index.ts";
 import type { IntegrationOverrides } from "./integrations/deps.ts";
+import { createMachineReads, usageDirsOf } from "./integrations/machineReads.ts";
 import { remoteIdentity } from "./fleet/shared/repositoryOf.ts";
 import { machineWorkWait, taskWorkMachine, workMachine } from "./fleet/cortex/workWait.ts";
 import { createServices } from "./services/index.ts";
@@ -124,6 +125,7 @@ function wire(
   const instanceId = config.role === "cortex" ? instanceIdIn(db, ownId) : ownId();
   const bus = new EventBus();
   let services: Services | null = null;
+  const reads = runner?.reads ?? createMachineReads(config, overrides);
   const integrations = createIntegrations(
     {
       // Next to the database unless set, so a test's worktrees land in its own temp folder.
@@ -147,6 +149,7 @@ function wire(
       },
       ...(server ? { server } : {}),
       ...(runner ? { runner } : {}),
+      reads,
     },
     overrides,
   );
@@ -169,10 +172,9 @@ function wire(
       config.worktreesDir ?? "",
     ].filter(Boolean),
     ...(config.harnessHomes ? { harnessHomes: config.harnessHomes } : {}),
-    usageDirs: {
-      claudeDir: config.sessionDirs.claudeDir,
-      codexHome: config.harnessHomes?.codex ?? join(config.userHome, ".codex"),
-    },
+    usageDirs: usageDirsOf(config),
+    usageLocator: reads.usageLocator,
+    skillFolders: reads.skills,
     prHostHoldsTasks: (host) => integrations.prHostHoldsTasks(host),
     fetchThreadUsage: (threadId) => integrations.t3ThreadUsage(threadId),
     modelPrices: () => integrations.modelPrices.current(),

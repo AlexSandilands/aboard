@@ -1,4 +1,11 @@
-import { ModelChoice, RunnerChoice, configuredProviders, type AutomationInUse, type ProviderId } from "@repo/contracts";
+import {
+  ModelChoice,
+  RunnerChoice,
+  configuredProviders,
+  customAutomationKey,
+  type AutomationInUse,
+  type ProviderId,
+} from "@repo/contracts";
 import type { Services } from "../../services/types.ts";
 import { automationMcp } from "./userMcp.ts";
 
@@ -13,6 +20,11 @@ function automationsInUse(services: Services): AutomationInUse[] {
     ["board", null],
     ...services.projects.list().map((p): ["project", string] => ["project", p.id]),
   ];
+  const actionModels = new Map(
+    services.customAutomations
+      .list()
+      .map((a) => [customAutomationKey(a.id), a.action.kind === "agent" ? a.action.model : undefined]),
+  );
   const out: AutomationInUse[] = [];
   for (const [kind, id] of scopes) {
     for (const entry of sail.scope(kind, id)) {
@@ -23,6 +35,7 @@ function automationsInUse(services: Services): AutomationInUse[] {
       out.push({
         operation: field.operation,
         choice: ModelChoice.safeParse(entry.effectiveConfig.modelChoice).data ?? null,
+        actionModel: actionModels.get(entry.automation) ?? null,
         ...(field.needs ? { needs: field.needs } : {}),
         mcp: automationMcp(services, entry.automation),
         runner: RunnerChoice.safeParse(entry.effectiveConfig.runner).data ?? null,

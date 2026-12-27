@@ -111,7 +111,7 @@ export const PASSKEY_SCRIPT = String.raw`"use strict";
           })
         : await navigator.credentials.create({ publicKey: creationOptions });
       field("response").value = answer(credential);
-      say("Checking…");
+      say("Checking\u2026");
       form.submit();
     } catch (error) {
       say(failed(error));

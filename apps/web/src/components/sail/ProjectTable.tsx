@@ -89,7 +89,7 @@ function Chevron({ open, always = false }: { open: boolean; always?: boolean }) 
         open && "rotate-90",
         !open &&
           !always &&
-          "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(hover:none)]:opacity-100",
+          "opacity-0 group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 [@media(hover:none)]:opacity-100",
       )}
     />
   );

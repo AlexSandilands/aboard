@@ -402,6 +402,7 @@ describe("a link to a part of the page", () => {
   it("picks Cortex for its own settings, and nothing for the page", () => {
     expect(pickedByTarget("server.moves")).toBe(CORTEX);
     expect(pickedByTarget("server.moves.move")).toBe(CORTEX);
+    expect(pickedByTarget("server.updates")).toBe(CORTEX);
     expect(pickedByTarget("board.time-zone.zone")).toBe(CORTEX);
     expect(pickedByTarget("server.fleet")).toBeNull();
     expect(pickedByTarget("server.fleet.add")).toBeNull();

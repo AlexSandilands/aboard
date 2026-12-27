@@ -68,6 +68,14 @@ Rules carried over (from `C:\Code\t3code\docs\internals\web-ui.md` + AGENTS.md "
 - `components/ui` exports own their look: choose `variant`/`size`; `className` only for layout. Add a variant when a generic look is missing.
 - Compose with slot objects (see `W/components/chat/ComposerBanner.tsx`), every part has `data-slot`.
 - Density flips at `sm:` (`h-9 sm:h-8`), focus `ring-2 ring-inset ring-ring`, disabled `opacity-64`, press `scale-[0.97]`.
+- **Focus shows only after the keyboard**, except in text fields, which always show it. The browser's `:focus-visible` also matches when a menu
+  opened by mouse is closed with Esc, so `lib/lastInput.ts` marks the focused element `data-pointer-focus` when a pointer was used last, and
+  `index.css` replaces Tailwind's `focus-visible` variant with one that leaves such an element out. Tab, arrows, Home, End, Page Up, Page Down, Enter and Space count as the keyboard (and Option+Tab on a Mac), as does focus tabbed in from the browser's own controls; Esc,
+  shortcuts and writing in a field change nothing. So:
+  - Write `focus-visible:`, `has-focus-visible:` or `group-has-focus-visible:`, and `@variant focus-visible` in CSS, never a raw `:focus-visible`. Inside a
+    bracketed selector list, where a variant can't go: `:focus-visible:not([data-pointer-focus])`.
+  - What a row shows on hover it shows for the keyboard with `group-has-focus-visible/…`, not `group-focus-within/…`: a click leaves focus inside.
+  - What opens on focus asks `isKeyboardFocus(element)`. `Tooltip` already does the same.
 - Popups enter/exit via `data-starting-style:`/`data-ending-style:` `scale-98 opacity-0`.
 - Theme-only rules use `@variant dark/light`, never `.dark` selectors in CSS.
 - **No control waits in silence** ([live-sync](../features/live-sync.md#mutations)). A `Switch`, `Select` or number shows its new value at once and is

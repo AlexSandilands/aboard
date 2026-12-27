@@ -304,9 +304,14 @@ export interface RunnerRequest {
   options: AutomationConfig;
   /**
    * Set where the run was routed to this runner (a machine's runnerWork): `options.runner` already counts the task's
-   * own pick for the operation, so the runner doesn't apply it again (effectiveRunner).
+   * own pick for the operation and the run's model, so the runner doesn't apply them again (effectiveRunner).
    */
   runnerDecided?: boolean;
+  /**
+   * Why Cortex sent the run headless (effectiveRunner's note), for the machine to keep in the run's detail: that
+   * outlives a restart of Cortex while the run goes. An older machine drops it, and Cortex adds it to what it reports.
+   */
+  headlessNote?: string;
   /** `start` (default) begins a new session; `nudge` posts the prompt into the task's live T3 thread. */
   kind?: "start" | "nudge";
   /**

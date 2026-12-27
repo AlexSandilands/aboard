@@ -18,11 +18,11 @@ import {
   parseSkillFrontmatter,
   SHIPPED_SKILLS,
 } from "@repo/contracts";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { discoverSkills } from "./skills.ts";
+import { createFileMemo, discoverSkills } from "./skills.ts";
 
 function skill(dir: string, folder: string, frontmatter: string) {
   mkdirSync(join(dir, folder), { recursive: true });
@@ -38,7 +38,7 @@ describe("skills", () => {
     expect(parseSkillFrontmatter("no frontmatter")).toEqual({ name: null, description: null });
   });
 
-  it("finds global and project skills, project first", () => {
+  it("finds global and project skills, project first", async () => {
     const home = mkdtempSync(join(tmpdir(), "skills-home-"));
     const work = mkdtempSync(join(tmpdir(), "skills-work-"));
     skill(join(home, ".claude/skills"), "review-loop", "name: review-loop\ndescription: Loop it");
@@ -46,14 +46,48 @@ describe("skills", () => {
     skill(join(work, ".github/skills"), "pr-review", "name: pr-review");
     mkdirSync(join(home, ".claude/skills", "not-a-skill"), { recursive: true });
 
-    const found = discoverSkills({ homeDir: home, workspaceRoot: work });
+    const found = await discoverSkills({ homeDir: home, workspaceRoot: work });
     expect(found.map((s) => [s.source, s.name, s.root])).toEqual([
       ["project", "pr-review", ".github/skills"],
       ["global", "copilot-review", "~/.copilot/skills"],
       ["global", "review-loop", "~/.claude/skills"],
     ]);
     expect(found[2]?.path).toBe(join(home, ".claude/skills", "review-loop", "SKILL.md"));
-    expect(discoverSkills({ homeDir: join(home, "missing") })).toEqual([]);
+    expect(await discoverSkills({ homeDir: join(home, "missing") })).toEqual([]);
+  });
+
+  it("reads a skill's file again only once it changed", async () => {
+    const home = mkdtempSync(join(tmpdir(), "skills-home-"));
+    const folder = join(home, ".claude/skills");
+    skill(folder, "triage", "description: Old");
+    skill(folder, "deploy", "description: Ship it");
+    const read: string[] = [];
+    let now = Date.now() + 60_000;
+    const files = createFileMemo({
+      now: () => now,
+      read: async (path) => {
+        read.push(path);
+        return readFileSync(path, "utf8");
+      },
+    });
+    const described = async () => (await discoverSkills({ homeDir: home }, files)).map((s) => s.description);
+    expect(await described()).toEqual(["Ship it", "Old"]);
+    expect(await described()).toEqual(["Ship it", "Old"]);
+    expect(read).toHaveLength(2);
+
+    // Of the same size: what tells is when it was written.
+    skill(folder, "triage", "description: New");
+    expect(await described()).toEqual(["Ship it", "New"]);
+    expect(read).toHaveLength(3);
+    rmSync(join(folder, "deploy"), { recursive: true });
+    expect(await described()).toEqual(["New"]);
+
+    // Written a moment ago: the next write could leave it looking the same, so it isn't kept yet.
+    now = Date.now();
+    skill(folder, "triage", "description: Now");
+    await described();
+    await described();
+    expect(read).toHaveLength(5);
   });
 
   // The server hands the built-in skill to agents from contracts; the repo ships it as a file too.

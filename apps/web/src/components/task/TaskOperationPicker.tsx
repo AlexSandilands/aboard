@@ -24,7 +24,14 @@ import {
   useSettingsSelect,
   useT3ModelCatalog,
 } from "~/state/queries";
-import { choiceForModel, inheritText, pickerValue, runsSuffix, t3Choice } from "./taskOperationPicker.logic";
+import {
+  choiceForModel,
+  inheritRunner,
+  inheritText,
+  pickerValue,
+  runsSuffix,
+  t3Choice,
+} from "./taskOperationPicker.logic";
 
 /** The automation whose runs an operation is, when one is: custom automations each have their own. */
 const AUTOMATION_OF: Record<TaskOperationId, string | null> = {
@@ -88,8 +95,10 @@ export function TaskOperationPicker({
   const config = useAutomationConfig(task, AUTOMATION_OF[op]);
   if (!settings) return null;
   const automationModel = ModelChoiceSchema.safeParse(config?.modelChoice).data;
-  const runner = config ? (RunnerChoice.safeParse(config.runner).data ?? null) : null;
-  const detail = inheritDetail(op, { task, automation: [automationModel] }, settings);
+  const inherited = { task, automation: [automationModel] };
+  const configured = config ? (RunnerChoice.safeParse(config.runner).data ?? null) : null;
+  const runner = inheritRunner(op, inherited, settings, configured);
+  const detail = inheritDetail(op, inherited, settings);
   const t3Reason = t3Ready
     ? null
     : "Connect T3 Code on one of your machines under Settings → Cortex to pick its models.";

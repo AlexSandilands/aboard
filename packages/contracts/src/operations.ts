@@ -421,7 +421,7 @@ export type TaskRunMode = z.infer<typeof TaskRunMode>;
 /**
  * A task's own pick for one operation: a model (a tier, a custom model or a provider's model) and, optionally, how it
  * runs; or a T3 Code model, which runs it as a T3 thread on that model. A model without `runs` keeps the automation's
- * runner.
+ * runner, unless it is a provider's, which runs headless (effectiveRunner).
  */
 export const TaskOperationChoice = z.union([
   z.object({ t3: T3ModelBinding }),
@@ -450,13 +450,20 @@ export const TASK_OPERATION_LABELS: Record<TaskOperationId, string> = {
 /** Whether an operation is one a task can pick its own model for. */
 export const isTaskOperation = (op: OperationId): op is TaskOperationId => OPERATIONS[op].taskOverride === true;
 
+/**
+ * What a model setting says of a run that could go to T3 Code: a provider's model takes it off T3 Code (the server's
+ * effectiveRunner), so it is said where the model is picked.
+ */
+export const PROVIDER_MODEL_HEADLESS =
+  "A provider's model always runs headless, on that provider's CLI, even when agents run in T3 Code only.";
+
 /** The model a task's pick runs on, or null for a T3 Code pick (whose model is T3's). */
 export const taskChoiceModel = (choice: TaskOperationChoice | null | undefined): ModelChoice | null =>
   choice && "model" in choice ? choice.model : null;
 
 /**
- * Where a task's pick sends the run: T3 Code for a T3 Code model, else the `runs` it names. Null keeps the automation's
- * runner (a tier, custom model or typed model with no `runs`).
+ * Where a task's pick sends the run: T3 Code for a T3 Code model, else the `runs` it names. Null leaves it
+ * to the model and the automation's runner (effectiveRunner): a pick with no `runs`.
  */
 export const taskChoiceRunner = (choice: TaskOperationChoice | null | undefined): "t3" | TaskRunMode | null =>
   !choice ? null : "t3" in choice ? "t3" : (choice.runs ?? null);

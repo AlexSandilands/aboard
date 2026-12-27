@@ -8,16 +8,17 @@ import {
   type ModelChoice,
   type OperationModels,
   type OperationSettings,
+  PROVIDER_MODEL_HEADLESS,
 } from "@repo/contracts";
 import { inheritDetail } from "./choicePicker.logic";
 
 /** What each operation is, in a line under its name. */
 export const OPERATION_DESCRIPTIONS: Record<BoardOperationId, string> = {
-  taskRun: "Sail's agent working on a task: Start planned tasks, Unstick and Orchestrate's restarts.",
+  taskRun: `Sail's agent working on a task: Start planned tasks, Unstick and Orchestrate's restarts. ${PROVIDER_MODEL_HEADLESS}`,
   reviewer: "The subagent the implementing agent starts for a local review round.",
   boardReviewer: "The board's own read-only review, for a round no agent picks up.",
   prReview: "Review PRs: reads a pull request and posts its review on GitHub.",
-  prFix: "Fix PRs: works on a pull request's failed checks, conflicts and review comments.",
+  prFix: `Fix PRs: works on a pull request's failed checks, conflicts and review comments. ${PROVIDER_MODEL_HEADLESS}`,
   orchestrate: "Orchestrate's check over a project's work every few minutes.",
   improve: `${SAIL_IMPROVE_TITLE}: the weekly look back that suggests improvements to prompts and skills.`,
   issueImport: "Fills in a task pasted as a ticket or GitHub issue URL.",

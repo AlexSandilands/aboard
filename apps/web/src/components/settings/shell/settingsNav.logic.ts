@@ -362,6 +362,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
             "transcripts",
           ]),
           section("board.time-zone", "Time zone", ["timezone", "clock", "utc", "local time", "schedule", "travel"]),
+          section("server.updates", "Updates", ["version", "upgrade", "new version", "release", "docker", "railway"]),
           section("server.moves", "Move server", [
             "move server",
             "migrate",

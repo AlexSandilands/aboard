@@ -74,12 +74,13 @@ import { createReviewsService } from "./reviews.ts";
 import { createSettingsService } from "./settings.ts";
 import { createSharedService, tellOwnSwitches } from "./shared.ts";
 import { noSharedChange, type SharedChange } from "./sharedRepos.ts";
-import { createSkillSyncService, type HarnessHomes } from "./skillSync.ts";
+import { createSkillSyncService, type HarnessHomes, type SkillFolders } from "./skillSync.ts";
 import { createSkillsService } from "./skills.ts";
 import { createSocialService } from "./social.ts";
 import { createStatsService } from "./stats.ts";
 import { createActivityService } from "./activity.ts";
 import { createProjectFoldersService } from "./machines/projectFolders.ts";
+import type { UsageLocator } from "../integrations/usage/usageLocator.ts";
 import { createUsageService, type ModelPrices, type UsageDirs } from "./usage.ts";
 import { createDisconnectsService } from "./machines/disconnects.ts";
 import { createMachinePicksService } from "./machines/machinePicks.ts";
@@ -146,6 +147,10 @@ export interface ServiceDeps {
   instanceId?: string;
   /** Where Claude Code and Codex keep their transcripts, for token usage; tests use temp folders. */
   usageDirs?: UsageDirs;
+  /** Where sessions' transcripts were found, shared by the stores of one runner. */
+  usageLocator?: UsageLocator;
+  /** The skill folders here, shared the same way. */
+  skillFolders?: SkillFolders;
   /** Reads a T3 thread's usage; null when T3 Code can't be asked. */
   fetchThreadUsage?: (threadId: string) => Promise<T3ThreadUsage | null>;
   /** LiteLLM's fetched prices and where prices come from; the built-in table only when unset. */
@@ -256,6 +261,7 @@ export function createServices(deps: ServiceDeps): Services {
   });
   const labels = createLabelsService(core);
   const usage = createUsageService(core, {
+    ...(deps.usageLocator ? { locator: deps.usageLocator } : {}),
     dirs: deps.usageDirs ?? { claudeDir: join(deps.userHome, ".claude"), codexHome: join(deps.userHome, ".codex") },
     ...(deps.fetchThreadUsage ? { fetchThread: deps.fetchThreadUsage } : {}),
     ...(deps.modelPrices ? { modelPrices: deps.modelPrices } : {}),
@@ -577,7 +583,11 @@ export function createServices(deps: ServiceDeps): Services {
       sail,
     }),
     skills,
-    skillSync: createSkillSyncService(core, { userHome: deps.userHome, harnessHomes: deps.harnessHomes }),
+    skillSync: createSkillSyncService(core, {
+      userHome: deps.userHome,
+      harnessHomes: deps.harnessHomes,
+      folders: deps.skillFolders,
+    }),
     logbook: createLogbookService(core, {
       automationTitle: (key) => automationTitleOf(automations(), key),
       usage,

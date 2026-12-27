@@ -32,7 +32,8 @@ import {
   ThreadState,
 } from "./githubSnapshot.ts";
 import type { GithubApiKind } from "./githubRateLimits.ts";
-import { createGhStatus, GH_STATUS_INTERVAL_MS } from "./githubStatus.ts";
+import { createGhStatus, GH_STATUS_INTERVAL_MS, type GhStatus } from "./githubStatus.ts";
+import { createSharedTimers, type SharedTimers } from "../sharing.ts";
 import type { FetchFn } from "../t3/t3.ts";
 import { squashCommitMessage, type CommitMessage } from "./squashMessage.ts";
 import { messageOf, type Logger } from "../util.ts";
@@ -421,20 +422,35 @@ const GITHUB = "github.com";
 /** The API whose limit each of `gh api rate_limit`'s resources is. */
 const GH_RESOURCE_KIND: Partial<Record<string, GithubApiKind>> = { core: "rest", graphql: "graphql" };
 
-/** `login`: the one in use now, asked at each call (githubLogins.ts); a machine's `gh` alone unless set. */
+/**
+ * `login`: the one in use now, asked at each call (githubLogins.ts); a machine's `gh` alone unless set. `ghStatus` and
+ * `timers`: shared with the machine's other stores, on a runner; this one's own unless set.
+ */
 export function createGithubHost(
-  deps: { runGh?: RunGh; fetch?: FetchFn; log?: Logger; login?: () => GithubLogin } = {},
+  deps: {
+    runGh?: RunGh;
+    fetch?: FetchFn;
+    log?: Logger;
+    login?: () => GithubLogin;
+    ghStatus?: GhStatus;
+    timers?: SharedTimers;
+  } = {},
 ): GitHost {
   const ghOnly = (): (() => GithubLogin) => {
     const runGh = deps.runGh ?? defaultRunGh;
-    return createGhLogins({ runGh, status: createGhStatus(runGh), ...(deps.log ? { log: deps.log } : {}) });
+    return createGhLogins({
+      runGh,
+      status: deps.ghStatus ?? createGhStatus(runGh),
+      ...(deps.log ? { log: deps.log } : {}),
+    });
   };
   const login = deps.login ?? ghOnly();
   const api: GithubApi = createGithubApi({ login, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
   const repoPrs = createGithubRepoPrs(api);
   const reads = createGithubReads(api);
   const ci = createGithubCi(api);
-  const timers: NodeJS.Timeout[] = [];
+  const timers = deps.timers ?? createSharedTimers();
+  let leaveTimer: (() => void) | null = null;
 
   const claims = (host: string): boolean => {
     const h = host.toLowerCase();
@@ -1073,11 +1089,13 @@ export function createGithubHost(
     agentHints: githubAgentHints,
 
     start() {
-      void login().status.check();
-      timers.push(setInterval(() => void login().status.check(), GH_STATUS_INTERVAL_MS).unref());
+      // Not one more check for each store: they may have one status between them.
+      void login().status.ensure();
+      leaveTimer ??= timers.every("GitHub login", GH_STATUS_INTERVAL_MS, () => void login().status.check());
     },
     stop() {
-      for (const timer of timers.splice(0)) clearInterval(timer);
+      leaveTimer?.();
+      leaveTimer = null;
     },
   };
 }

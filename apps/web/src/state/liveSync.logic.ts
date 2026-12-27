@@ -68,7 +68,8 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
   "providers.changed": [queryKeys.agentModels, queryKeys.machineProviders, queryKeys.fleet],
   // Written in another window, or on another board of the server: most settings are one for all of them.
   // Auto-review decides whether an open task's review is still going, and so why it isn't merging.
-  "settings.changed": [queryKeys.settings, ["task"]],
+  // Check for new versions is one of them, and switching it on asks at once.
+  "settings.changed": [queryKeys.settings, ["task"], queryKeys.cortexUpdate],
   "time_zone.changed": [["stats"]],
 };
 

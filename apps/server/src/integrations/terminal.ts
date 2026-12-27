@@ -42,7 +42,7 @@ export const shQuote = (value: string): string =>
  * (‘ ’ ‚ ‛) as quotes, so they are doubled too. `@` and `,` mean something there, so they are quoted.
  */
 export const psQuote = (value: string): string =>
-  /^[\w%+=:./\\-]+$/.test(value) ? value : `'${value.replace(/['‘-‛]/g, "$&$&")}'`;
+  /^[\w%+=:./\\-]+$/.test(value) ? value : `'${value.replace(/['\u2018-\u201b]/g, "$&$&")}'`;
 
 /**
  * cmd.exe: double quotes. A Windows path can't contain `"`, and the only values quoted here are paths, so a value

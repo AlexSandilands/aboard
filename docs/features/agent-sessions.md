@@ -321,7 +321,8 @@ which is this same answer, read on each machine. Per provider it returns:
 
 `?parts=cli` answers with the CLI checks and T3 Code only, so a caller needn't wait on `claude mcp list` or a model
 scan. The CLI checks are current for a minute, keyed by their paths, and shared by both answers; the MCP and model
-checks are current for a minute, keyed by the enabled providers and the board's URL.
+checks are current for a minute, keyed by the enabled providers and the board's URL. The boards on one runner
+[share them](fleet.md#one-machine-many-boards).
 
 Nobody waits for a check just because an answer expired (`staleCache.ts`): the old one is returned at once while one new
 check runs behind it, and if that finds something else the server publishes `providers.changed`, so open pages read it

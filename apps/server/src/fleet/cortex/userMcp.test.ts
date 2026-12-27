@@ -174,6 +174,35 @@ describe("an automation whose tools name one of the user's MCP servers", () => {
     );
   });
 
+  it("checks the CLI of a custom automation's own model, also where agents run in T3 Code only", () => {
+    const { s } = setup();
+    const menus = { "t3-code": false, "claude-code": false, codex: false, "copilot-cli": false, antigravity: false };
+    s.settings.update({ handoffMenus: menus });
+    const made = s.customAutomations.create({
+      name: "Fix",
+      trigger: { kind: "status_change", to: "in_progress" },
+      action: { kind: "agent", prompt: "Fix it", model: { provider: "codex", model: "gpt-5.5" } },
+    });
+    s.sail.updateEngine({ agentDefaults: { runner: "t3" } });
+    s.sail.setScope("board", null, customAutomationKey(made.id), { mode: "on" });
+    expect(providersInUse(s)).toContain("codex");
+  });
+
+  it("checks that CLI too once the custom model set over it is deleted, as a run falls back to it", () => {
+    const { s } = setup();
+    const menus = { "t3-code": false, "claude-code": false, codex: false, "copilot-cli": false, antigravity: false };
+    s.settings.update({ handoffMenus: menus });
+    const made = s.customAutomations.create({
+      name: "Fix",
+      trigger: { kind: "status_change", to: "in_progress" },
+      action: { kind: "agent", prompt: "Fix it", model: { provider: "codex", model: "gpt-5.5" } },
+    });
+    s.sail.updateEngine({ agentDefaults: { runner: "t3" } });
+    const config = { modelChoice: { profile: "deleted" } };
+    s.sail.setScope("board", null, customAutomationKey(made.id), { mode: "on", config });
+    expect(providersInUse(s)).toContain("codex");
+  });
+
   it("never adds up what several machines have, as a run goes to one", () => {
     const { s, automation, machine } = setup(undefined, undefined, ["mcp__linear__list_issues", "mcp__github__get_pr"]);
     machine("alpha", { "claude-code": ["linear"], codex: ["github", "linear"] });

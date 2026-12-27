@@ -124,7 +124,7 @@ export const ProjectIcon = z.discriminatedUnion("kind", [
       .trim()
       .min(1)
       .max(32)
-      .regex(/^[\p{L}\p{N}][\p{L}\p{N}\p{M}‌‍]*$/u),
+      .regex(/^[\p{L}\p{N}][\p{L}\p{N}\p{M}\u200c\u200d]*$/u),
     color: ProjectIconColor,
   }),
   // Inline so icons travel with the project row over REST/SSE with no file route or cleanup. The
@@ -1380,6 +1380,8 @@ export const AppSettings = z.object({
   socialNetwork: z.boolean(),
   /** Days a deleted task stays in the trash, restorable, before the purge removes it for good. */
   trashRetentionDays: TrashRetentionDays,
+  /** Cortex asks GitHub once a day whether a newer version is out (docs/features/cortex.md#new-versions). */
+  checkForUpdates: z.boolean(),
   /**
    * The zone Cortex's clock runs in. Null until a browser fills it in, when the server goes by its host's clock.
    */
@@ -1426,6 +1428,7 @@ export const UpdateSettingsInput = z.object({
   keybindings: KeybindingOverrides.optional(),
   socialNetwork: z.boolean().optional(),
   trashRetentionDays: TrashRetentionDays.optional(),
+  checkForUpdates: z.boolean().optional(),
   /** A cloud server's only. */
   timeZone: TimeZone.optional(),
   /** null goes back to the host name. */

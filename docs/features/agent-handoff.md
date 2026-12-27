@@ -328,7 +328,7 @@ own web client uses:
      passes the images on to the harness itself (Claude and Codex get the image; others a path line).
 4. On success, give the images to the task (they are then backed up, deleted with it and listed by `get_task`) and add
    a `t3_thread` link to it. The card shows the thread straight away, and the 20-second live status poll takes over
-   from there.
+   from there (with no thread to follow, T3 Code is only looked at every 10 minutes, `IDLE_CHECK_MS`).
 
 #### On a machine
 
