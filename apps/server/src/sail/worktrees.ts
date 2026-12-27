@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { LEGACY_SAIL_BRANCH_PREFIX, normalizeWorkspaceKey, type TaskLink } from "@repo/contracts";
 import type { RunGit } from "../integrations/backup/backup.ts";
+import { messageOf } from "../integrations/util.ts";
 import { installPushGuard, type PushGuard } from "./pushGuard.ts";
 
 // Git worktrees for Sail's headless runs. Each run gets its own, under the board's data dir, so an agent never
@@ -48,6 +49,8 @@ export interface Worktree {
   pushGuard: PushGuard | null;
   /** The repository has no `origin` (a Cortex project known by its machine and folder): nothing to push to. */
   noOrigin?: true;
+  /** Why the fetch before it failed, when it did: the worktree is made from what the clone had, which may be old. */
+  fetchError?: string;
 }
 
 /** Whether `child` is `parent` or inside it. By whole names: a folder named `..b` is inside like any other. */
@@ -118,6 +121,13 @@ export const refExists = async (runGit: RunGit, repo: string, ref: string) =>
 const gitError = (what: string, result: { stderr: string; stdout: string }) =>
   new Error(`${what}: ${(result.stderr || result.stdout).trim().slice(0, 300) || "git failed"}`);
 
+/** Fetches origin; why it failed, or null. */
+const fetchOrigin = (runGit: RunGit, checkout: string): Promise<string | null> =>
+  runGit(["fetch", "--quiet", "origin"], checkout).then(
+    (fetched) => (fetched.code === 0 ? null : gitError("Couldn't fetch origin", fetched).message),
+    (error: unknown) => `Couldn't fetch origin: ${messageOf(error)}`,
+  );
+
 /**
  * Makes a worktree for one run: a new `sail/<task#>-<run>` branch from the base ref, or from an existing
  * branch's tip when one is given (the agent then pushes to that branch). The new branch tracks nothing, so a bare
@@ -135,7 +145,7 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
   const defaultBranch =
     (await defaultBranchOf(runGit, checkout)) ?? (hasOrigin ? null : await currentBranchOf(runGit, checkout));
   // Best effort: offline (or timed out), the local refs still give a starting point.
-  if (hasOrigin) await runGit(["fetch", "--quiet", "origin"], checkout).catch(() => null);
+  const fetchError = hasOrigin ? await fetchOrigin(runGit, checkout) : null;
 
   for (const name of [req.branch, req.baseRef]) {
     // Refs reach git as arguments; one starting with "-" would be read as an option.
@@ -153,7 +163,8 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
     } else if (await refExists(runGit, checkout, `refs/heads/${req.branch}`)) {
       start = req.branch;
     } else {
-      throw new Error(`No branch ${req.branch} to work on`);
+      // With the fetch failed, the branch may well be there: what stopped the fetch is what's wrong.
+      throw new Error(`${fetchError ? `${fetchError}. ` : ""}No branch ${req.branch} to work on`);
     }
     pushTo = req.branch;
   } else if (req.baseRef) {
@@ -181,7 +192,12 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
   if (existsSync(path)) throw new Error(`${path} already exists`);
   mkdirSync(dirname(path), { recursive: true });
   const added = await runGit(["worktree", "add", "--no-track", "-b", branch, path, start], checkout);
-  if (added.code !== 0) throw gitError(`Couldn't add a worktree from ${start}`, added);
+  if (added.code !== 0) {
+    const refused = gitError(`Couldn't add a worktree from ${start}`, added);
+    if (!fetchError || (await refExists(runGit, checkout, start))) throw refused;
+    // As for a branch that isn't there: with the fetch failed, the base may only be missing here.
+    throw new Error(`${fetchError}. ${refused.message}`);
+  }
   // For whoever pushes the work later without having made the worktree (fleet/runner/leftovers.ts). Best effort.
   if (pushTo && !req.readOnly) await runGit(["config", pushToKey(branch), pushTo], checkout).catch(() => null);
   let pushGuard: PushGuard | null = null;
@@ -195,7 +211,15 @@ export async function createWorktree(runGit: RunGit, req: WorktreeRequest): Prom
       throw error;
     }
   }
-  return { path, branch, pushTo: pushTo ?? branch, defaultBranch, pushGuard, ...(hasOrigin ? {} : { noOrigin: true }) };
+  return {
+    path,
+    branch,
+    pushTo: pushTo ?? branch,
+    defaultBranch,
+    pushGuard,
+    ...(hasOrigin ? {} : { noOrigin: true }),
+    ...(fetchError ? { fetchError } : {}),
+  };
 }
 
 /** The git config a worktree's branch keeps the branch on origin its work goes to in. */

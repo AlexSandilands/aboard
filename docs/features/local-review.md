@@ -231,8 +231,10 @@ and an isolated read-only run, not the untrusted lockdown.
   (`git_merge_base`, `git_diff`, `git_status`, `list_files`, `search_files`) and `read_file` by absolute path, the
   screenshots' folder included (the job's `readDirs`), and hands in its findings with `submit_result`. It reports no
   cost.
-- **Windows shims:** a `claude.cmd` (npm install) runs through cmd.exe with its arguments escaped twice,
-  because the shim expands them again; the schema and paths with spaces survive intact.
+- **Windows shims:** a `claude.cmd` (npm install) runs through cmd.exe, which reads the arguments twice: on its own
+  command line and where the shim expands `%*`. `cmdShimArgs` (adapted from cross-spawn 7.1.2) relies on double quotes,
+  which hold in both, doubles the quotes inside and breaks up every `%VAR%`, so the schema and paths with spaces survive
+  intact. A line break has no escape in cmd.exe, so an argument with one is refused.
 - **Model:** the board reviewer's [model](#the-reviewer-model), resolved like any operation's: the Standard tier by
   default, on a provider that can return structured output and run isolated read-only (Claude Code or Codex). A tier
   with no model for that provider leaves `--model` off, so the CLI's default runs. With no such provider added the

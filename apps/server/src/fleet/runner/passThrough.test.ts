@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { CallToolReply, taskLabel, type Machine } from "@repo/contracts";
+import { CallToolReply, planScreenshots, taskLabel, type Machine } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../../config.ts";
 import { startServer, type RunningServer } from "../../server.ts";
@@ -197,10 +197,28 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     const shot = join(home, "shot.png");
     writeFileSync(shot, PNG);
 
-    const updated = await agent.call("update_step", { task: task.id, step: "1.1", status: "done", images: [shot] });
+    const updated = await agent.call("update_step", {
+      task: task.id,
+      step: "1.1",
+      status: "done",
+      images: [shot],
+      captions: ["Phone width"],
+    });
     expect(updated).toMatchObject({ isError: false });
     const [image] = services.attachments.forTask(task.id);
     expect(image).toMatchObject({ filename: "shot.png", mime: "image/png" });
+    expect(planScreenshots(services.tasks.detail(task.id).phases)).toMatchObject([
+      { id: image!.id, caption: "Phone width" },
+    ]);
+    const tooMany = await agent.call("update_step", {
+      task: task.id,
+      step: "1.1",
+      images: [shot],
+      captions: ["a", "b"],
+    });
+    expect(tooMany).toMatchObject({ isError: true });
+    expect(tooMany.text).toContain("one caption per image");
+    expect(services.attachments.forTask(task.id)).toHaveLength(1);
 
     const read = await agent.call("get_task", { task: task.id });
     const path = new RegExp(`(\\S+${image!.id}\\.png)`).exec(read.text)?.[1];

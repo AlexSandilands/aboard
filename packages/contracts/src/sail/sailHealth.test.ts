@@ -64,24 +64,73 @@ const input = (over: Partial<AutomationHintInput> = {}): AutomationHintInput => 
 describe("failureStreak", () => {
   it("counts failures up to the newest success", () => {
     const runs = [
-      run({ status: "failed", error: "boom" }),
-      run({ status: "failed", error: "older" }),
-      run(),
-      run({ status: "failed" }),
+      run({ id: "r4", status: "failed", error: "boom" }),
+      run({ id: "r3", status: "failed", error: "older" }),
+      run({ id: "r2" }),
+      run({ id: "r1", status: "failed" }),
     ];
-    expect(failureStreak(runs)).toEqual({ count: 2, last: "boom" });
+    expect(failureStreak(runs)).toEqual({ count: 2, last: "boom", passing: false });
   });
 
   it("neither counts nor stops at skips, dry runs and board restarts", () => {
     const runs = [
-      run({ status: "failed", error: "a" }),
+      run({ id: "r3", status: "failed", error: "a" }),
       run({ status: "skipped", deferred: "head_moved" }),
       run({ status: "failed", error: `${BOARD_RESTARTED_ERROR} while this run was going` }),
       run({ dryRun: true, status: "skipped" }),
-      run({ status: "failed", error: "b" }),
-      run({ status: "failed", error: "c" }),
+      run({ id: "r2", status: "failed", error: "b" }),
+      run({ id: "r1", status: "failed", error: "c" }),
     ];
-    expect(failureStreak(runs)).toEqual({ count: 3, last: "a" });
+    expect(failureStreak(runs)).toEqual({ count: 3, last: "a", passing: false });
+  });
+
+  const HEAD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+  const LOCKED = "fatal: Unable to create '/w/app/.git/index.lock': File exists.";
+  let ids = 0;
+  const failed = (dedupeKey: string, error = LOCKED) =>
+    run({ id: `f${(ids += 1)}`, dedupeKey, status: "failed", error });
+
+  it("counts three reviewers of one pull request failing together once", () => {
+    const reviewers = ["", "@rho4wu", "@rdx9rr"].map((slot) => failed(`review:pr:link-1:${HEAD}${slot}`));
+    expect(failureStreak(reviewers)).toEqual({ count: 1, last: LOCKED, passing: true });
+    // The 26 December pause: one clash each on two pull requests.
+    const two = [failed(`review:pr:link-2:${HEAD}@rdx9rr:3`), ...reviewers];
+    expect(failureStreak(two).count).toBe(2);
+    // Tried again by hand, it is still the same pull request and head; the hand-off of its reviews too.
+    const again = [failed(`retried:r0:review:pr:link-2:${HEAD}`), failed(`review:handoff:link-2:${HEAD}:review@1`)];
+    expect(failureStreak([...again, ...two]).count).toBe(2);
+    expect(failureStreak([failed(`review:pr:link-2:${"b".repeat(40)}`), ...two]).count).toBe(3);
+  });
+
+  it("counts other people's PRs, fixes and merges by pull request and head too, and any other run by itself", () => {
+    const once = (...keys: string[]) => failureStreak(keys.map((key) => failed(key))).count;
+    expect(
+      once("review:repo:github.com/a/b#7:a1b2c3d4e5f6:r0", "review:repo:github.com/a/b#7:a1b2c3d4e5f6:r0:c5:a2"),
+    ).toBe(1);
+    expect(once("review:repo:github.com/a/b#7:a1b2c3d4e5f6:r0", "review:repo:github.com/a/b#8:a1b2c3d4e5f6:r0")).toBe(
+      2,
+    );
+    expect(once(`fix:pr:l:${HEAD}:checks`, `fix:pr:l:${HEAD}:review@1`, `fix:resolve:l:${HEAD}:t1`)).toBe(1);
+    expect(once(`merge:l:${HEAD}`, `merge:l:${HEAD}:2`)).toBe(1);
+    // A custom automation's on new commits, tried again twice, and on a merged PR, whose head no longer moves.
+    expect(once(`pr_head:l:${HEAD}`, `retried:a:pr_head:l:${HEAD}`, `retried:b:pr_head:l:${HEAD}`)).toBe(1);
+    expect(once(`pr_head:l:${HEAD}`, `pr_head:l:${"b".repeat(40)}`, `pr_head:m:${HEAD}`)).toBe(3);
+    expect(once("pr_merged:l", "retried:a:pr_merged:l", "pr_merged:m")).toBe(2);
+    // Its other PR triggers don't name the head, which may have moved between two tries.
+    expect(once("pr_checks:l:2026-01-05T10:00:00Z", "retried:a:pr_checks:l:2026-01-05T10:00:00Z")).toBe(2);
+    // One task's start failing three times is three failures, as before.
+    expect(once("start:t1:x", "retried:a:start:t1:x", "retried:b:start:t1:x")).toBe(3);
+  });
+
+  it("is passing only when every failure in the streak was", () => {
+    const passes = failed("a");
+    expect(failureStreak([passes, failed("b", "exited with code 1")]).passing).toBe(false);
+    // The same pull request counts once, but its lasting failure still shows.
+    const mixed = [failed(`review:pr:l:${HEAD}`), failed(`review:pr:l:${HEAD}@two`, "Authentication required")];
+    expect(failureStreak(mixed)).toMatchObject({ count: 1, passing: false });
+    // What came before a success isn't in it.
+    expect(failureStreak([passes, run(), failed("c", "exited with code 1")]).passing).toBe(true);
+    expect(failureStreak([]).passing).toBe(false);
   });
 });
 

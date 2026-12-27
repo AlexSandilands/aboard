@@ -2,6 +2,7 @@ import type { TaskDetail } from "@repo/contracts";
 import {
   ArrowUpToLineIcon,
   GaugeIcon,
+  ImagesIcon,
   InfoIcon,
   LinkIcon,
   ListTodoIcon,
@@ -35,6 +36,7 @@ import {
 const NAV_ICONS: Record<NavId, LucideIcon> = {
   top: ArrowUpToLineIcon,
   labels: TagIcon,
+  screenshots: ImagesIcon,
   sessions: TerminalIcon,
   links: LinkIcon,
   review: ShieldCheckIcon,

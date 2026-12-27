@@ -36,20 +36,54 @@ export function resolveExecutable(
   return null;
 }
 
-// Adapted from cross-spawn (lib/util/escape.js, MIT, see NOTICE): quote each argument for the C runtime's
-// argv parser, then escape cmd.exe's metacharacters twice: once for this command line, and once more because
-// the shim expands `%*` again inside the batch file.
-const CMD_META = /([()\][%!^"`<>&|;, *?])/g;
+// Adapted from cross-spawn 7.1.2 (the batch file half of lib/util/escape.js, MIT, see NOTICE). cmd.exe reads the
+// arguments twice, here and where the shim expands `%*`, so nothing relies on `^`, which the first read uses up:
+// double quotes keep every other metacharacter literal in both.
 
-function escapeCmdArgument(arg: string): string {
-  const quoted = `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1")}"`;
-  return quoted.replace(CMD_META, "^$1").replace(CMD_META, "^$1");
+/**
+ * `%VAR%` is expanded inside quotes too, and `^` doesn't stop it. `%cd:~,%` is an empty piece of the current folder:
+ * put after each `%`, it leaves that `%` with no name to expand.
+ */
+const escapePercent = (text: string): string => text.replaceAll("%", "%%cd:~,%");
+
+/** cmd.exe ends the command at a line break, quoted or not, and has no escape for one. */
+function refuseLineBreaks(text: string): void {
+  if (/[\r\n]/.test(text)) throw new Error("A command run through cmd.exe can't have a line break in its arguments");
 }
 
-/** `cmd.exe` arguments that run `exe` with `args` verbatim, spaces and quotes included. */
+function escapeCmdArgument(arg: string): string {
+  refuseLineBreaks(arg);
+  // For the program's own argv parser: a quote is doubled, which keeps cmd.exe's quoting balanced where `\"` wouldn't,
+  // and the backslashes before a quote, the closing one included, are doubled so they don't escape it. This needs a
+  // program that reads `""` inside quotes as one quote and stays inside them, as node and the claude.exe behind npm's
+  // shim do; Go's parser, for one, ends the quoted part there.
+  let quoted = "";
+  let backslashes = 0;
+  for (const char of arg) {
+    if (char === "\\") {
+      backslashes += 1;
+      continue;
+    }
+    quoted += "\\".repeat(char === '"' ? backslashes * 2 : backslashes) + (char === '"' ? '""' : char);
+    backslashes = 0;
+  }
+  return escapePercent(`"${quoted}${"\\".repeat(backslashes * 2)}"`);
+}
+
+/** The program is quoted as it is: a Windows path can't hold a quote, and a backslash is only a separator to cmd.exe. */
+function escapeCmdProgram(exe: string): string {
+  refuseLineBreaks(exe);
+  return escapePercent(`"${exe.replaceAll('"', "")}"`);
+}
+
+/**
+ * `cmd.exe` arguments that run the `.cmd` or `.bat` file `exe` with `args` verbatim, spaces and quotes included.
+ * Throws when one holds a line break. `/e:on` and `/v:off` go before what the registry says: `%cd:~,%` needs
+ * command extensions, and delayed expansion would expand `!VAR!`.
+ */
 export function cmdShimArgs(exe: string, args: readonly string[]): string[] {
-  const line = [exe.replace(CMD_META, "^$1"), ...args.map(escapeCmdArgument)].join(" ");
-  return ["/d", "/s", "/c", `"${line}"`];
+  const line = [escapeCmdProgram(exe), ...args.map(escapeCmdArgument)].join(" ");
+  return ["/d", "/e:on", "/v:off", "/s", "/c", `"${line}"`];
 }
 
 const formatDuration = (ms: number): string =>

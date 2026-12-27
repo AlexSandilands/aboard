@@ -34,6 +34,9 @@ Titles can re-wrap as the panel or sidebar slides or the window narrows without 
 height and shifting the lanes below it. One-line titles keep the same reserved space. The header
 has a fixed height and labels clip rather than wrap. Compact cards keep a single truncated title line.
 
+In Review, the header of a full card and the end of a compact one show an image mark with the number of
+[screenshots](attachments.md#the-screenshots-section) (`ScreenshotsMark`).
+
 ### The priority lane
 
 A task can be marked **priority** (`tasks.priority`, 0 or 1; epics can't be). The board gathers the priority tasks of
@@ -184,10 +187,13 @@ silent). The decisions are `advanceReveal` (pure, tested). A request that ends i
 cleared from the store (`consumeReveal`), so a board that remounts doesn't act on it again.
 
 `revealScrollTarget` centres the card on each axis it isn't fully visible on, allowing for the sticky column header, and
-leaves the other axis. The scroll is smooth (instant under `prefers-reduced-motion`), followed by one correction once it
-settles (off-screen cards are laid out at an estimated height, and the panel may still be docking; if the card's node was
-swapped meanwhile it aims at the fresh one, and if there is none it stops) and a fading ring on the card, drawn with the
-Web Animations API because React would drop a class on re-render. `#N` in the panel's Markdown links through
+leaves the other axis. The scroll is smooth, followed by one correction once it settles (off-screen cards are laid out at
+an estimated height, and the panel may still be docking; if the card's node was swapped meanwhile it aims at the fresh
+one, and if there is none it stops) and a fading ring on the card, drawn with the Web Animations API because React would
+drop a class on re-render. Under `prefers-reduced-motion` the scroll is instant, and it aims again every frame until the
+card and the scroll have been still for three frames, for one second at most (`settleReveal`, pure, tested); with a
+pinned priority lane, which changes height as it sticks, for at least 150 ms. The user's own scroll, click or key ends
+it at once. The ring comes once, at the end, and doesn't fade. `#N` in the panel's Markdown links through
 `useTaskLinks` and the same path; the task panel builds them once (`PanelTaskLinksProvider`) and its rows read them with
 `usePanelTaskLinks`.
 
@@ -223,9 +229,9 @@ Above the sections, under the title, the panel shows the callouts (an agent's re
 the task's attention flags with their Dismiss ([dismissing flags](task-lifecycle.md#dismissing-flags)). They aren't
 sections: they can't be collapsed, moved or hidden, so a flag stays reachable whatever the sections' layout.
 
-The panel's sections, in default order, are Labels, Sessions, Links, Local review, Sail, Plan, Details (description and plan context
+The panel's sections, in default order, are Labels, Screenshots, Sessions, Links, Local review, Sail, Plan, Details (description and plan context
 together), Usage, Relations and Logbook. Each can be collapsed, reordered by dragging its handle, and hidden. A collapsed
-section shows a one-line summary in its header (`summarizeSection`): the label names, the number of threads and sessions (folded ones included) and any thread that needs you, the cost, tokens and cache share, the link count and
+section shows a one-line summary in its header (`summarizeSection`): the label names, the number of screenshots, the number of threads and sessions (folded ones included) and any thread that needs you, the cost, tokens and cache share, the link count and
 any link problem, the blockers and what the task blocks, the automation settings that aren't at their default, open findings, the Sail run that needs attention, plan progress and the current step, the first line of the description (or of the
 plan context), or the event count and how long ago the last one was.
 
@@ -245,7 +251,7 @@ toggles):
 | Local review     | The review badge                                                                                                                                                                  |
 | Sail             | A **Needs attention** pill (warning or error colour) while a run still has a Dismiss in the open section (`summaryRun`), else the latest run's status                             |
 | Plan             | The step bar (grey to-do, blue current, green done) with done/total and the current step                                                                                          |
-| Details, Logbook | Text only                                                                                                                                                                         |
+| Screenshots, Details, Logbook | Text only                                                                                                                                                                         |
 
 **The attention icon.** A collapsed section that holds one of the task's attention reasons draws an `AttentionIcon`
 (its severity's colour) right after the title, whether its summary is plain or rich, so a warning the rich summary
@@ -263,6 +269,7 @@ Until the user chooses, sections collapse by content (`collapsedByDefault`):
 | Section      | Starts collapsed when                                                                    |
 | ------------ | ---------------------------------------------------------------------------------------- |
 | Labels, Plan | Never: one row either way, and an empty plan is the prompt to write one                  |
+| Screenshots  | There are none (a `ui` task in Review; otherwise the section is left out)                |
 | Sessions     | The task has no T3 threads or agent sessions                                             |
 | Links        | The task has no PRs, issues, tickets or URLs                                             |
 | Relations    | The task blocks nothing and is blocked by nothing ([relations](relations.md))            |
@@ -276,7 +283,7 @@ the smart default apply. **Collapse all** and **Expand all** store a choice for 
 them until **Reset**. The **Customize sections** popover in the panel's top bar reorders, shows and
 hides sections, collapses or expands them all, and resets to the defaults. Stored layouts are
 re-validated on read (`normalizeSectionLayout`): unknown ids are dropped and sections added later are
-appended, except Sessions, which goes before Links in a layout saved without it (and takes its hidden and collapsed state from Links when that layout
+appended, except Screenshots, which goes after Labels, and Sessions, which goes before Links in a layout saved without it (and takes its hidden and collapsed state from Links when that layout
 had them, since it used to be part of Links). There was once a separate Automation section; it is part of Sail now,
 so a saved layout that names it loses that id (its hidden and collapsed choice with it), and Sail keeps its own.
 The default order changed in #3 (it was Labels, Sessions, Usage, Links, Relations, Sail, Local review, Plan, Details, Logbook): the task-panel store's migration (`migrateTaskPanelPrefs`) writes that old order (`LEGACY_SECTION_ORDER`) into any stored layout without an order of its own, so a layout saved before #3 keeps the old order. Version 3 of the store renamed the `autopilot` and `activity` sections `sail` and `logbook` wherever a layout names them. A browser that never saved a layout (a first-time install, or an older one whose panel prefs were never changed) has no stored key to migrate and gets the new one. A saved order is kept as it is, and **Reset** goes to the new default for everyone.
@@ -289,7 +296,7 @@ names appear to their left.
 
 - **What it lists.** `navEntries` in `sections.logic.ts`: **Top**, then the shown sections in the saved order; in the
   window's two columns, the main column's, a line, then the side column's. Hidden sections are left out, and so are the
-  ones this task has no use for (`sectionApplies`: an epic's Plan, Local review on a closed task or one for a person that was never reviewed), by the same rule that renders them. A dot marks a section with something to look at (`sectionAttention`); an empty one
+  ones this task has no use for (`sectionApplies`: Screenshots with [none to show](attachments.md#the-screenshots-section), an epic's Plan, Local review on a closed task or one for a person that was never reviewed), by the same rule that renders them. A dot marks a section with something to look at (`sectionAttention`); an empty one
   (`sectionIsEmpty`) is dimmed.
 - **Opening.** CSS only: `:hover` (after 150 ms, so passing over it does nothing) or `:focus-visible` inside it. Not any
   focus: a clicked entry keeps focus, and the list must still close when the pointer leaves. Touch has no hover, so a tap on
@@ -449,7 +456,7 @@ task drops it (`withClosedTask`).
   until that window closes.
 - **Layout.** From 56rem of room beside the [side nav](#the-side-nav) (`TWO_COLUMNS_FROM` in `TaskPanel.tsx`, measured with a ResizeObserver) the
   body is two columns: the title, callouts and where-it's-up-to (or an epic's tasks) then the main sections, and a
-  21rem properties rail. `SECTION_COLUMNS` in `sections.logic.ts` is each section's default column (Plan, Details and
+  21rem properties rail. `SECTION_COLUMNS` in `sections.logic.ts` is each section's default column (Screenshots, Plan, Details and
   Logbook in the main column, the rest in the rail); the user can move any section to the other column, saved in the
   section layout's `columns`, which holds only the sections off their default (`sectionColumn`,
   `moveSectionToColumn`; unknown ids and values, and choices equal to the default, are dropped on read, and Reset

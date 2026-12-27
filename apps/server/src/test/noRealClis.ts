@@ -101,13 +101,9 @@ export function shellPrograms(command: string): string[] {
   return programs;
 }
 
-/** The command line a `cmd /c`, as cross-spawn writes it: the program in escaped quotes inside the quoted string. */
+/** The command line of a `cmd /c`, as `cmdShimArgs` writes it: the program in quotes of its own inside the quoted string. */
 function cmdLine(args: readonly string[]): string {
-  return args
-    .join(" ")
-    .replace(/^\s*"(.*)"\s*$/s, "$1")
-    .replaceAll('\\"', '"')
-    .replaceAll("^", "");
+  return args.join(" ").replace(/^\s*"(.*)"\s*$/s, "$1");
 }
 
 /** What a spawn would start, looking through `sh -c`, `cmd /c` and `shell: true`. */
