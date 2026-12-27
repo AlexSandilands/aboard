@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { implementingThread, REVIEW_TASK_OPERATION, taskLabel, type AgentHarness } from "@repo/contracts";
 import type { RunGit } from "../../integrations/backup/backup.ts";
 import type { ThreadWorkspace } from "../../integrations/t3/t3.ts";
@@ -28,6 +29,17 @@ async function committedHead(runGit: RunGit, cwd: string): Promise<string | null
   }
 }
 
+/**
+ * The top of the checkout `cwd` is in. A session is linked with the folder it was started in, which may be one below the
+ * top, and a reviewer held to that folder sees neither the rest of the change nor git's own folder. `cwd` as it is when
+ * it is the top already, or git can't say.
+ */
+async function checkoutTop(runGit: RunGit, cwd: string): Promise<string> {
+  const found = await runGit(["rev-parse", "--show-prefix", "--show-toplevel"], cwd).catch(() => null);
+  const [prefix, top] = found?.code === 0 ? found.stdout.split(/\r?\n/) : [];
+  return prefix && top ? resolve(top) : cwd;
+}
+
 export function reviewTaskOperation(deps: {
   /** This machine, which the task's sessions here are linked with. */
   instanceId: string;
@@ -48,12 +60,13 @@ export function reviewTaskOperation(deps: {
       const workspace = thread?.ref.machine?.id === deps.instanceId ? await deps.threadWorkspace(thread) : null;
       // The project's own folder is a clone nobody works in, on the default branch: a reviewer there would find no
       // change and pass the round unread.
-      const cwd = workspace?.worktreePath ?? machineWorktreeOf(task, deps.instanceId);
-      if (!cwd) {
+      const worked = workspace?.worktreePath ?? machineWorktreeOf(task, deps.instanceId);
+      if (!worked) {
         throw new Error(
           `${taskLabel(task)} has no worktree on this machine to review in: its work was done elsewhere, or its worktree was cleaned up`,
         );
       }
+      const cwd = await checkoutTop(deps.runGit, worked);
       // The reviewer keeps its own runner, which holds Claude Code to the reviewer's argv byte for byte.
       const reviewer: AgentRunner = async (run) => {
         const { summary, findings, costUsd, usage } = await deps.runHeadless({

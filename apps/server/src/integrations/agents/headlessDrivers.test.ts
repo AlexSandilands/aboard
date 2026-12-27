@@ -283,8 +283,12 @@ describe("the Codex driver", () => {
       ["", false],
       [null, false],
     ])("on Linux, with %j: %j", async (printed, expected) => {
-      expect(await can({}, printed)).toBe(expected);
-      expect(await can({ untrusted: false, isolated: true }, printed)).toBe(expected);
+      for (const over of [{}, { untrusted: false, isolated: true }]) {
+        const answer = await can(over, printed);
+        // A no on Linux says why, naming what it found.
+        const why = expect.stringContaining(printed || "it printed") as string;
+        expect(answer).toEqual(expected ? { confined: true } : { confined: false, why });
+      }
     });
 
     it("not on macOS or Windows, nor in a run that edits or keeps the user's config, without asking the version", async () => {
@@ -297,7 +301,7 @@ describe("the Codex driver", () => {
         ["linux", { access: "read-only", untrusted: true, tools: ["mcp__jira__get_issue"] }],
       ];
       for (const [platform, extra] of cases) {
-        expect(await codexCanConfineReads({ input: input(extra), platform, version })).toBe(false);
+        expect(await codexCanConfineReads({ input: input(extra), platform, version })).toEqual({ confined: false });
       }
       expect(version).not.toHaveBeenCalled();
       expect(codexDriver.confinesReads).toBe(codexCanConfineReads);

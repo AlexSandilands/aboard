@@ -5,6 +5,7 @@ import {
   SAIL_REVIEW_PRS,
   BRAND,
   BUILTIN_REVIEW_SKILL_BODY,
+  machineSkillStandIn,
   DEFAULT_SENSITIVE_PATHS,
   ESCALATION_REASON_TEXT,
   REPO_PR_REVIEW_OUTPUT_SCHEMA,
@@ -48,7 +49,7 @@ import {
   type OtherPrsSettings,
   type RepoPrPlan,
 } from "./repoPrAssess.ts";
-import { heldSkillText, readSkillLine } from "./skillText.ts";
+import { heldSkillText } from "./skillText.ts";
 
 // Review PRs' second source: other people's PRs (docs/features/sail.md#other-peoples-prs). Open PRs by the authors
 // the user lists, in the project's repository, that no task links to. A read-only agent reviews one and answers with
@@ -1041,11 +1042,11 @@ export async function actRepoPr(
 }
 
 /**
- * The review skill's text for the prompt, inlined so the agent needs no file outside its checkout: the board's text, or,
- * for one only the machine the run was sent to has, where it is installed there.
+ * The review skill's text for the prompt, inlined as a locked-down agent can't read a file outside its checkout: the
+ * board's text, or the built-in one in place of a skill only the machine has.
  */
 function skillText(services: Services, config: Record<string, unknown>): string {
   const parsed = ReviewSkillRef.safeParse(config.skill);
   if (!parsed.success || parsed.data.source === "builtin") return BUILTIN_REVIEW_SKILL_BODY.trim();
-  return heldSkillText(services, parsed.data) ?? readSkillLine(parsed.data);
+  return heldSkillText(services, parsed.data) ?? machineSkillStandIn(parsed.data.name);
 }

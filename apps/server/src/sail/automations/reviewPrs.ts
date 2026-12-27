@@ -9,6 +9,7 @@ import {
   reviewsTaskPrs,
   BRAND,
   BUILTIN_REVIEW_SKILL_BODY,
+  machineSkillStandIn,
   MAX_PR_REVIEWERS,
   PR_REVIEW_OUTPUT_SCHEMA,
   PrReviewerSlot,
@@ -102,7 +103,7 @@ import {
   isRepoPrData,
   otherPrCandidates,
 } from "./repoPrs.ts";
-import { heldSkillText, readSkillLine } from "./skillText.ts";
+import { heldSkillText } from "./skillText.ts";
 
 export { SAIL_REVIEW_PRS };
 
@@ -176,10 +177,13 @@ const shortSha = (sha: string) => sha.slice(0, 7);
 /** The PR's canonical URL, which the host's CLI takes for any repository and host, so it needs no `-R` and no guess at the cwd. */
 export const prUrl = (pr: PrTarget): string => `https://${pr.host}/${pr.repo}/pull/${pr.number}`;
 
-/** The review skill as the prompt gives it: its text, so the agent needs no file outside the worktree. */
+/**
+ * The review skill as the prompt gives it: its text, as a locked-down agent can't read a file outside the worktree. The
+ * built-in one stands in for a skill the board doesn't hold.
+ */
 function skillSection(skill: ReviewSkillRef, text: string | null | undefined): string[] {
   if (skill.source === "builtin") return [BUILTIN_REVIEW_SKILL_BODY.trim()];
-  return [text ?? readSkillLine(skill)];
+  return [text ?? machineSkillStandIn(skill.name)];
 }
 
 /** What the task says the change should do: the spec a task PR is judged against. */
@@ -199,7 +203,7 @@ export interface ReviewPromptInput {
   threshold: FindingSeverity;
   earlier: readonly EarlierReview[];
   skill: ReviewSkillRef;
-  /** The skill's text, when the board holds it (`heldSkillText`); a skill it doesn't is read where it is installed. */
+  /** The skill's text, when the board holds it (`heldSkillText`); the built-in one stands in for a skill it doesn't. */
   skillText?: string | null;
   /** The git host the PR is on, for what the agent is told it can't use; GitHub when left out. */
   host?: GitHostDefinition;

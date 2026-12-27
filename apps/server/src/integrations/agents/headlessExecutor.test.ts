@@ -1,5 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -485,6 +494,7 @@ describe("confining Codex's file reads", () => {
   const setup = (version: () => Promise<string | null>, platform: NodeJS.Platform = "linux") => {
     const seen: string[][] = [];
     const warnings: string[] = [];
+    const notes: Array<string[] | undefined> = [];
     const executor = createHeadlessExecutor({
       runAgent: async (job) => {
         seen.push(job.args);
@@ -495,7 +505,7 @@ describe("confining Codex's file reads", () => {
       log: { ...console, warn: (message: string) => void warnings.push(message) },
     });
     const run = async (cwd: string, extra: Partial<AgentArgsInput>, readDirs: string[] = []) => {
-      await executor.run(codexDriver, {
+      const outcome = await executor.run(codexDriver, {
         cli: null,
         cwd,
         readDirs,
@@ -503,9 +513,10 @@ describe("confining Codex's file reads", () => {
         timeoutMs: 5_000,
         input: { access: "read-only", sessionId: "", model: null, defaultBranch: null, ...extra },
       });
+      notes.push(outcome.notes);
       return seen.at(-1)!;
     };
-    return { run, warnings };
+    return { run, warnings, notes };
   };
   const tried = () => Promise.resolve("codex-cli 0.180.0");
   /** The folders the profile lets the run read, or null when it runs in the read-only sandbox. */
@@ -553,13 +564,49 @@ describe("confining Codex's file reads", () => {
   });
 
   it("falls back to the read-only sandbox where the profile wasn't tried, or its version can't be read", async () => {
-    const old = setup(() => Promise.resolve("codex-cli 0.179.0"));
-    expect(readable(await old.run(worktree, { untrusted: true }))).toBeNull();
+    // On Linux the note reads as if the run was confined, so the run and the log say it wasn't.
+    const unconfined: Array<[() => Promise<string | null>, string]> = [
+      [() => Promise.resolve("codex-cli 0.179.0"), "it is codex-cli 0.179.0"],
+      [() => Promise.resolve("Codex 1.0"), 'it printed "Codex 1.0"'],
+      [() => Promise.reject(new Error("no such file")), "no such file"],
+    ];
+    for (const [version, why] of unconfined) {
+      const { run, warnings, notes } = setup(version);
+      expect(readable(await run(worktree, { untrusted: true }))).toBeNull();
+      expect(warnings).toEqual([expect.stringContaining(why)]);
+      expect(notes).toEqual([[expect.stringContaining(why)]]);
+    }
     const mac = setup(tried, "darwin");
     expect(readable(await mac.run(worktree, { untrusted: true }))).toBeNull();
-    const broken = setup(() => Promise.reject(new Error("no such file")));
-    expect(readable(await broken.run(worktree, { untrusted: true }))).toBeNull();
-    expect(broken.warnings).toEqual(["[headless] couldn't read Codex's version: no such file"]);
+    const confined = setup(tried);
+    await confined.run(worktree, { untrusted: true });
+    expect([mac.notes, mac.warnings, confined.notes, confined.warnings]).toEqual([[undefined], [], [undefined], []]);
+  });
+
+  // A shell script stands in for the CLI, so not on Windows, where no run takes the profile anyway.
+  it.skipIf(process.platform === "win32")("asks the CLI the user set for its version, on a real run", async () => {
+    const cli = join(fx.root, "my-codex");
+    const argv = join(fx.root, "argv");
+    const events = join(fx.root, "events");
+    writeFileSync(events, answered);
+    const executor = createHeadlessExecutor({ platform: "linux", log: { ...console, warn: () => {} } });
+    const argsWith = async (version: string) => {
+      writeFileSync(
+        cli,
+        `#!/bin/sh\nif [ "$1" = --version ]; then echo "${version}"; exit 0; fi\ncat > /dev/null\nprintf '%s\\n' "$@" > "${argv}"\ncat "${events}"\n`,
+      );
+      chmodSync(cli, 0o755);
+      await executor.run(codexDriver, {
+        cli,
+        cwd: worktree,
+        prompt: "p",
+        timeoutMs: PROCESS_TEST_TIMEOUT,
+        input: { access: "read-only", untrusted: true, sessionId: "", model: null, defaultBranch: null },
+      });
+      return readFileSync(argv, "utf8").split("\n");
+    };
+    expect(readable(await argsWith("codex-cli 0.180.0"))).toEqual(OWN);
+    expect(readable(await argsWith("codex-cli 0.179.0"))).toBeNull();
   });
 
   it("keeps the read-only sandbox for a run that keeps the user's config", async () => {

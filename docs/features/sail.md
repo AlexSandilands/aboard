@@ -2056,7 +2056,9 @@ schedule takes one for now (`checkCustomDefinition`); task triggers would need a
 - **Untrusted items** (`untrustedItems`, on by default): items usually carry text anyone can write, such as PR titles
   and comments. Their agents run read-only with `untrustedInput`, like Orchestrate: file tools only in their empty
   folder and no MCP server but their [run tools](#run-tools), a board slice of `CHECK_ITEM_BOARD_TOOLS` (the board
-  reads, `add_note` and `request_attention`, under Sail's name, bound to the item's project when it has one). So
+  reads, `add_note` and `request_attention`, under Sail's name, bound to the item's project when it has one). As it can read
+  nothing else, the prompt leaves out the project's folder and carries the skill's text when the board holds the skill; one
+  only a machine has is just named, and a provider held to the folder can't open it. So
   they need no tool rules and run on any provider with run tools, Codex included. Allowed tools and slots can't be used with it, so the definition check refuses
   them; off, the agents get a scheduled agent's access and the action's tools.
 - **Dry run and Preview.** The check really runs (the preview says so), and each new item is recorded as a skipped run whose
@@ -2409,8 +2411,8 @@ and keeps every server on an edit run; it runs such automations anyway, with the
   converted schema to a temp folder outside the run's working folder and removes it when the run ends. The answer is
   the last `agent_message` item's text, parsed as JSON; one that isn't fails the run.
 - **Isolated read-only on Codex** (`readOnly`, and every untrusted run): `--sandbox read-only --ignore-user-config
---ignore-rules -c web_search="disabled" --disable apps` (on Linux the [read profile](#codex-read-profile) takes
-  `--sandbox read-only`'s place), plus `--ephemeral` for a run with nothing to resume (the
+--ignore-rules -c web_search="disabled" --disable apps` (on Linux with codex-cli 0.180.0 or later the [read profile](#codex-read-profile)
+  takes `--sandbox read-only`'s place), plus `--ephemeral` for a run with nothing to resume (the
   board reviewer, Ask, import). Checked on codex-cli 0.166.0: the sandbox refused a write in the working folder
   ("Read-only file system", and `apply_patch` was rejected) and the shell had no network (`curl` couldn't resolve a
   host that the machine could). Two things sit outside the sandbox and are turned off: the model's hosted web search
@@ -2431,13 +2433,15 @@ and keeps every server on an edit run; it runs such automations anyway, with the
     the version it was checked on, read from `codex --version`. macOS and Windows haven't been tried. A run with the
     user's own MCP servers (a ticket import) never takes it: it keeps their `config.toml`, and OpenAI's docs say a
     `sandbox_mode` in any config Codex loads makes it ignore the profile, without saying so.
-  - **Everything else keeps `--sandbox read-only`**, an unreadable version included (with a warning in the server's
-    log), and so the [note](#lockdown-notes). The grade stays relaxed for that reason: it can't tell which machine and
+  - **Everything else keeps `--sandbox read-only`**, an unreadable version included, and so the
+    [note](#lockdown-notes). On Linux, where the note reads as if the run was confined, an older or unreadable version is
+    also said on the run (its detail, where it has one) and in the server's log. The grade stays relaxed for that reason: it can't tell which machine and
     version a run will meet.
   - **What it may read besides its folder** (`confinedReads`, `headlessExecutor.ts`). An isolated run, which reads the
     user's own work: the job's `readDirs` (the task's screenshots) and, in a linked worktree, the git folder it shares
     with its repository, without which every git command fails there. An untrusted run: neither. So git doesn't work in
-    a PR review on Codex on Linux; the diff comes from its [run tools](#run-tools), and its prompt says so. The sandbox
+    a PR review on Codex on Linux; the diff comes from its [run tools](#run-tools), and its prompt says so. An isolated run has to start at
+    the top of its checkout for git to work, which the board reviewer does. The sandbox
     shows a folder only under the spelling it is given, so one reached through a link is given both ways.
   - **The name matters.** Codex merges profiles of one name across its config layers, so a profile of the same name in
     `/etc/codex/config.toml` would widen the board's.
@@ -2466,7 +2470,8 @@ and keeps every server on an edit run; it runs such automations anyway, with the
     read, listFiles and unknown), and a `decline` held. But `view_image` asked nothing and read the image. With
     `"on-request"` nothing asked and everything read.
 - **Codex:** `codex exec --json --skip-git-repo-check --sandbox danger-full-access [--model <m>] [-c
-model_reasoning_effort=<effort>] -` (read-only runs use `--sandbox read-only`), prompt on stdin. Checked against
+model_reasoning_effort=<effort>] -` (read-only runs use `--sandbox read-only`, or the
+  [read profile](#codex-read-profile)), prompt on stdin. Checked against
   codex-cli 0.166.0 (recorded output is in `integrations/fixtures/codex/`). Edit runs leave Codex's sandbox off. Its
   `workspace-write` sandbox does work for git when both the worktree's git dir and the repository's common git dir are
   added as writable roots (`-c sandbox_workspace_write.writable_roots=[…]`, with `-c

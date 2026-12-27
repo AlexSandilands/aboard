@@ -1462,6 +1462,16 @@ describe("custom automations: an agent with a check script", () => {
     return { ...t, custom, slot };
   }
 
+  it("gives an untrusted item's agent the text of a skill the board holds, as it can't open the installed copy", async () => {
+    const t = await checkSetup(() => printed({ key: "pr-1", title: "First" }));
+    t.s.skills.add({ name: "triage", body: "---\nname: triage\n---\nSort by severity." });
+    t.define({ name: "Skilled", trigger: minutes, projectIds: [t.project.id], action: agent({ skill: "triage" }) });
+    await t.slot(SLOT);
+    const request = t.agentRuns.find((r) => r.label?.startsWith("Skilled"))!;
+    expect(request.prompt).toContain("Sort by severity.");
+    expect(request.prompt).not.toContain("name: triage");
+  });
+
   it("starts one agent per item it prints, with the item in the prompt, and runs the check once per slot", async () => {
     let n = 0;
     const { machine, folders, slot, scriptRuns, agentRuns, runsOf, custom, project } = await checkSetup(() =>

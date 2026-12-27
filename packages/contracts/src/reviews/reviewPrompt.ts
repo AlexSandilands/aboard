@@ -253,3 +253,11 @@ export function reviewLoopInstructions(input: ReviewPromptInput): string {
     "---",
   ].join("\n");
 }
+
+/** The built-in review skill in place of one only the machine has, saying so. */
+export const machineSkillStandIn = (name: string): string =>
+  [
+    `The review skill "${name}" is the machine's own, not one of the board's, so its text can't be given here; follow the built-in one:`,
+    "",
+    BUILTIN_REVIEW_SKILL_BODY.trim(),
+  ].join("\n");

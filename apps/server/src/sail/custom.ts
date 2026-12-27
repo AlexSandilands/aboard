@@ -612,7 +612,14 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
           const result = await ctx.runner.start({
             run: ctx.run,
             label: `${custom.name} · ${data.item.key}`,
-            prompt: customAgentPrompt(custom, values, null, null),
+            prompt: customAgentPrompt(
+              custom,
+              values,
+              null,
+              null,
+              null,
+              action.skill && action.untrustedItems ? services.skills.instructions(action.skill) : null,
+            ),
             operation: "customDetached",
             shape,
             modelChoice: action.model,

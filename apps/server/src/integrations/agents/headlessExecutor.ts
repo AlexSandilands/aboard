@@ -130,13 +130,14 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
     job: HeadlessRunJob,
     input: AgentArgsInput,
     readDirs: readonly string[],
-  ): Promise<Pick<AgentArgsInput, "confinedReads">> => {
-    const version = () =>
-      cliVersion(driver, job.cli).catch((error: unknown) => {
-        log.warn(`[headless] couldn't read ${driver.label}'s version: ${messageOf(error)}`);
-        return null;
-      });
-    if (!(await driver.confinesReads?.({ input, platform, version }))) return {};
+  ): Promise<{ confinedReads?: AgentArgsInput["confinedReads"]; note?: string }> => {
+    const version = () => cliVersion(driver, job.cli);
+    const answer = await driver.confinesReads?.({ input, platform, version });
+    if (!answer?.confined) {
+      if (!answer?.why) return {};
+      log.warn(`[headless] ${answer.why}`);
+      return { note: answer.why };
+    }
     if (input.untrusted) return { confinedReads: { alsoRead: [] } };
     const gitFolder = await sharedGitFolder(runGit, job.cwd);
     return { confinedReads: { alsoRead: await bothSpellings([...(gitFolder ? [gitFolder] : []), ...readDirs]) } };
@@ -249,7 +250,8 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
       const refusal =
         own && deps.userHome ? await driver.ownMcpRefusal?.({ input: argsInput, userHome: deps.userHome }) : null;
       if (refusal) throw new Error(refusal);
-      Object.assign(argsInput, await confinedReads(driver, job, argsInput, readDirs));
+      const { confinedReads: confined, note: unconfined } = await confinedReads(driver, job, argsInput, readDirs);
+      if (confined) argsInput.confinedReads = confined;
       const env: Record<string, string> = {
         ...job.env,
         ...mcpWaitEnv({
@@ -340,7 +342,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
       const outcome = driver.parse(stdout, argsInput.outputSchema);
       // A run whose id came only in its final output (a fake, or a line the stream split oddly) is still linked.
       if (outcome.sessionId && !driver.capabilities.presetSessionId) reportSessionId?.(outcome.sessionId);
-      return outcome;
+      return unconfined ? { ...outcome, notes: [...(outcome.notes ?? []), unconfined] } : outcome;
     } finally {
       await tools?.release();
       await own?.release();
@@ -369,8 +371,8 @@ export function withServedTools(
 
 /**
  * The git folder a linked worktree shares with its repository, outside `cwd`, or null. Only where `cwd` is the worktree
- * itself (its `.git` is a file): any other checkout has its git folder inside, and an empty folder must not find the
- * repository of a folder above it.
+ * itself (its `.git` is a file): an ordinary checkout has its git folder inside, and an empty folder must not find the
+ * repository of a folder above it. So a run that needs git starts at the top of its checkout (`reviewTaskOperation`).
  */
 async function sharedGitFolder(runGit: RunGit, cwd: string): Promise<string | null> {
   const linked = await stat(join(cwd, ".git")).catch(() => null);

@@ -967,7 +967,10 @@ describe("review PRs: the agent", () => {
     custom.turnOn({ skill: { source: "global", name: "strict-review", path: "/nowhere/strict-review/SKILL.md" } });
     custom.setPr();
     await custom.pass();
-    expect(custom.requests[0]!.prompt).toContain('"strict-review" at /nowhere/strict-review/SKILL.md');
+    // One only a machine has is outside the checkout, where a locked-down reviewer can't read: the built-in one stands in.
+    expect(custom.requests[0]!.prompt).toContain('The review skill "strict-review" is the machine\'s own');
+    expect(custom.requests[0]!.prompt).toContain("You are an independent reviewer.");
+    expect(custom.requests[0]!.prompt).not.toContain("/nowhere/strict-review");
     // One the board holds goes in as its text: the path names nothing on the machine that runs the review.
     const held = setup();
     held.s.skills.add({ name: "strict-review", body: "---\nname: strict-review\n---\nBe strict." });

@@ -655,7 +655,9 @@ card ("Skills: up to date", "Skills: 2 differ") and Settings show.
 A skill the board doesn't hold is the machine's own, and nothing is carried. The prompts Sail writes on Cortex for Review PRs, Fix
 PRs, other people's PRs and Start planned carry the chosen skill's text instead (`heldSkillText` in
 `sail/automations/skillText.ts`, `services.skills.instructions`), and a local review's
-brief does the same (`briefSkillFor`); only a skill the board doesn't hold is named with its path on the machine. **Export** puts the board's copy in the
+brief does the same (`briefSkillFor`); a skill the board doesn't hold is named with its path on the machine,
+except to a locked-down reviewer (Review PRs, other people's PRs and the board reviewer), which can't read there and gets the
+built-in review skill instead, with a line saying so (`machineSkillStandIn`). **Export** puts the board's copy in the
 file; for a skill it doesn't hold, the share dialog asks which machine to read it from (`skill.read`), or exports
 without it. `GET /api/skills`, which the skill pickers read, lists the board's skills and each machine's own as it
 last said.

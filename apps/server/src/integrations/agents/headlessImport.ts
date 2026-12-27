@@ -23,7 +23,8 @@ import { globMatches } from "./runPolicy.ts";
 // one of the user's machines (fleet/runner/importOperations.ts): Cortex writes the prompt and picks the provider and model.
 // A GitHub issue is fetched by Cortex and put in the prompt, so its summary needs no tools at all on every provider:
 // Claude Code gets none, and a CLI that can't be started with none runs read-only and held apart from the user's setup
-// in an empty folder (the headless executor's noToolsFallback), with its lockdown note (it can still read local files).
+// in an empty folder (the headless executor's noToolsFallback), with its lockdown note (except on Linux with a recent codex-cli, it can still read
+// local files).
 // A ticket is read by the run itself, through the user's own MCP server and the tools its ticket system lists, on the
 // provider chosen for the user's own MCP servers (ADR 0022): Claude Code held by its tool rules, Codex by its config's
 // enabled and approved tools, Antigravity over ACP by the board's answer to each call.

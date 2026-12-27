@@ -21,6 +21,7 @@ import {
 import { antigravityAcpProfile } from "../acp/antigravity.ts";
 import { createAcpDriver } from "../acp/driver.ts";
 import { fromStrict, strictSchema } from "./strictSchema.ts";
+import { messageOf } from "../util.ts";
 import { codexRunUsage } from "../usage/runUsage.ts";
 import {
   antigravityAcpServers,
@@ -133,19 +134,32 @@ const codexTakesReadProfile = (input: AgentArgsInput): boolean =>
 
 /**
  * Whether `codex exec` can confine this run's file reads: on Linux, from the version it was checked on. A version that
- * can't be read, or a pre-release of that first one, doesn't count.
+ * can't be read, or a pre-release of that first one, doesn't count, and is said: nothing else would show that a run on
+ * Linux wasn't confined.
  */
 export async function codexCanConfineReads(ctx: {
   input: AgentArgsInput;
   platform: NodeJS.Platform;
   version: () => Promise<string | null>;
-}): Promise<boolean> {
-  if (ctx.platform !== "linux" || !codexTakesReadProfile(ctx.input)) return false;
-  const found = /^codex-cli (\d+\.\d+\.\d+)(-\S+)?/.exec((await ctx.version())?.trim() ?? "");
-  if (!found) return false;
+}): Promise<{ confined: boolean; why?: string }> {
+  if (ctx.platform !== "linux" || !codexTakesReadProfile(ctx.input)) return { confined: false };
+  const no = (reason: string) => ({
+    confined: false,
+    why: `Codex could read files outside this run's folder: ${reason}, and that takes codex-cli ${CODEX_READ_PROFILE_SINCE} or later.`,
+  });
+  let printed: string;
+  try {
+    printed = (await ctx.version())?.trim() ?? "";
+  } catch (error) {
+    return no(`its version couldn't be read (${messageOf(error)})`);
+  }
+  const found = /^codex-cli (\d+\.\d+\.\d+)(-\S+)?/.exec(printed);
+  if (!found) return no(`its version couldn't be read (it printed ${JSON.stringify(printed.slice(0, 100))})`);
   const [, release, pre] = found;
-  if (pre && release === CODEX_READ_PROFILE_SINCE) return false;
-  return versionAtLeast(release!.split(".").map(Number), CODEX_READ_PROFILE_SINCE);
+  const tried =
+    versionAtLeast(release!.split(".").map(Number), CODEX_READ_PROFILE_SINCE) &&
+    !(pre && release === CODEX_READ_PROFILE_SINCE);
+  return tried ? { confined: true } : no(`it is ${found[0]}`);
 }
 
 /**

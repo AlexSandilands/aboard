@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
+import { createGitFixture, git as gitIn } from "../test/gitRepo.ts";
 import { removeFolder } from "../test/removeFolder.ts";
 import { asOwner } from "../test/signIn.ts";
 import type { HeadlessJob } from "../integrations/agents/headlessReview.ts";
@@ -119,6 +120,43 @@ describe("a board review of a task on a machine", () => {
     during = () => {};
     writeFileSync(join(folder, "a.txt"), "edited");
     expect((await review("round3")).headSha).toBeNull();
+  });
+
+  it("reviews from the top of the checkout when the task's session was started in a folder below it", async () => {
+    const fx = createGitFixture();
+    stops.push(() => fx.cleanup());
+    const worktree = join(fx.worktrees, "wt");
+    gitIn(fx.checkout, "worktree", "add", "--quiet", worktree, "feature");
+    const seen: string[] = [];
+    const runHeadless = (job: HeadlessJob) => {
+      seen.push(job.cwd);
+      return Promise.resolve({ summary: "Clean", findings: [], costUsd: null });
+    };
+    const pair = await createBoardAndRunner({ runner: { log: { info() {}, warn() {} }, runHeadless } });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    const s = board.services;
+    const onMachine = { machineId: machine.id, folder: fx.checkout };
+    const project = asOwner(() => s.projects.create({ title: "App", onMachine }));
+    for (const top of [worktree, fx.checkout]) {
+      const below = join(top, "apps", "web");
+      mkdirSync(below, { recursive: true });
+      for (const cwd of [below, top]) {
+        const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan, sail: true }));
+        await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+        const ran = { id: runner.instanceId, name: "engine" };
+        const session = { harness: "claude-code" as const, sessionId: randomUUID(), cwd, machine: ran };
+        s.links.add(task.id, { agentSession: session }, "claude");
+        await reviewOnMachine(board.integrations.remoteWork)(
+          machine.id,
+          s.tasks.summary(task.id),
+          { provider: "claude-code", model: null, effort: null, prompt: "Review" },
+          { id: `round-${task.id}`, images: [] },
+        );
+        expect(realpathSync(seen.at(-1)!)).toBe(realpathSync(top));
+      }
+    }
+    expect(seen).toHaveLength(4);
   });
 
   it("answers no review of a task stopped after its machine finished reviewing it", async () => {

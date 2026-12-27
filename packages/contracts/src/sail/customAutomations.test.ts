@@ -488,6 +488,29 @@ describe("check scripts", () => {
     expect(prompt).not.toContain("old notes");
     expect(prompt).not.toContain("handover");
   });
+
+  it("sends an untrusted item's agent to nothing outside its folder, and gives it the skill's text", () => {
+    const item = { key: "pr-1" };
+    const project = { id: "p", name: "Alpha", path: "/code/alpha" };
+    const promptOf = (untrustedItems: boolean, text: string | null) =>
+      customAgentPrompt(
+        { name: "Triage", action: agent({ skill: "triage", untrustedItems }) },
+        { ...values, task: null, project, item },
+        null,
+        null,
+        null,
+        text,
+      );
+    const locked = promptOf(true, "Sort by severity.");
+    expect(locked).toContain("<skill>\nSort by severity.\n</skill>");
+    expect(locked).toContain("Project: Alpha");
+    expect(locked).not.toContain("/code/alpha");
+    // One the board doesn't hold can only be named.
+    expect(promptOf(true, null)).toContain("Use the triage skill.");
+    const trusted = promptOf(false, null);
+    expect(trusted).toContain("Use the triage skill.");
+    expect(trusted).toContain("Project folder: /code/alpha");
+  });
 });
 
 describe("where an action runs", () => {

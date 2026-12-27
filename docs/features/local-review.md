@@ -197,7 +197,8 @@ fallbacks in order:
 #### The board reviewer
 
 The board reviewer is a headless CLI run in the task's checkout, on the machine the task runs on
-([below](#a-task-a-machine-holds)): the linked T3 thread's worktree there, else the worktree of the task's run. One
+([below](#a-task-a-machine-holds)): the linked T3 thread's worktree there, else the worktree of the task's run, always from the top
+of the checkout, as a session may be linked with a folder below it (`checkoutTop`). One
 review runs at a time. It runs on the board reviewer's provider
 (`createHeadlessReviewer`): `claude -p` as below, `codex exec` read-only and isolated, or Antigravity over ACP
 ([Headless drivers](sail.md#headless-drivers)). A board skill chosen as the review skill (`reviewSkill`) goes into the
@@ -220,10 +221,10 @@ and an isolated read-only run, not the untrusted lockdown.
 - **Structured output:** `--json-schema` makes Claude Code return the summary and findings as JSON, which
   the board records under the actor "board reviewer". The round's summary shows what the review cost.
 - **On Codex:** `codex exec --sandbox read-only --ignore-user-config --ignore-rules -c web_search="disabled"
-  --disable apps --ephemeral --output-schema <file>`. The sandbox blocks writes and the shell's network. On Linux a permission profile takes the
+  --disable apps --ephemeral --output-schema <file>`. The sandbox blocks writes and the shell's network. On Linux with codex-cli 0.180.0 or later a permission profile takes the
   place of `--sandbox read-only` ([Confining Codex's reads](sail.md#codex-read-profile)): the reviewer then reads only the
-  checkout, the git folder a worktree shares with its repository (for `git diff` and `git log`) and the screenshots'
-  folder. Elsewhere it reads any file. The findings schema goes in strict form (`strictSchema`). Codex
+  system's own folders (`/usr`, `/etc`), the checkout, the git folder a worktree shares with its repository (for `git diff` and `git log`) and the screenshots'
+  folder. Otherwise it reads any file. The findings schema goes in strict form (`strictSchema`). Codex
   reports no cost.
 - **On Antigravity:** `agy acp` with its own config folder and an empty workspace, every call asking the board first
   ([The ACP driver](sail.md#the-acp-driver)). It reads the checkout through the board's folder tools

@@ -445,13 +445,14 @@ export interface HeadlessDriver {
   /**
    * Whether this run's file reads can be held to named folders, for a CLI where that depends on the machine and its
    * version. The executor asks before each run and sets `confinedReads` on a yes. `version` is what `--version` prints,
-   * or null when it can't be read.
+   * and throws when it can't be read. A `why` is a no that the run's lockdown note doesn't explain, because it is about
+   * the CLI found here: the executor puts it on the run and in the log.
    */
   confinesReads?: (ctx: {
     input: AgentArgsInput;
     platform: NodeJS.Platform;
     version: () => Promise<string | null>;
-  }) => Promise<boolean>;
+  }) => Promise<{ confined: boolean; why?: string }>;
   /** The CLI reads the output schema from a file (`outputSchemaPath`), which withDriverArgs writes in strict form. */
   schemaFile?: "strict";
   /** The argv for a run; the prompt goes over stdin. `sessionId` is ignored without `presetSessionId`. */

@@ -834,6 +834,8 @@ const fenceSafe = (text: string): string => text.replace(/<\/handover/gi, "<\\/h
  * An agent action's prompt: the skill to use, the user's prompt filled in, and the task it is about. A scheduled run
  * has no task: its footer names the project (and its folder, which the run itself isn't in) instead, says what to
  * return when it finishes, and passes on the `handover` the project's last run left (null on the first run).
+ * An untrusted item's agent may read nothing outside its empty folder, so it isn't sent to the project's, and gets the
+ * skill as `skillText` when the board holds it.
  */
 export function customAgentPrompt(
   def: Pick<CustomDefinition, "name" | "action">,
@@ -841,10 +843,16 @@ export function customAgentPrompt(
   task: TaskSummary | null,
   description: string | null,
   handover: string | null = null,
+  skillText: string | null = null,
 ): string {
   if (def.action.kind !== "agent") throw new Error("Not an agent action");
+  const lockedDown = Boolean(values.item) && def.action.untrustedItems;
   const parts: string[] = [];
-  if (def.action.skill) parts.push(`Use the ${def.action.skill} skill.`);
+  if (def.action.skill && lockedDown && skillText) {
+    parts.push(
+      `Follow the ${def.action.skill} skill, between the <skill> tags.\n<skill>\n${skillText.trim()}\n</skill>`,
+    );
+  } else if (def.action.skill) parts.push(`Use the ${def.action.skill} skill.`);
   parts.push(renderCustomPrompt(def.action.prompt, values));
   const slots = slotLines(def.action);
   if (slots.length > 0) parts.push(slots.join("\n"));
@@ -858,7 +866,7 @@ export function customAgentPrompt(
       ]
     : [
         values.project ? `Project: ${values.project.name}` : null,
-        values.project?.path
+        values.project?.path && !lockedDown
           ? `Project folder: ${values.project.path} (the live checkout: read from it if you need to, but don't edit files or switch branches in it)`
           : null,
         `This run has no task and starts in an empty temporary folder, not the project's. Use the ${BRAND.id} MCP server (board_overview) to see the project's tasks.`,

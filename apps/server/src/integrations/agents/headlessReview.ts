@@ -2,6 +2,7 @@ import type { RunModelUsage } from "../usage/runUsage.ts";
 import {
   type AgentHarness,
   BUILTIN_REVIEW_SKILL_BODY,
+  machineSkillStandIn,
   type CliEffort,
   FindingSeverity,
   type ReviewFindingInput,
@@ -129,11 +130,7 @@ function reviewSkillText(skill: ReviewBriefSkill): string {
         skill.body,
       ].join("\n");
     case "machine":
-      return [
-        `The review skill "${skill.name}" is the machine's own, not one of the board's, so its text can't be given here; follow the built-in one:`,
-        "",
-        BUILTIN_REVIEW_SKILL_BODY.trim(),
-      ].join("\n");
+      return machineSkillStandIn(skill.name);
   }
 }
 
