@@ -1,6 +1,7 @@
-import type { CortexRunBy, CortexUpdate } from "@repo/contracts";
+import type { CortexRunBy, CortexUpdate, DesktopUpdateState } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { cortexUpdateView, updateSteps } from "./cortexUpdate.logic";
+import { updateStatusView } from "~/components/desktop/desktopUpdate.logic";
+import { appUpdateOffer, cortexUpdateView, updateSteps } from "./cortexUpdate.logic";
 
 const NOW = Date.parse("2026-12-27T12:00:00Z");
 const release = (version: string) => ({
@@ -88,5 +89,41 @@ describe("updateSteps", () => {
     expect(steps({ runBy: "desktop" })).toEqual([]);
     expect(steps({ runBy: "source" })).toEqual([]);
     expect(steps({ release: null })).toEqual([]);
+  });
+});
+
+describe("appUpdateOffer", () => {
+  const app = (over: Partial<DesktopUpdateState>): DesktopUpdateState => ({
+    mode: "self-update",
+    disabledReason: null,
+    currentVersion: "1.4.2",
+    autoCheck: true,
+    status: "ready",
+    version: "1.5.0",
+    percent: null,
+    checkedAt: NOW,
+    error: null,
+    noticeVia: null,
+    insiders: false,
+    insidersFrom: "setting",
+    ...over,
+  });
+
+  it("puts the release notes beside Restart to update, with the backup to make first", () => {
+    expect(updateStatusView(app({}), NOW).button.action).toBe("install");
+    expect(appUpdateOffer(app({}))).toEqual({ notesButton: true });
+  });
+
+  it("leaves the notes to the main button of an install that is only told", () => {
+    const told = app({ mode: "notice-only", status: "available", noticeVia: "pacman" });
+    expect(updateStatusView(told, NOW).button.action).toBe("notes");
+    expect(appUpdateOffer(told)).toEqual({ notesButton: false });
+  });
+
+  it("offers nothing with nothing to install", () => {
+    for (const status of ["idle", "checking", "up-to-date", "downloading", "installing", "error"] as const) {
+      expect(appUpdateOffer(app({ status }))).toBeNull();
+    }
+    expect(appUpdateOffer(app({ mode: "disabled" }))).toBeNull();
   });
 });

@@ -15,7 +15,7 @@ import { useUpdateSettings } from "~/state/mutations";
 import { useSettingsSelect } from "~/state/queries";
 import { DetailSection } from "../agents/SplitCard";
 import { CommandSnippet, SettingsLink, SettingsRow } from "../shell/settingsLayout";
-import { cortexUpdateView, updateSteps } from "./cortexUpdate.logic";
+import { appUpdateOffer, cortexUpdateView, updateSteps } from "./cortexUpdate.logic";
 
 const checksOf = (settings: AppSettings) => settings.checkForUpdates;
 
@@ -30,6 +30,7 @@ export function CortexUpdateSection({ here }: { here: boolean }) {
   if (!update || update.runBy === "source") return null;
   const byApp = update.runBy === "desktop" && here ? app : null;
   const appView = byApp && updateStatusView(byApp.state, now);
+  const appOffer = byApp && appUpdateOffer(byApp.state);
   const { release } = on ? update : { release: null };
   return (
     <div id="server.updates" className="scroll-mt-4">
@@ -56,7 +57,14 @@ export function CortexUpdateSection({ here }: { here: boolean }) {
           control={
             byApp && appView ? (
               byApp.state.mode === "disabled" ? undefined : (
-                <UpdateButton update={byApp} button={appView.button} />
+                <>
+                  {appOffer?.notesButton ? (
+                    <Button size="sm" variant="ghost" onClick={byApp.openReleaseNotes}>
+                      Release notes
+                    </Button>
+                  ) : null}
+                  <UpdateButton update={byApp} button={appView.button} />
+                </>
               )
             ) : release ? (
               <Button
@@ -70,11 +78,19 @@ export function CortexUpdateSection({ here }: { here: boolean }) {
             ) : undefined
           }
         >
-          {release ? <Steps update={update} /> : null}
+          {appOffer ? (
+            <div className="mt-3 max-w-2xl space-y-2.5 text-xs leading-normal text-muted-foreground">
+              <p>
+                <BackupFirst />
+              </p>
+              <MachinesFollow />
+            </div>
+          ) : release ? (
+            <Steps update={update} />
+          ) : null}
         </SettingsRow>
         {update.runBy === "desktop" ? null : (
-          // The server's, so it works on an archived board too.
-          <EditingControls ofServer className="block">
+          <EditingControls className="block">
             <SettingsRow
               id="server.updates.check"
               title="Check for new versions"
@@ -99,8 +115,7 @@ function Steps({ update }: { update: CortexUpdate }) {
     <div className="mt-3 max-w-2xl space-y-2.5 text-xs leading-normal text-muted-foreground">
       <ol aria-label="How to update" className="list-decimal space-y-2.5 ps-4 marker:text-muted-foreground/70">
         <li>
-          Make a <SettingsLink to="board.data.backup">backup</SettingsLink> first. Once updated, Cortex can&apos;t go
-          back to an older version.
+          <BackupFirst />
         </li>
         {updateSteps(update).map(({ text, command }) => (
           <li key={text}>
@@ -113,10 +128,19 @@ function Steps({ update }: { update: CortexUpdate }) {
           </li>
         ))}
       </ol>
-      <p>Connected machines then update by themselves.</p>
+      <MachinesFollow />
     </div>
   );
 }
+
+const BackupFirst = () => (
+  <>
+    Make a <SettingsLink to="board.data.backup">backup</SettingsLink> first. Once updated, Cortex can&apos;t go back to
+    an older version.
+  </>
+);
+
+const MachinesFollow = () => <p>Connected machines then update by themselves.</p>;
 
 /** `text` with what is between backticks as code. */
 const withCode = (text: string): ReactNode[] =>

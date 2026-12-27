@@ -1,5 +1,5 @@
 // What Settings → Cortex says about new versions of Cortex (docs/features/cortex.md#new-versions).
-import { type CortexUpdate, isPrereleaseVersion } from "@repo/contracts";
+import { type CortexUpdate, type DesktopUpdateState, isPrereleaseVersion } from "@repo/contracts";
 import { agoText } from "~/components/desktop/desktopUpdate.logic";
 
 /** Cortex asks once a day, so an older answer than this means that GitHub hasn't answered since. */
@@ -36,6 +36,16 @@ export function cortexUpdateView(
     return { badge: null, text: `GitHub hasn't answered lately. Last checked ${agoText(checked, now)}.` };
   }
   return { badge: { label: "Up to date", tone: "success" }, text: `Checked ${agoText(checked, now)}.` };
+}
+
+/**
+ * What goes beside the app's own update of the Cortex it runs: null while it has none to install. A release that is only
+ * told of has its notes as the main button already (`updateStatusView`).
+ */
+export function appUpdateOffer({ mode, status }: DesktopUpdateState): { notesButton: boolean } | null {
+  if (mode === "disabled") return null;
+  if (status === "ready") return { notesButton: true };
+  return status === "available" ? { notesButton: false } : null;
 }
 
 export interface UpdateStep {

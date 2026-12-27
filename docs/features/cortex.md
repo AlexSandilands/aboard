@@ -1174,7 +1174,8 @@ nothing itself.
 - **The request says nothing about the user:** no token, version, id or address, and a User-Agent that is the same from every
   Cortex. `updateCheck.test.ts` compares the whole request.
 - **Never asked** by a runner, the sandbox, a build from source (which has no version to compare), a Cortex the desktop app runs, or
-  with `AppSettings.checkForUpdates` (**Check for new versions**, on by default, one for every board) off.
+  with `AppSettings.checkForUpdates` (**Check for new versions**, on by default, one for every board, and
+  read-only on an archived one as the other [shared settings](boards.md) are) off.
 - **What is offered** (`newestServerRelease` in contracts) is worked out at each read: the newest release above the running
   version that lists `SHA256SUMS-server.txt` and is two hours old, so that its files and the image are there. Pre-releases
   count only when the running version is one, or when the page asking is in a desktop app with Insiders on (`?insiders=1`).
@@ -1189,7 +1190,7 @@ Whatever starts the server says how it is run, in `brandEnv("RUN_BY")` (`config.
 | `service` | The background service, in its own config | The new version's `install-runner.sh` line, with the variables the service was installed with (`osService/keptEnv.ts`). It restarts Cortex |
 | `docker` | The image | `docker compose pull && docker compose up -d`, after changing a tag that names a version |
 | `railway` | The image, on Railway | Redeploy, or change the image's tag |
-| `desktop` | The desktop app | The app's own check and button in the app on that computer, "Updates with the desktop app" in a browser |
+| `desktop` | The desktop app | The app's own check and button in the app on that computer, with the release notes and the backup reminder once there is an update to install; "Updates with the desktop app" in a browser |
 | `source` | Nobody: the version is `0.0.0` | No section |
 | `other` | Nobody | The release page |
 
