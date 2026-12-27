@@ -129,6 +129,16 @@ describe("the pull request opened in the place of a closed release", () => {
     expect(open.urls()).toEqual([pull(90), pull(91)]);
   });
 
+  it("is found though another repository's release from a branch of the same name was linked last", async () => {
+    for (const state of ["closed", "merged"] as const) {
+      const { epic, show, github, poll, urls } = setup();
+      show(epic.id, pull(3, "acme/docs"), { state, ...(state === "merged" ? { mergedAt: at(8) } : {}) });
+      github.merges = [{ url: pull(91), mergedAt: at(7) }];
+      await poll();
+      expect(urls()).toContain(pull(91));
+    }
+  });
+
   it("isn't taken for there because of a fork's open one from a branch of the same name", async () => {
     const { epic, show, github, poll, urls } = setup();
     show(epic.id, pull(95), { isCrossRepository: true });

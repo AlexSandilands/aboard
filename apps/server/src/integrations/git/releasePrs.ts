@@ -76,10 +76,12 @@ export function createReleaseFinder(deps: {
         .flatMap((t) => (t.kind === "epic" && t.integrationBranchAdopted ? [t.id] : [])),
     );
     for (const each of links) {
-      const { snapshot, taskId } = each.link;
+      const { snapshot, taskId, ref } = each.link;
       if (snapshot?.state !== "closed" && !(snapshot?.state === "merged" && waiting.has(taskId))) continue;
       if (!snapshot.headRef || snapshot.isCrossRepository) continue;
-      if (snapshot.baseRef === snapshot.defaultBranch) ended.set(`${taskId}\n${snapshot.headRef}`, each);
+      if (snapshot.baseRef !== snapshot.defaultBranch) continue;
+      // Another repository's may be from a branch of the same name: it mustn't stand in for the project's own.
+      ended.set([taskId, ref.host, ref.repo.toLowerCase(), snapshot.headRef].join("\n"), each);
     }
     for (const key of askedAt.keys()) if (!ended.has(key)) askedAt.delete(key);
     for (const [key, { link, host }] of ended) {
