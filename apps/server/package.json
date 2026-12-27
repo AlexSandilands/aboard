@@ -14,6 +14,7 @@
     "start": "node --import tsx src/main.ts --cortex",
     "bundle": "node scripts/bundle.ts",
     "sandbox": "node --import tsx scripts/sandbox.ts",
+    "sandbox:measure": "node --import tsx scripts/measure.ts",
     "backup": "node --import tsx src/cli/backup.ts",
     "test": "vitest run",
     "test:hostile-env": "node --import tsx scripts/hostileEnv.ts",
