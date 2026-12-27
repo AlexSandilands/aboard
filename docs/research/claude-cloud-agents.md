@@ -1,0 +1,244 @@
+# Running tasks on Claude's cloud agents
+
+**A dated assessment, not a plan.** Written 2026-12-27 for task #527. It asks whether a task could run on an agent in
+Claude's cloud, picked in **Runs on** like a machine, so that work goes on with every computer turned off. Nothing here
+is built, and no cloud session was started to test it: every claim about Claude's products comes from the public pages
+under [Sources](#sources), all read on 2026-12-27. Where they don't say, this says **unknown**. Several of these
+products are betas or previews, so check the pages again before acting on them.
+
+## Verdict
+
+**Build the small one, if anything: a hand-off that opens a cloud session for the user to start. Don't make Claude's
+cloud a machine.**
+
+- **Small works, with less than we thought.** Claude Code on the web has a [link that opens a new session][prefill] with the
+  prompt, repository and environment filled in, documented for "a button in your issue tracker". The user presses
+  Enter; the board stores no login and calls no API.
+- **It has two conditions.** Cortex must be reachable from the public internet, and the repository must be on GitHub.
+- **It doesn't work through the Claude connector as built.** That connector has no `link` tool, so the agent couldn't link its pull
+  request, and it carries the owner's approve and merge tools. The agent needs a coding agent's credential instead
+  ([Reaching the board](#reaching-the-board)).
+- **Full fails on Claude Code's cloud sessions.** A server can start one, but no documented way lets it read the session's
+  status, transcript or usage, or stop it. Those are what Sail and the holds rest on.
+- **The first look was too broad, though.** Following and stopping do have a documented way in another product,
+  [Claude Managed Agents][ma]. It is billed by API key rather than by the plan, and would be a new provider to build and to hold to
+  [ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md).
+- **If the goal is only "my computers are off",** a rented computer that is always on, running today's runner, already
+  meets every duty below with nothing new to build.
+
+## The ways to start one
+
+| Way | Login | Cost | Limits | State |
+|---|---|---|---|---|
+| **Prefilled link** to claude.ai/code | None on the board; the user's own browser | Plan usage, [no charge for the VM][web] | The plan's | [Documented][prefill], not marked beta |
+| **Cloud scheduled task** (formerly routine), started by [`/fire`][fire] | A token per scheduled task, [made only on the web][routines] | Plan usage, then usage credits if on | [30 an hour per task, 100 per account][routines-usage] | Experimental API |
+| **`claude --cloud`** | A claude.ai login on a computer | Plan usage | The plan's | [Refused with `-p`][web-cli], so a server can't create one |
+| **Self-hosted environment**, `claude -p --environment` | A claude.ai login, [renewed by hand every 30 days][ci] | Plan usage and your own hosts | Unknown | [Beta, Team and Enterprise only][self-hosted] |
+| **[Managed Agents][ma]** | Claude API key | [API tokens and $0.08 per running hour][price] | [300 creates a minute][ma-ref]; how many at once is unknown | Beta |
+
+Notes on two of them:
+
+- **The link** takes `prompt`, `prompt_url`, `repositories` and `environment`. It lists no branch or model, so the prompt must
+  name the branch. Nothing comes back to the board: it learns of the session only when the agent reports it.
+- **`/fire`** takes [only a text][fire] of up to 65,536 characters. Repository, environment, model and connectors are fixed
+  on the saved task, so it needs one per project, set up by hand. It returns the session's id and address. It has no idempotency
+  key, so a retry after a lost answer starts a second session. The text arrives marked as untrusted, and the saved prompt must say to act on it.
+
+Self-hosted environments run on your own computers, so they don't answer the question. GitHub Actions can also
+[run Claude Code][actions] with an API key or a plan token; it is outside this question.
+
+## A machine's duties
+
+What a machine does here ([fleet](../features/fleet.md)), and whether each could be met. "Cloud session" means Claude
+Code on the web, started by the link or by `/fire`. A "met" for Managed Agents means its API has what the duty needs; the
+code on our side would still have to be written.
+
+| Duty | Cloud session | Managed Agents |
+|---|---|---|
+| **Connect outward as a device that can be revoked** ([ADR 0027](../decisions/0027-runners-connect-outward.md)) | **No.** Nothing connects; the agent only calls the board's tools | **Partly.** Cortex calls Anthropic instead, with a key |
+| **Take a job and report on it** ([work](../features/fleet.md#work-on-the-machine)) | **Partly.** `/fire` starts one; no result comes back except what the agent writes on the board | **Met.** [Sessions and their events][ma-events] |
+| **Start within the lease** ([ADR 0048](../decisions/0048-the-start-lease.md)) | **No.** Nothing asks Cortex just before it starts, and `/fire` can start twice | **Partly.** Cortex makes the call itself, so it can check first; what a lost answer leaves behind is unknown |
+| **Hold a task, and give it up** ([held tasks](../features/fleet.md#held-tasks), [giving up](../features/fleet.md#the-old-machine-gives-up)) | **No.** A task started this way has no machine, and nothing can make the session let go | **Partly.** An interrupt lets go; the hold needs a new kind of holder |
+| **Folder, checks and worktrees** ([projects](../features/fleet.md#projects-on-a-machine), [checklist](../features/fleet.md#a-projects-checklist)) | **Partly.** [A fresh VM][env] with a clone and a setup script; no checks reach the board, and unpushed work is lost if the VM is reclaimed | **Partly.** [A sandbox][ma-sandbox] with the repository mounted; the checks would be ours to write |
+| **Pass agents' calls to Cortex, named by machine** ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)) | **Partly.** The agent calls Cortex directly, under its credential's name | **Partly.** The same |
+| **Report status, transcript, usage and commits** ([ADR 0047](../decisions/0047-machines-are-the-source-of-truth-for-their-activity.md)) | **No.** Only the agent's own reports and the pull request; hooks could add "started" and "finished a turn" | **Met** for [status, events and usage][ma-events]; commits come from GitHub |
+| **Stop a running task** ([stopping](../features/fleet.md#stopping-a-running-task)) | **No.** No documented way from a server; the user opens it on claude.ai | **Met.** [`user.interrupt`][ma-events] |
+| **Run every operation** ([ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md)) | **No.** No structured result, no read-only or no-tools run set by the board | **Unknown.** Tools and permissions can be set per agent; each operation would have to be proven |
+| **Keep to limits** ([limits](../features/fleet.md#a-machines-note-and-its-limit)) | **Partly.** `/fire` answers 429 with a wait; the plan usage a session took can't be read | **Met.** Rate limits and a [hard budget per session][ma-budgets] |
+| **Carry skills and settings** | **Partly.** [The repository's own carry over][carry], the user's `~/.claude` doesn't | **Partly.** Repository skills load; [`CLAUDE.md` doesn't][ma-migration] |
+
+### Following and stopping a cloud session
+
+This is what the first look called missing, so it was looked for hardest: the docs index, the API index and the pages below.
+
+- **No documented API** reads a session or stops one. The `/fire` token has [no read access][fire].
+- [`/schedule`][routines-cli] in the Claude Code CLI lists a scheduled task's runs and reads a run's log. It is a
+  command for a signed-in user, not an API for a server.
+- [`claude -p "…" --cloud <session>`][web-followup] queues a message to a session. It could ask an agent to stop, but the
+  message waits its turn, no reply comes back, and it needs a claude.ai login.
+- **The agent can report itself.** A session [knows its own id and address][link-back] from
+  `CLAUDE_CODE_REMOTE_SESSION_ID`, so it can link itself. A repository's own [hooks run][carry] in sessions on one repository, so
+  a `Stop` hook could call Cortex. That second part is our reading; the docs don't show it for Anthropic's own hosts.
+- Self-reports can't tell a session that died from one that is thinking. The card could say "started in the cloud", never "working now".
+
+## Reaching the code
+
+- **Cloud session.** GitHub only for [cloning and pull requests][limits], through Claude's GitHub App or the user's `gh` token
+  ([setup][github-auth]). Commits are the user's. It pushes to [`claude/` branches][routines-branches] unless the prompt names another.
+- **`gh pr` doesn't work there**: [the proxy refuses GraphQL][github-proxy]. The agent has built-in GitHub tools, or `gh api` over
+  REST. Our prompts and skill say `gh pr create`, so they would need another line.
+- **Managed Agents.** GitHub only, with [a token you supply][ma-github]; pull requests go through GitHub's MCP server.
+
+## Reaching the board
+
+Cortex must answer on the public internet. A claude.ai connector is called [from Anthropic's servers, on port 443][connector], so a
+Cortex on one computer, a home network or a tailnet can't be reached. Anthropic's [MCP tunnels][tunnels] are for Claude
+Enterprise, or a preview on request.
+
+| Way in | Works? |
+|---|---|
+| **The owner's Claude connector** ([ADR 0035](../decisions/0035-any-mcp-app-connects-after-the-owners-sign-in.md)) | **Not as built.** It leaves out `link` and the review tools, since it is the owner's assistant and not a coding agent. It also offers `approve_task`, `merge_task_pr` and `stop_task`, which an unattended agent shouldn't hold. Scheduled tasks [include every connector by default][routines-connectors] |
+| **A coding agent's credential** ([connecting an agent](../guide/hosting.md#connecting-an-agent)) in the repository's `.mcp.json` | **Yes, by the docs.** [`.mcp.json` loads][carry] in sessions on one repository, and [takes a token from a variable][mcp-env]. Anyone using that environment can [read the variable][env-vars] |
+| The same, with the token as a **[network secret][secrets]** | **Probably.** The token stays outside the VM and is added to requests to the listed host. That this covers MCP requests isn't said: **unknown** |
+| **Managed Agents** | **Yes.** A [vault][ma-vaults] holds a bearer token for an MCP server's address |
+
+Cortex already tells an agent that calls it directly not to link its own session, and `start_review` answers
+`NEEDS_RUNNER` for a task on no machine. So a cloud agent opens its pull request without a local review; Sail's reviews of the pull
+request still need a machine.
+
+## Provider or place
+
+**A cloud session is a place, not a provider.** It is Claude Code, which the board already offers, running on
+someone else's computer.
+
+That doesn't get it past ADR 0022. The rule exists so that a user never picks something that then can't do the work, and a
+place in **Runs on** makes the same promise. A cloud session couldn't run reviews, headless operations or scripts, so it can't be
+listed there. A hand-off makes no such promise: like copying the prompt, it opens a session and ends there.
+
+**Managed Agents is a provider and a place at once.** Its docs call it [a harness of its own][ma], with its own
+tools and events, and [its branding rules][ma-brand] forbid calling it Claude Code. It would need its own driver, and
+every operation proven on it before it is offered.
+
+## Cost
+
+| | Cloud session | Managed Agents |
+|---|---|---|
+| **Paid by** | The plan (Pro, Max, Ultra, Team, Enterprise), [shared with all other use][limits] | API key, on top of the plan |
+| **Computer** | [No separate charge][web] | [$0.08 per hour while running][price] |
+| **Tokens** | Within the plan's limits | API prices: Opus 5.6 [$4 in, $20 out][price] per million, Sonnet 5.6 $2 and $10 |
+| **Example** | None beyond the plan | Anthropic's: [one hour on Opus 5.6, 50,000 in and 15,000 out, about $0.58][price]. A real task reads far more |
+
+Max, Ultra and Team plans [include monthly API credits][credits] that cover Managed Agents ($100 on Max, $200 on Ultra). They must be
+claimed and don't roll over. Pro has none.
+
+## What the terms say
+
+- **The link: clearly fine.** It is documented for this use, and the user signs in to Claude's own site.
+- **`/fire`: meant for calls from a server**, but one thing is unclear. The Claude Code terms say developers
+  [may not "collect, store, or intermediate Claude.ai credentials or session tokens"][legal]. Whether a token that only
+  starts one scheduled task is such a credential is **unknown**. Ask Anthropic before shipping it.
+- **Cortex holding a claude.ai login: no.** The same page forbids it, and that login ends after [30 days][ci].
+- **Managed Agents with the user's own API key** is the route the terms name for products. The
+  [consumer terms][consumer] allow automated access through an API key or where Anthropic explicitly permits it.
+
+This is a reading of the pages, not legal advice.
+
+## Small against full
+
+| | Small: a hand-off | Full: a kind of machine |
+|---|---|---|
+| **Starts** | The user, from the task's menu | Sail or the user |
+| **Uses** | The prefilled link | Managed Agents; cloud sessions can't |
+| **Works with every computer off** | Yes, once started, if Cortex is hosted | Yes |
+| **Board shows** | What the agent writes, its session's address and the pull request | Status, transcript, usage, stop |
+| **We touch** | The hand-off menu, one prompt, one credential's setup, the guide | Connection, holds, leases, folders, checklist, session reading, usage, stop, a new provider's driver, every operation |
+| **Main risk** | The agent dies quietly and the card stays In Progress | Large, on a beta API, with a second bill |
+
+## Recommendation
+
+**Small, by the prefilled link.** It costs little, stores no secret of Claude's, stays inside the terms, and is honest about
+what the board can't see. Leave `/fire` out at first: it saves one press of Enter, and brings an experimental API, a token
+per project, starts that can double and an open question in the terms.
+
+Before building even that, try it once by hand: open a filled-in link for a real task and see whether the agent
+reaches Cortex, links its pull request and moves the task. That settles most of the unknowns below.
+
+### Follow-up tasks it would need
+
+Not logged on the board; which of them to do is the owner's choice.
+
+1. **Try one by hand**, as above, with the token as a network secret and then as a variable.
+2. **A credential fit for a cloud agent**: a coding agent's tools with no approve or merge, and a guide page to set it up in a Claude
+   environment. A new credential [dies if unused for 10 minutes](../guide/hosting.md#connecting-an-agent), which is short for this.
+3. **A cloud variant of the hand-off prompt**: the repository and branches by name, `gh api` instead of `gh pr`, push early, and
+   link the session by its address.
+4. **"Open in Claude's cloud…" in the hand-off menu**, shown only for a GitHub repository and a Cortex on a public address.
+   Pressing it counts as the owner's start for [approval](../features/cortex.md#approval), and must keep Sail from
+   starting the same task.
+5. **What the card says** about a task that no machine holds but a cloud session works on, including a hint when it has been quiet for long.
+
+### What would change the answer
+
+- **A documented API to read and stop cloud sessions**, with a login meant for servers. Then full on the plan's usage is worth
+  another look.
+- **Wanting Sail to work with no computer at all, at API prices.** Then try Managed Agents: one operation, on plan credits, measured for cost
+  before any design.
+
+## Unknown
+
+- How many cloud sessions or Managed Agents sessions may run at once. The docs mention a limit for scheduled tasks but no number.
+- Whether network secrets are added to MCP requests.
+- Whether a repository's `Stop` hook may call an outside host from Anthropic's own environments, beyond the host being allowed.
+- What one cloud session took from the plan, read from outside.
+- Whether a product may store users' `/fire` tokens.
+- What a real task of ours costs on Managed Agents.
+
+## Sources
+
+All read on 2026-12-27.
+
+- Claude Code: [quickstart for the web][prefill], [on the web][web], [cloud environments][env], [scheduled tasks][routines],
+  [MCP][mcp-env], [self-hosted environments][self-hosted] and [testing them][ci], [GitHub Actions][actions],
+  [legal and compliance][legal]
+- Claude Platform: [starting a scheduled task by API][fire], Managed Agents ([overview][ma], [events][ma-events],
+  [sandboxes][ma-sandbox], [GitHub][ma-github], [vaults][ma-vaults], [budgets][ma-budgets], [migration][ma-migration],
+  [reference][ma-ref]), [pricing][price], [API credits for subscribers][credits], [MCP tunnels][tunnels]
+- Anthropic: [consumer terms][consumer] (in effect since 2025-10-08), [custom connectors][connector]
+
+[prefill]: https://code.claude.com/docs/en/web-quickstart#pre-fill-sessions
+[web]: https://code.claude.com/docs/en/claude-code-on-the-web
+[web-cli]: https://code.claude.com/docs/en/claude-code-on-the-web#start-a-cloud-session-from-your-terminal
+[web-followup]: https://code.claude.com/docs/en/claude-code-on-the-web#send-follow-ups-from-the-cli
+[github-auth]: https://code.claude.com/docs/en/claude-code-on-the-web#github-authentication-options
+[limits]: https://code.claude.com/docs/en/claude-code-on-the-web#limitations
+[env]: https://code.claude.com/docs/en/cloud-environments
+[carry]: https://code.claude.com/docs/en/cloud-environments#what-carries-over-from-your-setup
+[env-vars]: https://code.claude.com/docs/en/cloud-environments#set-environment-variables
+[secrets]: https://code.claude.com/docs/en/cloud-environments#add-network-secrets
+[github-proxy]: https://code.claude.com/docs/en/cloud-environments#github-proxy
+[link-back]: https://code.claude.com/docs/en/cloud-environments#link-output-back-to-the-session
+[routines]: https://code.claude.com/docs/en/routines
+[routines-usage]: https://code.claude.com/docs/en/routines#usage-and-limits
+[routines-cli]: https://code.claude.com/docs/en/routines#manage-scheduled-tasks-from-the-cli
+[routines-branches]: https://code.claude.com/docs/en/routines#repositories-and-branch-permissions
+[routines-connectors]: https://code.claude.com/docs/en/routines#connectors
+[mcp-env]: https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcp-json
+[self-hosted]: https://code.claude.com/docs/en/self-hosted-environments
+[ci]: https://code.claude.com/docs/en/self-hosted-environments-testing#authenticate-from-ci
+[actions]: https://code.claude.com/docs/en/github-actions
+[legal]: https://code.claude.com/docs/en/legal-and-compliance
+[fire]: https://platform.claude.com/docs/en/api/claude-code/routines-fire
+[ma]: https://platform.claude.com/docs/en/managed-agents/overview
+[ma-events]: https://platform.claude.com/docs/en/managed-agents/events-and-streaming
+[ma-sandbox]: https://platform.claude.com/docs/en/managed-agents/cloud-sandboxes-reference
+[ma-github]: https://platform.claude.com/docs/en/managed-agents/github
+[ma-vaults]: https://platform.claude.com/docs/en/managed-agents/vaults
+[ma-budgets]: https://platform.claude.com/docs/en/managed-agents/budgets
+[ma-migration]: https://platform.claude.com/docs/en/managed-agents/migration
+[ma-ref]: https://platform.claude.com/docs/en/managed-agents/reference
+[ma-brand]: https://platform.claude.com/docs/en/managed-agents/reference#branding-guidelines
+[price]: https://platform.claude.com/docs/en/about-claude/pricing#claude-managed-agents-pricing
+[credits]: https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers
+[tunnels]: https://platform.claude.com/docs/en/agents-and-tools/mcp-tunnels/overview
+[consumer]: https://www.anthropic.com/legal/consumer-terms
+[connector]: https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp
