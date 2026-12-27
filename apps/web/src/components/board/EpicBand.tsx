@@ -8,7 +8,6 @@ import { cn } from "~/lib/utils";
 import { useBoardView } from "~/state/ui";
 import { laneHasCollapsibleCell, STATUS_ORDER, type EpicBand as Band } from "./board.logic";
 import { BoardCell } from "./BoardCell";
-import { bandPlace } from "./columnStrips.logic";
 import { isWindowPress } from "./boardSelection.logic";
 import { CardContextMenu } from "./CardContextMenu";
 import { useBoardContext } from "./BoardContext";
@@ -23,7 +22,6 @@ import {
   EPIC_HEADER_CLASS,
   epicAccentStyle,
 } from "./epicStyle.logic";
-import { useStrips } from "./useColumnStrips";
 
 const TITLE_BUTTON_CLASS =
   "flex h-6 items-center gap-1.5 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -31,8 +29,7 @@ const TITLE_BUTTON_CLASS =
 /**
  * An epic's row in its lane: a header, then a cell for each column its children are in, laid on the lane's
  * own columns with a subgrid so the cards line up with the loose cards below. While one of its cards is
- * dragged it covers every column, so the card can be dropped in any of them. With all its columns shrunk to strips it
- * reaches on to one that isn't, since its header needs the room (`bandPlace`).
+ * dragged it covers every column, so the card can be dropped in any of them.
  */
 export const EpicBand = memo(function EpicBand({
   band,
@@ -62,8 +59,7 @@ export const EpicBand = memo(function EpicBand({
     done: 0,
     byStatus: { backlog: 0, planned: 0, in_progress: 0, review: 0, done: 0 },
   };
-  const strips = useStrips();
-  const { start, end } = expanded ? { start: 0, end: STATUS_ORDER.length - 1 } : bandPlace(band, strips);
+  const [start, end] = expanded ? [0, STATUS_ORDER.length - 1] : [band.start, band.end];
   const style: CSSProperties = {
     gridRow: row,
     gridColumn: `${start + 1} / ${end + 2}`,
@@ -72,11 +68,10 @@ export const EpicBand = memo(function EpicBand({
   const columns = STATUS_ORDER.slice(start, end + 1);
   const toggleRow = laneHasCollapsibleCell(band.cells);
   const selected = selectedTaskId === epic.id;
-  // One column is too narrow for the title and the roll-up side by side: the header takes two rows. Strips add little.
-  const wide = columns.filter((status) => !strips.includes(status)).length;
-  const narrow = wide === 1;
+  // One column is too narrow for the title and the roll-up side by side: the header takes two rows.
+  const narrow = columns.length === 1;
   // Two columns fit one row, but only with the short badge, count and bar.
-  const compact = wide <= 2;
+  const compact = columns.length <= 2;
   const chevron = (
     <Button
       variant="ghost-muted"

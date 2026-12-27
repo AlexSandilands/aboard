@@ -82,8 +82,8 @@ below. Browsers and phones aren't here: they are under **Sign-in & devices**.
 
 - **Map** has Cortex in the middle, saying where it runs, with its machines around it. Drag to move around, and scroll over
   the map to zoom. With many machines each is a light, which becomes a box as you zoom in.
-- **The expand button** on the map opens it over the whole window. Pick a machine there and its settings open beside the
-  map. **Escape** closes the settings first, then the large map.
+- **The expand button** on the map opens it at the size of the Settings window. Pick a machine there and its settings open
+  beside the map. **Escape** closes the settings first, then the large map.
 - **List** has the same machines in a column. The page remembers which you chose on each device; a phone gets the
   list, and its **Map** button opens the large map.
 - **From nine machines** there is a search (name, note or system) and filters: **Working**, **Needs attention** and
