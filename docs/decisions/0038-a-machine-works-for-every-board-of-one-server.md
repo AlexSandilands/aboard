@@ -11,7 +11,8 @@ change log stays on purpose: Cortex still reads it for the notifications the mac
 from before that, still read until they drain. Since #26 a
 machine has one switch, Takes new work, and one set of limits, for every board: the switch and the ceilings per board
 under "The server's machines" are gone, with `machine_boards`. Boards still take turns when the machine is full
-([Fleet](../features/fleet.md#a-machine-for-several-boards))
+([Fleet](../features/fleet.md#a-machine-for-several-boards)). Takes new work has a third setting since
+[0053](0053-a-task-can-run-on-some-machines-or-on-any-but-some.md)
 
 Amends [0015](0015-machine-api-auth.md) and [0027](0027-runners-connect-outward.md) (one board per runner becomes one
 server per runner), [0017](0017-board-hosts-a-runner.md) (the hosted runner's one store, and the board it won't work for)

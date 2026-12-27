@@ -724,7 +724,8 @@ one, and has no other way to add one. The
 
 A task, an epic or a project can also be set to **Any machine**, and then the server picks a ready machine with room
 as each task starts, preferring ones that are always on and less loaded, and sends the start with the pick
-([Any machine](fleet.md#any-machine)).
+([Any machine](fleet.md#any-machine)). A list keeps the pick to some machines, or to any but some
+([Several machines](fleet.md#several-machines)).
 
 A machine that goes quiet for five minutes is [disconnected](fleet.md#disconnected-machines), and its tasks wait for the
 owner, those it was picked for too. A deploy isn't that: the server starts counting again when it starts.
@@ -954,7 +955,8 @@ again (`review` in `services/approvals.ts`), so no service has to remember to:
   [reassigns](fleet.md#reassigning-a-task) it (`assertMayReassign`), which is then the machine they approved. The same
   goes for an epic's machine, for its tasks that follow it (`approveEpicMachine`).
 - [Any machine](fleet.md#any-machine) is approved as a machine is: the machine the board then picks, or picks again after
-  one dropped out, changes nothing that was approved.
+  one dropped out, changes nothing that was approved. So is a [list of machines](fleet.md#several-machines), and another list is
+  another place, which needs approving again.
 
 **On a machine.** A machine keeps no copy of a task ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)):
 the task comes with the work Cortex sends, its approval with it, and a machine told the board has a gate checks it too
@@ -1037,7 +1039,8 @@ requests belong to no task, so no machine holds them. The server decides every r
 | A custom automation set off by a task | The task's Run on, else the machine it ran on, else the project's |
 | Other people's pull requests          | The project's                                                     |
 
-Any of those choices can be **Any machine**. `services/machines/workPlaces.ts` says what was chosen; `fleet/cortex/workWait.ts`
+Any of those choices can be **Any machine**, and a project's, an epic's or a task's a [list of machines](fleet.md#several-machines), which
+its work keeps to; an automation's own is one machine or Any machine. `services/machines/workPlaces.ts` says what was chosen; `fleet/cortex/workWait.ts`
 (`workMachine`, `taskWorkMachine`) says where a run goes now. The only connected machine is every project's choice by itself
 ([Fleet](fleet.md#choosing-a-machine-on-cortex)); between several nothing picks one for the owner: without a choice nothing runs, no
 run is recorded and the Automations page says **Choose a machine**. A project with neither a repository address nor

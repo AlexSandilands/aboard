@@ -201,13 +201,16 @@ machine the user named, and never picks one.
   is checked before anything is saved, so a name the board doesn't know creates no task. It only saves the choice:
   unlike a pick in the task panel, it never hands the task over, and a started task refuses it. An agent on a machine
   can't set it.
+- They also take `machines` (["engine", "bridge"]: only these) and `exceptMachines` (["shuttle"]: any but these), for
+  [several machines](fleet.md#several-machines), under the same rules: only when the user named them, and one of the three
+  arguments at a time (`machineArgs`).
 - `move_task` to In Progress or Review through a machine gives a task no machine holds to that machine
   ([Placing it](fleet.md#held-tasks)). The result says "engine has it now", or in one line why engine can't take it, with
-  the task moved all the same. A task the user set to run on another machine isn't moved: the refusal names that machine
-  and says to start it there or ask the user, never to change the machine.
+  the task moved all the same. A task the user set to run on another machine, or whose own list leaves this one out, isn't
+  moved: the refusal names where it runs and says to start it there or ask the user, never to change the machine.
 - `list_machines` lists each machine with online or offline, ready or why not, how many agents are at work there
   ([however they run](fleet.md#the-cortex-page); unknown while it is offline), the board's tasks it holds, the user's note, and, given a
-  project, its default machine. Ready is the board's own check ([Waiting for a machine](fleet.md#waiting-for-a-machine))
+  project, its default machine or list, and which ones only take tasks the user picks them for. Ready is the board's own check ([Waiting for a machine](fleet.md#waiting-for-a-machine))
   and says nothing of free slots.
 - `add_to_backlog`, `create_task`, `update_task`, `set_plan` and `get_task` say when a task that hasn't
   started has no machine and no default (which takes no machine connected, or several, as [the only one](fleet.md#choosing-a-machine-on-cortex)
@@ -698,7 +701,7 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 | `apps/server/src/mcp/boardRouting.ts` | Which board a call is for, `list_boards` and the `board` argument     |
 | `apps/server/src/mcp/cortexTools.ts`  | `CORTEX_INSTRUCTIONS` and the tools Cortex refuses                   |
 | `apps/server/src/mcp/runnerTools.ts`  | A runner's tools: `PASS_THROUGH_INSTRUCTIONS`, every call passed on to Cortex |
-| `apps/server/src/mcp/machineNames.ts`     | The `machine` field and what agents are told of where a task runs    |
+| `apps/server/src/mcp/machineNames.ts`     | The `machine`, `machines` and `exceptMachines` fields and what agents are told of where a task runs |
 | `apps/server/src/mcp/connectorTools.ts` | The connector's tools, instructions, hints and board line          |
 | `apps/server/src/mcp/runTools.ts`, `runTokens.ts` | The run tools' server at `/mcp/run`, its tool sets and its tokens |
 | `apps/server/src/mcp/workspaceTools.ts`, `resultTool.ts` | The workspace and result slices of the run tools |

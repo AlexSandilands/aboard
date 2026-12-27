@@ -267,7 +267,7 @@ export function machineView(
 export const countProblems = (machine: Machine, problems: readonly MachineProblem[]): number =>
   machine.connection === "connected" ? problems.length + (machine.update?.state === "failed" ? 1 : 0) : 0;
 
-/** What a machine's Takes new work can be, as its setting offers it (fleet.md#takes-new-work). */
+/** What a machine's Takes new work can be, as its setting offers it (fleet.md#a-machine-for-several-boards). */
 export const TAKES_WORK: ReadonlyArray<{ value: TakesWork; label: string; line: string }> = [
   { value: "yes", label: "Yes", line: "Any machine can pick it." },
   {

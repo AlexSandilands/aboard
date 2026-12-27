@@ -382,13 +382,22 @@ With several boards on the server, a machine you connect once works for all of t
 
 Every task on the server needs one of your machines. Pick it under **Run on** in the task, for all of an epic's tasks
 under **Run on** in the epic, or for a whole project under **Settings → Projects → Runs on**. The
-task's own choice wins, then its epic's, then its project's. An agent can set it too, when you tell it which machine.
+task's own choice wins, then its epic's, then its project's. An agent can set it too, when you tell it which machine or machines.
 
 Choose **Any machine** when you don't mind which one runs it. As the task starts, the server picks a machine that is
 ready and has room. It prefers one that is always on to a laptop that is often asleep, then the one with the most free
 slots, then the least busy one. It skips a machine whose processor or memory is nearly full. Until then the chip says
 **Any machine**, and the hand-off window shows which machine it would go to now. Once it goes, the chip says
 **Going to devbox** and why, and the task's Logbook keeps each pick. Once it has started, the task stays where it is.
+
+Choose **Several machines…** to say which ones it may pick, for a task, an epic or a project:
+
+- **Only these**: the machines you tick, and no other. The card says "engine or bridge".
+- **Any except these**: every machine but the ones you tick, one you connect later included. The card says "Any but laptop".
+
+When none of them can take the task, it waits and says why for each. It never goes to a machine you left out, but you can
+move it there yourself. To keep a laptop out of **Any machine** everywhere, set its **Takes new work** to
+[Only tasks I pick it for](fleet.md#its-settings) instead.
 
 - With one machine connected there is nothing to choose: projects run there, and stay there when you connect a second one.
 - **Choose a machine** on a task means it has none and its project has no default, because none is connected or there are several. It stays in
