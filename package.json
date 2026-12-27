@@ -33,6 +33,7 @@
     "github:check": "node scripts/github-setup.ts --check",
     "github:setup": "node scripts/github-setup.ts",
     "flash:check": "node scripts/flash-check.ts",
+    "demo:record": "node scripts/demo/record.ts",
     "skill:embed": "node scripts/embed-board-skill.ts",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm knip && pnpm docs:check && pnpm github:check && pnpm test",
     "prepare": "lefthook install"
