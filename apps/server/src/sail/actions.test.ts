@@ -1690,14 +1690,54 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     h.services.tasks.update(task.id, { suggestedModel: { tier: "deep" } }, "test");
     await start({ options: { runner: "t3" } });
     expect(launches[0]).toMatchObject({ modelChoice: { tier: "standard" } });
-    // With nothing chosen and no tier, or a model typed for a CLI, T3's default runs.
+    // With nothing chosen and no tier, T3's default runs.
     const bare = setup({ t3: T3_UP });
     await bare.start({ options: { runner: "t3" } });
     expect(bare.launches[0]).toMatchObject({ defaultModel: true });
     expect(bare.launches[0]).not.toHaveProperty("modelChoice");
-    const typed = setup({ t3: T3_UP });
-    await typed.start({ options: { runner: "t3", modelChoice: { provider: "codex", model: "gpt-5.5" } } });
-    expect(typed.launches[0]).toMatchObject({ defaultModel: true });
+  });
+
+  describe("a model picked for a CLI, with T3 Code up", () => {
+    const HAIKU = { provider: "claude-code" as const, model: "haiku" };
+    const WHY = "Ran headless, not in T3 Code: its model, haiku, is set to run on Claude Code.";
+
+    it("runs headless on that CLI when Settings picks it, even with T3 Code only, and says why", async () => {
+      const { h, jobs, launches, start, patches } = setup({ t3: T3_UP });
+      h.services.settings.update({ operationModels: { taskRun: HAIKU } });
+      expect((await start({ options: { runner: "t3" } })).runner).toBe("headless");
+      expect(launches).toEqual([]);
+      expect(jobs[0]!.args.join(" ")).toContain("--model haiku");
+      const details = patches.flatMap((p) => (p.detail ? [p.detail] : []));
+      expect(details.at(-1)).toBe(`${WHY}\nModel: haiku on Claude Code`);
+      expect(details.every((d) => d.startsWith(WHY))).toBe(true);
+    });
+
+    it("runs headless on the model an agent set on the task", async () => {
+      const { h, task, jobs, launches, start } = setup({ t3: T3_UP });
+      h.services.tasks.update(task.id, { operationModels: { taskRun: { model: HAIKU } } }, "test");
+      expect((await start({ options: { runner: "auto" } })).runner).toBe("headless");
+      expect(launches).toEqual([]);
+      expect(jobs[0]!.args.join(" ")).toContain("--model haiku");
+    });
+
+    it("fails with the CLI's reason when it isn't signed in, and starts nothing in T3 Code", async () => {
+      const { launches, start, patches } = setup({
+        t3: T3_UP,
+        agent: () => Promise.reject(new Error("Invalid API key · Please run /login")),
+      });
+      await expect(start({ options: { runner: "t3", modelChoice: HAIKU } })).rejects.toThrow("Please run /login");
+      expect(launches).toEqual([]);
+      expect(patches.flatMap((p) => p.detail ?? []).at(-1)).toContain(WHY);
+    });
+
+    it("still nudges the task's running thread", async () => {
+      const { h, task, jobs, sent, start, patches } = setup({ t3: T3_UP });
+      h.services.links.add(task.id, { t3Thread: { environmentId: "env-1", threadId: "thread-1" } }, "x");
+      expect((await start({ kind: "nudge", options: { runner: "auto", modelChoice: HAIKU } })).runner).toBe("t3");
+      expect(sent).toHaveLength(1);
+      expect(jobs).toEqual([]);
+      expect(patches.flatMap((p) => p.detail ?? [])).toEqual([]);
+    });
   });
 
   describe("the task's own pick for the run", () => {

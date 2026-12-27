@@ -362,9 +362,9 @@ export type SailScopeEntry = z.infer<typeof SailScopeEntry>;
 // ── Engine ───────────────────────────────────────────────────────────────
 
 /**
- * Where an agent run goes. Auto: a T3 Code thread when T3 is connected, else headless. Terminal is no longer offered
- * (Sail opens no terminal): old settings and migrated boards may still hold it, and it runs headless
- * (readRunnerOptions, effectiveRunner).
+ * Where an agent run goes. Auto: a T3 Code thread when T3 is connected, else headless. A run whose model is a CLI
+ * provider's goes headless whatever this says. Terminal is no longer offered (Sail opens no terminal): old settings and
+ * migrated boards may still hold it, and it runs headless (readRunnerOptions, effectiveRunner).
  */
 export const RunnerChoice = z.enum(["auto", "t3", "headless", "terminal"]);
 export type RunnerChoice = z.infer<typeof RunnerChoice>;

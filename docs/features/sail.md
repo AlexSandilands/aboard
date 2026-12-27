@@ -3123,18 +3123,29 @@ operations set; one left out follows the automation, then the board. Each is a `
 where the run happens as well as its model:
 
 - `{ model, runs? }`: a `ModelChoice`, and for a provider's model `runs: "headless"` (a stored `terminal` runs
-  headless too). With no `runs` (a tier or custom model) the automation's runner applies. The model sits above the automation's Model
-  field (`taskChoiceModel`, read by `runContext` in `sail/actions.ts`), so a task can run on a model its
+  headless too). With no `runs`, a provider's model (as an agent sets it) still runs headless, and a tier or custom
+  model runs where the automation's runner says. The model sits above the automation's Model
+  field (`taskChoiceModel`, read by `runContext` in `sail/runnerOptions.ts`), so a task can run on a model its
   automation doesn't.
 - `{ t3: { selection, label } }` (`T3ModelBinding`): a T3 Code model. The run is a T3 thread on that model:
   `startT3` passes the selection as `AutoLaunchChoice.modelSelection`, which wins over the tier's suggestion; a T3
   provider that isn't ready falls back to T3's default and the launch says so (`unavailable`). The run records
   provider `t3-code` and the label, with source `task`.
 
-**Where it runs** comes from `effectiveRunner(runner, task, op)` (`sail/runnerOptions.ts`): the pick's runner
-(`taskChoiceRunner`: `t3`, or its `runs`) over the automation's. The runner applies it after the needs-headless check,
-so a run held to read-only or given tools stays headless on the automation's model (`runContext` leaves the task's
-pick out for it). The server, sending a task's run to its machine, applies it too. A machine's runnerWork sends the run to its local runner with `runnerDecided`, so the pick
+**Where it runs** comes from `effectiveRunner(request, options, task, settings)` (`sail/runnerOptions.ts`), the first
+that says:
+
+1. The task's pick (`taskChoiceRunner`: `t3`, or its `runs`).
+2. The model that applies (`resolveOperationChoice`): one typed for a CLI provider, whether on the task, the automation,
+   its action or in Settings, runs headless on that CLI, even with the runner on T3 Code only. T3 Code can't be asked
+   for it, and its default never runs in its place. A CLI that isn't signed in fails the run with the CLI's reason. The
+   run's detail starts with why ("Ran headless, not in T3 Code: …", `notingHeadless`), unless the runner is Auto and
+   T3 Code isn't one of the user's providers. The Model fields say it too (`PROVIDER_MODEL_HEADLESS`).
+3. The automation's runner.
+
+The runner applies it after the needs-headless check, so a run held to read-only or given tools stays headless on the automation's model (`runContext` leaves the task's
+pick out for it). The server, sending a task's run to its machine, applies it first and writes that line itself,
+so an older machine gets it right too. A machine's runnerWork sends the run to its local runner with `runnerDecided`, so the pick
 isn't applied a second time over a headless fallback it chose because its T3 Code can't take the run. Fix PRs' live-thread
 nudge and Review PRs' hand-off ignore the task's `prFix` pick and go by the automation's runner alone: the pick says
 how a session of Fix PRs' own runs, and a nudge into the task's live T3 thread keeps that thread and its model.
@@ -3193,8 +3204,8 @@ Every fallback (another provider, no model for it, a deleted custom model) goes 
 `SailRun.model` (`sail_runs.model_json`: `{provider, model, effort, source}`). A **T3** launch passes the
 tier or custom model the run's operation resolved to on to `launchTaskThread` (`modelChoice`), whatever picked it, so
 the default for new sessions (`launch`) never replaces it; there it is checked against T3's providers
-(`resolveSuggestion`). A model typed for a CLI provider, or the light fallback, has no T3 model: the launch gets
-`defaultModel` and T3's default runs. The run records `{provider: "t3-code", model}` with the T3 model it asked for
+(`resolveSuggestion`). A model typed for a CLI provider never gets there ([it runs headless](#per-task-models)). The
+light fallback has no T3 model: the launch gets `defaultModel` and T3's default runs. The run records `{provider: "t3-code", model}` with the T3 model it asked for
 (null when T3 couldn't use it, or there was none).
 
 041_operation_models moved what was saved before into this shape: see [ADR 0012](../decisions/0012-provider-neutral-operation-models.md).

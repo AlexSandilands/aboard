@@ -331,7 +331,7 @@ export interface AutoLaunchChoice {
   modelChoice?: ModelChoice | undefined;
   /**
    * Run on T3's default model whatever the task's or the board's settings pick: the run resolved its model already
-   * and it has no T3 model (a model typed for a CLI provider, or the light fallback).
+   * and it has no T3 model (the light fallback).
    */
   defaultModel?: boolean | undefined;
   /**

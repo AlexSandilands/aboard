@@ -52,7 +52,7 @@ export function SailLimits() {
           id="sail.limits.runner"
           title="Where agents run"
           description="Auto uses a T3 Code thread when T3 Code is connected, and a background run when it isn't."
-          info="Some runs are always in the background: Review PRs, runs with no task, and your own automations that give their agent extra tools. An automation can set its own under Advanced."
+          info="Some runs are always in the background: Review PRs, runs with no task, runs whose model is a provider's, and your own automations that give their agent extra tools. An automation can set its own under Advanced."
           control={
             <OptionSelect
               label="Where agents run"

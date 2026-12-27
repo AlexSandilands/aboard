@@ -133,6 +133,16 @@ describe("a run on a machine", () => {
     expect(result.detail).toContain("Ran headless on engine: its T3 Code isn't connected.");
   });
 
+  it("runs a model picked for a CLI headless without asking T3 Code, for a Cortex too old to say so", async () => {
+    const { sent, asked, start } = setup();
+    const { result } = await start({ options: { runner: "t3", modelChoice: { provider: "codex", model: "gpt-5.5" } } });
+    expect(asked).toEqual([]);
+    expect(sent[0]).toMatchObject({ options: { runner: "headless" }, runnerDecided: true });
+    expect(result.detail).toBe(
+      "Ran headless, not in T3 Code: its model, gpt-5.5, is set to run on Codex.\nModel: haiku",
+    );
+  });
+
   it("doesn't ask T3 Code about a run that is headless anyway", async () => {
     const { sent, asked, start } = setup("its T3 Code isn't connected");
     const headless = await start({ options: { runner: "headless" } });

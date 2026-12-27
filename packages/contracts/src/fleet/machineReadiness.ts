@@ -24,6 +24,7 @@ import { MODEL_TIERS } from "../providers/modelTiers.ts";
 import {
   mcpServersIn,
   OPERATIONS,
+  resolveOperationChoice,
   resolveOperationModel,
   type OperationContext,
   type OperationId,
@@ -123,7 +124,13 @@ export function configuredProviders(
   ];
   for (const run of runs) {
     if (run.runner === "t3" || run.runner === "auto") used.add("t3-code");
-    if (run.runner === "t3") continue;
+    // T3 Code only: headless just for a model picked for a CLI (effectiveRunner), which no task changes.
+    if (
+      run.runner === "t3" &&
+      !resolveOperationChoice(run.operation, { automation: [run.choice] }, settings).explicit
+    ) {
+      continue;
+    }
     // Each machine runs one that names the user's own MCP servers on the provider that has them there, so every provider
     // that has them somewhere is in use, not only the first (ADR 0022).
     const mcps = [

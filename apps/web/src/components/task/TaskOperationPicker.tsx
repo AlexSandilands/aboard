@@ -3,6 +3,7 @@ import {
   SAIL_START_PLANNED,
   ModelChoice as ModelChoiceSchema,
   RunnerChoice,
+  resolveOperationChoice,
   sameTaskOperationChoice,
   type TaskDetail,
   type TaskOperationChoice,
@@ -88,8 +89,11 @@ export function TaskOperationPicker({
   const config = useAutomationConfig(task, AUTOMATION_OF[op]);
   if (!settings) return null;
   const automationModel = ModelChoiceSchema.safeParse(config?.modelChoice).data;
-  const runner = config ? (RunnerChoice.safeParse(config.runner).data ?? null) : null;
-  const detail = inheritDetail(op, { task, automation: [automationModel] }, settings);
+  const inherited = { task, automation: [automationModel] };
+  const configured = config ? (RunnerChoice.safeParse(config.runner).data ?? null) : null;
+  // A provider's model runs headless whatever the automation's runner (the server's effectiveRunner).
+  const runner = configured && resolveOperationChoice(op, inherited, settings).explicit ? "headless" : configured;
+  const detail = inheritDetail(op, inherited, settings);
   const t3Reason = t3Ready
     ? null
     : "Connect T3 Code on one of your machines under Settings → Cortex to pick its models.";
