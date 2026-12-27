@@ -79,6 +79,8 @@ export const runnerConnectCommand = ({ url, code }: JoinTarget): string =>
  */
 export const JOIN_HERE_COMMAND = "join-here";
 export const JOIN_ONLY_FLAG = "--only";
+/** The script's `--port`: apart from the shell's variable, which gives way to the port an installed service has. */
+export const JOIN_PORT_FLAG = "--port";
 
 /** What its `--check` exits with where a runner runs that isn't the service's: that one joins, and nothing is installed. */
 export const JOIN_ONLY_EXIT_CODE = 3;
@@ -237,7 +239,7 @@ if [ -n "$port" ]; then
   export ${brandEnv("PORT")}
 fi
 if [ -n "$join_url" ]; then
-  "$bin/${launcher}" ${JOIN_HERE_COMMAND} "$join_url" "$join_code" </dev/null || exit 1
+  "$bin/${launcher}" ${JOIN_HERE_COMMAND} \${port:+${JOIN_PORT_FLAG} "$port"} "$join_url" "$join_code" </dev/null || exit 1
   exit 0
 fi
 "$bin/${launcher}" service install </dev/null || fail "The runner is installed in $root, but its service didn't start."

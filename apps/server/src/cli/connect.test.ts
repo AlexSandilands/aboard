@@ -131,6 +131,11 @@ describe.skipIf(process.platform === "win32")(
       vi.stubEnv(brandEnv("RELEASE_URL"), "http://files.test/a b");
       vi.stubEnv(port, "4555");
       expect(await howTo()).toBe(install);
+      // A shell set up for another runner: the service keeps its own port, the default one too.
+      vi.stubEnv(port, "4600");
+      expect(await howTo()).toBe(`${port}=4555 ${install}`);
+      installed({});
+      expect(await howTo()).toBe(`${port}=${DEFAULT_RUNNER_PORT} ${install}`);
     });
 
     it("is about the service's runner, unless the shell names another", () => {

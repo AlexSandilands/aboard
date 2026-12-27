@@ -4,6 +4,7 @@ import { createInterface } from "node:readline/promises";
 import {
   BRAND,
   CONNECTION_PATH,
+  DEFAULT_RUNNER_PORT,
   FLEET_CONNECT_PATH,
   FLEET_DESCRIPTOR_PATH,
   FleetConnectInfo,
@@ -67,7 +68,12 @@ function howToStart({ homeDir, port }: Config): string {
     );
   }
   // An install gives the service the settings of the shell it runs in, so the command brings those that shell lacks.
-  const settings = { ...(process.env[home]?.trim() ? { [home]: homeDir } : {}), ...keptEnv(service) };
+  // Where the shell names another runner, that includes the defaults the service was left on.
+  const defaults = { [home]: homeDir, [brandEnv("PORT")]: `${DEFAULT_RUNNER_PORT}`, [brandEnv("BIND")]: "loopback" };
+  const settings = {
+    ...Object.fromEntries(Object.entries(defaults).filter(([key]) => process.env[key]?.trim())),
+    ...keptEnv(service),
+  };
   const missing = Object.entries(settings).filter(([key, value]) => process.env[key] !== value);
   const given = missing.map(([key, value]) => `${key}=${shellWord(value)} `).join("");
   return `It does so once the runner runs here: \`${given}${SERVER_LAUNCHER_NAME} service install\` starts it.`;

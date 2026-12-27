@@ -1,15 +1,24 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { BRAND, JOIN_ONLY_EXIT_CODE, JOIN_ONLY_FLAG, ServiceSwitches } from "@repo/contracts";
-import { describe, expect, it, onTestFinished } from "vitest";
+import {
+  BRAND,
+  JOIN_ONLY_EXIT_CODE,
+  JOIN_ONLY_FLAG,
+  JOIN_PORT_FLAG,
+  SYSTEMD_UNIT,
+  ServiceSwitches,
+  brandEnv,
+} from "@repo/contracts";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { openDatabase } from "../db/database.ts";
 import type { StoredConnection } from "../fleet/runner/connectionFile.ts";
 import { JoinError } from "../fleet/runner/join.ts";
 import type { ServiceDeps } from "./cli.ts";
-import { dataRefusal, runJoinHereCommand, type JoinHereDeps } from "./joinHere.ts";
+import { systemdUnit } from "./definitions.ts";
+import { dataRefusal, defaultDeps, runJoinHereCommand, type JoinHereDeps } from "./joinHere.ts";
 
 const URL = "https://cortex.example.com";
 /** Another board of the server. */
@@ -436,10 +445,74 @@ describe("a join that goes wrong", () => {
 
   it("refuses arguments it doesn't know", async () => {
     const { deps, changes } = computer();
-    for (const args of [[], [URL], ["--check"], [URL, CODE, "more"], [JOIN_ONLY_FLAG, "--check", URL]]) {
+    for (const args of [
+      [],
+      [URL],
+      ["--check"],
+      [URL, CODE, "more"],
+      [JOIN_ONLY_FLAG, "--check", URL],
+      [JOIN_PORT_FLAG, "x", URL, CODE],
+      [JOIN_PORT_FLAG, URL, CODE],
+    ]) {
       expect(await runJoinHereCommand(args, deps)).toBe(2);
     }
     expect(changes).toEqual([]);
+  });
+});
+
+describe.runIf(process.platform === "linux")("a stopped service, joined from a shell set up for another runner", () => {
+  const [HOME, PORT, BIND] = [brandEnv("HOME"), brandEnv("PORT"), brandEnv("BIND")];
+
+  /** Joins with this computer's own deps, but for the OS and the board; returns the service file it is left with. */
+  async function rewritten(settings: (home: string) => Record<string, string>, port: string | null = null) {
+    const home = mkdtempSync(join(tmpdir(), `${BRAND.id}-join-here-`));
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      rmSync(home, { recursive: true, force: true });
+    });
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("XDG_CONFIG_HOME", join(home, "config"));
+    const others = { [HOME]: join(home, "other"), [PORT]: "4600", [BIND]: "private" };
+    for (const [key, value] of Object.entries(others)) vi.stubEnv(key, value);
+    const unit = systemdUnit({ command: ["/opt/x"], environment: settings(home), logFile: "/l" }, join(home, "config"));
+    mkdirSync(dirname(unit.path), { recursive: true });
+    writeFileSync(unit.path, unit.contents);
+    const { service, dataRefusal: refusal } = defaultDeps(port);
+    const faked = computer();
+    const written: string[] = [];
+    const deps: JoinHereDeps = {
+      ...faked.deps,
+      dataRefusal: refusal,
+      service: {
+        ...faked.deps.service,
+        env: service.env,
+        dataDir: service.dataDir,
+        writeFile: (path, contents) => {
+          if (path.endsWith(SYSTEMD_UNIT)) written.push(contents);
+        },
+      },
+    };
+    expect(await runJoinHereCommand([URL, CODE], deps)).toBe(0);
+    expect(faked.changes).toEqual(["service started", JOINED]);
+    return { home, dataDir: service.dataDir, unit: written.at(-1)! };
+  }
+
+  it("keeps its own folder and port", async () => {
+    const { home, dataDir, unit } = await rewritten((at) => ({ [HOME]: join(at, "mine"), [PORT]: "4555" }));
+    expect(dataDir).toBe(join(home, "mine"));
+    expect(unit).toContain(`${HOME}=${dataDir}"`);
+    expect(unit).toContain(`${PORT}=4555"`);
+    expect(unit).not.toContain(BIND);
+  });
+
+  it("keeps the defaults it was left on", async () => {
+    const { home, dataDir, unit } = await rewritten(() => ({}));
+    expect(dataDir).toBe(join(home, `.${BRAND.id}-runner`));
+    for (const key of [HOME, PORT, BIND]) expect(unit).not.toContain(`${key}=`);
+  });
+
+  it("takes the port the line itself asks for", async () => {
+    expect((await rewritten(() => ({ [PORT]: "4555" }), "4700")).unit).toContain(`${PORT}=4700"`);
   });
 });
 

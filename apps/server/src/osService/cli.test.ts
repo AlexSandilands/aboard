@@ -112,13 +112,13 @@ describe("the settings in a service file", () => {
       writeFileSync(unit.path, unit.contents);
       expect(withServiceSettings(bare)).toEqual({ ...bare, [home]: join(config, "mine"), [port]: "4555" });
       expect(withServiceSettings({ ...bare, [port]: "4600" })[port]).toBe("4600");
-      // What is about the service itself is never about the folder another shell names.
+      // What is about the service itself is never about the runner another shell names, by its folder or its port.
       const other = { ...bare, [home]: join(config, "other"), [port]: "4600" };
       expect(withServiceSettings(other)).toEqual(other);
-      expect(ofInstalledService(other)).toEqual({ ...other, [home]: join(config, "mine") });
+      expect(ofInstalledService(other)).toEqual({ ...bare, [home]: join(config, "mine"), [port]: "4555" });
       const usual = systemdUnit({ command: ["/opt/x"], environment: { PATH: "/service" }, logFile: "/l" }, config);
       writeFileSync(usual.path, usual.contents);
-      expect(ofInstalledService(other)).toEqual({ ...bare, [port]: "4600" });
+      expect(ofInstalledService(other)).toEqual(bare);
       rmSync(usual.path);
       expect(ofInstalledService(other)).toEqual(other);
     },

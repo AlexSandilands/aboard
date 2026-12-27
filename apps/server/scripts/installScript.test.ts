@@ -18,6 +18,7 @@ import {
   JOIN_HERE_COMMAND,
   JOIN_ONLY_EXIT_CODE,
   JOIN_ONLY_FLAG,
+  JOIN_PORT_FLAG,
   SERVER_CHECKSUMS,
   SERVER_LAUNCHER_NAME,
   brandEnv,
@@ -171,6 +172,12 @@ describe.skipIf(platform === null)("install-runner.sh --join", () => {
     expect(existsSync(join(home, ".local", "bin", SERVER_LAUNCHER_NAME))).toBe(true);
     // Not told to run a second command.
     expect(out.stdout).not.toContain("Add machine");
+  });
+
+  it("says which port was asked for, apart from the shell's variable", () => {
+    const { run, asked } = published();
+    expect(run("--port", "4400", "--join", BOARD, CODE).status).toBe(0);
+    expect(asked()).toEqual([CHECK, `${JOIN_HERE_COMMAND} ${JOIN_PORT_FLAG} 4400 ${BOARD} ${CODE}`]);
   });
 
   it("checks this computer before it changes anything, and leaves nothing behind when it may not join", () => {

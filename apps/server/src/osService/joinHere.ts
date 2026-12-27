@@ -7,6 +7,7 @@ import {
   JOIN_HERE_COMMAND,
   JOIN_ONLY_EXIT_CODE,
   JOIN_ONLY_FLAG,
+  JOIN_PORT_FLAG,
   SERVER_LAUNCHER_NAME,
   brandEnv,
   compareReleaseVersions,
@@ -40,7 +41,7 @@ import { dataIsNewer } from "./supervisor.ts";
 // says first whether it may join, changing nothing; joining then installs only what is missing, and uses the code last.
 // A runner that runs is never started again over runs that are going on.
 
-const USAGE = `Usage: ${SERVER_LAUNCHER_NAME} ${JOIN_HERE_COMMAND} --check <url> | [${JOIN_ONLY_FLAG}] <url> <code>`;
+const USAGE = `Usage: ${SERVER_LAUNCHER_NAME} ${JOIN_HERE_COMMAND} --check <url> | [${JOIN_ONLY_FLAG}] [${JOIN_PORT_FLAG} <n>] <url> <code>`;
 
 /** How often, and how far apart, the runner's process is looked at for runs: it starts short commands of its own too. */
 const IDLE_LOOKS = 6;
@@ -260,17 +261,37 @@ async function joinHere(url: string, code: string, deps: JoinHereDeps, only: boo
   return joined;
 }
 
-/** Runs `join-here` and returns the exit code. */
-export async function runJoinHereCommand(args: string[], deps: JoinHereDeps = defaultDeps()): Promise<number> {
+interface JoinHereArgs {
+  url: string;
+  /** Null to only check. */
+  code: string | null;
+  only: boolean;
+  port: string | null;
+}
+
+/** What the arguments ask for, or null when they aren't in the usage. */
+function argsOf(args: string[]): JoinHereArgs | null {
+  if (args[0] === "--check")
+    return args[1] && args.length === 2 ? { url: args[1], code: null, only: false, port: null } : null;
   const only = args[0] === JOIN_ONLY_FLAG;
-  const [first, second, ...rest] = only ? args.slice(1) : args;
-  if (!first || !second || rest.length > 0 || (only && first === "--check")) {
+  const afterOnly = only ? args.slice(1) : args;
+  const port = afterOnly[0] === JOIN_PORT_FLAG ? (afterOnly[1] ?? "") : null;
+  const [url, code, ...rest] = port === null ? afterOnly : afterOnly.slice(2);
+  if (!url || url.startsWith("-") || !code || rest.length > 0 || (port !== null && !/^\d+$/.test(port))) return null;
+  return { url, code, only, port };
+}
+
+/** Runs `join-here` and returns the exit code. `given`: what a test has instead of this computer. */
+export async function runJoinHereCommand(args: string[], given?: JoinHereDeps): Promise<number> {
+  const asked = argsOf(args);
+  const deps = given ?? defaultDeps(asked?.port ?? null);
+  if (!asked) {
     deps.service.out(USAGE);
     return 2;
   }
   try {
-    if (first !== "--check") return await joinHere(first, second, deps, only);
-    return (await check(second, deps)).othersRunner ? JOIN_ONLY_EXIT_CODE : 0;
+    if (asked.code !== null) return await joinHere(asked.url, asked.code, deps, asked.only);
+    return (await check(asked.url, deps)).othersRunner ? JOIN_ONLY_EXIT_CODE : 0;
   } catch (error) {
     if (![Refusal, JoinError, FleetClientError].some((kind) => error instanceof kind)) throw error;
     deps.service.out(messageOf(error));
@@ -288,8 +309,9 @@ export function dataRefusal(dataDir: string, env: NodeJS.ProcessEnv): string | n
   );
 }
 
-function defaultDeps(): JoinHereDeps {
-  const env = ofInstalledService();
+/** `port`: the one asked for with the line, rather than the installed service's or the shell's. */
+export function defaultDeps(port: string | null): JoinHereDeps {
+  const env = { ...ofInstalledService(), ...(port === null ? {} : { [brandEnv("PORT")]: port }) };
   const service = serviceDeps(env);
   const { dataDir } = service;
   return {

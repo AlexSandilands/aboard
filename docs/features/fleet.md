@@ -140,8 +140,9 @@ updated by the line when nothing runs on it, which shows as a process with no ch
 as the runner starts short commands too); otherwise the line stops and says to paste it again later. The same goes for
 a running service whose runner doesn't answer, which may only be busy.
 
-**Which folder** is the installed service's, whatever the shell names (`ofInstalledService`): it is the one service this
-computer has, so its connection is the one to look at. A running service whose file isn't found stops the line.
+**Which folder, port and listening** are the installed service's, or the defaults it was left on, whatever the shell names
+(`ofInstalledService`): it is the one service this computer has, so its connection is the one to look at, and the shell may
+be set up for another runner. Only the script's own `--port` changes the port, passed on as `join-here --port <n>`. A running service whose file isn't found stops the line.
 
 **Whose the runner is** goes by its process: the service holds its runner in its own, so the service's main pid is the
 one in the runner's `server.json` (`runnerIsServices` in `osService/cli.ts`). That the service runs isn't enough: it

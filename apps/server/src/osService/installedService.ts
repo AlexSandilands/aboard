@@ -33,14 +33,14 @@ export function withServiceSettings(env: NodeJS.ProcessEnv = process.env): NodeJ
   return { ...env, ...Object.fromEntries(kept.filter(([key]) => !env[key]?.trim())) };
 }
 
+/** What says which runner it is, and where it listens. They go together: a shell may name another runner by them. */
+const RUNNER_SETTINGS = new Set(["HOME", "PORT", "BIND"].map((name) => brandEnv(name)));
+
 /**
- * The same, but with the installed service's folder even where the shell names another: what is about that service, which
- * is the only one this computer has, must never look at another runner's folder instead.
+ * The same, but about the installed service's own runner even where the shell names another: its folder and where it
+ * listens are the service's, or the defaults where it was given none. `env` as it is when no service is installed.
  */
 export function ofInstalledService(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const settings = installedSettings(env);
-  if (!settings) return env;
-  const home = brandEnv("HOME");
-  const { [home]: _shells, ...rest } = withServiceSettings(env);
-  return settings[home] ? { ...rest, [home]: settings[home] } : rest;
+  if (!installedSettings(env)) return env;
+  return withServiceSettings(Object.fromEntries(Object.entries(env).filter(([key]) => !RUNNER_SETTINGS.has(key))));
 }
