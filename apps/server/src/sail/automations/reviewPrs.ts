@@ -179,8 +179,8 @@ const shortSha = (sha: string) => sha.slice(0, 7);
 export const prUrl = (pr: PrTarget): string => `https://${pr.host}/${pr.repo}/pull/${pr.number}`;
 
 /**
- * The review skill as the prompt gives it: its text, as a locked-down agent can't read a file outside the worktree. The
- * built-in one stands in for a skill the board doesn't hold.
+ * The review skill as the prompt gives it: its text, as a locked-down agent can't count on reading a file outside the
+ * worktree. The built-in one stands in for a skill the board doesn't hold.
  */
 function skillSection(skill: ReviewSkillRef, text: string | null | undefined): string[] {
   if (skill.source === "builtin") return [BUILTIN_REVIEW_SKILL_BODY.trim()];
@@ -612,7 +612,7 @@ export const reviewPrs = defineAutomation({
       tier: "essential",
       kind: "skill",
       help: "What the reviewer follows. The built-in skill is aboard-review.",
-      info: "Pick one of the board's skills. The reviewer reads nothing outside the pull request's checkout, so for a skill only a machine has it follows the built-in one instead.",
+      info: "Pick one of the board's skills. For a skill only a machine has, the reviewer follows the built-in one instead: the board can't send that skill's text, and the reviewer may not be able to open files outside the pull request's checkout.",
     },
     {
       key: "rounds",

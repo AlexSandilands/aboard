@@ -117,7 +117,8 @@ export function headlessPrompt({
 
 /**
  * How to review: the built-in skill, or the board's chosen one's text, inline. A skill only the machine has isn't
- * pointed at: it lives outside the checkout, where a locked-down run can't read, so the built-in one stands in.
+ * pointed at: it lives outside the checkout, where a locked-down run can't count on reading, so the built-in one stands
+ * in.
  */
 function reviewSkillText(skill: ReviewBriefSkill): string {
   switch (skill.source) {

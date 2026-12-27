@@ -155,7 +155,7 @@ agent itself only reads the pull request and reports its findings; Sail posts th
   fix would address. When the last
   round still has some, the card says "Sail gave up" under Needs attention and you get a notification.
 - Its settings: **Rounds per PR**, the **review skill** it follows (the built-in one by default, and in place of a skill only a machine
-  has, which a locked-down reviewer can't read), **Review drafts**,
+  has, whose text the board can't send and the reviewer may not be able to open), **Review drafts**,
   and the model and timeout, plus the reviewers ([several reviewers](#several-reviewers)). It always runs headless, since it must be held to read-only. It
   needs `gh` signed in to the PR's host on the machine and the PR's branch on `origin`, so a PR from a fork isn't
   reviewed.
@@ -321,8 +321,9 @@ fails and names the server. The board never installs the server: set it up in th
 provider's CLI on the machine yourself. Codex runs every kind of run: a scheduled
 custom agent with no task (the board guards its pushes as it does a task's), the board reviewer, and the runs that read text anyone can write: Orchestrate, Dream, a custom automation's
 untrusted check items (the board serves those their tools) and PR review. For those the model
-picker shows a warning on Codex: it keeps its file reads inside its folder only on Linux, with codex-cli 0.180.0 or later
-and none of your own MCP servers in the run. In any other run, text in a pull request, a CI log, an issue or a task's notes
+picker shows a warning on Codex: it is kept from reading your other files only on Linux, with codex-cli 0.180.0 or later
+and none of your own MCP servers in the run. There it reads the run's folder and the system's own folders (such as `/usr` and `/etc`),
+and when it works on your own changes also the repository's git folder and the task's screenshots. In any other run, text in a pull request, a CI log, an issue or a task's notes
 could make it leak local files into what it writes. Codex counts like any other provider
 for them (a tier that prefers it, or its place on the Providers page, picks it), and each run on it repeats the warning. Antigravity
 runs all of them with no warning, each in a conversation where it asks the board before each tool call. A run that

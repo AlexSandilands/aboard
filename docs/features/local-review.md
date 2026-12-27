@@ -203,7 +203,7 @@ review runs at a time. It runs on the board reviewer's provider
 (`createHeadlessReviewer`): `claude -p` as below, `codex exec` read-only and isolated, or Antigravity over ACP
 ([Headless drivers](sail.md#headless-drivers)). A board skill chosen as the review skill (`reviewSkill`) goes into the
 prompt as text on every provider, never as a path to read: its copy lives outside the checkout, where a
-locked-down reviewer can't reach. One only the machine has can't be sent, so the built-in skill stands in, and the prompt
+locked-down reviewer can't count on reading. One only the machine has can't be sent, so the built-in skill stands in, and the prompt
 says why. The task diff is the user's own, so it needs structured output
 and an isolated read-only run, not the untrusted lockdown.
 

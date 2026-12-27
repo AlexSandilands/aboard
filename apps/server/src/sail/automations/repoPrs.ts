@@ -1050,8 +1050,8 @@ export async function actRepoPr(
 }
 
 /**
- * The review skill's text for the prompt, inlined as a locked-down agent can't read a file outside its checkout: the
- * board's text, or the built-in one in place of a skill only the machine has.
+ * The review skill's text for the prompt, inlined as a locked-down agent can't count on reading a file outside its
+ * checkout: the board's text, or the built-in one in place of a skill only the machine has.
  */
 function skillText(services: Services, config: Record<string, unknown>): string {
   const parsed = ReviewSkillRef.safeParse(config.skill);
