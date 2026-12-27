@@ -1,4 +1,4 @@
-import { SAIL_FIX_PRS, SAIL_ORCHESTRATE, SAIL_REVIEW_PRS, type SailPlace } from "@repo/contracts";
+import { folderLeftOut, SAIL_FIX_PRS, SAIL_ORCHESTRATE, SAIL_REVIEW_PRS, type SailPlace } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { CHOOSE_SEVERAL, machineChoices, placeLine, placesInfo, placesOf, PROJECTS_MACHINE } from "./places.logic";
 
@@ -78,6 +78,14 @@ describe("placeLine", () => {
     expect(placeLine(place({ machineId: null, machineName: null, wait }))).toEqual({
       tone: "info",
       text: "No repository, so no machine can work on it.",
+    });
+  });
+
+  it("says that its list leaves out the folder's machine", () => {
+    const wait = { reason: "left-out" as const, detail: folderLeftOut("engine") };
+    expect(placeLine(place({ wait }))).toEqual({
+      tone: "warning",
+      text: "Its folder is on engine, which this automation isn't allowed to run on: nothing runs until you let it.",
     });
   });
 
@@ -162,6 +170,10 @@ describe("placesOf", () => {
       ["p", true],
       ["notes", false],
     ]);
+    // But a list that leaves that machine out can be changed.
+    const wait = { reason: "left-out" as const, detail: folderLeftOut("engine") };
+    const out = placesOf([place({ projectId: "notes", wait })], SAIL_ORCHESTRATE, projects, new Set(["notes"]));
+    expect(out.map((r) => r.pickable)).toEqual([true]);
   });
 });
 

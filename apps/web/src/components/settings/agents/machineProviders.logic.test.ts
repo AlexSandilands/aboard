@@ -115,6 +115,9 @@ describe("the user's own MCP servers over machines", () => {
     expect(automationPlaces([a, place({ machineId: "a" }), ...others], "custom:x")).toEqual(only("a"));
     const mixed = [a, place({ machineId: "b", any: true })];
     expect(automationPlaces(mixed, "custom:x")).toEqual({ machines: ["a"], any: true });
+    const wait = { reason: "left-out" as const, detail: "Its folder is on b" };
+    const leftOut = place({ machineId: "b", any: false, wait });
+    expect(automationPlaces([place({ machineId: "a", any: false }), leftOut], "custom:x")).toEqual(only("a"));
     expect(automationPlaces([place({}), ...others], "custom:x")).toEqual(ANY_PLACE);
 
     // One project is bound to a, which lacks what b has for the other.

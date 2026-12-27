@@ -1048,7 +1048,9 @@ automation's own machine as much as a project's, an epic's or a task's. `service
 ([Fleet](fleet.md#choosing-a-machine-on-cortex)); between several nothing picks one for the owner: without a choice nothing runs, no
 run is recorded and the Automations page says **Choose a machine**. A project with neither a repository address nor
 [a folder on a machine](#projects-by-machine-and-folder), such as General, has none to choose, as no machine can clone it; a
-folder project's work, a task's included, goes to the folder's machine whatever was chosen, Any machine too.
+folder project's work, a task's included, goes to the folder's machine whichever machine was chosen, Any machine too. A list
+of the automation's own that leaves that machine out is kept to: nothing runs there (`left-out`), and the Automations page and
+the [request for a yes](#automations-agents-write) say so.
 
 **Any machine picks per run**, as the run is recorded, with the [same pick](fleet.md#any-machine) as a task's (`pickForWork`,
 `pickMachine`): a machine that can do project work there now, with room by its limit, not nearly full; then always on first, the most
@@ -1234,7 +1236,7 @@ so its Folder row and placement read it as they read any project's folder there.
 - **Its work runs on its machine only.** Its **Runs on** is that machine and can't be changed (`folderOnMachine`), a task
   can't be set to another or to Any machine (`machineChoice`), and `machineWait` says every other machine
   `not-set-up` ("… is a folder on another machine") while its own needs no folder chosen. Work without a task goes to
-  that machine whatever was picked (`workPlaces.placeOf`). The folder is sent only to that machine (`folderFor`), which
+  that machine whichever one was picked, or waits when the automation's own list leaves it out (`workPlaces.placeOf`). The folder is sent only to that machine (`folderFor`), which
   adopts it as its project there (`workingCopies.folderProject`) rather than cloning: a project of its own at exactly
   that folder, even inside another project's folder (`/notes/drafts` beside `/notes`). The folder is kept as Cortex
   spells it and known by one key (`folderKey`: the real path the file system gives the spelling as typed, so `..` after

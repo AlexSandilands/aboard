@@ -1427,6 +1427,8 @@ Between one machine and Any machine is a list ([ADR 0053](../decisions/0053-a-ta
 - **An automation's own machine** takes a list too: Orchestrate's in a project (`setOrchestrateMachine`) and a scheduled custom
   automation's (`setMachine`), and one an agent asks for with `draft_automation`. Each run goes to one of its machines, picked as it is
   recorded. Neither is refused while no project is set up on them, as one machine picked there isn't: the runs wait, and the page says why.
+  In a [project that is a folder on a machine](cortex.md#projects-by-machine-and-folder) they go to that machine if the list
+  allows it, and wait if it doesn't. One machine picked by itself, or Any machine, doesn't hold there: the folder's machine runs it.
 - **Who may go outside it.** The owner can [reassign](#reassigning-a-task) a task to any machine. An agent on a machine the
   task's own list leaves out can't take the task by moving it (`moveFrom`), as with a task set to another machine; an epic's or
   project's list doesn't stop it.

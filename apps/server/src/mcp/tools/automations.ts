@@ -8,6 +8,7 @@ import {
   customAutomationId,
   customAutomationKey,
   describeCustomTrigger,
+  folderLeftOut,
   requestProjectTitle,
   type AutomationRequest,
   type CustomAutomation,
@@ -81,12 +82,15 @@ function definitionText(definition: CustomDefinition): string[] {
   ];
 }
 
+const machineText = ({ noRepository, leftOut, machineName }: AutomationRequest["projects"][number]): string => {
+  if (noRepository) return NO_REPOSITORY;
+  if (!machineName) return `no machine (${CHOOSE_A_MACHINE}: it waits until the user does)`;
+  return leftOut ? `${folderLeftOut(machineName)}, so nothing runs there` : `on ${machineName}`;
+};
+
 const whereText = (request: AutomationRequest): string[] => {
   const scheduled = request.next.trigger.kind === "schedule";
-  const lines = request.projects.map(
-    (p) =>
-      `- ${requestProjectTitle(p)}: ${p.noRepository ? NO_REPOSITORY : p.machineName ? `on ${p.machineName}` : `no machine (${CHOOSE_A_MACHINE}: it waits until the user does)`}`,
-  );
+  const lines = request.projects.map((p) => `- ${requestProjectTitle(p)}: ${machineText(p)}`);
   return [
     request.everywhere ? "Runs in every project, ones added later too:" : "Runs in:",
     ...(lines.length > 0 ? lines : [request.boards.length > 0 ? "- no project of this board" : "- no project"]),

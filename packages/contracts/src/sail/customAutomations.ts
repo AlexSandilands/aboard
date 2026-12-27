@@ -326,6 +326,8 @@ export interface AutomationRequestProject {
   machineName: string | null;
   /** No machine can be chosen for it (`no-repository` in workPlace.ts). */
   noRepository?: boolean;
+  /** Its folder is on this machine, which the automation's own list leaves out: nothing runs there (`left-out` there). */
+  leftOut?: boolean;
   /** Set when only these epics of it are covered, by title: the project itself is off. */
   epics?: string[];
 }

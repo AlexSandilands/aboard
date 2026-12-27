@@ -47,13 +47,15 @@ export function resolveWorkPlace(
 /**
  * Why the work doesn't run now. `no-machine`: none is chosen. `no-repository`: the project has no repository address, so
  * no machine can have a clone of it and there is none to choose. `none-free`: on Any machine, no machine can take it now
- * (the pick's reason says why). `letting-go`: a machine that ran it by itself before ADR 0044 hasn't said it let go of it yet.
+ * (the pick's reason says why). `left-out`: the project is a folder on a machine that the automation's own list leaves out
+ * (ADR 0053), so there is nowhere it may run. `letting-go`: a machine that ran it by itself before ADR 0044 hasn't said it let go of it yet.
  * The rest are the named machine's own (machineWait.ts).
  */
 export const WORK_WAIT_REASONS = [
   "no-machine",
   "no-repository",
   "none-free",
+  "left-out",
   "letting-go",
   "not-taking-work",
   "offline",
@@ -62,7 +64,14 @@ export const WORK_WAIT_REASONS = [
   "signed-out",
   "t3",
   "no-provider",
-] as const satisfies readonly ("no-machine" | "no-repository" | "none-free" | "letting-go" | MachineWaitReason)[];
+] as const satisfies readonly (
+  | "no-machine"
+  | "no-repository"
+  | "none-free"
+  | "left-out"
+  | "letting-go"
+  | MachineWaitReason
+)[];
 export const WorkWaitReason = z.enum(WORK_WAIT_REASONS);
 export type WorkWaitReason = z.infer<typeof WorkWaitReason>;
 
@@ -74,6 +83,10 @@ export const NO_REPOSITORY = "No repository, so no machine can work on it";
 
 /** What it says of a project keyed by a folder on a machine that was removed (cortex.md#projects-by-machine-and-folder). */
 export const MACHINE_REMOVED = "Its folder's machine was removed: choose a folder on another machine in its settings";
+
+/** What it says of one whose folder is on a machine the automation's own list leaves out (`left-out`). */
+export const folderLeftOut = (machine: string): string =>
+  `Its folder is on ${machine}, which this automation isn't allowed to run on`;
 
 export const WorkWait = z.object({
   reason: WorkWaitReason,

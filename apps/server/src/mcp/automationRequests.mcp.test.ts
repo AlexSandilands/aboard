@@ -373,6 +373,27 @@ describe("automations agents write on a cloud board", () => {
     expect(made.text).toContain("Notes: on engine");
   });
 
+  it("says before the yes that nothing runs in a folder project whose machine the list leaves out", async () => {
+    addMachine(h, "forge");
+    addMachine(h, "shuttle");
+    asOwner(() => h.services.projects.create({ title: "Notes", onMachine: { machineId, folder: "/srv/notes" } }));
+    const draft = { automation: nightly, projects: ["Notes"] };
+    const conflict = "Notes: Its folder is on engine, which this automation isn't allowed to run on";
+    const made = await agent.call("draft_automation", { ...draft, machines: ["forge", "shuttle"] });
+    expect(made.text).toContain(conflict);
+    expect((await request())!.projects).toMatchObject([{ title: "Notes", machineName: "engine", leftOut: true }]);
+    await connector.call("approve_automation", { automation: nightly.name, version: await version() });
+
+    const change = { automation: nightly, replaces: nightly.name };
+    expect((await agent.call("draft_automation", { ...change, exceptMachines: ["engine"] })).text).toContain(conflict);
+    // Lists that let it on the folder's machine.
+    for (const list of [{ machines: ["engine", "forge"] }, { exceptMachines: ["forge"] }]) {
+      const allowed = await agent.call("draft_automation", { ...change, ...list });
+      expect(allowed.text).toContain("Notes: on engine");
+      expect((await request())!.projects[0]).not.toHaveProperty("leftOut");
+    }
+  });
+
   it("keeps a correction in the projects it was asked for, unless it names others", async () => {
     const fixed = { ...nightly, action: { ...nightly.action, body: "console.log('fixed')" } };
     const correct = (projects?: string[]) =>

@@ -69,6 +69,9 @@ export function placeLine(
   const { machineName, wait, nextAt, timeZone, source, any, list } = place;
   if (wait?.reason === "no-repository") return { tone: "info", text: `${wait.detail}.` };
   const next = nextAt ? ` ${nextRunText(nextAt, timeZone, browserZone)}.` : "";
+  if (wait?.reason === "left-out") {
+    return { tone: "warning", text: `${wait.detail}: nothing runs until you let it.` };
+  }
   // Letting go names the machine it waits for, which isn't the one picked here.
   if (wait?.reason === "letting-go") return { tone: "warning", text: `${wait.detail}.` };
   if (any) {
@@ -91,13 +94,14 @@ export function placesOf(
   places: readonly SailPlace[],
   automation: string,
   projects: ReadonlyArray<{ id: string; title: string }>,
-  /** Projects keyed by a folder on one machine: worked on there whatever is picked, so there is nothing to pick. */
+  /** Projects keyed by a folder on one machine: worked on there or not at all, so there is nothing to pick. */
   folderProjects: ReadonlySet<string> = new Set(),
 ): Array<{ place: SailPlace; title: string; pickable: boolean }> {
   return projects.flatMap(({ id, title }) => {
     const place = places.find((p) => p.automation === automation && p.projectId === id);
-    // Nor where no machine can have the project.
-    const pickable = !folderProjects.has(id) && place?.wait?.reason !== "no-repository";
+    // Nor where no machine can have the project. A list that leaves the folder's machine out has to be changeable.
+    const reason = place?.wait?.reason;
+    const pickable = reason === "left-out" || (!folderProjects.has(id) && reason !== "no-repository");
     return place?.on ? [{ place, title, pickable }] : [];
   });
 }

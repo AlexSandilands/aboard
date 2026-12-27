@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   ANY_MACHINE,
   isPickedByBoard,
+  listAllows,
   machineListOf,
   machineListPhrase,
   awaitsFirstYes,
@@ -131,18 +132,23 @@ export function createAutomationRequestsService(
   };
 
   /** The machine its work in the project would run on; with a change, the one that comes with it. */
-  const machineIn = (custom: CustomAutomation, next: CustomDefinition, project: Project) => {
-    // A folder on a machine is worked on there, whatever is picked (workPlaces.ts).
-    if (project.onMachine) {
-      const machine = repos.fleet.get(project.onMachine.machineId);
-      return machine ? { id: machine.id, name: machine.name } : null;
-    }
+  const machineIn = (
+    custom: CustomAutomation,
+    next: CustomDefinition,
+    project: Project,
+  ): { id: string; name: string; leftOut?: boolean } | null => {
     const asked = custom.proposal?.machineId;
     const picked = asked === undefined ? (custom.machineId ?? null) : asked;
-    // Any machine reads "on any machine": each run picks its own (ADR 0044).
-    const names = new Map([...repos.fleet.all().map((m) => [m.id, m.name] as const), [ANY_MACHINE, "any machine"]]);
     const own = next.trigger.kind === "schedule" ? picked : null;
     const ownList = machineListOf(own);
+    // A folder on a machine is worked on there or, where a list leaves that machine out, not at all (workPlaces.ts).
+    if (project.onMachine) {
+      const machine = repos.fleet.get(project.onMachine.machineId);
+      if (!machine) return null;
+      return { id: machine.id, name: machine.name, ...(listAllows(ownList, machine.id) ? {} : { leftOut: true }) };
+    }
+    // Any machine reads "on any machine": each run picks its own (ADR 0044).
+    const names = new Map([...repos.fleet.all().map((m) => [m.id, m.name] as const), [ANY_MACHINE, "any machine"]]);
     if (ownList) return { id: own!, name: machineListPhrase(ownList, repos.fleet.all()) };
     if (own && names.has(own)) return { id: own, name: names.get(own)! };
     // Without a pick it is the project's, which is also where a task with no machine of its own goes.
@@ -234,6 +240,7 @@ export function createAutomationRequestsService(
         machineId: machine?.id ?? null,
         machineName: machine?.name ?? null,
         ...(p.repository === null && !p.onMachine ? { noRepository: true } : {}),
+        ...(machine?.leftOut ? { leftOut: true } : {}),
         ...(epics.length > 0 ? { epics } : {}),
       };
     });

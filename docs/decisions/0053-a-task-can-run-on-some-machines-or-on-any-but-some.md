@@ -43,6 +43,9 @@ said that it existed.
   one of its machines that has room. With no machine of its own it follows the project's choice, a list included. It was
   first built to take one machine or Any machine only, for no reason but the size of the change, and the owner wanted the
   same choice everywhere.
+- **An automation's own list holds for a project that is a folder on a machine.** Its work can go nowhere else, so when the list
+  leaves that machine out nothing runs there, and the page and the request for a yes say why. One machine picked by itself still
+  gives way to the folder's, as before lists: it says where work goes, not where it may not.
 
 ## Consequences
 

@@ -94,7 +94,8 @@ export function userMcpOver(
 
 /** Where a scheduled automation's runs go, over the projects it is on in: anywhere while no machine is chosen. */
 export function automationPlaces(places: readonly SailPlace[], automation: string): McpPlaces {
-  const on = places.filter((place) => place.automation === automation && place.on);
+  // None go to a folder's machine the automation's list leaves out.
+  const on = places.filter((p) => p.automation === automation && p.on && p.wait?.reason !== "left-out");
   // On Any machine, `machineId` is only today's pick.
   const machines = [...new Set(on.flatMap((place) => (place.machineId && !place.any ? [place.machineId] : [])))];
   const open = on.filter((place) => place.any);

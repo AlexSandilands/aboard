@@ -2,6 +2,7 @@ import {
   SAIL_ORCHESTRATE,
   customAutomationId,
   isPickedByBoard,
+  listAllows,
   machineListOf,
   resolveWorkPlace,
   type ResolvedWorkPlace,
@@ -24,6 +25,8 @@ export interface WorkPlace extends ResolvedWorkPlace {
   machineName: string | null;
   /** What was picked for this automation, whatever it resolves to (`any` and a list too); null without. */
   picked: string | null;
+  /** The project's folder is on the named machine, which the automation's own list leaves out: nothing goes there. */
+  leftOut?: boolean;
 }
 
 export interface WorkPlacesService {
@@ -60,8 +63,8 @@ export function createWorkPlacesService(core: Pick<Core, "repos" | "write">): Wo
     if (!project) throw new AppError("NOT_FOUND", `Project ${projectId} not found`);
     const names = new Map(repos.fleet.all().map((m) => [m.id, m.name]));
     const picked = pickOf(automation, projectId);
-    // A folder on a machine is worked on there, whatever is picked for the automation as a whole (Any machine too);
-    // nowhere once the machine is removed.
+    // A folder on a machine is worked on there, whichever machine is picked for the automation as a whole (Any machine
+    // too), but not where a list leaves that machine out; nowhere once the machine is removed.
     if (project.onMachine) {
       const { machineId } = project.onMachine;
       const known = names.has(machineId);
@@ -71,6 +74,7 @@ export function createWorkPlacesService(core: Pick<Core, "repos" | "write">): Wo
         source: known ? "project" : null,
         picked,
         machineName: known ? names.get(machineId)! : null,
+        ...(known && !listAllows(machineListOf(picked), machineId) ? { leftOut: true } : {}),
       };
     }
     const resolved = resolveWorkPlace(picked, project.runOn, (id) => names.has(id));

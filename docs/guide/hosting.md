@@ -461,6 +461,8 @@ The server runs no agent, command or script itself. [Sail](sail.md) works on you
   such as General, can't have one.
 - **Waiting for laptop** means the machine is off or can't take the work. It is done once when the machine is back, however many
   times it was missed, and no other machine does it meanwhile. On Any machine or several, it waits only until one of them can take it.
+- **Its folder is on laptop, which this automation isn't allowed to run on** means the project is a folder on a machine you left
+  out under **Several machines…**. Nothing runs there until you allow that machine, or switch the automation off for the project.
 - **Schedules go by the board's time zone**, whichever machine runs them.
 - **Other people's pull requests** are read and answered by the server's GitHub App, so it has to be installed on the
   repository. The review itself runs on the machine. The ones that need you show under **Needs you** on the server.

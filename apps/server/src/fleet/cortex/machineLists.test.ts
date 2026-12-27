@@ -290,6 +290,34 @@ describe("an automation's own list", () => {
     expect(sailPlace(s, fleet, nightly)).toMatchObject({ list: "No machine left", source: "automation" });
   });
 
+  it("keeps a run off a folder project's machine that it leaves out, and says why", () => {
+    const { s, bridge, engine, shuttle, fleet, only, except, pin, nightly } = scheduled();
+    const notes = asOwner(() =>
+      s.projects.create({ title: "Notes", onMachine: { machineId: shuttle, folder: "/srv/notes" } }),
+    );
+    const its = { ...nightly, projectId: notes.id };
+    const looks = { automation: SAIL_ORCHESTRATE, projectId: notes.id };
+    const pinBoth = (value: string | null) => {
+      pin(value);
+      s.workPlaces.setOrchestrateMachine(notes.id, value);
+    };
+    const detail = "Its folder is on shuttle, which this automation isn't allowed to run on";
+    for (const list of [only(bridge, engine), except(shuttle)]) {
+      pinBoth(list);
+      for (const work of [its, looks]) {
+        expect(workMachine(s, fleet, work, true)).toEqual({ machine: null, wait: { reason: "left-out", detail } });
+        expect(sailPlace(s, fleet, work)).toMatchObject({ machineName: "shuttle", any: false, wait: { detail } });
+      }
+    }
+    // One that lets it there, or no list at all.
+    for (const allowed of [only(engine, shuttle), except(engine), ANY_MACHINE, null]) {
+      pinBoth(allowed);
+      for (const work of [its, looks]) {
+        expect(workMachine(s, fleet, work, true)).toMatchObject({ machine: { id: shuttle }, wait: null });
+      }
+    }
+  });
+
   it("names the new install of a machine that was replaced, also where a change waits for a yes", () => {
     const { h, s, bridge, engine, shuttle, project, custom, only, except, pin, orchestrate } = scheduled();
     pin(only(bridge, engine));

@@ -5,6 +5,7 @@ import {
   SAIL_ORCHESTRATE,
   SAIL_REVIEW_PRS,
   customAutomationId,
+  folderLeftOut,
   listAllows,
   machineListText,
   customAutomationKey,
@@ -228,6 +229,7 @@ export function workMachine(
     return { machine: null, wait: { reason: "letting-go", detail: `Waiting for ${before.name} to let go of it` } };
   }
   const place = services.workPlaces.placeOf(automation, projectId);
+  if (place.leftOut) return { machine: null, wait: { reason: "left-out", detail: folderLeftOut(place.machineName!) } };
   return machineFor(services, fleet, place, projectId, needsAgent, now, automation);
 }
 
