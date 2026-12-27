@@ -6,15 +6,11 @@ import {
   feedVersion,
   initialUpdateState,
   insidersChoice,
-  isNewerVersion,
-  isPrereleaseVersion,
-  isReleaseVersion,
   latestFeedUrl,
   noticeFeedUrl,
   noticeVia,
   reduceUpdate,
   releaseDownloadUrl,
-  releaseNotesUrl,
   updateMenuItem,
   updateMode,
   updateNotification,
@@ -28,44 +24,6 @@ const env: UpdateEnvironment = {
   appImage: undefined,
   version: "1.4.2",
 };
-
-describe("versions", () => {
-  it("compares each part numerically, not as text", () => {
-    expect(isNewerVersion("1.10.0", "1.9.0")).toBe(true);
-    expect(isNewerVersion("1.9.0", "1.10.0")).toBe(false);
-    expect(isNewerVersion("2.0.0", "1.99.99")).toBe(true);
-    expect(isNewerVersion("1.4.3", "1.4.2")).toBe(true);
-    expect(isNewerVersion("1.4.2", "1.4.2")).toBe(false);
-  });
-
-  it("never offers anything to, or from, a non-release version", () => {
-    expect(isNewerVersion("1.4.2", "0.0.0")).toBe(false);
-    expect(isNewerVersion("1.4", "1.3.0")).toBe(false);
-    expect(isReleaseVersion("0.0.0")).toBe(false);
-    expect(isReleaseVersion("01.4.2")).toBe(false);
-    expect(isReleaseVersion("0.1.0")).toBe(true);
-    expect(isReleaseVersion("1.4.2")).toBe(true);
-  });
-
-  it("orders Insiders pre-releases as semver does: rc numbers numerically, all before their release", () => {
-    const order = ["1.4.2", "1.5.0-rc.1", "1.5.0-rc.2", "1.5.0-rc.10", "1.5.0", "1.5.1-rc.1"];
-    for (let i = 0; i < order.length; i++) {
-      for (let j = 0; j < order.length; j++) {
-        expect(isNewerVersion(order[i]!, order[j]!)).toBe(i > j);
-      }
-    }
-  });
-
-  it("takes -rc.N and nothing else as a pre-release", () => {
-    expect(isReleaseVersion("1.5.0-rc.1")).toBe(true);
-    expect(isPrereleaseVersion("1.5.0-rc.1")).toBe(true);
-    expect(isPrereleaseVersion("1.5.0")).toBe(false);
-    for (const version of ["1.5.0-rc.0", "1.5.0-rc.01", "1.5.0-beta.1", "1.5.0-rc", "0.0.0-rc.1"]) {
-      expect(isReleaseVersion(version)).toBe(false);
-      expect(isPrereleaseVersion(version)).toBe(false);
-    }
-  });
-});
 
 describe("updateMode", () => {
   it("self-updates the Windows installer and the AppImage", () => {
@@ -232,9 +190,7 @@ describe("feed and release URLs", () => {
     expect(feedVersion("files: []\n")).toBeNull();
   });
 
-  it("points at the release, or the list", () => {
-    expect(releaseNotesUrl(repo, "1.5.0")).toBe("https://github.com/acme/board/releases/tag/v1.5.0");
-    expect(releaseNotesUrl(repo, null)).toBe("https://github.com/acme/board/releases");
+  it("points at the feed and a release's files", () => {
     expect(latestFeedUrl(repo)).toBe("https://github.com/acme/board/releases/latest/download/latest-linux.yml");
     expect(releaseDownloadUrl(repo, "1.5.0-rc.1")).toBe("https://github.com/acme/board/releases/download/v1.5.0-rc.1");
   });

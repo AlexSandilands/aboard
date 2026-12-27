@@ -6,7 +6,8 @@ import type { UpdateSettingsInput } from "@repo/contracts";
 // themselves: adding a passkey, connecting an app and moving a server here (http/routes).
 
 /** Closed whatever the method: reading them shows who holds a credential, or hands out boards, deleted ones too. */
-const CLOSED = /^\/api\/(?:devices|passkeys|server-moves|old-boards|board-files|backup|fleet\/join-codes)(?:\/|$)/;
+const CLOSED =
+  /^\/api\/(?:devices|passkeys|server-moves|old-boards|board-files|backup|cortex-update|fleet\/join-codes)(?:\/|$)/;
 
 /** Closed to a request that changes something. */
 const CLOSED_WRITES = [
@@ -44,7 +45,9 @@ export const needsManage = (path: string, { reading, program }: { reading: boole
 };
 
 /** The settings on the Server pages. The rest of `PATCH /api/settings` is the app's, projects', tasks' and agents'. */
-const MANAGED_SETTINGS = ["timeZone", "machineName"] as const satisfies ReadonlyArray<keyof UpdateSettingsInput>;
+const MANAGED_SETTINGS = ["timeZone", "machineName", "checkForUpdates"] as const satisfies ReadonlyArray<
+  keyof UpdateSettingsInput
+>;
 
 export const changesManaged = (input: UpdateSettingsInput): boolean =>
   MANAGED_SETTINGS.some((key) => input[key] !== undefined);
