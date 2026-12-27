@@ -31,7 +31,7 @@ one to open it, and the button above it leads back.
 | | **Custom hand-offs** | Your own prompts for the [hand-off menu](using-the-board.md#custom-hand-offs) |
 | **Sail** | [**Automations**](sail.md) | What Sail does by itself, what needs you, and [your own automations](custom-automations.md). **Runs** has the [run history](sail.md#run-history) |
 | | [**Agent controls**](sail.md#limits) | How many agents run at once, where, and for how long |
-| **Server** | [**Cortex**](fleet.md) | Cortex and your machines, on a map or in a list, its [time zone](hosting.md#its-time-zone), and [moving the server](hosting.md#moving-your-server) |
+| **Server** | [**Cortex**](fleet.md) | Cortex and your machines, on a map or in a list, [new versions](hosting.md#upgrading), its [time zone](hosting.md#its-time-zone), and [moving the server](hosting.md#moving-your-server) |
 | | [**Sign-in & devices**](hosting.md#your-devices) | How you sign in, where you're signed in, and connected apps |
 | | [**Boards**](boards.md) | Your boards, and board files |
 | | [**Backups**](configuration.md#backup-and-restore) | Backing up every board, and restoring |

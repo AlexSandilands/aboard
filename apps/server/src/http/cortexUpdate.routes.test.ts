@@ -1,0 +1,99 @@
+import {
+  BRAND_REPOSITORY,
+  CORTEX_UPDATE_PATH,
+  CortexUpdate,
+  releaseNotesUrl,
+  SERVER_CHECKSUMS,
+  type AppSettings,
+} from "@repo/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Config } from "../config.ts";
+import { DEMO_CORTEX_UPDATES } from "../dev/cortexUpdateDemo.ts";
+import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
+import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
+import { signInBrowser } from "../test/signIn.ts";
+import { createTestHarness } from "../test/harness.ts";
+
+afterEach(stopServers);
+
+const newer = {
+  tag_name: "v1.6.0",
+  published_at: "2026-11-01T10:00:00Z",
+  html_url: releaseNotesUrl(BRAND_REPOSITORY!, "1.6.0"),
+  assets: [{ name: SERVER_CHECKSUMS }],
+};
+
+/** A Cortex on this computer that may ask, with a GitHub of the test's. */
+async function cortex(config: Partial<Config> = {}, list: object[] = [newer]) {
+  const updateFetch = vi.fn<() => Promise<Response>>(() => Promise.resolve(Response.json(list)));
+  const s = await boardsServer(
+    { signIn: LOCAL_SIGN_IN, startedBy: "docker", ...config },
+    { updateFetch, appVersion: "1.5.0" },
+  );
+  return { s, updateFetch };
+}
+const read = (s: BoardsServer, at = "") => s.json<CortexUpdate>(`${at}${CORTEX_UPDATE_PATH}`);
+const set = (s: BoardsServer, checkForUpdates: boolean) =>
+  s.json<AppSettings>("/api/settings", { method: "PATCH", json: { checkForUpdates } });
+
+describe("GET /api/cortex-update", () => {
+  it("asks once for every board, when the setting is switched on, and never because a page reads it", async () => {
+    // No board's own pollers, which reach for more than this: only the check may ask.
+    const { s, updateFetch } = await cortex({ pollers: true });
+    const other = await s.add("Other");
+    expect(await read(s)).toMatchObject({ version: "1.5.0", runBy: "docker", checkedAt: null, release: null });
+    expect(updateFetch).not.toHaveBeenCalled();
+    expect((await s.json<AppSettings>("/api/settings")).checkForUpdates).toBe(true);
+
+    await set(s, false);
+    expect(updateFetch).not.toHaveBeenCalled();
+    await set(s, true);
+    // The answer is on its way: the page gets it, at either board's address.
+    for (const at of ["", `/b/${other.id}`]) {
+      const update = CortexUpdate.parse(await read(s, at));
+      expect(update.release).toMatchObject({ version: "1.6.0", url: newer.html_url });
+    }
+    expect(updateFetch).toHaveBeenCalledTimes(1);
+
+    // One setting for every board; off, nothing is said.
+    await set(s, false);
+    expect((await s.json<AppSettings>(`/b/${other.id}/api/settings`)).checkForUpdates).toBe(false);
+    expect(await read(s)).toMatchObject({ checkedAt: null, release: null });
+  });
+
+  it("counts pre-releases for an app with Insiders on", async () => {
+    const rc = { ...newer, tag_name: "v1.7.0-rc.1", prerelease: true };
+    const { s } = await cortex({ pollers: true }, [rc, newer]);
+    await set(s, true);
+    expect((await read(s)).release?.version).toBe("1.6.0");
+    expect((await s.json<CortexUpdate>(`${CORTEX_UPDATE_PATH}?insiders=1`)).release?.version).toBe("1.7.0-rc.1");
+  });
+
+  it("is only for a device that can manage Cortex, and isn't a runner's", async () => {
+    const h = createTestHarness({ role: "cortex" });
+    await signInBrowser(h);
+    const other = await signInBrowser(h);
+    expect((await other.request(CORTEX_UPDATE_PATH)).status).toBe(403);
+    const runner = createTestHarness({ role: "runner" });
+    expect((await runner.request(CORTEX_UPDATE_PATH)).status).toBe(404);
+  });
+
+  it("shows each example in the sandbox, which never asks", async () => {
+    const { s, updateFetch } = await cortex({ demo: true, pollers: true });
+    const show = (example: string | null) =>
+      s.request("/api/demo/cortex-update", { method: "PUT", json: { example } }).then((res) => res.status);
+    for (const example of DEMO_CORTEX_UPDATES) {
+      expect(await show(example)).toBe(204);
+      const update = CortexUpdate.parse(await read(s));
+      expect([example, example.startsWith(update.runBy) || update.release === null]).toEqual([example, true]);
+    }
+    await show("service");
+    expect((await read(s)).installCommand).toContain("install-runner.sh");
+    await set(s, false);
+    expect(await read(s)).toMatchObject({ runBy: "service", release: null, installCommand: null });
+    await set(s, true);
+    expect(await show(null)).toBe(204);
+    expect((await read(s)).release).toBeNull();
+    expect(updateFetch).not.toHaveBeenCalled();
+  });
+});

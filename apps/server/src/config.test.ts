@@ -29,6 +29,16 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
 }
 
 describe("loadConfig", () => {
+  it("reads what started a Cortex, and says it is something else when nothing did", () => {
+    const startedBy = (value: string) => loadConfig(env({ ...LOCAL, [brandEnv("RUN_BY")]: value })).startedBy;
+    expect(startedBy("docker")).toBe("docker");
+    expect(startedBy(" ")).toBe("other");
+    expect(loadConfig(env(LOCAL)).startedBy).toBe("other");
+    // A build from source is told by its version.
+    expect(() => startedBy("source")).toThrow(/RUN_BY must be service, docker, railway, desktop, other/);
+    expect(loadConfig(env({ [brandEnv("RUN_BY")]: "docker" }), ["--runner"]).startedBy).toBeUndefined();
+  });
+
   it("is a Cortex that serves its web app by default, and asks how its owner signs in", () => {
     const config = loadConfig(env(LOCAL));
     expect(config.role).toBe("cortex");
@@ -380,6 +390,17 @@ describe("the background service's servers", () => {
     expect(() => serviceConfigs({ ...base, [brandEnv("PROXY")]: "tailscale" }).cortex()).toThrow(
       /SIGN_IN=local lets in whoever is on this computer/,
     );
+  });
+
+  it("says the service runs Cortex, and what the service was installed with", () => {
+    const home = mkdtempSync(join(tmpdir(), `${BRAND.id}-config-cortex-`));
+    dirs.push(home);
+    const set = { [brandEnv("CORTEX_HOME")]: home, [brandEnv("CORTEX_PORT")]: "4500" };
+    // A shell's own `RUN_BY` says nothing about the service.
+    const base = env({ ...set, [brandEnv("RUN_BY")]: "desktop" });
+    const cortex = serviceConfigs(base).cortex();
+    expect(cortex.startedBy).toBe("service");
+    expect(cortex.serviceEnv).toEqual({ ...set, [brandEnv("HOME")]: base[brandEnv("HOME")] });
   });
 
   it("gives Cortex its own default port, not the runner's", () => {

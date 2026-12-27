@@ -174,7 +174,7 @@ const SortableProjectRow = memo(function SortableProjectRow({
       >
         <ProjectFavicon title={project.title} icon={project.icon} className="size-4" />
         <span className="min-w-0 flex-1 truncate">{project.title}</span>
-        <span className="ms-auto shrink-0 pe-0.5 text-xs tabular-nums text-sidebar-muted-foreground/70 group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0">
+        <span className="ms-auto shrink-0 pe-0.5 text-xs tabular-nums text-sidebar-muted-foreground/70 group-has-focus-visible/menu-item:opacity-0  [@media(hover:none)]:group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0">
           {openCount > 0 ? openCount : ""}
         </span>
       </SidebarMenuButton>
@@ -182,7 +182,7 @@ const SortableProjectRow = memo(function SortableProjectRow({
         variant="ghost-muted"
         size="icon-xs"
         aria-label={`Project settings for ${project.title}`}
-        className="absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100"
+        className="absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-has-focus-visible/menu-item:opacity-100 [@media(hover:none)]:group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100"
         onClick={openSettings}
       >
         <SettingsIcon className="size-3.5" />

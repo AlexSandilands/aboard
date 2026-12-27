@@ -431,6 +431,12 @@ above every semver version (`2026.11.13` > `1.0.0`), so nothing moves from one t
 | An unsigned pacman repo (`SigLevel = Never`)      | No key to manage, but pacman would install whatever is at the URL                                     |
 | An Arch package built from source                 | Every install would download the dependencies and build the web app; slow, and not what CI tested     |
 
+## Who reads the releases
+
+The desktop app ([Updates](desktop.md#updates)) and Cortex ([New versions](cortex.md#new-versions)) both read them from GitHub's API
+with `packages/contracts/src/releases.ts`. Cortex offers a release once it lists `SHA256SUMS-server.txt` and is two hours
+old. So renaming or dropping that file, or changing the form of the tags, stops every Cortex from hearing of new versions.
+
 ## Code map
 
 | File                                 | What it does                                                                     |
@@ -447,5 +453,6 @@ above every semver version (`2026.11.13` > `1.0.0`), so nothing moves from one t
 | `scripts/install-arch.test.ts`       | Holds the script's repo name and URLs to `package.json`                          |
 | `scripts/release-version.ts`         | Checks the tag (and that it agrees with the pre-release box), stamps the version into `package.json`, gives pacman's form |
 | `packages/contracts/src/insiders.ts` | The Insiders package's name and the marker it writes, shared by the packaging and the app |
+| `packages/contracts/src/releases.ts` | Reads GitHub's list of releases, for the desktop app and Cortex                   |
 | `scripts/arch-package.ts`            | Writes the Arch `PKGBUILD` and `.SRCINFO`, for each package name                 |
 | `apps/desktop/scripts/package.ts`    | electron-builder config and the targets for each OS                              |

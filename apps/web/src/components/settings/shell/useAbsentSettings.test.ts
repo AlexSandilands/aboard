@@ -18,6 +18,7 @@ const query = vi.hoisted(() => (name: string, data: unknown) => (enabled: boolea
 });
 
 vi.mock("~/state/backups", () => ({ useBackups: query("backups", { bucket: null }) }));
+vi.mock("~/state/cortexUpdate", () => ({ useCortexUpdate: query("new versions", { runBy: "docker" }) }));
 vi.mock("~/state/boardFiles", () => ({ useOldBoards: query("old boards", { found: false }) }));
 vi.mock("~/state/serverMoves", () => ({
   useCurrentServerMove: query("server move", { move: null, arrived: null, movedTo: null }),
@@ -111,7 +112,7 @@ describe("useAbsentSettings", () => {
     const ids = absent(true);
     expect([ids.has("server.devices.list"), ids.has("server.devices.sign-out-others")]).toEqual([false, true]);
     expect(state.asked).toEqual(
-      expect.arrayContaining(["backups", "old boards", "server move", "devices", "this computer"]),
+      expect.arrayContaining(["backups", "new versions", "old boards", "server move", "devices", "this computer"]),
     );
   });
 

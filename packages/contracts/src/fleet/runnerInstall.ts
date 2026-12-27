@@ -48,7 +48,13 @@ export interface JoinTarget {
  */
 export function runnerInstallCommand(
   version: string,
-  options: { /** The release files somewhere other than GitHub. */ baseUrl?: string | null; join?: JoinTarget } = {},
+  options: {
+    /** The release files somewhere other than GitHub. */
+    baseUrl?: string | null;
+    /** Set for the script, whose service keeps the variables it is installed with and goes back to the defaults of the rest. */
+    env?: Record<string, string>;
+    join?: JoinTarget;
+  } = {},
 ): string {
   const { baseUrl, join } = options;
   const base = baseUrl || serverReleaseBaseUrl(version) || "<release URL>";
@@ -58,7 +64,8 @@ export function runnerInstallCommand(
     ...(join ? ["--join", shellWord(join.url), shellWord(join.code)] : []),
   ];
   const script = shellWord(`${base}/${RUNNER_INSTALL_SCRIPT}`);
-  return `curl -fsSL ${script} | sh${args.length > 0 ? ` -s -- ${args.join(" ")}` : ""}`;
+  const env = Object.entries(options.env ?? {}).map(([name, value]) => `${name}=${shellWord(value)} `);
+  return `curl -fsSL ${script} | ${env.join("")}sh${args.length > 0 ? ` -s -- ${args.join(" ")}` : ""}`;
 }
 
 /** The command that joins a machine to a board where the runner is installed already. */
