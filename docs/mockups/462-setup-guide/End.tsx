@@ -1,0 +1,115 @@
+// The end: the first thing to do, and what was skipped.
+import { ArrowRightIcon } from "lucide-react";
+import { type ReactNode, use, useEffect, useRef } from "react";
+import { CommandSnippet, SettingsGroup, SettingsRow, StatusDot } from "~/components/settings/shell/settingsLayout";
+import { Button } from "~/components/ui/button";
+import { cn } from "~/lib/utils";
+import { InWindow } from "./Frame";
+import { missing, type Mock, openStep, setMock, stepsOf, useMock } from "./state";
+import { AGENTS, STEPS } from "./steps";
+
+/** What to paste first. Only Hands-off starts work, so only there is a flag any use. */
+export const firstPrompt = ({ path, marks, set }: Mock) =>
+  path !== "sail"
+    ? "Add what we're working on to the board, with a plan, and keep it up to date as you go."
+    : marks.sail === "done" && set === "hands_off"
+      ? "Plan a task on the board with me: … Once I'm happy with the plan, flag it for Sail."
+      : "Plan a task on the board with me, then build it and open a pull request: …";
+
+export function End() {
+  const mock = useMock();
+  const { path, marks, picked, atOnce, version, project, set } = mock;
+  const inWindow = use(InWindow);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+  const skipped = stepsOf(mock).filter((id) => marks[id] !== "done");
+  const connected = marks.agents === "done";
+  const agent = AGENTS.find(({ id }) => picked[id])?.name ?? "your agent";
+  const close = () => setMock(version === "board" ? { list: false } : { guide: null });
+  return (
+    <>
+      <div className={cn("min-h-0 flex-1 overflow-y-auto", inWindow ? "px-5 pt-6 pb-6 sm:px-8 sm:pt-7" : "px-4 py-5")}>
+        <h2
+          ref={heading}
+          tabIndex={-1}
+          className={cn("font-semibold text-foreground outline-none", inWindow ? "text-xl" : "text-base")}>
+          {skipped.length === 0 ? "You're ready" : connected ? "That's enough to start" : "Connect an agent first"}
+        </h2>
+        <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground">
+          {!connected
+            ? "The board stays empty until one can see it. Once it can, paste this to it:"
+            : path === "sail"
+            ? `Now start your first task. Paste this to ${agent}${project ? ` in ${project}` : ""}:`
+            : `Now give the board its first task. Paste this to ${agent} in any project:`}
+        </p>
+        <div className="mt-4 space-y-5">
+          <CommandSnippet command={firstPrompt(mock)} wrap />
+          <ul className="space-y-2 text-sm text-muted-foreground">
+            {path === "sail" ? (
+              <>
+                <Next>The task appears on the board, with its plan.</Next>
+                <Next>
+                  {marks.sail === "done" && set === "assist"
+                    ? "Sail reviews its pull request and fixes what it finds."
+                    : marks.sail === "done" && !project
+                    ? "Sail starts it once you've added its project."
+                    : marks.sail === "done"
+                    ? `Sail starts it within a minute. It has up to ${atOnce} ${atOnce === 1 ? "agent" : "agents"} going at once.`
+                    : "Your agent does the work itself, until Sail is on."}
+                </Next>
+              </>
+            ) : (
+              <>
+                <Next>The task appears on the board by itself, in a lane for that project.</Next>
+                <Next>Its steps tick off as the agent works.</Next>
+              </>
+            )}
+          </ul>
+          {skipped.length > 0 ? (
+            <section className="space-y-2">
+              <h3 className="text-xs font-medium text-foreground/80">Not set up yet</h3>
+              <SettingsGroup>
+                {skipped.map((id) => (
+                  <SettingsRow
+                    key={id}
+                    title={
+                      <span className="flex items-center gap-2">
+                        <StatusDot tone="warning" label="Not set up yet" />
+                        {STEPS[id].name}
+                      </span>
+                    }
+                    description={STEPS[id].without}
+                    control={
+                      <Button size="sm" variant="outline" onClick={() => openStep(id)}>
+                        Set up
+                      </Button>
+                    }
+                  />
+                ))}
+              </SettingsGroup>
+              <p className="text-xs text-muted-foreground">{skipped.length === 1 ? "It is marked in Settings until you do it." : "These are marked in Settings until you do them."}</p>
+            </section>
+          ) : null}
+        </div>
+      </div>
+      <footer
+        className={cn(
+          "flex shrink-0 items-center justify-between gap-3 border-t border-border/60",
+          inWindow ? "px-5 py-3.5 sm:px-8" : "px-4 py-3",
+        )}
+      >
+        <span className="min-w-0 text-xs text-muted-foreground">
+          {missing(mock).length === 0 ? "This guide is in Settings if you need it again." : ""}
+        </span>
+        <Button onClick={close}>{version === "board" ? "Close the list" : "Go to the board"}</Button>
+      </footer>
+    </>
+  );
+}
+
+const Next = ({ children }: { children: ReactNode }) => (
+  <li className="flex gap-2.5">
+    <ArrowRightIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground/60" />
+    <span>{children}</span>
+  </li>
+);
