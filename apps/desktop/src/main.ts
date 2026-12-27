@@ -137,6 +137,7 @@ import { syncTitleBar, titleBarOptions } from "./titleBar.ts";
 import { Updater } from "./updater.ts";
 import { writeWindowLog } from "./windowLog.ts";
 import { createWindowRecovery, type RecoveryAnswer, type RecoveryQuestion } from "./windowRecovery.ts";
+import { reloadTarget } from "./windowRecovery.logic.ts";
 
 /**
  * Set by `pnpm desktop` and the sandbox shell: the window loads Cortex's pages from this Vite dev server, and the app
@@ -549,9 +550,9 @@ function endWindowPage(): void {
 /** Loads again what was on screen after its page is gone: the app's own page, or the board at the address it was on. */
 function reloadWindow(): void {
   if (!window || quitting) return;
-  if (shellPage) return showShellPage(shellPage);
-  const url = window.webContents.getURL();
-  if (choiceOfUrl(url, cortexPages())) void window.loadURL(url);
+  const target = reloadTarget(shellPage, window.webContents.getURL(), cortexPages());
+  if (target.kind === "shell-page") showShellPage(target.page);
+  else if (target.kind === "url") void window.loadURL(target.url);
   else void loadShown();
 }
 
