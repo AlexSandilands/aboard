@@ -338,7 +338,8 @@ setting left on.
 ### Updates
 
 The packaged app updates itself from the project's GitHub releases (`apps/desktop/src/updater.ts`). It checks, downloads
-in the background, and installs only when you click **Restart to update**.
+in the background, and installs only when you click **Restart to update**. The Cortex it runs is updated with it, so that
+one never asks for new versions: its page in Settings shows the app's check instead ([Cortex](cortex.md#new-versions)).
 
 - **Modes** (`updateMode` in `shell.logic.ts`). The Windows installer and the AppImage **self-update** with
   electron-updater (`NsisUpdater` / `AppImageUpdater`, built explicitly: electron-updater's own pick would use the
@@ -436,7 +437,7 @@ version last seen. The same dialog opens any time from Settings → General → 
 - **Where the notes come from** (`apps/desktop/src/releases.ts`). The shell reads
   `api.github.com/repos/<owner>/<repo>/releases` (`BRAND_REPOSITORY`) with `net.fetch` and a 20-second timeout, the
   first time the page asks, and keeps the list for the run; a failure isn't kept, so opening the dialog again retries.
-  `parseGitHubReleases` checks each entry (`GitHubApiRelease` in contracts) and drops drafts, the `pacman` release,
+  `parseGitHubReleases` (contracts, `releases.ts`, which Cortex's own check shares) checks each entry (`GitHubApiRelease` in contracts) and drops drafts, the `pacman` release,
   any tag that isn't `vX.Y.Z` or `vX.Y.Z-rc.N`, and pre-releases unless [Insiders](#insiders) is on; releases newer
   than the running version are left out. Each body is
   split with `splitReleaseNotes` (contracts) at `## Details`, or `## What's Changed` in releases from before the format

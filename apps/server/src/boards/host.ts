@@ -29,6 +29,7 @@ import { takeOverBackups } from "../cortexBackup/takeOver.ts";
 import { defaultRunGit } from "../integrations/backup/backup.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { createSharedGitLogins } from "../integrations/index.ts";
+import { createUpdateCheck, type UpdateCheck } from "../integrations/updateCheck.ts";
 import { newPriceList } from "../integrations/usage/modelPrices.ts";
 import { logInfo, messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
@@ -123,6 +124,8 @@ export interface BoardHost extends Boards {
   bringing: BoardBringing | null;
   /** A Cortex's: the backup of every board to one GitHub repository. */
   backup: CortexBackup | null;
+  /** A Cortex's: whether a newer version of it is out. */
+  updates: UpdateCheck | null;
 }
 
 /**
@@ -444,6 +447,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     ownRunnerDevice: () => overrides?.cortexOwnRunnerDevice?.() ?? deps.ownRunnerDevice?.() ?? null,
     bringing: () => host.bringing,
     backup: () => host.backup,
+    updates: () => host.updates,
     used() {
       const now = Date.now();
       if (now - (usedAt.get(id) ?? 0) < USED_EVERY_MS || store.boards.get(id)?.archivedAt !== null) return;
@@ -903,6 +907,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     serverMoves: null,
     bringing: null,
     backup: null,
+    updates: null,
     projectMoves: null as unknown as ProjectMoves,
     store,
     config,
@@ -1130,6 +1135,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       if (config.pollers) {
         copies?.start();
         host.backup?.start();
+        host.updates?.start();
       }
       host.serverMoves?.start();
       const bringing = host.bringing;
@@ -1146,6 +1152,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     close() {
       host.serverMoves?.close();
       host.backup?.stop();
+      host.updates?.stop();
       clearInterval(sweepTimer);
       copies?.stop();
       mirror.flush();
@@ -1179,6 +1186,14 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       runGit: overrides?.backupGit ?? defaultRunGit,
       ...(overrides?.backupSsh ? { ssh: overrides.backupSsh } : {}),
       fetch: overrides?.backupFetch ?? fetch,
+    });
+    host.updates = createUpdateCheck({
+      config,
+      wanted: () => store.settings.get("checkForUpdates") !== false,
+      fetch: overrides?.updateFetch ?? fetch,
+      now,
+      log,
+      ...(overrides?.appVersion ? { version: overrides.appVersion } : {}),
     });
   }
   host.projectMoves = createProjectMoves(host, {

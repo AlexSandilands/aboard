@@ -95,6 +95,8 @@ runner, on a made-up machine "Workstation" that never connects.
   second runner ([Fleet](../../../docs/features/fleet.md#running-a-runner-while-developing)), start a task there,
   switch the automations on, and the runs happen on that runner. Agents need a `claude` on the runner's `PATH`, or a
   stand-in set as the provider's CLI path in the runner's settings.
+- `screenshots`: tasks in Review for the Screenshots section and the card's mark: one with three captioned images (priority,
+  above enough cards to scroll), a `ui` task with none, and one with an image whose file is gone.
 - `handback`: a made-up machine "Engine" holding an In progress and a Done task, and a task it handed back by
   itself, for the card's machine letter (held and "ran on") and the panel's "Ran on Engine". The machine never
   connects, so its held tasks show it as away.
@@ -157,4 +159,8 @@ runner, on a made-up machine "Workstation" that never connects.
   the services, and `links.setSnapshot` for PR and T3 thread state) and its test, instead of curling
   the API or writing SQL. Payloads are easy to get wrong by hand (`title` not `name`, `phases` not
   markdown).
+- A sandbox runs from source, so Settings → Cortex says nothing of new versions. To see that section as on each kind of
+  host, name an example of `apps/server/src/dev/cortexUpdateDemo.ts` (`service`, `docker`, `railway`, `desktop`,
+  `up-to-date`, …; `null` for none) and reload:
+  `curl -X PUT -H 'content-type: application/json' -d '{"example":"docker"}' http://127.0.0.1:<serverPort>/api/demo/cortex-update`.
 - One sandbox per checkout. Other worktrees' sandboxes use other ports and dirs; leave them alone.

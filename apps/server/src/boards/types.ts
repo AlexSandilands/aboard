@@ -2,6 +2,7 @@ import type { BoardRef, CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoar
 import type { AppContext } from "../app.ts";
 import type { CortexBackup } from "../cortexBackup/index.ts";
 import type { SharedGitLogins } from "../integrations/index.ts";
+import type { UpdateCheck } from "../integrations/updateCheck.ts";
 import type { PriceListState } from "../integrations/usage/modelPrices.ts";
 import type { BoardBringing } from "../oldBoards/service.ts";
 import type { ProjectMoves } from "../projectMoves/index.ts";
@@ -110,6 +111,8 @@ export interface BoardScope extends ServerData {
   bringing: () => BoardBringing | null;
   /** A Cortex's: the backup of every board to one GitHub repository. */
   backup: () => CortexBackup | null;
+  /** A Cortex's: whether a newer version of it is out, asked once a day for the whole server. */
+  updates: () => UpdateCheck | null;
   /** Something was done on it: kept to the minute, for the Boards page. */
   used(): void;
   /** A Cortex's: the instance id of this computer's runner inside it (ADR 0041), when it has one. */

@@ -31,6 +31,7 @@ describe("the server the app looks after", () => {
     // Never left to the default, which is WorkOS and wouldn't start without its variables.
     expect(cortex.env[brandEnv("SIGN_IN")]).toBe("local");
     expect(cortex.env[brandEnv("ROLE")]).toBe("cortex");
+    expect(cortex.env[brandEnv("RUN_BY")]).toBe("desktop");
     expect(cortex.env[brandEnv("LOCAL_RUNNER")]).toBe("on");
     expect(cortex.env[brandEnv("RUNNER_HOME")]).toBe(RUNNER_HOME);
     expect(cortex.env[brandEnv("RUNNER_PORT")]).toBe("4318");

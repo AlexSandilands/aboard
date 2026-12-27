@@ -28,6 +28,7 @@ const NO_PROCESSES: IntegrationOverrides = {
   listUserMcpServers: () => Promise.resolve(null),
   bucketFetch: () => Promise.reject(new Error("The network isn't reachable in tests")),
   backupFetch: () => Promise.reject(new Error("The network isn't reachable in tests")),
+  updateFetch: () => Promise.reject(new Error("The network isn't reachable in tests")),
   modelPricesFetch: () => Promise.reject(new Error("The network isn't reachable in tests")),
   providerLimitProbes: { resolve: () => null },
   // A runner's providers report (on connect, with pollers on) finds no CLI.

@@ -36,6 +36,7 @@ const USERS: Readonly<
   keybindings: "shared",
   socialNetwork: "shared",
   trashRetentionDays: "shared",
+  checkForUpdates: "shared",
   // They filter by the board's projects.
   savedViews: "board",
   machineName: "board",

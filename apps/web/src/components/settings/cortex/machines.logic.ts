@@ -629,7 +629,7 @@ export const isThisComputer = (
 
 /** What a settings target on this page picks: a machine, or Cortex for its own settings. Null for the page itself. */
 export function pickedByTarget(target: string): string | null {
-  if (/^(board\.time-zone|server\.moves)(\.|$)/.test(target)) return CORTEX;
+  if (/^(board\.time-zone|server\.moves|server\.updates)(\.|$)/.test(target)) return CORTEX;
   return /^server\.fleet\.machine\.([^.]+)/.exec(target)?.[1] ?? null;
 }
 

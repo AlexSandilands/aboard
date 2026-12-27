@@ -1,14 +1,18 @@
-import { BRAND, type DesktopUpdateState, type GitHubRepository } from "@repo/contracts";
+import {
+  BRAND,
+  type DesktopUpdateState,
+  type GitHubRepository,
+  isNewerVersion,
+  parseGitHubReleases,
+  releaseNotesUrl,
+} from "@repo/contracts";
 import electronUpdater, { type AppUpdater } from "electron-updater";
 import {
   describeUpdateError,
   feedVersion,
-  isNewerVersion,
   latestFeedUrl,
-  parseGitHubReleases,
   reduceUpdate,
   releaseDownloadUrl,
-  releaseNotesUrl,
   type UpdateEvent,
 } from "./shell.logic.ts";
 

@@ -15,6 +15,7 @@ import {
   PRIORITY_ROW_ID,
   reuseUnchangedLanes,
   rowIndex,
+  screenshotsLabel,
   visibleCellTasks,
 } from "./board.logic";
 import type { TaskOwnFilters } from "./boardFilters.logic";
@@ -792,5 +793,15 @@ describe("attentionDetail", () => {
 
   it("keeps a message that adds something", () => {
     expect(attentionDetail({ kind: "pr_checks_failing", message: "#87 checks failing" })).toBe("#87 checks failing");
+  });
+});
+
+describe("screenshotsLabel", () => {
+  it("counts a task's screenshots in Review only", () => {
+    expect(screenshotsLabel(task("a", { status: "review", screenshots: 3 }))).toBe("3 screenshots");
+    expect(screenshotsLabel(task("a", { status: "review", screenshots: 1 }))).toBe("1 screenshot");
+    expect(screenshotsLabel(task("a", { status: "review", screenshots: 0 }))).toBeNull();
+    expect(screenshotsLabel(task("a", { status: "review" }))).toBeNull();
+    expect(screenshotsLabel(task("a", { status: "done", screenshots: 3 }))).toBeNull();
   });
 });

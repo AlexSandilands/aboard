@@ -20,7 +20,9 @@ import {
   selfLinkLookups,
   selfLinkReminder,
   type AgentHarness,
-  attachmentIdsIn,
+  CAPTURE_WORDS,
+  isUiTask,
+  planScreenshots,
   TASK_STATUSES,
   checksWaitText,
   shownChecksWait,
@@ -605,12 +607,6 @@ export function labelHint(task: TaskDetail, labelsInUse: ReadonlyArray<LabelUsag
   );
 }
 
-/** A step title or note that already asks for a screen capture. */
-const CAPTURE_WORDS = /screen[ -]?(?:capture|shot)|screenshot/i;
-
-/** Tasks the board treats as UI work for the screen capture nudges: the planning agent judges, the label is ours. */
-const isUiTask = (task: Pick<TaskDetail, "labels">): boolean => task.labels.some((l) => l.toLowerCase() === "ui");
-
 /** A nudge to add a screen capture step to the plan of an open task labelled ui that has none. */
 export function captureStepHint(task: TaskDetail): string | null {
   if (!isUiTask(task) || task.kind === "epic" || task.manual || task.progress.total === 0) return null;
@@ -625,26 +621,28 @@ export function captureStepHint(task: TaskDetail): string | null {
     "and if the plan has a review or PR step, move it ahead of that with update_plan (move: {before}): " +
     "open the changed surface in a real browser in each state the change introduced (menus open, warnings showing, " +
     "narrow width where relevant), look at every screenshot, fix what is wrong, then attach them with " +
-    'update_step(step, status: "done", images: [absolute paths]).'
+    'update_step(step, status: "done", images: [absolute paths], captions: [what each shows]).'
   );
 }
 
 /**
- * How many images the plan's steps carry: the captures an agent attached with update_step. An image pasted into the
- * description (the bug report's screenshot) doesn't count, or a UI bug fix would never be asked for its own capture.
+ * The warning, when a ui task moves to Review with no capture attached to a step. The move still happens. An image
+ * pasted into the description (the bug report's) doesn't count, or a UI bug fix would never be asked for its own.
  */
-export const stepImageCount = (task: Pick<TaskDetail, "phases">): number =>
-  new Set(task.phases.flatMap((p) => p.steps.flatMap((s) => attachmentIdsIn(s.notes)))).size;
-
-/** The warning, when a ui task moves to Review with no capture attached to a step. The move still happens. */
 export function missingScreenshotsWarning(task: TaskDetail): string | null {
-  if (!isUiTask(task) || task.kind === "epic" || task.manual || task.resolution || stepImageCount(task) > 0) {
+  if (
+    !isUiTask(task) ||
+    task.kind === "epic" ||
+    task.manual ||
+    task.resolution ||
+    planScreenshots(task.phases).length > 0
+  ) {
     return null;
   }
   return (
     "Warning: this task is labelled ui and no plan step has a screenshot attached. Open the changed surface in a real browser " +
     "in each state you introduced, look at your screenshots and fix anything wrong, then attach them with " +
-    `update_step(task: "${taskLabel(task)}", step, images: [absolute paths]) before you open the PR.`
+    `update_step(task: "${taskLabel(task)}", step, images: [absolute paths], captions: [what each shows]) before you open the PR.`
   );
 }
 

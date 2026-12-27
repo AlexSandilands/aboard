@@ -40,6 +40,7 @@ import { PlanEditor, type PlanEditorMode } from "./PlanEditor";
 import { PlanTimeline } from "./PlanTimeline";
 import { RelationsSection } from "./RelationsSection";
 import { ResolutionCallout } from "./ResolutionCallout";
+import { ScreenshotsSection } from "./ScreenshotsSection";
 import { SessionsSection } from "./SessionsSection";
 import { UsageSection } from "./UsageSection";
 import { TaskActions } from "./TaskActions";
@@ -394,6 +395,8 @@ function TaskPanelBody({
     switch (id) {
       case "labels":
         return <LabelsSection task={task} />;
+      case "screenshots":
+        return <ScreenshotsSection task={task} />;
       case "sessions":
         return <SessionsSection task={task} />;
       case "usage":

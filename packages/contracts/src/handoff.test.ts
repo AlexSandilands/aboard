@@ -143,7 +143,9 @@ describe("taskHandoffPrompt", () => {
       expect(prompt).toContain("Screen capture step (UI tasks do), it is required");
       expect(prompt).toContain("look at every one");
       expect(prompt).toContain("JPEG or WebP");
-      expect(prompt).toContain('update_step(step, status: "done", images: [absolute paths])');
+      expect(prompt).toContain(
+        'update_step(step, status: "done", images: [absolute paths], captions: [what each shows])',
+      );
     }
     expect(taskHandoffPrompt({ task, boardUrl: "http://x", mode: "plan" })).not.toContain("Screen capture");
   });

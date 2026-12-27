@@ -395,6 +395,13 @@ export interface ImagePreview {
   filename: string;
   taskId?: string | null;
   machineName?: string | null;
+  /** The images it was opened among, itself included, in order: the preview steps through them and shows the captions. */
+  gallery?: ReadonlyArray<GalleryImage>;
+}
+
+export interface GalleryImage {
+  id: string;
+  caption: string;
 }
 
 /** App-level dialogs opened from anywhere (header buttons, palette, panel menus). */
