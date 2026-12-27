@@ -475,8 +475,9 @@ once, where the cause is known.
 
 #### The large map
 
-The expand button on the map opens it over the whole window (`LargeMapWindow.tsx`), a dialog inside Settings and not the browser's
-full screen, so it is the same in the desktop app and on a phone.
+The expand button on the map opens it in a window of its own over Settings (`LargeMapWindow.tsx`), with exactly the Settings
+window's place, size and corners (`AppWindowViewport` and `APP_WINDOW_FRAME_CLASS` in `AppRouteModal.tsx`), so on a phone it
+fills the screen as Settings does. The app stays dimmed around it, and a press there closes the large map, not Settings.
 
 - **It is the same map, moved.** `CortexPage.tsx` draws it into an element of its own, which `MapSlot` puts in the page or
   in the window. The picked machine, search, filter, zoom and place come along both ways: the layout is seen through

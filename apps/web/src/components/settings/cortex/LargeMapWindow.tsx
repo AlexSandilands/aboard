@@ -1,8 +1,9 @@
-// The Cortex map over the whole app window, with a picked machine's settings over it. The map itself is the page's one,
+// The Cortex map in a window over the Settings one, the same size, with a picked machine's settings over it. The map itself is the page's one,
 // moved here (`MapSlot`).
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { APP_WINDOW_FRAME_CLASS, AppWindowViewport } from "~/components/layout/AppRouteModal";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 import type { Size } from "./mapLayout.logic";
@@ -91,60 +92,66 @@ export function LargeMapWindow({
       }}
     >
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Popup
-          ref={popup}
-          initialFocus={popup}
-          finalFocus={false}
-          aria-label="Cortex map"
-          className="fixed inset-0 z-50 flex flex-col bg-background text-foreground outline-none transition-opacity duration-150 data-starting-style:opacity-0 [html:not([data-panel-animations=true])_&]:transition-none"
-        >
-          <header className="drag-region flex shrink-0 flex-wrap items-center gap-x-4 border-b ps-4 pe-2 wco:pe-(--workspace-native-controls-inset)">
-            <h2 className="flex h-12 items-center text-sm font-medium max-sm:flex-1">Cortex</h2>
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 not-empty:py-1.5 max-sm:order-last max-sm:basis-full max-sm:not-empty:pt-0">
-              {tools}
-            </div>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label="Close the large map"
-              title="Close (Esc)"
-              onClick={onClose}
-            >
-              <XIcon />
-            </Button>
-          </header>
-          {line ? <div className="shrink-0 border-b">{line}</div> : null}
-          <div className="relative min-h-0 flex-1 overflow-clip">
-            <MapSlot host={host} onSize={onSize} inert={shown && coversAll} className="absolute inset-0" />
-            {shown ? (
-              <section
-                aria-label="Settings"
-                className={cn(
-                  "absolute flex flex-col overflow-clip bg-card text-card-foreground",
-                  coversAll ? "inset-0" : "inset-y-3 end-3 w-[420px] rounded-2xl border shadow-lg",
-                )}
+        <AppWindowViewport onBackdropPress={onClose}>
+          <DialogPrimitive.Popup
+            ref={popup}
+            initialFocus={popup}
+            finalFocus={false}
+            aria-label="Cortex map"
+            // No shadow or backdrop of its own: those of Settings, right behind it, still show.
+            className={cn(
+              APP_WINDOW_FRAME_CLASS,
+              "transition-opacity duration-150 data-starting-style:opacity-0 [html:not([data-panel-animations=true])_&]:transition-none",
+            )}
+          >
+            <header className="flex shrink-0 flex-wrap items-center gap-x-4 border-b ps-4 pe-2 max-sm:wco:pe-(--workspace-native-controls-inset)">
+              <h2 className="flex h-12 items-center text-sm font-medium max-sm:flex-1">Cortex</h2>
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 not-empty:py-1.5 max-sm:order-last max-sm:basis-full max-sm:not-empty:pt-0">
+                {tools}
+              </div>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="Close the large map"
+                title="Close (Esc)"
+                onClick={onClose}
               >
-                <div className="flex shrink-0 items-center justify-between border-b py-1 ps-4 pe-2 text-xs text-muted-foreground">
-                  Settings
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label="Close these settings"
-                    title="Close (Esc)"
-                    onClick={onCloseSettings}
-                  >
-                    <XIcon />
-                  </Button>
-                </div>
-                {/* Another machine's start at the top. */}
-                <div key={settingsOf} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                  {settings}
-                </div>
-              </section>
-            ) : null}
-          </div>
-          {children}
-        </DialogPrimitive.Popup>
+                <XIcon />
+              </Button>
+            </header>
+            {line ? <div className="shrink-0 border-b">{line}</div> : null}
+            <div className="relative min-h-0 flex-1 overflow-clip">
+              <MapSlot host={host} onSize={onSize} inert={shown && coversAll} className="absolute inset-0" />
+              {shown ? (
+                <section
+                  aria-label="Settings"
+                  className={cn(
+                    "absolute flex flex-col overflow-clip bg-card text-card-foreground",
+                    coversAll ? "inset-0" : "inset-y-3 end-3 w-[420px] rounded-2xl border shadow-lg",
+                  )}
+                >
+                  <div className="flex shrink-0 items-center justify-between border-b py-1 ps-4 pe-2 text-xs text-muted-foreground">
+                    Settings
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label="Close these settings"
+                      title="Close (Esc)"
+                      onClick={onCloseSettings}
+                    >
+                      <XIcon />
+                    </Button>
+                  </div>
+                  {/* Another machine's start at the top. */}
+                  <div key={settingsOf} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                    {settings}
+                  </div>
+                </section>
+              ) : null}
+            </div>
+            {children}
+          </DialogPrimitive.Popup>
+        </AppWindowViewport>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );

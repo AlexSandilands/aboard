@@ -150,7 +150,6 @@ describe("advanceReveal", () => {
     lanes: shown,
     collapsedEpics: {},
     expanded: new Set<string>(),
-    strips: [],
     selectedTaskId: "t",
     cardDrawn: () => true,
   };
@@ -189,13 +188,6 @@ describe("advanceReveal", () => {
     expect(advanceReveal({ ...base, lanes: bands, collapsedEpics: { e: true }, expanded: new Set(["e"]) })).toEqual({
       kind: "wait",
     });
-  });
-
-  it("opens the column of a card that is in a strip, once", () => {
-    const strips = ["planned", "done"] as const;
-    expect(advanceReveal({ ...base, strips })).toEqual({ kind: "open-column", status: "planned" });
-    expect(advanceReveal({ ...base, strips, expanded: new Set(["planned"]) })).toEqual({ kind: "wait" });
-    expect(advanceReveal({ ...base, strips: ["done"] })).toEqual({ kind: "scroll" });
   });
 });
 

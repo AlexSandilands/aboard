@@ -25,11 +25,11 @@ import type { OverCell } from "./dnd.logic";
 import { EpicBand } from "./EpicBand";
 
 /**
- * Shared by the column header row and every lane so they stay aligned. The columns are set once, on the element around
- * them all (`boardColumnsStyle`): they share the width evenly, and the quieter ones are narrow strips when it is short.
+ * Shared by the column header row and every lane so they stay aligned: columns share the width
+ * evenly, and the board scrolls horizontally once they would drop below 240px.
  */
 export const BOARD_GRID_CLASS_NAME =
-  "grid grid-cols-(--board-columns) gap-3 ps-(--workspace-gutter-start) pe-(--workspace-gutter-end)";
+  "grid grid-cols-[repeat(5,minmax(240px,1fr))] gap-3 ps-(--workspace-gutter-start) pe-(--workspace-gutter-end)";
 
 /** A project swimlane: collapsible header, its epic bands, then one cell per status for the other cards. */
 export const BoardLane = memo(function BoardLane({
