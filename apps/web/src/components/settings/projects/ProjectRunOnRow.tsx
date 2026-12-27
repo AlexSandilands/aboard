@@ -8,6 +8,7 @@ import { useRunOnSetUp } from "~/components/task/RunOnSetUp";
 import { useSeveralMachines } from "~/components/task/SeveralMachinesDialog";
 import { useFleet, useProjectCheckouts } from "~/state/fleet";
 import { useUpdateProject } from "~/state/mutations";
+import { projectRunOnOptions } from "./projectSettings.logic";
 
 const HERE = RUN_HERE;
 const NO_MACHINES: Machine[] = [];
@@ -29,9 +30,9 @@ export function ProjectRunOnRow({ project }: { project: Project }) {
   const known = machines.some((m) => m.id === project.runOn);
   const value = project.runOn && (known || isPickedByBoard(project.runOn)) ? project.runOn : HERE;
   const reads = choiceName(value, machines) ?? "No machine";
-  // The project default is the project's own choice, so it isn't one of them here.
-  const options = runOnOptions(project, machines, checkoutOf, loading, useMachineWaits(project.id), { value }).filter(
-    (o) => o.value !== null,
+  const options = projectRunOnOptions(
+    runOnOptions(project, machines, checkoutOf, loading, useMachineWaits(project.id), { value }),
+    machines.length,
   );
   const choose = (next: string) => updateProject.mutate({ id: project.id, runOn: next === HERE ? null : next });
   const setUp = useRunOnSetUp({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectSettings } from "./projectSettings.logic";
+import { projectRunOnOptions, projectSettings } from "./projectSettings.logic";
 
 const repository = { workspaceRoot: null, repository: "github.com/acme/shop", onMachine: null };
 const folder = { workspaceRoot: null, repository: null, onMachine: { machineId: "m1", folder: "/home/me/notes" } };
@@ -41,5 +41,19 @@ describe("projectSettings", () => {
   it("moves a project only for whoever can manage the boards", () => {
     expect(has(repository, { boards: { canManage: false } })).not.toContain("move");
     expect(has(repository, { boards: undefined })).not.toContain("move");
+  });
+});
+
+describe("projectRunOnOptions", () => {
+  const option = (value: string | null) => ({ value, label: "", detail: "", disabled: false, needsSetUp: false });
+  const offered = (machines: number) =>
+    projectRunOnOptions([null, "here", "any", "m1"].map(option), machines).map((o) => o.value);
+
+  it("leaves out the project default, which is what it sets", () => {
+    expect(offered(2)).toEqual(["here", "any", "m1"]);
+  });
+
+  it("leaves out No machine with one machine, which the project would get instead", () => {
+    expect(offered(1)).toEqual(["any", "m1"]);
   });
 });

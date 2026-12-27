@@ -1304,7 +1304,8 @@ project's. No machine owns a task before it starts; the pick only says where it 
 - **The only machine needs no choosing.** With one machine connected, it is the choice of every project with a repository that has none, or whose
   machine has left (`followOnlyMachine` in `services/projects.ts`). It is saved as the project's own `runOn`, when the machine joins, when a project is made,
   when a project comes back with a task restored from a backup, and when a board opens or is restored (`placeProjects` in `boards/boardMachines.ts`), and the owner's approvals go with it. So a second machine moves nothing: projects stay on the
-  first until the user changes **Runs on**, which Settings shows from two machines on, and one made after that starts with no machine. When one of two
+  first until the user changes **Runs on**, which Settings shows from two machines on (or with the project on Any machine or a list), and one made after that starts with no
+  machine. With one machine that menu has no **No machine** (`projectRunOnOptions`), as the project would get the machine. When one of two
   leaves, its projects go to the one that is left. A project on Any machine or a list, one keyed by a folder on a machine and a task set to
   **No machine** stay as they are. Between several machines nothing picks one for the user.
 - **A chosen machine is the only one that may run it.** There is no fallback to another. To let Cortex pick, the user
