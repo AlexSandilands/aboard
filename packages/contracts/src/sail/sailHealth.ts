@@ -1,5 +1,9 @@
 import { taskLabel } from "../taskNumbers.ts";
 import { z } from "zod";
+import { parseTaskPrRunKey } from "../reviews/prReview.ts";
+import { repoPrKeyPrefixOf } from "../reviews/repoPrReview.ts";
+import { isPassingError } from "./passingErrors.ts";
+import { unretiredKey } from "./runKeys.ts";
 import {
   SAIL_ORCHESTRATE,
   SAIL_START_PLANNED,
@@ -16,6 +20,9 @@ import {
 /** Failures in a row, in one project, after which an automation pauses itself there. */
 export const SAIL_AUTO_PAUSE_FAILURES = 3;
 
+/** How long a pause made only by passing errors (isPassingError) lasts before it lifts itself. */
+export const SAIL_PASSING_PAUSE_MINUTES = 30;
+
 /** Days in an automation's week: today and the six before it, in local time. */
 export const AUTOMATION_WEEK_DAYS = 7;
 
@@ -27,29 +34,58 @@ export const ResumeAutoPauseInput = z.object({ automation: z.string().min(1), pr
 export type ResumeAutoPauseInput = z.infer<typeof ResumeAutoPauseInput>;
 
 /**
- * How many runs failed in a row, newest first, and the newest of them. `runs` are one automation's real finished
- * runs in one project, newest first. A skipped run did nothing either way, and one the board's restart failed wasn't
- * the automation's fault, so neither counts nor breaks the streak; a success ends it.
+ * What a failed run was about, for counting failures: runs of one automation on one pull request at one head commit
+ * share it, so three reviewers that start together and meet one problem are one failure, and so are their retries.
+ * Any other run is its own, a custom automation's on failing checks, a conflict or a newly linked PR too: their keys
+ * name when that began, not the head, which may have moved between two tries.
  */
-export function failureStreak(runs: ReadonlyArray<Pick<SailRun, "status" | "error" | "dryRun">>): {
+export function failureSubject(run: Pick<SailRun, "id" | "dedupeKey">): string {
+  const key = unretiredKey(run.dedupeKey);
+  // Another person's PR: `review:repo:<host>/<repo>#<number>:<head>:…`.
+  const repoPr = repoPrKeyPrefixOf(key);
+  if (repoPr !== null) return `${repoPr}${key.slice(repoPr.length).split(":")[0]}`;
+  const taskPr = parseTaskPrRunKey(key);
+  if (taskPr) return `${taskPr.linkId}:${taskPr.headOid}`;
+  // A custom automation's on a merged PR, whose head no longer moves: `pr_merged:<link>`.
+  if (key.startsWith("pr_merged:")) return key;
+  // Fix PRs' and Merge ready PRs' own: `fix:pr:<link>:<head>:…`, `fix:resolve:…`, `merge:<link>:<head>`, `main:…`. And a
+  // custom automation's on new commits: `pr_head:<link>:<head>`.
+  const own = /^(?:fix:(?:pr|resolve)|merge|main|pr_head):([^:]+):([0-9a-f]{7,64})(?::|$)/.exec(key);
+  return own ? `${own[1]}:${own[2]}` : run.id;
+}
+
+/**
+ * How many times an automation failed in a row, newest first, the newest failure, and whether every one of them was a
+ * passing error (isPassingError). `runs` are its real finished runs in one project, newest first. Failures on one pull
+ * request at one head count once (failureSubject). A skipped run did nothing either way, and one the board's restart
+ * failed wasn't the automation's fault, so neither counts nor breaks the streak; a success ends it.
+ */
+export function failureStreak(runs: ReadonlyArray<Pick<SailRun, "id" | "dedupeKey" | "status" | "error" | "dryRun">>): {
   count: number;
   last: string | null;
+  passing: boolean;
 } {
-  let count = 0;
+  const subjects = new Set<string>();
   let last: string | null = null;
+  let passing = true;
   for (const run of runs) {
     if (run.dryRun || run.status === "skipped" || run.status === "queued" || run.status === "running") continue;
     if (run.status === "succeeded") break;
     if ((run.error ?? "").startsWith(BOARD_RESTARTED_ERROR)) continue;
-    count += 1;
+    subjects.add(failureSubject(run));
     last ??= run.error;
+    passing &&= isPassingError(run.error);
   }
-  return { count, last };
+  return { count: subjects.size, last, passing: passing && subjects.size > 0 };
 }
 
 /** The reason an auto-pause shows. */
 export const autoPauseReason = (count: number, lastError: string | null): string =>
   `Failed ${count} times in a row.${lastError ? ` The last: ${lastError}` : ""}`;
+
+/** The reason once a run still going at a pause that would have lifted itself failed for a lasting reason. */
+export const latePauseReason = (error: string | null): string =>
+  `A run that was still going when it paused failed for a reason that doesn't pass by itself.${error ? ` The error: ${error}` : ""}`;
 
 /** `GET /api/sail/automations/:automation/week`: an automation's last seven days, for its This week section. */
 export const AutomationWeek = z.object({

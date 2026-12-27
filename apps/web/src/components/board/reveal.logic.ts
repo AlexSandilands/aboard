@@ -96,6 +96,44 @@ export function visibleFrom(boxTop: number, headerHeight: number, laneBottom: nu
   return Math.max(boxTop + headerHeight, laneBottom ?? 0);
 }
 
+/** How many frames in a row nothing may have moved before an instant reveal has landed. */
+export const SETTLE_FRAMES = 3;
+/** Longest an instant reveal keeps aiming at a card that won't keep still. */
+export const SETTLE_MAX_MS = 1000;
+/** Shortest it keeps aiming with a pinned priority lane, which changes height once it notices it has stuck. */
+export const SETTLE_PINNED_MS = 150;
+
+/** Where an instant reveal is on one frame, after aiming: the box's scroll and the card's corner in the viewport. */
+export interface SettlePosition {
+  scroll: ScrollPosition;
+  card: ScrollPosition;
+}
+
+/** The last frame's position, and how many frames in a row have matched the one before. */
+export interface SettleProgress {
+  at: SettlePosition | null;
+  still: number;
+}
+
+/** Under a pixel apart: the browser rounds scroll positions, so an aim can be a fraction off every time. */
+const samePlace = (a: ScrollPosition, b: ScrollPosition): boolean =>
+  Math.abs(a.top - b.top) < 1 && Math.abs(a.left - b.left) < 1;
+
+/**
+ * Takes in one frame of an instant reveal and says whether it is over: the card and the scroll have kept still, or
+ * time is up. `elapsed` is the milliseconds since the first aim, `pinned` whether the priority lane is pinned.
+ */
+export function settleReveal(
+  previous: SettleProgress,
+  at: SettlePosition,
+  { elapsed, pinned }: { elapsed: number; pinned: boolean },
+): SettleProgress & { done: boolean } {
+  const kept = previous.at && samePlace(previous.at.scroll, at.scroll) && samePlace(previous.at.card, at.card);
+  const still = kept ? previous.still + 1 : 0;
+  const settled = still >= SETTLE_FRAMES && (!pinned || elapsed >= SETTLE_PINNED_MS);
+  return { at, still, done: settled || elapsed >= SETTLE_MAX_MS };
+}
+
 /** What the board does with an open reveal request on this pass. */
 export type RevealAction =
   /** Nothing yet: the task isn't the open one, or its card isn't drawn; the next change tries again. */

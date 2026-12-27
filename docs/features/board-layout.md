@@ -184,10 +184,13 @@ silent). The decisions are `advanceReveal` (pure, tested). A request that ends i
 cleared from the store (`consumeReveal`), so a board that remounts doesn't act on it again.
 
 `revealScrollTarget` centres the card on each axis it isn't fully visible on, allowing for the sticky column header, and
-leaves the other axis. The scroll is smooth (instant under `prefers-reduced-motion`), followed by one correction once it
-settles (off-screen cards are laid out at an estimated height, and the panel may still be docking; if the card's node was
-swapped meanwhile it aims at the fresh one, and if there is none it stops) and a fading ring on the card, drawn with the
-Web Animations API because React would drop a class on re-render. `#N` in the panel's Markdown links through
+leaves the other axis. The scroll is smooth, followed by one correction once it settles (off-screen cards are laid out at
+an estimated height, and the panel may still be docking; if the card's node was swapped meanwhile it aims at the fresh
+one, and if there is none it stops) and a fading ring on the card, drawn with the Web Animations API because React would
+drop a class on re-render. Under `prefers-reduced-motion` the scroll is instant, and it aims again every frame until the
+card and the scroll have been still for three frames, for one second at most (`settleReveal`, pure, tested); with a
+pinned priority lane, which changes height as it sticks, for at least 150 ms. The user's own scroll, click or key ends
+it at once. The ring comes once, at the end, and doesn't fade. `#N` in the panel's Markdown links through
 `useTaskLinks` and the same path; the task panel builds them once (`PanelTaskLinksProvider`) and its rows read them with
 `usePanelTaskLinks`.
 

@@ -29,6 +29,7 @@ import { StaleReviewError, isTransientHostError, rateLimitOf, type RepoPr } from
 import type { GitHostActions } from "../../integrations/git/gitHosts.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
+import { NOT_STARTED_RETRY, failedBeforeAgent, hostReadMayPass, reviewRetryAt } from "../reviewRetry.ts";
 import { readyNoticeKey } from "../../services/repoPrReviews.ts";
 import type { Services } from "../../services/types.ts";
 import {
@@ -430,6 +431,11 @@ export function otherPrCandidates(ctx: CheckContext<Record<string, unknown>>): C
       // Only a try skipped for GitHub failing in passing leaves the review open for another.
       if (tries.some((r) => !(r.status === "skipped" && r.output?.retry === true))) continue;
       if (tries.length >= REPO_REVIEW_ATTEMPTS) continue;
+      const retryAt = reviewRetryAt(tries);
+      if (retryAt !== null && retryAt > ctx.now.getTime()) {
+        ctx.wakeAt?.(retryAt);
+        continue;
+      }
       const attempt = tries.length + 1;
       candidates.push({
         dedupeKey: attempt === 1 ? base : `${base}:a${attempt}`,
@@ -744,17 +750,18 @@ async function settleThreads(
 /**
  * GitHub failing in passing (`isTransientHostError`) while the PR is read again or posted to: nothing was decided on
  * the PR, so the run is skipped with `retry` and the next pass tries again, up to REPO_REVIEW_ATTEMPTS. Anything else
- * is thrown, failing the run.
+ * is thrown, failing the run. `notStarted`: GitHub, git or the network failed in passing before the agent started
+ * (hostReadMayPass, failedBeforeAgent), which is tried again the same way, a minute later.
  */
-function retryLater(error: unknown, item: RepoPrData): ActionResult {
+function retryLater(error: unknown, item: RepoPrData, notStarted = false): ActionResult {
   // A used-up rate limit is the engine's to defer until the reset, using up no try.
-  if (!isTransientHostError(error) || rateLimitOf(error)) throw error;
+  if (!(notStarted || isTransientHostError(error)) || rateLimitOf(error)) throw error;
   const attempt = item.attempt ?? 1;
   if (attempt < REPO_REVIEW_ATTEMPTS) {
     return {
       status: "skipped",
       summary: `${messageOf(error)} (PR #${item.number}, try ${attempt} of ${REPO_REVIEW_ATTEMPTS}, will retry)`,
-      output: { retry: true },
+      output: notStarted ? NOT_STARTED_RETRY : { retry: true },
     };
   }
   throw new Error(`${messageOf(error)} (PR #${item.number}, after ${REPO_REVIEW_ATTEMPTS} tries)`, { cause: error });
@@ -822,7 +829,7 @@ export async function actRepoPr(
   try {
     live = await gitHosts.prHead(ref);
   } catch (error) {
-    return retryLater(error, item);
+    return retryLater(error, item, hostReadMayPass(error));
   }
   if (live !== item.headOid) {
     return { status: "skipped", deferred: "head_moved", summary: `PR #${item.number} moved on to ${shortSha(live)}` };
@@ -859,6 +866,7 @@ export async function actRepoPr(
       const now = await gitHosts.prHead(ref).catch(() => null);
       if (error.moved || (now && now !== item.headOid)) return SKIP_MOVED(item.number);
     }
+    if (failedBeforeAgent(services, run.id, error)) return retryLater(error, item, true);
     throw error;
   }
 
