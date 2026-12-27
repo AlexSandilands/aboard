@@ -611,6 +611,8 @@ export function severalChoice(
   mode: MachineList["mode"],
   ticked: ReadonlySet<string>,
   rows: readonly SeveralRow[],
+  /** Whether it can be saved with the project on none of them: an automation's can, as one machine alone can. */
+  unsetUp = false,
 ): { value: string; line: string; blocked: boolean } {
   const picked = rows.filter((row) => ticked.has(row.id));
   const ids = picked.map((row) => row.id);
@@ -619,7 +621,7 @@ export function severalChoice(
   if (ids.length === 0)
     return blocked(mode === "only" ? "Tick the machines to use." : "Tick the machines to leave out.");
   if (mode === "except" && ids.length === rows.length) return blocked("That leaves no machine to run on.");
-  if (mode === "only" && picked.every((row) => row.notSetUp)) {
+  if (mode === "only" && !unsetUp && picked.every((row) => row.notSetUp)) {
     return blocked(
       ids.length === 1
         ? `The project isn't set up on ${picked[0]!.name}. Tick one where it is, too.`
@@ -627,7 +629,7 @@ export function severalChoice(
     );
   }
   // One of them may turn out to have it, or none.
-  if (mode === "only" && picked.every((row) => row.notSetUp || row.checking)) {
+  if (mode === "only" && !unsetUp && picked.every((row) => row.notSetUp || row.checking)) {
     return blocked("Checking whether the project is set up there…");
   }
   const phrase = machineListPhrase({ mode, ids }, rows);

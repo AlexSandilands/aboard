@@ -1,4 +1,4 @@
-import { customAutomationKey, isOnMode, type SailSetting } from "@repo/contracts";
+import { customAutomationKey, isOnMode, withMachineReplaced, type SailSetting } from "@repo/contracts";
 import type { Repos } from "../db/repos/index.ts";
 import type { SailCustomRepo } from "../db/repos/sailCustom.ts";
 import type { SailSettingsRepo } from "../db/repos/sailSettings.ts";
@@ -176,7 +176,11 @@ export function withShared(own: Repos, server: SharedRepos, changing: () => Shar
       own.sailSettings.deleteAll(customAutomationKey(id));
     },
     giveMachine(from, to) {
-      if (server.sailCustom.all().some((custom) => custom.machineId === from)) automations().giveMachine(from, to);
+      // Counted as a change only when something names it: a pin, or one an agent asked for, alone or in a list.
+      const names = (runOn: string | null | undefined) => !!runOn && withMachineReplaced(runOn, from, to) !== runOn;
+      if (server.sailCustom.all().some((custom) => names(custom.machineId) || names(custom.proposal?.machineId))) {
+        automations().giveMachine(from, to);
+      }
     },
   };
 

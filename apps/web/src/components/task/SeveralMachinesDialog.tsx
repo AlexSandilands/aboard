@@ -46,6 +46,7 @@ function SeveralMachines({
   value,
   machines,
   what,
+  unsetUp,
   onSave,
   onClose,
 }: {
@@ -56,6 +57,8 @@ function SeveralMachines({
   machines: readonly Machine[];
   /** What starts: "a task" for a project or an epic, "#42" for one. */
   what: string;
+  /** It can be saved with the project set up on none of them (`severalChoice`). */
+  unsetUp?: boolean;
   onSave: (runOn: string) => void;
   onClose: () => void;
 }) {
@@ -66,7 +69,7 @@ function SeveralMachines({
   const [ticked, setTicked] = useState({ only: new Set(start.only), except: new Set(start.except) });
   const hint = useId();
   const rows = severalRows(options, mode);
-  const choice = severalChoice(mode, ticked[mode], rows);
+  const choice = severalChoice(mode, ticked[mode], rows, unsetUp);
   const toggle = (id: string) =>
     setTicked((was) => {
       const next = new Set(was[mode]);

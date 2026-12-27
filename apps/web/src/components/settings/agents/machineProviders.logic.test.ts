@@ -82,6 +82,31 @@ describe("the user's own MCP servers over machines", () => {
     expect(userMcpOver(on, reports, both, only("gone"))).toMatchObject({ lists: { codex: null }, pinned: [] });
   });
 
+  it("looks only at the machines a schedule's list lets it pick", () => {
+    const place = (over: Partial<SailPlace>) =>
+      ({ automation: "custom:x", on: true, any: true, machineId: "a", ...over }) as SailPlace;
+    const reports = [
+      lists("a", { codex: [], "claude-code": [] }),
+      lists("b", { codex: [], "claude-code": [] }),
+      lists("laptop", { codex: both, "claude-code": [] }),
+    ];
+    const warned = (...places: SailPlace[]) =>
+      mcpProviderSelect({ providers: on }, null, userMcpOver(on, reports, both, automationPlaces(places, "custom:x")))
+        .warning;
+    expect(automationPlaces([place({ among: ["a", "b"] })], "custom:x")).toEqual({
+      machines: [],
+      any: true,
+      among: ["a", "b"],
+    });
+    expect(warned(place({ among: ["a", "b"] }))).toContain("on a machine it can run on");
+    expect(warned(place({ among: ["b", "laptop"] }))).toBeNull();
+    // Another project's runs go to any machine, or to a list with one that has them.
+    expect(warned(place({ among: ["a"] }), place({}))).toBeNull();
+    expect(warned(place({ among: ["a"] }), place({ among: ["laptop"] }))).toBeNull();
+    // Every machine on it was removed: nothing is known of where it goes.
+    expect(warned(place({ machineId: null, among: [] }))).toBeNull();
+  });
+
   it("binds a schedule to the machines of the projects it is on in, beside those on Any machine", () => {
     const place = (over: Partial<SailPlace>) =>
       ({ automation: "custom:x", on: true, any: false, machineId: null, ...over }) as SailPlace;

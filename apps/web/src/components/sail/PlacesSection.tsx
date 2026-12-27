@@ -92,7 +92,7 @@ function useSeveralForWork({
   // For every project alike, only what holds in all of them is said of a machine, as for an epic's tasks.
   const scope = { value, epic: !project };
   const options = runOnOptions(project, machines, checkoutOf, loading, useMachineWaits(project?.id), scope);
-  const { open, dialog } = useSeveralMachines({ options, value, machines, what: "a run", onSave });
+  const { open, dialog } = useSeveralMachines({ options, value, machines, what: "a run", unsetUp: true, onSave });
   return {
     open: () => {
       setOpened(true);

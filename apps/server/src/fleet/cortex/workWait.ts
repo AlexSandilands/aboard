@@ -288,7 +288,12 @@ export function sailPlace(
     machineId,
     machineName: machineId ? services.fleet.get(machineId).name : null,
     any,
-    ...(list ? { list: machineListText(list, services.fleet.list()) } : {}),
+    ...(list
+      ? {
+          list: machineListText(list, services.fleet.list()),
+          among: machinesFor(services, { list }).map((m) => m.id),
+        }
+      : {}),
     source,
     picked,
     wait,

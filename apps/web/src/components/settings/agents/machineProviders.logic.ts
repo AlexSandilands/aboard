@@ -43,12 +43,16 @@ export interface PlacedUserMcp extends UserMcp {
   pinned: Array<{ machine: string; lists: UserMcp["lists"] }>;
   /** Some of it can go to any machine, or none is chosen: then one machine must have them, and `lists` is over all. */
   any: boolean;
+  /** `lists` is over the machines of a list alone, so a machine that isn't on it may have the servers. */
+  listed?: boolean;
 }
 
 /** The machines work goes to: those chosen for it (their ids), and whether some of it can go to any. */
 export interface McpPlaces {
   machines: readonly string[];
   any: boolean;
+  /** `any` within these alone: lists of machines (ADR 0053) are all that let it pick. */
+  among?: readonly string[];
 }
 
 export const ANY_PLACE: McpPlaces = { machines: [], any: true };
@@ -61,7 +65,7 @@ export function userMcpOver(
   providers: ReadonlyArray<Pick<ProviderSetting, "id" | "enabled">>,
   reports: readonly MachineProviders[],
   servers: readonly string[],
-  { machines, any }: McpPlaces,
+  { machines, any, among }: McpPlaces,
 ): PlacedUserMcp {
   const harnesses = OFFERED_HARNESSES.filter((id) => providers.some((p) => p.id === id && p.enabled));
   const listOn = ({ report }: MachineProviders, provider: AgentHarness): readonly string[] | null =>
@@ -78,11 +82,13 @@ export function userMcpOver(
     );
   // One that has left, or hasn't been read yet, has said nothing.
   const chosen = reports.filter((m) => machines.includes(m.machine.id));
+  const open = among ? reports.filter((m) => among.includes(m.machine.id)) : reports;
   return {
     servers,
-    lists: listsOver(any ? reports : chosen),
+    lists: listsOver(any ? open : chosen),
     pinned: chosen.map((m) => ({ machine: m.machine.name, lists: listsOver([m]) })),
     any,
+    ...(among ? { listed: true } : {}),
   };
 }
 
@@ -91,5 +97,12 @@ export function automationPlaces(places: readonly SailPlace[], automation: strin
   const on = places.filter((place) => place.automation === automation && place.on);
   // On Any machine, `machineId` is only today's pick.
   const machines = [...new Set(on.flatMap((place) => (place.machineId && !place.any ? [place.machineId] : [])))];
-  return { machines, any: machines.length === 0 || on.some((place) => place.any) };
+  const open = on.filter((place) => place.any);
+  // One that can go to any machine at all makes it all of them.
+  const among = open.length > 0 && open.every((place) => place.among) ? open.flatMap((place) => place.among!) : null;
+  return {
+    machines,
+    any: machines.length === 0 || open.length > 0,
+    ...(among ? { among: [...new Set(among)] } : {}),
+  };
 }

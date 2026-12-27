@@ -96,6 +96,8 @@ export const SailPlace = SailWork.extend({
   any: z.boolean(),
   /** The list of machines in words ("Engine or Bridge"), when that is what each run picks from. */
   list: z.string().optional(),
+  /** The board's machines that list lets each run pick from; none once every one on it was removed. */
+  among: z.array(z.string()).optional(),
   source: z.enum(["automation", "project"]).nullable(),
   /** The machine picked for this automation (in this project, for Orchestrate), whatever it resolves to; `any` and a list too. */
   picked: z.string().nullable(),

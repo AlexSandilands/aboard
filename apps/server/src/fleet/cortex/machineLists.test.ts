@@ -252,6 +252,7 @@ describe("an automation's own list", () => {
       expect(sailPlace(s, fleet, its)).toMatchObject({
         any: true,
         list: "Engine or shuttle",
+        among: [engine, shuttle],
         source: "automation",
         picked: only(engine, shuttle),
       });

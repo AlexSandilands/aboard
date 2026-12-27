@@ -424,6 +424,8 @@ describe("several machines (ADR 0053)", () => {
     });
     expect(choice("only")).toMatchObject({ blocked: true, line: "Tick the machines to use." });
     expect(choice("only", "bridge", "shuttle").blocked).toBe(true);
+    // An automation's waits until the project is set up on one, as it does with one machine picked alone.
+    expect(severalChoice("only", new Set(["bridge", "shuttle"]), rows, true).blocked).toBe(false);
     expect(choice("except", "engine", "bridge", "shuttle").blocked).toBe(true);
   });
 
