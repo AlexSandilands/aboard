@@ -20,6 +20,9 @@ import {
 /** Failures in a row, in one project, after which an automation pauses itself there. */
 export const SAIL_AUTO_PAUSE_FAILURES = 3;
 
+/** How long a pause made only by passing errors (isPassingError) lasts before it lifts itself. */
+export const SAIL_PASSING_PAUSE_MINUTES = 30;
+
 /** Days in an automation's week: today and the six before it, in local time. */
 export const AUTOMATION_WEEK_DAYS = 7;
 

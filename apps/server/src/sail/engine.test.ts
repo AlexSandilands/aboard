@@ -220,6 +220,100 @@ describe("auto-pause", () => {
   });
 });
 
+describe("a pause that lifts itself", () => {
+  const LOCKED = `Couldn't fetch origin: error: cannot lock ref 'refs/remotes/origin/x': is at ${"a".repeat(40)} but expected ${"b".repeat(40)}`;
+  const MINUTE = 60_000;
+  beforeEach(() => void vi.useFakeTimers({ now: Date.UTC(2026, 0, 5, 10) }));
+  afterEach(() => void vi.useRealTimers());
+
+  function paused(errors: string[] = [LOCKED, LOCKED, LOCKED]) {
+    const ctx = setup();
+    const { s, project, runs } = ctx;
+    let n = 0;
+    const fail = (error: string) => {
+      const run = s.sail.record({
+        automation: "noop",
+        candidate: { dedupeKey: `failed:${++n}`, summary: "x", projectId: project.id },
+        dryRun: false,
+      })!;
+      s.sail.start(run.id);
+      return s.sail.finish(run.id, { status: "failed", error });
+    };
+    s.sail.setScope("board", null, "noop", { mode: "on" });
+    for (const error of errors) fail(error);
+    return {
+      ...ctx,
+      fail,
+      acted: () => runs("noop").filter((r) => r.status === "succeeded"),
+      isPaused: () => s.sail.isAutoPaused("noop", project.id),
+      resumeAt: () => s.sail.autoPausesIn(project.id)[0]?.resumeAt ?? null,
+      inbox: () => s.notifications.list().items.filter((i) => i.title === "No-op paused in Alpha"),
+    };
+  }
+
+  it("goes on after 30 minutes when only passing errors made it, on time", async () => {
+    const { engine, acted, isPaused, resumeAt, inbox } = paused();
+    expect(resumeAt()).toBe(new Date(Date.now() + 30 * MINUTE).toISOString());
+    expect(inbox()[0]!.body).toContain("It resumes there by itself after 30 minutes");
+    engine.start();
+    await vi.advanceTimersByTimeAsync(30 * MINUTE - 1000);
+    expect(isPaused()).toBe(true);
+    expect(acted()).toEqual([]);
+    // The tick is much later: this pass is the one the pause asked for.
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(isPaused()).toBe(false);
+    expect(acted()).toHaveLength(1);
+    expect(inbox().every((i) => i.readAt !== null)).toBe(true);
+  });
+
+  it("goes on at the first pass after a restart when it came due meanwhile", async () => {
+    const { engine, acted, isPaused } = paused();
+    vi.setSystemTime(Date.now() + 45 * MINUTE);
+    engine.start();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(isPaused()).toBe(false);
+    expect(acted()).toHaveLength(1);
+  });
+
+  it("waits for the user when one failure was a lasting one", async () => {
+    const { engine, isPaused, resumeAt, inbox } = paused([LOCKED, "No reviewer is set up", LOCKED]);
+    expect(resumeAt()).toBeNull();
+    expect(inbox()[0]!.body).toContain("It stays paused there until you resume it in Settings → Sail → Automations.");
+    engine.start();
+    await vi.advanceTimersByTimeAsync(120 * MINUTE);
+    expect(isPaused()).toBe(true);
+  });
+
+  it("waits for the user after all when a run still going fails for a lasting reason", () => {
+    const { s, project, fail, resumeAt, inbox } = paused();
+    const due = resumeAt();
+    vi.setSystemTime(Date.now() + MINUTE);
+    fail(LOCKED);
+    expect(resumeAt()).toBe(due);
+    expect(inbox()).toHaveLength(1);
+    fail("No reviewer is set up");
+    expect(s.sail.autoPausesIn(project.id)).toMatchObject([
+      { resumeAt: null, reason: "Failed 5 times in a row. The last: No reviewer is set up" },
+    ]);
+    expect(inbox().filter((i) => i.readAt === null)).toHaveLength(1);
+    expect(s.sail.liftDuePauses(new Date(Date.now() + 60 * MINUTE))).toBeNull();
+    expect(s.sail.isAutoPaused("noop", project.id)).toBe(true);
+  });
+
+  it("pauses again after three more failures while an outage lasts", async () => {
+    const { engine, fail, isPaused, resumeAt } = paused();
+    engine.start();
+    await vi.advanceTimersByTimeAsync(30 * MINUTE + 1000);
+    expect(isPaused()).toBe(false);
+    fail(LOCKED);
+    fail(LOCKED);
+    expect(isPaused()).toBe(false);
+    fail(LOCKED);
+    expect(isPaused()).toBe(true);
+    expect(resumeAt()).toBe(new Date(Date.now() + 30 * MINUTE).toISOString());
+  });
+});
+
 describe("epic scope", () => {
   /** An epic holding one Planned task, next to the setup's loose task. */
   function withEpic() {
