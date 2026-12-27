@@ -642,8 +642,16 @@ in Docker Compose. Railway does this by itself.
 The server brings the board up to date when a new version starts. It can't go back to an older version after that, so
 have a backup.
 
+**Settings → Cortex → Updates** says when a new version is out, with a link to its release notes and the steps for how your
+Cortex runs. Only a device that can manage Cortex sees it. Cortex asks GitHub once a day, and **Check for new versions** there switches that off
+([what it asks](configuration.md#network-and-ports)). Nothing is installed by itself.
+
+- **Background service:** run the install line that Updates shows, on the computer Cortex runs on. It restarts Cortex.
 - **Docker Compose:** `docker compose pull && docker compose up -d`.
 - **Railway:** **Redeploy** the service, or change the image's tag under **Settings → Source**. There you can also have
   Railway do it by itself when a new image comes out.
 
 To stay on one version, write it in place of `latest`, such as `:1.4.2`. To try a release candidate, write its version.
+Updates only offers release candidates while you run one, or in a desktop app that gets Insiders updates.
+
+Connected machines update themselves once Cortex has.

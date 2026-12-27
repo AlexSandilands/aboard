@@ -518,7 +518,7 @@ earlier time, several boards and a bucket from before there were several, and ba
 The container starts `src/entrypoint.ts`, which
 
 1. fills in the environment (`src/hosting.ts`): data in `/data`, `BIND=public`, and on Railway the proxy, the port in
-   `PORT`, the volume's path and `PUBLIC_URL` from `RAILWAY_PUBLIC_DOMAIN` (not beside a `WORKOS_REDIRECT_URL` set by hand, which names the address itself). What is set by hand wins, and a blank
+   `PORT`, the volume's path and `PUBLIC_URL` from `RAILWAY_PUBLIC_DOMAIN` (not beside a `WORKOS_REDIRECT_URL` set by hand, which names the address itself), and `RUN_BY`, for the steps to [a new version](#new-versions). What is set by hand wins, and a blank
    variable counts as unset;
 2. takes over the volume, which hosts mount as root's, and runs as `node` from then on;
 3. with a bucket set, writes Litestream's config outside the volume and [brings back](#several-boards) every board the
@@ -870,6 +870,8 @@ Every page comes from a Cortex, so the web app has no role to tell apart:
   one let in by [`local` sign-in](#local-sign-in), or the desktop app once its computer is one of the board's machines
   (`useCanBrowseFolders`, `canBrowseFolders` in `addProject.logic.ts`). Typing a path (`~/`, `/`, `C:\`) at the
   palette's root opens the same browser, on the same terms; elsewhere a path is only text to search for.
+- **Updates** on the Cortex page says whether a newer version is out, with the steps for how this Cortex is run
+  ([New versions](#new-versions)). Cortex's row in the list of machines has a badge then.
 - **Offline:** an open board that loses the server stays on screen, read-only, until it is back
   ([live sync](live-sync.md#offline)).
 
@@ -1159,6 +1161,40 @@ A cloud host's clock is usually UTC, so a board here has a time zone of its own 
   browser's own time.
 - It isn't in [backup files](backup.md), and machines aren't sent it. A board restored from its bucket keeps it.
 
+### New versions
+
+Cortex says on its own page of Settings when a newer version of it is out, and gives the steps to install it. It installs
+nothing itself.
+
+- **One check for the whole server** (`integrations/updateCheck.ts`, made in `boards/host.ts`): five minutes after the
+  start, then once a day. GitHub's list of releases is kept, trimmed, in `cortex-releases.json` in the data dir, so a restart
+  asks nothing. No page or board causes a request, except that switching the setting on checks at once when the
+  list is a day old. A failure keeps the last list, is logged once and is tried again within the hour.
+- **The request says nothing about the user:** no token, version, id or address, and a User-Agent that is the same from every
+  Cortex. `updateCheck.test.ts` compares the whole request.
+- **Never asked** by a runner, the sandbox, a build from source (which has no version to compare), a Cortex the desktop app runs, or
+  with `AppSettings.checkForUpdates` (**Check for new versions**, on by default, one for every board) off.
+- **What is offered** (`newestServerRelease` in contracts) is worked out at each read: the newest release above the running
+  version that lists `SHA256SUMS-server.txt` and is two hours old, so that its files and the image are there. Pre-releases
+  count only when the running version is one, or when the page asking is in a desktop app with Insiders on (`?insiders=1`).
+- **`GET /api/cortex-update`** answers with that, only for the owner at a device that can manage Cortex.
+- **Beside the steps** the page says to make a backup first, that there is no way back to an older version, and that connected
+  machines [follow by themselves](fleet.md#updates).
+
+Whatever starts the server says how it is run, in `brandEnv("RUN_BY")` (`config.startedBy`):
+
+| How it is run | Who says so | What the page shows |
+| --- | --- | --- |
+| `service` | The background service, in its own config | The new version's `install-runner.sh` line, with the variables the service was installed with (`osService/keptEnv.ts`). It restarts Cortex |
+| `docker` | The image | `docker compose pull && docker compose up -d`, after changing a tag that names a version |
+| `railway` | The image, on Railway | Redeploy, or change the image's tag |
+| `desktop` | The desktop app | The app's own check and button in the app on that computer, "Updates with the desktop app" in a browser |
+| `source` | Nobody: the version is `0.0.0` | No section |
+| `other` | Nobody | The release page |
+
+`latest` is never a pre-release, so for one the steps say to write its version as the image's tag.
+In the sandbox, `PUT /api/demo/cortex-update` shows each of these (`dev/cortexUpdateDemo.ts`).
+
 ### After a restart
 
 What a runner did while the server was down is unknown, so nothing about runners is counted from before the start. The
@@ -1395,6 +1431,9 @@ notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 | `apps/cortex/Dockerfile`, `scripts/bundle.ts`                                               | The image and what is bundled into it                                                  |
 | `apps/cortex/src/entrypoint.ts`, `hosting.ts`                                               | What the image runs, and what it makes of the host's environment                       |
 | `.railway/railway.ts`                                                                       | The project on Railway                                                                 |
+| `apps/server/src/integrations/updateCheck.ts`, `http/routes/cortexUpdate.ts`                | The daily check for a new version, and its route                                       |
+| `packages/contracts/src/cortexUpdate.ts`, `releases.ts`                                     | How a Cortex is run, and reading GitHub's releases                                     |
+| `apps/web/src/components/settings/cortex/CortexUpdateSection.tsx`, `cortexUpdate.logic.ts`  | Updates on the Cortex page, and the steps for each host                                |
 | `scripts/cortex-image.ts`                                                                   | The image's name and the tags a release gives it                                       |
 | `.github/scripts/cortex-image-test.sh`                                                      | Runs the image with a volume and a bucket                                              |
 | `apps/server/src/run.ts`                                                                    | `runServer`: what every entrypoint runs                                                |
