@@ -294,6 +294,8 @@ export interface TaskFilter {
   projectId?: string;
   status?: TaskStatus;
   includeArchived?: boolean;
+  /** Only the tasks flagged for Sail. */
+  flagged?: boolean;
 }
 
 /**
@@ -369,6 +371,7 @@ export function createTasksRepo(sql: Sql) {
         where.push("t.status = ?");
         params.push(filter.status);
       }
+      if (filter.flagged) where.push("t.sail = 1");
       return sql
         .all<TaskRow>(
           `SELECT t.* FROM tasks t JOIN projects p ON p.id = t.project_id WHERE ${where.join(" AND ")}

@@ -50,7 +50,7 @@ const startMark = (task: TaskSummary): string =>
  * read when a newer replaces it, and the last when nothing waits.
  */
 function sendStartRequest(services: Services, now: Date, wakeAt: (at: number) => void): void {
-  const waiting = services.tasks.summaries({ status: "planned" }).filter(waitsToStart);
+  const waiting = services.tasks.summaries({ status: "planned", flagged: true }).filter(waitsToStart);
   const last = services.notifications.openKey(START_REQUEST_KEY);
   if (waiting.length === 0) {
     if (last !== null) services.notifications.resolve({ keyPrefix: START_REQUEST_KEY });

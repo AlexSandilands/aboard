@@ -290,6 +290,8 @@ export interface ProjectsService {
 export interface TaskQuery {
   projectId?: string;
   status?: TaskStatus;
+  /** Only the tasks flagged for Sail. */
+  flagged?: boolean;
   includeArchived?: boolean;
   /** Matches title, description, "#number", ticket keys and labels, case-insensitively. */
   query?: string;
