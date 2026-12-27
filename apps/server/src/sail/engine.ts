@@ -316,7 +316,9 @@ export function createSailEngine(deps: {
     engine: SailEngineSettings,
     at: Date,
     held: ReadonlyMap<string, string>,
-  ) => {
+    /** Gives others their turn once the pass kept the thread long enough; null for a pass that isn't by itself. */
+    turn: (() => Promise<boolean>) | null,
+  ): Promise<"all" | "changed"> => {
     const board = s.sail.resolve(automation, null);
     // A project is looked at where it is on, and where one of its epics is: the check returns every task of the
     // project there, and the per-task resolve below keeps the ones the epic's setting reaches.
@@ -341,7 +343,7 @@ export function createSailEngine(deps: {
           : [],
       );
     const boardConfig = board.enabled ? board.config : null;
-    if (projects.length === 0 && !boardConfig) return;
+    if (projects.length === 0 && !boardConfig) return "all";
     // A check that is only previewing anywhere it looks hears so.
     const allDry = projects.every((p) => p.dryRun) && (!boardConfig || board.preview);
 
@@ -386,7 +388,13 @@ export function createSailEngine(deps: {
           }
         : {}),
     });
-    for (const found of candidates) {
+    for (const [i, found] of candidates.entries()) {
+      // A board that just got Auto-archive may have hundreds of tasks due. What the check found, and the settings read
+      // since, stand while nobody else wrote anything; else the rest is for a pass that looks again.
+      if (turn && i > 0) {
+        const stamp = s.backup.changes();
+        if ((await turn()) && (!unsubscribe || s.backup.changes() !== stamp)) return "changed";
+      }
       let candidate = found;
       // A task's run belongs to the task's project and epic, whatever the check said, so their switches apply.
       let epicId: string | null = null;
@@ -420,7 +428,7 @@ export function createSailEngine(deps: {
       const resolved = projectId ? resolveFor(projectId, epicId) : board;
       const config = resolved.enabled ? resolved.config : null;
       if (!config) continue;
-      if (s.sail.status().paused) return;
+      if (s.sail.status().paused) return "all";
       // Judged on every task in the project: held ones wait for their machine's log after a wake (unrecorded, so the
       // next pass after it has been read runs it).
       if (automation.judgesHeldTasks && projectId && !s.tasks.summaries({ projectId }).every((t) => judgeable(t))) {
@@ -467,6 +475,7 @@ export function createSailEngine(deps: {
       // the background.
       if (!automation.needsAgent && !automation.background) await done;
     }
+    return "all";
   };
 
   /** Lifts the automations' own pauses that are due by `at`, and wakes for the next one. */
@@ -492,7 +501,8 @@ export function createSailEngine(deps: {
     } catch (error) {
       log.warn(`[sail] reminders failed: ${messageOf(error)}`);
     }
-    const turn = takingTurns();
+    // A pass over a large board takes a while: once it runs by itself, others get their turn between its parts.
+    const turn = unsubscribe ? takingTurns() : null;
     let due = track("Sail: what is on", () => whatIsOn(s, at));
     if (!due) return;
     // Before the checks, so what a due pause held is looked at in this pass.
@@ -501,12 +511,14 @@ export function createSailEngine(deps: {
       const automation = due.automations.find((a) => a.key === key);
       if (!automation || (deps.placement && !deps.placement.runsHere(automation))) continue;
       const { engine, held } = due;
-      const look = () => runAutomation(s, automation, engine, at, held);
-      await track(`Sail: ${automation.key}`, look).catch((error: unknown) => {
+      const look = () => runAutomation(s, automation, engine, at, held, turn);
+      const looked = await track(`Sail: ${automation.key}`, look).catch((error: unknown) => {
         log.warn(`[sail] ${automation.key} failed: ${messageOf(error)}`);
+        return "all" as const;
       });
-      // A pass over a large board takes a while: once it runs by itself, others get their turn between its parts.
-      if (!unsubscribe || !(await turn())) continue;
+      if (!turn) continue;
+      if (looked === "changed") again = true;
+      if (!(await turn()) && looked === "all") continue;
       // Stopped meanwhile, or paused, a limit changed or an automation deleted.
       if (!unsubscribe) return;
       due = track("Sail: what is on", () => whatIsOn(s, at));

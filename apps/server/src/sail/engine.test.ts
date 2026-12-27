@@ -2,6 +2,7 @@ import {
   sailRunEventText,
   clockTime,
   rateLimitMessage,
+  SAIL_AUTO_ARCHIVE,
   SAIL_FIX_PRS,
   type SailRun,
   type PlanInput,
@@ -1216,6 +1217,86 @@ describe("a pass over a board that takes long", () => {
     await vi.waitFor(() => expect(checked).toEqual(["long"]));
     await engine.idle();
     expect(checked).toEqual(["long"]);
+  });
+});
+
+describe("Auto-archive on a board with hundreds of tasks due", () => {
+  const TASKS = 240;
+  /** Runs it by itself; `turn` is asked at each of the server's turns meanwhile, with how many are archived by then. */
+  async function archiving(turn: (h: ReturnType<typeof createTestHarness>, archived: number, ids: string[]) => void) {
+    const h = createTestHarness();
+    const s = h.services;
+    const project = s.projects.create({ title: "Alpha", repository: "github.com/acme/alpha" });
+    const written = { phases: [{ title: "Do", steps: [{ title: "It" }] }] };
+    const ids = Array.from({ length: TASKS }, (_, i) => {
+      const { id } = s.tasks.create({ projectId: project.id, title: `Task ${i}`, plan: written });
+      s.tasks.move(id, { status: "done" }, "user");
+      return id;
+    });
+    s.sail.setScope("board", null, SAIL_AUTO_ARCHIVE, { mode: "on" });
+    const later = Date.now() + 30 * 86_400_000;
+    const engine = createSailEngine({
+      services: () => s,
+      bus: h.bus,
+      now: () => new Date(later),
+      debounceMs: 5,
+      log: { warn: () => {} },
+    });
+    engines.push(engine);
+    const archived = () => TASKS - s.tasks.summaries().length;
+    const seen: number[] = [0];
+    const done = new AbortController();
+    const watching = (async () => {
+      for (; !done.signal.aborted; await new Promise((resolve) => setImmediate(resolve))) {
+        const now = archived();
+        if (now === seen.at(-1)) continue;
+        seen.push(now);
+        turn(h, now, ids);
+      }
+    })();
+    engine.start();
+    return {
+      s,
+      ids,
+      archived,
+      async end() {
+        await engine.idle();
+        done.abort();
+        await watching;
+        return Math.max(...seen.slice(1).map((n, i) => n - seen[i]!));
+      },
+    };
+  }
+
+  it("lets the server answer others all along", async () => {
+    const run = await archiving(() => {});
+    await vi.waitFor(() => expect(run.archived()).toBe(TASKS), { timeout: 10_000 });
+    expect(await run.end()).toBeLessThan(TASKS / 3);
+  });
+
+  it("leaves a task that was opened again meanwhile, and archives the rest", async () => {
+    let opened: string | null = null;
+    const run = await archiving((h, _archived, ids) => {
+      if (opened) return;
+      opened = ids.findLast((id) => h.services.tasks.summary(id).archivedAt === null)!;
+      h.services.tasks.move(opened, { status: "in_progress" }, "user");
+    });
+    await vi.waitFor(() => expect(run.archived()).toBe(TASKS - 1), { timeout: 10_000 });
+    await run.end();
+    expect(run.s.tasks.summary(opened!)).toMatchObject({ archivedAt: null, status: "in_progress" });
+  });
+
+  it("stops where it is when it is switched off meanwhile", async () => {
+    let off: number | null = null;
+    const run = await archiving((h, archived) => {
+      if (off !== null) return;
+      off = archived;
+      h.services.sail.setScope("board", null, SAIL_AUTO_ARCHIVE, { mode: "off" });
+    });
+    await vi.waitFor(() => expect(off).not.toBeNull());
+    await run.end();
+    expect(off).toBeLessThan(TASKS);
+    expect(run.archived()).toBe(off);
   });
 });
 

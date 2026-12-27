@@ -218,8 +218,11 @@ its record, its connection, its free slots and whether it is too loaded to be pi
 start one.
 
 A pass the engine starts itself doesn't hold up the server on a large board: it reads the tasks first, a few at a time
-(`tasks.readAhead`), and gives others a turn between two automations once it has run for 10 ms. After a turn it asks again
-whether Sail is paused, for the limits and which automations there are, and ends there when the engine was stopped.
+(`tasks.readAhead`), and gives others a turn between two automations, and between two of one automation's candidates, once
+it has run for 10 ms. After a turn it asks again whether Sail is paused, for the limits and which automations there are,
+and ends there when the engine was stopped. When anything was written during a turn between candidates, the rest of them
+are left for a new pass, which checks again: hundreds of tasks may be due for Auto-archive at once, and one of them may
+just have been reopened.
 
 A wait whose end is known gets a pass right then, so the 60 seconds are only a safety net. A `check` that holds
 something back until a time says so with `CheckContext.wakeAt`: the two minutes Review PRs leaves a PR after a push and its
