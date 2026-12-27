@@ -23,7 +23,7 @@
 <br>
 
 <p align="center">
-  <img src=".github/assets/demo.gif" alt="The board updating live: a task's panel slides in and its plan ticks off, dependency lines fan out to the three tasks it blocks, finishing it lets Sail start all three, Sail fixes a PR's failing checks, then a new task gets a Claude Code session from the hand-off menu" width="900" />
+  <img src=".github/assets/demo.gif" alt="A short film of the app: agents' work moves across a board of several projects, a plan ticks off step by step, and finishing one task lets Sail start the two that waited for it. The board then falls into Cortex, with four machines around it running agents, and the map pulls back to 240 machines, where a search for gpu finds seven" width="900" />
 </p>
 
 <br>

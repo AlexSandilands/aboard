@@ -52,6 +52,13 @@ The README GIF (`demo.gif`) and the task panel screenshot (`task-panel.png`) in 
 from `pnpm sandbox --seed showcase`, a busy example board, so they never show real work. Take new ones from it
 too.
 
+`pnpm demo:record` records the GIF again, in a minute or two. It needs ffmpeg, and Playwright's Chromium
+(`pnpm exec playwright install chromium`). It starts a sandbox of its own, photographs the real app frame by frame in a
+browser without a window, and adds the camera moves and captions. The code is in `scripts/demo/`: what happens in the
+app is in `takes.ts`, and the order, timing and captions are in `film.ts`. What the example board has no data for (the
+machines, and Sail being on) is made up in the page only. Try a change with `--out /tmp/demo.gif`, and add `--keep` to
+look at the frames.
+
 ## Checks
 
 ```sh
