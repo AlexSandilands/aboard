@@ -54,7 +54,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "~/components/ui/skeleton";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { finishSlides } from "~/lib/slide";
+import { afterSlides, finishSlides } from "~/lib/slide";
 import { cn } from "~/lib/utils";
 import { taskPanelOpen } from "~/lib/windowZoom";
 import { isReadOnly, useReadOnly } from "~/state/connection";
@@ -789,12 +789,14 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
         ids.add(action.epicId);
         useBoardView.getState().toggleEpicCollapsed(action.epicId);
         return;
-      case "scroll": {
-        // Consumed first, so a board that remounts within the window doesn't scroll again.
-        useReveal.getState().consumeReveal(reveal.nonce);
-        const card = scrollRef.current?.querySelector(cardSelector);
-        if (card) revealCard(scrollRef.current!, columnHeaderRef.current, card);
-      }
+      case "scroll":
+        // Once the panel is in place: until then the board gets narrower, and may push a card that is in view out of it.
+        return afterSlides(() => {
+          // Consumed first, so a board that remounts within the window doesn't scroll again.
+          useReveal.getState().consumeReveal(reveal.nonce);
+          const card = scrollRef.current?.querySelector(cardSelector);
+          if (card) revealCard(scrollRef.current!, columnHeaderRef.current, card);
+        });
     }
   }, [reveal, lanes, collapsedEpics, selectedTaskId, handleToggleCollapsed, tasksById]);
 

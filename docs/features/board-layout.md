@@ -176,7 +176,8 @@ archived tasks too: with Show archived on their card is on the board, and the re
 
 `BoardContent` acts on the request as the board changes, one step at a time (`revealStep` in `reveal.logic.ts`):
 expand the project lane or folded epic band hiding the card (each once per request), wait for the task to be the open
-one (which keeps its card in a collapsed column), then `revealCard` scrolls the board's scroll box to it. A card in no
+one (which keeps its card in a collapsed column) and for a panel sliding in to be in place (`afterSlides` in
+`lib/slide.ts`: it can push a card that was in view out of it), then `revealCard` scrolls the board's scroll box to it. A card in no
 lane (filtered out, archived) ends the request (`drop` with reason `hidden`): the panel opens, nothing scrolls, the
 filters stay. A request nobody fulfils expires after `REVEAL_EXPIRY_MS` (`drop` with reason `expired`, always
 silent). The decisions are `advanceReveal` (pure, tested). A request that ends is
