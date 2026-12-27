@@ -309,9 +309,13 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     const read = stores.map((sail) => vi.spyOn(sail, "status"));
     runner.ctx.integrations.runnerHost.machineInFlight();
     for (const spy of counted) expect(spy).toHaveBeenCalledTimes(1);
-    await main.integrations.fleet.refresh(machine.id);
-    expect(counted[0]!.mock.calls.length).toBeGreaterThan(1);
-    for (const spy of read) expect(spy).not.toHaveBeenCalled();
+    // A board's read of the machine's log, which does read the settings, can end beside one check, but not beside each.
+    await until(async () => {
+      for (const spy of [...counted, ...read]) spy.mockClear();
+      await main.integrations.fleet.refresh(machine.id);
+      expect(counted[0]).toHaveBeenCalled();
+      for (const spy of read) expect(spy).not.toHaveBeenCalled();
+    });
 
     // However many machines there are, the other boards are asked once for all of them.
     for (const name of ["one", "two", "three"]) {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createJoinedReads, createSharedTimers, createTurns } from "./sharing.ts";
+import { createGathering, createJoinedReads, createSharedTimers, createTurns, untilShared } from "./sharing.ts";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -42,26 +42,24 @@ describe("shared timers", () => {
 });
 
 describe("joined reads", () => {
-  it("reads once for who asks before it starts, and again for who asks while it runs", async () => {
+  it("reads once for who asks in one turn, and at once again for who asks while that goes on", async () => {
     const join = createJoinedReads<number>();
-    let reads = 0;
     const ends: Array<() => void> = [];
     const read = () => {
-      const n = ++reads;
+      const n = ends.length + 1;
       return new Promise<number>((resolve) => ends.push(() => resolve(n)));
     };
     const [a, b] = [join("t3", read), join("t3", read)];
     await vi.waitFor(() => expect(ends).toHaveLength(1));
-    // It started before these asked, so its answer may be older than their question.
+    // It started before these asked, so its answer may be older than their question. Theirs doesn't wait for it.
     const [c, d] = [join("t3", read), join("t3", read)];
     const other = join("elsewhere", read);
-    await vi.waitFor(() => expect(ends).toHaveLength(2));
-    ends[0]!();
-    ends[1]!();
-    expect(await Promise.all([a, b, other])).toEqual([1, 1, 2]);
     await vi.waitFor(() => expect(ends).toHaveLength(3));
+    ends[1]!();
     ends[2]!();
-    expect(await Promise.all([c, d])).toEqual([3, 3]);
+    expect(await Promise.all([c, d, other])).toEqual([2, 2, 3]);
+    ends[0]!();
+    expect(await Promise.all([a, b])).toEqual([1, 1]);
   });
 
   it("tells everyone who joined of a failure, and reads again after it", async () => {
@@ -70,6 +68,34 @@ describe("joined reads", () => {
     const both = await Promise.allSettled([join("t3", failing), join("t3", failing)]);
     expect(both.map((one) => one.status)).toEqual(["rejected", "rejected"]);
     expect(await join("t3", async () => 2)).toBe(2);
+  });
+});
+
+describe("gathering", () => {
+  it("lets those who come soon after the first go on in one turn, and the next start anew", async () => {
+    vi.useFakeTimers();
+    const gathered = createGathering(100);
+    const join = createJoinedReads<number>();
+    let reads = 0;
+    const ask = () => gathered().then(() => join("t3", async () => ++reads));
+    const first = ask();
+    await vi.advanceTimersByTimeAsync(99);
+    const second = ask();
+    await vi.advanceTimersByTimeAsync(1);
+    const third = ask();
+    expect(await Promise.all([first, second])).toEqual([1, 1]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await third).toBe(2);
+  });
+});
+
+describe("a wait that ends with the others", () => {
+  it("ends on the same moment whenever it began", () => {
+    for (const began of [80_000, 80_001, 83_000, 87_000]) expect(began + untilShared(8000, began)).toBe(88_000);
+  });
+
+  it("goes on to the next one when the timer fired a moment early", () => {
+    expect(87_999 + untilShared(8000, 87_999)).toBe(96_000);
   });
 });
 

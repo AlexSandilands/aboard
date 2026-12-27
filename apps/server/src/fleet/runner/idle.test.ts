@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, FLEET_STATUS_PATH, FLEET_STORES_PATH } from "@repo/contracts";
+import { BRAND, FLEET_CHANGES_PATH, FLEET_STATUS_PATH, FLEET_STORES_PATH, LinkStatusReply } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../app.ts";
 import { withoutProcesses } from "../../test/harness.ts";
@@ -49,6 +49,8 @@ async function machine(boards: string[]) {
   const count = (what: string) => (did[what] = (did[what] ?? 0) + 1);
   /** T3 Code's threads, with the status of each. */
   const threads: Record<string, string> = {};
+  /** Runs before T3 Code answers: a slow one. */
+  const slow = { answer: null as (() => Promise<void>) | null };
   const claudeDir = join(home, "claude");
   mkdirSync(join(claudeDir, "sessions"), { recursive: true });
   /** Claude Code's own file of a session it runs, with its status. */
@@ -70,6 +72,7 @@ async function machine(boards: string[]) {
         // A working thread's tokens, which this T3 Code keeps none of.
         if (!url.endsWith("/api/orchestration/shell")) return new Response("{}", { status: 404 });
         count("T3 Code shell");
+        await slow.answer?.();
         return json({
           projects: [],
           threads: Object.entries(threads).map(([id, status]) => ({
@@ -82,6 +85,13 @@ async function machine(boards: string[]) {
             pendingRuntimeRequest: null,
             pendingBackgroundTasks: [],
           })),
+        });
+      },
+      runGh: async (args) => {
+        count(`gh ${args[0]}`);
+        if (args[0] === "--version") return "gh version 2.96.0 (2026-10-01)";
+        return JSON.stringify({
+          hosts: { "github.com": [{ state: "success", active: true, host: "github.com", login: "me" }] },
         });
       },
       modelPricesFetch: () => {
@@ -152,6 +162,21 @@ async function machine(boards: string[]) {
         .contexts()
         .map((ctx) => call(`${ctx.runner!.boardId ? `/b/${ctx.runner!.boardId}` : ""}${FLEET_STATUS_PATH}`)),
     );
+  /** As one of Cortex's boards asks how what is linked to its tasks is doing, over the machine's connection. */
+  const askLinks = async (board: string, sessions: string[], threadIds: string[] = []) => {
+    const body = {
+      sessions: sessions.map((sessionId) => ({ harness: "claude-code", sessionId, cwd: "/work" })),
+      threads: threadIds,
+    };
+    const res = await call(`/b/${board}/fleet/links/status`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    expect(res.status).toBe(200);
+    const reply = LinkStatusReply.parse(await res.json());
+    return [...reply.sessions, ...reply.threads].map(({ snapshot }) => snapshot.status);
+  };
   /** Files are read for real, so what waits for one is let go on. */
   const settle = async () => {
     for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
@@ -176,6 +201,9 @@ async function machine(boards: string[]) {
     stores,
     did,
     threads,
+    slow,
+    askLinks,
+    settle,
     runSession,
     pass,
     call,
@@ -222,11 +250,13 @@ describe("an idle runner", () => {
     expect(after["login shell"]).toBeLessThanOrEqual(30);
     expect(after).toMatchObject({ "CLI version": 0, "MCP server list": 0, "model list": 0 });
     expect(after).not.toHaveProperty("session read");
+    // Who gh is signed in as, every ten minutes: its version, then its accounts.
+    expect(after).toMatchObject({ "gh --version": 3, "gh auth": 3 });
 
     // Starting, each CLI is asked once for all of the boards, and Cortex's price list is left to Cortex.
     const { start } = three;
     expect(start).toMatchObject({ "CLI version": 1, "MCP server list": 1, "model list": 1, "login check": 3 });
-    expect(start["T3 Code shell"]).toBe(1);
+    expect(start).toMatchObject({ "T3 Code shell": 1, "gh --version": 1, "gh auth": 1 });
     expect(start).not.toHaveProperty("price list");
   }, 60_000);
 
@@ -333,4 +363,89 @@ describe("an idle runner", () => {
     await pass(MINUTE);
     expect(did["session read"]! - again).toBe(alone);
   }, 60_000);
+
+  // The links of tasks are Cortex's (ADR 0042), so this is how they are followed on a machine day to day.
+  describe("asked by Cortex's boards about their links", () => {
+    const [WORK, PLAY] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+
+    it("reads once for the boards that ask in different turns, and gives each its own", async () => {
+      const { did, threads, runSession, askLinks, pass, settle } = await machine(["work1234", "play5678"]);
+      Object.assign(threads, { "thread-work": "running", "thread-play": "completed" });
+      runSession(100, WORK, "busy");
+      runSession(200, PLAY, "idle");
+      await pass(MINUTE);
+      const before = did["T3 Code shell"]!;
+
+      const work = askLinks("work1234", [WORK], ["thread-work"]);
+      await vi.advanceTimersByTimeAsync(40);
+      await settle();
+      const play = askLinks("play5678", [PLAY], ["thread-play"]);
+      // Changed after the first board asked: an answer is never older than the question.
+      threads["thread-work"] = "failed";
+      await vi.advanceTimersByTimeAsync(60);
+      expect(await work).toEqual(["busy", "failed"]);
+      expect(await play).toEqual(["idle", "done"]);
+      expect(did["T3 Code shell"]! - before).toBe(1);
+
+      // A question after that read is one of its own.
+      threads["thread-play"] = "running";
+      const later = askLinks("play5678", [PLAY], ["thread-play"]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(await later).toEqual(["idle", "working"]);
+      expect(did["T3 Code shell"]! - before).toBe(2);
+    }, 60_000);
+
+    it("leaves T3 Code alone while there are only sessions to ask about", async () => {
+      const { did, runSession, askLinks, pass } = await machine(["work1234"]);
+      runSession(100, WORK, "busy");
+      await pass(MINUTE);
+      const before = did["T3 Code shell"]!;
+      for (let i = 0; i < 20; i++) {
+        const asked = askLinks("work1234", [WORK]);
+        await vi.advanceTimersByTimeAsync(8000);
+        expect(await asked).toEqual(["busy"]);
+      }
+      expect(did["T3 Code shell"]).toBe(before);
+    }, 60_000);
+
+    it("doesn't keep a board waiting for the slow read of another", async () => {
+      const { threads, slow, askLinks, pass } = await machine(["work1234", "play5678"]);
+      Object.assign(threads, { "thread-work": "running", "thread-play": "running" });
+      await pass(MINUTE);
+      slow.answer = () => new Promise((resolve) => setTimeout(resolve, 6000));
+      const took = async (asked: Promise<unknown>) => {
+        const from = Date.now();
+        await asked;
+        return Date.now() - from;
+      };
+      const work = took(askLinks("work1234", [], ["thread-work"]));
+      await vi.advanceTimersByTimeAsync(3000);
+      const play = took(askLinks("play5678", [], ["thread-play"]));
+      await vi.advanceTimersByTimeAsync(7000);
+      // Each its own six seconds, under the ten Cortex waits.
+      expect(await Promise.all([work, play])).toEqual([6100, 6100]);
+    }, 60_000);
+
+    it("ends the boards' quiet reads of the log together, so that they ask together", async () => {
+      const { stores, call } = await machine(["work1234", "play5678"]);
+      const ended: number[] = [];
+      const read = async (board: string) => {
+        const head = stores
+          .contexts()
+          .find((c) => c.runner!.boardId === board)!
+          .services.workingCopies.changes(0, undefined).head;
+        const res = await call(`/b/${board}${FLEET_CHANGES_PATH}?after=${head}&wait=8000`);
+        expect(res.status).toBe(200);
+        ended.push(Date.now());
+      };
+      vi.setSystemTime(new Date("2026-12-28T00:00:00.000Z"));
+      const reads = [read("work1234")];
+      await vi.advanceTimersByTimeAsync(1500);
+      reads.push(read("play5678"));
+      await vi.advanceTimersByTimeAsync(9000);
+      await Promise.all(reads);
+      expect(ended).toHaveLength(2);
+      expect(ended[0]).toBe(ended[1]);
+    }, 60_000);
+  });
 });

@@ -619,7 +619,9 @@ export function createProviders(deps: {
     }
     const boardUrl = deps.mcpUrl();
     // A new CLI path, or a provider added or switched (which decides whether its models are scanned), asks again.
-    const key = JSON.stringify([settings.providers.filter((p) => p.enabled), boardUrl]);
+    // Every path, those of providers switched off too: the report has their CLIs, and boards may differ in them.
+    const paths = AgentHarness.options.map((harness) => harnessCliSetting(settings, harness));
+    const key = JSON.stringify([settings.providers.filter((p) => p.enabled), paths, boardUrl]);
     return fullCache.read(key, key, read, async () => {
       const checkedAt = new Date(now()).toISOString();
       return { checkedAt, providers: await compute(settings, boardUrl, read === "refresh") };

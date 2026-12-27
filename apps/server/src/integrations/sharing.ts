@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 // What lets several boards' stores on one runner do a thing once for the machine (docs/features/fleet.md#one-machine-many-boards):
-// one timer they all hang on, one read they all wait for, and one queue for what must not overlap. Each store still
+// one timer they all hang on, one read for all who ask together, and one queue for what must not overlap. Each store still
 // takes only its own part of an answer.
 
 export interface SharedTimers {
@@ -47,30 +47,47 @@ export function createSharedTimers(): SharedTimers {
 }
 
 /**
- * Reads the same thing once for everyone who asks before the read starts, by key. One runs at a time for a key: who asks
- * while it runs shares the next one, since an answer must never be from before it was asked for (`LinkStatusReply`
- * is stamped as of the ask).
+ * Reads the same thing once for everyone who asks in one turn, by key. Who asks once a read has started gets one of
+ * their own, at once: an answer must never be from before it was asked for (`LinkStatusReply` is stamped as of the ask),
+ * and nobody should wait out somebody else's slow read before theirs begins.
  */
 export function createJoinedReads<T>(): (key: string, read: () => Promise<T>) => Promise<T> {
-  const lanes = new Map<string, { running: Promise<unknown> | null; next: Promise<T> | null }>();
+  const open = new Map<string, Promise<T>>();
   return (key, read) => {
-    const lane = lanes.get(key) ?? { running: null, next: null };
-    lanes.set(key, lane);
-    if (lane.next) return lane.next;
-    const mine: Promise<T> = Promise.resolve(lane.running)
-      .catch(() => undefined)
-      .then(() => {
-        lane.next = null;
-        lane.running = mine;
-        return read();
-      })
-      .finally(() => {
-        lane.running = null;
-        if (!lane.next) lanes.delete(key);
-      });
-    lane.next = mine;
+    const joined = open.get(key);
+    if (joined) return joined;
+    const mine = Promise.resolve().then(() => {
+      open.delete(key);
+      return read();
+    });
+    open.set(key, mine);
     return mine;
   };
+}
+
+/**
+ * Lets those who come within `ms` of the first go on in the same turn, so that what they then read is joined
+ * (`createJoinedReads`): Cortex's boards each ask on their own, a few milliseconds apart.
+ */
+export function createGathering(ms: number): () => Promise<void> {
+  let gathering: Promise<void> | null = null;
+  return () =>
+    (gathering ??= new Promise((resolve) => {
+      setTimeout(() => {
+        gathering = null;
+        resolve();
+      }, ms);
+    }));
+}
+
+/**
+ * How long to wait, of about `ms`, for the wait to end when every other one of `ms` on this computer does, whenever each
+ * began: on the next multiple of `ms` on the clock.
+ */
+export function untilShared(ms: number, now = Date.now()): number {
+  const left = ms - (now % ms);
+  // A timer may fire a moment early. The next wait isn't for that moment, but for the end after it.
+  return left < ms / 32 ? left + ms : left;
 }
 
 /** Runs one job after another, in the order they were asked for. A job that fails doesn't stop the next. */

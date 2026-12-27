@@ -94,11 +94,11 @@ export interface GithubLogins {
   gh: GhStatus | null;
 }
 
-/** What a server on the user's own computer reads of its `gh`; null anywhere else, where it never runs one. */
+/** What a runner, or a Cortex on the user's own computer, reads of the `gh` there; null anywhere else, where none is run. */
 export const ownGhStatus = (
   config: Parameters<typeof isOwnComputer>[0],
   runGh: RunGh = defaultRunGh,
-): GhStatus | null => (isOwnComputer(config) ? createGhStatus(runGh) : null);
+): GhStatus | null => (config.role === "runner" || isOwnComputer(config) ? createGhStatus(runGh) : null);
 
 /**
  * `gh`: `ownGhStatus`, one for every board of the server (`BoardScope.gitLogins`). Each board has its own tokens and

@@ -1441,6 +1441,8 @@ export function createT3Integration(deps: {
     pollLive,
 
     async threadStatus(threadIds) {
+      // Cortex asks about sessions alone too, every few seconds, and the shell is a big read.
+      if (threadIds.length === 0) return new Map();
       await ensureDiscovered().catch(() => null);
       const shell = await loadShell();
       if (!shell) return null;

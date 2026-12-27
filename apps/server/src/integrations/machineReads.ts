@@ -12,7 +12,7 @@ import {
 } from "./agents/agentSessions.ts";
 import { createProviderChecks, type ProviderChecks } from "./agents/providers.ts";
 import type { IntegrationOverrides } from "./deps.ts";
-import { createSharedTimers, createTurns, type SharedTimers, type Turns } from "./sharing.ts";
+import { createGathering, createSharedTimers, createTurns, type SharedTimers, type Turns } from "./sharing.ts";
 import { createT3Reads, type T3Reads } from "./t3/t3.ts";
 import { createUsageLocator, type UsageLocator } from "./usage/usageLocator.ts";
 
@@ -21,9 +21,14 @@ import { createUsageLocator, type UsageLocator } from "./usage/usageLocator.ts";
 // read once however many boards there are (docs/features/fleet.md#one-machine-many-boards). It holds only what is true of
 // the computer: which threads, sessions and projects are a board's stays with its store, which picks its own out of an answer.
 
+/** How long the first board that asks about its links waits for the others: long for them, and nothing to a status. */
+const LINK_ASKS_WITHIN_MS = 100;
+
 export interface MachineReads {
   /** The stores' polls of one kind run in the same turn, so that they join one read. */
   timers: SharedTimers;
+  /** Before a board's question about its links is answered: the boards that ask at about the same time join one read. */
+  linkAsks: () => Promise<void>;
   t3: T3Reads;
   sessions: SessionStatusReader;
   usageLocator: UsageLocator;
@@ -49,6 +54,7 @@ export function createMachineReads(config: ReadsConfig, overrides: IntegrationOv
   const { now } = overrides;
   return {
     timers: createSharedTimers(),
+    linkAsks: createGathering(LINK_ASKS_WITHIN_MS),
     t3: createT3Reads(config.t3Home, overrides.fetch ?? ((input, init) => fetch(input, init))),
     sessions: shareSessionReads(
       createSessionStatusReader({ dirs: config.sessionDirs, probe: overrides.processProbe ?? systemProcessProbe }),

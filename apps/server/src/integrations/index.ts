@@ -161,7 +161,7 @@ const WARM_PROVIDERS_AFTER_MS = 5_000;
 const CURRENT_LINKS_WITHIN_MS = 10_000;
 
 /**
- * What the boards of one server share of its logins at git hosts, made once for all of them and only passed on by them:
+ * What the boards of one server, or of one runner, share of its logins at git hosts, made once for all and only passed on:
  * who this computer's `gh` is signed in as (githubLogins.ts).
  */
 export type SharedGitLogins = Pick<GithubLogins, "gh">;
@@ -199,7 +199,10 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         ...(overrides.log ? { log: overrides.log } : {}),
       })
     : null;
+  const reads = deps.reads ?? createMachineReads(deps.config, overrides);
   const github = createGithubHost({
+    ...(deps.runner?.gitLogins?.gh ? { ghStatus: deps.runner.gitLogins.gh } : {}),
+    timers: reads.timers,
     ...(overrides.runGh ? { runGh: overrides.runGh } : {}),
     ...(overrides.githubFetch ? { fetch: overrides.githubFetch } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -244,7 +247,6 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       ...(overrides.driverFor ? { driverFor: overrides.driverFor } : {}),
       ...(overrides.log ? { log: overrides.log } : {}),
     });
-  const reads = deps.reads ?? createMachineReads(deps.config, overrides);
   const isRunner = deps.config.role === "runner";
   const isCortex = deps.config.role === "cortex";
   /** This server as a link made on it names it, on a runner. */
@@ -1275,6 +1277,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     },
     readSessionTranscript: (ref, offset) => transcripts.readSession(ref, offset),
     async linkStatus(request) {
+      await reads.linkAsks();
       const [sessionsRead, threads, found] = await Promise.all([
         sessions.statusOf(request.sessions),
         ownT3.threadStatus(request.threads),
@@ -1311,7 +1314,8 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       if (isArchived()) return;
       loopMonitor.start();
       hosts.start();
-      poller.start();
+      // A runner keeps no tasks (ADR 0042), so it has no pull requests to follow.
+      if (!isRunner) poller.start();
       // A runner runs no Sail of its own: Cortex decides every run and sends it as a job (ADR 0044).
       if (!isRunner) sail.start();
       if (!isRunner) modelPrices.start();

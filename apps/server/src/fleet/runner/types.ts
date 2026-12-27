@@ -1,4 +1,5 @@
 import type { CortexLink } from "./cortexLink.ts";
+import type { SharedGitLogins } from "../../integrations/index.ts";
 import type { MachineReads } from "../../integrations/machineReads.ts";
 import type { LoginDetector } from "./logins.ts";
 import type { SelfUpdater } from "./selfUpdate.ts";
@@ -27,6 +28,8 @@ export interface RunnerScope {
   machine: { updater: SelfUpdater; logins: LoginDetector } | null;
   /** What the stores read of their one computer, read once for all of them; a store alone (a test's) has its own. */
   reads?: MachineReads;
+  /** Who the machine's `gh` is signed in as, checked once for all of them too. */
+  gitLogins?: SharedGitLogins;
   /** Every store that is open, this one too, for what is counted across them. */
   stores(): StoreAtWork[];
   /**

@@ -22,6 +22,7 @@ import { getPath } from "hono/utils/url";
 import { asConnected, guard } from "../../http/guard.ts";
 import { defaultRunGit } from "../../integrations/backup/backup.ts";
 import type { IntegrationOverrides } from "../../integrations/deps.ts";
+import { createSharedGitLogins } from "../../integrations/index.ts";
 import { createMachineReads } from "../../integrations/machineReads.ts";
 import { track } from "../../integrations/loopMonitor.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
@@ -181,6 +182,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   };
   // One computer: its T3 Code, sessions, transcripts, CLIs and skills are read once for every board's store.
   const reads = createMachineReads(config, overrides);
+  const gitLogins = createSharedGitLogins(config, overrides);
   const log = deps.log ?? overrides?.log ?? console;
   const inMemory = config.dbPath === ":memory:";
   const stores = new Map<string, Store>();
@@ -212,6 +214,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
             logins: firstStore.ctx.integrations.runnerHost.logins,
           },
     reads,
+    gitLogins,
     stores: () =>
       all().map((store) => ({
         boardId: store.boardId,

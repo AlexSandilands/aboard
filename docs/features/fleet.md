@@ -1148,8 +1148,9 @@ is mostly empty. Entries of the kinds a machine wrote of the copies it once kept
 passed over.
 
 Cortex reads it with `GET /fleet/changes?after=<last id applied>&wait=<ms>` (`fleet/cortex/sync.ts`), one loop per
-connected machine. The runner holds the request open up to `wait` (8 seconds) while it has nothing to say, and
-answers the moment the log grows. Each answer also says which revision of Cortex's Sail settings and of its settings
+connected machine. The runner holds the request open for `wait` (8 seconds; to
+[the moment its other boards' end](#one-machine-many-boards)) while it has nothing to say, and answers the moment the
+log grows. Each answer also says which revision of Cortex's Sail settings and of its settings
 the runner has (`ChangesResponse.sail`, `settingsRevision`), so a Cortex that restarted, or a runner whose database was
 replaced, is set right on the next round. `services/machines/holds.ts` `apply` takes one answer in one write:
 
@@ -2690,13 +2691,20 @@ five boards than with one. What a store reads of the computer it reads through `
 | T3 Code's discovery and threads, the sessions' files | One timer per kind for all stores (`createSharedTimers`), so their polls fall in the same turn and join one read (`createJoinedReads`) |
 | Usage | One sweep at a time (`createTurns`), and one memory of where each transcript is |
 | CLI versions, `mcp list`, model lists | One cache, by the settings an answer depends on (`createSharedCache`) |
-| Logins, prerequisites | Checked for the machine, once |
+| Logins, prerequisites, who `gh` is signed in as | Checked for the machine, once |
 | Installed skills | One sync at a time, and a file is read and hashed again only when its size or times change (`createSkillFolders`) |
 
 It holds only what is true of the computer. Which threads, sessions and projects are a board's is in its own store,
 which picks them out of the shared answer, so one board's never reach another. A read is joined only before it starts:
-Cortex takes an answer to be as new as its question. A board that joins hangs its jobs on the timers, and one that leaves
-takes them off; the last stops the timer.
+Cortex takes an answer to be as new as its question. Who asks after that gets a read of their own at once, never the wait
+for a slow one.
+
+Day to day it is Cortex that asks, each board by itself, how the sessions and threads of its tasks are doing
+(`POST /fleet/links/status`). It does so after each read of the machine's log, so those that had nothing to say all end on
+the same moment (`untilShared`), and the first board to ask waits a tenth of a second for the others (`createGathering`).
+Asked about sessions alone, a runner leaves T3 Code be. A runner has no tasks, so it doesn't poll for pull requests.
+
+A board that joins hangs its jobs on the timers, and one that leaves takes them off; the last stops the timer.
 
 A runner also leaves out what only Cortex needs, such as the [model price list](token-usage.md#litellms-price-list).
 `fleet/runner/idle.test.ts` runs one board and three through half an hour on a fake clock: what is read and started must be
