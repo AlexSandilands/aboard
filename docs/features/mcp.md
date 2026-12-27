@@ -630,7 +630,8 @@ unless the last sync failed or what the machine should have changed since: Corte
 last sent), half a second after a skill, its switch or the providers change, and from **Sync now**. The machine
 (`services/skillSync.ts`) installs each skill as `<harness folder>/skills/<name>/SKILL.md` (and the files beside it),
 and answers per agent app what is installed, what **differs** and what it took away, with the skills it has that the
-board didn't put there. Cortex keeps the last answer per machine in memory (`GET /api/skill-sync`), which the Fleet
+board didn't put there. It reads without holding up the runner, one board's sync at a time, and hashes a file again only
+when its size or times changed. Cortex keeps the last answer per machine in memory (`GET /api/skill-sync`), which the Fleet
 card ("Skills: up to date", "Skills: 2 differ") and Settings show.
 
 - The machine records, per board and agent app, the hash of what it wrote (line endings ignored, kept in that board's
