@@ -140,6 +140,9 @@ describe("wording", () => {
     expect(bulkSummary((n) => `Moved ${n} to Review`, { ok: 2, skipped: 1, failed: 1 }, "no plan")).toBe(
       "Moved 2 tasks to Review, 1 skipped (no plan), 1 failed",
     );
+    expect(bulkSummary((n) => `Turned Sail on for ${n}`, { ok: 3, unapproved: 1 })).toBe(
+      "Turned Sail on for 3 tasks, 1 changed and still needs your yes",
+    );
   });
 });
 

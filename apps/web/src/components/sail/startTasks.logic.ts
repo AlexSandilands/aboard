@@ -80,8 +80,9 @@ export const tickableAtOnce = (rows: readonly StartRow[]): TaskSummary[] =>
 export const fromText = (gate: TaskGate | null | undefined): string | null =>
   gate?.origin ? `From ${originText(gate.origin)}` : null;
 
-/** Where it will run. */
-export function machineText(placement: Placement): string {
+/** Where it will run; null while the board's machines aren't loaded, when a chosen one would read as none. */
+export function machineText(placement: Placement | null): string {
+  if (!placement) return "Its machine isn't loaded yet";
   switch (placement.state) {
     case "will":
       return placement.machine.name;

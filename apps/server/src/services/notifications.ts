@@ -49,6 +49,8 @@ export interface NotificationsService {
   has(dedupeKey: string): boolean;
   /** The dedupe key of the newest notification that starts with `prefix` and isn't resolved, read or not. */
   openKey(prefix: string): string | null;
+  /** Gives a notification another dedupe key: it stays as it is, read or not, and stands for something else. */
+  rekey(from: string, to: string): void;
   /** Newest first, with the unread count across all of them (not just this page). */
   list(opts?: { kind?: NotificationKind; limit?: number }): NotificationList;
   markRead(id: string): InboxNotification;
@@ -120,6 +122,7 @@ export function createNotificationsService(
 
     has: (dedupeKey) => repos.notifications.hasKey(dedupeKey),
     openKey: (prefix) => repos.notifications.openKey(prefix),
+    rekey: (from, to) => core.write(() => repos.notifications.rekey(from, to)),
 
     markRead(id) {
       return core.write((fx) => {

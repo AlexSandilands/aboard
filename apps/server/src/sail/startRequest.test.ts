@@ -161,6 +161,32 @@ describe("the notification for tasks that wait for a yes to start", () => {
     expect(inbox()).toHaveLength(2);
   });
 
+  it("is sent again for one that was turned off and flagged again while another still waits", async () => {
+    const { s, planned, flag, yes, pass, inbox, unread, asAgent } = setup();
+    const [one, two, three] = ["One", "Two", "Three"].map(planned) as [TaskDetail, TaskDetail, TaskDetail];
+    [one, two, three].forEach(flag);
+    await pass(SOON);
+    s.notifications.markAllRead();
+    asOwner(() => s.tasks.update(one.id, { sail: null }, "user"));
+    asAgent(() => s.tasks.move(two.id, { status: "backlog" }, "agent"));
+    await pass(SOON);
+    await pass(SOON * 2);
+    expect(inbox()).toHaveLength(1);
+    expect(unread()).toEqual([]);
+    flag(one);
+    await pass(SOON);
+    expect(unread()).toEqual(["2 tasks wait for your yes to start"]);
+    asAgent(() => s.tasks.move(two.id, { status: "planned" }, "agent"));
+    await pass(SOON);
+    expect(unread()).toEqual(["3 tasks wait for your yes to start"]);
+    // Every one it told of gone, and another in their place.
+    [one, two, three].forEach(yes);
+    flag(planned("Four"));
+    await pass(SOON);
+    expect(unread()).toEqual(["1 task waits for your yes to start"]);
+    expect(inbox()).toHaveLength(4);
+  });
+
   it("isn't sent while its group is off, and is still read then", async () => {
     const { s, planned, flag, yes, pass, inbox, unread } = setup();
     const [one, two] = ["One", "Two"].map(planned) as [TaskDetail, TaskDetail];

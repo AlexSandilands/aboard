@@ -89,6 +89,10 @@ export function createNotificationsRepo(sql: Sql) {
         )?.dedupe_key ?? null
       );
     },
+    /** Gives a notification another dedupe key, and changes nothing the user sees of it. */
+    rekey(from: string, to: string): void {
+      sql.run("UPDATE notifications SET dedupe_key = ? WHERE dedupe_key = ?", to, from);
+    },
     insert(n: InboxNotification, dedupeKey: string): void {
       sql.insert("notifications", {
         id: n.id,

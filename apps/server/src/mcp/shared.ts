@@ -192,8 +192,8 @@ export const sailField = z
     "Whether Sail may start this task by itself once it is planned. on: flag it. default and off: it is never " +
       "started automatically. Set it only when the user has said so; ask first, never on your own. Flagging approves " +
       'nothing: a task that says "Approval: needed" then waits in one list with the others, at the top of Needs ' +
-      "attention on the board, and starts only once the user says yes there. Flag every task they named, then tell " +
-      "them to look there. You can't change Sail's own settings.",
+      "attention on the board, and starts once the user has said yes, there or to their connector. Flag every task they " +
+      "named, then tell them to look there. You can't change Sail's own settings.",
   );
 
 export const autoMergeField = z

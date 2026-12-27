@@ -55,10 +55,12 @@ the stalls from these notifications as well as from those old runs. Migration `0
 unarchived epic with it On) became the setting, and an install with no projects or Sail settings keeps the defaults
 (on, on, and off for `task_unblocked`).
 
-**Tasks that wait to start** are looked for on the same pass, whatever project they are in. The key lists what waits, so nothing else is stored: a
-new notification is sent only when a waiting task isn't in the newest one's key, that is when one was flagged or changed since.
-Approving some of a batch therefore sends none, and a restart repeats none. The pass asks the engine to wake it when the 30 seconds
-are over (`wakeAt`), so it doesn't wait for the next minute. It adds no note to the tasks.
+**Tasks that wait to start** are looked for on the same pass, whatever project they are in. The key lists what waits, so
+nothing else is stored: a new notification is sent only when a waiting task isn't in the newest one's key, that is when one
+was flagged or changed since. Approving some of a batch therefore sends none, and a restart repeats none. A task that stops
+waiting is taken out of the key (`rekey`), so one that is turned off and flagged again is told of again. The pass asks the
+engine to wake it when the 30 seconds are over (`wakeAt`), so it doesn't wait for the next minute. It adds no note to the
+tasks.
 
 **On a connected machine.** A task that runs on a machine notifies on the board like any other: an agent's
 `request_attention` there is a call to the board, the task's Sail runs are the board's, and the board polls its PRs

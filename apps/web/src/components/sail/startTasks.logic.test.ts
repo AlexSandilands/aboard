@@ -60,6 +60,7 @@ describe("the tasks it lists", () => {
     expect(fromText(null)).toBeNull();
     expect(machineText({ state: "any" } as Parameters<typeof machineText>[0])).toBe("Any machine");
     expect(machineText({ state: "here" })).toBe("No machine chosen");
+    expect(machineText(null)).toBe("Its machine isn't loaded yet");
   });
 });
 

@@ -46,8 +46,9 @@ const startMark = (task: TaskSummary): string =>
 /**
  * One notification for all the tasks that wait for the owner's yes to start (`waitsToStart`, ADR 0053). Its dedupe key
  * lists them, each as it was, so nothing else is stored: another is sent only for a task that isn't in the last one's,
- * flagged or changed since. A yes to some of them leaves nothing new, also after a restart. The older one is
- * read when a newer replaces it, and the last when nothing waits.
+ * flagged or changed since. A yes to some of them leaves nothing new, also after a restart. One that stops waiting is
+ * taken out of the key, so it is told of again if it is flagged again. The older notification is read when a newer
+ * replaces it, and the last when nothing waits.
  */
 function sendStartRequest(services: Services, now: Date, wakeAt: (at: number) => void): void {
   const waiting = services.tasks.summaries({ status: "planned", flagged: true }).filter(waitsToStart);
@@ -56,10 +57,14 @@ function sendStartRequest(services: Services, now: Date, wakeAt: (at: number) =>
     if (last !== null) services.notifications.resolve({ keyPrefix: START_REQUEST_KEY });
     return;
   }
-  if (!notificationOn(services.settings.get().notifications, "start_request")) return;
-  const told = new Set(last?.slice(START_REQUEST_KEY.length).split("."));
   const marks = waiting.map(startMark);
-  if (marks.every((mark) => told.has(mark))) return;
+  const toldThen = last === null ? [] : last.slice(START_REQUEST_KEY.length).split(".");
+  const told = toldThen.filter((mark) => marks.includes(mark));
+  if (last !== null && told.length < toldThen.length) {
+    services.notifications.rekey(last, `${START_REQUEST_KEY}${told.join(".")}`);
+  }
+  if (!notificationOn(services.settings.get().notifications, "start_request")) return;
+  if (told.length === marks.length) return;
   const quietAt = Math.max(...waiting.map((t) => Date.parse(t.updatedAt))) + START_REQUEST_AFTER_MS;
   if (now.getTime() < quietAt) return wakeAt(quietAt);
 

@@ -104,16 +104,18 @@ export const taskCount = (n: number): string => `${n} task${n === 1 ? "" : "s"}`
 
 /**
  * The toast after a bulk action, e.g. "Moved 3 tasks to Review, 1 skipped (no plan), 1 failed". `done` words what was
- * done to the count; `skipped` are tasks the action didn't apply to (a plan gate refusal), `failed` ones the server
- * rejected.
+ * done to the count; `skipped` are tasks the action didn't apply to (a plan gate refusal), `unapproved` ones that changed
+ * just before, so turning Sail on didn't approve them, and `failed` ones the server rejected.
  */
 export function bulkSummary(
   done: (count: string) => string,
-  counts: { ok: number; skipped?: number; failed?: number },
+  counts: { ok: number; skipped?: number; unapproved?: number; failed?: number },
   skippedWhy = "",
 ): string {
   const parts = [done(taskCount(counts.ok))];
   if (counts.skipped) parts.push(`${counts.skipped} skipped${skippedWhy ? ` (${skippedWhy})` : ""}`);
+  if (counts.unapproved)
+    parts.push(`${counts.unapproved} changed and still ${counts.unapproved === 1 ? "needs" : "need"} your yes`);
   if (counts.failed) parts.push(`${counts.failed} failed`);
   return parts.join(", ");
 }

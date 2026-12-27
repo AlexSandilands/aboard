@@ -42,7 +42,8 @@ import {
   type StartRow,
 } from "./startTasks.logic";
 
-const NO_MACHINES: Machine[] = [];
+/** Between a row's facts. The space before the dot doesn't break, so no line starts with one. */
+const DOT = "\u00a0· ";
 const NO_PROJECTS: Project[] = [];
 const NO_LOOKS: StartLooks = {};
 
@@ -54,7 +55,7 @@ export function StartTasksDialog() {
   const asked = useDialogs((s) => s.startTasks);
   const close = useDialogs((s) => s.closeStartTasks);
   const board = useBoard().data;
-  const machines = useFleet(asked).data?.machines ?? NO_MACHINES;
+  const machines = useFleet(asked).data?.machines;
   const projects = board?.projects ?? NO_PROJECTS;
   const { mutateAsync: updateTask } = useUpdateTask({ silent: true });
   const openTask = useOpenTask();
@@ -138,13 +139,15 @@ export function StartTasksDialog() {
         <DialogHeader>
           <DialogTitle>Start these tasks?</DialogTitle>
           <DialogDescription>
-            Sail is on for them, but nothing starts until you say yes. Your yes is for each task as it is now: open one
-            to read it first.
+            {rows.length === 0
+              ? "The tasks Sail is on for wait here until you say yes."
+              : "Sail is on for them, but nothing starts until you say yes. Your yes is for each task as it is now: open one to read it first."}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="space-y-3">
           <div ref={said} role="status" tabIndex={-1} className="outline-none empty:mb-0">
-            {result ? (
+            {/* What it says to try again may go while it is up: another browser, or a task that started. */}
+            {result && rows.length > 0 ? (
               <Alert variant="warning">
                 <AlertTitle>{result.title}</AlertTitle>
                 <AlertDescription>{result.problem}</AlertDescription>
@@ -215,7 +218,8 @@ export function StartTasksDialog() {
               </Button>
               <Button
                 busy={busy === "start"}
-                disabled={busy !== null || ticked.length === 0}
+                // A yes covers the machine too, so not before the rows can name it.
+                disabled={busy !== null || ticked.length === 0 || !machines}
                 onClick={() => void answer("start")}
               >
                 {startLabel(ticked.length)}
@@ -238,7 +242,7 @@ function Row({
 }: {
   row: StartRow;
   project: Project | undefined;
-  machines: readonly Machine[];
+  machines: readonly Machine[] | undefined;
   disabled: boolean;
   onTick: (on: boolean) => void;
   onRead: () => void;
@@ -246,7 +250,7 @@ function Row({
   const detailId = useId();
   const facts = [
     fromText(task.gate),
-    machineText(placementOf(task, project, machines)),
+    machineText(machines ? placementOf(task, project, machines) : null),
     merges ? "Sail may merge it" : "You merge it",
   ].filter((fact) => fact !== null);
   return (
@@ -300,10 +304,11 @@ function Row({
                 icon={project.icon}
                 className="me-1 inline-block size-3 align-[-1.5px]"
               />
-              {project.title} ·{" "}
+              {project.title}
+              {DOT}
             </>
           ) : null}
-          {facts.join(" · ")}
+          {facts.join(DOT)}
         </p>
       </div>
     </li>

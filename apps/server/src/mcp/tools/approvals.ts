@@ -14,7 +14,7 @@ export const needsApprovalNote = (task: TaskSummary): string =>
   needsApproval(task)
     ? ` It needs the user's approval before anything starts on it${
         task.sail === true
-          ? '; once it is planned, tell them to say yes in the list "Start these tasks?" at the top of Needs attention'
+          ? '; once it is planned, tell them to say yes in the list "Start these tasks?" at the top of Needs attention, or to their connector'
           : ""
       }.`
     : "";
