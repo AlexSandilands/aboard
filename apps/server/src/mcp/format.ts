@@ -1105,10 +1105,13 @@ export function renderTaskDetail(
   }
   const operationModels = Object.entries(task.operationModels ?? {}) as Array<[TaskOperationId, TaskOperationChoice]>;
   if (operationModels.length) {
+    // A provider's model runs headless with no `runs` too (effectiveRunner).
+    const headless = ({ model, runs }: { model: ModelChoice; runs?: unknown }) =>
+      Boolean(runs) || (model !== INHERIT && "provider" in model);
     const how = (choice: TaskOperationChoice) =>
       "t3" in choice
         ? `${choice.t3.label} in T3 Code`
-        : `${modelChoiceText(choice.model)}${choice.runs ? " (headless)" : ""}`;
+        : `${modelChoiceText(choice.model)}${headless(choice) ? " (headless)" : ""}`;
     const which = operationModels.map(([op, choice]) => `${TASK_OPERATION_LABELS[op]} on ${how(choice)}`);
     lines.push(`Sail models: ${which.join(", ")} (set on this task)`);
   }

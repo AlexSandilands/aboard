@@ -1,22 +1,28 @@
 import {
   AGENT_DEFAULT_KEYS,
+  AGENT_HARNESSES,
   SailAgentDefaults,
   DEFAULT_AGENT_DEFAULTS,
   INHERIT,
   ModelChoice,
   RUNNER_CHOICES,
+  isTaskOperation,
   offeredRunner,
+  PROVIDER_MODEL_HEADLESS,
+  resolveOperationChoice,
   T3_RUNTIME_MODES,
+  taskChoiceModel,
   taskChoiceRunner,
   taskOperationChoice,
   type SailField,
   type OperationId,
   type OperationNeed,
+  type OperationSettings,
   type RunnerChoice,
   type TaskSummary,
 } from "@repo/contracts";
 import { z } from "zod";
-import type { Automation, AutomationConfig } from "./types.ts";
+import type { Automation, AutomationConfig, RunnerRequest, RunnerResult, RunPatch } from "./types.ts";
 
 // The config fields every agent automation shares: which runner, and its limits. An automation spreads
 // RUNNER_OPTION_SHAPE into its schema, RUNNER_FIELDS into its fields and RUNNER_DEFAULTS into its defaults; the
@@ -78,11 +84,18 @@ export const RUNNER_FIELDS: SailField[] = [
 
 /**
  * The runner fields for an automation whose runs are `operation` (asking `needs` beyond it), so its Model field greys
- * out the providers that can't run them.
+ * out the providers that can't run them, and says what a provider's model does to a run that could go to T3 Code.
  */
 export const runnerFields = (operation: OperationId, needs: readonly OperationNeed[] = []): SailField[] =>
   RUNNER_FIELDS.map((field) =>
-    field.kind === "model" ? { ...field, operation, ...(needs.length > 0 ? { needs: [...needs] } : {}) } : field,
+    field.kind === "model"
+      ? {
+          ...field,
+          operation,
+          ...(needs.length > 0 ? { needs: [...needs] } : {}),
+          ...(isTaskOperation(operation) ? { info: `${field.info} ${PROVIDER_MODEL_HEADLESS}` } : {}),
+        }
+      : field,
   );
 
 /**
@@ -122,16 +135,91 @@ export function readRunnerOptions(
   return out;
 }
 
+/** What decides whether a run can only be headless (`needsHeadless`). */
+export type HeadlessNeeds = Pick<RunnerRequest, "access" | "tools" | "outputSchema" | "runTools">;
+
+/**
+ * Whether a run can only be headless, whatever its automation's runner: a T3 thread can't be held to read-only, given
+ * tools (its own or the board's run tools) or asked for structured output.
+ */
+export const needsHeadless = (request: HeadlessNeeds): boolean =>
+  (request.access ?? "edit") !== "edit" ||
+  (request.tools?.length ?? 0) > 0 ||
+  Boolean(request.outputSchema) ||
+  Boolean(request.runTools);
+
+/** The fields of a run's task its model is resolved against. */
+export type RunTask = Pick<TaskSummary, "labels" | "suggestedModel" | "operationModels">;
+
+/** The fields of a run's request its model is resolved against. */
+type RunModelRequest = Pick<RunnerRequest, "operation" | "modelChoice" | "mcpProvider"> & HeadlessNeeds;
+
+/**
+ * What a run resolves its model against: the task's own choice for the operation (`operationModels`), the automation's
+ * choices, config first, and the task's own model.
+ */
+export const runContext = (
+  request: RunModelRequest,
+  options: Pick<RunnerOptions, "modelChoice">,
+  task: RunTask | null,
+) => ({
+  task: task ? { labels: task.labels, suggestedModel: task.suggestedModel } : null,
+  // A run that must be headless keeps the automation's model too: the task's pick was made for its ordinary runs, and
+  // its provider may not be able to do what this one needs.
+  taskOverride: needsHeadless(request) ? null : taskChoiceModel(taskOperationChoice(task, request.operation)),
+  automation: [options.modelChoice, request.modelChoice],
+  ...(request.mcpProvider ? { mcpProvider: { provider: request.mcpProvider, where: "set on this automation" } } : {}),
+});
+
 /**
  * Where a run on `task` goes: the place the task's own pick for the operation names (a T3 Code model goes to T3 Code,
- * a CLI pick to its Runs), else the automation's `runner`. A stored "terminal" (old settings, migrated boards) runs
- * headless: Sail opens no terminal.
+ * a CLI pick to its Runs), else headless when its model, wherever it was picked, is a CLI's, which T3 Code can't be
+ * asked for, else the automation's runner. A stored "terminal" (old settings, migrated boards) runs headless: Sail
+ * opens no terminal. `note` says why, for the run's detail, when the model took it from a runner that uses T3 Code
+ * (for Auto, only while T3 Code is a provider the user switched on).
  */
-export const effectiveRunner = (
-  runner: RunnerChoice,
-  task: Pick<TaskSummary, "operationModels"> | null,
-  operation: OperationId,
-): Exclude<RunnerChoice, "terminal"> => {
-  const picked = taskChoiceRunner(taskOperationChoice(task, operation)) ?? runner;
-  return offeredRunner(picked);
-};
+export function effectiveRunner(
+  request: RunModelRequest,
+  options: Pick<RunnerOptions, "runner" | "modelChoice">,
+  task: RunTask | null,
+  settings: OperationSettings,
+): { runner: Exclude<RunnerChoice, "terminal">; note: string | null } {
+  const picked = taskChoiceRunner(taskOperationChoice(task, request.operation));
+  const runner = offeredRunner(picked ?? options.runner);
+  // What can only be headless is sorted by who asks (needsHeadless), and keeps the runner as set.
+  if (picked || runner === "headless" || needsHeadless(request)) return { runner, note: null };
+  const { explicit } = resolveOperationChoice(request.operation, runContext(request, options, task), settings);
+  if (!explicit) return { runner, note: null };
+  const usesT3 = runner === "t3" || settings.providers.some((p) => p.id === "t3-code" && p.enabled);
+  const cli = AGENT_HARNESSES[explicit.provider].label;
+  return {
+    runner: "headless",
+    note: usesT3 ? `Ran headless, not in T3 Code: its model, ${explicit.model}, is set to run on ${cli}.` : null,
+  };
+}
+
+/** Adds a note above whatever detail a run records, as the run's first line, unless it has it already. */
+export const withNote = <P extends { detail?: string | null | undefined }>(note: string, patch: P): P =>
+  patch.detail !== undefined && !patch.detail?.split("\n").includes(note)
+    ? { ...patch, detail: [note, patch.detail].filter(Boolean).join("\n") }
+    : patch;
+
+/**
+ * Starts a run with `note` (effectiveRunner's, null for none) as the first line of its detail. A nudge gets it only
+ * once it says it runs headless: one that reaches the task's T3 thread runs there.
+ */
+export async function notingHeadless(
+  note: string | null,
+  request: Pick<RunnerRequest, "kind">,
+  update: (patch: RunPatch) => void,
+  start: (update: (patch: RunPatch) => void) => Promise<RunnerResult>,
+): Promise<RunnerResult> {
+  if (!note) return start(update);
+  let headless = request.kind !== "nudge";
+  if (headless) update({ detail: note });
+  const result = await start((patch) => {
+    if (patch.runner) headless = patch.runner === "headless";
+    update(headless ? withNote(note, patch) : patch);
+  });
+  return result.runner === "headless" ? withNote(note, result) : result;
+}

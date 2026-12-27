@@ -153,7 +153,7 @@ line when it is set.
 `update_task` takes `operationModels`: `{taskRun?, prFix?, customTask?}`, the model Sail runs Start task, Fix PR
 and custom automations on for this task (each a tier, a custom model's id or `provider:model`; `null` for one follows
 the automation's and then the board's setting, `null` for the whole field clears them all; an unknown operation is
-refused). Operations left out stay as they are ([sail.md](sail.md#per-task-models)). Agents set it only when
+refused). A `provider:model` always runs headless on that CLI. Operations left out stay as they are ([sail.md](sail.md#per-task-models)). Agents set it only when
 the user asks; `get_task` shows a "Sail models:" line when any is set.
 
 `update_task` takes `reviewModel`: a tier name (`light`, `standard`, `deep`) or a model id for the model that reviews the

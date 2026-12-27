@@ -28,8 +28,7 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import { z } from "zod";
-import { needsHeadless } from "../../sail/actions.ts";
-import { effectiveRunner, readRunnerOptions } from "../../sail/runnerOptions.ts";
+import { effectiveRunner, needsHeadless, readRunnerOptions, withNote } from "../../sail/runnerOptions.ts";
 import { RunAbandonedError, type Runner, type RunnerRequest, type RunPatch } from "../../sail/types.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
@@ -144,10 +143,6 @@ export const isOwnThread = (link: ThreadLinkOf, machineId: string, environmentId
     ? link.ref.machine.id === machineId && (environmentId === null || link.ref.environmentId === environmentId)
     : environmentId !== null && link.ref.environmentId === environmentId;
 
-/** Adds a note above whatever detail a run records, as the run's first line. */
-const withNote = <P extends { detail?: string | null | undefined }>(note: string, patch: P): P =>
-  patch.detail !== undefined ? { ...patch, detail: [note, patch.detail].filter(Boolean).join("\n") } : patch;
-
 /**
  * The runner a machine's runs go through, whoever started them (its own Sail, or a job its board sent): a run
  * set to T3 Code (or Auto) starts a thread in this machine's T3 Code when it is connected and has the task's project
@@ -168,9 +163,11 @@ export function createMachineRunner(deps: {
       const name = s.settings.get().machineName;
       // A Cortex's task comes with the run (ADR 0042); a held one is read here.
       const task = request.carriedTask ?? (request.run.taskId ? s.tasks.summary(request.run.taskId) : null);
-      const configured = readRunnerOptions(request.options, s.sail.engine().agentDefaults).runner;
-      // The task's own pick for the run's operation over the board's runner, as the runner here applies it.
-      const runner = effectiveRunner(configured, task, request.operation);
+      const configured = readRunnerOptions(request.options, s.sail.engine().agentDefaults);
+      // The task's own pick and the run's model over the board's runner, as the runner here applies them. Cortex has
+      // counted them already, unless it is an older one.
+      const { runner, note } = effectiveRunner(request, configured, task, s.settings.get());
+      const headlessNote = note ?? request.headlessNote;
       const wantsT3 = task !== null && runner !== "headless" && !needsHeadless(request);
       const notes: string[] = [];
       if (request.kind === "nudge") {
@@ -187,16 +184,17 @@ export function createMachineRunner(deps: {
           `Started afresh on ${name}: ${thread ? "the task's T3 Code thread is in another T3 Code" : "the task has no T3 Code thread to nudge"}.`,
         );
       }
+      if (headlessNote) notes.push(headlessNote);
       const blocker = task && wantsT3 ? await deps.t3Blocker(task) : null;
       const keep = wantsT3 && !blocker;
       if (wantsT3 && blocker) notes.push(`Ran headless on ${name}: ${blocker}.`);
       // The runner as decided here, the task's pick included: a T3 Code pick over a headless automation stays T3.
       const sent = asRunnerRequest(keep ? { ...request, options: { ...request.options, runner } } : request, keep);
       if (notes.length === 0) return deps.local.start(sent, update);
-      const note = notes.join("\n");
-      update({ detail: note });
-      const result = await deps.local.start(sent, (patch) => update(withNote(note, patch)));
-      return withNote(note, result);
+      const top = notes.join("\n");
+      update({ detail: top });
+      const result = await deps.local.start(sent, (patch) => update(withNote(top, patch)));
+      return withNote(top, result);
     },
   };
 }
