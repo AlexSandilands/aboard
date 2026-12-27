@@ -232,7 +232,9 @@ describe("a project's checklist from its repository", () => {
     expect(view().generation).toMatchObject({ state: "idle", error: null });
     expect(jobs[0]).toMatchObject({ command: "codex" });
     expect(jobs[0]!.args).toEqual(expect.arrayContaining(["--sandbox", "read-only", "--ignore-user-config"]));
-    expect(warnings.some((w) => w.includes("[checklist] App: Codex can't confine its file reads"))).toBe(true);
+    expect(warnings.some((w) => w.includes("[checklist] App: Codex can confine its file reads only on Linux"))).toBe(
+      true,
+    );
   });
 
   it("fails when nothing it proposed can be used, or its answer isn't a list of checks", async () => {

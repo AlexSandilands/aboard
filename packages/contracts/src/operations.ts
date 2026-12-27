@@ -94,10 +94,11 @@ const LIMITED: Omit<DriverCapabilities, "presetSessionId" | "runTools"> = {
 
 /**
  * Each harness's headless CLI: `claude -p` can be held to everything; `codex exec` returns structured output and runs
- * isolated read-only, and keeps the untrusted lockdown and a no-tools run only in part, since it can't confine its reads
- * (a no-tools run is an isolated read-only one in an empty folder); Antigravity's `agy` does everything but a budget,
- * over ACP for anything but an edit; the Copilot CLI only does work in a folder. Each claim was
- * checked against the real CLI (docs/features/sail.md#headless-drivers). The server's drivers read them from here.
+ * isolated read-only, and keeps the untrusted lockdown and a no-tools run only in part, since it can confine its reads
+ * only on Linux and without the user's MCP servers (a no-tools run is an isolated read-only one in an empty folder);
+ * Antigravity's `agy` does everything but a budget, over ACP for anything but an edit; the Copilot CLI only does work in
+ * a folder. Each claim was checked against the real CLI (docs/features/sail.md#headless-drivers). The server's drivers
+ * read them from here.
  */
 export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
   "claude-code": {
@@ -111,21 +112,23 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
     runTools: true,
   },
   // `--output-schema` (strict), `--sandbox read-only` with `--ignore-user-config`, and `-c mcp_servers.<name>…` for the
-  // board's endpoint as its only server. `untrusted` and `noTools` only in part: its read-only sandbox still reads any
-  // file the user can (checked on codex-cli 0.173.0).
+  // board's endpoint as its only server. `untrusted` and `noTools` only in part: a permission profile confines its reads
+  // on Linux from codex-cli 0.180.0 on (codexCanConfineReads in the server's headlessDrivers.ts), but its read-only
+  // sandbox, which every other run keeps, still reads any file the user can. The notes name the runs that remain; the
+  // grade can't say which one a run is, as it isn't told the machine or its Codex version.
   codex: {
     ...LIMITED,
     outputSchema: true,
     readOnly: true,
     untrusted: {
       relaxed:
-        "Codex can't confine its file reads, so text anyone can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.",
+        "Codex can confine its file reads only on Linux, with codex-cli 0.180.0 or later, in a run without your own MCP servers. In any other run, such as one on macOS or Windows or a ticket import, text anyone can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.",
     },
     // It can't be started with no tools: the headless executor runs such a request read-only and isolated in an empty
     // folder of its own instead (docs/features/sail.md#no-tools-runs).
     noTools: {
       relaxed:
-        "Codex can't be started with no tools, so a run that needs none (an import, Ask) runs read-only and apart from your setup in an empty folder, where it could still read your files and put them in its answer.",
+        "Codex can't be started with no tools, so a run that needs none (an import, Ask) runs read-only and apart from your setup in an empty folder. On macOS, Windows or codex-cli older than 0.180.0 it could still read your files there and put them in its answer.",
     },
     // Keeps the user's config.toml. A read-only run switches every other server off and enables only the named tools
     // (`enabled_tools`, exact names only), each approved (`tools.<tool>.approval_mode`). An edit run keeps every server

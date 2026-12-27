@@ -2336,7 +2336,7 @@ caller passes an `args` override); for a driver with `run(job)`, it hands over a
 
 - **`readDirs`.** Folders outside `cwd` a run may read, such as the board reviewer's task screenshot folders. The
   board reviewer passes them on every provider (`HeadlessRunJob.readDirs`), and Claude Code turns them into
-  `--add-dir`.
+  `--add-dir`, Codex into read roots of its [read profile](#codex-read-profile) where it has one.
 - **Conformance suite.** `integrations/agents/headlessDrivers.conformance.test.ts` runs one parameterised outcome-level suite
   against a real fake CLI for every driver in `HEADLESS_DRIVERS` (valid, invalid, missing and duplicate structured
   output; abort; timeout; early exit; a bad model; the session id; and refusals for every capability graded `no`),
@@ -2359,9 +2359,9 @@ Each cell is a grade in `HEADLESS_CAPABILITIES` (`CapabilityGrade`): yes, no, or
 user reads ([Lockdown notes](#lockdown-notes)). Each "yes" for Codex was checked against codex-cli 0.166.0 and again on
 0.173.0, and Antigravity's runs ([over ACP](#the-acp-driver)) against agy 1.5.21, its edits against 1.5.24, and
 each kind of run again on 1.5.27; the findings are below. "Relaxed": Codex has every other part of
-the lockdown but, as the board runs it (`--sandbox read-only`), can't confine its file reads (a permission profile
-could, see below; #293 would use one). Its no-tools run is relaxed the same way: it is an isolated read-only run in an
-empty folder ([No-tools runs](#no-tools-runs)). Codex's `userMcp` is relaxed too: it can't match a pattern of tool names
+the lockdown but confines its file reads only on Linux, from codex-cli 0.180.0 on, in a run without the user's own MCP
+servers ([Confining Codex's reads](#codex-read-profile)). Its no-tools run is relaxed the same way: it is an isolated
+read-only run in an empty folder ([No-tools runs](#no-tools-runs)). Codex's `userMcp` is relaxed too: it can't match a pattern of tool names
 and keeps every server on an edit run; it runs such automations anyway, with the note
 ([Your own MCP servers](#your-own-mcp-servers)). The Copilot CLI's column is its driver's: the board doesn't offer it
 ([ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md)), so no operation runs on it.
@@ -2394,11 +2394,12 @@ and keeps every server on an edit run; it runs such automations anyway, with the
   `access: "none"`, on every provider. Claude Code runs that with no tools at all. A CLI that can't be started with
   none (Codex: even with its tool features disabled, code-mode `exec` and subagents stay, see below) gets it from the
   executor seam instead, never from the caller (`noToolsFallback`, `headlessExecutor.ts`): an isolated read-only run
-  (`--sandbox read-only --ignore-user-config --ignore-rules`, no web search or apps, `--ephemeral`) in an empty
-  folder the seam makes for it (`<brand>-no-tools-*`) and removes afterwards, whatever folder the caller passed, with
-  its run tools, extra tools, readable folders and the board's server dropped. Its `noTools` grade is relaxed: it can
-  still read the user's files and put them in its answer, and the run's detail says so. The prompts say "answer from
-  it alone, without reading files or running commands" (`NO_TOOLS_LINE`), which holds on both.
+  (`--sandbox read-only`, or the [read profile](#codex-read-profile), with `--ignore-user-config --ignore-rules`, no web
+  search or apps, `--ephemeral`) in an empty folder the seam makes for it (`<brand>-no-tools-*`) and removes afterwards,
+  whatever folder the caller passed, with
+  its run tools, extra tools, readable folders and the board's server dropped. Its `noTools` grade is relaxed: without the
+  read profile it can still read the user's files and put them in its answer, and the run's detail says so. The prompts
+  say "answer from it alone, without reading files or running commands" (`NO_TOOLS_LINE`), which holds on both.
 - **Structured output on Codex:** `--output-schema <file>`. Checked on codex-cli 0.166.0: Codex sends the schema as an
   OpenAI strict response format and holds the answer to it (asked for an enum value outside the schema and extra
   fields, it returned a conforming object). Strict mode refuses a schema whose objects don't say
@@ -2408,7 +2409,8 @@ and keeps every server on an edit run; it runs such automations anyway, with the
   converted schema to a temp folder outside the run's working folder and removes it when the run ends. The answer is
   the last `agent_message` item's text, parsed as JSON; one that isn't fails the run.
 - **Isolated read-only on Codex** (`readOnly`, and every untrusted run): `--sandbox read-only --ignore-user-config
---ignore-rules -c web_search="disabled" --disable apps`, plus `--ephemeral` for a run with nothing to resume (the
+--ignore-rules -c web_search="disabled" --disable apps` (on Linux the [read profile](#codex-read-profile) takes
+  `--sandbox read-only`'s place), plus `--ephemeral` for a run with nothing to resume (the
   board reviewer, Ask, import). Checked on codex-cli 0.166.0: the sandbox refused a write in the working folder
   ("Read-only file system", and `apply_patch` was rejected) and the shell had no network (`curl` couldn't resolve a
   host that the machine could). Two things sit outside the sandbox and are turned off: the model's hosted web search
@@ -2416,30 +2418,53 @@ and keeps every server on an edit run; it runs such automations anyway, with the
   its reviewer's read-only tool list without the board, `--strict-mcp-config` and `--setting-sources user`.
 - **Re-checked on codex-cli 0.173.0** (2026-12-05) with the isolated read-only arguments, in an empty folder with a
   scratch `CODEX_HOME`: structured output held to the schema, writes and the network were refused, reads outside the
-  folder were not (so `untrusted` stays relaxed), run tools served over MCP with a bearer token from a variable worked
+  folder were not, run tools served over MCP with a bearer token from a variable worked
   without approval, and `--ignore-user-config` kept a stdio server in `config.toml` from starting. Codex has no way to
   turn every tool off: disabling the shell still leaves code-mode `exec` and the `spawn_agent` subagent tools.
-- **Codex can't confine reads** with `--sandbox read-only`, so its `untrusted` is only relaxed
-  ([Lockdown notes](#lockdown-notes)): that sandbox read a file outside the working folder. A permission profile can, which is what Codex would need to gain the capability. Checked on
-  codex-cli 0.173.0 (2026-12-03, Linux, by hand with a scratch `CODEX_HOME`; #291), with a marker file in `~/.cache`
-  reached through symlinks in the working folder (named directly, the model refused on its own and never called the
-  tool):
-  - _Served tools alone: no._ `--disable shell_tool --disable unified_exec` removes the shell, and a run given an MCP
+- <a id="codex-read-profile"></a>**Confining Codex's reads.** `--sandbox read-only` reads every file the user can. A
+  [permission profile](https://developers.openai.com/codex/permissions) (a beta feature of Codex's) in its place holds
+  the run to named folders: `-c default_permissions="<brand>-confined-reads" -c
+'permissions.<brand>-confined-reads.filesystem={":minimal"="read", ":workspace_roots"="read"}'`
+  (`codexReadProfileArgs`; Codex refuses it beside `--sandbox`). Writes and the network stay off.
+  - **Which runs take it** (`codexCanConfineReads`, which the executor asks through the driver's `confinesReads` before
+    each run): isolated, untrusted and [no-tools](#no-tools-runs) runs on **Linux** with **codex-cli 0.180.0 or later**,
+    the version it was checked on, read from `codex --version`. macOS and Windows haven't been tried. A run with the
+    user's own MCP servers (a ticket import) never takes it: it keeps their `config.toml`, and OpenAI's docs say a
+    `sandbox_mode` in any config Codex loads makes it ignore the profile, without saying so.
+  - **Everything else keeps `--sandbox read-only`**, an unreadable version included (with a warning in the server's
+    log), and so the [note](#lockdown-notes). The grade stays relaxed for that reason: it can't tell which machine and
+    version a run will meet.
+  - **What it may read besides its folder** (`confinedReads`, `headlessExecutor.ts`). An isolated run, which reads the
+    user's own work: the job's `readDirs` (the task's screenshots) and, in a linked worktree, the git folder it shares
+    with its repository, without which every git command fails there. An untrusted run: neither. So git doesn't work in
+    a PR review on Codex on Linux; the diff comes from its [run tools](#run-tools), and its prompt says so. The sandbox
+    shows a folder only under the spelling it is given, so one reached through a link is given both ways.
+  - **The name matters.** Codex merges profiles of one name across its config layers, so a profile of the same name in
+    `/etc/codex/config.toml` would widen the board's.
+- **How that was checked** (codex-cli 0.180.0, Linux, 2026-12-27, by hand; #293): a marker text file and a marker image
+  in `~/.cache`, reached through symlinks in the working folder.
+  - Under the profile the shell's `cat`, `view_image` and a spawned subagent's `cat` all got "No such file or
+    directory", on every run, and Codex's session files name the profile for the run and its subagent. The same prompt
+    under `--sandbox read-only` read all three.
+  - The same held in a linked worktree with an HTTP MCP server (its token from a variable), `--output-schema` and
+    `--ephemeral`, all of which worked. With `--ephemeral` Codex can't spawn subagents at all, in either sandbox.
+  - It held with `sandbox_mode = "danger-full-access"` in the working folder's `.codex/config.toml`. Codex reads that file
+    only in a project the user trusts, and `--ignore-user-config` drops the trust as well.
+  - On this version the profile on the command line also won over a `sandbox_mode` in a trusted project, the user's config
+    and `/etc/codex/config.toml`, which is more than the docs promise. The first two are never loaded beside the profile.
+    The last one is, on a computer whose administrator made it, so check it again when Codex changes how profiles work.
+  - `codex sandbox` with the profile sees `/bin /dev /etc /lib /lib64 /proc /sbin /usr`, the working folder and Codex's
+    own helper folder under `~/.codex/tmp`: nothing else of the home folder, `auth.json` included.
+- **What didn't confine them** (codex-cli 0.173.0, 2026-12-03, Linux; #291), with the same kind of marker (named directly,
+  the model refused on its own and never called the tool):
+  - _Served tools alone._ `--disable shell_tool --disable unified_exec` removes the shell, and a run given an MCP
     server's list, search and read tools used them. But the run kept `view_image`, `spawn_agent` subagents,
     `apply_patch` and code-mode `exec` (the same list on three runs), and `view_image` read the image outside the
     folder. Code-mode `exec` itself has no `require`, `Deno` or `fetch`.
-  - _Answering its requests: no._ Over `codex app-server` with `approvalPolicy: "untrusted"` and a read-only sandbox,
+  - _Answering its requests._ Over `codex app-server` with `approvalPolicy: "untrusted"` and a read-only sandbox,
     `cat`, `ls` and `python3 -c` each sent `item/commandExecution/requestApproval` (with `commandActions` parsed as
     read, listFiles and unknown), and a `decline` held. But `view_image` asked nothing and read the image. With
     `"on-request"` nothing asked and everything read.
-  - _A permission profile: yes._ `-c default_permissions="<name>" -c
-'permissions.<name>.filesystem={":minimal"="read", ":workspace_roots"="read"}'` in place of `--sandbox` (Codex
-    refuses both at once; it works with `--ignore-user-config`). Under it the shell's `cat`, `view_image` and a spawned
-    subagent's `cat` all got "No such file or directory", in two runs, while the same prompt under `--sandbox
-read-only` read all three. `codex sandbox` with the profile sees only `/bin /dev /etc /lib /lib64 /proc /sbin
-/usr`, an empty `/tmp` and the working folder: no `/home` or `/run/user`, its own pid namespace, no DNS and no
-    writes. A path given `"none"` gets "Permission denied". A stdio MCP server's tools still ran under it; the board's HTTP
-    run-tools endpoint wasn't tried.
 - **Codex:** `codex exec --json --skip-git-repo-check --sandbox danger-full-access [--model <m>] [-c
 model_reasoning_effort=<effort>] -` (read-only runs use `--sandbox read-only`), prompt on stdin. Checked against
   codex-cli 0.166.0 (recorded output is in `integrations/fixtures/codex/`). Edit runs leave Codex's sandbox off. Its
@@ -2810,8 +2835,10 @@ no-tools run gets this tool and nothing else.
 
 A capability graded relaxed counts like a full one ([ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md)):
 the provider runs the operation by itself, with nothing for the user to accept or choose. Codex's `untrusted` is
-relaxed: it has the isolated read-only run but can't confine its file reads, so text anyone can write (a pull request,
-an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.
+relaxed: it has the isolated read-only run but confines its file reads only on Linux, from codex-cli 0.180.0 on, in a
+run without the user's own MCP servers ([Confining Codex's reads](#codex-read-profile)). In any other run, text anyone
+can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such
+as a review the board posts. The note names those cases; it is the same on every machine, so a confined run carries it too.
 The grade's note says so, in plain words, wherever it matters:
 
 - **On the provider:** its row in Settings → Providers shows the note once it is on (`relaxedNotes`,

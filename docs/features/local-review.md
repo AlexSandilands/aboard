@@ -220,8 +220,10 @@ and an isolated read-only run, not the untrusted lockdown.
 - **Structured output:** `--json-schema` makes Claude Code return the summary and findings as JSON, which
   the board records under the actor "board reviewer". The round's summary shows what the review cost.
 - **On Codex:** `codex exec --sandbox read-only --ignore-user-config --ignore-rules -c web_search="disabled"
-  --disable apps --ephemeral --output-schema <file>`. The sandbox blocks writes and the shell's network; it reads any
-  file, so the screenshots need no extra folder. The findings schema goes in strict form (`strictSchema`). Codex
+  --disable apps --ephemeral --output-schema <file>`. The sandbox blocks writes and the shell's network. On Linux a permission profile takes the
+  place of `--sandbox read-only` ([Confining Codex's reads](sail.md#codex-read-profile)): the reviewer then reads only the
+  checkout, the git folder a worktree shares with its repository (for `git diff` and `git log`) and the screenshots'
+  folder. Elsewhere it reads any file. The findings schema goes in strict form (`strictSchema`). Codex
   reports no cost.
 - **On Antigravity:** `agy acp` with its own config folder and an empty workspace, every call asking the board first
   ([The ACP driver](sail.md#the-acp-driver)). It reads the checkout through the board's folder tools

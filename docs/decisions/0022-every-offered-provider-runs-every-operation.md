@@ -1,7 +1,7 @@
 # 0022 A provider the board offers runs every operation by itself, or isn't offered
 
 Status: Accepted. The digest it names was removed in #E15. Which provider reads the user's own MCP servers was decided
-again on 2026-12-24 (#25).
+again on 2026-12-24 (#25). Codex confines its file reads in some runs since 2026-12-27 (#293).
 
 ## Context
 
@@ -39,8 +39,10 @@ end.
   provider counts like any other: typed models, preferred tiers, defaults and fallbacks, in the user's Providers
   order, with no preference for a fully locked-down provider on runs that read strangers' text. Its note is shown on
   the provider's card in Settings → Agents → Providers, and repeated where a run happens on it (the run's detail, the
-  import log, the review round). Nothing is accepted and nothing refuses. Codex's `untrusted` is relaxed: it can't
-  confine its file reads, so text anyone can write could make it put a local file into what it posts. This replaces
+  import log, the review round). Nothing is accepted and nothing refuses. Codex's `untrusted` is relaxed: it
+  confines its file reads only on Linux, from codex-cli 0.180.0 on, in a run without the user's own MCP servers (#293; it
+  couldn't at all when this was decided). In any other run, text anyone can write could make it put a local file into
+  what it posts, and the note names those runs. This replaces
   the rule that a warned provider runs an operation only when the user chose it for that operation.
 - **Grades stay internal.** They live in `HEADLESS_CAPABILITIES` so the resolver can route and the run can carry the
   note. No limit ids, nothing stored in settings.

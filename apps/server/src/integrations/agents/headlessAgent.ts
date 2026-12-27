@@ -174,6 +174,12 @@ export interface AgentArgsInput {
   ownMcp?: { url: string; configPath: string; token: boolean; hidden?: readonly string[] };
   /** Folders outside the working folder the run may read (e.g. a task's screenshots). */
   readDirs?: readonly string[];
+  /**
+   * The run's file reads are held to its working folder and `alsoRead`, on a CLI that can do that only sometimes
+   * (`HeadlessDriver.confinesReads`). The executor sets it; absent, the CLI's read-only sandbox reads every file the
+   * user can.
+   */
+  confinedReads?: { alsoRead: readonly string[] };
 }
 
 /** The environment variable a CLI that reads MCP tokens from its environment (Codex) is given the board's token in. */
@@ -436,6 +442,16 @@ export interface HeadlessDriver {
    * see as a second board (otherBoardNames). The executor puts them in `ownMcp.hidden`.
    */
   otherBoards?: (ctx: { userHome: string; cwd: string; url: string }) => Promise<string[]>;
+  /**
+   * Whether this run's file reads can be held to named folders, for a CLI where that depends on the machine and its
+   * version. The executor asks before each run and sets `confinedReads` on a yes. `version` is what `--version` prints,
+   * or null when it can't be read.
+   */
+  confinesReads?: (ctx: {
+    input: AgentArgsInput;
+    platform: NodeJS.Platform;
+    version: () => Promise<string | null>;
+  }) => Promise<boolean>;
   /** The CLI reads the output schema from a file (`outputSchemaPath`), which withDriverArgs writes in strict form. */
   schemaFile?: "strict";
   /** The argv for a run; the prompt goes over stdin. `sessionId` is ignored without `presetSessionId`. */

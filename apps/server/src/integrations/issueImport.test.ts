@@ -320,7 +320,7 @@ describe("issue import", () => {
     const done = await run(create(GH_URL).id);
     expect(done).toMatchObject({ title: outcome.title, import: { status: "done" } });
     expect(jobs[0]).toMatchObject({ provider: "codex", cli: "/opt/codex", model: "gpt-mini" });
-    expect(warnings.some((w) => w.includes("Codex can't confine its file reads"))).toBe(true);
+    expect(warnings.some((w) => w.includes("Codex can confine its file reads only on Linux"))).toBe(true);
     // Codex is the only provider on, so it runs the user's own MCP servers: the ticket reads there, with its list.
     const ticket = await run(create("PROJ-9").id);
     expect(ticket.import).toMatchObject({ status: "done" });

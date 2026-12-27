@@ -39,7 +39,7 @@ import { BRAND } from "./brand.ts";
 import type { ProviderSetting } from "./providers/providers.ts";
 
 const CODEX_NOTE =
-  "Codex can't confine its file reads, so text anyone can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.";
+  "Codex can confine its file reads only on Linux, with codex-cli 0.180.0 or later, in a run without your own MCP servers. In any other run, such as one on macOS or Windows or a ticket import, text anyone can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.";
 
 const on = (...ids: ProviderSetting["id"][]): ProviderSetting[] => ids.map((id) => ({ id, enabled: true }));
 
@@ -106,6 +106,11 @@ describe("the operation registry", () => {
     });
     expect(checkNeeds("codex", ["untrusted", "noTools"])).toEqual({ missing: [], relaxed: ["untrusted", "noTools"] });
     expect(needsNote("codex", ["noTools"])).toMatch(/^Codex can't be started with no tools, so a run that needs none/);
+    // Which runs could still read the user's files; the rest are confined (the server's codexCanConfineReads).
+    expect(needsNote("codex", ["noTools"])).toMatch(
+      /On macOS, Windows or codex-cli older than 0\.180\.0 it could still/,
+    );
+    expect(needsNote("codex", ["readOnly"])).toBeNull();
     // Over ACP, Antigravity is held to every lockdown in full, an edit's MCP tools included.
     expect(
       checkNeeds("antigravity", ["outputSchema", "readOnly", "untrusted", "noTools", "runTools", "userMcp"]),
@@ -507,7 +512,7 @@ describe("resolveOperationModel: picking a provider", () => {
     expect(resolveOperationModel("orchestrate", {}, typed({ provider: "codex", model: "gpt-5.5" }))).toMatchObject({
       ok: true,
       provider: "codex",
-      warning: expect.stringContaining("can't confine"),
+      warning: expect.stringContaining("can confine its file reads only on Linux"),
     });
     // The provider picked for the user's own MCP servers wins over a typed model on another.
     expect(
@@ -531,7 +536,11 @@ describe("resolveOperationModel: picking a provider", () => {
       {},
       settings({ operationModels: { prReview: { provider: "codex", model: "gpt-5.5" } } }),
     );
-    expect(pr).toMatchObject({ ok: true, provider: "codex", warning: expect.stringContaining("can't confine") });
+    expect(pr).toMatchObject({
+      ok: true,
+      provider: "codex",
+      warning: expect.stringContaining("can confine its file reads only on Linux"),
+    });
     expect(resolveOperationModel("orchestrate", {}, typed({ provider: "copilot-cli", model: "gpt-5.5" }))).toEqual({
       ok: false,
       reason: "Orchestrate is set to run gpt-5.5 on Copilot CLI, which can't run it yet.",

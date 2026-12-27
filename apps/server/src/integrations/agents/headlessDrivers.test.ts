@@ -9,6 +9,7 @@ import { agentArgs, BOARD_TOKEN_ENV, claudeDriver, keepsUserMcpServers, type Age
 import {
   antigravityDriver,
   codexArgs,
+  codexCanConfineReads,
   codexDriver,
   codexOwnMcpRefusal,
   codexSessionId,
@@ -220,6 +221,89 @@ describe("the Codex driver", () => {
     expect(both.filter((a) => a === "--ignore-user-config")).toHaveLength(1);
   });
 
+  describe("confining its file reads", () => {
+    const profile = `${BRAND.id}-confined-reads`;
+    const confinedReads = { alsoRead: ["/repo/.git", '/shots/a "b"'] };
+
+    it("takes a permission profile in place of the read-only sandbox, keeping the rest of the isolation", () => {
+      const args = codexArgs(input({ access: "read-only", isolated: true, ephemeral: true, confinedReads }));
+      expect(args).toEqual([
+        "exec",
+        "--json",
+        "--skip-git-repo-check",
+        "-c",
+        `default_permissions="${profile}"`,
+        "-c",
+        `permissions.${profile}.filesystem={":minimal"="read", ":workspace_roots"="read", "/repo/.git"="read", "/shots/a \\"b\\""="read"}`,
+        "--ignore-user-config",
+        "--ignore-rules",
+        "-c",
+        'web_search="disabled"',
+        "--disable",
+        "apps",
+        "--ephemeral",
+        "-",
+      ]);
+      const bare = codexArgs(input({ access: "read-only", untrusted: true, confinedReads: { alsoRead: [] } }));
+      expect(bare).toContain(`permissions.${profile}.filesystem={":minimal"="read", ":workspace_roots"="read"}`);
+      // Codex refuses the two together.
+      expect(bare).not.toContain("--sandbox");
+    });
+
+    it("never takes the profile in a run that edits or keeps the user's config, even when told to", () => {
+      const kept: Array<[Partial<AgentArgsInput>, string]> = [
+        [{ access: "edit" }, "danger-full-access"],
+        [{ access: "edit", isolated: true }, "danger-full-access"],
+        [{ access: "read-only" }, "read-only"],
+        [{ access: "read-only", untrusted: true, tools: ["mcp__jira__get_issue"], otherMcpServers: [] }, "read-only"],
+      ];
+      for (const [extra, sandbox] of kept) {
+        const args = codexArgs(input({ ...extra, confinedReads }));
+        expect(args[args.indexOf("--sandbox") + 1]).toBe(sandbox);
+        expect(args.join(" ")).not.toContain("default_permissions");
+      }
+    });
+
+    const can = (over: Partial<AgentArgsInput>, printed: string | null, platform: NodeJS.Platform = "linux") =>
+      codexCanConfineReads({
+        input: input({ access: "read-only", untrusted: true, ...over }),
+        platform,
+        version: () => Promise.resolve(printed),
+      });
+
+    it.each([
+      ["codex-cli 0.180.0", true],
+      ["codex-cli 0.180.1", true],
+      ["codex-cli 0.181.0-alpha.2", true],
+      ["codex-cli 1.0.0", true],
+      ["codex-cli 0.179.9", false],
+      ["codex-cli 0.99.0", false],
+      ["codex-cli 0.180.0-alpha.3", false],
+      ["something else 0.190.0", false],
+      ["", false],
+      [null, false],
+    ])("on Linux, with %j: %j", async (printed, expected) => {
+      expect(await can({}, printed)).toBe(expected);
+      expect(await can({ untrusted: false, isolated: true }, printed)).toBe(expected);
+    });
+
+    it("not on macOS or Windows, nor in a run that edits or keeps the user's config, without asking the version", async () => {
+      const version = vi.fn<() => Promise<string>>(() => Promise.resolve("codex-cli 0.180.0"));
+      const cases: Array<[NodeJS.Platform, Partial<AgentArgsInput>]> = [
+        ["darwin", { access: "read-only", untrusted: true }],
+        ["win32", { access: "read-only", untrusted: true }],
+        ["linux", { access: "edit" }],
+        ["linux", { access: "read-only" }],
+        ["linux", { access: "read-only", untrusted: true, tools: ["mcp__jira__get_issue"] }],
+      ];
+      for (const [platform, extra] of cases) {
+        expect(await codexCanConfineReads({ input: input(extra), platform, version })).toBe(false);
+      }
+      expect(version).not.toHaveBeenCalled();
+      expect(codexDriver.confinesReads).toBe(codexCanConfineReads);
+    });
+  });
+
   it("asks for structured output with the schema file withDriverArgs wrote, in strict form, then removes it", async () => {
     expect(codexArgs(input({ access: "read-only", outputSchemaPath: "/tmp/s.json" }))).toEqual(
       expect.arrayContaining(["--output-schema", "/tmp/s.json"]),
@@ -424,7 +508,7 @@ describe("choosing a driver", () => {
     expect(codexDriver.capabilities).toEqual({
       outputSchema: true,
       readOnly: true,
-      untrusted: { relaxed: expect.stringMatching(/^Codex can't confine its file reads/) },
+      untrusted: { relaxed: expect.stringMatching(/^Codex can confine its file reads only on Linux/) },
       noTools: { relaxed: expect.stringMatching(/^Codex can't be started with no tools/) },
       userMcp: { relaxed: expect.stringMatching(/^Codex holds a read-only run/) },
       budget: false,

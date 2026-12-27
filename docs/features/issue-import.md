@@ -49,8 +49,9 @@ and sends the run there as a task-less job; the machine runs its own CLI and ans
   be started with no tools, so the headless executor runs it read-only and isolated (`codex exec --sandbox read-only
   --ignore-user-config --ignore-rules -c web_search="disabled" --disable apps --ephemeral --output-schema <file>`,
   [No-tools runs](sail.md#no-tools-runs)), in an empty folder it makes for the run (Codex reads an `AGENTS.md`
-  from where it runs, so not the shared temp folder). Its sandbox can still read local files, so its untrusted lockdown
-  and its no-tools run are relaxed: it runs like any other provider, and its
+  from where it runs, so not the shared temp folder). Except on Linux, where a
+  [permission profile](sail.md#codex-read-profile) takes that sandbox's place, it can still read local files, so its
+  untrusted lockdown and its no-tools run are relaxed: it runs like any other provider, and its
   [note](sail.md#lockdown-notes) is in the model picker (which also says a tracker's issues are read by the provider that has its MCP server) and in the server log: an import has no run note to carry it. If the model can't run (import turned off, no provider that can, no machine connected that can take it, CLI missing, a failure), the task gets the
   issue's own title, its body cut to 4000 characters and its GitHub labels, and the import still succeeds.
 - **Ticket.** Only the model can read it, through the user's own MCP server for its system, on the provider

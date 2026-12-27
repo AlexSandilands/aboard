@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { BRAND, type AgentHarness } from "@repo/contracts";
 import { RUN_TOKEN_ENV, type HookSlice, type RunToolScope } from "../../mcp/runTokens.ts";
 import {
@@ -17,6 +17,8 @@ import {
   type MintedRunTools,
   type RunAgent,
 } from "./headlessAgent.ts";
+import { defaultRunGit, type RunGit } from "../backup/backup.ts";
+import { cliPath, executableVersion } from "./claudeCli.ts";
 import { headlessDriverFor, withDriverArgs } from "./headlessDrivers.ts";
 import { messageOf, type Logger } from "../util.ts";
 
@@ -79,6 +81,15 @@ export interface HeadlessExecutorDeps {
   userHome?: string;
   /** Resolves a harness to its driver; defaults to `headlessDriverFor`. */
   driverFor?: (harness: AgentHarness) => HeadlessDriver;
+  /**
+   * What a driver's CLI prints for `--version`, asked before a run whose lockdown depends on it (`confinesReads`).
+   * Defaults to the CLI itself, or to null beside a fake `runAgent`, where there is no CLI to ask.
+   */
+  cliVersion?: (driver: HeadlessDriver, cli: string | null) => Promise<string | null>;
+  /** The platform the runs are on; this process's by default. */
+  platform?: NodeJS.Platform;
+  /** Finds the git folder of a run's checkout (`sharedGitFolder`). */
+  runGit?: RunGit;
   log?: Logger;
 }
 
@@ -100,6 +111,36 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
   const driverFor = deps.driverFor ?? headlessDriverFor;
   const log = deps.log ?? console;
   const realProcess = deps.runAgent === undefined;
+  const platform = deps.platform ?? process.platform;
+  const runGit = deps.runGit ?? defaultRunGit;
+  const cliVersion =
+    deps.cliVersion ??
+    (realProcess
+      ? async (driver: HeadlessDriver, cli: string | null) =>
+          executableVersion(cliPath(cli, driver.command, driver.label), driver.label)
+      : () => Promise.resolve(null));
+
+  /**
+   * Holds the run's file reads to its folder where the driver can. The user's own input (isolated) may also be read
+   * against its history and pictures: the git folder a linked worktree shares with its repository, and the job's
+   * folders. An untrusted run gets neither, since that git folder holds more than the change it reads.
+   */
+  const confinedReads = async (
+    driver: HeadlessDriver,
+    job: HeadlessRunJob,
+    input: AgentArgsInput,
+    readDirs: readonly string[],
+  ): Promise<Pick<AgentArgsInput, "confinedReads">> => {
+    const version = () =>
+      cliVersion(driver, job.cli).catch((error: unknown) => {
+        log.warn(`[headless] couldn't read ${driver.label}'s version: ${messageOf(error)}`);
+        return null;
+      });
+    if (!(await driver.confinesReads?.({ input, platform, version }))) return {};
+    if (input.untrusted) return { confinedReads: { alsoRead: [] } };
+    const gitFolder = await sharedGitFolder(runGit, job.cwd);
+    return { confinedReads: { alsoRead: await bothSpellings([...(gitFolder ? [gitFolder] : []), ...readDirs]) } };
+  };
 
   /**
    * Mints a run's board-served tools: a token bound to the run and its scope, living a little longer than the run
@@ -208,6 +249,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
       const refusal =
         own && deps.userHome ? await driver.ownMcpRefusal?.({ input: argsInput, userHome: deps.userHome }) : null;
       if (refusal) throw new Error(refusal);
+      Object.assign(argsInput, await confinedReads(driver, job, argsInput, readDirs));
       const env: Record<string, string> = {
         ...job.env,
         ...mcpWaitEnv({
@@ -323,6 +365,25 @@ export function withServedTools(
     scope.result = { schema: job.input.outputSchema, box: { value: undefined, calls: 0 } };
   }
   return Object.keys(scope).length > 0 ? scope : null;
+}
+
+/**
+ * The git folder a linked worktree shares with its repository, outside `cwd`, or null. Only where `cwd` is the worktree
+ * itself (its `.git` is a file): any other checkout has its git folder inside, and an empty folder must not find the
+ * repository of a folder above it.
+ */
+async function sharedGitFolder(runGit: RunGit, cwd: string): Promise<string | null> {
+  const linked = await stat(join(cwd, ".git")).catch(() => null);
+  if (!linked?.isFile()) return null;
+  const found = await runGit(["rev-parse", "--git-common-dir"], cwd).catch(() => null);
+  const printed = found?.code === 0 ? found.stdout.trim() : "";
+  return printed ? resolve(cwd, printed) : null;
+}
+
+/** Each folder as it is named and, where a link leads to it, as it really is: a sandbox shows only what it is given. */
+async function bothSpellings(folders: readonly string[]): Promise<string[]> {
+  const real = await Promise.all(folders.map((folder) => realpath(folder).catch(() => folder)));
+  return [...new Set(folders.flatMap((folder, i) => [folder, real[i]!]))];
 }
 
 /** Whether a no-tools request on this driver takes the fallback: its CLI can't be started with no tools at all. */

@@ -1,7 +1,14 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENT_HARNESSES, BRAND, HEADLESS_CAPABILITIES, userMcpServers, type AgentHarness } from "@repo/contracts";
+import {
+  AGENT_HARNESSES,
+  BRAND,
+  HEADLESS_CAPABILITIES,
+  userMcpServers,
+  versionAtLeast,
+  type AgentHarness,
+} from "@repo/contracts";
 import { RUN_SERVER_NAME, RUN_TOKEN_ENV } from "../../mcp/runTokens.ts";
 import {
   BOARD_TOKEN_ENV,
@@ -65,7 +72,8 @@ const clip = (message: string) =>
  * That is the access a Claude Code edit run has too (Bash allowed outright); the push guard still refuses force, delete
  * and default-branch pushes, and only the prompt says not to run `gh pr merge`. Read-only runs keep the read-only
  * sandbox (no writes, no network for its shell); an isolated or untrusted one also drops the user's config and rules
- * and Codex's hosted web search and apps (codexIsolationArgs). The schema goes in a file (`--output-schema`), in
+ * and Codex's hosted web search and apps (codexIsolationArgs), and where it can has its file reads confined by a
+ * permission profile in place of that sandbox (codexReadProfileArgs). The schema goes in a file (`--output-schema`), in
  * strict mode. The effort is the config key `model_reasoning_effort` (`codex exec` has no flag for it). `-` reads the
  * prompt from stdin. Checked against codex-cli 0.166.0 (docs/features/sail.md#headless-drivers).
  */
@@ -78,13 +86,15 @@ export function codexArgs(input: AgentArgsInput): string[] {
   if (userTools && !edit && !input.otherMcpServers) {
     throw new Error("Codex can't run with your own MCP servers until the board has listed them (codex mcp list)");
   }
+  // Never beside the user's config, whoever set it: there the profile might not hold (codexCanConfineReads).
+  const confined = codexTakesReadProfile(input) ? input.confinedReads : undefined;
   return [
     "exec",
     "--json",
     // A task-less run works in an empty folder that isn't a repository.
     "--skip-git-repo-check",
-    "--sandbox",
-    edit ? "danger-full-access" : "read-only",
+    // One or the other: Codex refuses a profile beside `--sandbox`.
+    ...(confined ? codexReadProfileArgs(confined.alsoRead) : ["--sandbox", edit ? "danger-full-access" : "read-only"]),
     ...(isolated ? codexIsolationArgs({ keepConfig: userTools }) : []),
     ...(userTools
       ? codexUserMcpArgs(input.tools ?? [], { readOnly: !edit, otherServers: input.otherMcpServers ?? [] })
@@ -104,6 +114,54 @@ export function codexArgs(input: AgentArgsInput): string[] {
 /** A read-only run held apart from the user's setup: it drops their config (codexIsolationArgs). */
 const codexIgnoresUserConfig = (input: AgentArgsInput): boolean =>
   input.access !== "edit" && Boolean(input.isolated || input.untrusted);
+
+/** The first codex-cli release the read profile was checked on (docs/features/sail.md#headless-drivers). */
+const CODEX_READ_PROFILE_SINCE = "0.180.0";
+
+/**
+ * The profile's name. Codex merges profiles of one name across its config layers, a system-wide `/etc/codex/config.toml`
+ * included, so a common name could be widened by somebody's own profile.
+ */
+const CODEX_READ_PROFILE = `${BRAND.id}-confined-reads`;
+
+/**
+ * A read-only run without the user's config: OpenAI's docs say a `sandbox_mode` in any config Codex loads switches the
+ * profile off without a word, so a run that keeps the config (tools of the user's own MCP servers) never takes it.
+ */
+const codexTakesReadProfile = (input: AgentArgsInput): boolean =>
+  codexIgnoresUserConfig(input) && userMcpServers(input.tools, BRAND.id).length === 0;
+
+/**
+ * Whether `codex exec` can confine this run's file reads: on Linux, from the version it was checked on. A version that
+ * can't be read, or a pre-release of that first one, doesn't count.
+ */
+export async function codexCanConfineReads(ctx: {
+  input: AgentArgsInput;
+  platform: NodeJS.Platform;
+  version: () => Promise<string | null>;
+}): Promise<boolean> {
+  if (ctx.platform !== "linux" || !codexTakesReadProfile(ctx.input)) return false;
+  const found = /^codex-cli (\d+\.\d+\.\d+)(-\S+)?/.exec((await ctx.version())?.trim() ?? "");
+  if (!found) return false;
+  const [, release, pre] = found;
+  if (pre && release === CODEX_READ_PROFILE_SINCE) return false;
+  return versionAtLeast(release!.split(".").map(Number), CODEX_READ_PROFILE_SINCE);
+}
+
+/**
+ * A permission profile in place of `--sandbox read-only`: no writes and no network either, and the shell, `view_image`
+ * and subagents see only the system's own folders (`:minimal`), the working folder and `alsoRead`. Checked on codex-cli
+ * 0.180.0 on Linux (docs/features/sail.md#headless-drivers). JSON strings are valid TOML ones.
+ */
+function codexReadProfileArgs(alsoRead: readonly string[]): string[] {
+  const readable = [":minimal", ":workspace_roots", ...alsoRead].map((path) => `${JSON.stringify(path)}="read"`);
+  return [
+    "-c",
+    `default_permissions=${JSON.stringify(CODEX_READ_PROFILE)}`,
+    "-c",
+    `permissions.${CODEX_READ_PROFILE}.filesystem={${readable.join(", ")}}`,
+  ];
+}
 
 /** Whether the run puts the board's own server over the user's entry: one that keeps their config, without run tools. */
 const codexTakesOwnMcp = (input: AgentArgsInput): boolean =>
@@ -156,9 +214,10 @@ export function codexOwnMcpArgs(own: NonNullable<AgentArgsInput["ownMcp"]>): str
 /**
  * A read-only `codex exec` held apart from the user's setup: none of their `config.toml` (so none of their MCP
  * servers) or exec-policy rules, no hosted web search (a tool of the model's, outside the sandbox) and no apps
- * connector. Its read-only sandbox still reads any file the user can, so it isn't the untrusted lockdown. A run with
- * tools of the user's own MCP servers keeps the config (`keepConfig`), which is where those servers and their logins
- * are, and switches off every server it doesn't name instead (codexUserMcpArgs).
+ * connector. With `--sandbox read-only` it still reads any file the user can; the untrusted lockdown takes the read
+ * profile too (codexReadProfileArgs). A run with tools of the user's own MCP servers keeps the config (`keepConfig`),
+ * which is where those servers and their logins are, and switches off every server it doesn't name instead
+ * (codexUserMcpArgs).
  */
 export function codexIsolationArgs(opts: { keepConfig?: boolean } = {}): string[] {
   return [
@@ -272,6 +331,7 @@ export const codexDriver: ArgvHeadlessDriver = {
   parse: parseCodexOutput,
   sessionIdOf: codexSessionId,
   ownMcpRefusal: codexOwnMcpRefusal,
+  confinesReads: codexCanConfineReads,
   otherBoards: async ({ userHome, url }) => otherBoardNames(await codexConfigEntries(userHome), url),
 };
 

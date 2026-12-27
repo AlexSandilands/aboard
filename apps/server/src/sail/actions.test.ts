@@ -1624,7 +1624,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         outputSchema: { type: "object", properties: {} },
       });
       expect(jobs[0]!.command).toBe("codex");
-      expect(patches.some((p) => p.detail?.includes("Codex can't confine its file reads"))).toBe(true);
+      expect(patches.some((p) => p.detail?.includes("Codex can confine its file reads only on Linux"))).toBe(true);
     });
 
     it("runs a PR review on a Codex model typed for it, with the note in the run's detail", async () => {
@@ -1648,7 +1648,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(args).toEqual(
         expect.arrayContaining(["--sandbox", "read-only", "--ignore-user-config", "--ignore-rules"]),
       );
-      expect(patches.some((p) => p.detail?.includes("Codex can't confine its file reads"))).toBe(true);
+      expect(patches.some((p) => p.detail?.includes("Codex can confine its file reads only on Linux"))).toBe(true);
     });
 
     it("fails with the harness's own name", async () => {

@@ -492,7 +492,7 @@ export function repoPrPrompt(item: RepoPrData, skill: string): string {
     "",
     "## Read",
     "",
-    "1. `pr_overview`, `pr_files` and the whole diff with `pr_diff`. For delta and followup, focus on what changed since the base commit (`git log --oneline -20` in the checkout shows the history); changes that came in by merging the base branch aren't the author's and need no review.",
+    "1. `pr_overview`, `pr_files` and the whole diff with `pr_diff`. For delta and followup, focus on what changed since the base commit (`git log --oneline -20` in the checkout shows the history, unless your sandbox can't reach the repository's git folder); changes that came in by merging the base branch aren't the author's and need no review.",
     "2. Each issue it closes with `repo_issue`: its requirement and acceptance criteria are the spec. Then each open issue that mentions the PR: a bug reported against this change is a finding.",
     "3. The project's own docs in the checkout: AGENTS.md or CLAUDE.md and the docs index, the plan and design docs the issue points at, the decision records (a decisions folder or ledger) in the same area, and the standards for the code it changes.",
     "4. Every review thread with `pr_threads`, yours and other reviewers' (people, Copilot), with the replies.",

@@ -253,7 +253,7 @@ export interface ClaudeJob {
   signal?: AbortSignal;
 }
 
-const cliPath = (cli: string | null, command = "claude", label = "Claude Code"): string => {
+export const cliPath = (cli: string | null, command = "claude", label = "Claude Code"): string => {
   const exe = resolveExecutable(cli?.trim() || command);
   if (!exe) throw new Error(cli ? `${label} CLI not found at ${cli}` : `${label} CLI (${command}) not found on PATH`);
   return exe;
@@ -307,7 +307,7 @@ export async function claudeOutput(
   return result.stdout;
 }
 
-/** `<exe> --version` for any CLI (Claude Code, Copilot): the first line it prints. Throws when it can't run. */
+/** `<exe> --version` for any CLI (Claude Code, Codex, Copilot): the first line it prints. Throws when it can't run. */
 export async function executableVersion(exe: string, label?: string): Promise<string> {
   const result = await runCli(exe, ["--version"], { timeoutMs: VERSION_TIMEOUT_MS, ...(label ? { label } : {}) });
   if (result.code !== 0) throw new Error(result.stderr.trim() || `exited with code ${result.code}`);

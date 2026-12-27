@@ -125,9 +125,10 @@ one on **Skills**.
 **Rescan** asks every connected machine again. An offline machine shows its last report and how old it is, and one on an older
 version says it needs an update.
 
-Every provider you switch on runs every job it can. Where one keeps a safeguard only in part, its page says so. Codex can't
-confine its file reads, so text anyone can write (a pull request, an issue, a repository's files) could make it copy a local
-file into what it returns, such as a review the board posts.
+Every provider you switch on runs every job it can. Where one keeps a safeguard only in part, its page says so. Codex can
+confine its file reads only on Linux, with codex-cli 0.180.0 or later, in a run without your own MCP servers. In any other
+run, such as one on macOS or Windows or a ticket import, text anyone can write (a pull request, an issue, a repository's
+files) could make it copy a local file into what it returns, such as a review the board posts.
 
 ## Models
 

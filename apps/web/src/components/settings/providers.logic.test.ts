@@ -75,7 +75,7 @@ describe("the providers setting", () => {
 describe("a provider's notes", () => {
   it("tells the user where Codex keeps a lockdown only in part, and nothing for a provider that keeps them all", () => {
     expect(providerNotes("codex")).toEqual([
-      expect.stringMatching(/^Codex can't confine its file reads/),
+      expect.stringMatching(/^Codex can confine its file reads only on Linux/),
       expect.stringMatching(/^Codex can't be started with no tools/),
       expect.stringMatching(/^Codex holds a read-only run/),
     ]);

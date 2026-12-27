@@ -105,7 +105,7 @@ describe("choicePickerModel", () => {
     const codex = pr.tabs.find((t) => t.id === "codex")!;
     expect(codex.disabledReason).toBeNull();
     expect(codex.warning).toBe(
-      "Codex can't confine its file reads, so text anyone can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.",
+      "Codex can confine its file reads only on Linux, with codex-cli 0.180.0 or later, in a run without your own MCP servers. In any other run, such as one on macOS or Windows or a ticket import, text anyone can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.",
     );
     expect(pr.tabs.find((t) => t.id === "claude-code")!.warning).toBeNull();
     // Issue import's note is about GitHub issues; a tracker's are read where its MCP server is.

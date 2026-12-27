@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   BRAND,
@@ -14,7 +15,7 @@ import {
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSailRunner } from "../../sail/actions.ts";
 import { createRunTokens, RUN_SERVER_NAME, RUN_TOKEN_ENV, type RunToolScope } from "../../mcp/runTokens.ts";
-import { createGitFixture } from "../../test/gitRepo.ts";
+import { createGitFixture, git } from "../../test/gitRepo.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
 import { z } from "zod";
@@ -472,6 +473,100 @@ describe("the board's own MCP endpoint", () => {
     expect(codex!.join(" ")).toContain(`mcp_servers.${BRAND.id}.url="${BOARD.url}"`);
     expect(codex!.join(" ")).toContain(`mcp_servers.${BRAND.id}.bearer_token_env_var="${BOARD_TOKEN_ENV}"`);
     expect(codex!.join(" ")).not.toContain(BOARD.token);
+  });
+});
+
+describe("confining Codex's file reads", () => {
+  const answered = [
+    JSON.stringify({ type: "thread.started", thread_id: SESSION_ID }),
+    JSON.stringify({ type: "item.completed", item: { id: "i", type: "agent_message", text: "{}" } }),
+    JSON.stringify({ type: "turn.completed" }),
+  ].join("\n");
+  const setup = (version: () => Promise<string | null>, platform: NodeJS.Platform = "linux") => {
+    const seen: string[][] = [];
+    const warnings: string[] = [];
+    const executor = createHeadlessExecutor({
+      runAgent: async (job) => {
+        seen.push(job.args);
+        return answered;
+      },
+      cliVersion: version,
+      platform,
+      log: { ...console, warn: (message: string) => void warnings.push(message) },
+    });
+    const run = async (cwd: string, extra: Partial<AgentArgsInput>, readDirs: string[] = []) => {
+      await executor.run(codexDriver, {
+        cli: null,
+        cwd,
+        readDirs,
+        prompt: "p",
+        timeoutMs: 5_000,
+        input: { access: "read-only", sessionId: "", model: null, defaultBranch: null, ...extra },
+      });
+      return seen.at(-1)!;
+    };
+    return { run, warnings };
+  };
+  const tried = () => Promise.resolve("codex-cli 0.180.0");
+  /** The folders the profile lets the run read, or null when it runs in the read-only sandbox. */
+  const readable = (args: string[]): string[] | null => {
+    const table = args.find((arg) => arg.includes(".filesystem="));
+    expect(args.includes("--sandbox")).toBe(table === undefined);
+    return table ? [...table.matchAll(/("(?:[^"\\]|\\.)*")="read"/g)].map((m) => JSON.parse(m[1]!) as string) : null;
+  };
+  const OWN = [":minimal", ":workspace_roots"];
+
+  let fx: ReturnType<typeof createGitFixture>;
+  let worktree = "";
+  beforeEach(() => {
+    fx = createGitFixture();
+    worktree = join(fx.worktrees, "wt");
+    git(fx.checkout, "worktree", "add", "--quiet", worktree, "feature");
+  });
+  afterEach(() => fx.cleanup());
+
+  it("lets an isolated run read a linked worktree's shared git folder and its folders, and an untrusted one neither", async () => {
+    const { run } = setup(tried);
+    const shots = join(fx.root, "shots");
+    const isolated = readable(await run(worktree, { isolated: true }, [shots]))!;
+    expect(isolated.slice(0, 2)).toEqual(OWN);
+    expect(isolated).toContain(await realpath(join(fx.checkout, ".git")));
+    expect(isolated).toContain(shots);
+    // Nothing else of the repository: not its checkout, which holds files the change doesn't.
+    expect(isolated).not.toContain(fx.checkout);
+    expect(readable(await run(worktree, { untrusted: true }, [shots]))).toEqual(OWN);
+    // A checklist's draft is both, and what it reads is still anyone's.
+    expect(readable(await run(worktree, { isolated: true, untrusted: true }, [shots]))).toEqual(OWN);
+  });
+
+  it("adds no git folder for a checkout that has its own inside, or a folder that is only below one", async () => {
+    const { run } = setup(tried);
+    expect(readable(await run(fx.checkout, { isolated: true }))).toEqual(OWN);
+    const below = mkdtempSync(join(fx.checkout, "below-"));
+    expect(readable(await run(below, { isolated: true }))).toEqual(OWN);
+  });
+
+  it("confines a no-tools run to its empty folder, whatever the job named", async () => {
+    const { run } = setup(tried);
+    expect(readable(await run(worktree, { access: "none" }, ["/shots/1"]))).toEqual(OWN);
+    expect(readable(await run(worktree, { access: "none", untrusted: true }, ["/shots/1"]))).toEqual(OWN);
+  });
+
+  it("falls back to the read-only sandbox where the profile wasn't tried, or its version can't be read", async () => {
+    const old = setup(() => Promise.resolve("codex-cli 0.179.0"));
+    expect(readable(await old.run(worktree, { untrusted: true }))).toBeNull();
+    const mac = setup(tried, "darwin");
+    expect(readable(await mac.run(worktree, { untrusted: true }))).toBeNull();
+    const broken = setup(() => Promise.reject(new Error("no such file")));
+    expect(readable(await broken.run(worktree, { untrusted: true }))).toBeNull();
+    expect(broken.warnings).toEqual(["[headless] couldn't read Codex's version: no such file"]);
+  });
+
+  it("keeps the read-only sandbox for a run that keeps the user's config", async () => {
+    const { run } = setup(tried);
+    expect(readable(await run(worktree, {}))).toBeNull();
+    const ticket = { untrusted: true, tools: ["mcp__jira__get_issue"], otherMcpServers: [] };
+    expect(readable(await run(worktree, ticket))).toBeNull();
   });
 });
 
