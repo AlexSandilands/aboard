@@ -6,8 +6,8 @@ import { join } from "node:path";
 import type { Browser } from "playwright";
 import { BRAND } from "../../packages/contracts/src/brand.ts";
 import { CORTEX_GLOW, CORTEX_LOOK_CSS, cortexSky } from "../../packages/contracts/src/cortexLook/index.ts";
-import { FRAME, LENGTH, type Picture, pictureAt } from "./film.ts";
-import { FPS, type Take, type TakeName } from "./takes.ts";
+import { FRAME, LENGTH, type Picture, pictureAt, WINDOW } from "./film.ts";
+import { CORTEX_AT, FONT_CSS, FPS, type Take, type TakeName } from "./takes.ts";
 
 const root = new URL("../../", import.meta.url);
 /** The app's own mark, as its page names it. */
@@ -16,39 +16,39 @@ const icon = () => {
   const href = /<link rel="icon"[^>]*href="([^"]+)"/.exec(page)![1]!;
   return readFileSync(new URL(`apps/web/public${href}`, root), "utf8");
 };
-/** The README's one line about the product. */
-const tagline = () => /<strong>(.+?)\.?<\/strong>/.exec(readFileSync(new URL("README.md", root), "utf8"))![1]!;
 
 const html = () => `<!doctype html><html style="color-scheme:dark"><head><meta charset="utf-8"><style>
 ${CORTEX_LOOK_CSS}
+${FONT_CSS}
 :root{--canvas:#0a0a0a;--border:transparent}
 *{margin:0;box-sizing:border-box}
-body{width:${FRAME.width}px;height:${FRAME.height}px;overflow:hidden;position:relative;color:#f5f5f5;
-  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+body{width:${FRAME.width}px;height:${FRAME.height}px;overflow:hidden;position:relative;color:#f5f6f8;font-family:Geist}
 .sky{z-index:0}
-.layer{position:absolute;inset:0;overflow:hidden;transform-origin:50% 50%;will-change:transform}
-.layer img{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none}
-.shade{position:absolute;inset:auto 0 0}
-#shade-app{height:240px;background:linear-gradient(transparent,rgb(4 5 9 / .84) 48%,rgb(4 5 9 / .97) 70%)}
-#shade-space{height:150px;background:linear-gradient(transparent,rgb(4 6 11 / .86) 45%)}
-#caption{position:absolute;inset:auto 0 40px;text-align:center;font-size:54px;line-height:1.2;font-weight:600;letter-spacing:-.022em;white-space:nowrap}
-#search{position:absolute;left:50%;top:26px;width:520px;height:66px;margin-left:-260px;overflow:hidden;border-radius:18px;
-  border:1.5px solid rgb(255 255 255 / .16);background:#0b0d11}
+.map{position:absolute;inset:0;overflow:hidden}
+.map img{position:absolute;left:0;max-width:none}
+#window{position:absolute;left:${WINDOW.x}px;top:${WINDOW.y}px;width:${WINDOW.width}px;border-radius:14px;overflow:hidden;
+  box-shadow:0 0 0 1px rgb(255 255 255 / .13)}
+#window img{display:block;width:100%}
+#caption{position:absolute;left:${WINDOW.x}px;top:644px;font-size:40px;line-height:52px;font-weight:500;letter-spacing:-.035em;
+  white-space:pre;color:#8f9bb0}
+#caption span{display:inline-block}
+#caption .strong{color:#fff;font-weight:600}
+#search{position:absolute;left:50%;top:22px;width:300px;height:46px;margin-left:-150px;overflow:hidden;border-radius:13px;
+  border:1px solid rgb(255 255 255 / .17);background:#0b0d11}
 #search img{position:absolute;max-width:none}
-#flash{position:absolute;width:760px;height:760px;margin:-380px;border-radius:50%;
-  background:radial-gradient(circle,rgb(255 255 255 / .85),rgb(${CORTEX_GLOW.dark.join(" ")} / .6) 18%,rgb(${CORTEX_GLOW.dark.join(" ")} / .18) 42%,transparent 68%)}
-#end{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-bottom:16px}
-#end svg{width:148px;height:148px;filter:drop-shadow(0 0 44px rgb(${CORTEX_GLOW.dark.join(" ")} / .5))}
-#name{margin-top:26px;font-size:96px;line-height:1.1;font-weight:700;letter-spacing:-.035em}
-#line{margin-top:14px;font-size:38px;font-weight:500;letter-spacing:-.012em;color:#c4c8d0}
+#flash{position:absolute;left:${CORTEX_AT.x}px;top:${CORTEX_AT.y}px;width:560px;height:560px;margin:-280px;border-radius:50%;
+  background:radial-gradient(circle,rgb(255 255 255 / .8),rgb(${CORTEX_GLOW.dark.join(" ")} / .55) 16%,rgb(${CORTEX_GLOW.dark.join(" ")} / .16) 40%,transparent 68%)}
+#end{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:30px;
+  font-size:128px;line-height:1;font-weight:600;letter-spacing:-.045em}
+#end svg{width:124px;height:124px}
 </style></head><body>${cortexSky()}
-<div class="layer"><img></div><div class="layer"><img></div>
-<div id="flash"></div><div class="shade" id="shade-app"></div><div class="shade" id="shade-space"></div><div id="search"><img></div><div id="caption"></div>
-<div id="end">${icon()}<div id="name"></div><div id="line"></div></div></body></html>`;
+<div class="map"><img></div><div class="map"><img></div><div id="flash"></div>
+<div id="window"><img></div><div id="search"><img></div><div id="caption"></div>
+<div id="end">${icon()}<div id="name"></div></div></body></html>`;
 
 /** Runs in the page: draws one picture, its images decoded before it returns. */
-async function draw(args: { picture: Picture; takes: Record<TakeName, Take>; width: number; height: number }) {
-  const { picture, takes, width, height } = args;
+async function draw(args: { picture: Picture; takes: Record<TakeName, Take>; cortex: { x: number; y: number } }) {
+  const { picture, takes, cortex } = args;
   const el = (selector: string) => document.querySelector<HTMLElement>(selector)!;
   const show = async (img: HTMLImageElement, take: TakeName, frame: number) => {
     const src = `/${take}/${String(frame).padStart(5, "0")}.png`;
@@ -56,34 +56,41 @@ async function draw(args: { picture: Picture; takes: Record<TakeName, Take>; wid
     img.src = src;
     await img.decode();
   };
-  const layers = [...document.querySelectorAll<HTMLElement>(".layer")];
   await Promise.all(
-    layers.map(async (host, i) => {
-      const layer = picture.layers[i];
-      host.style.display = layer ? "" : "none";
-      if (!layer) return;
-      const { camera, window: w, take } = layer;
+    [...document.querySelectorAll<HTMLElement>(".map")].map(async (host, i) => {
+      const map = picture.maps[i];
+      host.style.display = map ? "" : "none";
+      if (!map) return;
       const img = host.querySelector("img")!;
-      await show(img, take, layer.frame);
-      const scale = width / camera.w;
-      img.style.width = `${takes[take].width}px`;
-      img.style.transform = `translate(${-camera.x * scale}px,${-camera.y * scale}px) scale(${scale})`;
-      host.style.transform = w ? `translate(${w.x - width / 2}px,${w.y - height / 2}px) scale(${w.scale})` : "";
-      host.style.borderRadius = w ? `${w.radius / w.scale}px` : "";
-      host.style.boxShadow = w && w.radius > 0 ? "0 0 0 1.5px rgb(255 255 255 / .16)" : "";
-      host.style.opacity = String(w?.alpha ?? 1);
-      const reach = w?.iris === undefined ? 0 : 38 + 62 * w.iris;
-      host.style.maskImage = reach
-        ? `radial-gradient(ellipse ${reach}% ${reach}% at 50% 41%, #000 40%, transparent 100%)`
-        : "";
+      await show(img, map.take, map.frame);
+      img.style.width = `${takes[map.take].width}px`;
+      // The take may have the map's own bar over it, which stays out of the picture.
+      img.style.top = `${-(takes[map.take].marks.map?.y ?? 0)}px`;
+      host.style.opacity = String(map.alpha);
+      host.style.maskImage =
+        map.reach === undefined
+          ? ""
+          : `radial-gradient(circle ${map.reach}px at ${cortex.x}px ${cortex.y}px, #000 55%, transparent)`;
     }),
   );
-  el("#shade-app").style.opacity = String(picture.shade.app);
-  el("#shade-space").style.opacity = String(picture.shade.space);
-  const caption = el("#caption");
-  caption.textContent = picture.caption?.text ?? "";
-  caption.style.opacity = String(picture.caption?.alpha ?? 0);
-  caption.style.transform = `translateY(${picture.caption?.rise ?? 0}px)`;
+  const host = el("#window");
+  const { window: app } = picture;
+  host.style.display = app ? "" : "none";
+  if (app) {
+    await show(host.querySelector("img")!, app.take, app.frame);
+    host.style.opacity = String(app.alpha);
+    host.style.transform = `translate(${app.x}px,${app.y}px) scale(${app.scale})`;
+  }
+  el("#caption").replaceChildren(
+    ...picture.caption.flatMap((word) => {
+      const span = document.createElement("span");
+      span.textContent = word.text;
+      span.className = word.strong ? "strong" : "";
+      span.style.opacity = String(word.alpha);
+      span.style.transform = `translateY(${word.drop * 100}%)`;
+      return [span, " "];
+    }),
+  );
   const search = el("#search");
   search.style.opacity = String(picture.search?.alpha ?? 0);
   if (picture.search) {
@@ -91,19 +98,15 @@ async function draw(args: { picture: Picture; takes: Record<TakeName, Take>; wid
     await show(img, "many", picture.search.frame);
     // The bar's search box, up to its text.
     const at = takes.many.marks.search!;
-    const scale = 66 / at.height;
+    const scale = 46 / at.height;
     img.style.width = `${takes.many.width * scale}px`;
-    img.style.left = `${-at.x * scale + 22}px`;
-    img.style.top = `${-at.y * scale}px`;
-    search.style.transform = `translateY(${picture.search.rise}px)`;
+    img.style.left = `${-at.x * scale + 8}px`;
+    img.style.top = `${-at.y * scale - 1}px`;
   }
-  const flash = el("#flash");
-  flash.style.opacity = String(picture.flash?.alpha ?? 0);
-  if (picture.flash) Object.assign(flash.style, { left: `${picture.flash.x}px`, top: `${picture.flash.y}px` });
+  el("#flash").style.opacity = String(picture.flash);
   const end = el("#end");
   end.style.opacity = String(picture.end?.alpha ?? 0);
-  end.style.transform = `scale(${picture.end?.scale ?? 1})`;
-  for (const words of ["#name", "#line"]) el(words).style.opacity = String(picture.end?.words ?? 0);
+  end.style.transform = `translateY(${picture.end?.rise ?? 0}px)`;
 }
 
 /**
@@ -118,7 +121,6 @@ export async function assemble(
   pages = 6,
 ): Promise<number> {
   const frames = Array.from({ length: Math.round(LENGTH * FPS) }, (_, i) => i);
-  const words = { name: BRAND.name, line: tagline() };
   const page = html();
   mkdirSync(dir, { recursive: true });
   const work = async (mine: number[]) => {
@@ -131,10 +133,10 @@ export async function assemble(
         : route.fulfill({ path: join(takesDir, pathname) });
     });
     await stage.goto("http://stage/");
-    await stage.evaluate((w) => {
-      document.querySelector("#name")!.textContent = w.name;
-      document.querySelector("#line")!.textContent = w.line;
-    }, words);
+    await stage.evaluate(async (name) => {
+      document.querySelector("#name")!.textContent = name;
+      await Promise.all([500, 600].map((weight) => document.fonts.load(`${weight} 40px Geist`)));
+    }, BRAND.name);
     const cdp = await context.newCDPSession(stage);
     // One ffmpeg a page, which numbers its frames from the first it is given.
     const scaler = spawn(
@@ -150,7 +152,7 @@ export async function assemble(
     // How it ended says why; what was still on its way to it does not.
     scaler.stdin.on("error", () => {});
     for (const n of mine) {
-      await stage.evaluate(draw, { picture: pictureAt(n / FPS, takes, FPS), takes, ...FRAME });
+      await stage.evaluate(draw, { picture: pictureAt(n / FPS, takes, FPS), takes, cortex: CORTEX_AT });
       const { data } = await cdp.send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true });
       if (!scaler.stdin.write(Buffer.from(data, "base64"))) {
         await Promise.race([done, new Promise((r) => scaler.stdin.once("drain", r))]);

@@ -23,7 +23,7 @@
 <br>
 
 <p align="center">
-  <img src=".github/assets/demo.gif" alt="A short film of the app: agents' work moves across a board of several projects, a plan ticks off step by step, and finishing one task lets Sail start the two that waited for it. The board then falls into Cortex, with four machines around it running agents, and the map pulls back to 240 machines, where a search for gpu finds seven" width="900" />
+  <img src=".github/assets/demo.gif" alt="A short film of the app: tasks move across a board of several projects, one task opens and its plan ticks off step by step, and finishing another lets Sail start the two that waited for it. The board then goes into Cortex, with four machines around it running agents; 240 machines light up around it, and a search for gpu finds seven" width="900" />
 </p>
 
 <br>

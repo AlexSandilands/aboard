@@ -41,6 +41,7 @@
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.2.4",
+    "@fontsource-variable/geist": "^6.0.0",
     "@types/node": "^24.19.4",
     "concurrently": "^10.0.7",
     "knip": "^6.49.0",

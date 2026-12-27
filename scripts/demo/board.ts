@@ -92,6 +92,13 @@ export async function setUpBoard(call: Call): Promise<Board> {
     if (!found) throw new Error(`no task "${title}" on the example board`);
     return found;
   };
+  // Long enough that the film can tick some of it off and still leave its agent at work.
+  const { phases } = await call<{ phases: { id: string; steps: { id: string }[] }[] }>(
+    "GET",
+    `/api/tasks/${task("Push notifications when an order ships").id}`,
+  );
+  const more = ["Let people mute them", "Test on a real phone"].map((title) => ({ title }));
+  await call("POST", `/api/phases/${phases[0]!.id}/steps`, { steps: more });
   const { machines } = await call<FleetResponse>("GET", "/api/fleet");
   return {
     call,

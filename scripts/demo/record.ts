@@ -4,7 +4,7 @@
  *   pnpm demo:record [--out <file.gif>] [--keep]
  *
  * It starts a sandbox of this checkout with the `showcase` board, takes pictures of the real app in headless Chromium
- * frame by frame (takes.ts), cuts them into the film with its camera moves and captions (film.ts, stage.ts), encodes that
+ * frame by frame (takes.ts), puts them together with the captions (film.ts, stage.ts), encodes that
  * (gif.ts) and stops the sandbox. It needs ffmpeg, and a minute or two. --out writes somewhere else than
  * .github/assets/demo.gif, and --keep leaves the takes and the film's frames behind, to look at.
  */
@@ -29,10 +29,9 @@ const keep = args.includes("--keep");
 
 /** What the encoder may do to each kind of scene, found by trying: as far as it goes unseen. */
 const LOOKS: Record<(typeof SCENES)[number]["look"], Omit<GifScene, "first">> = {
-  app: { still: 12, loss: 14, colours: 95, grain: 1 },
-  space: { still: 14, loss: 18, colours: 95, grain: 0.6 },
-  move: { still: 10, loss: 22, colours: 63, grain: 0.4 },
-  lines: { still: 10, loss: 30, colours: 31, grain: 0 },
+  app: { still: 8, loss: 9, colours: 255, grain: 1 },
+  space: { still: 11, loss: 14, colours: 127, grain: 0.8 },
+  move: { still: 9, loss: 14, colours: 127, grain: 0.6 },
 };
 
 const shell = process.platform === "win32";
