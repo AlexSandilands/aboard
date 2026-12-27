@@ -132,20 +132,20 @@ release it has just downloaded and checked, whose hidden command `join-here` mak
 3. `join-here <address> <code>` checks again, installs the service unless it runs this version already, and uses the code
    last. A step that fails before that leaves the code good for another try.
 
-| The computer                                                          | What the line does                                                                              |
-| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Has nothing                                                           | Installs and joins                                                                              |
-| Has the service, on this version                                      | Only joins; the runner isn't restarted                                                          |
-| Has the service, on an older version                                  | Updates it, keeping the service's settings (`withServiceSettings`), and joins                   |
-| Has the service, on a newer version                                   | Keeps that version and joins                                                                    |
-| Is a machine of this board already, at this address                   | Joins again as [the same machine](#joining-with-a-code)                                         |
-| Is one at another address, which still takes its credential | With a runner running, stops: nothing needs doing, or its credential is revoked first to change the address |
-| Is a machine of another board of this server | With a runner running, stops: it [works for every board there](#a-machine-for-several-boards) already |
-| Is either of those two, with no runner running | Installs or starts the service, which connects with the credential it has; the code isn't used |
-| Runs a runner that isn't the service's (the desktop app's)            | That one joins; nothing is installed beside it, and it is connected only while that runner runs |
-| Runs its own Cortex, or works for another server                      | Stops, and says how to end that first                                                           |
-| Can't have the service (no systemd session), or can't reach the board | Stops, and says why                                                                             |
-| Has runner data from a newer version, with no service of that version | Stops: [migrations only go forward](#updates)                                                   |
+| The computer                                                          | What the line does                                                                                          |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Has nothing                                                           | Installs and joins                                                                                          |
+| Has the service, on this version                                      | Only joins; the runner isn't restarted                                                                      |
+| Has the service, on an older version                                  | Updates it, keeping the service's settings (`withServiceSettings`), and joins                               |
+| Has the service, on a newer version                                   | Keeps that version and joins                                                                                |
+| Is a machine of this board already, at this address                   | Joins again as [the same machine](#joining-with-a-code)                                                     |
+| Is one at another address, which still takes its credential           | With a runner running, stops: nothing needs doing, or its credential is revoked first to change the address |
+| Is a machine of another board of this server                          | With a runner running, stops: it [works for every board there](#a-machine-for-several-boards) already       |
+| Is either of those two, with no runner running                        | Installs or starts the service, which connects with the credential it has; the code isn't used              |
+| Runs a runner that isn't the service's (the desktop app's)            | That one joins; nothing is installed beside it, and it is connected only while that runner runs             |
+| Runs its own Cortex, or works for another server                      | Stops, and says how to end that first                                                                       |
+| Can't have the service (no systemd session), or can't reach the board | Stops, and says why                                                                                         |
+| Has runner data from a newer version, with no service of that version | Stops: [migrations only go forward](#updates)                                                               |
 
 The script exits with an error when the machine hasn't joined. The version is the board's own, so a board run from source
 has no line: its window shows the `connect` command only. `brandEnv("RELEASE_URL")` on the board puts `--base-url` in the line
