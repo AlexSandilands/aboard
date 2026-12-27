@@ -1,4 +1,5 @@
 import { customAutomationKey, isOnMode, type SailSetting } from "@repo/contracts";
+import type { Changes } from "../db/repos/changes.ts";
 import type { Repos } from "../db/repos/index.ts";
 import type { SailCustomRepo } from "../db/repos/sailCustom.ts";
 import type { SailSettingsRepo } from "../db/repos/sailSettings.ts";
@@ -21,7 +22,7 @@ import { isServersSetting, isUsersSetting } from "./settingOwners.ts";
 /** The repos of the server's database that hold what every board shares. */
 export interface SharedRepos {
   /** Moves with every change to that database (db/repos/changes.ts). */
-  changes: () => string | null;
+  changes: Changes;
   settings: SettingsRepo;
   /** Its rows are Sail's switches for every project; a project's or an epic's own are its board's. */
   sailSettings: SailSettingsRepo;

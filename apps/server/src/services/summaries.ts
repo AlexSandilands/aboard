@@ -239,9 +239,10 @@ export function* readSummaries(repos: Repos): Pieces<void> {
   const records = listTasks(repos);
   for (let i = 0; i < records.length; i += AT_ONCE) {
     yield;
+    const there = keptNow(repos)?.tasks;
+    const missing = records.slice(i, i + AT_ONCE).flatMap((r) => (there?.has(r.id) ? [] : [r.id]));
     // As it is now: the task may have changed since it was listed, or gone.
-    const some = records.slice(i, i + AT_ONCE).map((r) => r.id);
-    assembleSummaries(repos, repos.tasks.getMany(some));
+    if (missing.length > 0) assembleSummaries(repos, repos.tasks.getMany(missing));
   }
 }
 
