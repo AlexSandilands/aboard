@@ -381,7 +381,9 @@ text when both are present.
   tokens on models with no price ([token-usage.md](token-usage.md)).
 - `update_step` takes `images`, absolute paths of screenshots on the agent's machine, which its runner reads and sends along (up to 10): they are stored
   with the task and appended to the step's notes as image tokens, all or none
-  ([attachments.md](attachments.md#how-it-works)). The result says how many were attached.
+  ([attachments.md](attachments.md#how-it-works)). `captions` beside it says what each image shows, one per image in the
+  same order, or the call is refused; `images` stays a list of plain paths, which is how a runner reads it. The result
+  says how many were attached.
 - `get_session_transcript` returns a header with the session's totals, then one page of up to 20,000 characters of
   one-line entries and the `offset` to call again with when more follows (`renderTranscript`). Credential-shaped text
   is redacted first ([agent-sessions.md](agent-sessions.md#transcripts)). Cortex reads the session on the machine it

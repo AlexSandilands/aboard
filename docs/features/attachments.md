@@ -1,6 +1,6 @@
 # Pasted images
 
-Board task: #117.
+Board tasks: #117, #332 (the Screenshots section).
 
 A screenshot of a bug is often the best description of it. Paste or drop an image into a task's text and it is
 stored on the board and written into the text as a pill; agents get its file path from `get_task`.
@@ -12,7 +12,7 @@ stored on the board and written into the text as a pill; agents get its file pat
 - **In the text:** a token, `![name](attachment:<id>)`. The editor ([rich-editor.md](rich-editor.md)) shows it as
   the same small pill with the name as rendered text does. Thumbnails of the images the text refers to sit under
   rendered text, and under the editor only when it falls back to a plain textarea (which shows the token). A click
-  on either opens the image in a preview dialog. In the task window ([board-layout](board-layout.md#the-task-window))
+  on either opens the image in a preview dialog, where a step's images can be [stepped through](#the-screenshots-section). In the task window ([board-layout](board-layout.md#the-task-window))
   the description and plan context show each image in place instead, at most the column's width
   (`InlineAttachment`, falling back to the pill if it fails to load), and step screenshots get larger thumbnails.
 - **While it uploads:** the rich editor shows an "Uploading image…" pill (a node that writes no Markdown), swapped
@@ -42,10 +42,33 @@ stored on the board and written into the text as a pill; agents get its file pat
   `AttachmentsService.uploadFromPaths` reads each file, takes the type from its leading bytes (the file name is
   not trusted) and applies the same rules as an upload: PNG, JPEG, GIF or WebP, up to 5 MB, signature checked.
   Every path is checked before any is stored, so one bad path attaches nothing. Each image's token is appended
-  to the step's notes, which is what shows its thumbnail under the step. The server doesn't shrink images, so a
+  to the step's notes, which is what shows its thumbnail under the step. `captions`, one per image in the same order,
+  is written as the token's name in place of the file name; a list of another length is refused before anything is
+  stored. The server doesn't shrink images, so a
   file over 5 MB is refused with a message to save it as JPEG or WebP or scale it down; agents are told to do that
   up front. Cortex can't read an agent's files, so a call made to it directly answers `NEEDS_RUNNER`; on a machine the
   runner reads them and sends them along (below).
+
+## The Screenshots section
+
+A task's screenshots are shown together near the top of its panel and window, so a UI change can be looked over in
+Review without starting the app.
+
+- **What is in it.** `planScreenshots` (`packages/contracts/src/screenshots.ts`) lists the images in the plan steps'
+  notes, each once: first those of steps whose title says screen capture or screenshot, then the rest in plan order.
+  Nothing is stored for it. Images in the description and plan context are left out, since they are usually the bug.
+- **Captions.** `imageCaption` shows the token's name as written, or a file name tidied ("menu-open.jpg" reads "Menu
+  open").
+- **When it shows.** Once the plan has a screenshot, and on a task labelled `ui` in Review with none, folded and reading
+  "No screenshots attached" (`sectionApplies`). An image whose file isn't there keeps its place, with the words
+  below.
+- **The large view** (`ImagePreviewDialog`) opens at the image clicked and steps through the rest with its buttons or
+  the arrow keys, stopping at each end, with the caption and "2 of 5" (`imagePreview.logic.ts`). The thumbnails under a
+  step open it on that step's images; any other image opens alone.
+- **On the card,** in Review only, a small image mark gives the count (`TaskSummary.screenshots`, counted from the plan
+  the summary already reads).
+
+`pnpm sandbox --seed screenshots` has a task in each state.
 
 ## In the launch dialogs
 
@@ -114,7 +137,7 @@ A row whose ids aren't ids is never turned into a path. See [backup.md](backup.m
   type, size and signature. Agents that attach screenshots shrink them themselves (JPEG or WebP at a sensible
   width); the server refuses what is over the cap rather than re-encoding it.
 - **A token in the text, not a column.** The text stays the one source of what is shown where, and it travels
-  through copy and backups unchanged.
+  through copy and backups unchanged. Captions are the token's name for the same reason.
 - **Launch images beside the prompt, not in it.** The prompt goes to an agent as written, and a token there would
   mean nothing to it; T3 and the path lines are how agents get them.
 - **Project launches leave images unclaimed.** Giving them to each planned task would copy one screenshot onto many
@@ -125,6 +148,8 @@ A row whose ids aren't ids is never turned into a path. See [backup.md](backup.m
 | File                                                 | What it does                                                  |
 | ---------------------------------------------------- | ------------------------------------------------------------- |
 | `packages/contracts/src/attachments.ts`              | Token helpers, accepted types, limits                         |
+| `packages/contracts/src/screenshots.ts`              | A plan's screenshots in order, captions, what counts as UI work |
+| `apps/web/src/components/task/ScreenshotsSection.tsx` | The Screenshots section                                      |
 | `apps/server/src/services/attachments.ts`            | Upload (also from file paths), read, claim, resolve and claim a launch's images, delete files, sweep |
 | `apps/server/src/http/routes/attachments.ts`         | `POST /api/attachments`, `GET /api/attachments/:id`           |
 | `apps/server/src/db/migrations/024_task_attachments.sql` | The table                                                 |

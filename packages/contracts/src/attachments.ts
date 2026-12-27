@@ -31,7 +31,7 @@ const TOKEN = /!\[([^\]\n]*)\]\(attachment:([0-9a-f-]{36})\)/g;
 
 /** The Markdown an attachment is written into the text as. */
 export const attachmentToken = (id: string, alt = "image"): string =>
-  `![${alt.replace(/[[\]\n]/g, " ").trim() || "image"}](attachment:${id})`;
+  `![${alt.replace(/[[\]\\\s]+/g, " ").trim() || "image"}](attachment:${id})`;
 
 /** The ids of the attachments a text refers to, in order of first appearance. */
 export function attachmentIdsIn(text: string | null | undefined): string[] {
