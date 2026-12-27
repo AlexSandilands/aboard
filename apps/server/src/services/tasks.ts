@@ -706,7 +706,7 @@ export function createTasksService(
         if (!source || input.title !== undefined) linkTitleKeys(task.id, task.title, actor);
         // Images pasted into the new-task box were uploaded before the task existed.
         deps.attachments.claim(task.id, description);
-        if (opts.runOn) service.setRunOn(task.id, opts.runOn, actor);
+        if (opts.runOn) service.setRunOn(task.id, opts.runOn, actor, { notSetUp: true });
         return task.id;
       });
       return service.detail(id);
@@ -1035,7 +1035,7 @@ export function createTasksService(
         const next =
           (runOn === null || runOn === RUN_HERE || runOn === ANY_MACHINE) && !fixed
             ? runOn
-            : deps.projects.machineChoice(current.projectId, runOn);
+            : deps.projects.machineChoice(current.projectId, runOn, { notSetUp: opts.notSetUp ?? false });
         if (next === current.runOn) return;
         repos.tasks.update({ ...current, runOn: next, updatedAt: nowIso() });
         const list = machineListOf(next);

@@ -104,26 +104,20 @@ export function machineRef(ctx: AppContext, value: string, opts: { any?: boolean
 }
 
 /**
- * The machine a new task of the project is made with, asked before it is made. One that is refused (the project isn't
- * set up there) doesn't fail the call: the task is made on no machine, and `note` says so. It never follows its epic or
- * project instead, which could start it on a machine the user didn't name.
+ * What to say of the machines a new task is made with, asked before it is made. Ones the project isn't set up on don't
+ * fail the call, and stay the task's choice: it waits for one of them, and no other machine takes it. Throws when the
+ * project can never run there (it is a folder on another machine).
  */
-export function newTaskRunOn(
-  ctx: AppContext,
-  projectId: string,
-  runOn: string | null,
-): { runOn: string | null; note: string } {
-  if (runOn === null) return { runOn, note: "" };
+export function newTaskMachineNote(ctx: AppContext, projectId: string, runOn: string | null): string {
+  if (runOn === null) return "";
+  const { projects } = ctx.services;
+  projects.machineChoice(projectId, runOn, { notSetUp: true });
   try {
-    ctx.services.projects.machineChoice(projectId, runOn);
-    return { runOn, note: "" };
+    projects.machineChoice(projectId, runOn);
+    return "";
   } catch (error) {
     if (!(error instanceof AppError)) throw error;
-    const why = error.message.replace(/[.\s]+$/, "");
-    return {
-      runOn: RUN_HERE,
-      note: ` Its machine wasn't set: ${why}. So it is on no machine, and starts nowhere until one is chosen.`,
-    };
+    return ` ${error.message.replace(/[.\s]+$/, "")}. The task waits for that, and runs nowhere else meanwhile.`;
   }
 }
 
@@ -169,8 +163,7 @@ export function machineHint(ctx: AppContext, task: TaskSummary): string | null {
     );
   }
   return (
-    `No machine: the task has none to run on${where.source === "task" ? "" : " and its project has no default"}, so it ` +
-    "can't start. Ask the user which " +
+    "No machine: the task has none to run on and its project has no default, so it can't start. Ask the user which " +
     "machine it should run on, or whether the board should pick a ready one each time (Any machine, or only some), " +
     'then call update_task(machine: "<name>" or "any"), or with machines or exceptMachines for several; never pick ' +
     "one yourself. Connected: " +

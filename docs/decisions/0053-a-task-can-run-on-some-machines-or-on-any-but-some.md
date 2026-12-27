@@ -30,7 +30,7 @@ said that it existed.
   the epic's or project's choice, unlike a single machine that was removed: the owner said which machines may run it, and
   the next choice down may be one they left out. A machine whose install is replaced is replaced in lists too.
 - **Only these is refused only when the project is known not to be set up on any of them.** Otherwise the pick skips those
-  that aren't, and says why.
+  that aren't, and says why. A new task an agent makes keeps them and waits, as losing the choice could start it elsewhere.
 - **Reviews and fixes stay on the machine that holds the task.** For a task no machine holds, only its machines count.
 - **The owner can move a task to a machine outside its list.** The list says where the board may send it.
 - **An agent on a machine the task's own list leaves out can't take the task**, as with a task set to another machine. An

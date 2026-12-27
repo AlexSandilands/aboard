@@ -1212,7 +1212,8 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
   (`machineProjects.state`, from the machine's last status in memory). A machine that can't say (`unknown`: one without
   `checkouts`, one not heard from since Cortex started) is allowed, and so is any machine for a project with no
   repository; the hand-over finds out. A project keyed by a folder on a machine
-  ([projects by machine and folder](cortex.md#projects-by-machine-and-folder)) runs there only. Re-saving the choice a
+  ([projects by machine and folder](cortex.md#projects-by-machine-and-folder)) runs there only. A task an agent makes keeps the
+  machines the user named without the folder, and waits for it (`notSetUp`). Re-saving the choice a
   task or project already has isn't checked.
 - **Locked once a machine has it.** A task that a machine holds, or that is Done, keeps its Run on (CONFLICT,
   `runOnLocked`): it stays until it is finished, pulled back or [reassigned](#reassigning-a-task).

@@ -21,7 +21,7 @@ import {
   machineField,
   machineHint,
   machinesField,
-  newTaskRunOn,
+  newTaskMachineNote,
   type MachineArgs,
 } from "../machineNames.ts";
 import { openRoundInstructions } from "./reviews.ts";
@@ -201,11 +201,11 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
     (args) =>
       run(async () => {
         requireWritingProject(args);
-        const named = newTaskMachine(ctx, args);
+        const runOn = newTaskMachine(ctx, args);
         const { project, created } = writingProject(services, args, passedOn);
         if (args.targetBranch) await ctx.integrations.checkTargetBranch(project.id, args.targetBranch);
         const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
-        const place = newTaskRunOn(ctx, project.id, named);
+        const waits = newTaskMachineNote(ctx, project.id, runOn);
         const task = services.tasks.create(
           {
             projectId: project.id,
@@ -223,12 +223,12 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
             ...(args.cameFrom ? { cameFrom: args.cameFrom } : {}),
             actor: actor(args.actor),
           },
-          { runOn: place.runOn },
+          { runOn },
         );
         const hint = machineHint(ctx, services.tasks.summary(task.id));
         const where = task.parent ? ` in epic ${taskLabel(task.parent)}` : "";
         return textResult(
-          `${newProjectNotice(project, created, "this task")}Added ${taskLabel(task)} "${task.title}" to Backlog in ${project.title}${where}.${needsApprovalNote(task)}${note}${place.note}${hint ? `\n\n${hint}` : ""}`,
+          `${newProjectNotice(project, created, "this task")}Added ${taskLabel(task)} "${task.title}" to Backlog in ${project.title}${where}.${needsApprovalNote(task)}${note}${waits}${hint ? `\n\n${hint}` : ""}`,
         );
       }),
   );
@@ -287,11 +287,11 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
             "create_task needs a plan (phases or markdown). Use add_to_backlog for unplanned work.",
           );
         }
-        const named = newTaskMachine(ctx, args);
+        const runOn = newTaskMachine(ctx, args);
         const { project, created } = writingProject(services, args, passedOn);
         if (args.targetBranch) await ctx.integrations.checkTargetBranch(project.id, args.targetBranch);
         const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
-        const place = newTaskRunOn(ctx, project.id, named);
+        const waits = newTaskMachineNote(ctx, project.id, runOn);
         const task = services.tasks.create(
           {
             projectId: project.id,
@@ -311,12 +311,12 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
             ...(args.cameFrom ? { cameFrom: args.cameFrom } : {}),
             actor: actor(args.actor),
           },
-          { runOn: place.runOn },
+          { runOn },
         );
         return taskResult(
           ctx,
           task.id,
-          `${newProjectNotice(project, created, "this task")}Created task ${taskLabel(task)} in ${project.title}.${note}${place.note}`,
+          `${newProjectNotice(project, created, "this task")}Created task ${taskLabel(task)} in ${project.title}.${note}${waits}`,
           { planningHints: true, passedOn },
         );
       }),

@@ -926,8 +926,9 @@ export function createProjectsService(
       });
     },
 
-    machineChoice(projectId, runOn) {
-      return machineChoice(repos, runOn, { project: get(projectId), checkout: hooks.checkout ?? unknownCheckout });
+    machineChoice(projectId, runOn, { notSetUp = false } = {}) {
+      const checkout = notSetUp ? unknownCheckout : (hooks.checkout ?? unknownCheckout);
+      return machineChoice(repos, runOn, { project: get(projectId), checkout });
     },
 
     update(id, input) {

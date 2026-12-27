@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { approvingFrom, machineListValue, taskLabel, type TaskStatus } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { reviewOnMachine } from "../fleet/cortex/reviewOnMachine.ts";
 import { createReviewFallbacks } from "../integrations/reviewFallbacks.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
@@ -112,6 +112,41 @@ describe("move_task from an agent on a machine", () => {
     const follows = planned();
     expect((await move(follows, "in_progress")).isError).toBe(false);
     expect(holder(follows)).toBe("engine");
+  });
+
+  it("can't take a new task made for other machines, though its project isn't set up on them", async () => {
+    const { board, services, project, machine, laptop, move, holder } = await setup();
+    const studio = services.fleet.add({
+      instanceId: randomUUID(),
+      name: "studio",
+      routes: [{ kind: "socket" as const, deviceId: "device-studio" }],
+    });
+    const { machineProjects } = board.integrations;
+    const state = machineProjects.state.bind(machineProjects);
+    vi.spyOn(machineProjects, "state").mockImplementation((machineId, projectId) =>
+      machineId === laptop.id || machineId === studio.id ? "not-set-up" : state(machineId, projectId),
+    );
+    const make = createMachineToolCaller(board.app, board);
+    for (const machines of [["laptop", "studio"], ["laptop"]]) {
+      for (const [name, extra] of [
+        ["create_task", plan],
+        ["add_to_backlog", {}],
+      ] as const) {
+        const args = { projectId: project.id, title: "Theirs", machines, ...extra };
+        const made = await make({ name, arguments: args, actor: "claude" }, machine.id);
+        expect(made.isError ?? false).toBe(false);
+        const id = services.tasks.resolveId(/#\d+/.exec(made.text)![0]);
+        if (name === "add_to_backlog") services.plans.setPlan(id, plan, "user");
+        // Approved, so only its machines stand in the way.
+        asOwner(() => services.approvals.approve(id, services.tasks.summary(id).gate!.version ?? ""));
+        const status = services.tasks.summary(id).status;
+        const moved = await move(id, "in_progress");
+        expect(moved.isError).toBe(true);
+        expect(moved.text).toContain(`is set to run on ${machines.join(" or ")}, not on engine`);
+        expect(services.tasks.summary(id).status).toBe(status);
+        expect(holder(id)).toBeNull();
+      }
+    }
   });
 
   it("still moves a task the machine can't take, and says why it has none", async () => {
