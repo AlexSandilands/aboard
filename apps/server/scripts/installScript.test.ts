@@ -17,6 +17,7 @@ import {
   BRAND,
   JOIN_HERE_COMMAND,
   JOIN_ONLY_EXIT_CODE,
+  JOIN_ONLY_FLAG,
   SERVER_CHECKSUMS,
   SERVER_LAUNCHER_NAME,
   brandEnv,
@@ -185,7 +186,8 @@ describe.skipIf(platform === null)("install-runner.sh --join", () => {
   it("joins with a runner that isn't the service's from the download, and keeps none of it", () => {
     const { run, root, home, asked } = published({ check: JOIN_ONLY_EXIT_CODE });
     expect(run("--join", BOARD, CODE).status).toBe(0);
-    expect(asked()).toEqual([CHECK, JOIN]);
+    // Told not to install: the service would run a release that is deleted next.
+    expect(asked()).toEqual([CHECK, `${JOIN_HERE_COMMAND} ${JOIN_ONLY_FLAG} ${BOARD} ${CODE}`]);
     expect([existsSync(root), existsSync(join(home, ".local", "bin"))]).toEqual([false, false]);
     const expired = published({ check: JOIN_ONLY_EXIT_CODE, joins: 1 });
     expect(expired.run("--join", BOARD, CODE).status).toBe(1);

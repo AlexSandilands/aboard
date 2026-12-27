@@ -74,9 +74,11 @@ export const runnerConnectCommand = ({ url, code }: JoinTarget): string =>
 
 /**
  * The launcher's command `install-runner.sh --join` leaves the decisions to (apps/server/src/osService/joinHere.ts):
- * `--check <url>` says whether this computer may join, changing nothing, and `<url> <code>` joins it.
+ * `--check <url>` says whether this computer may join, changing nothing, and `<url> <code>` joins it. With
+ * `JOIN_ONLY_FLAG` first it never installs: the release that runs it is deleted afterwards.
  */
 export const JOIN_HERE_COMMAND = "join-here";
+export const JOIN_ONLY_FLAG = "--only";
 
 /** What its `--check` exits with where a runner runs that isn't the service's: that one joins, and nothing is installed. */
 export const JOIN_ONLY_EXIT_CODE = 3;
@@ -215,7 +217,7 @@ if [ -n "$join_url" ]; then
   "$release/bin/${launcher}" ${JOIN_HERE_COMMAND} --check "$join_url" </dev/null || answer=$?
   if [ "$answer" = ${JOIN_ONLY_EXIT_CODE} ]; then
     answer=0
-    "$release/bin/${launcher}" ${JOIN_HERE_COMMAND} "$join_url" "$join_code" </dev/null || answer=$?
+    "$release/bin/${launcher}" ${JOIN_HERE_COMMAND} ${JOIN_ONLY_FLAG} "$join_url" "$join_code" </dev/null || answer=$?
     undo
     exit "$answer"
   fi

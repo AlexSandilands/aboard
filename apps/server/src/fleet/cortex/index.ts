@@ -19,6 +19,7 @@ import {
   MachineStatus,
   MachineUpdateState,
   compareReleaseVersions,
+  runnerInstallCommand,
   countAgents,
   machineProtocolCompatible,
   machineWait,
@@ -793,6 +794,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
         machines: fleet()
           .list()
           .map((machine) => compose(machine, agents)),
+        version: BRAND.version,
+        installCommand: runnerInstallCommand(BRAND.version, { baseUrl: deps.releaseUrl }),
         releaseUrl: deps.releaseUrl,
         releaseAvailable,
         providersInUse: providersInUse(deps.services()),

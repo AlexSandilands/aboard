@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { BRAND, JOIN_ONLY_EXIT_CODE, ServiceSwitches } from "@repo/contracts";
+import { BRAND, JOIN_ONLY_EXIT_CODE, JOIN_ONLY_FLAG, ServiceSwitches } from "@repo/contracts";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { openDatabase } from "../db/database.ts";
 import type { StoredConnection } from "../fleet/runner/connectionFile.ts";
@@ -28,7 +28,15 @@ const connectionTo = (instanceId: string, url = URL): StoredConnection => ({
 interface Computer {
   platform?: NodeJS.Platform;
   /** The runner that answers here, and whether the background service runs it. */
-  runner?: { version: string; service: boolean } | null;
+  runner?: {
+    version: string;
+    service: boolean;
+    /** From before runners connect by themselves. */ tooOld?: boolean;
+  } | null;
+  /** The service runs, though the runner that answers may not be its own; as `runner.service` unless said. */
+  serviceActive?: boolean;
+  /** What `pgrep` exits with for the service's process: 0 while something runs on it. */
+  pgrep?: number;
   connection?: StoredConnection | null;
   switches?: Partial<ServiceSwitches>;
   /** This computer's own Cortex answers. */
@@ -50,6 +58,7 @@ interface Computer {
 /** A computer in some state: records what changed it, in order. */
 function computer(state: Computer = {}) {
   let runner = state.runner ?? null;
+  let active = state.serviceActive ?? runner?.service ?? false;
   let connection = state.connection ?? null;
   let switches = ServiceSwitches.parse(state.switches ?? {});
   const changes: string[] = [];
@@ -68,12 +77,16 @@ function computer(state: Computer = {}) {
       if (state.fails?.some((prefix) => line.startsWith(prefix))) return { status: 1, stdout: "", stderr: "No bus" };
       if (/ restart | bootstrap /.test(line)) {
         changes.push("service started");
+        active = true;
         runner = { version: BRAND.version, service: true };
       }
-      if (line.includes("is-active")) return { status: 0, stdout: runner?.service ? "active" : "inactive", stderr: "" };
+      if (line.includes("is-active")) return { status: 0, stdout: active ? "active" : "inactive", stderr: "" };
+      if (line.includes("MainPID")) return { status: 0, stdout: active ? "100\n" : "0\n", stderr: "" };
+      if (command === "pgrep")
+        return { status: args.at(-1) === "100" ? (state.pgrep ?? 1) : 2, stdout: "", stderr: "" };
       // The agent itself, not the user's desktop session.
       if (/launchctl print .*\//.test(line) && line.includes(`${BRAND.id}.runner`)) {
-        return { status: runner?.service ? 0 : 113, stdout: "", stderr: "" };
+        return { status: active ? 0 : 113, stdout: "\tstate = running\n\tpid = 100\n", stderr: "" };
       }
       return { status: 0, stdout: "yes", stderr: "" };
     },
@@ -83,6 +96,7 @@ function computer(state: Computer = {}) {
     exists: (path) => files.has(path),
     readFile: (path) => files.get(path) ?? null,
     runnerUrl: async () => (runner ? RUNNER : null),
+    runnerPid: async () => (runner ? (runner.service ? 100 : 200) : null),
     cortexUrl: async () => (state.cortex ? "http://127.0.0.1:4319" : null),
     switches: () => switches,
     setSwitches: (next) => {
@@ -117,7 +131,7 @@ function computer(state: Computer = {}) {
       return 0;
     },
     connection: () => connection,
-    runnerVersion: async () => runner?.version ?? null,
+    runner: async () => (runner ? { version: runner.version, connects: !runner.tooOld } : null),
     dataRefusal: () => state.dataRefusal ?? null,
     disconnect: "`connect stop`",
     cortexPort: 4319,
@@ -138,15 +152,46 @@ describe("a computer that may join", () => {
     expect(changes).toEqual(["service started", JOINED]);
   });
 
-  it("only joins where this version's service runs already, and starts an older one again on it", async () => {
-    const same = computer({ runner: { version: BRAND.version, service: true } });
-    expect(await same.check()).toBe(0);
-    expect(await same.joins()).toBe(0);
-    expect(same.changes).toEqual([JOINED]);
-    const older = computer({ runner: { version: "0.0.0-old", service: true } });
-    expect(await older.joins()).toBe(0);
-    expect(older.changes).toEqual(["service started", JOINED]);
+  it.each<[string, Computer, string]>([
+    ["this version", { runner: { version: BRAND.version, service: true } }, "installed beside it"],
+    // Whether or not runs are going on: starting it again would end them, for a code that may turn out expired.
+    [
+      "an older version",
+      { runner: { version: "0.0.0-old", service: true }, pgrep: 0 },
+      `updates it to ${BRAND.version}`,
+    ],
+  ])("only joins where the service runs %s, which isn't started again", async (version, state, line) => {
+    const { check, joins, changes, lines } = computer(state);
+    expect(await check()).toBe(0);
+    expect(await joins()).toBe(0);
+    expect(changes).toEqual([JOINED]);
+    expect(lines.join("\n").includes(line)).toBe(version === "an older version");
+    const expired = computer({ ...state, code: "expired" });
+    expect(await expired.joins()).toBe(1);
+    expect(expired.changes).toEqual([JOINED]);
   });
+
+  it.each<NodeJS.Platform>(["linux", "darwin"])(
+    "gets a runner too old to connect by itself updated first on %s, once nothing runs on it",
+    async (platform) => {
+      const old = { platform, runner: { version: "0.0.0-old", service: true, tooOld: true } };
+      const idle = computer(old);
+      expect(await idle.check()).toBe(0);
+      expect(await idle.joins()).toBe(0);
+      expect(idle.changes).toEqual(["service started", JOINED]);
+      // Something runs, or there is no pgrep to tell.
+      for (const pgrep of [0, 127]) {
+        const busy = computer({ ...old, pgrep });
+        expect(await busy.check()).toBe(1);
+        expect(await busy.joins()).toBe(1);
+        expect(busy.changes).toEqual([]);
+        expect(busy.lines.at(-1)).toContain("Paste the line again when nothing does");
+        expect(busy.lines.at(-1)).toContain(
+          platform === "linux" ? "`systemctl --user stop " : "`launchctl bootout gui/501/",
+        );
+      }
+    },
+  );
 
   it("joins with a runner that isn't the service's, and installs nothing beside it", async () => {
     // The desktop app's, of a version of its own.
@@ -155,6 +200,43 @@ describe("a computer that may join", () => {
     expect(await app.joins()).toBe(0);
     expect(app.changes).toEqual([JOINED]);
     expect(app.lines.join("\n")).toContain("no background service is installed");
+  });
+
+  it.each<[string, Computer, string]>([
+    ["switched off", { switches: { runner: false } }, "stays switched off"],
+    ["waiting for it to end", {}, "the background service's takes over"],
+  ])("joins with the app's runner while the service runs with its own %s", async (_, state, line) => {
+    const { check, joins, changes, lines, switches } = computer({
+      ...state,
+      runner: { version: "0.0.0-app", service: false },
+      serviceActive: true,
+    });
+    expect(await check()).toBe(JOIN_ONLY_EXIT_CODE);
+    expect(await joins()).toBe(0);
+    expect(changes).toEqual([JOINED]);
+    expect(switches().runner).toBe(state.switches?.runner ?? true);
+    expect(lines.join("\n")).toContain(line);
+  });
+
+  it("keeps the service's runner that was switched off and is still ending its runs", async () => {
+    const { check, joins, changes, switches } = computer({
+      runner: { version: BRAND.version, service: true },
+      switches: { runner: false },
+    });
+    expect(await check()).toBe(0);
+    expect(await joins()).toBe(0);
+    expect(changes).toEqual(["switches", JOINED]);
+    expect(switches().runner).toBe(true);
+  });
+
+  it("installs nothing when it may only join and the app's runner has gone since the check", async () => {
+    const { deps, changes, lines } = computer();
+    expect(await runJoinHereCommand([JOIN_ONLY_FLAG, URL, CODE], deps)).toBe(1);
+    expect(changes).toEqual([]);
+    expect(lines.at(-1)).toContain("the code wasn't used");
+    const app = computer({ runner: { version: "0.0.0-app", service: false } });
+    expect(await runJoinHereCommand([JOIN_ONLY_FLAG, URL, CODE], app.deps)).toBe(0);
+    expect(app.changes).toEqual([JOINED]);
   });
 
   it("may work for the same board already, and joins it again", async () => {
@@ -287,6 +369,11 @@ describe("a computer that may not join", () => {
       },
       "already works for another board",
     ],
+    [
+      "has the app's runner, which is too old to connect by itself",
+      { runner: { version: "0.0.0-app", service: false, tooOld: true } },
+      "too old to join by itself. Update it",
+    ],
     ["has data a newer version wrote", { dataRefusal: "A newer version has run here." }, "A newer version"],
     ["has no systemd for the user", { fails: ["systemctl --user show-environment"] }, "systemd doesn't answer"],
     ["is a Mac without a desktop session", { platform: "darwin", fails: ["launchctl print gui/"] }, "desktop session"],
@@ -320,7 +407,7 @@ describe("a join that goes wrong", () => {
 
   it("refuses arguments it doesn't know", async () => {
     const { deps, changes } = computer();
-    for (const args of [[], [URL], ["--check"], [URL, CODE, "more"]]) {
+    for (const args of [[], [URL], ["--check"], [URL, CODE, "more"], [JOIN_ONLY_FLAG, "--check", URL]]) {
       expect(await runJoinHereCommand(args, deps)).toBe(2);
     }
     expect(changes).toEqual([]);

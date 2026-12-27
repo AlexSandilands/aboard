@@ -17,14 +17,8 @@ import {
 } from "@repo/contracts";
 import { defaultHomeDir, serviceRunnerHome } from "../config.ts";
 import { runningServer } from "../serverFile.ts";
-import {
-  LAUNCHD_LABEL,
-  launchdPlist,
-  serviceEnvironment,
-  systemdUnit,
-  type ServiceFile,
-  type ServiceSpec,
-} from "./definitions.ts";
+import { LAUNCHD_LABEL, type ServiceFile, type ServiceSpec } from "./definitions.ts";
+import { serviceFileOf, withServiceSettings } from "./installedService.ts";
 import { keptEnv } from "./keptEnv.ts";
 import { readSwitches, writeSwitches } from "./switches.ts";
 
@@ -59,6 +53,8 @@ export interface ServiceDeps {
   readFile(path: string): string | null;
   /** The URL of the runner answering on the data dir, or null (none, or a board there). */
   runnerUrl(): Promise<string | null>;
+  /** The process that runner is in, or null when none answers. */
+  runnerPid(): Promise<number | null>;
   /** The URL of the Cortex answering on this computer's Cortex data dir, whoever started it, or null. */
   cortexUrl(): Promise<string | null>;
   switches(): ServiceSwitches;
@@ -80,11 +76,7 @@ function spec(deps: ServiceDeps, command: string[]): ServiceSpec {
   return { command: [...command, SERVICE_FLAG], environment, logFile: join(deps.dataDir, "logs", "runner.log") };
 }
 
-function serviceFile(deps: ServiceDeps, command: string[]): ServiceFile {
-  const s = spec(deps, command);
-  if (deps.platform === "darwin") return launchdPlist(s, deps.userHome);
-  return systemdUnit(s, deps.env.XDG_CONFIG_HOME || join(deps.userHome, ".config"));
-}
+const serviceFile = (deps: ServiceDeps, command: string[]): ServiceFile => serviceFileOf(spec(deps, command), deps);
 
 /** The service file's path, which doesn't depend on the command. */
 const servicePath = (deps: ServiceDeps) => serviceFile(deps, []).path;
@@ -130,6 +122,35 @@ export function serviceRunning(deps: ServiceDeps): boolean {
     return deps.run("launchctl", ["print", `${launchdTarget(deps)}/${LAUNCHD_LABEL}`]).status === 0;
   }
   return deps.run("systemctl", ["--user", "is-active", SYSTEMD_UNIT]).stdout.trim() === "active";
+}
+
+/** The command that stops the service and leaves it installed, with its settings. */
+export const stopCommand = (deps: ServiceDeps): string =>
+  deps.platform === "darwin"
+    ? `launchctl bootout ${launchdTarget(deps)}/${LAUNCHD_LABEL}`
+    : `systemctl --user stop ${SYSTEMD_UNIT}`;
+
+/** The service's process, which holds the servers it runs; null when it isn't running, or the OS doesn't say. */
+export function servicePid(deps: ServiceDeps): number | null {
+  const found =
+    deps.platform === "darwin"
+      ? /^\s*pid = (\d+)$/m.exec(
+          deps.run("launchctl", ["print", `${launchdTarget(deps)}/${LAUNCHD_LABEL}`]).stdout,
+        )?.[1]
+      : deps.run("systemctl", ["--user", "show", SYSTEMD_UNIT, "--property=MainPID", "--value"]).stdout;
+  return Number(found?.trim()) || null;
+}
+
+/**
+ * Whether the runner that answers is the service's, by itself or inside its Cortex. The service runs on with its runner
+ * switched off, and waits while the desktop app's is on the same data dir, so that it runs says nothing of whose it is.
+ */
+export async function runnerIsServices(deps: ServiceDeps): Promise<boolean> {
+  if (!serviceRunning(deps)) return false;
+  const [service, runner] = [servicePid(deps), await deps.runnerPid()];
+  if (service !== null && runner !== null) return service === runner;
+  const switches = deps.switches();
+  return switches.runner || switches.cortex;
 }
 
 /**
@@ -411,7 +432,11 @@ function switchOf(args: string[]): { part: ServicePart; on: boolean; now: boolea
   return flags.length === 0 || now ? { part: part.data, on: state === "on", now } : null;
 }
 
-export async function runServiceCommand(args: string[], deps: ServiceDeps = defaultDeps()): Promise<number> {
+/** An install gives the service this shell's settings; the other commands are about the service that is there. */
+const depsFor = ([command]: string[]): ServiceDeps =>
+  defaultDeps(command === "install" ? process.env : withServiceSettings());
+
+export async function runServiceCommand(args: string[], deps: ServiceDeps = depsFor(args)): Promise<number> {
   const [command, ...flags] = args;
   const dryRun = flags.includes("--dry-run");
   const cortex = flags.includes("--cortex");
@@ -450,18 +475,6 @@ function currentServerCommand(env: NodeJS.ProcessEnv): string[] | null {
   return script?.endsWith(".mjs") ? [process.execPath, script] : null;
 }
 
-/**
- * The environment with the settings the installed service was given, where it has none of its own: a computer that joins
- * again from a bare shell then keeps the runner, and so the machine, it has.
- */
-export function withServiceSettings(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const contents = readIfThere(servicePath(defaultDeps(env)));
-  const kept = Object.entries(contents === null ? {} : keptEnv(serviceEnvironment(contents))).filter(
-    ([key]) => !env[key],
-  );
-  return { ...env, ...Object.fromEntries(kept) };
-}
-
 const readIfThere = (path: string): string | null => (existsSync(path) ? readFileSync(path, "utf8") : null);
 
 export function defaultDeps(env: NodeJS.ProcessEnv = process.env): ServiceDeps {
@@ -471,7 +484,7 @@ export function defaultDeps(env: NodeJS.ProcessEnv = process.env): ServiceDeps {
   const cortexDir = env[brandEnv("CORTEX_HOME")] ?? defaultHomeDir("cortex");
   const answering = async (dir: string, role: ServerRole) => {
     const running = await runningServer(dir);
-    return running?.health.role === role ? running.url : null;
+    return running?.health.role === role ? running : null;
   };
   return {
     platform: process.platform,
@@ -497,8 +510,9 @@ export function defaultDeps(env: NodeJS.ProcessEnv = process.env): ServiceDeps {
     removeFile: (path) => rmSync(path, { force: true }),
     exists: existsSync,
     readFile: readIfThere,
-    runnerUrl: () => answering(dataDir, "runner"),
-    cortexUrl: () => answering(cortexDir, "cortex"),
+    runnerUrl: async () => (await answering(dataDir, "runner"))?.url ?? null,
+    runnerPid: async () => (await answering(dataDir, "runner"))?.pid ?? null,
+    cortexUrl: async () => (await answering(cortexDir, "cortex"))?.url ?? null,
     switches: () => readSwitches(dataDir),
     setSwitches: (switches) => writeSwitches(dataDir, switches),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

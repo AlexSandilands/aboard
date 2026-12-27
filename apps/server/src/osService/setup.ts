@@ -14,7 +14,8 @@ import {
 import { oldBoardHomeOf, serviceConfigs, serviceRunnerHome } from "../config.ts";
 import { connectCommand, defaultDeps as connectDeps, runConnectCommand } from "../cli/connect.ts";
 import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
-import { runServiceCommand } from "./cli.ts";
+import { defaultDeps as serviceDeps, runServiceCommand } from "./cli.ts";
+import { withServiceSettings } from "./installedService.ts";
 import { readSwitches, writeSwitches } from "./switches.ts";
 
 // `<id>-server setup`: the first run on a computer without the desktop app (docs/guide/install.md#without-the-desktop-app),
@@ -189,7 +190,8 @@ export async function runSetupCommand(args: string[], deps: SetupDeps = defaultD
 }
 
 function defaultDeps(): SetupDeps {
-  const env = process.env;
+  // Its install then leaves the service the runner, and so the machine, it has.
+  const env = withServiceSettings();
   const runnerHome = serviceRunnerHome(env);
   const boardHome = oldBoardHomeOf(env);
   return {
@@ -205,14 +207,14 @@ function defaultDeps(): SetupDeps {
         }
       : null,
     out: (line) => console.log(line),
-    service: (args) => runServiceCommand(args),
+    service: (args) => runServiceCommand(args, serviceDeps(env)),
     // The service's runner, which never goes by `RUNNER_HOME`: it is the one that has to find the connection.
     connect: (args) => runConnectCommand(args, connectDeps(serviceConfigs(env).runner)),
     connectedTo: () => {
       const connection = createConnectionFile(runnerHome).read();
       return connection ? { name: connection.board.name, url: connection.url } : null;
     },
-    disconnect: connectCommand("stop", runnerHome, env),
+    disconnect: connectCommand("stop", runnerHome),
     cortexPort: Number(env[brandEnv("CORTEX_PORT")]) || DEFAULT_CORTEX_PORT,
     switches: () => readSwitches(runnerHome),
     setSwitches: (switches) => writeSwitches(runnerHome, switches),

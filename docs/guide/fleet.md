@@ -19,8 +19,9 @@ A machine always connects to the board, never the other way round, so it works f
 
 The window then says which machine has joined. Not the one you meant? Click **Remove** there.
 
-You can paste it on a machine that has the runner already: it updates the runner if it is older than the board, and
-connects it. When a machine can't join, because it runs its own board or works for another server, the line says so, says
+You can paste it on a machine that has the runner already: it connects that one and ends nothing that runs on it. A runner
+older than the board then [updates](#version-and-updates) once its runs have finished. One from before 0.17 has to update
+before it can connect, so with runs going on there, the line asks you to paste it again later. When a machine can't join, because it runs its own board or works for another server, the line says so, says
 how to end that, and installs nothing. A machine that already works for this server, at another of its addresses or for
 another of its boards, needs no code: the line says so, or starts its runner if none is running there. If something fails
 before the code is used, put it right and paste the same line again; the line says when you need a new code.

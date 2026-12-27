@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import {
   BRAND,
   DEFAULT_RUNNER_PORT,
@@ -14,8 +14,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultHomeDir, runnerCommandConfig, serviceConfigs, type Config } from "../config.ts";
 import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
+import { serviceFileOf } from "../osService/installedService.ts";
 import { runSetupCommand } from "../osService/setup.ts";
-import { runConnectCommand } from "./connect.ts";
+import { connectCommand, runConnectCommand } from "./connect.ts";
+import { runShareSessionsCommand } from "./shareSessions.ts";
 
 // Which runner's folder `connect` works on. What it does with a board is in fleet/runner/outward.test.ts.
 
@@ -29,6 +31,7 @@ beforeEach(() => {
   for (const key of ["HOME", "PORT", "RUNNER_HOME", "RUNNER_PORT", "BIND", "ROLE", "TOKEN"]) {
     vi.stubEnv(brandEnv(key), undefined);
   }
+  vi.stubEnv("XDG_CONFIG_HOME", undefined);
   said.length = 0;
   vi.spyOn(console, "log").mockImplementation((line: string) => void said.push(line));
 });
@@ -78,6 +81,58 @@ describe("the runner connect is about", () => {
     expect(() => place({ HOME: old })).toThrow(`Unset ${brandEnv("HOME")}`);
   });
 });
+
+describe.skipIf(process.platform === "win32")(
+  "from a bare shell, with the service installed in a folder of its own",
+  () => {
+    let own: string;
+    beforeEach(() => {
+      own = join(user, "own");
+      const environment = { PATH: "/usr/bin", [brandEnv("HOME")]: own, [brandEnv("PORT")]: "4555" };
+      const at = { platform: process.platform, userHome: homedir(), env: {} };
+      const file = serviceFileOf({ command: ["/opt/x"], environment, logFile: "/l" }, at);
+      mkdirSync(dirname(file.path), { recursive: true });
+      writeFileSync(file.path, file.contents);
+    });
+
+    it("is about the service's runner, unless the shell names another", () => {
+      expect(runnerCommandConfig()).toMatchObject({ homeDir: own, port: 4555 });
+      // So the plain command is the one to say, and to name the folder where it goes elsewhere.
+      expect(connectCommand("stop", own)).toBe(`\`${SERVER_LAUNCHER_NAME} connect stop\``);
+      expect(connectCommand("stop", defaultHomeDir("runner", user))).toContain("set to");
+      vi.stubEnv(brandEnv("PORT"), "4600");
+      expect(runnerCommandConfig()).toMatchObject({ homeDir: own, port: 4600 });
+      const named = join(user, "named");
+      vi.stubEnv(brandEnv("RUNNER_HOME"), named);
+      expect(runnerCommandConfig().homeDir).toBe(named);
+      expect(connectCommand("stop", own)).toContain(`set to ${own}`);
+    });
+
+    it("reads, joins and ends that runner's connection, and never makes a second machine", async () => {
+      createConnectionFile(own).write(connection("Own"));
+      expect(await runConnectCommand(["status"])).toBe(1);
+      expect(said.join("\n")).toContain("Board: Own");
+      // Another board: it is this machine that is refused, not a new one in the default folder that joins.
+      vi.stubGlobal("fetch", async () =>
+        Response.json({ id: BRAND.id, instanceId: randomUUID(), protocolVersion: MACHINE_PROTOCOL_VERSION }),
+      );
+      expect(await runConnectCommand(["http://127.0.0.1:1", "K7P4-9QXM"])).toBe(1);
+      expect(said.join("\n")).toContain("another board (Own)");
+      expect(said.at(-1)).toContain(`\`${SERVER_LAUNCHER_NAME} connect stop\`.`);
+      expect(await runConnectCommand(["stop"])).toBe(0);
+      expect(createConnectionFile(own).read()).toBeNull();
+      expect(runShareSessionsCommand(["off"])).toBe(0);
+      expect(existsSync(join(own, "share-sessions.json"))).toBe(true);
+      expect(existsSync(defaultHomeDir("runner", user))).toBe(false);
+    });
+
+    it("setup finds that runner too", async () => {
+      createConnectionFile(own).write({ ...connection("Own"), url: "https://cortex.example.com" });
+      expect(await runSetupCommand(["this-machine"])).toBe(1);
+      expect(said.join("\n")).toContain("works for Own");
+    });
+  },
+);
 
 describe("connect status and connect stop", () => {
   it("make no folder, with RUNNER_HOME or without", async () => {

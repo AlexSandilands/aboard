@@ -80,14 +80,16 @@ describe("the command to run on the machine", () => {
     const code = { code: "222S-W6Q2" };
     const fleet = (over: Partial<JoinAddress> = {}, releaseAvailable = true) => ({
       joinAddress: { url, listens: true, fixed: false, ...over },
+      version: "9.8.7-rc.1",
       releaseAvailable,
       releaseUrl: null,
     });
 
-    it("are one that installs and joins, and one for a machine with the runner", () => {
+    // The server's version, whatever this page was built as: a tab may be open since before an update.
+    it("are one that installs the server's version and joins, and one for a machine with the runner", () => {
       const commands = joinCommands(url, fleet(), code, "");
       expect(commands?.install).toMatch(
-        /^curl -fsSL https:\/\/.+\/install-runner\.sh \| sh -s -- --join http:\/\/100\.85\.171\.17:4319 222S-W6Q2$/,
+        /^curl -fsSL https:\/\/.+\/v9\.8\.7-rc\.1\/install-runner\.sh \| sh -s -- --join http:\/\/100\.85\.171\.17:4319 222S-W6Q2$/,
       );
       expect(commands?.connect).toMatch(/-server connect http:\/\/100\.85\.171\.17:4319 222S-W6Q2$/);
       const files = joinCommands(url, { ...fleet(), releaseUrl: "http://files.test/r" }, code, "");

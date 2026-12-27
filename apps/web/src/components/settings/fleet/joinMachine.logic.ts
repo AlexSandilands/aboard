@@ -1,7 +1,6 @@
 // What the Add machine window says while a machine joins with a code, and what replacing a wiped one means for its tasks
 // (docs/features/fleet.md#joining-with-a-code).
 import {
-  BRAND,
   FLEET_CONNECT_PATH,
   FLEET_JOIN_PATH,
   runnerConnectCommand,
@@ -100,14 +99,17 @@ export interface JoinCommands {
 /** The commands to run on the machine: only with a code, at an address it can reach (`canJoinAt`). */
 export function joinCommands(
   url: string | null,
-  { joinAddress, releaseAvailable, releaseUrl }: Pick<FleetResponse, "joinAddress" | "releaseAvailable" | "releaseUrl">,
+  fleet: Pick<FleetResponse, "joinAddress" | "version" | "releaseAvailable" | "releaseUrl">,
   code: { code: string } | null,
   base: string,
 ): JoinCommands | null {
-  if (!code || !canJoinAt(url, joinAddress)) return null;
+  if (!code || !canJoinAt(url, fleet.joinAddress)) return null;
   const join = { url: `${url}${base}`, code: code.code };
   return {
-    install: releaseAvailable ? runnerInstallCommand(BRAND.version, { baseUrl: releaseUrl, join }) : null,
+    install: fleet.releaseAvailable
+      ? // The server's version, not this page's: a tab stays open across an update of the server.
+        runnerInstallCommand(fleet.version, { baseUrl: fleet.releaseUrl, join })
+      : null,
     connect: runnerConnectCommand(join),
   };
 }

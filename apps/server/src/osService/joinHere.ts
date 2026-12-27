@@ -2,11 +2,14 @@ import { existsSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import {
   BRAND,
+  CONNECTION_PATH,
   DEFAULT_CORTEX_PORT,
   JOIN_HERE_COMMAND,
   JOIN_ONLY_EXIT_CODE,
+  JOIN_ONLY_FLAG,
   SERVER_LAUNCHER_NAME,
   brandEnv,
+  compareReleaseVersions,
   standaloneRunner,
 } from "@repo/contracts";
 import { connectCommand, credentialWorks, defaultDeps as connectDeps, runConnectCommand } from "../cli/connect.ts";
@@ -21,18 +24,26 @@ import {
   cantInstall,
   defaultDeps as serviceDeps,
   runServiceCommand,
+  runnerIsServices,
+  servicePid,
   serviceRunning,
-  withServiceSettings,
+  stopCommand,
   type ServiceDeps,
 } from "./cli.ts";
+import { withServiceSettings } from "./installedService.ts";
 import { ownCortex } from "./setup.ts";
 import { dataIsNewer } from "./supervisor.ts";
 
 // `<id>-server join-here`: what `install-runner.sh --join` leaves to the release it has just downloaded
 // (docs/features/fleet.md#one-line-that-installs-and-joins). The line is pasted on a computer in any state, so `--check`
 // says first whether it may join, changing nothing; joining then installs only what is missing, and uses the code last.
+// A runner that runs is never started again over runs that are going on.
 
-const USAGE = `Usage: ${SERVER_LAUNCHER_NAME} ${JOIN_HERE_COMMAND} --check <url> | <url> <code>`;
+const USAGE = `Usage: ${SERVER_LAUNCHER_NAME} ${JOIN_HERE_COMMAND} --check <url> | [${JOIN_ONLY_FLAG}] <url> <code>`;
+
+/** How often, and how far apart, the runner's process is looked at for runs: it starts short commands of its own too. */
+const IDLE_LOOKS = 6;
+const IDLE_LOOK_MS = 500;
 
 export interface JoinHereDeps {
   service: ServiceDeps;
@@ -44,8 +55,8 @@ export interface JoinHereDeps {
   connection: () => StoredConnection | null;
   /** Whether the board this computer works for still takes its credential; null when it can't say. */
   credentialWorks: (connection: StoredConnection) => Promise<boolean | null>;
-  /** The version of the runner that runs here, or null. */
-  runnerVersion: () => Promise<string | null>;
+  /** The runner that runs here, or null, and whether it connects to a board by itself, as those from before 0.17 don't. */
+  runner: () => Promise<{ version: string; connects: boolean } | null>;
   /** Why no runner of this version may open the runner's folder, or null. */
   dataRefusal: () => string | null;
   /** The command that ends the connection. */
@@ -61,8 +72,22 @@ class Refusal extends Error {}
 /** A runner that runs here and isn't the service's: the desktop app's, or one started by hand. */
 const othersRunner = async ({ service }: JoinHereDeps): Promise<string | null> => {
   const url = await service.runnerUrl();
-  return url && !serviceRunning(service) ? url : null;
+  return url && !(await runnerIsServices(service)) ? url : null;
 };
+
+/** Whether nothing runs on the service's runner, which each run is a process of. A runner too old to join can't be asked. */
+async function runsNothing(service: ServiceDeps): Promise<boolean> {
+  const pid = servicePid(service);
+  if (pid === null) return false;
+  for (let look = 0; look < IDLE_LOOKS; look++) {
+    if (look > 0) await service.sleep(IDLE_LOOK_MS);
+    const { status } = service.run("pgrep", ["-P", String(pid)]);
+    if (status === 1) return true;
+    // No pgrep, or it failed: not known to be idle.
+    if (status !== 0) return false;
+  }
+  return false;
+}
 
 const IN_THE_APP = "in the desktop app, with Where the server runs… in its tray menu";
 
@@ -118,11 +143,17 @@ async function boundElsewhere(
   );
 }
 
-/**
- * Throws a Refusal when this computer may not join the board at `url`, or has nothing to do for it. Changes nothing.
- * With `bound` it is joined already and only its runner is missing.
- */
-async function check(url: string, deps: JoinHereDeps): Promise<{ othersRunner: string | null; bound: Served | null }> {
+interface Checked {
+  /** The runner here that isn't the service's, which joins as it is. */
+  othersRunner: string | null;
+  /** Joined already: only its runner is missing. */
+  bound: Served | null;
+  /** The service has to be installed, or started again: it runs no runner, or one too old to join that runs nothing. */
+  install: boolean;
+}
+
+/** Throws a Refusal when this computer may not join the board at `url`, or has nothing to do for it. Changes nothing. */
+async function check(url: string, deps: JoinHereDeps): Promise<Checked> {
   const { service } = deps;
   const connection = deps.connection();
   if (
@@ -144,24 +175,52 @@ async function check(url: string, deps: JoinHereDeps): Promise<{ othersRunner: s
   if (bound && (await service.runnerUrl()))
     throw new Refusal(`${bound.served} Its runner is running, so nothing needs doing.${bound.more}`);
   const other = await othersRunner(deps);
-  if (other) return { othersRunner: other, bound: null };
+  const runner = await deps.runner();
+  const tooOld = runner && !runner.connects ? `is on ${runner.version}, too old to join by itself` : null;
+  if (other) {
+    if (!tooOld) return { othersRunner: other, bound: null, install: false };
+    throw new Refusal(
+      `The runner that runs here at ${other}, the desktop app's perhaps, ${tooOld}. Update it, then paste the line again.`,
+    );
+  }
+  // One that connects joins as it is, and the board updates it once its runs have ended: starting it again ends them.
+  if (runner && !tooOld) return { othersRunner: null, bound, install: false };
   const cant = deps.dataRefusal() ?? cantInstall(service);
   if (cant) throw new Refusal(cant);
-  return { othersRunner: null, bound };
+  if (tooOld && !(await runsNothing(service))) {
+    throw new Refusal(
+      `The runner here ${tooOld}, and updating it now could end what runs on it. Paste the line again when nothing ` +
+        `does. To end it now instead, run \`${stopCommand(service)}\` first.`,
+    );
+  }
+  return { othersRunner: null, bound, install: true };
 }
 
-async function joinHere(url: string, code: string, deps: JoinHereDeps): Promise<number> {
+/** What becomes of a computer that joined with a runner that isn't the service's. */
+function afterOthersRunner(service: ServiceDeps): string {
+  if (!serviceRunning(service))
+    return "This computer is connected while that runner runs: no background service is installed beside it.";
+  return standaloneRunner(service.switches())
+    ? "When that runner ends, the background service's takes over."
+    : "This computer is connected while that runner runs: the background service's stays switched off.";
+}
+
+async function joinHere(url: string, code: string, deps: JoinHereDeps, only: boolean): Promise<number> {
   const { service } = deps;
-  const { othersRunner: other, bound } = await check(url, deps);
+  const { othersRunner: other, bound, install } = await check(url, deps);
   if (other) {
     service.out(`A runner is running here already at ${other}, the desktop app's perhaps, so that one joins.`);
-    service.out("This computer is connected while that runner runs: no background service is installed beside it.");
+    service.out(afterOthersRunner(service));
+  } else if (only && install) {
+    // The service would be installed from a release that is about to be deleted.
+    throw new Refusal(
+      "The runner that was running here has stopped, so this computer hasn't joined, and the code wasn't used. Paste " +
+        "the line again.",
+    );
   } else {
     const switches = service.switches();
     if (!standaloneRunner(switches)) service.setSwitches({ ...switches, runner: true });
-    // One that runs this version already is left alone: starting it again would end what runs on it.
-    const current = serviceRunning(service) && (await deps.runnerVersion()) === BRAND.version;
-    if (!current && (await runServiceCommand(["install"], service)) !== 0) {
+    if (install && (await runServiceCommand(["install"], service)) !== 0) {
       service.out("The code wasn't used. Once that is put right, paste the line again.");
       return 1;
     }
@@ -177,19 +236,28 @@ async function joinHere(url: string, code: string, deps: JoinHereDeps): Promise<
       `This computer hasn't joined.${other ? "" : " Its runner is installed and waits."} Once that is put right, paste ` +
         "the line again, with a new code from the Add machine window if this one was used or has expired.",
     );
+  } else if (!other && !install) {
+    const runner = await deps.runner();
+    if (runner && compareReleaseVersions(runner.version, BRAND.version) < 0) {
+      service.out(
+        `Its runner is on ${runner.version} and keeps running what it runs. The board updates it to ${BRAND.version} ` +
+          "once that has ended.",
+      );
+    }
   }
   return joined;
 }
 
 /** Runs `join-here` and returns the exit code. */
 export async function runJoinHereCommand(args: string[], deps: JoinHereDeps = defaultDeps()): Promise<number> {
-  const [first, second, ...rest] = args;
-  if (!first || !second || rest.length > 0) {
+  const only = args[0] === JOIN_ONLY_FLAG;
+  const [first, second, ...rest] = only ? args.slice(1) : args;
+  if (!first || !second || rest.length > 0 || (only && first === "--check")) {
     deps.service.out(USAGE);
     return 2;
   }
   try {
-    if (first !== "--check") return await joinHere(first, second, deps);
+    if (first !== "--check") return await joinHere(first, second, deps, only);
     return (await check(second, deps)).othersRunner ? JOIN_ONLY_EXIT_CODE : 0;
   } catch (error) {
     if (![Refusal, JoinError, FleetClientError].some((kind) => error instanceof kind)) throw error;
@@ -219,9 +287,17 @@ function defaultDeps(): JoinHereDeps {
     connect: (args) => runConnectCommand(args, connectDeps(serviceConfigs(env).runner)),
     connection: () => createConnectionFile(dataDir).read(),
     credentialWorks,
-    runnerVersion: async () => (await runningServer(dataDir))?.health.version ?? null,
+    runner: async () => {
+      const running = await runningServer(dataDir);
+      if (running?.health.role !== "runner") return null;
+      const res = await fetch(`${running.url}${CONNECTION_PATH}`, { signal: AbortSignal.timeout(5_000) }).catch(
+        () => null,
+      );
+      return { version: running.health.version, connects: res?.status !== 404 };
+    },
     dataRefusal: () => dataRefusal(dataDir, env),
-    disconnect: connectCommand("stop", dataDir, env),
+    // As the shell the line is pasted in would take it, which `env` isn't.
+    disconnect: connectCommand("stop", dataDir),
     hasCommand: () =>
       [...(env.PATH ?? "").split(delimiter), join(service.userHome, ".local", "bin")].some(
         (dir) => dir !== "" && existsSync(join(dir, SERVER_LAUNCHER_NAME)),

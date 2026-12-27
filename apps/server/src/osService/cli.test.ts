@@ -3,8 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { runServiceCommand, withServiceSettings, type ServiceDeps } from "./cli.ts";
+import { runServiceCommand, runnerIsServices, type ServiceDeps } from "./cli.ts";
 import { LAUNCHD_LABEL, launchdPlist, serviceEnvironment, systemdUnit } from "./definitions.ts";
+import { withServiceSettings } from "./installedService.ts";
 
 const LAUNCHER = `/opt/runner/current/bin/${BRAND.id}-server`;
 
@@ -42,6 +43,7 @@ function fakeDeps(
     exists: (path) => files.has(path),
     readFile: (path) => files.get(path) ?? null,
     runnerUrl: async () => (started ? "http://127.0.0.1:4400" : null),
+    runnerPid: async () => (started ? 100 : null),
     cortexUrl: async () => (started && switches.cortex ? "http://127.0.0.1:4319" : null),
     switches: () => switches,
     setSwitches: (next) => (switches = next),
@@ -112,6 +114,27 @@ describe("the settings in a service file", () => {
       expect(withServiceSettings({ ...bare, [port]: "4600" })[port]).toBe("4600");
     },
   );
+});
+
+describe("whose the runner that answers is", () => {
+  const active = { "systemctl --user is-active": { stdout: "active" }, "launchctl print": { stdout: "\tpid = 100\n" } };
+  const mainPid = (stdout: string) => ({ ...active, "systemctl --user show": { stdout } });
+  const whose = (deps: Partial<Parameters<typeof fakeDeps>[0]>) => runnerIsServices(fakeDeps(deps).deps);
+
+  it("is told by its process, as the service runs on without a runner of its own", async () => {
+    for (const platform of ["linux", "darwin"] as const) {
+      const answers = mainPid("100\n");
+      expect(await whose({ platform, answers, runnerPid: async () => 100 })).toBe(true);
+      expect(await whose({ platform, answers, runnerPid: async () => 200 })).toBe(false);
+    }
+    expect(await whose({ runnerPid: async () => 100 })).toBe(false);
+  });
+
+  it("goes by the switches when the OS doesn't say which process the service is", async () => {
+    const at = { answers: mainPid("0\n"), runnerPid: async () => 100 };
+    expect(await whose(at)).toBe(true);
+    expect(await whose({ ...at, switches: () => ServiceSwitches.parse({ runner: false }) })).toBe(false);
+  });
 });
 
 describe("service install", () => {

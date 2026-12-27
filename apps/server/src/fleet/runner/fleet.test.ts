@@ -273,7 +273,14 @@ describe("the Fleet API", () => {
   it("lists machines with what the line to install one needs, and checks, renames and removes one", async () => {
     const { board, id, net } = await setup();
     const list = FleetResponse.parse(await (await board.request("/api/fleet")).json());
-    expect(list).toMatchObject({ machines: [{ id }], releaseAvailable: false, releaseUrl: null });
+    expect(list).toMatchObject({
+      machines: [{ id }],
+      releaseAvailable: false,
+      releaseUrl: null,
+      version: BRAND.version,
+    });
+    // For a page still open from an earlier version.
+    expect(list.installCommand).toContain(`/v${BRAND.version}/install-runner.sh | sh`);
 
     // Checking, renaming and removing a machine decide what tasks are started with: the owner's, from a browser.
     const owner = await signInBrowser(board);

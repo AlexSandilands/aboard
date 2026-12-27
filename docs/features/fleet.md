@@ -127,29 +127,42 @@ release it has just downloaded and checked, whose hidden command `join-here` mak
 
 1. `join-here --check <address>` says whether this computer may join, without the code and changing nothing. It exits
    with 0 to install, with 3 (`JOIN_ONLY_EXIT_CODE`) to only join, and with anything else to stop. When it stops, the
-   script removes what it downloaded.
+   script removes what it downloaded. To only join, it then runs `join-here --only <address> <code>`, which never
+   installs, as this download is removed too: should the runner have ended since, it stops with the code unused.
 2. The script links the release as above.
-3. `join-here <address> <code>` checks again, installs the service unless it runs this version already, and uses the code
+3. `join-here <address> <code>` checks again, installs the service unless its runner runs already, and uses the code
    last. A step that fails before that leaves the code good for another try.
+
+**It never ends runs.** A running service on an older version isn't started again, for a code that may have expired at
+that: its runner joins as it is, and Cortex [updates it](#updates) once its runs have ended, to the release the script
+has put in place. One from before runners connected by themselves (no `GET /api/connection`) can't join first. It is
+updated by the line when nothing runs on it, which shows as a process with no children (`pgrep -P`, looked at a few times
+as the runner starts short commands too); otherwise the line stops and says to paste it again later.
+
+**Whose the runner is** goes by its process: the service holds its runner in its own, so the service's main pid is the
+one in the runner's `server.json` (`runnerIsServices` in `osService/cli.ts`). That the service runs isn't enough: it
+runs on with its runner switched off, and while the desktop app's runner is on the same data dir.
 
 | The computer                                                          | What the line does                                                                                          |
 | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Has nothing                                                           | Installs and joins                                                                                          |
 | Has the service, on this version                                      | Only joins; the runner isn't restarted                                                                      |
-| Has the service, on an older version                                  | Updates it, keeping the service's settings (`withServiceSettings`), and joins                               |
+| Has the service, on an older version                                  | Only joins; Cortex updates it once its runs have ended                                                      |
+| Has it on a version too old to connect by itself                      | Updates it, keeping its settings (`withServiceSettings`), and joins; with runs going on, stops              |
 | Has the service, on a newer version                                   | Keeps that version and joins                                                                                |
 | Is a machine of this board already, at this address                   | Joins again as [the same machine](#joining-with-a-code)                                                     |
 | Is one at another address, which still takes its credential           | With a runner running, stops: nothing needs doing, or its credential is revoked first to change the address |
 | Is a machine of another board of this server                          | With a runner running, stops: it [works for every board there](#a-machine-for-several-boards) already       |
 | Is either of those two, with no runner running                        | Installs or starts the service, which connects with the credential it has; the code isn't used              |
-| Runs a runner that isn't the service's (the desktop app's)            | That one joins; nothing is installed beside it, and it is connected only while that runner runs             |
+| Runs a runner that isn't the service's (the desktop app's)            | That one joins, unless it is too old to; nothing is installed or switched on beside it                      |
 | Runs its own Cortex, or works for another server                      | Stops, and says how to end that first                                                                       |
 | Can't have the service (no systemd session), or can't reach the board | Stops, and says why                                                                                         |
 | Has runner data from a newer version, with no service of that version | Stops: [migrations only go forward](#updates)                                                               |
 
-The script exits with an error when the machine hasn't joined. The version is the board's own, so a board run from source
+The script exits with an error when the machine hasn't joined. The version is the board's own (`version` in
+`GET /api/fleet`, not the open page's, which may be from before an update), so a board run from source
 has no line: its window shows the `connect` command only. `brandEnv("RELEASE_URL")` on the board puts `--base-url` in the line
-(`releaseUrl` in `GET /api/fleet`).
+(`releaseUrl` there). `installCommand` there is only for pages still open from before `version`.
 
 ### The service
 
@@ -207,9 +220,10 @@ A service installed before the parts runs `--runner`, the runner alone, and keep
 
 Both run the launcher with `--service` and restart it after a crash but not after a clean stop. The service gets
 `PATH` from the shell that installed it, so the runner finds `git`, `gh` and the agent CLIs, plus the variables in the
-table above when set. A token is never written into the service file. `status` and a reinstall find the runner
-through the same variables in the shell they run in, so run them with the values used at install (or none, for the
-defaults).
+table above when set. A token is never written into the service file. A reinstall takes the variables of the shell it
+runs in, so run it with the values used at install (or none, for the defaults). `status`, `uninstall`, the switches,
+`setup` and `join-here` read the ones the shell doesn't have from the installed service file (`withServiceSettings` in
+`osService/installedService.ts`), so they find its runner from any shell.
 
 `install`, on Linux: writes the unit, `systemctl --user daemon-reload`, `enable`, `restart` (so a reinstall
 runs the new command), then turns on linger with `loginctl enable-linger <user>` if it is off. Without linger
@@ -572,8 +586,9 @@ there is logged and tried again on the next read; the DACL is never made wider, 
 check read back may already be restricted. The runner keeps a connection it
 couldn't save what the board's welcome said in memory, and warns). The runner looks at that file every 2 seconds, so it needs no restart. `connect status` says how the connection is and
 `connect stop` ends it and forgets the credential. The
-command works on the runner `HOME` and `PORT` name, else the one `RUNNER_HOME` and `RUNNER_PORT` do, else the default
-(`runnerCommandConfig` in `config.ts`); `setup` always connects the service's runner, which doesn't go by `RUNNER_HOME`.
+command works on the runner `HOME` and `PORT` name, else the one `RUNNER_HOME` and `RUNNER_PORT` do, else the installed
+service's, else the default (`runnerCommandConfig` in `config.ts`), so what a command says to run next works from a bare
+shell, and joining again there doesn't make a second machine; `setup` always connects the service's runner, which doesn't go by `RUNNER_HOME`.
 What `connect` and `setup` tell the user to run next names the folder (`HOME` set to it) when the plain command, or the
 service, would go to another runner (`connectCommand`, `howToStart`). `connect status` and `connect stop` never make the folder or open the runner's database.
 
@@ -2875,6 +2890,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/osService/joinHere.ts`                                                              | `join-here`: what `install-runner.sh --join` leaves to the release it downloaded                                                                   |
 | `apps/server/src/osService/supervisor.ts`, `switches.ts`                                             | The service's parts, and the file that switches them                                                                                               |
 | `apps/server/src/osService/definitions.ts`                                                           | The systemd unit and launchd plist                                                                                                                 |
+| `apps/server/src/osService/installedService.ts`                                                      | The installed service's file and the settings in it, for a shell that has none                                                                     |
 | `packages/contracts/src/fleet/machineService.ts`                                                     | The service's unit name, flag and switches, and `localCortexEnv`, which the desktop app reads too                                                  |
 | `packages/contracts/src/fleet/runnerInstall.ts`                                                      | The release's file names and URL, the install command and script                                                                                   |
 | `packages/contracts/src/fleet/fleetConnection.ts`                                                    | The connection a machine opens: its path, messages and what it may ask for                                                                         |

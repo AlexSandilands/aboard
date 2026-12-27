@@ -22,6 +22,7 @@ import { createConnectionFile, credentialId } from "../fleet/runner/connectionFi
 import { JoinError, joinBoard } from "../fleet/runner/join.ts";
 import { boardAddress, FleetClientError, safeBoardAddresses } from "../fleet/shared/addresses.ts";
 import { messageOf } from "../integrations/util.ts";
+import { withServiceSettings } from "../osService/installedService.ts";
 import { runningServer } from "../serverFile.ts";
 import { looksLikeJoinCode } from "../services/access/oneTimeCode.ts";
 
@@ -55,10 +56,15 @@ export function connectCommand(args: string, homeDir: string, env: NodeJS.Proces
 
 /** How to start the runner in the config's folder, which the background service may not run. */
 function howToStart({ homeDir, port }: Config): string {
-  return relative(serviceRunnerHome(), homeDir) === ""
-    ? `It does so once the runner runs here: \`${SERVER_LAUNCHER_NAME} service install\` starts it.`
+  const install = `\`${SERVER_LAUNCHER_NAME} service install\``;
+  if (relative(serviceRunnerHome(), homeDir) === "")
+    return `It does so once the runner runs here: ${install} starts it.`;
+  // An install gives the service the settings of the shell it is run in, so that shell needs the ones it has.
+  const settings = `with ${brandEnv("HOME")} set to ${homeDir} and ${brandEnv("PORT")} to ${port}`;
+  return relative(serviceRunnerHome(withServiceSettings()), homeDir) === ""
+    ? `It does so once the runner runs here: ${install}, ${settings}, starts it.`
     : `It does so once the runner in ${homeDir} runs, which isn't the background service's. Start it with ` +
-        `\`${SERVER_LAUNCHER_NAME} --runner\`, with ${brandEnv("HOME")} set to ${homeDir} and ${brandEnv("PORT")} to ${port}.`;
+        `\`${SERVER_LAUNCHER_NAME} --runner\`, ${settings}.`;
 }
 
 /** A refusal to say to the user, as it stands. */
