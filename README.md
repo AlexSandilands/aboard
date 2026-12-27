@@ -23,7 +23,7 @@
 <br>
 
 <p align="center">
-  <img src=".github/assets/demo.gif" alt="The board updating live: a task's panel slides in and its plan ticks off, dependency lines fan out to the three tasks it blocks, finishing it lets Sail start all three, Sail fixes a PR's failing checks, then a new task gets a Claude Code session from the hand-off menu" width="900" />
+  <img src=".github/assets/demo.gif" alt="The app in use: a task opens over the board and its plan ticks off, lines show the two tasks it blocks, and dragging it to Done lets Sail start both. Sail then fixes a pull request's failing checks, and a new task gets a Claude Code session on another machine. Last come the settings, where Cortex shows its four machines, and its large map, where they become 240" width="900" />
 </p>
 
 <br>
