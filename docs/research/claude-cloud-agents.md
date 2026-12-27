@@ -125,7 +125,7 @@ What that credential needs, and what to watch for:
 - **Cortex's address must be allowed.** An environment on [Limited access][access] reaches only package registries, GitHub and the
   addresses listed on it, and that is what a new one starts on. Connectors and the hosts of a network secret skip that list; a
   `.mcp.json` server with its token in a variable doesn't, so Cortex's address has to be added.
-- **A `.mcp.json` committed to each repository.** It also loads in Claude Code on the user's own computers, where the variable is unset
+- **A `.mcp.json` committed to each repository**, on its default branch, as a session starts there. It also loads in Claude Code on the user's own computers, where the variable is unset
   and agents should go through the runner instead. How to keep the two apart has to be settled first.
 - **The connector can come along anyway.** Claude [passes the owner's connectors into cloud sessions][mcp-connectors], and
   scheduled tasks [include them all by default][routines-connectors]. In auto mode Claude can use a connector's tool
