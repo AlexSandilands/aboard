@@ -5,6 +5,7 @@
  *   pnpm sandbox --prod --pollers --boards --runner --inspect --seed large
  *
  *   pnpm sandbox:measure [--seconds 120]    memory, processor, heap, file reads and stalls over that long
+ *   pnpm sandbox:measure --busy             the same while five agents work: a step, a note or a look at their task every 2 s
  *   pnpm sandbox:measure --profile <file>   also writes a CPU profile of the same time, to open in DevTools
  *   pnpm sandbox:measure --heap <file>      also writes a heap snapshot at the end
  *
@@ -24,6 +25,7 @@ const { values } = parseArgs({
   args: process.argv.slice(2).filter((arg) => arg !== "--"),
   options: {
     seconds: { type: "string", default: "120" },
+    busy: { type: "boolean", default: false },
     profile: { type: "string" },
     heap: { type: "string" },
   },
@@ -38,15 +40,55 @@ function fail(message: string): never {
 }
 if (!(seconds > 0)) fail("--seconds takes a number");
 
-/** The port of the sandbox's inspector: from the sandbox itself, so nothing else can be measured. */
-function inspectorOfSandbox(): number {
-  const sandbox = fileURLToPath(new URL("./sandbox.ts", import.meta.url));
-  const { stdout } = spawnSync(process.execPath, ["--import", "tsx", sandbox, "status"], { encoding: "utf8" });
+/** The running sandbox, which has an inspector: asked of the sandbox itself, so nothing else can be measured. */
+function runningSandbox(): { inspectPort: number; serverPort: number } {
+  const script = fileURLToPath(new URL("./sandbox.ts", import.meta.url));
+  const { stdout } = spawnSync(process.execPath, ["--import", "tsx", script, "status"], { encoding: "utf8" });
   const json = /SANDBOX_READY (\{.*\})/.exec(stdout)?.[1];
-  const port = json ? (JSON.parse(json) as { inspectPort?: number }).inspectPort : undefined;
-  return (
-    port ?? fail("no sandbox with an inspector is running: start one with `pnpm sandbox --inspect` and wait for it")
+  const found = json ? (JSON.parse(json) as { inspectPort?: number; serverPort: number; mode: string }) : null;
+  const { inspectPort } = found ?? {};
+  if (!found || !inspectPort || found.mode !== "isolated")
+    fail("no sandbox with an inspector is running: start one with `pnpm sandbox --inspect` and wait for it");
+  return { inspectPort, serverPort: found.serverPort };
+}
+
+const AGENTS = 5;
+const AGENT_EVERY_MS = 2_000;
+
+/** Five agents at work on the sandbox's board, until stopped: what each does is what an agent's calls come down to. */
+async function startAgents(serverPort: number): Promise<() => Promise<void>> {
+  const call = async <T>(method: string, path: string, body?: object): Promise<T> => {
+    const res = await fetch(`http://127.0.0.1:${serverPort}/api${path}`, {
+      method,
+      headers: { "content-type": "application/json" },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    if (!res.ok) fail(`${method} ${path} answered ${res.status}: ${await res.text()}`);
+    return (await res.json()) as T;
+  };
+  type Task = { id: string; kind: string; status: string; phases: { steps: { id: string }[] }[] };
+  const tasks = (await call<{ tasks: Task[] }>("GET", "/board")).tasks.filter(
+    // The large example has none in progress; those in review are on a machine too.
+    (t) => t.kind !== "epic" && (t.status === "in_progress" || t.status === "review"),
   );
+  if (tasks.length < AGENTS)
+    fail(`the sandbox has only ${tasks.length} tasks agents work on: start it with --seed large`);
+  const stopped = new AbortController();
+  const agents = tasks.slice(0, AGENTS).map(async ({ id }, agent) => {
+    const steps = (await call<Task>("GET", `/tasks/${id}`)).phases.flatMap((p) => p.steps);
+    await sleep((agent * AGENT_EVERY_MS) / AGENTS);
+    for (let turn = 0; !stopped.signal.aborted; turn++) {
+      const step = steps[Math.floor(turn / 3) % steps.length];
+      if (turn % 3 === 2) await call("GET", `/tasks/${id}`);
+      else if (step) await call("PATCH", `/steps/${step.id}`, { status: turn % 3 === 0 ? "in_progress" : "done" });
+      if (turn % 10 === 9) await call("POST", `/tasks/${id}/notes`, { text: `Turn ${turn}` });
+      await sleep(AGENT_EVERY_MS);
+    }
+  });
+  return async () => {
+    stopped.abort();
+    await Promise.all(agents);
+  };
 }
 
 /** The few calls of the inspector protocol this needs. */
@@ -132,7 +174,9 @@ function bytesRead(pid: number): number | null {
   }
 }
 
-const inspector = await connect(inspectorOfSandbox());
+const sandbox = runningSandbox();
+const inspector = await connect(sandbox.inspectPort);
+const stopAgents = values.busy ? await startAgents(sandbox.serverPort) : null;
 await inspector.evaluate(START);
 if (values.profile) {
   await inspector.call("Profiler.enable");
@@ -149,6 +193,7 @@ while (performance.now() - from < seconds * 1000) {
 const took = (performance.now() - from) / 1000;
 const final = samples.at(-1)!;
 const readAfter = bytesRead(first.pid);
+await stopAgents?.();
 if (values.profile) {
   const { profile } = await inspector.call<{ profile: object }>("Profiler.stop");
   writeFileSync(fileAt(values.profile), JSON.stringify(profile));
@@ -181,5 +226,5 @@ const rows: [string, string][] = [
   ["Event loop, longest wait", `${final.longest.toFixed(0)} ms`],
   ["Event loop, 99th percentile", `${final.p99.toFixed(0)} ms`],
 ];
-console.log(`\n| Over ${Math.round(took)} s | |\n| --- | --- |`);
+console.log(`\n| Over ${Math.round(took)} s${values.busy ? `, ${AGENTS} agents working` : ""} | |\n| --- | --- |`);
 for (const [name, value] of rows) console.log(`| ${name} | ${value} |`);
