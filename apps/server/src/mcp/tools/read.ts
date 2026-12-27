@@ -20,6 +20,7 @@ import {
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import { planSkillFor, tasksToPlan } from "../../services/planning.ts";
+import { pauseLines } from "../../sail/pauseText.ts";
 import {
   projectLabel,
   renderEpicChildren,
@@ -155,7 +156,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
       description:
         "Cheap orientation call. Shows every project on the user's board with task counts per status " +
         "(Backlog, Planned, In Progress, Review, Done) and anything needing attention (blocked steps, failing PRs, " +
-        "threads awaiting input), plus the labels in use. Pass workspacePath (your cwd) to also list that project's open tasks. " +
+        "threads awaiting input), any of Sail's automations that paused itself in a project, plus the labels in use. Pass workspacePath (your cwd) to also list that project's open tasks. " +
         "Call this at the start of meaningful work.",
       inputSchema: { ...projectFields },
       annotations: { readOnlyHint: true },
@@ -188,6 +189,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           for (const epic of inProject.filter((t) => t.kind === "epic" && t.status !== "done")) {
             lines.push(`  epic ${summaryLine(epic)}`);
           }
+          for (const pause of pauseLines(services, project.id)) lines.push(`  ! ${pause}`);
           for (const t of tasks.filter((task) => task.attention.length > 0)) {
             lines.push(`  ! ${taskLabel(t)} ${t.title}: ${t.attention.map((a) => a.message).join("; ")}`);
           }
@@ -393,6 +395,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           modelSettings: services.settings.get(),
           codeBranch: codeBranchOf(services, task),
           canApprove: isConnector(),
+          sailPauses: pauseLines(services, task.projectId),
           boardLine: boardWhere(tc),
           machineLine: machineLine(ctx, task),
           // Only an agent on a machine has a session or thread the board can open there.
@@ -440,7 +443,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
         const hint = epicDeliveryHint(ctx, epic.id);
         const ask = hint ? `\n\nEpic delivery not chosen:\n- ${hint}` : "";
         return textResult(
-          `${header}\n${delivery}\n${t3}\n\n${renderEpicChildren(epic, childLogbook(services, epic, tc.onlyMachine), services.settings.get())}${ask}`,
+          `${[header, delivery, t3, ...pauseLines(services, epic.projectId)].join("\n")}\n\n${renderEpicChildren(epic, childLogbook(services, epic, tc.onlyMachine), services.settings.get())}${ask}`,
         );
       }),
   );

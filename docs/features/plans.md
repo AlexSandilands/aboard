@@ -111,7 +111,8 @@ is attached to the task:
 - **Implementing** does it: the work prompt (`taskHandoffPrompt`, also what Sail and subagents are sent) and
   the board skill say the step is required. The agent opens the surface in a real browser in each state the change
   introduced, saves JPEG or WebP screenshots, looks at every one, fixes what is wrong and captures again, then
-  calls `update_step(step, status: "done", images: [...])`. The images show as thumbnails under the step.
+  calls `update_step(step, status: "done", images: [...], captions: [...])`. The images show as thumbnails under the
+  step, and together in the task's [Screenshots section](attachments.md#the-screenshots-section).
 - **Checking:** moving a `ui` task to Review with no capture attached to a step warns an agent on a machine but moves; the reviewer (agent or the
   board reviewer) opens the images and records a finding when they are missing, miss a state or show a bug
   ([local-review.md](local-review.md#the-board-reviewer)).

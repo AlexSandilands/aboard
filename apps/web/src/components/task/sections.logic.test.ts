@@ -1,4 +1,11 @@
-import type { AttentionReason, TaskLink, TaskRelation, TaskReview, TaskReviewSummary } from "@repo/contracts";
+import {
+  attachmentToken,
+  type AttentionReason,
+  type TaskLink,
+  type TaskRelation,
+  type TaskReview,
+  type TaskReviewSummary,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import type { PlainLink } from "./links.logic";
 import {
@@ -47,6 +54,8 @@ function task(patch: Partial<SectionTask> = {}): SectionTask {
     priority: false,
     manual: false,
     resolution: null,
+    status: "in_progress",
+    phases: [],
     progress: { done: 0, total: 0 },
     currentStep: null,
     description: null,
@@ -77,6 +86,11 @@ const summary = (state: TaskReviewSummary["state"]): TaskReviewSummary => ({
   verifiedOnPr: false,
 });
 
+const withScreenshots = (count: number): SectionTask["phases"] => {
+  const notes = Array.from({ length: count }, (_, n) => attachmentToken(`00000000-0000-4000-8000-00000000000${n}`));
+  return [{ steps: [{ title: "Screen capture", notes: notes.join(" ") }] }] as SectionTask["phases"];
+};
+
 describe("normalizeSectionLayout", () => {
   it("defaults everything when nothing is stored", () => {
     expect(normalizeSectionLayout({})).toEqual({ order: [...SECTION_IDS], hidden: [], collapsed: {}, columns: {} });
@@ -88,6 +102,7 @@ describe("normalizeSectionLayout", () => {
       "plan",
       "logbook",
       "labels",
+      "screenshots",
       "sessions",
       "usage",
       "links",
@@ -99,13 +114,14 @@ describe("normalizeSectionLayout", () => {
   });
 
   it("places Sessions and Usage before Links in a saved order that lacks them, but not in the default", () => {
-    expect(normalizeSectionLayout({ order: ["labels", "links", "plan"] }).order.slice(0, 4)).toEqual([
+    expect(normalizeSectionLayout({ order: ["labels", "links", "plan"] }).order.slice(0, 5)).toEqual([
       "labels",
+      "screenshots",
       "sessions",
       "usage",
       "links",
     ]);
-    expect(normalizeSectionLayout({}).order.slice(0, 3)).toEqual(["labels", "sessions", "links"]);
+    expect(normalizeSectionLayout({}).order.slice(0, 4)).toEqual(["labels", "screenshots", "sessions", "links"]);
   });
 
   it("keeps known hidden ids in default order and only boolean collapsed choices", () => {
@@ -122,6 +138,7 @@ describe("normalizeSectionLayout", () => {
     expect(normalizeSectionLayout({ order: saved }).order).toEqual([
       "plan",
       "labels",
+      "screenshots",
       "sessions",
       "usage",
       "links",
@@ -134,19 +151,40 @@ describe("normalizeSectionLayout", () => {
   });
 
   it("keeps Sessions where the user put it once it is saved", () => {
-    const order = ["sessions", "plan", "labels", "usage", "links", "relations", "review", "sail", "details", "logbook"];
-    expect(normalizeSectionLayout({ order }).order).toEqual(order);
-  });
-
-  it("places Usage before Links in a layout saved without it", () => {
-    const saved = ["sessions", "plan", "labels", "links", "relations", "review", "sail", "details", "logbook"];
-    expect(normalizeSectionLayout({ order: saved }).order.slice(0, 5)).toEqual([
+    const order = [
       "sessions",
       "plan",
       "labels",
       "usage",
       "links",
+      "relations",
+      "review",
+      "sail",
+      "details",
+      "logbook",
+      "screenshots",
+    ];
+    expect(normalizeSectionLayout({ order }).order).toEqual(order);
+  });
+
+  it("places Usage before Links in a layout saved without it", () => {
+    const saved = ["sessions", "plan", "labels", "links", "relations", "review", "sail", "details", "logbook"];
+    expect(normalizeSectionLayout({ order: saved }).order.slice(0, 6)).toEqual([
+      "sessions",
+      "plan",
+      "labels",
+      "screenshots",
+      "usage",
+      "links",
     ]);
+  });
+
+  it("places Screenshots after Labels in a layout saved without it, wherever the user has Labels", () => {
+    const saved = ["plan", "details", "labels", "sessions", "usage", "links", "review", "sail", "relations", "logbook"];
+    const layout = normalizeSectionLayout({ order: saved, hidden: ["labels"], collapsed: { labels: true } });
+    expect(layout.order.slice(0, 5)).toEqual(["plan", "details", "labels", "screenshots", "sessions"]);
+    expect(layout.hidden).toEqual(["labels"]);
+    expect(layout.collapsed).toEqual({ labels: true });
   });
 
   it("drops the Automation section a saved layout still names: it is part of Sail now", () => {
@@ -157,6 +195,7 @@ describe("normalizeSectionLayout", () => {
       "plan",
       "sessions",
       "labels",
+      "screenshots",
       "usage",
       "links",
       "relations",
@@ -209,6 +248,7 @@ describe("collapsedByDefault", () => {
   it("collapses empty sections and always the Logbook", () => {
     const empty = task();
     expect(SECTION_IDS.filter((id) => collapsedByDefault(id, empty))).toEqual([
+      "screenshots",
       "sessions",
       "links",
       "review",
@@ -225,6 +265,7 @@ describe("collapsedByDefault", () => {
       blocks: [relation(2, "planned")],
       reviews: [round([])],
       planContext: "Why",
+      phases: withScreenshots(1),
     });
     expect(SECTION_IDS.filter((id) => collapsedByDefault(id, full))).toEqual(["sessions", "usage", "logbook"]);
   });
@@ -286,6 +327,18 @@ describe("sectionApplies", () => {
     expect(applies("review", { manual: true, reviews })).toBe(true);
   });
 
+  it("shows Screenshots once there are some, else only on a ui task in Review", () => {
+    expect(applies("screenshots", {})).toBe(false);
+    expect(applies("screenshots", { phases: withScreenshots(1) })).toBe(true);
+    expect(applies("screenshots", { labels: ["ui"], status: "review" })).toBe(true);
+    expect(applies("screenshots", { labels: ["ui"], status: "in_progress" })).toBe(false);
+    expect(applies("screenshots", { labels: ["backend"], status: "review" })).toBe(false);
+    expect(applies("screenshots", { labels: ["ui"], status: "review", manual: true })).toBe(false);
+    expect(applies("screenshots", { labels: ["ui"], status: "review", kind: "epic" })).toBe(false);
+    expect(summarizeSection("screenshots", task({ phases: withScreenshots(3) }))).toBe("3");
+    expect(summarizeSection("screenshots", task())).toBe("No screenshots attached");
+  });
+
   it("shows a manual task's Sail section only once Sail has run on it", () => {
     expect(applies("sail", { manual: true })).toBe(false);
     expect(applies("sail", { manual: true }, true)).toBe(true);
@@ -316,6 +369,7 @@ describe("navEntries", () => {
     const entries = navEntries(task(), { ...layout, columns: { links: "main" } }, { exclude: [], twoColumns: true });
     expect(entries.map((e) => [e.id, e.column])).toEqual([
       ["top", "main"],
+      ["screenshots", "main"],
       ["links", "main"],
       ["plan", "main"],
       ["details", "main"],
@@ -587,7 +641,7 @@ describe("section columns", () => {
   it("reorders within a column when a drop moves a section over one of its own column", () => {
     const order = normalizeSectionLayout({}).order;
     const moved = moveSection(order, "logbook", "plan");
-    expect(sectionsInColumn(moved, "main")).toEqual(["logbook", "plan", "details"]);
+    expect(sectionsInColumn(moved, "main")).toEqual(["screenshots", "logbook", "plan", "details"]);
     expect(sectionsInColumn(moved, "rail")).toEqual(sectionsInColumn(order, "rail"));
   });
 });
@@ -609,7 +663,7 @@ describe("section columns", () => {
     const columns = { plan: "rail", usage: "main" } as const;
     expect(sectionColumn(columns, "plan")).toBe("rail");
     expect(sectionColumn(columns, "details")).toBe("main");
-    expect(sectionsInColumn(SECTION_IDS, "main", columns)).toEqual(["details", "usage", "logbook"]);
+    expect(sectionsInColumn(SECTION_IDS, "main", columns)).toEqual(["screenshots", "details", "usage", "logbook"]);
     expect(sectionsInColumn(SECTION_IDS, "rail", columns)).toEqual([
       "labels",
       "sessions",
@@ -635,14 +689,20 @@ describe("section columns", () => {
       "usage",
       "relations",
     ]);
-    expect(sectionsInColumn(moved.order, "main", moved.columns)).toEqual(["plan", "logbook"]);
+    expect(sectionsInColumn(moved.order, "main", moved.columns)).toEqual(["screenshots", "plan", "logbook"]);
   });
 
   it("puts a section moved without a drop target after the column's last section", () => {
     const layout = normalizeSectionLayout({});
     const moved = moveSectionToColumn(layout, "usage", "main");
     expect(moved.columns).toEqual({ usage: "main" });
-    expect(sectionsInColumn(moved.order, "main", moved.columns)).toEqual(["plan", "details", "logbook", "usage"]);
+    expect(sectionsInColumn(moved.order, "main", moved.columns)).toEqual([
+      "screenshots",
+      "plan",
+      "details",
+      "logbook",
+      "usage",
+    ]);
   });
 
   it("forgets the choice when a section goes back to its default column", () => {
@@ -652,7 +712,7 @@ describe("section columns", () => {
 
   it("can empty a column and fill it again", () => {
     const layout = normalizeSectionLayout({});
-    for (const id of ["plan", "details", "logbook"] as const) {
+    for (const id of ["screenshots", "plan", "details", "logbook"] as const) {
       Object.assign(layout, moveSectionToColumn(layout, id, "rail"));
     }
     expect(sectionsInColumn(layout.order, "main", layout.columns)).toEqual([]);
@@ -667,7 +727,9 @@ describe("section columns", () => {
     const railHidden = { ...layout, hidden: sectionsInColumn(layout.order, "rail") };
     expect(splitsIntoColumns(railHidden)).toBe(false);
     const allInRail = normalizeSectionLayout({ columns: { plan: "rail", details: "rail", logbook: "rail" } });
-    expect(splitsIntoColumns(allInRail)).toBe(false);
+    expect(splitsIntoColumns(allInRail)).toBe(true);
+    // Screenshots alone stays in the main column: without any on this task there is nothing to split for.
+    expect(splitsIntoColumns(allInRail, ["screenshots"])).toBe(false);
     // An epic leaves Plan out: Plan alone in the rail leaves nothing to show there.
     const planAlone = normalizeSectionLayout({
       columns: Object.fromEntries(sectionsInColumn(SECTION_IDS, "rail").map((id) => [id, "main"])),
