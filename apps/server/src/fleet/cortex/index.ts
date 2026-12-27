@@ -25,6 +25,8 @@ import {
   runnerInstallCommand,
   type MachineLoad,
   FIRST_STORE,
+  overloadOf,
+  READING_STALE_AFTER_MS,
   splitBoardPath,
   serverReleaseBaseUrl,
   type Device,
@@ -300,9 +302,13 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   const toldOf = new Map<string, string>();
   /**
    * After a machine answered, every half minute. The pages always read it again, for when it was last heard from; Sail
-   * only looks at the whole board when there is something else to tell, its free slots included.
+   * only looks at the whole board when there is something else to tell: what a pick goes by of its load included, but not
+   * the load itself, which is another one each time.
    */
   const heardFrom = (entry: Live, { lastSeenAt: _shown, ...record }: MachineRecord) => {
+    const last = readings.get(record.id);
+    // An old reading holds nothing back, as in contracts' pickMachine.
+    const fresh = last && clock() - last.at <= READING_STALE_AFTER_MS ? last.reading : null;
     const now = JSON.stringify([
       record,
       entry.status,
@@ -310,7 +316,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       entry.updatesWithApp,
       entry.update,
       entry.link.state().connection,
-      readings.get(record.id)?.reading.freeSlots,
+      fresh && [fresh.freeSlots, overloadOf(fresh)],
     ]);
     const same = toldOf.get(record.id) === now;
     toldOf.set(record.id, now);

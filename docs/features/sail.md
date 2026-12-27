@@ -214,7 +214,8 @@ The engine (`apps/server/src/sail/engine.ts`) runs a pass a second after a burst
 60 seconds, and when Sail settings change. PR and T3 thread snapshots reach it as `task.upserted` events,
 so they need no hook of their own. Events published while the engine itself writes start no pass, and neither does a
 `fleet.changed` with `onlyShown`: a machine answers every half minute, mostly with nothing Sail goes by. Its status,
-its record, its connection and its free slots still start one.
+its record, its connection, its free slots and whether it is too loaded to be picked (`overloadOf` in contracts) still
+start one.
 
 A pass the engine starts itself doesn't hold up the server on a large board: it reads the tasks first, a few at a time
 (`tasks.readAhead`), and gives others a turn between two automations once it has run for 10 ms. After a turn it asks again
