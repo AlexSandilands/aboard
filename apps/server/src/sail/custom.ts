@@ -218,6 +218,10 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
         }
       : {};
 
+  /** The text of the skill the agent names, for a prompt that carries it; null when the board doesn't hold it. */
+  const skillText = (services: Services) =>
+    action.kind === "agent" && action.skill ? services.skills.instructions(action.skill) : null;
+
   const preview = (values: CustomValues, task: TaskSummary | null, services: Services, handover?: string | null) => {
     if (action.kind === "shell") return describeShellRun(action.command, values);
     if (action.kind === "script") return describeScriptRun(action, values);
@@ -227,6 +231,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
       task,
       task ? services.tasks.detail(task.id).description : null,
       handover,
+      skillText(services),
     );
     const tools = customAgentToolsNote(action);
     return tools ? `${prompt}\n\n${tools}` : prompt;
@@ -612,14 +617,7 @@ export function customAutomation(custom: CustomAutomation, deps: CustomAutomatio
           const result = await ctx.runner.start({
             run: ctx.run,
             label: `${custom.name} · ${data.item.key}`,
-            prompt: customAgentPrompt(
-              custom,
-              values,
-              null,
-              null,
-              null,
-              action.skill && action.untrustedItems ? services.skills.instructions(action.skill) : null,
-            ),
+            prompt: customAgentPrompt(custom, values, null, null, null, skillText(services)),
             operation: "customDetached",
             shape,
             modelChoice: action.model,

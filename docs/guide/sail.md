@@ -154,7 +154,8 @@ agent itself only reads the pull request and reports its findings; Sail posts th
 - Points at or above the **fix threshold** (Fix PRs' **Fix findings at or above**, major by default) are the ones a
   fix would address. When the last
   round still has some, the card says "Sail gave up" under Needs attention and you get a notification.
-- Its settings: **Rounds per PR**, the **review skill** it follows (the built-in one by default), **Review drafts**,
+- Its settings: **Rounds per PR**, the **review skill** it follows (the built-in one by default, and in place of a skill only a machine
+  has, which a locked-down reviewer can't read), **Review drafts**,
   and the model and timeout, plus the reviewers ([several reviewers](#several-reviewers)). It always runs headless, since it must be held to read-only. It
   needs `gh` signed in to the PR's host on the machine and the PR's branch on `origin`, so a PR from a fork isn't
   reviewed.

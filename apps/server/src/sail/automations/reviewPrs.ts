@@ -611,6 +611,7 @@ export const reviewPrs = defineAutomation({
       tier: "essential",
       kind: "skill",
       help: "What the reviewer follows. The built-in skill is aboard-review.",
+      info: "Pick one of the board's skills. The reviewer reads nothing outside the pull request's checkout, so for a skill only a machine has it follows the built-in one instead.",
     },
     {
       key: "rounds",

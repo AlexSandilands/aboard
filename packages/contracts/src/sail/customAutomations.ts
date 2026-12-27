@@ -647,6 +647,8 @@ export const TestScriptInput = z.object({
   /** A check's agent: its prompt and skill, to show what its first item would start. */
   prompt: z.string().max(CUSTOM_PROMPT_MAX).default(""),
   skill: z.string().trim().max(200).default(""),
+  /** Whether that agent is locked down, which changes what its prompt says. */
+  untrustedItems: z.boolean().default(true),
 });
 export type TestScriptInput = z.input<typeof TestScriptInput>;
 

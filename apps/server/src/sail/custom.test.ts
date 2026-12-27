@@ -1470,6 +1470,17 @@ describe("custom automations: an agent with a check script", () => {
     const request = t.agentRuns.find((r) => r.label?.startsWith("Skilled"))!;
     expect(request.prompt).toContain("Sort by severity.");
     expect(request.prompt).not.toContain("name: triage");
+    // Preview says what it would be told, that text included.
+    const previewed = t.define({
+      name: "Previewed",
+      trigger: minutes,
+      projectIds: [t.project.id],
+      action: agent({ skill: "triage" }),
+    });
+    t.s.sail.setScope("project", t.project.id, customAutomationKey(previewed.id), { mode: "preview" });
+    await t.slot(2 * SLOT);
+    const runs = t.runsOf().filter((r) => r.automation === customAutomationKey(previewed.id));
+    expect(runs.find((r) => r.dryRun)?.detail).toContain("Sort by severity.");
   });
 
   it("starts one agent per item it prints, with the item in the prompt, and runs the check once per slot", async () => {

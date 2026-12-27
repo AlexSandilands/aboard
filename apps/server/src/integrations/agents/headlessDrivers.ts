@@ -145,7 +145,7 @@ export async function codexCanConfineReads(ctx: {
   if (ctx.platform !== "linux" || !codexTakesReadProfile(ctx.input)) return { confined: false };
   const no = (reason: string) => ({
     confined: false,
-    why: `Codex could read files outside this run's folder: ${reason}, and that takes codex-cli ${CODEX_READ_PROFILE_SINCE} or later.`,
+    why: `This run's file reads weren't confined, so Codex could read files outside its folder: ${reason}, and confining them takes codex-cli ${CODEX_READ_PROFILE_SINCE} or later.`,
   });
   let printed: string;
   try {

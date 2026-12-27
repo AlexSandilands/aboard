@@ -430,6 +430,7 @@ describe("a test run's request", () => {
         inputs: { depth: "3" },
         prompt: "",
         skill: "",
+        untrustedItems: true,
         script: { language: "sh", body: "echo hi", timeoutSeconds: 20 },
       },
     });
@@ -444,8 +445,12 @@ describe("a test run's request", () => {
         inputs: { depth: "3" },
         prompt: "Look at {{item.title}}",
         skill: "triage",
+        untrustedItems: true,
         script: { language: "python", body: "print('{}')", timeoutSeconds: 40 },
       },
+    });
+    expect(testScriptRequest({ ...form, untrustedItems: false }, "check", "p")).toMatchObject({
+      input: { untrustedItems: false },
     });
   });
 

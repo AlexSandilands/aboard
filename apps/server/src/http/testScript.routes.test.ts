@@ -147,6 +147,17 @@ describe("POST /api/sail/custom/test-script", () => {
     expect(prompt).not.toContain("Other");
   });
 
+  it("shows the skill as the first item's agent would get it: its text when locked down, its name otherwise", async () => {
+    const s = await setup(async () => ran({ stdout: JSON.stringify({ key: "pr-1" }) }));
+    s.h.services.skills.add({ name: "triage", body: "---\nname: triage\n---\nSort by severity." });
+    const promptOf = async (untrustedItems: boolean) => {
+      const res = await s.post(s.body({ role: "check", prompt: "Look", skill: "triage", untrustedItems }));
+      return ((await res.json()) as { items: { prompt: string } }).items.prompt;
+    };
+    expect(await promptOf(true)).toContain("<skill>\nSort by severity.\n</skill>");
+    expect(await promptOf(false)).toContain("Use the triage skill.");
+  });
+
   it("says why a check's output isn't items, and shows no prompt", async () => {
     const s = await setup(async () => ran({ stdout: "hello\n" }));
     const result = (await (await s.post(s.body({ role: "check", prompt: "x" }))).json()) as TestScriptResult;

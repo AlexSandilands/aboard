@@ -131,7 +131,7 @@ export function createCustomAutomationsService(
     /** The built-in automations, so a draft that tries to replace one is told it can't. */
     builtIn?: () => readonly { key: string; title: string }[];
     /** The board's skills, where a skill a file brings is kept. */
-    skills: Pick<SkillsService, "keepFromAutomation" | "forgetAutomation">;
+    skills: Pick<SkillsService, "keepFromAutomation" | "forgetAutomation" | "instructions">;
   },
 ): CustomAutomationsService {
   const { repos } = core;
@@ -140,6 +140,7 @@ export function createCustomAutomationsService(
     project: (id) => repos.projects.get(id),
     task: deps.taskSummary,
     repoUrl: deps.repoUrl,
+    skillText: (name) => deps.skills.instructions(name),
     ...(deps.testOn ? { machineFor: deps.testOn } : {}),
   });
 

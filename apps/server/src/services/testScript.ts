@@ -32,6 +32,8 @@ export function createTestScript(deps: {
   project: (id: string) => Project | null;
   task: (id: string) => TaskSummary;
   repoUrl: RepoUrls;
+  /** The text of a skill the board holds, which a locked-down agent's prompt carries. */
+  skillText: (name: string) => string | null;
   now?: () => number;
   /**
    * On a cloud server, which has no folder of its own: the machine the test runs on, for the signed-in owner only.
@@ -102,7 +104,7 @@ export function createTestScript(deps: {
         input.role === "check" && !ran.timedOut && ran.exitCode === 0
           ? ran.stdoutTruncated
             ? { problem: "It printed more than the board reads" }
-            : checkItems(ran.stdout, input, values)
+            : checkItems(ran.stdout, input, values, deps.skillText)
           : null;
       return result({
         exitCode: ran.exitCode,
@@ -125,7 +127,12 @@ export function createTestScript(deps: {
 }
 
 /** What a check printed, read as the board reads it, with the prompt its first item would start. */
-function checkItems(stdout: string, input: Draft, values: CustomValues): NonNullable<TestScriptResult["items"]> {
+function checkItems(
+  stdout: string,
+  input: Draft,
+  values: CustomValues,
+  skillText: (name: string) => string | null,
+): NonNullable<TestScriptResult["items"]> {
   const parsed = parseCheckOutput(stdout);
   if (!parsed.ok) return { problem: parsed.error };
   const first = parsed.items[0];
@@ -140,8 +147,15 @@ function checkItems(stdout: string, input: Draft, values: CustomValues): NonNull
     inputs: [],
     slots: [],
     check: input.script,
-    untrustedItems: true,
+    untrustedItems: input.untrustedItems,
   } satisfies CustomAction;
-  const prompt = customAgentPrompt({ name: input.name, action }, { ...values, item: first }, null, null);
+  const prompt = customAgentPrompt(
+    { name: input.name, action },
+    { ...values, item: first },
+    null,
+    null,
+    null,
+    input.skill ? skillText(input.skill) : null,
+  );
   return { items: parsed.items, dropped: parsed.dropped, prompt };
 }

@@ -412,6 +412,7 @@ export function testScriptRequest(
     inputs: Object.fromEntries(form.inputs.filter((i) => i.name).map((i) => [i.name, i.value])),
     prompt: check ? form.prompt : "",
     skill: check ? form.skill : "",
+    untrustedItems: form.untrustedItems,
     script: check
       ? { language: form.checkLanguage, body: form.checkBody, timeoutSeconds: timeout }
       : { language: form.language, body: form.body, timeoutSeconds: timeout },
