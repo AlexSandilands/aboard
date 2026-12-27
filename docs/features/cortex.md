@@ -1170,6 +1170,7 @@ nothing itself.
   start, then once a day. GitHub's list of releases is kept, trimmed, in `cortex-releases.json` in the data dir, so a restart
   asks nothing. No page or board causes a request, except that switching the setting on checks at once when the
   list is a day old. A failure keeps the last list, is logged once and is tried again within the hour.
+  The page then says that GitHub hasn't answered, instead of **Up to date**, once the last answer is two days old.
 - **The request says nothing about the user:** no token, version, id or address, and a User-Agent that is the same from every
   Cortex. `updateCheck.test.ts` compares the whole request.
 - **Never asked** by a runner, the sandbox, a build from source (which has no version to compare), a Cortex the desktop app runs, or

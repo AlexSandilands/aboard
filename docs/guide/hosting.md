@@ -646,7 +646,8 @@ have a backup.
 Cortex runs. Only a device that can manage Cortex sees it. Cortex asks GitHub once a day, and **Check for new versions** there switches that off
 ([what it asks](configuration.md#network-and-ports)). Nothing is installed by itself.
 
-- **Background service:** run the install line that Updates shows, on the computer Cortex runs on. It restarts Cortex.
+- **Background service:** run the install line that Updates shows, on the computer Cortex runs on. It restarts Cortex,
+  which ends the agents running on that computer, so let them finish first.
 - **Docker Compose:** `docker compose pull && docker compose up -d`.
 - **Railway:** **Redeploy** the service, or change the image's tag under **Settings → Source**. There you can also have
   Railway do it by itself when a new image comes out.

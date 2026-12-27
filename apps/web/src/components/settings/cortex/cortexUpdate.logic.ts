@@ -2,6 +2,9 @@
 import { type CortexUpdate, isPrereleaseVersion } from "@repo/contracts";
 import { agoText } from "~/components/desktop/desktopUpdate.logic";
 
+/** Cortex asks once a day, so an older answer than this means that GitHub hasn't answered since. */
+const STALE_MS = 2 * 24 * 60 * 60_000;
+
 export interface CortexUpdateView {
   badge: { label: string; tone: "success" | "info" | "outline" } | null;
   /** The sentence beside the badge. */
@@ -23,9 +26,16 @@ export function cortexUpdateView(
   if (!checkedAt) {
     return checking
       ? { badge: { label: "Checking…", tone: "outline" }, text: "" }
-      : { badge: null, text: "Not checked yet. It checks a few minutes after Cortex starts." };
+      : {
+          badge: null,
+          text: "No answer from GitHub yet. Cortex asks a few minutes after it starts, then every hour until it gets one.",
+        };
   }
-  return { badge: { label: "Up to date", tone: "success" }, text: `Checked ${agoText(Date.parse(checkedAt), now)}.` };
+  const checked = Date.parse(checkedAt);
+  if (now - checked > STALE_MS) {
+    return { badge: null, text: `GitHub hasn't answered lately. Last checked ${agoText(checked, now)}.` };
+  }
+  return { badge: { label: "Up to date", tone: "success" }, text: `Checked ${agoText(checked, now)}.` };
 }
 
 export interface UpdateStep {
@@ -50,7 +60,7 @@ export function updateSteps({ runBy, version, release, installCommand }: CortexU
     case "service":
       return [
         {
-          text: "On the computer Cortex runs on, run this in a terminal. It installs the new version and restarts Cortex.",
+          text: "On the computer Cortex runs on, run this in a terminal. It installs the new version and restarts Cortex, which ends the agents running on that computer, so let them finish first.",
           ...(installCommand ? { command: installCommand } : {}),
         },
       ];

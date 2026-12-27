@@ -36,6 +36,14 @@ describe("cortexUpdateView", () => {
     expect(view({}, { on: false })).toEqual([null, "Not checked while Check for new versions is off."]);
   });
 
+  it("doesn't call an old answer up to date", () => {
+    const daysAgo = (days: number) => new Date(NOW - days * 24 * 60 * 60_000).toISOString();
+    expect(view({ release: null, checkedAt: daysAgo(1) })[0]).toBe("Up to date");
+    const [badge, text] = view({ release: null, checkedAt: daysAgo(40) });
+    expect(badge).toBeNull();
+    expect(text).toContain("GitHub hasn't answered lately");
+  });
+
   it("leaves the app's own Cortex to the app", () => {
     expect(view({ runBy: "desktop", release: null, checkedAt: null })).toEqual([
       null,
@@ -51,7 +59,7 @@ describe("updateSteps", () => {
   it("gives the service its install command", () => {
     const [step, ...more] = steps({ runBy: "service", installCommand: "curl x | sh" });
     expect(step).toMatchObject({ command: "curl x | sh" });
-    expect(step!.text).toContain("restarts Cortex");
+    expect(step!.text).toContain("restarts Cortex, which ends the agents running on that computer");
     expect(more).toEqual([]);
   });
 
