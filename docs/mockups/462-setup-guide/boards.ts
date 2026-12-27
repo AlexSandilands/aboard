@@ -54,10 +54,14 @@ const empty = (name: string): Lane => ({ name, counts: [0, 0, 0, 0, 0], cards: [
 export const goneBoards = ({ facts, boards }: Pick<Mock, "facts" | "boards">) =>
   facts.oldBoards ? OLD_BOARDS.filter(({ name }) => !boards.includes(name)) : [];
 
+/** The board that came back with a project on it. */
+export const boardOf = (project: string, boards: string[]) =>
+  OLD_BOARDS.find(({ name, lanes }) => boards.includes(name) && lanes.some((lane) => lane.name === project))?.name;
+
 export function lanesOf({ openBoard, projects, starter, boards }: Mock): Lane[] {
   const lanes = OLD_BOARDS.find(({ name }) => name === openBoard)?.lanes ?? [empty("General")];
   // A project the guide adds goes on the board that is open while it runs.
   const own = openBoard === (starter ? STARTER : boards[0]);
-  const added = own ? projects.filter((project) => !lanes.some(({ name }) => name === project)) : [];
+  const added = own ? projects.filter((project) => !boardOf(project, boards)) : [];
   return [...lanes, ...added.map(empty)];
 }

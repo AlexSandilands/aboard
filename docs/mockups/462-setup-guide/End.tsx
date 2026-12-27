@@ -52,7 +52,7 @@ export function End() {
               <>
                 <Next>The task appears on the board, with its plan.</Next>
                 <Next>
-                  {paused ? (
+                  {paused && autos.length > 0 ? (
                     <>
                       Sail is paused while you look over the boards that came back.{" "}
                       <button
@@ -62,7 +62,11 @@ export function End() {
                       >
                         Resume it
                       </button>
-                      , and up to {atOnce} {atOnce === 1 ? "agent works" : "agents work"} at once.
+                      {!project
+                        ? " once you've added a project."
+                        : starts(mock)
+                          ? `, and up to ${atOnce} ${atOnce === 1 ? "agent works" : "agents work"} at once.`
+                          : "."}
                     </>
                   ) : starts(mock) ? (
                     project ? (

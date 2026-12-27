@@ -26,7 +26,7 @@ import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 import { Frame } from "./Frame";
-import { goneBoards } from "./boards";
+import { boardOf, goneBoards } from "./boards";
 import {
   type AgentId,
   bringBack,
@@ -266,11 +266,15 @@ function GithubStep() {
 export const FOLDERS = [
   { name: "storefront", repository: "github.com/acme/storefront" },
   { name: "billing-api", repository: "github.com/acme/billing-api" },
+  { name: "trail-map", repository: "github.com/acme/trail-map" },
   { name: "recipes", repository: null },
 ];
 
 function ProjectStep() {
   const { projects, boards } = useMock();
+  // The projects that came back first, as their folders are what is asked for.
+  const back = FOLDERS.filter(({ name }) => boardOf(name, boards));
+  const folders = [...back, ...FOLDERS.filter((folder) => !back.includes(folder))];
   const [picked, setPicked] = useState<string | null>(null);
   const { busy, wait } = useWait();
   return (
@@ -304,7 +308,8 @@ function ProjectStep() {
         </label>
         <SettingsGroup className="overflow-hidden">
           <div role="radiogroup" aria-label="Project folder" className="[&>*+*]:border-t [&>*+*]:border-border/50">
-            {FOLDERS.map(({ name, repository }) => {
+            {folders.map(({ name, repository }) => {
+              const board = boardOf(name, boards);
               const Icon = repository ? FolderGit2Icon : FolderIcon;
               const added = projects.includes(name);
               return (
@@ -326,6 +331,7 @@ function ProjectStep() {
                     <span className="block truncate text-sm font-medium text-foreground">{name}</span>
                     <span className="block truncate text-xs text-muted-foreground">
                       {added ? "Added already" : (repository ?? "No git repository, so Sail can't work in it")}
+                      {board && !added ? ` · On your ${board} board` : ""}
                     </span>
                   </span>
                   {picked === name ? <CheckIcon aria-hidden className="size-4 shrink-0 text-primary" /> : null}
@@ -628,7 +634,7 @@ function BackupStep() {
           </Instruction>
           <Instruction number={2} title="Add it to the repository, with “Allow write access” ticked">
             <Button size="sm" variant="outline" className="self-start">
-              Add a deploy key on GitHub
+              Add a deploy key
               <ExternalLinkIcon />
             </Button>
           </Instruction>
