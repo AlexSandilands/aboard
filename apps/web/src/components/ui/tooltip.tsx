@@ -2,6 +2,7 @@
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import { createContext, use, useEffect, useRef, type ComponentProps, type RefObject } from "react";
 
+import { usedKeyboardLast } from "~/lib/lastInput";
 import { cn } from "~/lib/utils";
 
 // Base UI's default, restated because a padding object zeroes the sides it omits.
@@ -38,7 +39,7 @@ function TooltipScrollDismissArea({ onScrollCapture, ...props }: ComponentProps<
   );
 }
 
-function Tooltip<Payload>(props: TooltipPrimitive.Root.Props<Payload>) {
+function Tooltip<Payload>({ onOpenChange, ...props }: TooltipPrimitive.Root.Props<Payload>) {
   const hovered = use(TooltipScrollContext);
   const localActionsRef = useRef<TooltipPrimitive.Root.Actions | null>(null);
   const actionsRef = props.actionsRef ?? localActionsRef;
@@ -49,14 +50,23 @@ function Tooltip<Payload>(props: TooltipPrimitive.Root.Props<Payload>) {
     [actionsRef, hovered],
   );
 
-  if (!hovered) return <TooltipPrimitive.Root {...props} />;
+  const change: typeof onOpenChange = (open, details) => {
+    // A menu or dialog handing focus back after a click isn't someone asking what the button does.
+    if (open && details.reason === "trigger-focus" && !usedKeyboardLast()) {
+      details.cancel();
+      return;
+    }
+    onOpenChange?.(open, details);
+  };
+
+  if (!hovered) return <TooltipPrimitive.Root {...props} onOpenChange={change} />;
   return (
     <TooltipHoverContext value={actionsRef}>
       <TooltipPrimitive.Root
         {...props}
         actionsRef={actionsRef}
         onOpenChange={(open, details) => {
-          props.onOpenChange?.(open, details);
+          change(open, details);
           if (!open && !details.isCanceled && hovered.current?.actionsRef === actionsRef) {
             // oxlint-disable-next-line react/immutability -- `hovered` is a context-provided ref, mutated in an event handler
             hovered.current = null;

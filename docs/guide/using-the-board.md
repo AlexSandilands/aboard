@@ -46,6 +46,14 @@ The dialogs that start a T3 Code thread or a Claude Code, Codex or Antigravity s
 into the first message, or use the image button. They go with the first message (T3 Code passes them to the agent;
 a CLI session gets each image's file path) and are kept with the task.
 
+## Looking at screenshots of a change
+
+When an agent changes how something looks, it attaches screenshots to the task. They are together in the task's
+**Screenshots** section, near the top, each with a caption, so you can check a simple change without running the app.
+Click one to see it large, then use the arrow buttons or the arrow keys to go through the rest. In Review, the card shows
+a small image mark with how many there are. A task labelled `ui` that reached Review without any says **No screenshots
+attached**.
+
 ## Closing, archiving and deleting
 
 - **Closing without doing it:** a task that another task already delivered, a duplicate, or one you no
@@ -343,7 +351,7 @@ or for one project under **Settings → Projects → Planning and review**.
 A task with a long description or a big plan reads better larger. Open it in a window over the board: double-click
 its card, Alt+click it, choose **Open in window** from its right-click menu or the panel's **⋯** menu, use the expand
 button at the end of the panel's top bar, or press `F` with the task open. The window shows everything the panel does,
-with the plan, details and Logbook in a wide column and the labels, sessions, links, relations, review and Sail
+with the screenshots, plan, details and Logbook in a wide column and the labels, sessions, links, relations, review and Sail
 beside them (one column when the window is narrow, full screen on a phone). The description and plan context read at
 document size: real headings, pasted images in place, and highlighted code.
 

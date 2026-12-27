@@ -2,6 +2,7 @@ import type { TaskDetail } from "@repo/contracts";
 import {
   ArrowUpToLineIcon,
   GaugeIcon,
+  ImagesIcon,
   InfoIcon,
   LinkIcon,
   ListTodoIcon,
@@ -35,6 +36,7 @@ import {
 const NAV_ICONS: Record<NavId, LucideIcon> = {
   top: ArrowUpToLineIcon,
   labels: TagIcon,
+  screenshots: ImagesIcon,
   sessions: TerminalIcon,
   links: LinkIcon,
   review: ShieldCheckIcon,
@@ -62,9 +64,9 @@ const STRIP_CLASS = "absolute inset-y-0 end-0 w-8 border-s border-border/65 bg-b
  * doesn't flash the list. `hover` variants don't apply on touch screens, where a tap on an icon just jumps.
  */
 const OPEN_LIST_CLASS =
-  "transition-[width,box-shadow] duration-150 ease-out motion-reduce:duration-0 group-hover/nav:w-41 group-hover/nav:shadow-lg group-hover/nav:delay-150 group-has-[:focus-visible]/nav:w-41 group-has-[:focus-visible]/nav:shadow-lg";
+  "transition-[width,box-shadow] duration-150 ease-out motion-reduce:duration-0 group-hover/nav:w-41 group-hover/nav:shadow-lg group-hover/nav:delay-150 group-has-focus-visible/nav:w-41 group-has-focus-visible/nav:shadow-lg";
 const OPEN_NAME_CLASS =
-  "transition-opacity duration-100 group-hover/nav:opacity-100 group-hover/nav:delay-150 group-has-[:focus-visible]/nav:opacity-100";
+  "transition-opacity duration-100 group-hover/nav:opacity-100 group-hover/nav:delay-150 group-has-focus-visible/nav:opacity-100";
 
 /**
  * The strip of section icons on the right edge of the task's details: the part being read is marked, a dot marks a

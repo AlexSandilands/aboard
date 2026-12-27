@@ -43,6 +43,7 @@ export const defaultSettings: AppSettings = {
   keybindings: {},
   socialNetwork: false,
   trashRetentionDays: 30,
+  checkForUpdates: true,
   // The host name's default, as on whatever machine runs the tests.
   machineName: machineNameFrom(hostname()),
   machineNameIsDefault: true,

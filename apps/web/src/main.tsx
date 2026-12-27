@@ -8,6 +8,7 @@ import { initTheme } from "./hooks/useTheme.ts";
 import { captureTokenFromHash } from "./lib/api.ts";
 import { onBoard } from "./lib/boardAddress.ts";
 import { preloadWhenIdle } from "./lib/idlePreload.ts";
+import { trackLastInput } from "./lib/lastInput.ts";
 import { syncDocumentWindowControlsOverlayClass } from "./lib/windowControlsOverlay.ts";
 import { restoredProjectScope } from "./components/board/projectScope.logic.ts";
 import { restoreBoardScope } from "./components/board/projectScopeRestore.ts";
@@ -19,6 +20,7 @@ import "./index.css";
 
 captureTokenFromHash();
 syncDocumentWindowControlsOverlayClass();
+trackLastInput();
 initTheme();
 initAppearance();
 refetchOnFocus(window);

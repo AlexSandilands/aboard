@@ -17,6 +17,7 @@ import {
   useState,
 } from "react";
 import { Button } from "~/components/ui/button";
+import { isKeyboardFocus } from "~/lib/lastInput";
 import { cn } from "~/lib/utils";
 import { MachineTile, Orb, STATUS_DOT } from "./look";
 import type { MachineSearch } from "./MachineSearch";
@@ -463,7 +464,7 @@ const Star = memo(function Star({
       onMouseEnter={point}
       onMouseMove={point}
       onMouseLeave={() => onHover(null)}
-      onFocus={(e) => e.currentTarget.matches(":focus-visible") && onHover(machine.id)}
+      onFocus={(e) => isKeyboardFocus(e.currentTarget) && onHover(machine.id)}
       onBlur={blur}
       className={cn(
         "group absolute flex cursor-pointer items-center justify-center outline-none transition-opacity duration-300 motion-reduce:transition-none",
