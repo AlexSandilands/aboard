@@ -1178,7 +1178,7 @@ export function createSailService(
     const current = repos.sailAutoPauses.get(run.automation, run.projectId);
     if (current?.pausedAt) return;
     const streak = failureStreak(
-      repos.sailRuns.finishedInProject(run.automation, run.projectId, current?.countedFrom ?? null, 20),
+      repos.sailRuns.failedSinceSuccess(run.automation, run.projectId, current?.countedFrom ?? null),
     );
     if (streak.count < SAIL_AUTO_PAUSE_FAILURES) return;
     const project = repos.projects.get(run.projectId);

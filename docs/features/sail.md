@@ -2280,7 +2280,7 @@ so the model is the run's model ([Models](#models)) when its T3 model is ready, 
   shares (`runnerHost.repoGate`, made in `fleet/runner/stores.ts`), so two boards' runs in one checkout fetch in turn. What the user asks for doesn't, since a hold can last minutes:
   launches from the dialog and `start_task_thread`, sessions, and switching an epic to its own branch. A wait for an
   unreachable T3 lets the gate go meanwhile.
-- **A fetch that meets a locked ref is tried again** after 0.25, 1 and 3 seconds (`retryLockedFetches`), only when git says
+- **A fetch that meets a locked ref is tried again** after 0.25, 1 and 3 seconds (`retryLockedGit`), only when git says
   it "cannot lock ref". The fetches outside the gate need it, and those inside it can still meet one of them. T3's own fetch
   has the retry below.
 - **A failed preparation is retried once.** When the thread's run goes `failed` during that wait, the runner asks T3

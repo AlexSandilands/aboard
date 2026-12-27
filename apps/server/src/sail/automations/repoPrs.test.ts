@@ -92,6 +92,7 @@ function setup() {
   let readErrors: Array<string | Error> = [];
   let listError: Error | null = null;
   let reads = 0;
+  let clock: Date | null = null;
   let onRead: ((n: number) => void) | null = null;
   const runner: Runner = {
     start: async (request): Promise<RunnerResult> => {
@@ -187,6 +188,7 @@ function setup() {
     debounceMs: 5,
     tickMs: 1_000_000,
     log: { warn: () => {} },
+    now: () => clock ?? new Date(),
   });
   engines.push(engine);
   const s = h.services;
@@ -218,6 +220,7 @@ function setup() {
     pass,
     runs,
     lastOutput,
+    setClock: (at: Date) => (clock = at),
     setPr: (next: Partial<RepoPr>) => (pr = { ...pr, ...next }),
     answer: (next: RepoPrReviewVerdict) => (verdict = next),
     setHeads: (next: string[]) => (heads = next),
@@ -413,6 +416,23 @@ describe("other people's PRs: facts read again before posting", () => {
     expect(t.runs()[0]).toMatchObject({ status: "skipped", output: { retry: true } });
     t.onRead(null);
     await t.pass();
+    expect(t.reviews).toHaveLength(1);
+  });
+
+  it("tries again after a minute when the network failed before the agent started", async () => {
+    const t = setup();
+    t.turnOn();
+    t.whileReviewing(() => {
+      throw new Error("ssh: Could not resolve hostname github.com: Temporary failure in name resolution");
+    });
+    await t.pass();
+    expect(t.runs()[0]).toMatchObject({ status: "skipped", output: { retry: true } });
+    t.whileReviewing(null);
+    await t.pass();
+    expect(t.requests).toHaveLength(1);
+    t.setClock(new Date(Date.now() + 61_000));
+    await t.pass();
+    expect(t.requests).toHaveLength(2);
     expect(t.reviews).toHaveLength(1);
   });
 

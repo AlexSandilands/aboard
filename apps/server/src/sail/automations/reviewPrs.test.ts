@@ -56,6 +56,7 @@ import {
   reviewPrs,
 } from "./reviewPrs.ts";
 import { fixPrs } from "./fixPrs.ts";
+import { NOT_STARTED_RETRY_MS } from "../reviewRetry.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { ownersTask } from "../../test/tasks.ts";
 
@@ -1032,6 +1033,65 @@ describe("review PRs: the agent", () => {
     // Settled: nothing more at this head.
     await pass();
     expect(requests).toHaveLength(2);
+  });
+
+  const LOCKED =
+    "Couldn't add a worktree from origin/feat/thing: fatal: cannot lock ref 'refs/heads/sail/7-ab': Unable to create '/w/.git/refs/heads/sail/7-ab.lock': File exists.";
+
+  it("tries again a minute later, without a failure or a round used, when git met a lock before the agent started", async () => {
+    vi.useFakeTimers();
+    const { engine, setPr, turnOn, failRunner, runs, requests, setClockOffset } = setup();
+    setClockOffset(0);
+    turnOn();
+    failRunner(new Error(LOCKED));
+    setPr();
+    engine.start();
+    await vi.advanceTimersByTimeAsync(PR_SETTLE_MS + 10);
+    expect(requests).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(NOT_STARTED_RETRY_MS - 1_000);
+    // Settled neither way, and not tried again while the lock may still be there.
+    expect(requests).toHaveLength(1);
+    expect(runs()).toHaveLength(1);
+    expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: false, output: { retry: true } });
+    expect(runs()[0]!.summary).toContain(`try 1 of ${REVIEW_ATTEMPTS}, will retry)`);
+    failRunner(null);
+    // At the minute, not at the engine's next tick (16 minutes 40 seconds here).
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.prompt).toContain("review round 1 of 3");
+    expect(runs()[0]).toMatchObject({ status: "succeeded" });
+  });
+
+  it("fails, flagged, once a passing error has used up every try", async () => {
+    const { setPr, pass, turnOn, failRunner, runs, setClockOffset } = setup();
+    turnOn();
+    failRunner(new Error(LOCKED));
+    setPr();
+    for (let n = 1; n <= REVIEW_ATTEMPTS + 1; n += 1) {
+      setClockOffset(n * 5 * 60_000);
+      await pass();
+    }
+    expect(runs().map((r) => r.status)).toEqual(["failed", "skipped", "skipped"]);
+    expect(runs()[0]).toMatchObject({ needsAttention: true });
+    // It still reads as the passing error it is, for the auto-pause.
+    expect(runs()[0]!.error).toContain(`File exists. (after ${REVIEW_ATTEMPTS} tries)`);
+  });
+
+  it("doesn't try again an agent that ran, nor an error that stays", async () => {
+    const ran = setup();
+    ran.turnOn({ modelChoice: { provider: "claude-code", model: "claude-opus-5-5" } });
+    // The runner records the model right before it starts the agent.
+    ran.failRunner(new Error("Claude Code stopped: read ECONNRESET"));
+    ran.setPr();
+    await ran.pass();
+    expect(ran.runs()[0]).toMatchObject({ status: "failed", needsAttention: true });
+
+    const lasting = setup();
+    lasting.turnOn();
+    lasting.failRunner(new Error("No branch feat/thing to work on"));
+    lasting.setPr();
+    await lasting.pass();
+    expect(lasting.runs()[0]).toMatchObject({ status: "failed", needsAttention: true });
   });
 
   it("defers the post to the rate limit's reset, using up no try, and reviews the same head after it", async () => {

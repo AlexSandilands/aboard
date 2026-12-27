@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultRunGit, type GitResult } from "../integrations/backup/backup.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
-import { createRepoGate, gateFetches, retryLockedFetches } from "./repoGate.ts";
+import { createRepoGate, gateFetches, retryLockedGit } from "./repoGate.ts";
 
 /** A promise to settle by hand. */
 function deferred<T = void>() {
@@ -106,14 +106,14 @@ describe("the gate of a real repository", { timeout: PROCESS_TEST_TIMEOUT }, () 
     const lock = join(repo.checkout, ".git", "refs", "remotes", "origin", "main.lock");
     git(repo.origin, "update-ref", "refs/heads/main", "refs/heads/feature");
     writeFileSync(lock, "");
-    const runGit = retryLockedFetches(defaultRunGit, [20, 20]);
+    const runGit = retryLockedGit(defaultRunGit, [20, 20]);
     // Never let go: what it says in the end is git's own refusal.
     const refused = await runGit(["fetch", "--quiet", "origin"], repo.checkout);
     expect(refused.code).not.toBe(0);
     expect(refused.stderr).toContain("cannot lock ref 'refs/remotes/origin/main'");
 
     let tries = 0;
-    const freed = retryLockedFetches(
+    const freed = retryLockedGit(
       async (args, cwd, env) => {
         tries += 1;
         const result = await defaultRunGit(args, cwd, env);
@@ -126,13 +126,35 @@ describe("the gate of a real repository", { timeout: PROCESS_TEST_TIMEOUT }, () 
     expect(tries).toBe(2);
     expect(git(repo.checkout, "rev-parse", "origin/main")).toBe(git(repo.origin, "rev-parse", "feature"));
   });
+
+  it("makes a new worktree once the lock on its branch is gone", async () => {
+    const heads = join(repo.checkout, ".git", "refs", "heads", "sail");
+    mkdirSync(heads, { recursive: true });
+    const lock = join(heads, "7-abc.lock");
+    writeFileSync(lock, "");
+    let tries = 0;
+    const runGit = retryLockedGit(
+      async (args, cwd, env) => {
+        tries += 1;
+        const result = await defaultRunGit(args, cwd, env);
+        rmSync(lock, { force: true });
+        return result;
+      },
+      [20, 20],
+    );
+    const path = join(repo.root, "worktree");
+    const added = await runGit(["worktree", "add", "--no-track", "-b", "sail/7-abc", path, "main"], repo.checkout);
+    expect(added.code).toBe(0);
+    expect(tries).toBe(2);
+    expect(git(path, "branch", "--show-current")).toBe("sail/7-abc");
+  });
 });
 
-describe("retryLockedFetches", () => {
-  it("tries again for a locked ref only, and only a fetch", async () => {
+describe("retryLockedGit", () => {
+  it("tries again for a locked ref only, and only a fetch or a new worktree", async () => {
     const calls: string[] = [];
     const answering = (stderr: string) =>
-      retryLockedFetches(
+      retryLockedGit(
         async (args) => {
           calls.push(args[0]!);
           return { code: 1, stdout: "", stderr };
@@ -141,10 +163,21 @@ describe("retryLockedFetches", () => {
       );
     await answering("fatal: could not read from remote repository")(["fetch", "origin"], "/repo");
     expect(calls).toEqual(["fetch"]);
-    await answering("error: cannot lock ref 'refs/remotes/origin/x': is at a but expected b")(["push"], "/repo");
-    expect(calls).toEqual(["fetch", "push"]);
-    await answering("error: cannot lock ref 'refs/remotes/origin/x': is at a but expected b")(["fetch"], "/repo");
-    expect(calls).toEqual(["fetch", "push", "fetch", "fetch", "fetch"]);
+    const moved = `error: cannot lock ref 'refs/remotes/origin/x': is at ${"a".repeat(40)} but expected ${"b".repeat(40)}`;
+    await answering(moved)(["push"], "/repo");
+    await answering(moved)(["worktree", "remove", "/wt"], "/repo");
+    expect(calls).toEqual(["fetch", "push", "worktree"]);
+    calls.length = 0;
+    await answering(moved)(["fetch"], "/repo");
+    await answering(moved)(["worktree", "add", "/wt"], "/repo");
+    expect(calls).toEqual(["fetch", "fetch", "fetch", "worktree", "worktree", "worktree"]);
+    calls.length = 0;
+    // A branch in the way stays there, whatever git calls it.
+    await answering("fatal: cannot lock ref 'refs/heads/x': 'refs/heads/x/y' exists; cannot create 'refs/heads/x'")(
+      ["worktree", "add", "/wt"],
+      "/repo",
+    );
+    expect(calls).toEqual(["worktree"]);
   });
 });
 
