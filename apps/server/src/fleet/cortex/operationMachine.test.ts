@@ -23,6 +23,7 @@ function world(machines: FakeMachine[]) {
     fleet: {
       list: () => machines.map(({ id, name }) => ({ id, name })),
       get: (id: string) => ({ id, name: byId.get(id)!.name }),
+      takesWork: () => "yes",
       alwaysOn: (id: string) => byId.get(id)!.alwaysOn ?? true,
     },
     projects: {

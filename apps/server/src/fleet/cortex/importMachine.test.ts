@@ -1,4 +1,4 @@
-import type { MachineWait, ProviderId } from "@repo/contracts";
+import type { MachineWait, ProviderId, TakesWork } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import type { Services } from "../../services/types.ts";
 import { pickImportMachine } from "./importMachine.ts";
@@ -17,6 +17,8 @@ interface FakeMachine {
   /** The providers signed in there. */
   signedIn?: ProviderId[];
   wait?: MachineWait | null;
+  /** Its Takes new work; `yes` unless said. */
+  takesWork?: TakesWork;
 }
 
 function world(machines: FakeMachine[]) {
@@ -24,6 +26,7 @@ function world(machines: FakeMachine[]) {
   const services = {
     fleet: {
       list: () => machines.map(({ id, name }) => ({ id, name })),
+      takesWork: (id: string) => byId.get(id)!.takesWork ?? "yes",
       alwaysOn: () => true,
       report: (id: string) => {
         const { servers, codex } = byId.get(id)!;
@@ -89,6 +92,18 @@ describe("pickImportMachine on Any", () => {
       reason: "No agent is signed in on alpha",
       waits: true,
     });
+  });
+
+  it("sends one to a machine that only takes what it is picked for once the ticket system names it", () => {
+    const { services, fleet } = world([{ id: "a", name: "alpha", servers: ["linear"], takesWork: "picked" }]);
+    expect(pickImportMachine(services, fleet, need)).toEqual({
+      machineId: null,
+      reason: "alpha only takes tasks you pick it for",
+      waits: true,
+    });
+    expect(pickImportMachine(services, fleet, { ...need, machineId: "a" })).toMatchObject({ machineId: "a" });
+    const previous = { machineId: "a", waitFor: false };
+    expect(pickImportMachine(services, fleet, { ...need, previous })).toMatchObject({ machineId: "a" });
   });
 
   it("goes back to the machine it was sent to before a restart, and waits for it a while", () => {

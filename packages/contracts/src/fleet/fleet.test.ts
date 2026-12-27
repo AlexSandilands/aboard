@@ -209,7 +209,7 @@ describe("machineT3Unavailable", () => {
 describe("machineT3Ready", () => {
   const machine = (over: Partial<Parameters<typeof machineT3Ready>[0]> = {}) => ({
     connection: "connected" as const,
-    takesWork: true,
+    takesWork: "yes" as const,
     t3: { state: "connected" as const, detail: null },
     ...over,
   });
@@ -220,7 +220,8 @@ describe("machineT3Ready", () => {
 
   it("isn't one that is away, works for another board, or whose T3 Code can't start threads or hasn't said", () => {
     expect(machineT3Ready(machine({ connection: "unreachable" }))).toBe(false);
-    expect(machineT3Ready(machine({ takesWork: false }))).toBe(false);
+    expect(machineT3Ready(machine({ takesWork: "no" }))).toBe(false);
+    expect(machineT3Ready(machine({ takesWork: "picked" }))).toBe(true);
     expect(machineT3Ready(machine({ t3: { state: "read-only", detail: null } }))).toBe(false);
     expect(machineT3Ready(machine({ t3: { state: "not-connected", detail: null } }))).toBe(false);
     expect(machineT3Ready(machine({ t3: null }))).toBe(false);

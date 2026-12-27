@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import {
   ANY_MACHINE,
+  machineListOf,
+  machineListPhrase,
   awaitsFirstYes,
   checkCustomDefinition,
   customAutomationKey,
@@ -137,6 +139,8 @@ export function createAutomationRequestsService(
       return { id: picked, name: names.get(picked)! };
     // Without a pick it is the project's, which is also where a task with no machine of its own goes.
     const runOn = project.runOn;
+    const list = machineListOf(runOn);
+    if (list) return { id: runOn!, name: machineListPhrase(list, repos.fleet.all()) };
     return runOn && names.has(runOn) ? { id: runOn, name: names.get(runOn)! } : null;
   };
 

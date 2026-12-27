@@ -59,7 +59,7 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   lastSeenAt: "2026-11-15T10:00:00.000Z",
   replaces: null,
   kind: "desktop",
-  takesWork: true,
+  takesWork: "yes",
   shareSessions: true,
   machineSharesSessions: true,
   timeZone: null,
@@ -98,9 +98,9 @@ describe("a machine on the map and in the list", () => {
     expect(line({})).toBe("ready: Ready");
     expect(line({ agentsAtWork: 1 })).toBe("working: 1 agent running");
     expect(line({ agentsAtWork: 3 })).toBe("working: 3 agents running");
-    expect(line({ takesWork: false })).toBe("resting: No new work");
+    expect(line({ takesWork: "no" })).toBe("resting: No new work");
     // What it has still runs, and shows.
-    expect(line({ takesWork: false, agentsAtWork: 2 })).toBe("working: 2 agents running");
+    expect(line({ takesWork: "no", agentsAtWork: 2 })).toBe("working: 2 agents running");
     expect(line({ connection: "unreachable" })).toBe("offline: Offline");
     expect(line({ connection: "connecting" })).toBe("connecting: Connecting…");
     expect(line({ connection: "revoked" })).toBe("attention: Access revoked");
@@ -236,8 +236,8 @@ describe("the status card's first row", () => {
   });
 
   it("says a machine switched off finishes what it has", () => {
-    expect(summary(machine({ takesWork: false }))).toMatchObject({ title: "Not taking new work" });
-    expect(summary(machine({ takesWork: false, agentsAtWork: 1 })).line).toBe(
+    expect(summary(machine({ takesWork: "no" }))).toMatchObject({ title: "Not taking new work" });
+    expect(summary(machine({ takesWork: "no", agentsAtWork: 1 })).line).toBe(
       "1 agent still running. It finishes what it has.",
     );
   });

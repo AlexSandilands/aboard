@@ -1,0 +1,253 @@
+import { randomUUID } from "node:crypto";
+import {
+  ANY_MACHINE,
+  machineListValue,
+  SAIL_ORCHESTRATE,
+  type MachineProjectState,
+  type MachineWait,
+} from "@repo/contracts";
+import { describe, expect, it, vi } from "vitest";
+import { createTestHarness } from "../../test/harness.ts";
+import { asOwner } from "../../test/signIn.ts";
+import { taskRunsOn } from "../../services/machines/runOn.ts";
+import { pickForOperation } from "./operationMachine.ts";
+import { pickFor, type PickFleet } from "./picking.ts";
+import { canTakeNow } from "./startOn.ts";
+import { sailPlace, taskWorkMachine, workMachine } from "./workWait.ts";
+
+// A list of machines (docs/features/fleet.md#several-machines, ADR 0053): Any machine with fewer to choose from, for a
+// task, its epic and its project, and for everything that picks a machine; and Takes new work's middle setting.
+
+const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+
+/** A board with Bridge, Engine and shuttle, each of which can take anything unless `waits` says why not. */
+function setup() {
+  const h = createTestHarness({ role: "cortex" });
+  const s = h.services;
+  const machine = (name: string) =>
+    s.fleet.add({ instanceId: randomUUID(), name, routes: [{ kind: "socket", deviceId: `device-${name}` }] }).id;
+  const [bridge, engine, shuttle] = [machine("Bridge"), machine("Engine"), machine("shuttle")];
+  const project = asOwner(() => s.projects.create({ title: "App", repository: "github.com/acme/app" }));
+  const waits = new Map<string, MachineWait>();
+  const offline = (id: string) => waits.set(id, { reason: "offline", detail: `${s.fleet.get(id).name} is offline` });
+  const fleet: PickFleet = {
+    waitFor: (id) => waits.get(id) ?? null,
+    can: () => true,
+    checkouts: () => [],
+    clonesProjects: () => false,
+    reading: () => null,
+  };
+  const add = (over: { epicId?: string; kind?: "epic" } = {}) =>
+    asOwner(() =>
+      s.tasks.create({ projectId: project.id, title: "Ship it", ...(over.kind ? {} : { plan: PLAN }), ...over }),
+    ).id;
+  const runOn = (id: string, value: string | null) => asOwner(() => s.tasks.setRunOn(id, value, "user"));
+  const projectOn = (value: string | null) => asOwner(() => s.projects.update(project.id, { runOn: value }));
+  const only = (...ids: string[]) => machineListValue("only", ids);
+  const except = (...ids: string[]) => machineListValue("except", ids);
+  const pick = (id: string) => pickFor(s, fleet, id, new Date());
+  const work = { automation: SAIL_ORCHESTRATE, projectId: project.id };
+  return {
+    h,
+    s,
+    bridge,
+    engine,
+    shuttle,
+    project,
+    fleet,
+    offline,
+    waits,
+    add,
+    runOn,
+    projectOn,
+    only,
+    except,
+    pick,
+    work,
+  };
+}
+
+describe("a list on a task, an epic and a project", () => {
+  it("is what the board picks from, the task's before the epic's before the project's", () => {
+    const { s, bridge, engine, shuttle, add, runOn, projectOn, only, except, pick } = setup();
+    const epic = add({ kind: "epic" });
+    const task = add({ epicId: epic });
+    projectOn(only(engine, shuttle));
+    expect(pick(task)).toMatchObject({ name: "Engine" });
+    runOn(epic, except(bridge, engine));
+    expect(taskRunsOn(s, task)).toMatchObject({ any: true, source: "epic", machineId: null });
+    expect(pick(task)).toMatchObject({ machineId: shuttle, runnersUp: [] });
+    runOn(task, only(bridge, shuttle));
+    expect(pick(task)).toMatchObject({ machineId: bridge, runnersUp: [shuttle] });
+  });
+
+  it("counts a machine added later under Any except these, and not under Only these", () => {
+    const { s, bridge, engine, shuttle, add, runOn, only, except, pick, offline } = setup();
+    for (const id of [bridge, engine]) offline(id);
+    const [these, others] = [add(), add()];
+    runOn(these, only(bridge, engine));
+    runOn(others, except(shuttle));
+    expect([pick(these).machineId, pick(others).machineId]).toEqual([null, null]);
+    const late = s.fleet.add({
+      instanceId: randomUUID(),
+      name: "late",
+      routes: [{ kind: "socket", deviceId: "late" }],
+    });
+    expect([pick(these).machineId, pick(others).machineId]).toEqual([null, late.id]);
+  });
+
+  it("waits, naming only its own machines, while none of them can take the task", () => {
+    const { s, bridge, engine, fleet, add, runOn, only, pick, offline } = setup();
+    const task = add();
+    runOn(task, only(bridge, engine));
+    offline(bridge);
+    expect(canTakeNow(s, fleet, task)).toBe(true);
+    offline(engine);
+    expect(canTakeNow(s, fleet, task)).toBe(false);
+    expect(pick(task)).toMatchObject({ machineId: null, reason: "Bridge is offline; Engine is offline" });
+  });
+
+  it("leaves a removed machine out, and waits rather than follow the project once none is left", () => {
+    const { s, bridge, engine, shuttle, add, runOn, projectOn, only, pick } = setup();
+    projectOn(shuttle);
+    const task = add();
+    runOn(task, only(bridge, engine));
+    asOwner(() => s.fleet.remove(bridge));
+    expect(pick(task)).toMatchObject({ machineId: engine });
+    asOwner(() => s.fleet.remove(engine));
+    expect(taskRunsOn(s, task)).toMatchObject({ any: true, source: "task", machineId: null });
+    expect(pick(task)).toMatchObject({ machineId: null, reason: expect.stringContaining("has been removed") });
+  });
+
+  it("stays a project's choice when one machine is left on the board", () => {
+    const { s, bridge, engine, shuttle, project, projectOn, only } = setup();
+    projectOn(only(bridge, engine));
+    for (const id of [bridge, engine]) asOwner(() => s.fleet.remove(id));
+    s.projects.followOnlyMachine();
+    expect(s.projects.get(project.id).runOn).toBe(only(bridge, engine));
+    expect(s.fleet.list().map((m) => m.id)).toEqual([shuttle]);
+  });
+
+  it("no longer goes where a pick made before says once the list leaves that machine out", () => {
+    const { s, engine, shuttle, add, runOn, except } = setup();
+    const task = add();
+    runOn(task, ANY_MACHINE);
+    s.machinePicks.picked(task, { id: shuttle, name: "shuttle" }, "free");
+    expect(taskRunsOn(s, task).machineId).toBe(shuttle);
+    runOn(task, except(shuttle));
+    expect(taskRunsOn(s, task)).toMatchObject({ machineId: null, picked: null });
+    runOn(task, except(engine));
+    expect(taskRunsOn(s, task).machineId).toBe(shuttle);
+  });
+});
+
+describe("saving a list", () => {
+  it("keeps one way to write it, and says it in words in the Logbook", () => {
+    const { s, bridge, engine, shuttle, add, runOn, only, except } = setup();
+    const task = add();
+    const said = () => s.tasks.detail(task).events.findLast((e) => e.type === "run_on")?.payload;
+    expect(runOn(task, `only:${engine},${bridge},${engine}`).runOn).toBe(only(bridge, engine));
+    expect(said()).toEqual({ machine: "Bridge or Engine" });
+    expect(runOn(task, except(shuttle)).runOn).toBe(except(shuttle));
+    expect(said()).toEqual({ machine: "Any but shuttle" });
+    // Only one machine is that machine.
+    expect(runOn(task, only(engine)).runOn).toBe(engine);
+    expect(said()).toEqual({ machine: "Engine" });
+  });
+
+  it("refuses an empty one, and one with a machine the board doesn't have", () => {
+    const { engine, add, runOn, projectOn, only, except } = setup();
+    const task = add();
+    expect(() => runOn(task, "only:")).toThrow("Choose at least one machine");
+    expect(() => runOn(task, except(engine, "gone"))).toThrow("No connected machine has the id gone");
+    expect(() => projectOn(only(engine, "gone"))).toThrow("No connected machine has the id gone");
+  });
+
+  it("is refused only when the project is known not to be set up on any of them", () => {
+    const { h, bridge, engine, shuttle, add, runOn, projectOn, only, except } = setup();
+    const states: Record<string, MachineProjectState> = { [bridge]: "not-set-up", [engine]: "missing" };
+    vi.spyOn(h.integrations.machineProjects, "state").mockImplementation((id) => states[id] ?? "unknown");
+    const task = add();
+    const why = "App isn't set up on Bridge or Engine: set it up on one of them first";
+    expect(() => runOn(task, only(bridge, engine))).toThrow(why);
+    expect(() => projectOn(only(bridge, engine))).toThrow(why);
+    // One that can't say yet is enough, and Any except these names none to run on.
+    expect(runOn(task, only(bridge, engine, shuttle)).runOn).toBe(only(bridge, engine, shuttle));
+    expect(runOn(task, except(shuttle)).runOn).toBe(except(shuttle));
+  });
+
+  it("isn't for a project that is a folder on one machine", () => {
+    const { s, bridge, engine, only } = setup();
+    const folder = asOwner(() =>
+      s.projects.create({ title: "Notes", onMachine: { machineId: engine, folder: "/home/me/notes" } }),
+    );
+    const task = asOwner(() => s.tasks.create({ projectId: folder.id, title: "Tidy", plan: PLAN }));
+    expect(() => asOwner(() => s.tasks.setRunOn(task.id, only(bridge, engine), "user"))).toThrow("Engine");
+  });
+});
+
+describe("work that isn't a task's start", () => {
+  it("keeps to the project's list: Orchestrate, and an operation in the project", () => {
+    const { s, bridge, engine, shuttle, project, fleet, offline, projectOn, only, work } = setup();
+    projectOn(only(engine, shuttle));
+    expect(workMachine(s, fleet, work, true)).toMatchObject({ machine: { id: engine } });
+    expect(sailPlace(s, fleet, work)).toMatchObject({ any: true, list: "Engine or shuttle", source: "project" });
+    expect(pickForOperation(s, fleet, { projectId: project.id })).toMatchObject({ machineId: engine });
+    // One named for the operation may be any machine: the one that holds the task, say.
+    expect(pickForOperation(s, fleet, { projectId: project.id, prefer: bridge })).toMatchObject({ machineId: bridge });
+    for (const id of [engine, shuttle]) offline(id);
+    expect(workMachine(s, fleet, work, true).wait).toMatchObject({
+      reason: "none-free",
+      detail: "Engine is offline; shuttle is offline",
+    });
+  });
+
+  it("keeps to the task's list where no machine holds it: its automations, reviews and merge checks", () => {
+    const { s, bridge, engine, shuttle, project, fleet, add, runOn, projectOn, only, except } = setup();
+    const task = add();
+    projectOn(except(bridge));
+    expect(taskWorkMachine(s, fleet, task, true)).toMatchObject({ machine: { id: engine } });
+    // The machine it ran on is gone back to only while the list has it.
+    s.holds.place(task, bridge, "user");
+    s.holds.unplace(task, "user");
+    expect(s.tasks.summary(task).ranOn?.machineId).toBe(bridge);
+    runOn(task, null);
+    expect(taskWorkMachine(s, fleet, task, true)).toMatchObject({ machine: { id: engine } });
+    projectOn(except(engine));
+    expect(taskWorkMachine(s, fleet, task, true)).toMatchObject({ machine: { id: bridge } });
+    runOn(task, only(engine, shuttle));
+    const need = { projectId: project.id, taskId: task };
+    expect(pickForOperation(s, fleet, need)).toMatchObject({ machineId: engine });
+  });
+});
+
+describe("Takes new work: only tasks I pick it for", () => {
+  it("leaves the machine out of Any machine and Any except these, saying so", () => {
+    const { s, bridge, engine, shuttle, fleet, add, runOn, projectOn, except, pick, work, offline } = setup();
+    s.fleet.update(bridge, { takesWork: "picked" });
+    const task = add();
+    for (const choice of [ANY_MACHINE, except(shuttle)]) {
+      runOn(task, choice);
+      expect(pick(task)).toMatchObject({ machineId: engine });
+      projectOn(choice);
+      expect(workMachine(s, fleet, work, true)).toMatchObject({ machine: { id: engine } });
+    }
+    offline(engine);
+    expect(pick(task).reason).toBe("Bridge only takes tasks you pick it for; Engine is offline");
+    expect(pickForOperation(s, fleet, {})).toMatchObject({ machineId: shuttle });
+  });
+
+  it("takes what names it, or lists it under Only these", () => {
+    const { s, bridge, engine, project, fleet, add, runOn, projectOn, only, pick, work } = setup();
+    s.fleet.update(bridge, { takesWork: "picked" });
+    const task = add();
+    runOn(task, only(bridge, engine));
+    expect(pick(task)).toMatchObject({ machineId: bridge });
+    runOn(task, bridge);
+    expect(canTakeNow(s, fleet, task)).toBe(true);
+    projectOn(bridge);
+    expect(workMachine(s, fleet, work, true)).toMatchObject({ machine: { id: bridge } });
+    expect(pickForOperation(s, fleet, { projectId: project.id })).toMatchObject({ machineId: bridge });
+    expect(pickForOperation(s, fleet, { prefer: bridge })).toMatchObject({ machineId: bridge });
+  });
+});

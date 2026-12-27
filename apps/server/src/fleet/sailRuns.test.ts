@@ -217,7 +217,7 @@ describe("Start planned on a machine", () => {
     const running = board.integrations.sailSettled();
     try {
       await vi.waitFor(() => expect(did.agents).toHaveLength(1));
-      asOwner(() => board.integrations.fleet.update(machine.id, { takesWork: false }));
+      asOwner(() => board.integrations.fleet.update(machine.id, { takesWork: "no" }));
       asOwner(() => s.tasks.move(first.id, { status: "in_progress" }, "claude"));
       expect(s.sail.runsForTask(first.id)[0]?.status).toBe("running");
     } finally {
@@ -231,7 +231,7 @@ describe("Start planned on a machine", () => {
     asOwner(() => s.tasks.update(second.id, { sail: true }, "user"));
     await passes();
     expect(did.agents.map((a) => a.carriedTask?.id)).toEqual([first.id]);
-    asOwner(() => board.integrations.fleet.update(machine.id, { takesWork: true }));
+    asOwner(() => board.integrations.fleet.update(machine.id, { takesWork: "yes" }));
     await passes();
     expect(did.agents.map((a) => a.carriedTask?.id)).toEqual([first.id, second.id]);
   });

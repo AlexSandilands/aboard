@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { isUnapproved, type TaskDetail, type TaskGate } from "@repo/contracts";
+import { isUnapproved, machineListValue, type TaskDetail, type TaskGate } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { migrate } from "../db/database.ts";
 import { notStartable } from "../sail/capacity.ts";
@@ -221,6 +221,19 @@ describe("what cancels an approval before the task starts", () => {
       ({ services }, t) => services.projects.update(t.projectId, { runOn: addMachine(services) }),
     ],
     ["Any machine", ({ services }, t) => services.tasks.setRunOn(t.id, "any", "user")],
+    [
+      "a list of machines",
+      ({ services }, t) => {
+        const list = machineListValue("only", [addMachine(services), addMachine(services)]);
+        services.tasks.setRunOn(t.id, list, "user");
+      },
+    ],
+    [
+      "a machine fewer to choose from",
+      ({ services }, t) => {
+        services.tasks.setRunOn(t.id, machineListValue("except", [addMachine(services)]), "user");
+      },
+    ],
     ["Any machine for its project", ({ services }, t) => services.projects.update(t.projectId, { runOn: "any" })],
     [
       "a machine for its epic",
@@ -387,6 +400,23 @@ describe("Any machine (ADR 0039)", () => {
     // The epic's choice doesn't reach a task pinned to its own machine, whoever changes it.
     asAgent(() => services.tasks.setRunOn(epic, addMachine(services), "user"));
     expect([gate(task.id).needed, gate(pinned.id).needed]).toEqual([true, false]);
+  });
+
+  it("keeps a list's approval through the pick, and takes it back when another list is chosen", async () => {
+    const { services, ownerMakes, gate, asAgent } = await cloud();
+    const task = await ownerMakes();
+    const [one, two, three] = [addMachine(services), addMachine(services), addMachine(services)];
+    const list = (...ids: string[]) => machineListValue("only", ids);
+    asOwner(() => services.tasks.setRunOn(task.id, list(one, two), "user"));
+    asAgent(() => services.machinePicks.picked(task.id, { id: one, name: "one" }, "free"));
+    // The same machines in another order are the same choice.
+    asAgent(() => services.tasks.setRunOn(task.id, `only:${two},${one}`, "agent"));
+    expect(gate(task.id).needed).toBe(false);
+    expect(() => asAgent(() => services.approvals.start(task.id, { machineId: one }))).toThrow(
+      /Only the user chooses the machine/,
+    );
+    asAgent(() => services.tasks.setRunOn(task.id, list(one, two, three), "agent"));
+    expect(gate(task.id).needed).toBe(true);
   });
 
   it("lets nobody but the owner name the machine for a task on Any machine", async () => {

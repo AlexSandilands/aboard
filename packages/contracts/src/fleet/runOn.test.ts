@@ -4,11 +4,19 @@ import {
   RUN_HERE,
   SetRunOnInput,
   codeMachineOf,
+  emptyListReason,
   goesAtPick,
   handsOverAtLaunch,
+  listAllows,
+  machineListOf,
+  machineListPhrase,
+  machineListText,
+  machineListValue,
   movesForCode,
   resolveRunOn,
   runOnLocked,
+  RunOn,
+  withMachineReplaced,
 } from "./runOn.ts";
 
 const known = (id: string) => id === "engine" || id === "mini";
@@ -48,6 +56,85 @@ describe("resolveRunOn", () => {
   it("skips a machine the board no longer has", () => {
     expect(resolveRunOn("gone", "engine", known)).toEqual({ machineId: "engine", source: "project", any: false });
     expect(resolveRunOn("gone", "gone too", known)).toEqual({ machineId: null, source: "board", any: false });
+  });
+});
+
+describe("a list of machines (ADR 0053)", () => {
+  const machines = [
+    { id: "3", name: "Engine" },
+    { id: "1", name: "Bridge" },
+    { id: "2", name: "shuttle" },
+    { id: "4", name: "pod" },
+  ];
+  const only = (...ids: string[]) => ({ mode: "only" as const, ids });
+  const except = (...ids: string[]) => ({ mode: "except" as const, ids });
+
+  it("is written with its machines sorted, each once, and read back", () => {
+    expect(machineListValue("only", ["b", "a", "b"])).toBe("only:a,b");
+    expect(machineListOf("only:b,a,a")).toEqual(only("a", "b"));
+    expect(machineListOf("except: a , ")).toEqual(except("a"));
+    expect(machineListOf("only:")).toEqual(only());
+    for (const other of [ANY_MACHINE, RUN_HERE, "engine", "", null, undefined]) {
+      expect(machineListOf(other)).toBeNull();
+    }
+    expect(
+      RunOn.safeParse(
+        machineListValue(
+          "only",
+          Array(50)
+            .fill(0)
+            .map((_, n) => `${n}`.padStart(36, "0")),
+        ),
+      ).success,
+    ).toBe(true);
+  });
+
+  it("lets only its machines take the task, or any but them", () => {
+    expect(listAllows(only("a"), "a")).toBe(true);
+    expect(listAllows(only("a"), "b")).toBe(false);
+    expect(listAllows(except("a"), "a")).toBe(false);
+    expect(listAllows(except("a"), "added later")).toBe(true);
+    expect(listAllows(undefined, "a")).toBe(true);
+  });
+
+  it("is a choice at each step, with no machine until the board picks one", () => {
+    expect(resolveRunOn("only:mini", "engine", known, "any")).toEqual({
+      machineId: null,
+      source: "task",
+      any: true,
+      list: only("mini"),
+    });
+    expect(resolveRunOn(null, "engine", known, "except:mini")).toMatchObject({ source: "epic", list: except("mini") });
+    expect(resolveRunOn(null, "only:mini", known)).toMatchObject({ source: "project", list: only("mini") });
+    expect(resolveRunOn("engine", "only:mini", known).list).toBeUndefined();
+  });
+
+  it("stays the choice once its machines are gone, rather than follow the project", () => {
+    expect(resolveRunOn("only:gone", "engine", known)).toMatchObject({ machineId: null, source: "task", any: true });
+  });
+
+  it("is said in a few words, leaving out what was removed", () => {
+    expect(machineListText(only("1", "3"), machines)).toBe("Engine or Bridge");
+    expect(machineListText(only("1", "2", "3"), machines)).toBe("Engine, Bridge or shuttle");
+    expect(machineListText(only("1", "2", "3", "4"), machines)).toBe("Engine, Bridge or 2 more");
+    expect(machineListText(only("1", "2", "3", "4"), machines, { full: true })).toBe("Engine, Bridge, shuttle or pod");
+    expect(machineListText(except("2"), machines)).toBe("Any but shuttle");
+    expect(machineListText(except("1", "2"), machines)).toBe("Any but Bridge and shuttle");
+    expect(machineListText(only("1", "gone"), machines)).toBe("Bridge");
+    expect(machineListText(only("gone"), machines)).toBe("No machine left");
+    expect(machineListText(except("gone"), machines)).toBe("Any machine");
+    expect(emptyListReason(only("gone"))).toContain("removed");
+    expect(machineListPhrase(only("1", "2", "3", "4"), machines)).toBe("Engine, Bridge, shuttle or pod");
+    expect(machineListPhrase(except("2"), machines)).toBe("any machine but shuttle");
+    expect(machineListPhrase(except("gone"), machines)).toBe("any machine");
+  });
+
+  it("follows a machine whose install was replaced", () => {
+    expect(withMachineReplaced("only:a,c", "a", "z")).toBe("only:c,z");
+    expect(withMachineReplaced("except:a,c", "a", "c")).toBe("except:c");
+    expect(withMachineReplaced("only:ab", "a", "z")).toBe("only:ab");
+    expect(withMachineReplaced("a", "a", "z")).toBe("z");
+    expect(withMachineReplaced(ANY_MACHINE, "a", "z")).toBe(ANY_MACHINE);
   });
 });
 

@@ -22,8 +22,10 @@ describe("why a machine can't take a task now", () => {
   });
 
   it("says first that it doesn't take new work, whatever else holds it up", () => {
-    expect(reasonOf({ takesWork: false, connection: "unreachable" })).toBe("not-taking-work");
-    expect(reasonOf({ takesWork: true })).toBeNull();
+    expect(reasonOf({ takesWork: "no", connection: "unreachable" })).toBe("not-taking-work");
+    expect(reasonOf({ takesWork: "yes" })).toBeNull();
+    // Picking it is what it takes, so a task set to run on it goes there.
+    expect(reasonOf({ takesWork: "picked" })).toBeNull();
   });
 
   it("names what is missing, its connection first", () => {

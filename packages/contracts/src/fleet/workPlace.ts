@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ANY_MACHINE, RUN_HERE, RunOn } from "./runOn.ts";
+import { ANY_MACHINE, machineListOf, RUN_HERE, RunOn, type MachineList } from "./runOn.ts";
 import type { MachineWaitReason } from "./machineWait.ts";
 
 // Where a cloud server's work without a task runs (docs/features/cortex.md#work-without-a-task, ADRs 0032, 0044):
@@ -14,15 +14,17 @@ export type SailWork = z.infer<typeof SailWork>;
 export interface ResolvedWorkPlace {
   /** The connected machine named for the work; null for Any machine, and while nobody chose one. */
   machineId: string | null;
-  /** The choice is Any machine: each run picks its own (ADR 0044). */
+  /** The choice is Any machine, or a list: each run picks its own (ADR 0044). */
   any: boolean;
+  /** The choice is a list: each run's pick keeps to it (ADR 0053). Absent for any other choice. */
+  list?: MachineList;
   /** Whose choice it is: the automation's own (there), or the project's Runs on. */
   source: "automation" | "project" | null;
 }
 
 /**
  * Where an automation's work without a task runs in a project: the machine picked for the automation, else the
- * project's; either may be Any machine. A machine no longer connected (`known` says which are) counts as no choice, as
+ * project's; either may be Any machine, and the project's a list. A machine no longer connected (`known` says which are) counts as no choice, as
  * for a task; so does "here", since a cloud server runs nothing.
  */
 export function resolveWorkPlace(
@@ -31,9 +33,12 @@ export function resolveWorkPlace(
   known: (machineId: string) => boolean,
 ): ResolvedWorkPlace {
   const usable = (value: string | null | undefined): value is string =>
-    !!value && value !== RUN_HERE && (value === ANY_MACHINE || known(value));
-  const choice = (value: string, source: "automation" | "project"): ResolvedWorkPlace =>
-    value === ANY_MACHINE ? { machineId: null, any: true, source } : { machineId: value, any: false, source };
+    !!value && value !== RUN_HERE && (value === ANY_MACHINE || machineListOf(value) !== null || known(value));
+  const choice = (value: string, source: "automation" | "project"): ResolvedWorkPlace => {
+    const list = machineListOf(value);
+    if (list) return { machineId: null, any: true, source, list };
+    return value === ANY_MACHINE ? { machineId: null, any: true, source } : { machineId: value, any: false, source };
+  };
   if (usable(automationRunOn)) return choice(automationRunOn, "automation");
   if (usable(projectRunOn)) return choice(projectRunOn, "project");
   return { machineId: null, any: false, source: null };
@@ -89,6 +94,8 @@ export const SailPlace = SailWork.extend({
   machineName: z.string().nullable(),
   /** The choice is Any machine: each run picks its own, so `machineId` is only today's pick. */
   any: z.boolean(),
+  /** The project's list of machines in words ("Engine or Bridge"), when that is what each run picks from. */
+  list: z.string().optional(),
   source: z.enum(["automation", "project"]).nullable(),
   /** The machine picked for this automation (in this project, for Orchestrate), whatever it resolves to; `any` too. */
   picked: z.string().nullable(),

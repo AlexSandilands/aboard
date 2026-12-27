@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { FleetResponse, LogbookEntry, Machine } from "@repo/contracts";
+import { machineListValue, type FleetResponse, type LogbookEntry, type Machine } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import type { createTestHarness } from "../test/harness.ts";
@@ -162,6 +162,34 @@ describe("replacing a machine", () => {
     expect(runnerDevices(services).map((d) => [d.id, d.name])).toEqual([[t.devices.fresh, "Big engine"]]);
     await t.board.integrations.fleet.check(machine.id);
     expect((await t.card(machine.id)).connection).toBe("connected");
+  });
+
+  it("puts it in the lists of machines the new install was on, with the owner's yes, and no other's", async () => {
+    const t = await setup();
+    const { services, machine, fresh } = t;
+    const spare = services.fleet.add({
+      instanceId: randomUUID(),
+      name: "spare",
+      routes: [{ kind: "socket", deviceId: "spare" }],
+    });
+    const only = (...ids: string[]) => machineListValue("only", ids);
+    const [kept, changed] = [t.add("Kept"), t.add("Changed since")];
+    asOwner(() => {
+      services.projects.update(t.project.id, { runOn: machineListValue("except", [fresh.machine.id]) });
+      for (const task of [kept, changed]) {
+        services.tasks.setRunOn(task.id, only(fresh.machine.id, spare.id), "user");
+        services.approvals.approve(task.id, services.tasks.summary(task.id).gate!.version ?? "");
+      }
+    });
+    const needed = (id: string) => services.tasks.summary(id).gate!.needed;
+    expect([needed(kept.id), needed(changed.id)]).toEqual([false, false]);
+    services.tasks.setRunOn(changed.id, only(machine.id, fresh.machine.id, spare.id), "agent");
+    expect(needed(changed.id)).toBe(true);
+    await t.wipe();
+    await t.replace();
+    expect(services.projects.get(t.project.id).runOn).toBe(machineListValue("except", [machine.id]));
+    for (const task of [kept, changed]) expect(t.detail(task.id).runOn).toBe(only(machine.id, spare.id));
+    expect(needed(kept.id)).toBe(false);
   });
 
   it("is refused until it is safe, each time with what to do", async () => {

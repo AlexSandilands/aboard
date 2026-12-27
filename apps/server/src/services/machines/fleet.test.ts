@@ -88,7 +88,7 @@ describe("fleet", () => {
       t3Status: () => h.integrations.t3Status(),
     });
     const fleet = createFleetService(core, {
-      isOn: () => true,
+      get: (_id, key) => ({ shareSessions: true, takesWork: "yes" as const })[key],
       settable: () => false,
       set: () => {
         throw new AppError("CONFLICT", "not on the list");

@@ -12,11 +12,12 @@ import {
   type MachineLogin,
   type MachineRoute,
   type ProviderId,
+  type TakesWork,
   type UpdateMachineInput,
 } from "@repo/contracts";
 import { z } from "zod";
 import type { MachineRecord } from "../../db/repos/fleet.ts";
-import { sharedFieldsOf, type MachineSwitch, type ServerMachineRecord } from "../../db/repos/serverMachines.ts";
+import { sharedFieldsOf, type MachineSettings, type ServerMachineRecord } from "../../db/repos/serverMachines.ts";
 import { AppError, notFound } from "../../errors.ts";
 import type { Core } from "../core.ts";
 import { assembleSummaries } from "../summaries.ts";
@@ -86,37 +87,37 @@ export interface FleetService {
   setCliPath(id: string, provider: ProviderId, path: string | null): MachineCliPaths;
   /** Share session history: whether the transcripts of the sessions that ran on the machine may be read from here. */
   sharesSessions(id: string): boolean;
-  /** Takes new work: whether Cortex sends the machine anything new, for any board. */
-  takesWork(id: string): boolean;
+  /** Takes new work: what Cortex sends the machine that is new, for any board. */
+  takesWork(id: string): TakesWork;
 }
 
-const SWITCH_LABELS: Record<MachineSwitch, string> = {
+const SWITCH_LABELS: Record<keyof MachineSettings, string> = {
   shareSessions: "Share session history",
   takesWork: "Takes new work",
 };
 
 /** Why one of a machine's switches can't change: the server's list doesn't have the machine (`settable`). */
-export const notListed = (key: MachineSwitch): string =>
+export const notListed = (key: keyof MachineSettings): string =>
   `This machine isn't on the server's list of machines, so ${SWITCH_LABELS[key]} can't be changed for it`;
 
 /** Where a machine's switches are kept: the server's list of machines, as they are the machine's for every board. */
 export interface MachineSwitches {
-  isOn(machineId: string, key: MachineSwitch): boolean;
+  get<K extends keyof MachineSettings>(machineId: string, key: K): MachineSettings[K];
   /** Throws CONFLICT when the machine can't be switched (`settable`). */
-  set(machineId: string, key: MachineSwitch, on: boolean): void;
+  set<K extends keyof MachineSettings>(machineId: string, key: K, value: MachineSettings[K]): void;
   /** Whether `set` will take the machine once its row is written, so an update can refuse before it writes anything. */
   settable(machineId: string): boolean;
 }
 
 /** A board with no server around it (a test of one board) keeps them in memory. */
 function switchesInMemory(): MachineSwitches {
-  const off = new Set<string>();
+  const kept = new Map<string, MachineSettings>();
+  const of = (machineId: string): MachineSettings => kept.get(machineId) ?? { shareSessions: true, takesWork: "yes" };
   return {
-    isOn: (machineId, key) => !off.has(`${key}:${machineId}`),
+    get: (machineId, key) => of(machineId)[key],
     settable: () => true,
-    set(machineId, key, on) {
-      if (on) off.delete(`${key}:${machineId}`);
-      else off.add(`${key}:${machineId}`);
+    set(machineId, key, value) {
+      kept.set(machineId, { ...of(machineId), [key]: value });
     },
   };
 }
@@ -245,8 +246,8 @@ export function createFleetService(
 
     update(id, input) {
       // Refused before the write, so a rename sent with it isn't saved under an error.
-      const switched = (["shareSessions", "takesWork"] as const).filter((key) => input[key] !== undefined);
-      if (switched[0] && !switches.settable(id)) throw new AppError("CONFLICT", notListed(switched[0]));
+      const switched = (["shareSessions", "takesWork"] as const).find((key) => input[key] !== undefined);
+      if (switched && !switches.settable(id)) throw new AppError("CONFLICT", notListed(switched));
       const updated = core.write(() => {
         const machine = get(id);
         if (input.prefix !== undefined && input.prefix !== machine.prefix) {
@@ -269,12 +270,13 @@ export function createFleetService(
         return next;
       });
       // After the row's write, which puts a machine new to the server's list on it.
-      for (const key of switched) switches.set(id, key, input[key]!);
+      if (input.shareSessions !== undefined) switches.set(id, "shareSessions", input.shareSessions);
+      if (input.takesWork !== undefined) switches.set(id, "takesWork", input.takesWork);
       return updated;
     },
 
-    sharesSessions: (id) => switches.isOn(id, "shareSessions"),
-    takesWork: (id) => switches.isOn(id, "takesWork"),
+    sharesSessions: (id) => switches.get(id, "shareSessions"),
+    takesWork: (id) => switches.get(id, "takesWork"),
 
     remove(id) {
       core.write((fx) => {

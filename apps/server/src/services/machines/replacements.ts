@@ -147,7 +147,7 @@ export function createReplacementsService(
         repos.fleet.update(machine);
         for (const device of deps.devices.ofInstance(machine.instanceId)) deps.devices.rename(device.id, machine.name);
         deps.joinCodes.replaced(fresh.id, machine);
-        approveMachineReplaced(repos, fresh.id);
+        approveMachineReplaced(repos, fresh.id, old.id);
         // Which machine each runs on has another name, or is reachable again.
         for (const task of repos.tasks.list({ status: "planned" })) fx.task(task.id);
         return { machine, revoked: [...revoked] };

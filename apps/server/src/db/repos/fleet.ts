@@ -1,4 +1,4 @@
-import { MachineKind, OwnSailLimits, MachineLogin, MachineRoute } from "@repo/contracts";
+import { MachineKind, OwnSailLimits, MachineLogin, MachineRoute, withMachineReplaced } from "@repo/contracts";
 import { z } from "zod";
 import { parseJson } from "../database.ts";
 import type { Sql } from "./sql.ts";
@@ -201,6 +201,16 @@ export function createFleetRepo(sql: Sql) {
           from,
           ...(stayed ? [from] : []),
         );
+      }
+      // And in the lists of machines a task or a project may run on (ADR 0053).
+      for (const table of ["projects", "tasks"] as const) {
+        const lists = sql.all<{ id: string; run_on: string }>(
+          `SELECT id, run_on FROM ${table} WHERE run_on LIKE 'only:%' OR run_on LIKE 'except:%'`,
+        );
+        for (const { id, run_on } of lists) {
+          const now = withMachineReplaced(run_on, from, to);
+          if (now !== run_on) sql.run(`UPDATE ${table} SET run_on = ? WHERE id = ?`, now, id);
+        }
       }
       sql.run("DELETE FROM fleet_sync WHERE machine_id = ?", to);
       sql.run("UPDATE fleet_sync SET machine_id = ? WHERE machine_id = ?", to, from);

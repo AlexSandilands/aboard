@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import {
-  ANY_MACHINE,
+  isPickedByBoard,
   awaitsGo,
   isGated,
   notStartedYet,
   RUN_HERE,
   taskLabel,
   trustRank,
+  withMachineReplaced,
   type ApprovalHow,
   type ApprovalTrust,
   type CallerTrust,
@@ -64,8 +65,8 @@ const epicMachine = (repos: Repos, task: Pick<TaskRecord, "parentId">): string |
 };
 
 /**
- * The machine chosen for the task, or for its epic, or for its project; empty for none. Any machine is a choice (`any`):
- * the machine the board picks when the task goes is no change of it (ADR 0039).
+ * The machine chosen for the task, or for its epic, or for its project; empty for none. Any machine is a choice (`any`),
+ * and so is a list: the machine the board picks when the task goes is no change of it (ADRs 0039, 0053).
  */
 const machineFor = (repos: Repos, task: TaskRecord): string =>
   task.runOn ?? epicMachine(repos, task) ?? repos.projects.get(task.projectId)?.runOn ?? "";
@@ -102,13 +103,17 @@ export function approveEpicMachine(repos: Repos, epicId: string, before: string 
 }
 
 /**
- * The owner put the install of the machine `gone` in another's place, inside the write that did: tasks approved for it
- * are approved for that one. `gone` is nobody's id any more, so each is where its place now says.
+ * The owner put the install of the machine `gone` in the place of `kept`, inside the write that did: tasks approved for
+ * it, or for a list with it on, are approved for that one. Only where that is what the task's place now says: a choice
+ * changed since the approval still needs one.
  */
-export function approveMachineReplaced(repos: Repos, gone: string): void {
+export function approveMachineReplaced(repos: Repos, gone: string, kept: string): void {
   for (const task of repos.tasks.list({ includeArchived: true })) {
-    if (task.approval?.place !== placeText(task.projectId, gone)) continue;
-    repos.tasks.setApproval(task.id, { ...task.approval, place: placeOn(repos, task) });
+    if (!task.approval?.place) continue;
+    const [projectId = "", machine = ""] = task.approval.place.split("\n");
+    const place = placeText(projectId, withMachineReplaced(machine, gone, kept));
+    if (place === task.approval.place || place !== placeOn(repos, task)) continue;
+    repos.tasks.setApproval(task.id, { ...task.approval, place });
   }
 }
 
@@ -449,8 +454,9 @@ export function createApprovalsService(
       // Not asked of the status: anyone can finish a task, or mark it manual, and nobody read it for that.
       if (!isGated(task)) throw ownersOnly(`hands ${taskLabel(task)} over as it is`);
       const chosen = machineFor(repos, task);
-      // On Any machine, the board's own pick at the start is what the owner approved: no machine is anyone else's to name.
-      if (chosen === ANY_MACHINE || machineId !== chosen) {
+      // On Any machine or a list, the board's own pick at the start is what the owner approved: no machine is anyone
+      // else's to name.
+      if (isPickedByBoard(chosen) || machineId !== chosen) {
         throw ownersOnly(`chooses the machine ${taskLabel(task)} runs on`);
       }
     },

@@ -536,9 +536,9 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     );
     await other.integrations.fleetSync.handOver(held.id, machine.id, "user");
 
-    expect(other.integrations.fleet.update(machine.id, { takesWork: false }).takesWork).toBe(false);
+    expect(other.integrations.fleet.update(machine.id, { takesWork: "no" }).takesWork).toBe("no");
     // The machine's, for every board: the home board says the same.
-    expect(machinesOn(boardCtx(server, home))[0]?.takesWork).toBe(false);
+    expect(machinesOn(boardCtx(server, home))[0]?.takesWork).toBe("no");
     for (const ctx of [other, boardCtx(server, home)]) {
       expect(ctx.integrations.fleet.waitFor(machine.id, null)?.reason).toBe("not-taking-work");
     }
@@ -555,17 +555,20 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     // What it holds stays its own until it gives it back.
     expect(other.services.holds.get(held.id)?.machineId).toBe(machine.id);
 
-    boardCtx(server, home).integrations.fleet.update(machine.id, { takesWork: true });
+    // Between the two, it takes what it is picked for, on every board.
+    expect(other.integrations.fleet.update(machine.id, { takesWork: "picked" }).takesWork).toBe("picked");
+    expect(machinesOn(boardCtx(server, home))[0]?.takesWork).toBe("picked");
+    expect((server.boards as BoardHost).store.machines.setting(machine.id, "takesWork")).toBe("picked");
     await other.integrations.fleetSync.handOver(next.id, machine.id, "user");
     expect(other.services.holds.get(next.id)?.machineId).toBe(machine.id);
 
     // Off, it takes nothing from a board made since either.
-    other.integrations.fleet.update(machine.id, { takesWork: false });
+    other.integrations.fleet.update(machine.id, { takesWork: "no" });
     const third = (await server.boards!.create({ name: "Third", color: 5 })).id;
     await until(() =>
       expect(machinesOn(boardCtx(server, third))[0]).toMatchObject({
         id: machine.id,
-        takesWork: false,
+        takesWork: "no",
       }),
     );
   });
@@ -593,7 +596,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(other.integrations.fleet.update(machine.id, { shareSessions: false }).shareSessions).toBe(false);
     // The machine's, so the home board says the same, kept in the server's list.
     expect(machinesOn(main)[0]?.shareSessions).toBe(false);
-    expect((server.boards as BoardHost).store.machines.isOn(machine.id, "shareSessions")).toBe(false);
+    expect((server.boards as BoardHost).store.machines.setting(machine.id, "shareSessions")).toBe(false);
     // Each board sends it with its settings, and the store of each keeps it.
     for (const ctx of [main, other]) await ctx.integrations.remoteWork.syncSettings(machine.id);
     await until(() => {
