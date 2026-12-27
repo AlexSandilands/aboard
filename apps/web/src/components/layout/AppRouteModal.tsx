@@ -52,8 +52,6 @@ export function AppRouteModal({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(true);
-  // Text selection that ends on the backdrop is not a dismissal.
-  const backdropPress = useRef(false);
   // Focus the surface, not its first control: no stray focus ring, no phone keyboard.
   // On close, leave focus alone; returning it to the opener paints a focus ring.
   const popupRef = useRef<HTMLDivElement>(null);
@@ -103,17 +101,7 @@ export function AppRouteModal({
     >
       <DialogPrimitive.Portal>
         <DialogBackdrop className={NO_MOTION} />
-        <DialogPrimitive.Viewport
-          // In the desktop shell the window starts below the title bar overlay, clear of the native controls.
-          className="fixed inset-0 z-50 flex items-center justify-center sm:p-6 sm:wco:pt-[max(var(--workspace-topbar-height),1.5rem)] lg:p-10 lg:wco:pt-[max(var(--workspace-topbar-height),2.5rem)]"
-          onPointerDown={(event) => {
-            backdropPress.current = event.target === event.currentTarget;
-          }}
-          onClick={(event) => {
-            if (backdropDismisses && backdropPress.current && event.target === event.currentTarget) close();
-            backdropPress.current = false;
-          }}
-        >
+        <AppWindowViewport onBackdropPress={backdropDismisses ? close : undefined}>
           <DialogPrimitive.Popup
             ref={attachPopup}
             initialFocus={popupRef}
@@ -122,18 +110,53 @@ export function AppRouteModal({
             data-slot="dialog-popup"
             data-app-modal=""
             className={cn(
-              "relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background text-foreground outline-none transition-[opacity,scale] duration-150 ease-out [-webkit-app-region:no-drag] data-ending-style:scale-[0.985] data-ending-style:opacity-0 data-starting-style:scale-[0.985] data-starting-style:opacity-0 sm:max-h-[60rem] sm:max-w-[80rem] sm:rounded-2xl sm:border sm:shadow-2xl/40",
+              APP_WINDOW_FRAME_CLASS,
+              "transition-[opacity,scale] duration-150 ease-out data-ending-style:scale-[0.985] data-ending-style:opacity-0 data-starting-style:scale-[0.985] data-starting-style:opacity-0 sm:shadow-2xl/40",
               NO_MOTION,
               className,
             )}
           >
             {children}
           </DialogPrimitive.Popup>
-        </DialogPrimitive.Viewport>
+        </AppWindowViewport>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
 }
+
+/**
+ * Where a window goes. With `APP_WINDOW_FRAME_CLASS` on the popup inside it, a second window lies exactly over the
+ * first (the large Cortex map over Settings).
+ */
+export function AppWindowViewport({
+  onBackdropPress,
+  children,
+}: {
+  onBackdropPress?: (() => void) | undefined;
+  children: ReactNode;
+}) {
+  // Text selection that ends on the backdrop is not a dismissal.
+  const pressed = useRef(false);
+  return (
+    <DialogPrimitive.Viewport
+      // In the desktop shell the window starts below the title bar overlay, clear of the native controls.
+      className="fixed inset-0 z-50 flex items-center justify-center sm:p-6 sm:wco:pt-[max(var(--workspace-topbar-height),1.5rem)] lg:p-10 lg:wco:pt-[max(var(--workspace-topbar-height),2.5rem)]"
+      onPointerDown={(event) => {
+        pressed.current = event.target === event.currentTarget;
+      }}
+      onClick={(event) => {
+        if (pressed.current && event.target === event.currentTarget) onBackdropPress?.();
+        pressed.current = false;
+      }}
+    >
+      {children}
+    </DialogPrimitive.Viewport>
+  );
+}
+
+/** A window's size, corners and surface, for the popup in an `AppWindowViewport`. */
+export const APP_WINDOW_FRAME_CLASS =
+  "relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background text-foreground outline-none [-webkit-app-region:no-drag] sm:max-h-[60rem] sm:max-w-[80rem] sm:rounded-2xl sm:border";
 
 /**
  * The window appears and goes in place unless Panel animations is on: `data-panel-animations` on <html> already
