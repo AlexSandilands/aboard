@@ -664,7 +664,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "project.general.run-on",
     "Runs on",
-    "With more than one machine connected: where this project's tasks run unless a task picks another. Tasks that have started stay where they are.",
+    "Where this project's tasks run unless a task picks another: one machine, any, or several. Tasks that have started stay where they are.",
     ["machine", "remote", "runner", "default machine", "where it runs"],
   ),
   draft(
