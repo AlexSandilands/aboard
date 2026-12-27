@@ -72,6 +72,12 @@ async function hasOurBoard(url: string, connection: StoredConnection, deps: Join
   return there?.instanceId === connection.board.instanceId;
 }
 
+/** The connection this computer has works for the server already: which one, and what else to say about it. */
+interface Served {
+  served: string;
+  more: string;
+}
+
 /**
  * What a computer that works for a board already does about the one at `url`. It joins (null) when that is the same
  * board: at another address the board takes it back only once its credential is revoked, as the credential is sent
@@ -83,7 +89,7 @@ async function boundElsewhere(
   instanceId: string,
   connection: StoredConnection,
   deps: JoinHereDeps,
-): Promise<{ served: string; more: string } | null> {
+): Promise<Served | null> {
   const { board } = connection;
   const at = `${board.name} at ${connection.url}`;
   if (board.instanceId === instanceId && connection.url === boardAddress(url)) return null;
@@ -114,9 +120,9 @@ async function boundElsewhere(
 
 /**
  * Throws a Refusal when this computer may not join the board at `url`, or has nothing to do for it. Changes nothing.
- * `served` says that it is joined already and only its runner is missing.
+ * With `bound` it is joined already and only its runner is missing.
  */
-async function check(url: string, deps: JoinHereDeps): Promise<{ othersRunner: string | null; served: string | null }> {
+async function check(url: string, deps: JoinHereDeps): Promise<{ othersRunner: string | null; bound: Served | null }> {
   const { service } = deps;
   const connection = deps.connection();
   if (
@@ -138,15 +144,15 @@ async function check(url: string, deps: JoinHereDeps): Promise<{ othersRunner: s
   if (bound && (await service.runnerUrl()))
     throw new Refusal(`${bound.served} Its runner is running, so nothing needs doing.${bound.more}`);
   const other = await othersRunner(deps);
-  if (other) return { othersRunner: other, served: null };
+  if (other) return { othersRunner: other, bound: null };
   const cant = deps.dataRefusal() ?? cantInstall(service);
   if (cant) throw new Refusal(cant);
-  return { othersRunner: null, served: bound ? bound.served : null };
+  return { othersRunner: null, bound };
 }
 
 async function joinHere(url: string, code: string, deps: JoinHereDeps): Promise<number> {
   const { service } = deps;
-  const { othersRunner: other, served } = await check(url, deps);
+  const { othersRunner: other, bound } = await check(url, deps);
   if (other) {
     service.out(`A runner is running here already at ${other}, the desktop app's perhaps, so that one joins.`);
     service.out("This computer is connected while that runner runs: no background service is installed beside it.");
@@ -160,8 +166,8 @@ async function joinHere(url: string, code: string, deps: JoinHereDeps): Promise<
       return 1;
     }
   }
-  if (served) {
-    service.out(`${served} Its runner wasn't running and is now, so the code wasn't needed.`);
+  if (bound) {
+    service.out(`${bound.served} Its runner wasn't running and is now, so the code wasn't needed.${bound.more}`);
     return 0;
   }
   const before = deps.connection()?.token;

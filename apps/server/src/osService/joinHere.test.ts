@@ -200,6 +200,8 @@ describe("a computer that may join", () => {
     expect(changes.filter((change) => change !== "switches")).toEqual(["service started"]);
     expect(switches().runner).toBe(true);
     expect(lines.at(-1)).toContain("the code wasn't needed");
+    // Only the same board at another address has an address to change.
+    expect(lines.at(-1)!.includes("revoke its credential")).toBe(state.connection!.url === TAILNET);
   });
 
   it("gets its runner switched on again", async () => {
