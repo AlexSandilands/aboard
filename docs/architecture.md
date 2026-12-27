@@ -412,7 +412,9 @@ What the server does by itself must not grow faster than the board. On a board o
   which saves importing the server again for each file. So module state outlives a file. A helper that keeps state
   between files resets it from a setup file (`src/test/afterFile.ts` runs per file; a module-level `afterAll` runs for
   the first file only), and a test stops what it started (monitors, timers, fake clocks, held requests) in its own
-  `afterEach`. A test that only fails after another file in the same worker is usually one of these.
+  `afterEach`. A file that mocks one of our modules (`vi.mock`) starts with `vi.hoisted(() => vi.resetModules())`, or it
+  gets modules an earlier file loaded with the real one or a mock of its own. A test that only fails after another file in
+  the same worker is usually one of these; `--sequence.shuffle.files` with a low `--maxWorkers` finds them.
 - Web: logic only (`*.logic.ts`, the board reducer) in a node environment, no DOM rendering.
 - Contracts: the pure helpers.
 - Under load (Windows, a busy CI runner, several agents on one machine) a test's time goes to starting processes, not

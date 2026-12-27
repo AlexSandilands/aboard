@@ -26,6 +26,8 @@ import { type AtOnce, atOnceOptions, type ReadBefore } from "./optimistic";
 import { queryKeys } from "./queryKeys";
 import { scopeWrite, whereWrite } from "./scopeWrites";
 
+// The worker's files share their modules: one loaded before would keep the real module, or that file's mock of it.
+vi.hoisted(() => vi.resetModules());
 const api = vi.hoisted(() => vi.fn<(path: string, options?: { body: unknown }) => Promise<unknown>>());
 vi.mock("~/lib/api", async (original) => ({ ...(await original<object>()), api }));
 

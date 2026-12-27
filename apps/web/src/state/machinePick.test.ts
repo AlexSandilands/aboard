@@ -3,6 +3,8 @@ import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import { machinePickQuery } from "./queries";
 
+// The worker's files share their modules: one loaded before would keep the real module, or that file's mock of it.
+vi.hoisted(() => vi.resetModules());
 const api = vi.hoisted(() => vi.fn<(path: string) => Promise<{ pick: MachinePick }>>());
 vi.mock("~/lib/api", async (original) => ({ ...(await original<object>()), api }));
 

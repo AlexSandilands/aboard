@@ -5,6 +5,8 @@ import type { ChecklistEdit } from "~/components/settings/projects/projectCheckl
 import { checklistActionOptions, checklistWrite, projectChecklistKey } from "./fleet";
 import { atOnceOptions } from "./optimistic";
 
+// The worker's files share their modules: one loaded before would keep the real module, or that file's mock of it.
+vi.hoisted(() => vi.resetModules());
 const api = vi.hoisted(() => vi.fn<(path: string, options: { body?: unknown; method: string }) => Promise<unknown>>());
 vi.mock("~/lib/api", async (original) => ({ ...(await original<object>()), api }));
 
