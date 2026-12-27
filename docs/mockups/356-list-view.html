@@ -236,6 +236,8 @@ table { border-collapse: collapse; width: 100%; font-size: 13px; }
 th { position: sticky; top: 0; background: var(--bg); z-index: 2; text-align: left; font-weight: 500; color: var(--muted-fg); height: 34px; padding: 0 10px; box-shadow: inset 0 -1px var(--border); white-space: nowrap; }
 td { height: 46px; padding: 0 10px; border-bottom: 1px solid var(--border); }
 th:first-child, td:first-child { padding-left: 20px; } tbody tr { cursor: pointer; } tbody tr:hover { background: color-mix(in srgb, var(--accent) 45%, transparent); } tbody tr.sel { background: var(--accent); }
+/* C's table leaves the labels to the panel when that would cut the titles. */
+.desk .main { container-type: inline-size; } @container (max-width: 1120px) { .labs { display: none; } }
 td .go { font-weight: 500; font-size: 14px; width: 100%; } .tcell { display: flex; align-items: center; gap: 8px; } .tcell .go { width: auto; min-width: 0; } .tcell > span { flex: none; } td .tag { white-space: normal; line-height: 1.25; }
 .pick { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border); white-space: nowrap; background: var(--card); }
 .pick:hover { border-color: var(--input); background: var(--accent); } .pick .ic { font-size: 13px; color: var(--muted-fg); }
@@ -631,7 +633,7 @@ const otherHead = (n) => `<div class="gh">${ic("search")}In other projects<span 
 function rowA(t, other) {
   const step = stepText(t);
   if (!isPhone())
-    return `<div class="d-row ${U.open === t.n ? "sel" : ""}">${statusBtn(t)}<button type="button" class="go" ${act("open", t.n)}><span class="num">#${t.n}</span><span class="t cut">${title(t)}</span>${star(t)}${lock(t)}${needTag(t)}
+    return `<div class="d-row ${U.open === t.n ? "sel" : ""}">${statusBtn(t)}<button type="button" class="go" ${act("open", t.n)}><span class="num">#${t.n}</span><span class="t cut">${title(t)}</span>${star(t)}${lock(t)}${U.open ? needIcon(t) : needTag(t)}
       <span class="rt">${other ? `<span class="tag quiet">${pic(t.p)}${t.p}</span>` : U.open ? "" : `<span class="quiet cut" style="max-width:210px;font-size:13px">${live(t, step) || step}</span>${pr(t)}`}<span class="pg">${segs(t)}</span><span class="num age">${t.up}</span></span></button></div>`;
   return `<div class="a-row">${statusBtn(t)}<button type="button" class="go" ${act("open", t.n)}><span class="t">${title(t)}</span>
     <span class="m"><span class="num">#${t.n}</span>${star(t)}${lock(t)}${other ? `<span class="tag">${pic(t.p)}${t.p}</span>` : `${segs(t)}<span class="step cut">${step}</span>`}${t.agent && t.s === "in_progress" ? `<span class="live"><i></i><span class="sr">An agent is working</span></span>` : ""}<span class="num push">${t.up}</span></span>${needTag(t, true)}</button></div>`;
@@ -660,7 +662,7 @@ function needBar() {
   if (!all.length || !isPhone() || U.searching || filtersOn()) return "";
   return `<button type="button" class="needbar" ${act("needs")}>${ic("triangle-alert")}<span>${all.length} ${all.length === 1 ? "task needs" : "tasks need"} you<small>${!mine ? "In other projects" : mine === all.length ? "All in this project" : `${mine} here, ${all.length - mine} in other projects`}</small></span>${ic("chevron-right")}</button>`;
 }
-const listA = () => `${chips()}${epicHead()}<div class="scroll" data-keep="a">${needBar()}${groups(rowA, true)}<div style="height:28px"></div></div>`;
+const listA = () => `${chips()}${epicHead()}${needBar()}<div class="scroll" data-keep="a">${groups(rowA, true)}<div style="height:28px"></div></div>`;
 
 /* ── B: needs you first ────────────────────────────────────────────────── */
 function rowB(t, other) {
@@ -719,9 +721,9 @@ function deskC() {
   const list = here().filter((t) => U.page === "all" || t.s === U.page).sort((x, y) => ORDER.indexOf(x.s) - ORDER.indexOf(y.s)); const other = elsewhere(); const tight = !!U.open;
   // Beside an open task the title keeps the room: the status is its mark, and what "Now" says is an icon after the title.
   const task = (t, o) => { const go = `<button type="button" class="go cut">${title(t)}</button>`; return tight ? `<span class="tcell">${o ? `<span title="${t.p}">${pic(t.p)}<span class="sr">${t.p}</span></span>` : ""}${go}${needIcon(t) || (live(t) ? `<span class="live"><i></i><span class="sr">Working</span></span>` : "") || lock(t)}</span>` : go; };
-  const tr = (t, o) => `<tr class="${U.open === t.n ? "sel" : ""}" ${act("open", t.n)}><td><span class="num">#${t.n}</span></td><td>${task(t, o)}</td><td><button type="button" class="pick" ${act("status", t.n)} aria-haspopup="menu" aria-label="${nameOf(t.s)}. Change the status of #${t.n}">${st(t.s)}${tight ? "" : nameOf(t.s)}${ic("chevron-down")}</button></td><td><span class="r" style="display:flex;align-items:center;gap:7px">${segs(t)}${tight ? "" : `<span class="cut quiet">${o ? t.p : stepText(t)}</span>`}</span></td>${tight ? "" : `<td>${needTag(t) || live(t) || lock(t)}</td><td><span style="display:flex;gap:4px">${labels(t)}</span></td><td>${pr(t)}</td><td><span class="num">${t.up}</span></td>`}</tr>`;
-  const cols = `<colgroup>${(tight ? [56, "", 74, 130] : [64, "", 146, 190, 142, 112, 74, 76]).map((w) => `<col${w ? ` style="width:${w}px"` : ""}>`).join("")}</colgroup>`;
-  const head = `${cols}<thead><tr>${["", "Task", "Status", "Progress", ...(tight ? [] : ["Now", "Labels", "PR", "Updated"])].map((h) => `<th>${h || '<span class="sr">Number</span>'}</th>`).join("")}</tr></thead>`;
+  const tr = (t, o) => `<tr class="${U.open === t.n ? "sel" : ""}" ${act("open", t.n)}><td><span class="num">#${t.n}</span></td><td>${task(t, o)}</td><td><button type="button" class="pick" ${act("status", t.n)} aria-haspopup="menu" aria-label="${nameOf(t.s)}. Change the status of #${t.n}">${st(t.s)}${tight ? "" : nameOf(t.s)}${ic("chevron-down")}</button></td><td><span class="r" style="display:flex;align-items:center;gap:7px">${segs(t)}${tight ? "" : `<span class="cut quiet">${o ? t.p : stepText(t)}</span>`}</span></td>${tight ? "" : `<td>${needTag(t) || live(t) || lock(t)}</td><td class="labs"><span style="display:flex;gap:4px">${labels(t)}</span></td><td>${pr(t)}</td><td><span class="num">${t.up}</span></td>`}</tr>`;
+  const cols = `<colgroup>${(tight ? [56, "", 74, 130] : [64, "", 146, 190, 142, 112, 74, 76]).map((w) => `<col${w ? ` style="width:${w}px"` : ""}${w === 112 ? ' class="labs"' : ""}>`).join("")}</colgroup>`;
+  const head = `${cols}<thead><tr>${["", "Task", "Status", "Progress", ...(tight ? [] : ["Now", "Labels", "PR", "Updated"])].map((h) => `<th${h === "Labels" ? ' class="labs"' : ""}>${h || '<span class="sr">Number</span>'}</th>`).join("")}</tr></thead>`;
   return `${chips()}${epicHead()}${statusTabs(true)}<div class="scroll" data-keep="table">${list.length || other.length ? `<table style="table-layout:fixed">${head}<tbody>${list.map((t) => tr(t)).join("")}</tbody></table>${other.length ? `<div style="height:12px"></div>${otherHead(other.length)}<table style="table-layout:fixed">${cols}<tbody>${other.map((t) => tr(t, true)).join("")}</tbody></table>` : ""}` : U.page !== "all" && here().length ? `<div class="empty"><b>Nothing in ${nameOf(U.page)}</b></div>` : nothing()}</div>`;
 }
 
