@@ -8,7 +8,8 @@ import {
   type MigrationExtras,
   type TaskBundle,
 } from "@repo/contracts";
-import { parseJson, readTransaction, schemaVersion, type Db } from "../../db/database.ts";
+import { openSnapshot, parseJson, readTransaction, schemaVersion, type Db } from "../../db/database.ts";
+import { allAtOnce, inPieces, type Pieces } from "../../pieces.ts";
 import { EXPORTED_SETTINGS } from "../settings.ts";
 import { SHARED_EXPORTED } from "./shared.ts";
 
@@ -51,64 +52,103 @@ const withThreadTitle = (row: BackupRow): BackupRow => {
   return { ...row, label: title.trim(), ...(ref ? { ref_json: JSON.stringify({ ...ref, titled: true }) } : {}) };
 };
 
-const rowsOf = (db: Db, table: string, sql: string): BackupRow[] => {
+/** Rows read between two chances to be interrupted. */
+const ROWS_AT_ONCE = 200;
+
+function* rowsOf(db: Db, table: string, sql: string): Pieces<BackupRow[]> {
   const excluded = EXCLUDED_COLUMNS[table] ?? [];
-  const rows = db.prepare(sql).all() as BackupRow[];
-  return (table === "task_links" ? rows.map(withThreadTitle) : rows).map((row) =>
-    excluded.length === 0 ? { ...row } : Object.fromEntries(Object.entries(row).filter(([k]) => !excluded.includes(k))),
-  );
-};
+  const rows: BackupRow[] = [];
+  for (const read of db.prepare(sql).iterate() as Iterable<BackupRow>) {
+    const row = { ...(table === "task_links" ? withThreadTitle(read) : read) };
+    for (const column of excluded) delete row[column];
+    rows.push(row);
+    if (rows.length % ROWS_AT_ONCE === 0) yield;
+  }
+  return rows;
+}
 
 /**
  * Reads the whole board in one transaction, so the dump is a consistent snapshot. `server` is its server's database, when
  * that has what every board shares (ADR 0050): a dump carries it as a board of one's own does, so it can be restored alone.
  */
 export function dumpBoard(db: Db, server: Db = db): BoardDump {
-  const read = () => readTransaction(db, () => dumpRows(db, server));
+  const read = () => readTransaction(db, () => allAtOnce(dumpRows(db, server)));
   return server === db ? read() : readTransaction(server, read);
 }
 
-function dumpRows(db: Db, server: Db): BoardDump {
+/**
+ * `dumpBoard` as the board is at the call, read while the server goes on answering, and writing: in connections of its
+ * own, where later writes don't show. A database in memory has no others, so it is read at once.
+ */
+export async function dumpBoardInPieces(db: Db, server: Db = db): Promise<BoardDump> {
+  const [path, serverPath] = [db.location(), server.location()];
+  if (!path || !serverPath) return dumpBoard(db, server);
+  const own = openSnapshot(path);
+  try {
+    if (server === db) return await inPieces(dumpRows(own, own));
+    const shared = openSnapshot(serverPath);
+    try {
+      return await inPieces(dumpRows(own, shared));
+    } finally {
+      shared.close();
+    }
+  } finally {
+    own.close();
+  }
+}
+
+function* dumpRows(db: Db, server: Db): Pieces<BoardDump> {
   const settingsIn = (from: Db) => rowsOf(from, "settings", "SELECT * FROM settings");
   const settings = (
     server === db
-      ? settingsIn(db)
+      ? yield* settingsIn(db)
       : [
-          ...settingsIn(db).filter((r) => !SHARED_EXPORTED.has(String(r.key))),
-          ...settingsIn(server).filter((r) => SHARED_EXPORTED.has(String(r.key))),
+          ...(yield* settingsIn(db)).filter((r) => !SHARED_EXPORTED.has(String(r.key))),
+          ...(yield* settingsIn(server)).filter((r) => SHARED_EXPORTED.has(String(r.key))),
         ]
   )
     .filter((r) => EXPORTED_SETTINGS.has(String(r.key)))
     .sort((a, b) => (String(a.key) < String(b.key) ? -1 : 1));
-  const projects = rowsOf(db, "projects", "SELECT * FROM projects ORDER BY id");
-  const labelColors = rowsOf(db, "label_colors", "SELECT * FROM label_colors ORDER BY label");
-  const counters = rowsOf(db, "counters", "SELECT * FROM counters ORDER BY name");
-  const relations = rowsOf(db, "task_relations", "SELECT * FROM task_relations ORDER BY blocker_id, blocked_id");
+  const projects = yield* rowsOf(db, "projects", "SELECT * FROM projects ORDER BY id");
+  const labelColors = yield* rowsOf(db, "label_colors", "SELECT * FROM label_colors ORDER BY label");
+  const counters = yield* rowsOf(db, "counters", "SELECT * FROM counters ORDER BY name");
+  const relations = yield* rowsOf(db, "task_relations", "SELECT * FROM task_relations ORDER BY blocker_id, blocked_id");
   const sailIn = (from: Db, where = "") =>
     rowsOf(from, "sail_settings", `SELECT * FROM sail_settings ${where} ORDER BY scope_kind, scope_id, automation`);
   // In the order one table has them: board rows sort before those of epics and projects.
-  const sail = server === db ? sailIn(db) : [...sailIn(server), ...sailIn(db, "WHERE scope_kind <> 'board'")];
-  const recurring = rowsOf(db, "sail_recurring", "SELECT * FROM sail_recurring ORDER BY project_id, created_at, id");
-  const custom = rowsOf(server, "sail_custom", "SELECT * FROM sail_custom ORDER BY created_at, id");
-  const skills = rowsOf(server, "skills", "SELECT * FROM skills ORDER BY name");
-  const suggestions = rowsOf(db, "suggestions", "SELECT * FROM suggestions ORDER BY created_at, id");
-  const transfers = rowsOf(db, "task_transfers", "SELECT * FROM task_transfers ORDER BY at, transfer_id");
-  const applied = rowsOf(db, "applied_transfers", "SELECT * FROM applied_transfers ORDER BY applied_at, transfer_id");
-  const projectMoves = rowsOf(db, "project_moves", "SELECT * FROM project_moves ORDER BY at, id");
-  const movedTasks = rowsOf(db, "moved_tasks", "SELECT * FROM moved_tasks ORDER BY number_prefix, number");
-  const tasks = rowsOf(db, "tasks", "SELECT * FROM tasks ORDER BY number");
-  const events = rowsOf(db, "logbook_entries", "SELECT * FROM logbook_entries ORDER BY id");
-  const usage = rowsOf(
+  const sail =
+    server === db
+      ? yield* sailIn(db)
+      : [...(yield* sailIn(server)), ...(yield* sailIn(db, "WHERE scope_kind <> 'board'"))];
+  const recurring = yield* rowsOf(
+    db,
+    "sail_recurring",
+    "SELECT * FROM sail_recurring ORDER BY project_id, created_at, id",
+  );
+  const custom = yield* rowsOf(server, "sail_custom", "SELECT * FROM sail_custom ORDER BY created_at, id");
+  const skills = yield* rowsOf(server, "skills", "SELECT * FROM skills ORDER BY name");
+  const suggestions = yield* rowsOf(db, "suggestions", "SELECT * FROM suggestions ORDER BY created_at, id");
+  const transfers = yield* rowsOf(db, "task_transfers", "SELECT * FROM task_transfers ORDER BY at, transfer_id");
+  const applied = yield* rowsOf(
+    db,
+    "applied_transfers",
+    "SELECT * FROM applied_transfers ORDER BY applied_at, transfer_id",
+  );
+  const projectMoves = yield* rowsOf(db, "project_moves", "SELECT * FROM project_moves ORDER BY at, id");
+  const movedTasks = yield* rowsOf(db, "moved_tasks", "SELECT * FROM moved_tasks ORDER BY number_prefix, number");
+  const tasks = yield* rowsOf(db, "tasks", "SELECT * FROM tasks ORDER BY number");
+  const events = yield* rowsOf(db, "logbook_entries", "SELECT * FROM logbook_entries ORDER BY id");
+  const usage = yield* rowsOf(
     db,
     "session_usage",
     "SELECT * FROM session_usage ORDER BY harness, session_id, source_file, day, model",
   );
-  const cursors = rowsOf(
+  const cursors = yield* rowsOf(
     db,
     "session_usage_cursor",
     "SELECT * FROM session_usage_cursor ORDER BY harness, session_id, source_file",
   );
-  const threads = rowsOf(
+  const threads = yield* rowsOf(
     db,
     "session_usage_thread",
     "SELECT * FROM session_usage_thread ORDER BY thread_id, harness, session_id",
@@ -152,7 +192,7 @@ function dumpRows(db: Db, server: Db): BoardDump {
     session_usage_thread: threads.length,
   };
   for (const table of TASK_BUNDLE_TABLES) {
-    const rows = rowsOf(db, table, TASK_ROWS_SQL[table]);
+    const rows = yield* rowsOf(db, table, TASK_ROWS_SQL[table]);
     counts[table] = rows.length;
     for (const row of rows) bundles.get(String(row.task_id))![table].push(row);
   }
@@ -201,10 +241,12 @@ export function dumpMigrationExtras(db: Db, settings: readonly string[]): Migrat
     );
     const tables: MigrationExtras["tables"] = {};
     for (const table of MIGRATION_TABLES) {
-      if (existing.has(table)) tables[table] = rowsOf(db, table, `SELECT * FROM ${table} ORDER BY rowid`);
+      if (existing.has(table)) tables[table] = allAtOnce(rowsOf(db, table, `SELECT * FROM ${table} ORDER BY rowid`));
     }
     const wanted = new Set(settings);
-    const rows = rowsOf(db, "settings", "SELECT * FROM settings ORDER BY key").filter((r) => wanted.has(String(r.key)));
+    const rows = allAtOnce(rowsOf(db, "settings", "SELECT * FROM settings ORDER BY key")).filter((r) =>
+      wanted.has(String(r.key)),
+    );
     return { tables, settings: rows };
   });
 }

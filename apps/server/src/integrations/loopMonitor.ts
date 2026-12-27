@@ -1,4 +1,5 @@
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
+import { FLEET_CHANGES_PATH, FLEET_JOBS_PATH } from "@repo/contracts";
 
 // Event-loop stall monitor (docs/architecture.md#event-loop-stalls). Anything that keeps the main thread busy delays
 // every request, so a 12 ms task fetch can take a second. A drift timer notices each stall and logs it, at most one
@@ -72,6 +73,23 @@ export function track<T>(label: string, fn: () => T): T {
   }
   end(label);
   return result;
+}
+
+/**
+ * `track` for synchronous work there is far too much of to list each time: named only once it kept the thread for
+ * `NAMED_MS`.
+ */
+export function trackSlow<T>(label: string, fn: () => T): T {
+  const from = clock();
+  try {
+    return fn();
+  } finally {
+    const ms = clock() - from;
+    if (ms >= NAMED_MS) {
+      seen.add(label);
+      took.set(label, (took.get(label) ?? 0) + ms);
+    }
+  }
 }
 
 /** Labels of the jobs running now, for tests. */
@@ -173,11 +191,12 @@ const ID_SEGMENT = /^(?:[0-9a-f]{8}-[0-9a-f-]{27,}|(?:#|%23)?[A-Z]?\d+|[0-9a-f]{
 
 /**
  * The job label of a request (`GET /api/tasks/:id`), with ids folded so the line names the route; null for anything
- * outside the API, MCP and machine routes, the long-lived `/events` stream among them, which would be "running"
- * during every stall.
+ * outside the API, MCP and machine routes. Null too for what waits for news, the `/events` stream and the board's long
+ * polls of a machine's log and of a job there: they would be "running" during every stall.
  */
 export function requestLabel(method: string, path: string): string | null {
-  if (!/^\/(?:api|mcp|machine)(?:\/|$)/.test(path)) return null;
+  if (!/^\/(?:api|mcp|machine|fleet)(?:\/|$)/.test(path) || path === FLEET_CHANGES_PATH) return null;
+  if (method === "GET" && path.startsWith(`${FLEET_JOBS_PATH}/`)) return null;
   const route = path
     .split("/")
     .map((part) => (ID_SEGMENT.test(part) ? ":id" : part))

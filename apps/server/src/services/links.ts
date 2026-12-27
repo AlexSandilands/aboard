@@ -614,7 +614,10 @@ export function createLinksService(
             ? withTookWork(row, withHeadSeenAt(row, snapshot as PrSnapshot, seenAt))
             : snapshot;
         const json = stored ? JSON.stringify(stored) : null;
-        repos.links.setSnapshot(linkId, json, opts.readAt ?? seenAt);
+        const store = () => repos.links.setSnapshot(linkId, json, opts.readAt ?? seenAt);
+        // Most checks find what is stored already: only the time of the check is new, which only this task shows.
+        if (json === row.snapshot_json) repos.changes.quietlyFor(row.task_id, store);
+        else store();
         // One cleared before its title was ever kept (stored by a version that didn't) leaves it behind.
         const title = keptThreadTitle(row, snapshot ?? parseJson<LinkSnapshot>(row.snapshot_json));
         if (title) {

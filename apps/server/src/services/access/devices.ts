@@ -134,7 +134,7 @@ export function createDevicesService(
     sessionMark = null,
   }: { boardId?: string | null; machinesShared?: () => boolean; sessionMark?: string | null } = {},
 ): DevicesService {
-  const { devices: repo, connectors, write, devicesChanged } = core.server;
+  const { devices: repo, connectors, changes, write, devicesChanged } = core.server;
   const current = (record: DeviceRecord | null): record is DeviceRecord =>
     record !== null && (record.expiresAt === null || record.expiresAt > core.now().toISOString());
   /**
@@ -207,7 +207,7 @@ export function createDevicesService(
       const now = core.now();
       if (!record.lastUsedAt || now.getTime() - Date.parse(record.lastUsedAt) > TOUCH_INTERVAL_MS) {
         record.lastUsedAt = now.toISOString();
-        write(() => repo.touch(record.id, now.toISOString()));
+        write(() => changes.quietly(() => repo.touch(record.id, now.toISOString())));
       }
       // Its cookie was read, so it is from the setup in use, whatever was thought of it.
       if (record.kind === "browser" && sessionMark !== null && record.sessionMark !== sessionMark) {

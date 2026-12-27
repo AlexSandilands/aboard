@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   movedAwayText,
   taskNumberValue,
@@ -12,6 +13,7 @@ import {
   type TaskNumberValue,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
+import { changesIn } from "../../db/repos/changes.ts";
 import { toLink } from "../../db/repos/links.ts";
 import { mergeStopLinks } from "../../db/repos/holds.ts";
 import { pointerOf, pointersById } from "../../projectMoves/pointers.ts";
@@ -19,7 +21,7 @@ import type { ApprovalsService } from "../approvals.ts";
 import type { Core, Effects } from "../core.ts";
 import { isOwner } from "../requester.ts";
 import { syncEpicStatus } from "../tasks.ts";
-import { dumpBoard } from "./dump.ts";
+import { dumpBoard, dumpBoardInPieces } from "./dump.ts";
 import { copyAttachmentFiles } from "./files.ts";
 import type { NotificationsService } from "../notifications.ts";
 import type { ProjectsService } from "../types.ts";
@@ -33,6 +35,7 @@ import {
   type LiveRestoreResult,
 } from "./restore.ts";
 import { insertRows } from "./rows.ts";
+import { SHARED_EXPORTED, sharedRowsOf } from "./shared.ts";
 
 export interface RestoreTaskResult {
   taskId: string;
@@ -60,6 +63,10 @@ const bundleKey = (bundle: TaskBundle) =>
 export interface BackupService {
   /** The whole board as a dump (see files.ts for writing it out). */
   dump(): BoardDump;
+  /** The same, as the board is at the call, while the server goes on answering. */
+  dumpInPieces(): Promise<BoardDump>;
+  /** Says something else once a dump would, and may do so before that. Null when it can't tell. */
+  changes(): string | null;
   /**
    * Puts one task from a backup back on the live board: its plan, links, labels, reviews and history. Refuses if
    * the task is still on the board unless `force`, which replaces it. Its project must be on the board.
@@ -145,6 +152,15 @@ export function createBackupService(
   };
   return {
     dump: () => dumpBoard(db, core.server.db),
+    dumpInPieces: () => dumpBoardInPieces(db, core.server.db),
+    changes() {
+      const board = changesIn(db)();
+      if (board === null) return null;
+      // Of the server's database only what a dump has: when a backup last ran is there too.
+      const { settings, ...shared } = sharedRowsOf(core.server.db);
+      const rows = [settings.filter(({ key }) => SHARED_EXPORTED.has(String(key))), shared];
+      return `${board}/${createHash("sha256").update(JSON.stringify(rows)).digest("base64url")}`;
+    },
     diff(dump) {
       const backup = upgradeDump(dump);
       const board = dumpBoard(db, core.server.db);

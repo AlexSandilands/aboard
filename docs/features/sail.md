@@ -212,7 +212,17 @@ the pause, so a restore never lifts it.
 
 The engine (`apps/server/src/sail/engine.ts`) runs a pass a second after a burst of board events, every
 60 seconds, and when Sail settings change. PR and T3 thread snapshots reach it as `task.upserted` events,
-so they need no hook of their own. Events published while the engine itself writes start no pass.
+so they need no hook of their own. Events published while the engine itself writes start no pass, and neither does a
+`fleet.changed` with `onlyShown`: a machine answers every half minute, mostly with nothing Sail goes by. Its status,
+its record, its connection, its free slots and whether it is too loaded to be picked (`overloadOf` in contracts) still
+start one.
+
+A pass the engine starts itself doesn't hold up the server on a large board: it reads the tasks first, a few at a time
+(`tasks.readAhead`), and gives others a turn between two automations, and between two of one automation's candidates, once
+it has run for 10 ms. After a turn it asks again whether Sail is paused, for the limits and which automations there are,
+and ends there when the engine was stopped. When anything was written during a turn between candidates, the rest of them
+are left for a new pass, which checks again: hundreds of tasks may be due for Auto-archive at once, and one of them may
+just have been reopened.
 
 A wait whose end is known gets a pass right then, so the 60 seconds are only a safety net. A `check` that holds
 something back until a time says so with `CheckContext.wakeAt`: the two minutes Review PRs leaves a PR after a push and its

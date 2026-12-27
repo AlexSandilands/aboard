@@ -5,7 +5,7 @@ import { createPasskeysRepo } from "../db/repos/passkeys.ts";
 import { createDevicesRepo } from "../db/repos/devices.ts";
 import { createProjectMovesRepo, type ProjectMovesRepo } from "../db/repos/projectMoves.ts";
 import { createSailCustomRepo } from "../db/repos/sailCustom.ts";
-import { createChanges } from "../db/repos/changes.ts";
+import { changesIn } from "../db/repos/changes.ts";
 import { createSailSettingsRepo } from "../db/repos/sailSettings.ts";
 import { createSecretsRepo } from "../db/repos/secrets.ts";
 import { createServerMovesRepo, type ServerMovesRepo } from "../db/repos/serverMoves.ts";
@@ -42,7 +42,7 @@ export function openServerStore(path: string): ServerStore {
   };
   return {
     db,
-    changes: createChanges(db),
+    changes: changesIn(db),
     boards: createBoardsRepo(sql),
     devices: createDevicesRepo(sql, { inServer: true }),
     connectors: createConnectorAccessRepo(sql),

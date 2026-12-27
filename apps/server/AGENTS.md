@@ -35,13 +35,16 @@ and review integrations. How it fits together: [docs/architecture.md](../../docs
 | `test/`                                       | The harness and fakes tests share                                                                                                                                                                                                                                                                                                                                           |
 
 The root holds the boot path (`main.ts`, `run.ts`, `server.ts`, `app.ts`, `context.ts`, `config.ts`) and small
-modules everything uses (`errors.ts`, `bus.ts`, `sse.ts`, `logging.ts`, `privateFile.ts`).
+modules everything uses (`errors.ts`, `bus.ts`, `sse.ts`, `logging.ts`, `privateFile.ts`, and `pieces.ts` for work too long to
+do in one go).
 
 ## Rules
 
 - Every mutation runs inside `core.write(fx => …)` (`services/core.ts`). That gives one transaction, a
   `logbook_entries` row for each `fx.log`, and `BoardEvent`s published after COMMIT. Mark what changed with
   `fx.task` / `fx.project` / `fx.detail` so open browsers update.
+- Everything runs on one thread: nothing may hold it for 200 ms on a large board, and what runs by itself writes nothing when
+  it found nothing new ([architecture](../../docs/architecture.md#event-loop-stalls)).
 - Services throw `AppError` codes from `errors.ts` (`NOT_FOUND`, `VALIDATION`, `CONFLICT`,
   `PLAN_REQUIRED`, `NEEDS_RUNNER`, `NEEDS_APPROVAL`, `INTERNAL`). Routes and tools map them; don't build error responses by hand.
 - Schema changes are new numbered files in `db/migrations/`. Never edit a shipped migration.
@@ -98,8 +101,8 @@ modules everything uses (`errors.ts`, `bus.ts`, `sse.ts`, `logging.ts`, `private
 - MCP results are plain text. Tool descriptions are written for agents; read
   [docs/features/mcp.md](../../docs/features/mcp.md) before adding or changing a tool, and update
   `skills/aboard/` when the workflow changes (then `pnpm skill:embed`, which the installed copies sync from).
-- `dev` and `start` run through `tsx` (`tsx watch`, `node --import tsx`), because some code uses syntax Node's type
-  stripping can't run (parameter properties). `dev` must not use `node --watch`: on NTFS it restarts when a
+- `dev` runs through `tsx watch`, because some code uses syntax Node's type stripping can't run (parameter properties);
+  `start` runs the bundle its `prestart` makes ([why](../../docs/architecture.md#memory)). `dev` must not use `node --watch`: on NTFS it restarts when a
   file is merely read, which kills Sail runs. `scripts/dev.ts` starts `tsx watch` with stdin ignored:
   under `concurrently` on Windows, an inherited idle stdin pipe hangs the server before it listens.
   `scripts/bundle.ts` builds `dist/server.mjs` for the desktop app, and with `--tarballs` the headless server

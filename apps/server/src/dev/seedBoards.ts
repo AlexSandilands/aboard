@@ -25,9 +25,13 @@ const OTHERS: ReadonlyArray<{
 
 /**
  * Adds them to a data dir no server uses yet. The board in the data dir itself joins the list when the server starts.
- * `opts` are the seeds', so their tasks run on this computer's runner too.
+ * `opts` are the seeds', so their tasks run on this computer's runner too. With `large`, the one to switch to is as large
+ * as the `large` scenario's own, as on a server with two boards in daily use.
  */
-export function seedBoards(dataDir: string, opts: Pick<SeedOptions, "thisComputer"> = {}): void {
+export function seedBoards(
+  dataDir: string,
+  { large = false, ...opts }: Pick<SeedOptions, "thisComputer"> & { large?: boolean } = {},
+): void {
   const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
   mkdirSync(dataDir, { recursive: true });
   // The server's first, when no scenario was seeded into it: without its database it wouldn't be one of several.
@@ -39,7 +43,7 @@ export function seedBoards(dataDir: string, opts: Pick<SeedOptions, "thisCompute
       const path = boardDatabase(dataDir, { id, first: false });
       if (scenario) {
         mkdirSync(dirname(path), { recursive: true });
-        seedDatabase(path, scenario, opts);
+        seedDatabase(path, large && id === "personal" ? "large" : scenario, opts);
       }
       store.write(() =>
         store.boards.add({
