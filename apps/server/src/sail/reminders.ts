@@ -58,7 +58,7 @@ function sendStartRequest(services: Services, now: Date, wakeAt: (at: number) =>
     return;
   }
   const marks = waiting.map(startMark);
-  const toldThen = last === null ? [] : last.slice(START_REQUEST_KEY.length).split(".");
+  const toldThen = last === null ? [] : last.slice(START_REQUEST_KEY.length).split(".").filter(Boolean);
   const told = toldThen.filter((mark) => marks.includes(mark));
   if (last !== null && told.length < toldThen.length) {
     services.notifications.rekey(last, `${START_REQUEST_KEY}${told.join(".")}`);
