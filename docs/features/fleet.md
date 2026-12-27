@@ -84,16 +84,17 @@ three checksums from that release's `SHASUMS256.txt`.
 
 ### Installing a runner
 
-`install-runner.sh` puts a runner on a machine as a background service; the machine then joins with a code
-([below](#joining-with-a-code)). Each release carries its own, written by `runnerInstallScript(version)`
+`install-runner.sh` puts a runner on a machine as a background service. With `--join` it joins the machine to a board too
+([below](#one-line-that-installs-and-joins)); without, the machine joins afterwards [with a code](#joining-with-a-code). Each release carries its own, written by `runnerInstallScript(version)`
 (`packages/contracts/src/fleet/runnerInstall.ts`), so the names in it come from the brand and the version from the release.
-The Add machine window shows the command (`runnerInstallCommand`):
+`runnerInstallCommand` writes the command, for the Add machine window with `--join`:
 
 ```sh
 curl -fsSL https://github.com/<owner>/<repo>/releases/download/v1.4.2/install-runner.sh | sh
+curl -fsSL https://github.com/<owner>/<repo>/releases/download/v1.4.2/install-runner.sh | sh -s -- --join https://board.example.com K7P4-9QXM
 ```
 
-What it does, on Linux x64 or arm64 and macOS arm64, needing `curl` and `tar`:
+What it does without `--join`, on Linux x64 or arm64 and macOS arm64, needing `curl` and `tar`:
 
 1. Takes the `PATH` of the user's login shell (`$SHELL -lic`). A command run over SSH gets a bare one, and the
    service keeps the `PATH` it is installed with, which is where `claude`, `codex`, `copilot`, `agy` and `gh` are found.
@@ -117,6 +118,35 @@ What it does, on Linux x64 or arm64 and macOS arm64, needing `curl` and `tar`:
 Other options: `--version <v>` and `--base-url <url>` (the release files somewhere else, `file://` included). Nothing in
 the script reads stdin, so it can be piped into `sh`. Running it again installs over what is there, which is also how a
 runner is updated by hand.
+
+#### One line that installs and joins
+
+The line with `--join <address> <code>` is pasted on a computer in any state, so the script leaves the decisions to the
+release it has just downloaded and checked, whose hidden command `join-here` makes them
+(`apps/server/src/osService/joinHere.ts`):
+
+1. `join-here --check <address>` says whether this computer may join, without the code and changing nothing. It exits
+   with 0 to install, with 3 (`JOIN_ONLY_EXIT_CODE`) to only join, and with anything else to stop. When it stops, the
+   script removes what it downloaded.
+2. The script links the release as above.
+3. `join-here <address> <code>` checks again, installs the service unless it runs this version already, and uses the code
+   last. A step that fails before that leaves the code good for another try.
+
+| The computer                                                          | What the line does                                                                              |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Has nothing                                                           | Installs and joins                                                                              |
+| Has the service, on this version                                      | Only joins; the runner isn't restarted                                                          |
+| Has the service, on an older version                                  | Updates it, keeping the service's settings (`withServiceSettings`), and joins                   |
+| Has the service, on a newer version                                   | Keeps that version and joins                                                                    |
+| Is a machine of this board already                                    | Joins again as [the same machine](#joining-with-a-code)                                         |
+| Runs a runner that isn't the service's (the desktop app's)            | That one joins; nothing is installed beside it, and it is connected only while that runner runs |
+| Runs its own Cortex, or works for another board                       | Stops, and says how to end that first                                                           |
+| Can't have the service (no systemd session), or can't reach the board | Stops, and says why                                                                             |
+| Has runner data from a newer version, with no service of that version | Stops: [migrations only go forward](#updates)                                                   |
+
+The script exits with an error when the machine hasn't joined. The version is the board's own, so a board run from source
+has no line: its window shows the `connect` command only. `brandEnv("RELEASE_URL")` on the board puts `--base-url` in the line
+(`releaseUrl` in `GET /api/fleet`).
 
 ### The service
 
@@ -630,7 +660,7 @@ plain `proxy_pass`) looks like this computer, whose callers are the owner ([Cort
 The Add machine window says when other computers can't connect yet, and changes nothing (`joinAddress` in
 `GET /api/fleet`: the tailnet address of a Cortex with `local` sign-in, or a cloud Cortex's public one, and whether it
 listens there). A cloud Cortex's address is `fixed`; a local Cortex's is only filled in, and the window has a field to
-enter another, such as an https proxy's, which the connect command then uses (`JoinMachinePart.tsx`).
+enter another, such as an https proxy's, which the line then uses (`JoinMachinePart.tsx`).
 
 #### When the server moves
 
@@ -648,8 +678,9 @@ new host asks (`DELETE /fleet/server-move/old`).
 
 ### Joining with a code
 
-The user clicks **Add machine**, gets a code, and runs one command with it on the machine
-([ADR 0031](../decisions/0031-a-machine-joins-with-a-short-code.md)):
+The user clicks **Add machine** and pastes the one line it shows on the machine
+([above](#one-line-that-installs-and-joins)). It joins the way `connect` does, which is all a machine with the runner
+needs ([ADR 0031](../decisions/0031-a-machine-joins-with-a-short-code.md)):
 
 ```text
 $ <id>-server connect https://board.example.com K7P4-9QXM
@@ -698,8 +729,9 @@ the credential its `connection.json` names, not by its instance id (`services/ma
 | Another install, with a name the board has | A machine of its own, "engine 2", which may [replace the old one](#replacing-a-machine)                           |
 
 **The window** (`AddMachineDialog.tsx`, `JoinMachinePart.tsx`) makes the code as it opens and asks after it every 2
-seconds (`state/joinCodes.ts`). It leads with the code, its countdown and **New code**, then the `connect` command to
-run on the machine; the install command is behind **Not installed there yet?**. Closing it cancels a code nobody used. Once
+seconds (`state/joinCodes.ts`). It leads with the one line to paste (`joinCommands` in `joinMachine.logic.ts`), then the
+code's countdown and **New code**; the `connect` command, and **Use this computer** for a machine with the desktop app, are
+behind **Already installed?**. Closing it cancels a code nobody used. Once
 somebody has used the code it says who is connecting and then who joined, with Remove for the wrong machine and Replace
 for a new install of a lost one. It makes no code while other computers can't reach Cortex at the address
 ([a board on the user's network](#a-board-on-the-users-network)); the variable that sets the address is behind an
@@ -2837,6 +2869,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/config.ts`                                                                          | `role`, from `--runner` or `brandEnv("ROLE")`; a runner has no `webDist`; `bind`                                                                   |
 | `apps/server/src/localRunner.ts`                                                                     | This computer's runner, inside the local Cortex's process                                                                                          |
 | `apps/server/src/osService/cli.ts`                                                                   | `service install`, `uninstall`, `status`, `runner` and `cortex` `on` and `off`                                                                     |
+| `apps/server/src/osService/joinHere.ts`                                                              | `join-here`: what `install-runner.sh --join` leaves to the release it downloaded                                                                   |
 | `apps/server/src/osService/supervisor.ts`, `switches.ts`                                             | The service's parts, and the file that switches them                                                                                               |
 | `apps/server/src/osService/definitions.ts`                                                           | The systemd unit and launchd plist                                                                                                                 |
 | `packages/contracts/src/fleet/machineService.ts`                                                     | The service's unit name, flag and switches, and `localCortexEnv`, which the desktop app reads too                                                  |

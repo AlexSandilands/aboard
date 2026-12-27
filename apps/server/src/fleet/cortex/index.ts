@@ -795,6 +795,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
           .list()
           .map((machine) => compose(machine, agents)),
         installCommand: runnerInstallCommand(BRAND.version, { baseUrl: deps.releaseUrl }),
+        releaseUrl: deps.releaseUrl,
         releaseAvailable,
         providersInUse: providersInUse(deps.services()),
         joinAddress: deps.joinAddress(),

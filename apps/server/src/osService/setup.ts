@@ -89,7 +89,7 @@ async function choose(args: string[], deps: SetupDeps): Promise<{ choice: SetupC
 }
 
 /** Whether `url` is this computer's own Cortex: loopback alone could be a tunnel to a Cortex elsewhere. */
-function ownCortex(url: string, port: number): boolean {
+export function ownCortex(url: string, port: number): boolean {
   try {
     const parsed = new URL(url);
     return ["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname) && Number(parsed.port) === port;

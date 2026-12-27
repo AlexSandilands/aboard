@@ -1,10 +1,9 @@
-import type { JoinCodeStatus, Machine, TaskHold, TaskStatus } from "@repo/contracts";
+import type { JoinAddress, JoinCodeStatus, Machine, TaskHold, TaskStatus } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   canJoinAt,
-  connectCommand,
   countdown,
-  joinCommand,
+  joinCommands,
   joinStep,
   joinUrlFrom,
   proxyPaths,
@@ -53,7 +52,7 @@ describe("what became of a code", () => {
   });
 });
 
-describe("the connect command", () => {
+describe("the command to run on the machine", () => {
   it("counts down to when the code expires", () => {
     const at = (time: string) => countdown("2026-12-15T10:10:00.000Z", new Date(`2026-12-15T${time}Z`));
     expect(at("10:00:00.000")).toBe("10:00");
@@ -66,9 +65,6 @@ describe("the connect command", () => {
     expect(joinUrlFrom(" https://board.example.com/settings ")).toBe("https://board.example.com");
     expect(joinUrlFrom("100.101.102.103:4317")).toBe("http://100.101.102.103:4317");
     expect(joinUrlFrom("")).toBeNull();
-    expect(connectCommand("https://board.example.com", "K7P4-9QXM")).toMatch(
-      /-server connect https:\/\/board\.example\.com K7P4-9QXM$/,
-    );
   });
 
   it("needs a board that answers there: one that listens, or https in front of it", () => {
@@ -79,17 +75,39 @@ describe("the connect command", () => {
     expect(canJoinAt(null, { url: null, listens: true, fixed: false })).toBe(false);
   });
 
-  it("offers the command only at an address the machine can reach, as the warning says", () => {
+  describe("the lines to paste", () => {
     const url = "http://100.85.171.17:4319";
     const code = { code: "222S-W6Q2" };
-    expect(joinCommand(url, { url, listens: true, fixed: false }, code, "")).toBe(connectCommand(url, "222S-W6Q2"));
-    // Not listening beyond this computer: a copyable command would never connect.
-    expect(joinCommand(url, { url, listens: false, fixed: false }, code, "")).toBeNull();
-    const proxy = "https://board.example.com";
-    expect(joinCommand(proxy, { url, listens: false, fixed: false }, code, "/b/k3f9x2ab")).toBe(
-      connectCommand(`${proxy}/b/k3f9x2ab`, "222S-W6Q2"),
-    );
-    expect(joinCommand(url, { url, listens: true, fixed: false }, null, "")).toBeNull();
+    const fleet = (over: Partial<JoinAddress> = {}, releaseAvailable = true) => ({
+      joinAddress: { url, listens: true, fixed: false, ...over },
+      releaseAvailable,
+      releaseUrl: null,
+    });
+
+    it("are one that installs and joins, and one for a machine with the runner", () => {
+      const commands = joinCommands(url, fleet(), code, "");
+      expect(commands?.install).toMatch(
+        /^curl -fsSL https:\/\/.+\/install-runner\.sh \| sh -s -- --join http:\/\/100\.85\.171\.17:4319 222S-W6Q2$/,
+      );
+      expect(commands?.connect).toMatch(/-server connect http:\/\/100\.85\.171\.17:4319 222S-W6Q2$/);
+      const files = joinCommands(url, { ...fleet(), releaseUrl: "http://files.test/r" }, code, "");
+      expect(files?.install).toContain("sh -s -- --base-url http://files.test/r --join ");
+    });
+
+    it("have nothing to install from a server run from source", () => {
+      expect(joinCommands(url, fleet({}, false), code, "")).toMatchObject({
+        install: null,
+        connect: expect.stringContaining("connect http://100.85.171.17:4319 222S-W6Q2"),
+      });
+    });
+
+    it("are there only with a code, at an address the machine can reach, as the warning says", () => {
+      // Not listening beyond this computer: a copyable command would never connect.
+      expect(joinCommands(url, fleet({ listens: false }), code, "")).toBeNull();
+      expect(joinCommands(url, fleet(), null, "")).toBeNull();
+      const proxied = joinCommands("https://board.example.com", fleet({ listens: false }), code, "/b/k3f9x2ab");
+      expect(proxied?.install).toContain(" --join https://board.example.com/b/k3f9x2ab 222S-W6Q2");
+    });
   });
 });
 

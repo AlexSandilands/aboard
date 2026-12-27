@@ -1,11 +1,22 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   BRAND,
+  JOIN_HERE_COMMAND,
+  JOIN_ONLY_EXIT_CODE,
   SERVER_CHECKSUMS,
   SERVER_LAUNCHER_NAME,
   brandEnv,
@@ -26,7 +37,15 @@ afterEach(() => {
 const VERSION = "9.9.9";
 const platform = serverPlatformOf(process.platform, process.arch);
 
-function published(options: { tamper?: boolean; version?: string } = {}) {
+interface Release {
+  tamper?: boolean;
+  version?: string;
+  /** What the stand-in's `join-here --check` and its joining exit with (osService/joinHere.ts has the real answers). */
+  check?: number;
+  joins?: number;
+}
+
+function published(options: Release = {}) {
   const version = options.version ?? VERSION;
   const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-install-`));
   dirs.push(dir);
@@ -37,7 +56,9 @@ function published(options: { tamper?: boolean; version?: string } = {}) {
   writeFileSync(
     join(release, name, "bin", SERVER_LAUNCHER_NAME),
     // It says which version it is, as the real launcher does, without counting that as a call.
-    `#!/bin/sh\nif [ "$1" = --version ]; then echo ${version}; exit 0; fi\necho "$* bind=\${${bind}:-} path=$PATH" >> "$HOME/calls"\n`,
+    `#!/bin/sh\nif [ "$1" = --version ]; then echo ${version}; exit 0; fi\necho "$* bind=\${${bind}:-} path=$PATH" >> "$HOME/calls"\n` +
+      // Joining is told apart from the service's install by the command, and checking from joining by its flag.
+      `[ "$1" = ${JOIN_HERE_COMMAND} ] || exit 0\n[ "$2" = --check ] && exit ${options.check ?? 0}\nexit ${options.joins ?? 0}\n`,
     { mode: 0o755 },
   );
   spawnSync("tar", ["-czf", join(release, `${name}.tar.gz`), "-C", release, name]);
@@ -57,8 +78,15 @@ function published(options: { tamper?: boolean; version?: string } = {}) {
     });
   const root = join(home, ".local", "share", SERVER_LAUNCHER_NAME);
   const calls = () => (existsSync(join(home, "calls")) ? readFileSync(join(home, "calls"), "utf8") : "");
-  return { run, root, home, name, calls };
+  /** The arguments of each call, one a line. */
+  const asked = () => [...calls().matchAll(/^(.*) bind=/gm)].map(([, args]) => args);
+  return { run, root, home, name, calls, asked };
 }
+
+const BOARD = "https://board.example.com/b/k3f9x2ab";
+const CODE = "K7P4-9QXM";
+const CHECK = `${JOIN_HERE_COMMAND} --check ${BOARD}`;
+const JOIN = `${JOIN_HERE_COMMAND} ${BOARD} ${CODE}`;
 
 describe.skipIf(platform === null)("install-runner.sh", () => {
   it("downloads, checks and unpacks the release, links it, installs the service and says how to join a board", () => {
@@ -128,5 +156,98 @@ describe.skipIf(platform === null)("install-runner.sh", () => {
     const out = run("--version", "1.2.3");
     expect(out.status).toBe(1);
     expect(out.stderr).toContain("Is there a release 1.2.3");
+  });
+});
+
+describe.skipIf(platform === null)("install-runner.sh --join", () => {
+  it("installs a pre-release and joins, with the code used last", () => {
+    const { run, root, home, name, asked } = published({ version: `${VERSION}-rc.2` });
+    const out = run("--join", BOARD, CODE);
+    expect([out.status, out.stderr]).toEqual([0, ""]);
+    // No `service install` of its own: joining installs what is missing.
+    expect(asked()).toEqual([CHECK, JOIN]);
+    expect(readlinkSync(join(root, "current"))).toBe(`releases/${name}`);
+    expect(existsSync(join(home, ".local", "bin", SERVER_LAUNCHER_NAME))).toBe(true);
+    // Not told to run a second command.
+    expect(out.stdout).not.toContain("Add machine");
+  });
+
+  it("checks this computer before it changes anything, and leaves nothing behind when it may not join", () => {
+    const { run, home, asked } = published({ check: 1 });
+    const out = run("--join", BOARD, CODE);
+    expect(out.status).toBe(1);
+    expect(out.stderr).toContain("Nothing was installed, and the code wasn't used.");
+    expect(asked()).toEqual([CHECK]);
+    expect(existsSync(join(home, ".local", "bin"))).toBe(false);
+    expect(existsSync(join(home, ".local", "share", SERVER_LAUNCHER_NAME))).toBe(false);
+  });
+
+  it("joins with a runner that isn't the service's from the download, and keeps none of it", () => {
+    const { run, root, home, asked } = published({ check: JOIN_ONLY_EXIT_CODE });
+    expect(run("--join", BOARD, CODE).status).toBe(0);
+    expect(asked()).toEqual([CHECK, JOIN]);
+    expect([existsSync(root), existsSync(join(home, ".local", "bin"))]).toEqual([false, false]);
+    const expired = published({ check: JOIN_ONLY_EXIT_CODE, joins: 1 });
+    expect(expired.run("--join", BOARD, CODE).status).toBe(1);
+  });
+
+  it("downloads nothing for the version that is there, and never touches the install when it may not join", () => {
+    const { run, root, name, asked } = published({ check: 1 });
+    expect(run().status).toBe(0);
+    const out = run("--join", BOARD, CODE);
+    expect(out.status).toBe(1);
+    expect(out.stdout).toContain("already downloaded");
+    expect(asked()).toEqual(["service install", CHECK]);
+    expect(existsSync(join(root, "releases", name, "bin", SERVER_LAUNCHER_NAME))).toBe(true);
+    expect(readlinkSync(join(root, "current"))).toBe(`releases/${name}`);
+  });
+
+  it("keeps a newer runner and joins with it", () => {
+    const { run, root, name, asked } = published();
+    expect(run().status).toBe(0);
+    const out = run("--version", "9.9.8", "--join", BOARD, CODE);
+    expect([out.status, out.stderr]).toEqual([0, ""]);
+    expect(out.stdout).toContain(`on ${VERSION}, newer than 9.9.8, so it is kept`);
+    expect(out.stdout).not.toContain("Downloading");
+    expect(asked()).toEqual(["service install", CHECK, JOIN]);
+    expect(readlinkSync(join(root, "current"))).toBe(`releases/${name}`);
+  });
+
+  it("replaces an older runner once this computer may join", () => {
+    const { run, root, name, asked } = published();
+    const older = serverReleaseName("9.9.8", platform!);
+    const bin = join(root, "releases", older, "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, SERVER_LAUNCHER_NAME), "#!/bin/sh\necho 9.9.8\n", { mode: 0o755 });
+    symlinkSync(`releases/${older}`, join(root, "current"));
+    expect(run("--join", BOARD, CODE).status).toBe(0);
+    expect(asked()).toEqual([CHECK, JOIN]);
+    expect(readlinkSync(join(root, "current"))).toBe(`releases/${name}`);
+  });
+
+  it("fails with an expired code, and only joins when it is pasted again", () => {
+    const { run, root, name, asked } = published({ joins: 1 });
+    expect(run("--join", BOARD, CODE).status).toBe(1);
+    expect(readlinkSync(join(root, "current"))).toBe(`releases/${name}`);
+    expect(run("--join", BOARD, CODE).stdout).not.toContain("Downloading");
+    expect(asked()).toEqual([CHECK, JOIN, CHECK, JOIN]);
+  });
+
+  it("passes an odd address on as it is", () => {
+    for (const url of ["http://[fd7a:115c:a1e0::1]:4319", "https://a;b'$(id)*.example.com"]) {
+      const { run, asked } = published();
+      expect(run("--join", url, CODE).status).toBe(0);
+      expect(asked()).toEqual([`${JOIN_HERE_COMMAND} --check ${url}`, `${JOIN_HERE_COMMAND} ${url} ${CODE}`]);
+    }
+  });
+
+  it("needs an address and a code, before it downloads anything", () => {
+    const { run, home } = published();
+    for (const args of [["--join"], ["--join", BOARD], ["--join", BOARD, ""]]) {
+      const out = run(...args);
+      expect(out.status).toBe(2);
+      expect(out.stderr).toContain("--join needs");
+    }
+    expect(existsSync(join(home, ".local"))).toBe(false);
   });
 });

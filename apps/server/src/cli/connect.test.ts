@@ -2,7 +2,15 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, DEFAULT_RUNNER_PORT, MACHINE_PROTOCOL_VERSION, SERVER_LAUNCHER_NAME, brandEnv } from "@repo/contracts";
+import {
+  BRAND,
+  DEFAULT_RUNNER_PORT,
+  FLEET_DESCRIPTOR_PATH,
+  FLEET_JOIN_PATH,
+  MACHINE_PROTOCOL_VERSION,
+  SERVER_LAUNCHER_NAME,
+  brandEnv,
+} from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultHomeDir, runnerCommandConfig, serviceConfigs, type Config } from "../config.ts";
 import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
@@ -128,6 +136,38 @@ describe("what connect and setup say to run next, with only RUNNER_HOME set", ()
       `\`${SERVER_LAUNCHER_NAME} --runner\`, with ${brandEnv("HOME")} set to ${named} and ${brandEnv("PORT")} to 5002`,
     );
     expect(said.join("\n")).not.toContain("service install");
+  });
+
+  it("asks a runner that runs there for its name, and leaves its database alone", async () => {
+    // The desktop app's may be of another version, whose database this one would migrate under it.
+    mkdirSync(named);
+    writeFileSync(join(named, "server.json"), JSON.stringify({ pid: 1, url: "http://127.0.0.1:5002" }));
+    const answers: Record<string, unknown> = {
+      "/api/health": { ok: true, id: BRAND.id, version: "9.9.9", role: "runner" },
+      [FLEET_DESCRIPTOR_PATH]: {
+        id: BRAND.id,
+        instanceId: randomUUID(),
+        name: "engine",
+        version: "9.9.9",
+        protocolVersion: MACHINE_PROTOCOL_VERSION,
+        role: "runner",
+        capabilities: [],
+        paired: false,
+      },
+      [FLEET_JOIN_PATH]: { id: BRAND.id, instanceId: randomUUID(), protocolVersion: MACHINE_PROTOCOL_VERSION },
+    };
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        sent.push(JSON.parse(init.body as string));
+        return Response.json({ error: { code: "FORBIDDEN", message: "That code doesn't work." } }, { status: 403 });
+      }
+      const { pathname } = new URL(url);
+      return pathname in answers ? Response.json(answers[pathname]) : new Response(null, { status: 404 });
+    });
+    expect(await runConnectCommand(["http://127.0.0.1:1", "K7P4-9QXM"])).toBe(1);
+    expect(sent).toMatchObject([{ code: "K7P4-9QXM", machine: { name: "engine" } }]);
+    expect(existsSync(join(named, "data.sqlite"))).toBe(false);
   });
 
   it("still names the service for the service's own runner", async () => {

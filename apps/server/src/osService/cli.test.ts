@@ -1,7 +1,7 @@
 import { BRAND, SYSTEMD_UNIT, ServiceSwitches, brandEnv } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { runServiceCommand, type ServiceDeps } from "./cli.ts";
-import { LAUNCHD_LABEL, launchdPlist, systemdUnit } from "./definitions.ts";
+import { LAUNCHD_LABEL, launchdPlist, serviceEnvironment, systemdUnit } from "./definitions.ts";
 
 const LAUNCHER = `/opt/runner/current/bin/${BRAND.id}-server`;
 
@@ -76,6 +76,16 @@ describe("service definitions", () => {
     expect(plist.contents).toContain("<string>/opt/a&amp;b/x</string>");
     expect(plist.contents).toContain("<key>RunAtLoad</key>");
     expect(plist.contents).toContain("<string>/home/u/logs/runner.log</string>");
+  });
+});
+
+describe("the settings in a service file", () => {
+  it("read back as they were written", () => {
+    const environment = { PATH: "/usr/bin:/a%b", [brandEnv("HOME")]: '/home/u/my "runner" & <co>\\x', A: "b=c" };
+    const spec = { command: ["/opt/x", "--service"], environment, logFile: "/l" };
+    expect(serviceEnvironment(systemdUnit(spec, "/c").contents)).toEqual(environment);
+    expect(serviceEnvironment(launchdPlist(spec, "/Users/u").contents)).toEqual(environment);
+    expect(serviceEnvironment("[Service]\n")).toEqual({});
   });
 });
 

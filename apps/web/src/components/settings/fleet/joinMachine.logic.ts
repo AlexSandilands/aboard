@@ -1,9 +1,12 @@
 // What the Add machine window says while a machine joins with a code, and what replacing a wiped one means for its tasks
 // (docs/features/fleet.md#joining-with-a-code).
 import {
+  BRAND,
   FLEET_CONNECT_PATH,
   FLEET_JOIN_PATH,
-  SERVER_LAUNCHER_NAME,
+  runnerConnectCommand,
+  runnerInstallCommand,
+  type FleetResponse,
   type JoinAddress,
   type JoinCodeStatus,
   type Machine,
@@ -57,8 +60,6 @@ export function joinUrlFrom(typed: string): string | null {
   }
 }
 
-export const connectCommand = (url: string, code: string): string => `${SERVER_LAUNCHER_NAME} connect ${url} ${code}`;
-
 /**
  * Whether a code would be of use: the board has to answer at the address. One that listens on its own computer only
  * still does through an https address put in front of it.
@@ -89,12 +90,24 @@ export const proxyPaths = (base: string): [string, string] => [
   `${base}${FLEET_JOIN_PATH}`,
 ];
 
-/** The command to run on the machine: only with a code, at an address it can reach (`canJoinAt`). */
-export function joinCommand(
+export interface JoinCommands {
+  /** Installs the runner where it is missing, and joins. Null for a server with no release to install: run from source. */
+  install: string | null;
+  /** Joins a machine that has the runner. */
+  connect: string;
+}
+
+/** The commands to run on the machine: only with a code, at an address it can reach (`canJoinAt`). */
+export function joinCommands(
   url: string | null,
-  address: JoinAddress,
+  { joinAddress, releaseAvailable, releaseUrl }: Pick<FleetResponse, "joinAddress" | "releaseAvailable" | "releaseUrl">,
   code: { code: string } | null,
   base: string,
-): string | null {
-  return code && canJoinAt(url, address) ? connectCommand(`${url}${base}`, code.code) : null;
+): JoinCommands | null {
+  if (!code || !canJoinAt(url, joinAddress)) return null;
+  const join = { url: `${url}${base}`, code: code.code };
+  return {
+    install: releaseAvailable ? runnerInstallCommand(BRAND.version, { baseUrl: releaseUrl, join }) : null,
+    connect: runnerConnectCommand(join),
+  };
 }

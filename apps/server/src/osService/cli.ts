@@ -17,7 +17,14 @@ import {
 } from "@repo/contracts";
 import { defaultHomeDir, serviceRunnerHome } from "../config.ts";
 import { runningServer } from "../serverFile.ts";
-import { LAUNCHD_LABEL, launchdPlist, systemdUnit, type ServiceFile, type ServiceSpec } from "./definitions.ts";
+import {
+  LAUNCHD_LABEL,
+  launchdPlist,
+  serviceEnvironment,
+  systemdUnit,
+  type ServiceFile,
+  type ServiceSpec,
+} from "./definitions.ts";
 import { readSwitches, writeSwitches } from "./switches.ts";
 
 // `<id>-server service install | uninstall | status`: runs the runner and this computer's Cortex as a background service
@@ -134,7 +141,7 @@ async function bootOut(deps: ServiceDeps): Promise<void> {
 }
 
 /** Whether the service itself is running, as opposed to a runner someone started by hand. */
-function serviceRunning(deps: ServiceDeps): boolean {
+export function serviceRunning(deps: ServiceDeps): boolean {
   if (deps.platform === "darwin") {
     return deps.run("launchctl", ["print", `${launchdTarget(deps)}/${LAUNCHD_LABEL}`]).status === 0;
   }
@@ -165,6 +172,28 @@ function rollBack(deps: ServiceDeps, path: string, previous: string | null): "re
   return deps.run("systemctl", ["--user", "restart", SYSTEMD_UNIT]).status === 0 ? "restored" : "not restarted";
 }
 
+/** Why a Mac can't run the service now, or null: a LaunchAgent lives in the user's desktop session, which an SSH login alone doesn't have. */
+function noDesktopSession(deps: ServiceDeps): string | null {
+  if (deps.platform !== "darwin" || deps.run("launchctl", ["print", launchdTarget(deps)]).status === 0) return null;
+  return (
+    `${deps.user} has no desktop session on this Mac, and the runner's LaunchAgent runs only in one. Log in at ` +
+    "the Mac (or turn on automatic login), then install again."
+  );
+}
+
+/** Why this computer can't have the background service, or null. Asks the OS and changes nothing. */
+export function cantInstall(deps: ServiceDeps): string | null {
+  if (!supported(deps.platform)) return `There's no background service on ${deps.platform}.`;
+  if (deps.platform === "darwin") return noDesktopSession(deps);
+  const systemd = deps.run("systemctl", ["--user", "show-environment"]);
+  if (systemd.status === 0) return null;
+  const detail = (systemd.stderr || systemd.stdout).trim().split("\n")[0];
+  return (
+    `The runner is a systemd service of ${deps.user}'s, and systemd doesn't answer for ${deps.user} here` +
+    `${detail ? ` (${detail})` : ""}. Log in as ${deps.user} itself, at the computer or over SSH, rather than with su or sudo.`
+  );
+}
+
 async function install(deps: ServiceDeps, dryRun: boolean, cortex: boolean): Promise<number> {
   if (!deps.serverCommand) {
     throw new ServiceError(
@@ -189,13 +218,8 @@ async function install(deps: ServiceDeps, dryRun: boolean, cortex: boolean): Pro
     return 0;
   }
 
-  // A LaunchAgent lives in the user's desktop session, which an SSH login alone doesn't have.
-  if (deps.platform === "darwin" && deps.run("launchctl", ["print", launchdTarget(deps)]).status !== 0) {
-    throw new ServiceError(
-      `${deps.user} has no desktop session on this Mac, and the runner's LaunchAgent runs only in one. Log in at ` +
-        "the Mac (or turn on automatic login), then install again.",
-    );
-  }
+  const noSession = noDesktopSession(deps);
+  if (noSession) throw new ServiceError(noSession);
   // One started by hand would hold the port, and the service would fail to start behind it while the wait below
   // found the other one answering.
   const running = await deps.runnerUrl();
@@ -442,8 +466,21 @@ function currentServerCommand(env: NodeJS.ProcessEnv): string[] | null {
   return script?.endsWith(".mjs") ? [process.execPath, script] : null;
 }
 
-function defaultDeps(): ServiceDeps {
-  const env = process.env;
+/**
+ * The environment with the settings the installed service was given, where it has none of its own: a computer that joins
+ * again from a bare shell then keeps the runner, and so the machine, it has.
+ */
+export function withServiceSettings(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const contents = readIfThere(servicePath(defaultDeps(env)));
+  const kept = Object.entries(contents === null ? {} : serviceEnvironment(contents)).filter(
+    ([key]) => KEPT_ENV.includes(key) && key !== "PATH" && !env[key],
+  );
+  return { ...env, ...Object.fromEntries(kept) };
+}
+
+const readIfThere = (path: string): string | null => (existsSync(path) ? readFileSync(path, "utf8") : null);
+
+export function defaultDeps(env: NodeJS.ProcessEnv = process.env): ServiceDeps {
   // Not loadConfig, which makes the folder: `status` or a dry run shouldn't leave one behind.
   // As serviceConfigs: a `HOME` that isn't the runner's is Cortex's to read the old boards from.
   const dataDir = serviceRunnerHome(env);
@@ -475,7 +512,7 @@ function defaultDeps(): ServiceDeps {
     mkdir: (path) => mkdirSync(path, { recursive: true }),
     removeFile: (path) => rmSync(path, { force: true }),
     exists: existsSync,
-    readFile: (path) => (existsSync(path) ? readFileSync(path, "utf8") : null),
+    readFile: readIfThere,
     runnerUrl: () => answering(dataDir, "runner"),
     cortexUrl: () => answering(cortexDir, "cortex"),
     switches: () => readSwitches(dataDir),

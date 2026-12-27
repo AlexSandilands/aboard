@@ -62,6 +62,9 @@ aboard-server setup
 2. **In the cloud**: prints the address of the hosting guide, then goes on as 3.
 3. **Somewhere else**: asks for Cortex's address and a code from **Add machine** in its **Settings → Cortex**, connects this machine to it, and installs the background service to keep it connected.
 
+To only add a machine to a Cortex elsewhere, you don't need these two commands: **Add machine** there shows
+[one line](fleet.md#add-a-machine) that installs and connects it.
+
 Or give the answer on the command line:
 
 ```sh

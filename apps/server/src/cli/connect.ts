@@ -5,8 +5,10 @@ import {
   BRAND,
   CONNECTION_PATH,
   FLEET_CONNECT_PATH,
+  FLEET_DESCRIPTOR_PATH,
   FleetConnectInfo,
   MACHINE_PROTOCOL_VERSION,
+  MachineDescriptor,
   OutwardStatus,
   SERVER_LAUNCHER_NAME,
   brandEnv,
@@ -94,8 +96,22 @@ async function boardAt(url: string, token: string): Promise<FleetConnectInfo> {
   throw new ConnectError(`Nothing answers at ${url}${last ? ` (${messageOf(last)})` : ""}.`);
 }
 
-/** What this machine calls itself, from the runner's database. */
-function thisMachine(config: Config): { name: string } {
+/**
+ * What this machine calls itself: asked of the runner that runs here, or read from its database. Never both: the
+ * desktop app's runner may be of another version, whose database this one would migrate under it.
+ */
+async function thisMachine(config: Config): Promise<{ name: string }> {
+  const running = await runningServer(config.homeDir);
+  if (running?.health.role === "runner") {
+    const res = await fetch(`${running.url}${FLEET_DESCRIPTOR_PATH}`, { signal: AbortSignal.timeout(5_000) }).catch(
+      () => null,
+    );
+    const descriptor = res?.ok ? MachineDescriptor.safeParse(await res.json().catch(() => null)) : null;
+    if (descriptor?.success) return { name: descriptor.data.name };
+    if (running.health.version !== BRAND.version) {
+      throw new ConnectError(`The runner at ${running.url} doesn't say what this machine is called. Try again.`);
+    }
+  }
   const ctx = createContext({ ...config, pollers: false });
   try {
     return { name: ctx.services.settings.get().machineName };
@@ -154,7 +170,7 @@ async function connect(url: string, given: string | undefined, deps: ConnectDeps
   }
   // Only now: `status` and `stop` never make the folder, nor does a call that ends before this.
   mkdirSync(config.homeDir, { recursive: true });
-  const { name } = thisMachine(config);
+  const { name } = await thisMachine(config);
   const requireSameBoard = (instanceId: string): void => {
     const other = file.read()?.board;
     if (!other || other.instanceId === instanceId) return;
