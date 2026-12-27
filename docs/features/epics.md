@@ -118,9 +118,7 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
 
 - A band covers only the columns from its first task's to its last's (`bandSpan`); an empty epic sits in
   Backlog. Each band gets its own grid row, and its cells sit on the lane's columns through a CSS
-  `subgrid`, so its cards line up with the loose cards below. Where columns have shrunk to
-  [strips](board-layout.md#narrow-strips) the band narrows with them; one whose tasks are all in strips reaches on to
-  the nearest full column, so its header has room (`bandPlace`).
+  `subgrid`, so its cards line up with the loose cards below.
 - The header shows `#N`, the title, a roll-up bar and `done/total`; clicking anywhere on it opens the epic's panel,
   except on its own controls (`opensFromHeader` in `EpicBand.tsx`; the title is the button keyboards and screen
   readers use). An epic with an

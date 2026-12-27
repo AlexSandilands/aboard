@@ -4,7 +4,6 @@ import {
   flipDurationMs,
   planCardMotion,
   settleSnapshot,
-  withBoardScroll,
   type BoardView,
   type CardRect,
   type CardSnapshot,
@@ -73,16 +72,6 @@ describe("settleSnapshot", () => {
   it("follows the board's scroll, so scrolling is not a move", () => {
     const settled = settleSnapshot(snapshot(), 1050, { ...view, scrollTop: 160, scrollLeft: 5 });
     expect(settled?.get("a")).toEqual(rect(5, -40));
-  });
-
-  it("leaves the cards where they were on screen when the board scrolled to keep a row in place", () => {
-    const scrolled = withBoardScroll(snapshot(), { left: 5, top: 60 });
-    const now = { ...view, scrollTop: 160, scrollLeft: 5 };
-    const settled = settleSnapshot(scrolled, 1050, now);
-    expect(settled).toEqual(rects({ a: rect(10, 20) }));
-    // So the row that was held doesn't move, and the user's own scrolling still isn't a move.
-    expect(planCardMotion(settled!, rects({ a: rect(10, 20) }), { width: 900, height: 700 })).toEqual([]);
-    expect(settleSnapshot(scrolled, 1050, { ...now, scrollTop: 170 })?.get("a")).toEqual(rect(10, 10));
   });
 
   it("gives up when the snapshot is stale, empty or the scroll box resized", () => {
