@@ -18,7 +18,10 @@ function subject(event: BoardEvent): string {
   }
 }
 
-/** How a stream that was lost left things: `blink` for one that came back at once, `offline` for a longer time. */
+/**
+ * How a stream that was lost left things: `blink` for one that came back at once, `offline` for a longer time, after
+ * which anything may have changed.
+ */
 export type Gap = "blink" | "offline";
 
 /** The events a hidden page hasn't acted on yet: the last of each subject, so hours of them take little room. */
@@ -33,10 +36,13 @@ export class MissedEvents {
     this.events.set(key, event);
   }
 
-  /** The stream was down, so there may be others: everything is read again, and what was held is old. */
+  /**
+   * The stream was down, so there may be others: everything is read again, and what was held is old. A restored backup
+   * changed also what no event covers, which a blink doesn't read again.
+   */
   lost(gap: Gap): void {
+    if (this.gap !== "offline") this.gap = this.events.has("board.reset") ? "offline" : gap;
     this.events.clear();
-    if (this.gap !== "offline") this.gap = gap;
   }
 
   /** What to act on now that the page is shown, once. */

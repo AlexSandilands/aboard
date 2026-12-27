@@ -81,7 +81,8 @@ stream stays open, but events aren't put in the cache: `MissedEvents` (`state/mi
 about each task and project, and which queries they would have refetched, so hours of them take little room.
 
 - **When the page is shown**, they go into the cache in one write and the queries are refetched, without cards sliding to
-  their new columns. If the stream was lost meanwhile, everything is read again instead, as after any reconnect.
+  their new columns. If the stream was lost meanwhile, everything is read again instead, as after any reconnect. After a
+  `board.reset` that includes what no event covers, however short the gap was.
 - **What still happens at once:** pop-ups, the badge's unread count, asks to manage Cortex and the board's name in the
   tab's title (`SHOWN_WHILE_HIDDEN` in `liveSync.logic.ts`). Something new a hidden page shows, or sends to the desktop
   shell, belongs in that list.

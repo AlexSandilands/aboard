@@ -45,4 +45,12 @@ describe("MissedEvents", () => {
     expect(missed.take()).toEqual({ events: [task("c")], gap: "offline" });
     expect(missed.take().gap).toBeNull();
   });
+
+  it("reads everything again after a restored backup, also when the stream then blinked", () => {
+    const missed = new MissedEvents();
+    missed.hold({ type: "board.reset" });
+    missed.lost("blink");
+    missed.lost("blink");
+    expect(missed.take()).toEqual({ events: [], gap: "offline" });
+  });
 });

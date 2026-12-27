@@ -12,6 +12,7 @@ import { z } from "zod";
 import { resolveTaskNumber } from "./components/board/taskNumberLink.logic.ts";
 import { RunHistorySearch } from "./components/sail/runHistory.logic.ts";
 import { AppFrame } from "./components/layout/AppFrame.tsx";
+import { lazyPages, SocialFeedFailed, windowWithoutPage } from "./components/layout/lazyPage.tsx";
 import { boardBase } from "./lib/boardAddress.ts";
 import {
   boardSnapshotMotion,
@@ -45,9 +46,11 @@ export type BoardSearch = z.infer<typeof BoardSearch>;
 
 // Only the board loads at the start. The windows over it are scripts of their own, run when first opened: they are
 // fetched before that, once the page is idle (lib/idlePreload.ts), so opening one waits for no network.
-const settingsWindow = () => import("./components/settings/settingsWindow.ts");
-const statsWindow = () => import("./components/stats/StatsPage.tsx");
-const socialFeed = () => import("./components/social/SocialFeedPage.tsx");
+const SettingsWithoutPage = windowWithoutPage("Settings");
+const StatsWithoutPage = windowWithoutPage("Stats");
+const settingsPart = lazyPages(() => import("./components/settings/settingsWindow.ts"), SettingsWithoutPage);
+const statsPart = lazyPages(() => import("./components/stats/StatsPage.tsx"), StatsWithoutPage);
+const socialPart = lazyPages(() => import("./components/social/SocialFeedPage.tsx"), SocialFeedFailed);
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
@@ -94,7 +97,8 @@ const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings",
   validateSearch: (search) => SettingsProjectSearch.parse(search),
-  component: lazyRouteComponent(settingsWindow, "SettingsShell"),
+  component: settingsPart((script) => script.SettingsShell),
+  pendingComponent: SettingsWithoutPage,
 });
 
 const settingsIndexRoute = createRoute({
@@ -139,7 +143,7 @@ export const settingsPageRoute = createRoute({
       replace: true,
     });
   },
-  component: lazyRouteComponent(settingsWindow, "SettingsPage"),
+  component: settingsPart((script) => script.SettingsPage),
 });
 
 /** The sub-pages' addresses from when Sail and Projects were pages with others under them, wherever they are now. */
@@ -159,7 +163,7 @@ const movedPathRoutes = (["sail", "project"] as const).map((old) =>
 const socialRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/social",
-  component: lazyRouteComponent(socialFeed, "SocialFeedPage"),
+  component: socialPart((script) => script.SocialFeedPage),
 });
 
 /** `?project=` (project ids, comma-separated; none is the whole board) and `?weeks=` (4, 12 or 52) on the stats page. */
@@ -172,7 +176,8 @@ const statsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/stats",
   validateSearch: (search) => StatsSearch.parse(search),
-  component: lazyRouteComponent(statsWindow, "StatsPage"),
+  component: statsPart((script) => script.StatsPage),
+  pendingComponent: StatsWithoutPage,
 });
 
 // Editors are sub-pages; "new" stands for one not saved yet.
@@ -181,19 +186,19 @@ export const customAutomationImportRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "automations/custom/import",
   validateSearch: (search) => ImportSearch.parse(search),
-  component: lazyRouteComponent(settingsWindow, "CustomAutomationImportPage"),
+  component: settingsPart((script) => script.CustomAutomationImportPage),
 });
 
 export const customAutomationEditorRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "automations/custom/$customId",
-  component: lazyRouteComponent(settingsWindow, "CustomAutomationEditorPage"),
+  component: settingsPart((script) => script.CustomAutomationEditorPage),
 });
 
 export const automationRequestRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "automations/custom/$customId/review",
-  component: lazyRouteComponent(settingsWindow, "AutomationRequestPage"),
+  component: settingsPart((script) => script.AutomationRequestPage),
 });
 
 // The run history's address, which opens its window over Automations: an automation's runs, or every automation's with
@@ -202,14 +207,14 @@ export const sailRunsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "automations/runs/$automation",
   validateSearch: (search) => RunHistorySearch.parse(search),
-  component: lazyRouteComponent(settingsWindow, "OpenRunsWindow"),
+  component: settingsPart((script) => script.OpenRunsWindow),
 });
 
 export const ruleEditorRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "automations/recurring/$ruleId",
   validateSearch: (search) => SettingsProjectSearch.parse(search),
-  component: lazyRouteComponent(settingsWindow, "RuleEditorPage"),
+  component: settingsPart((script) => script.RuleEditorPage),
 });
 
 // Dev-only component gallery; the DEV guard lets the production build drop it entirely.

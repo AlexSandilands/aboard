@@ -417,6 +417,9 @@ function createWindow(show: boolean): BrowserWindow {
     minWidth: 720,
     minHeight: 480,
     show: false,
+    // Without this a window that starts in the tray counts as visible to its page, which then draws every change until
+    // the window is shown and closed once. `ready-to-show` never comes for a window created this way.
+    paintWhenInitiallyHidden: show,
     title: productName,
     icon: appIcon(),
     autoHideMenuBar: true,
@@ -441,7 +444,8 @@ function createWindow(show: boolean): BrowserWindow {
       win.setTitle(`${title} - Sandbox`);
     });
   }
-  win.once("ready-to-show", () => applyWindowBadge(win));
+  // The overlay is on the taskbar button, which a window in the tray does not have.
+  win.on("show", () => applyWindowBadge(win));
   // Closing hides to the tray so the MCP endpoint stays up for agents.
   win.on("close", (event) => {
     if (quitting) return;

@@ -243,6 +243,23 @@ describe("a hidden page", () => {
     expect(board().tasks[0]!.title).toBe("one");
   });
 
+  it("reads what no event covers again after a restored backup, also when the stream then blinked", async () => {
+    const { source } = await openPage("/b/k3f9x2ab/");
+    source().emit("ready");
+    const movedTasks = cached(["movedTasks"]);
+    setHidden(true);
+    source().emit("ready");
+    setHidden(false);
+    expect(movedTasks()).toBe(false);
+
+    setHidden(true);
+    source().send({ type: "board.reset" });
+    source().emit("ready");
+    expect(movedTasks()).toBe(false);
+    setHidden(false);
+    expect(movedTasks()).toBe(true);
+  });
+
   it("acts at once on an event something waits for", async () => {
     const { source } = await openPage("/b/k3f9x2ab/");
     const { followWhileHidden } = await import("./hiddenPage");

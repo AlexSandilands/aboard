@@ -1,9 +1,7 @@
 import { useRouter } from "@tanstack/react-router";
-import { RefreshCwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Button } from "~/components/ui/button";
+import { LoadFailed } from "~/components/layout/LoadFailed";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 import { useRunsWindow } from "~/state/runsWindow";
 import type * as RunHistoryModule from "./RunHistory";
 
@@ -46,18 +44,7 @@ export function RunsWindow() {
                 onAutomation={setAutomation}
               />
             ) : (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyTitle>Couldn't load the runs</EmptyTitle>
-                  <EmptyDescription>If it keeps failing, reload the page.</EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                  <Button variant="outline" size="sm" onClick={retry}>
-                    <RefreshCwIcon />
-                    Try again
-                  </Button>
-                </EmptyContent>
-              </Empty>
+              <LoadFailed title="Couldn't load the runs" onRetry={retry} />
             )}
           </DialogPanel>
         </DialogPopup>

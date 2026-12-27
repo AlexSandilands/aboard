@@ -974,11 +974,16 @@ To add a command: add it to `KeybindingCommand` and `DEFAULT_KEYBINDINGS`, run i
 ### What loads when
 
 The board is the first download. Settings with its editors, Stats, the social feed, the run history and the rich editor are
-scripts of their own (`lazyRouteComponent` in `router.tsx`, or an `import()` that can be tried again), run when first opened, as code that has run
+scripts of their own (`lazyPages` in `components/layout/lazyPage.tsx`, or an `import()` that can be tried again), run when first opened, as code that has run
 stays in memory. Once the page is idle their files are fetched with `modulepreload`, which doesn't run them, so they
 open without a wait and also while the board is [offline](live-sync.md#offline): `IDLE_CHUNKS` in `vite.config.ts` lists
 them, the build names their files in `index.html`, and `lib/idlePreload.ts` fetches those. An import of one of them from
 the board's own code puts it back in the first download, so import a small part of it from a file of its own instead.
+
+A script can still be missing: the server went away before it was fetched, or an update replaced its file. The window
+then opens all the same and says so, with Try again and its close button, as the board behind it is inert by then; it
+also opens, with a spinner, when a load takes over a second. Don't use the router's `lazyRouteComponent` for these: it
+reloads the page when a script is missing, which drops text not yet saved.
 
 The build fails when the first download (its script, what that imports, and the styles) passes `FIRST_DOWNLOAD_KB`.
 
