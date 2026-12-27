@@ -1,0 +1,919 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task list view</title>
+<meta name="claude:search" content="Clickable mockup of a task list view for a kanban board, in a phone and a computer size. Three versions to compare: one long list, a page of what needs you first, and one status at a time. Switch version, state, size and light or dark in the bar on top. Example tasks only.">
+<style>
+/* The board's own colours (its default theme, resolved), type and spacing: apps/web/src/index.css, docs/reference/style.md */
+:root, :root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: oklch(0.155 0.004 255); --fg: oklch(0.95 0.003 255); --card: oklch(0.195 0.005 255);
+  --raised: oklch(0.204 0.008 256); --muted: oklch(0.214 0.007 256); --muted-fg: oklch(0.68 0.008 255);
+  --accent: oklch(0.26 0.03 250); --accent-fg: oklch(0.86 0.06 240);
+  --primary: oklch(0.7 0.12 240); --primary-fg: oklch(0.18 0.03 255);
+  --border: oklch(0.28 0.006 255); --input: oklch(0.32 0.007 255); --ring: oklch(0.72 0.12 240);
+  --error: oklch(0.655 0.221 23.5); --error-fg: oklch(0.702 0.189 22.2); --error-bg: oklch(0.2376 0.047 14.5);
+  --warning: oklch(0.772 0.173 65.4); --warning-fg: oklch(0.829 0.171 81); --warning-bg: oklch(0.268 0.043 75.4);
+  --success: oklch(0.696 0.17 162.5); --success-fg: oklch(0.765 0.177 163.2);
+  --info: oklch(0.623 0.214 259.8); --info-fg: oklch(0.707 0.165 254.6);
+  --sidebar: oklch(0.175 0.005 255); --side-sel: oklch(0.235 0.006 255); --side-hover: oklch(0.234 0.009 256);
+  --label-bg: 12%; --label-fg: 45%; --chip-bg: 16%;
+  --shadow: 0 24px 72px -20px rgb(0 0 0 / 90%); --scrim: rgb(0 0 0 / 55%); --desk: oklch(0.11 0.004 255);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: oklch(0.985 0 0); --fg: oklch(0.24 0.005 255); --card: #fff;
+  --raised: oklch(0.955 0.005 256); --muted: oklch(0.945 0.007 256); --muted-fg: oklch(0.5 0.008 255);
+  --accent: oklch(0.95 0.012 255); --accent-fg: oklch(0.35 0.08 255);
+  --primary: oklch(0.42 0.11 255); --primary-fg: #fff;
+  --border: oklch(0.915 0.003 255); --input: oklch(0.865 0.004 255); --ring: oklch(0.5 0.13 255);
+  --error: oklch(0.638 0.237 25.4); --error-fg: oklch(0.509 0.209 28.5); --error-bg: oklch(0.949 0.018 14.1);
+  --warning: oklch(0.772 0.173 65.4); --warning-fg: oklch(0.52 0.15 45.4); --warning-bg: oklch(0.965 0.018 78.9);
+  --success: oklch(0.696 0.17 162.5); --success-fg: oklch(0.508 0.118 165.6);
+  --info: oklch(0.623 0.214 259.8); --info-fg: oklch(0.488 0.243 264.4);
+  --sidebar: oklch(0.97 0.002 255); --side-sel: #fff; --side-hover: oklch(0.94 0.006 256);
+  --label-bg: 8%; --label-fg: 30%; --chip-bg: 8%;
+  --shadow: 0 24px 64px -24px rgb(0 0 0 / 45%); --scrim: rgb(0 0 0 / 32%); --desk: oklch(0.925 0.004 255);
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--desk); color: var(--fg); overflow-x: clip;
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
+ul { list-style: none; }
+svg { display: block; flex: none; }
+.ic { width: 1em; height: 1em; font-size: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.num { font-variant-numeric: tabular-nums; color: var(--muted-fg); flex: none; }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+mark { background: color-mix(in srgb, var(--primary) 30%, transparent); color: inherit; border-radius: 3px; }
+
+/* ── The bar outside the mockup ─────────────────────────────────────────── */
+.bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 16px;
+  background: var(--bg); border-bottom: 1px solid var(--border); }
+.bar h1 { font-size: 14px; font-weight: 600; margin-right: 4px; }
+.seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: 9px; background: var(--muted); border: 1px solid var(--border); }
+.seg button { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 7px; color: var(--muted-fg); font-weight: 500; font-size: 13px; white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+:root[data-theme="light"] .seg button[aria-pressed="true"] { background: var(--card); color: var(--fg); box-shadow: 0 1px 2px rgb(0 0 0 / 18%); }
+.bar label { display: flex; align-items: center; gap: 6px; color: var(--muted-fg); font-size: 13px; }
+.bar select { height: 32px; border-radius: 9px; border: 1px solid var(--input); background: var(--card); color: var(--fg); padding: 0 8px; }
+.bar .right { margin-left: auto; display: flex; gap: 8px; }
+#about { display: none; }
+.stage { display: grid; gap: 28px; padding: 24px 16px 40px; justify-content: center; align-items: start; }
+.stage.phone { grid-template-columns: minmax(0, 390px) minmax(0, 400px); }
+.stage.desk { grid-template-columns: minmax(0, 1440px); }
+.notes h2 { font-size: 20px; line-height: 1.2; font-weight: 600; margin-bottom: 6px; }
+.notes > p { color: var(--muted-fg); max-width: 62ch; font-size: 15px; }
+.notes dl { display: grid; gap: 14px 28px; margin-top: 18px; }
+.stage.desk .notes dl { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.notes dt { font-weight: 600; margin-bottom: 2px; }
+.notes dd { color: var(--muted-fg); max-width: 52ch; }
+.notes .fine { font-size: 13px; margin-top: 20px; }
+
+/* ── The device ─────────────────────────────────────────────────────────── */
+.fit { position: relative; }
+.device { position: relative; overflow: hidden; background: var(--bg); color: var(--fg); display: flex; isolation: isolate; transform-origin: 0 0; }
+.device.phone { border-radius: 34px; box-shadow: 0 0 0 1px var(--border), 0 0 0 9px var(--card), 0 0 0 10px var(--input), var(--shadow); font-size: 15px; }
+.device.desk { border-radius: 12px; box-shadow: 0 0 0 1px var(--border), var(--shadow); }
+.main { flex: 1; display: flex; flex-direction: column; position: relative; }
+.scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--input) transparent; }
+.phone .scroll { scrollbar-width: none; }
+.phone .scroll::-webkit-scrollbar { display: none; }
+
+.top { display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 20px; flex: none; }
+.phone .top { padding: 0 8px; gap: 0; height: 56px; }
+.ib { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--muted-fg); flex: none; position: relative; }
+.ib:hover { background: var(--accent); color: var(--fg); }
+.ib.on { background: var(--accent); color: var(--accent-fg); }
+.phone .ib { width: 40px; height: 44px; } .phone .ib .ic { font-size: 19px; }
+.ib b { position: absolute; top: -3px; right: -4px; min-width: 16px; height: 16px; border-radius: 8px; padding: 0 4px; font-size: 10px; line-height: 16px; text-align: center; background: var(--error); color: #fff; }
+.phone .ib b { top: 4px; right: 1px; }
+.proj { display: flex; align-items: center; gap: 8px; font-weight: 600; height: 32px; padding: 0 8px; border-radius: 8px; }
+.phone .proj { height: 44px; font-size: 17px; }
+button.proj:hover { background: var(--accent); }
+.proj > .ic:last-child { color: var(--muted-fg); font-size: 14px; }
+.push { margin-left: auto; }
+.field { display: flex; align-items: center; gap: 8px; height: 30px; border: 1px solid var(--input); border-radius: 8px; padding: 0 9px; color: var(--muted-fg); background: var(--card); width: 220px; }
+.field input { flex: 1; border: 0; outline: 0; background: none; color: var(--fg); padding: 0; width: 100%; }
+.field:focus-within { border-color: var(--ring); }
+.phone .field { height: 40px; flex: 1; width: auto; border-radius: 10px; } .phone .field input { font-size: 16px; }
+.field .ic { font-size: 15px; }
+.textbtn { color: var(--primary); font-weight: 500; padding: 0 10px; height: 44px; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px 10px; flex: none; }
+.phone .chips { padding: 0 16px 10px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent); background: color-mix(in srgb, var(--primary) 8%, transparent); font-size: 13px; }
+.phone .chip { height: 32px; } .chip .ic { font-size: 13px; }
+.lab { --l: gray; display: inline-flex; align-items: center; height: 18px; border-radius: 4px; padding: 0 5px; font-size: 11px; font-weight: 500; white-space: nowrap; border: 1px solid color-mix(in srgb, var(--l) 28%, transparent);
+  background: color-mix(in srgb, var(--l) var(--label-bg), transparent); color: color-mix(in srgb, var(--l) var(--label-fg), var(--fg)); }
+.phone .lab { height: 21px; font-size: 12px; }
+.tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+.tag { max-width: 100%; } .tag .ic { font-size: 14px; }
+.phone .tag { font-size: 13px; }
+.error { color: var(--error-fg); } .warning { color: var(--warning-fg); } .ok { color: var(--success-fg); } .quiet { color: var(--muted-fg); }
+.tick { border: 1px solid var(--input); border-radius: 4px; padding: 0 5px; font-size: 11px; height: 18px; line-height: 16px; white-space: nowrap; }
+.pr { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--success-fg); white-space: nowrap; }
+.pr.merged { color: oklch(0.65 0.2 295); } .pr i { width: 6px; height: 6px; border-radius: 3px; background: var(--success); } .pr.bad i { background: var(--error); }
+.pr .ic { font-size: 13px; }
+.live { display: inline-flex; align-items: center; gap: 5px; color: var(--primary); font-size: 12px; white-space: nowrap; }
+.live i { width: 7px; height: 7px; border-radius: 4px; background: var(--primary); animation: pulse 2s infinite steps(6); }
+@keyframes pulse { 50% { opacity: 0.35; } }
+.segs { display: flex; gap: 2px; width: 42px; flex: none; } .segs.w { width: 66px; }
+.segs i { height: 3px; border-radius: 2px; flex: 1; background: color-mix(in srgb, var(--muted-fg) 30%, transparent); }
+.segs .d { background: var(--success); } .segs .i { background: var(--primary); } .segs .b { background: var(--warning); }
+.roll { display: flex; height: 4px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--muted-fg) 15%, transparent); flex: 1; }
+.roll .done { background: var(--success); } .roll .review { background: var(--info); } .roll .in_progress { background: var(--primary); }
+.roll .planned { background: color-mix(in srgb, var(--muted-fg) 45%, transparent); } .roll .backlog { background: color-mix(in srgb, var(--muted-fg) 22%, transparent); }
+.st { width: 18px; height: 18px; } .phone .st { width: 21px; height: 21px; }
+.stbtn { display: grid; place-items: center; border-radius: 8px; flex: none; width: 30px; height: 30px; }
+.phone .stbtn { width: 48px; align-self: stretch; height: auto; min-height: 48px; }
+.stbtn:hover { background: var(--accent); }
+
+/* ── Shared: groups ─────────────────────────────────────────────────────── */
+.gh { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; width: 100%; background: var(--bg); font-weight: 600; font-size: 13px; padding: 0 20px; height: 38px; }
+.phone .gh { height: 46px; padding: 0 16px; font-size: 15px; }
+.gh .n { color: var(--muted-fg); font-weight: 400; font-variant-numeric: tabular-nums; }
+.gh .chev { color: var(--muted-fg); transition: rotate 0.15s; margin-left: auto; } .gh[aria-expanded="false"] .chev { rotate: -90deg; }
+.none { color: var(--muted-fg); padding: 4px 20px 14px 58px; } .phone .none { padding-left: 48px; }
+
+/* ── A: one list ────────────────────────────────────────────────────────── */
+.needbar { display: flex; align-items: center; gap: 10px; width: calc(100% - 32px); margin: 2px 16px 8px; padding: 11px 12px; border-radius: 12px; background: var(--warning-bg); color: var(--warning-fg); font-weight: 600; flex: none; }
+.needbar span { flex: 1; } .needbar small { display: block; font-size: 13px; font-weight: 400; color: var(--fg); opacity: 0.8; }
+.a-row { display: flex; align-items: flex-start; position: relative; }
+.a-row + .a-row::before { content: ""; position: absolute; top: 0; right: 0; left: 48px; border-top: 1px solid var(--border); }
+.a-row > button.go { flex: 1; padding: 11px 16px 12px 0; display: grid; gap: 4px; }
+.a-row .t { font-size: 16px; line-height: 1.35; font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.a-row .m { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted-fg); }
+.a-row .m .step { flex: 1; }
+.a-row .t small { font-weight: 400; }
+.eh { display: flex; align-items: center; gap: 8px; width: 100%; font-size: 13px; color: var(--muted-fg); padding: 0 16px 0 14px; height: 40px; }
+.eh .cut { color: var(--fg); font-weight: 500; } .eh .roll { max-width: 56px; margin-left: auto; min-width: 40px; }
+.epic { margin: 2px 8px 10px; border: 1.5px solid var(--border); border-radius: 14px; overflow: hidden; }
+.phone .epic .eh { background: var(--raised); } .phone .epic .stbtn { width: 42px; } .phone .epic .a-row + .a-row::before { left: 42px; }
+.phone .epic .go { padding-right: 10px; }
+.d-row { display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 14px 0 16px; position: relative; cursor: pointer; }
+.d-row:hover { background: color-mix(in srgb, var(--accent) 45%, transparent); } .d-row.sel { background: var(--accent); }
+.d-row .go { flex: 1; display: flex; align-items: center; gap: 10px; height: 100%; }
+.d-row .num { width: 30px; } .d-row .t { font-weight: 500; flex: 0 1 auto; }
+.d-row .rt { display: flex; align-items: center; gap: 10px; margin-left: auto; flex: none; }
+.d-row .pg { display: flex; align-items: center; gap: 7px; width: 112px; } .d-row .age { width: 30px; text-align: right; font-size: 12px; }
+.desk .epic { margin: 2px 14px 8px; border-radius: 10px; } .desk .epic .d-row { padding: 0 6px 0 2px; } .desk .epic .eh { padding: 0 6px 0 9px; height: 34px; background: var(--raised); }
+.lock { color: var(--muted-fg); font-size: 14px; }
+
+/* ── B: needs you first ─────────────────────────────────────────────────── */
+.tabs { display: flex; border-top: 1px solid var(--border); background: var(--card); flex: none; padding-bottom: 8px; }
+.tabs button { flex: 1; display: grid; justify-items: center; gap: 2px; padding: 9px 0 6px; font-size: 12px; font-weight: 500; color: var(--muted-fg); position: relative; }
+.tabs .ic { font-size: 21px; } .tabs [aria-current="page"] { color: var(--primary); }
+.tabs b { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 17px; height: 17px; border-radius: 9px; font-size: 11px; line-height: 17px; text-align: center; padding: 0 4px; background: var(--error); color: #fff; }
+.home { padding: 0 16px 24px; display: grid; gap: 22px; }
+.home h2 { font-size: 24px; line-height: 1.15; font-weight: 650; letter-spacing: -0.01em; }
+.home h3 { font-size: 14px; font-weight: 600; color: var(--muted-fg); margin-bottom: 8px; }
+.stack { display: grid; gap: 8px; }
+.ncard { border: 1px solid var(--border); border-radius: 14px; background: var(--card); overflow: hidden; }
+.ncard .go { display: grid; gap: 3px; width: 100%; padding: 12px 14px 10px; }
+.ncard .from { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted-fg); }
+.ncard .t { font-size: 16px; font-weight: 550; line-height: 1.3; }
+.ncard .why { display: flex; gap: 6px; font-size: 14px; line-height: 1.35; margin-top: 3px; } .ncard .why .ic { font-size: 15px; margin-top: 2px; flex: none; }
+.ncard .acts { display: flex; gap: 8px; padding: 0 14px 12px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--input); font-weight: 500; font-size: 13px; white-space: nowrap; background: var(--card); }
+.btn:hover { background: var(--accent); } .btn .ic { font-size: 14px; }
+.btn.pri { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); }
+.phone .btn { height: 40px; padding: 0 14px; font-size: 14px; border-radius: 10px; }
+.line { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; width: 100%; padding: 11px 14px; }
+.line + .line { border-top: 1px solid var(--border); }
+.line .t { font-weight: 550; } .line .m { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted-fg); }
+.box { border: 1px solid var(--border); border-radius: 14px; background: var(--card); overflow: hidden; }
+.box .line:hover, .ncard .go:hover { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.calm { border: 1px solid var(--border); border-radius: 14px; padding: 14px; display: flex; gap: 10px; align-items: center; color: var(--muted-fg); }
+.pchips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 16px 10px; flex: none; scrollbar-width: none; }
+.pchips button { display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px; border-radius: 19px; border: 1px solid var(--border); font-weight: 500; font-size: 14px; flex: none; color: var(--muted-fg); }
+.pchips [aria-pressed="true"] { background: var(--accent); color: var(--fg); border-color: color-mix(in srgb, var(--primary) 45%, transparent); }
+.b-row { position: relative; overflow: hidden; }
+.b-row + .b-row, .more { border-top: 1px solid var(--border); }
+.b-group { margin: 0 12px 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); overflow: hidden; }
+.b-row .under { position: absolute; inset: 0; display: flex; justify-content: space-between; align-items: center; padding: 0 18px; font-weight: 600; color: #fff; background: var(--info); }
+.b-row .under.left { background: oklch(0.5 0.02 255); justify-content: flex-end; }
+.b-row .under .ic { margin-right: 6px; } .b-row .under span { display: flex; align-items: center; }
+.b-row .face { position: relative; display: flex; align-items: center; background: var(--card); touch-action: pan-y; transition: transform 0.18s; }
+.b-row .face.drag { transition: none; user-select: none; }
+.b-row .go { flex: 1; padding: 9px 0 10px 14px; display: grid; gap: 2px; min-height: 56px; align-content: center; }
+.b-row .t { font-weight: 500; font-size: 16px; } .b-row .m { font-size: 13px; color: var(--muted-fg); display: flex; gap: 7px; align-items: center; }
+.b-row .ib { align-self: stretch; height: auto; width: 44px; border-radius: 0; }
+.more { width: 100%; height: 44px; text-align: center; color: var(--primary); font-weight: 500; }
+.hintrow { font-size: 13px; color: var(--muted-fg); padding: 0 16px 10px; display: flex; gap: 8px; align-items: center; }
+.desk .b-list { width: 372px; flex: none; border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+.desk .b-row .go { min-height: 46px; padding: 6px 0 7px 12px; } .desk .b-row .t { font-size: 14px; } .desk .b-row .m { font-size: 12px; }
+.desk .b-row .ib { width: 34px; } .desk .b-group { border-radius: 10px; } .desk .b-row .sel { background: var(--accent); }
+.desk .b-list .gh { padding: 0 14px; background: var(--bg); } .desk .more { height: 34px; font-size: 13px; }
+.desk .home { max-width: 780px; margin: 0 auto; padding: 12px 28px 32px; } .desk .home .stack.two { grid-template-columns: 1fr 1fr; }
+.desk .ncard .t { font-size: 14px; } .desk .ncard .why { font-size: 13px; }
+
+/* ── C: one status at a time ────────────────────────────────────────────── */
+.stabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); padding: 0 16px; flex: none; overflow-x: auto; scrollbar-width: none; }
+.phone .stabs { padding: 0 6px; }
+.stabs button { display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 10px; color: var(--muted-fg); font-weight: 500; flex: none; border-bottom: 2px solid transparent; }
+.phone .stabs button { height: 46px; }
+.stabs [aria-selected="true"] { color: var(--fg); border-color: var(--primary); }
+.stabs u { width: 7px; height: 7px; border-radius: 4px; background: var(--warning); } .stabs u.error { background: var(--error); }
+.stabs .n { font-weight: 400; font-variant-numeric: tabular-nums; }
+.pages { flex: 1; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.page { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; overflow-y: auto; padding: 12px 12px 24px; scrollbar-width: none; }
+.c-card { border: 1px solid var(--border); border-radius: 14px; background: color-mix(in srgb, var(--card) 60%, var(--bg)); margin-bottom: 10px; overflow: hidden; }
+.c-card.error { box-shadow: 0 0 0 1px color-mix(in srgb, var(--error) 45%, transparent); color: inherit; } .c-card.warning { box-shadow: 0 0 0 1px color-mix(in srgb, var(--warning) 45%, transparent); color: inherit; }
+.c-card .go { display: grid; gap: 7px; width: 100%; padding: 12px 14px; }
+.c-card .r { display: flex; align-items: center; gap: 7px; font-size: 13px; } .c-card .t { font-size: 17px; line-height: 1.3; font-weight: 550; }
+.c-card .foot { display: flex; border-top: 1px solid var(--border); }
+.c-card .foot button { height: 46px; display: flex; align-items: center; justify-content: center; gap: 7px; font-weight: 500; font-size: 14px; }
+.c-card .foot .next { flex: 1; color: var(--primary); } .c-card .foot .other { padding: 0 18px; border-left: 1px solid var(--border); color: var(--muted-fg); }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th { position: sticky; top: 0; background: var(--bg); z-index: 2; text-align: left; font-weight: 500; color: var(--muted-fg); height: 34px; padding: 0 10px; box-shadow: inset 0 -1px var(--border); white-space: nowrap; }
+td { height: 46px; padding: 0 10px; border-bottom: 1px solid var(--border); }
+th:first-child, td:first-child { padding-left: 20px; } tbody tr { cursor: pointer; } tbody tr:hover { background: color-mix(in srgb, var(--accent) 45%, transparent); } tbody tr.sel { background: var(--accent); }
+td .go { font-weight: 500; font-size: 14px; width: 100%; } td .tag { white-space: normal; line-height: 1.25; }
+.pick { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border); white-space: nowrap; background: var(--card); }
+.pick:hover { border-color: var(--input); background: var(--accent); } .pick .ic { font-size: 13px; color: var(--muted-fg); }
+.pick .st { width: 16px; height: 16px; }
+
+/* ── The board, simplified ──────────────────────────────────────────────── */
+.board { display: flex; gap: 12px; padding: 4px 20px 20px; overflow: auto; flex: 1; align-items: flex-start; }
+.phone .board { padding: 4px 16px 20px; }
+.col { flex: 0 0 238px; } .col h3 { font-size: 13px; font-weight: 500; color: var(--muted-fg); height: 34px; display: flex; gap: 8px; align-items: center; }
+.col button.k { display: grid; gap: 5px; width: 100%; border: 1px solid var(--border); border-radius: 12px; background: var(--card); padding: 8px 10px; margin-bottom: 8px; font-size: 14px; }
+.col .r { display: flex; gap: 6px; font-size: 12px; align-items: center; } .col .t { font-weight: 500; min-height: 2.7em; line-height: 1.35; }
+
+/* ── Sidebar ────────────────────────────────────────────────────────────── */
+.side { width: 240px; flex: none; background: var(--sidebar); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: none; }
+.side .brand { height: 58px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px; font-weight: 600; color: #fff;
+  background: radial-gradient(circle at 16px 12px, #fff 0.6px, transparent 1px), radial-gradient(circle at 90px 20px, #fffc 0.6px, transparent 1px), radial-gradient(circle at 150px 10px, #fff 0.7px, transparent 1px), radial-gradient(circle at 204px 26px, #fffb 0.6px, transparent 1px),
+    linear-gradient(to bottom, transparent 45%, var(--sidebar)), linear-gradient(100deg, oklch(0.27 0.06 258), oklch(0.36 0.09 262) 60%, oklch(0.42 0.08 70)); }
+.side h3 { font-size: 12px; font-weight: 500; color: var(--muted-fg); display: flex; justify-content: space-between; padding: 14px 16px 6px; }
+.side .p { display: flex; align-items: center; gap: 10px; width: calc(100% - 16px); margin: 0 8px; height: 34px; padding: 0 8px; border-radius: 8px; }
+.side .p:hover, .side .na:hover { background: var(--side-hover); } .side .p.on { background: var(--side-sel); box-shadow: 0 0 0 1px var(--border); } .side .p .num { margin-left: auto; font-size: 12px; }
+.side .na { display: grid; gap: 2px; width: calc(100% - 16px); margin: 0 8px; padding: 7px 8px; border-radius: 8px; font-size: 13px; } .side .na .r { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted-fg); } .side .na .tag { margin-left: auto; }
+
+/* ── The task panel ─────────────────────────────────────────────────────── */
+.panel { background: var(--bg); display: flex; flex-direction: column; }
+.phone .panel { position: absolute; inset: 0; z-index: 10; } .phone .panel.new { animation: slide 0.26s cubic-bezier(0.32, 0.72, 0, 1); }
+@keyframes slide { from { transform: translateX(100%); } }
+.desk .panel { width: 420px; flex: none; border-left: 1px solid var(--border); } .desk .panel.wide { flex: 1; width: auto; border: 0; }
+.panel .top { border-bottom: 1px solid var(--border); padding: 0 12px; gap: 8px; } .phone .panel .top { padding: 0 6px; }
+.phone .pick { height: 38px; padding: 0 11px; font-weight: 500; } .phone .pick .st { width: 18px; height: 18px; }
+.pb { padding: 16px; display: grid; gap: 16px; align-content: start; } .desk .panel.wide .pb { max-width: 720px; margin: 0 auto; padding: 20px 28px; }
+.pb h2 { font-size: 20px; line-height: 1.25; font-weight: 600; } .desk .pb h2 { font-size: 18px; }
+.pb h3 { font-size: 13px; font-weight: 600; color: var(--muted-fg); margin-bottom: 8px; }
+.sub { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; color: var(--muted-fg); font-size: 13px; margin-top: 6px; }
+.call { border-radius: 12px; padding: 12px 14px; display: grid; gap: 10px; justify-items: start; } .call.error { background: var(--error-bg); } .call.warning { background: var(--warning-bg); }
+.call p { display: flex; gap: 8px; line-height: 1.4; } .call .ic { margin-top: 2px; } .call b { font-weight: 600; } .call span { color: var(--fg); display: block; }
+.upto { border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; background: var(--card); display: grid; gap: 8px; } .upto .r { display: flex; align-items: center; gap: 8px; font-weight: 600; } .upto .segs { margin-left: auto; }
+.upto p { color: var(--muted-fg); font-size: 13px; border-top: 1px solid var(--border); padding-top: 8px; }
+.steps li { display: flex; gap: 10px; padding: 6px 0; line-height: 1.4; color: var(--muted-fg); } .steps .ic { margin-top: 2px; } .steps .d .ic { color: var(--success); } .steps .i { color: var(--fg); font-weight: 500; } .steps .i .ic { color: var(--primary); } .steps .b { color: var(--fg); } .steps .b .ic { color: var(--warning-fg); }
+.links a, .links button { display: flex; align-items: center; gap: 10px; min-height: 36px; width: 100%; } .phone .links button { min-height: 44px; } .links .ic { color: var(--muted-fg); } .links .live { margin-left: auto; }
+
+/* ── Sheets, menus, toast, empty ────────────────────────────────────────── */
+.scrim { position: absolute; inset: 0; z-index: 20; background: var(--scrim); } .desk .scrim { background: none; }
+.sheet { position: absolute; z-index: 21; background: var(--card); overflow-y: auto; }
+.phone .sheet { left: 0; right: 0; bottom: 0; max-height: 82%; border-radius: 22px 22px 0 0; padding: 8px 8px 22px; box-shadow: 0 -1px 0 var(--border); } .phone .sheet.new { animation: up 0.24s cubic-bezier(0.32, 0.72, 0, 1); }
+.phone .sheet::before { content: ""; display: block; width: 36px; height: 4px; border-radius: 2px; background: var(--input); margin: 0 auto 6px; }
+@keyframes up { from { transform: translateY(100%); } }
+.desk .sheet { width: 250px; max-height: 440px; border-radius: 12px; border: 1px solid var(--input); padding: 5px; box-shadow: var(--shadow); }
+.sheet h2 { font-size: 13px; font-weight: 500; color: var(--muted-fg); padding: 7px 10px; } .phone .sheet h2 { font-size: 15px; padding: 6px 12px 10px; } .sheet h2 b { color: var(--fg); font-weight: 600; }
+.opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 10px; border-radius: 8px; } .phone .opt { min-height: 52px; font-size: 16px; gap: 14px; padding: 0 14px; border-radius: 12px; }
+.opt:hover { background: var(--accent); } .opt .end { margin-left: auto; color: var(--muted-fg); font-size: 13px; } .opt .end.ic { color: var(--primary); font-size: 17px; } .opt[aria-current="true"] { background: var(--accent); }
+.opt .txt { flex: 1; } .opt .txt small { display: block; font-size: 13px; color: var(--muted-fg); }
+.sheet .foot { color: var(--muted-fg); font-size: 13px; padding: 8px 14px 4px; } .sheet hr { border: 0; border-top: 1px solid var(--border); margin: 6px 0; }
+.wrap { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 12px 8px; } .wrap .lab { cursor: pointer; } .phone .wrap .lab { height: 34px; padding: 0 12px; font-size: 14px; border-radius: 8px; } .wrap .lab[aria-pressed="true"] { outline: 2px solid var(--primary); outline-offset: 1px; }
+.toast { position: absolute; z-index: 30; left: 50%; translate: -50% 0; bottom: 20px; display: flex; align-items: center; gap: 4px; background: var(--card); border: 1px solid var(--input); border-radius: 12px; padding: 0 8px 0 14px; min-height: 46px; box-shadow: var(--shadow); width: max-content; max-width: calc(100% - 24px); }
+.phone .toast { bottom: 28px; } .phone .toast.lift { bottom: 86px; }
+.empty { display: grid; justify-items: center; text-align: center; gap: 6px; padding: 72px 32px; color: var(--muted-fg); } .empty > .ic, .empty > .st { font-size: 28px; width: 28px; height: 28px; margin-bottom: 6px; } .empty b { color: var(--fg); font-size: 16px; font-weight: 600; } .empty .btn { margin-top: 12px; color: var(--fg); }
+.epichead { margin: 0 20px 10px; border: 1.5px solid var(--border); border-radius: 14px; background: var(--raised); padding: 12px 14px; display: grid; gap: 9px; flex: none; } .phone .epichead { margin: 0 12px 10px; }
+.epichead .r { display: flex; align-items: center; gap: 8px; } .epichead .r b { font-weight: 600; font-size: 16px; flex: 1; } .epichead .roll { height: 6px; border-radius: 3px; flex: none; } .epichead small { font-size: 13px; color: var(--muted-fg); } .epichead .ib { margin: -8px -8px -8px 0; }
+
+@media (max-width: 860px) { .stage.phone { grid-template-columns: minmax(0, 390px); } }
+@media (max-width: 560px) {
+  .bar { flex-wrap: nowrap; padding: 6px 8px; gap: 6px; overflow-x: auto; } .bar h1, .bar label > span, .bar .long, .only-wide { display: none; } .bar .right { gap: 6px; }
+  .seg button { height: 36px; min-width: 36px; justify-content: center; } .bar select { height: 40px; max-width: 118px; } #about { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 9px; font-weight: 600; }
+  .stage, .stage.phone { padding: 0; gap: 0; grid-template-columns: minmax(0, 1fr); } .device.phone { border-radius: 0; box-shadow: none; }
+  .notes { display: none; padding: 20px 16px 40px; } .show-notes .notes { display: block; } .show-notes .fit { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1>Task list view</h1>
+  <div class="seg" role="group" aria-label="Version" id="b-ver"></div>
+  <label><span>Show</span><select id="b-state" aria-label="State"></select></label>
+  <div class="right">
+    <div class="seg only-wide" role="group" aria-label="Size" id="b-size"></div>
+    <div class="seg" role="group" aria-label="Colours" id="b-theme"></div>
+    <button id="about" type="button" aria-label="About this version">?</button>
+  </div>
+</div>
+<main class="stage" id="stage">
+  <div class="fit" id="fit"><div class="device" id="device"></div></div>
+  <section class="notes" id="notes"></section>
+</main>
+<script>
+/* Icons: lucide (ISC), as in the app. */
+const ICONS = {
+  "panel-left": "<rect width='18' height='18' x='3' y='3' rx='2'/><path d='M9 3v18'/>",
+  "search": "<path d='m21 21-4.34-4.34'/><circle cx='11' cy='11' r='8'/>",
+  "list-filter": "<path d='M2 5h20'/><path d='M6 12h12'/><path d='M9 19h6'/>",
+  "bell": "<path d='M10.268 21a2 2 0 0 0 3.464 0'/><path d='M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326'/>",
+  "chevron-down": "<path d='m6 9 6 6 6-6'/>",
+  "chevron-right": "<path d='m9 18 6-6-6-6'/>",
+  "check": "<path d='M20 6 9 17l-5-5'/>",
+  "x": "<path d='M18 6 6 18'/><path d='m6 6 12 12'/>",
+  "lock": "<rect width='18' height='11' x='3' y='11' rx='2' ry='2'/><path d='M7 11V7a5 5 0 0 1 10 0v4'/>",
+  "star": "<path d='M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z'/>",
+  "git-pull-request": "<circle cx='18' cy='18' r='3'/><circle cx='6' cy='6' r='3'/><path d='M13 6h3a2 2 0 0 1 2 2v7'/><line x1='6' x2='6' y1='9' y2='21'/>",
+  "git-merge": "<circle cx='18' cy='18' r='3'/><circle cx='6' cy='6' r='3'/><path d='M6 21V9a9 9 0 0 0 9 9'/>",
+  "list": "<path d='M3 5h.01'/><path d='M3 12h.01'/><path d='M3 19h.01'/><path d='M8 5h13'/><path d='M8 12h13'/><path d='M8 19h13'/>",
+  "columns-3": "<rect width='18' height='18' x='3' y='3' rx='2'/><path d='M9 3v18'/><path d='M15 3v18'/>",
+  "shopping-bag": "<path d='M16 10a4 4 0 0 1-8 0'/><path d='M3.103 6.034h17.794'/><path d='M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z'/>",
+  "credit-card": "<rect width='20' height='14' x='2' y='5' rx='2'/><line x1='2' x2='22' y1='10' y2='10'/><path d='M6 14h2'/>",
+  "smartphone": "<rect x='6' y='2' width='12' height='20' rx='2' ry='2'/><path d='M12 18h.01'/>",
+  "book-open": "<path d='M12 5v16'/><path d='M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z'/>",
+  "package": "<path d='M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z'/><path d='M12 22V12'/><polyline points='3.29 7 12 12 20.71 7'/><path d='m7.5 4.27 9 5.15'/>",
+  "plus": "<path d='M5 12h14'/><path d='M12 5v14'/>",
+  "ellipsis": "<circle cx='12' cy='12' r='1'/><circle cx='19' cy='12' r='1'/><circle cx='5' cy='12' r='1'/>",
+  "ticket": "<path d='M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z'/><path d='M13 5v2'/><path d='M13 17v2'/><path d='M13 11v2'/>",
+  "arrow-right": "<path d='M5 12h14'/><path d='m12 5 7 7-7 7'/>",
+  "inbox": "<polyline points='22 12 16 12 14 15 10 15 8 12 2 12'/><path d='M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z'/>",
+  "circle-dot": "<circle cx='12' cy='12' r='1'/><circle cx='12' cy='12' r='10'/>",
+  "circle": "<circle cx='12' cy='12' r='10'/>",
+  "circle-check": "<circle cx='12' cy='12' r='10'/><path d='m16 9-5.5 5.5L8 12'/>",
+  "group": "<path d='M3 7V5c0-1.1.9-2 2-2h2'/><path d='M17 3h2c1.1 0 2 .9 2 2v2'/><path d='M21 17v2c0 1.1-.9 2-2 2h-2'/><path d='M7 21H5c-1.1 0-2-.9-2-2v-2'/><rect width='7' height='5' x='7' y='7' rx='1'/><rect width='7' height='5' x='10' y='12' rx='1'/>",
+  "undo-2": "<path d='M9 14 4 9l5-5'/><path d='M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11'/>",
+  "settings": "<path d='M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915'/><circle cx='12' cy='12' r='3'/>",
+  "chart-column": "<path d='M3 3v16a2 2 0 0 0 2 2h16'/><path d='M18 17V9'/><path d='M13 17V5'/><path d='M8 17v-3'/>",
+  "sun": "<circle cx='12' cy='12' r='4'/><path d='M12 2v2'/><path d='M12 20v2'/><path d='m4.93 4.93 1.41 1.41'/><path d='m17.66 17.66 1.41 1.41'/><path d='M2 12h2'/><path d='M20 12h2'/><path d='m6.34 17.66-1.41 1.41'/><path d='m19.07 4.93-1.41 1.41'/>",
+  "moon": "<path d='M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401'/>",
+  "pause": "<rect x='14' y='3' width='5' height='18' rx='1'/><rect x='5' y='3' width='5' height='18' rx='1'/>",
+  "circle-minus": "<circle cx='12' cy='12' r='10'/><path d='M8 12h8'/>",
+  "arrow-left": "<path d='m12 19-7-7 7-7'/><path d='M19 12H5'/>",
+  "message-square-quote": "<path d='M14 14a2 2 0 0 0 2-2V8h-2'/><path d='M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z'/><path d='M8 14a2 2 0 0 0 2-2V8H8'/>",
+  "folder-plus": "<path d='M12 10v6'/><path d='M9 13h6'/><path d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/>",
+  "square-pen": "<path d='M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7'/><path d='M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z'/>",
+  "list-todo": "<path d='M13 5h8'/><path d='M13 12h8'/><path d='M13 19h8'/><path d='m3 17 2 2 4-4'/><rect x='3' y='4' width='6' height='6' rx='1'/>",
+};
+ICONS["circle-alert"] = "<circle cx='12' cy='12' r='10'/><path d='M12 8v4'/><path d='M12 16h.01'/>";
+ICONS["triangle-alert"] = "<path d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/><path d='M12 9v4'/><path d='M12 17h.01'/>";
+
+const STATUSES = [
+  { id: "backlog", name: "Backlog" },
+  { id: "planned", name: "Planned" },
+  { id: "in_progress", name: "In Progress" },
+  { id: "review", name: "Review" },
+  { id: "done", name: "Done" },
+];
+const ORDER = STATUSES.map((s) => s.id);
+const nameOf = (id) => STATUSES.find((s) => s.id === id).name;
+const nextOf = (id) => ORDER[ORDER.indexOf(id) + 1];
+
+const PROJECTS = [
+  { id: "storefront", icon: "shopping-bag", color: "#a78bfa" },
+  { id: "payments-api", icon: "credit-card", color: "#34d399" },
+  { id: "mobile-app", icon: "smartphone", color: "#38bdf8" },
+  { id: "docs-site", icon: "book-open", color: "#fbbf24" },
+  { id: "returns-portal", icon: "package", color: "#fb7185" },
+];
+const HUES = { bug: 0, ui: 265, backend: 200, perf: 35, docs: 85, seo: 125 };
+
+/* Example tasks, from the board's own example data. A step starts with d (done), i (in progress), b (blocked) or o (to do). */
+const TASKS = [
+  { n: 5, p: "storefront", t: "One-page checkout", kind: "epic", text: "Replace the three-step checkout with a single page." },
+  { n: 1, p: "storefront", s: "backlog", t: "Wishlist that syncs across devices", labels: ["backend", "ui"], up: "3d", text: "Came up while building the cart drawer." },
+  { n: 12, p: "storefront", s: "backlog", t: "One-click reorder", epic: 5, by: [9, 10], up: "1d" },
+  { n: 2, p: "storefront", s: "planned", t: "Show delivery estimates on the product page", labels: ["ui"], ticket: "SHOP-412", up: "5h", prio: true, plan: ["o Call the carrier API", "o Fall back to the static table", "o Render under the price"] },
+  { n: 9, p: "storefront", s: "planned", t: "Save cards for next time", epic: 5, labels: ["backend"], by: [8], up: "1d", plan: ["o Vault the card token", "o Pick a saved card at checkout", "o Remove a card"] },
+  { n: 10, p: "storefront", s: "planned", t: "Express checkout buttons", epic: 5, labels: ["ui"], by: [8], up: "1d", plan: ["o Apple Pay and Google Pay buttons", "o Prefill the address", "o Fall back to the form"] },
+  { n: 11, p: "storefront", s: "planned", t: "Fraud checks on card payments", epic: 5, labels: ["backend"], by: [8], up: "1d", plan: ["o Score each payment", "o Hold risky orders", "o Alert on holds"] },
+  { n: 3, p: "storefront", s: "in_progress", t: "Rewrite the cart drawer", labels: ["perf", "ui"], ticket: "SHOP-398", agent: true, up: "2m", text: "The drawer re-renders the whole page on every quantity change.", note: "Store done, line items render from it. Next: rollback for optimistic quantity changes, then promo codes.",
+    plan: ["d Add a cart store", "d Move quantity updates into the store", "d Render line items from the store", "i Optimistic quantity changes", "o Wire promo codes", "o Remove the old drawer", "o Measure re-renders before and after", "o Open the PR"] },
+  { n: 8, p: "storefront", s: "in_progress", t: "Inline payment form", epic: 5, labels: ["ui"], agent: true, up: "11m", plan: ["d Card fields in an iframe", "d Inline validation", "i 3-D Secure challenge", "o Error states"] },
+  { n: 4, p: "storefront", s: "review", t: "Fix currency rounding in the order summary", labels: ["bug"], pr: { n: 214, ok: true }, up: "40m", need: { tone: "warning", label: "Sail", why: "The review agent stopped before it finished", act: "Try again" }, plan: ["d Reproduce with JPY and BHD", "d Round in minor units", "d Add regression tests"] },
+  { n: 7, p: "storefront", s: "review", t: "Merge shipping and billing steps", epic: 5, labels: ["ui"], pr: { n: 91 }, up: "1h", need: { tone: "error", label: "Checks failing", why: "2 checks failed on pull request #91", act: "See the checks" }, plan: ["d One form for both addresses", "d Same as shipping toggle"] },
+  { n: 6, p: "storefront", s: "done", t: "Address autocomplete", epic: 5, labels: ["ui"], up: "4h", plan: ["d Look up as you type", "d Fill in the city"] },
+  { n: 14, p: "storefront", s: "done", t: "Lazy-load product reviews", labels: ["perf"], up: "1d", plan: ["d Load on scroll", "d Keep the space"] },
+  { n: 13, p: "storefront", s: "done", t: "Add a sitemap", labels: ["seo"], up: "2d", plan: ["d Generate", "d Submit"] },
+  { n: 15, p: "storefront", s: "done", t: "Sitemap for SEO", up: "2d", closed: "Duplicate of #13" },
+  { n: 16, p: "payments-api", s: "backlog", t: "Invoice PDFs in the customer's language", labels: ["backend"], up: "6d" },
+  { n: 17, p: "payments-api", s: "in_progress", t: "Rate-limit the refunds endpoint", labels: ["backend"], ticket: "PAY-88", up: "3h", need: { tone: "warning", label: "Blocked", why: "Agree limits with the finance team", act: "Open the step" }, plan: ["d Token bucket per merchant", "d Return 429 with Retry-After", "b Agree limits with the finance team"] },
+  { n: 18, p: "payments-api", s: "review", t: "Retry failed payment webhooks with backoff", labels: ["backend", "bug"], pr: { n: 87 }, up: "25m", need: { tone: "error", label: "Changes requested", why: "A crash mid-retry can send a webhook twice", act: "See the review" }, plan: ["d Exponential backoff", "d Dead-letter after 10 tries", "d Alert on dead letters"] },
+  { n: 19, p: "payments-api", s: "done", t: "Nightly reconciliation report", labels: ["backend"], up: "2d", plan: ["d Query", "d Email it"] },
+  { n: 20, p: "mobile-app", s: "backlog", t: "Offline mode for the order list", labels: ["ui"], up: "4d" },
+  { n: 21, p: "mobile-app", s: "planned", t: "Push notifications when an order ships", labels: ["backend"], up: "2d", plan: ["o Register device tokens", "o Send on shipment events", "o Settings toggle"] },
+  { n: 22, p: "mobile-app", s: "in_progress", t: "Biometric sign-in", labels: ["ui"], up: "8m", need: { tone: "warning", label: "Needs input", why: "Use Face ID on iOS only, or Android too?", act: "Answer" }, plan: ["d Face ID / fingerprint prompt", "i Fallback to PIN", "o Remember device"] },
+  { n: 23, p: "mobile-app", s: "done", t: "Crash on Android 15 when rotating", labels: ["bug"], pr: { n: 33, merged: true }, up: "1d", plan: ["d Reproduce", "d Fix"] },
+  { n: 24, p: "docs-site", s: "backlog", t: "Search across API reference", labels: ["docs"], up: "8d" },
+  { n: 25, p: "docs-site", s: "planned", t: "Guide: taking your first payment", labels: ["docs"], up: "3d", plan: ["o Outline", "o Code samples in 3 languages", "o Review with support"] },
+  { n: 26, p: "docs-site", s: "done", t: "Dark mode", labels: ["ui"], up: "5d", plan: ["d Colours", "d Switch"] },
+  { n: 27, p: "docs-site", s: "done", t: "Support Internet Explorer", up: "6d", closed: "Won't do" },
+];
+/* More of the same for "Many tasks". */
+const EXTRA = {
+  backlog: ["Compare products side by side", "Gift wrapping at checkout", "Back-in-stock emails", "Recently viewed products", "Filter by delivery date", "Size guide on clothing pages", "Share a basket with a link", "Reviews with photos", "Loyalty points in the header", "Search suggestions", "Store finder with a map", "Pre-order products", "Bundle discounts", "Translate the returns page"],
+  planned: ["Compress hero images", "Keep the basket after signing in", "Show stock per size", "Postcode check before payment", "Move the search index to nightly builds", "Skip links for keyboard users", "Alt text on every product photo", "Drop the old analytics tag"],
+  in_progress: ["Upgrade the router", "Split the product bundle", "Order history page", "Cookie banner that remembers the answer"],
+  review: ["Fix broken footer links", "Cache price lookups", "Focus stays in the basket drawer"],
+  done: ["Preload the fonts", "Remove the carousel", "Product page breadcrumbs", "Guest checkout", "Email receipts to guests", "Fix the Safari date picker", "Free delivery banner", "Smaller product thumbnails", "Rename Basket to Cart", "Sticky add-to-cart button", "Currency switcher", "Fix double scrollbars", "Speed up category pages", "New 404 page", "Cancel an order within an hour", "Upgrade the payment library", "Hide sold-out sizes", "Sort by newest", "Tidy the checkout copy", "Log out everywhere"],
+};
+let extraNumber = 40;
+const MANY = Object.entries(EXTRA).flatMap(([s, titles]) =>
+  titles.map((t, i) => {
+    const total = 3 + (i % 5);
+    const done = s === "done" || s === "review" ? total : s === "in_progress" ? 1 + (i % 2) : 0;
+    const names = ["Read the current code", "Write the change", "Cover it with tests", "Check it on a phone", "Update the docs", "Measure before and after", "Open the pull request"];
+    return {
+      n: extraNumber++, p: "storefront", s, t, up: `${1 + i}${s === "done" || s === "backlog" ? "d" : "h"}`, labels: [["ui"], ["backend"], ["perf"], ["ui", "bug"], []][i % 5],
+      agent: s === "in_progress" && i < 2, pr: s === "review" ? { n: 220 + i, ok: true } : undefined,
+      plan: s === "backlog" ? undefined : names.slice(0, total).map((x, k) => (k < done ? "d " : k === done && s === "in_progress" ? "i " : "o ") + x),
+    };
+  }),
+);
+
+const VERSIONS = {
+  a: {
+    name: "One list", lead: "The whole project in one scroll, in the order of the columns. My pick.",
+    points: [
+      ["What a phone shows first", "The list of the project you had open. One bar on top says how many tasks need you, in every project, and opens them."],
+      ["What a row shows", "Status, title, number, progress and the current step. When a task needs you, the reason takes a line of its own. Labels, ticket, pull request and sessions are left for the panel."],
+      ["Changing a status", "Tap the round status mark at the start of the row and pick one. The same picker is in the open task."],
+      ["Done", "Folded, with its count. Backlog is folded too, so what is planned or moving starts at the top."],
+      ["Epics", "An epic's tasks sit together in a frame inside each status, as on the board."],
+      ["What it costs", "In a project with many tasks, Review is a scroll away."],
+    ],
+  },
+  b: {
+    name: "Needs you first", lead: "Opens on how everything is going, across projects. The list is the second tab.",
+    points: [
+      ["What a phone shows first", "What needs you, with a button for the next thing to do, then what agents are working on, then a bar per project."],
+      ["What a row shows", "One line for the title, one for number and progress. An icon says it needs you. Everything else is in the panel."],
+      ["Changing a status", "Swipe a row right for the next status, left for all of them. The dots at the end of the row do the same without swiping."],
+      ["Done", "Every status shows its first five, as the board's folded columns do, with a button for the rest."],
+      ["Epics", "The epic's name under the title. Tap Filter to see one epic only."],
+      ["What it costs", "Two places to look, and the list is one tap further away. On a computer the first page repeats the sidebar, and the list is narrow, as the task stays open beside it."],
+    ],
+  },
+  c: {
+    name: "One status at a time", lead: "The board, one column per screen. Swipe sideways or tap a status.",
+    points: [
+      ["What a phone shows first", "In Progress. A dot on a status says something in it needs you."],
+      ["What a row shows", "Almost all of the board's card: labels, ticket and pull request too. Fewest taps into the panel, and three or four cards per screen."],
+      ["Changing a status", "A button on every card moves it to the next status. Move… has the others. On a computer it is a menu in the table."],
+      ["Done", "Not folded: it is a page like the others, newest first."],
+      ["Epics", "The epic's name on the card. Tap Filter to see one epic only."],
+      ["What it costs", "You never see the whole project at once on a phone. On a computer it becomes a table, which does show it all."],
+    ],
+  },
+};
+const STATES = [["usual", "A usual day"], ["many", "Many tasks"], ["none", "No tasks"], ["need", "What needs you"], ["epic", "One epic"], ["search", "A search"]];
+
+/* ── State ─────────────────────────────────────────────────────────────── */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const narrow = matchMedia("(max-width: 560px)");
+const root = document.documentElement;
+const S = { ver: "a", state: "usual", size: "phone", theme: "dark" };
+let tasks = [];
+let U = {}; // what the person has done inside the mockup
+let seen = {}; // what was open before, so only something new slides in
+let drawn; // the project last drawn
+let toastTimer;
+
+function readHash() {
+  for (const part of location.hash.slice(1).split("-")) {
+    if (VERSIONS[part]) S.ver = part;
+    if (STATES.some(([id]) => id === part)) S.state = part;
+    if (part === "phone" || part === "computer") S.size = part === "phone" ? "phone" : "desk";
+    if (part === "light" || part === "dark") S.theme = part;
+  }
+}
+function writeHash() {
+  try { history.replaceState(null, "", `#${S.ver}-${S.state}-${S.size === "phone" ? "phone" : "computer"}-${S.theme}`); } catch {}
+}
+const isPhone = () => narrow.matches || S.size === "phone";
+
+/** Puts the mockup in the chosen state, as if freshly opened. */
+function start() {
+  clearTimeout(toastTimer);
+  tasks = structuredClone(S.state === "many" ? [...TASKS, ...MANY] : TASKS);
+  U = { proj: S.state === "none" ? "returns-portal" : "storefront", view: "list", q: "", searching: false, epic: null, only: new Set(), labels: new Set(), fold: {}, open: null, sheet: null, toast: null,
+    tab: S.state === "usual" || S.state === "need" ? "home" : "list", page: isPhone() ? "in_progress" : "all" };
+  seen = {}; drawn = null;
+  if (S.state === "epic") U.epic = 5;
+  if (S.state === "search") { U.searching = true; U.q = "payment"; U.tab = "search"; if (!isPhone()) U.tab = "list"; }
+  if (S.state === "need") {
+    if (S.ver === "a" && isPhone()) U.sheet = { kind: "needs" };
+    else if (S.ver !== "b") { U.only.add("need"); if (isPhone()) U.page = "review"; }
+  }
+  render();
+}
+
+/* ── Reading the tasks ─────────────────────────────────────────────────── */
+const byN = (n) => tasks.find((t) => t.n === Number(n));
+const cards = () => tasks.filter((t) => t.kind !== "epic");
+const needing = () => cards().filter((t) => t.need && t.s !== "done").sort((x, y) => (x.need.tone > y.need.tone ? 1 : -1));
+const blockers = (t) => (t.by ?? []).map(byN).filter((b) => b && b.s !== "done");
+const doneOf = (t) => (t.plan ?? []).filter((x) => x[0] === "d").length;
+const current = (t) => (t.plan ?? []).find((x) => x[0] === "b" || x[0] === "i") ?? (t.plan ?? []).find((x) => x[0] === "o");
+const filtersOn = () => U.only.size + U.labels.size + (U.epic ? 1 : 0);
+function passes(t) {
+  if (U.epic && t.epic !== U.epic) return false;
+  if (U.only.has("need") && (!t.need || t.s === "done")) return false;
+  if (U.only.has("blocked") && !blockers(t).length) return false;
+  if (U.only.has("pr") && !t.pr) return false;
+  if (U.only.has("prio") && !t.prio) return false;
+  return !U.labels.size || (t.labels ?? []).some((l) => U.labels.has(l));
+}
+function finds(t) {
+  const q = U.q.trim().toLowerCase().replace(/^#/, "");
+  if (!q) return true;
+  const epic = t.epic ? byN(t.epic).t : "";
+  return [t.t, String(t.n), t.ticket ?? "", epic, ...(t.labels ?? [])].join(" ").toLowerCase().includes(q);
+}
+const here = () => cards().filter((t) => t.p === U.proj && passes(t) && finds(t));
+const elsewhere = () => (U.q.trim() ? cards().filter((t) => t.p !== U.proj && finds(t)) : []);
+
+/* ── Small parts ───────────────────────────────────────────────────────── */
+const ic = (n, c = "") => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+function st(s) {
+  const pie = (deg, color) => {
+    const a = ((deg - 90) * Math.PI) / 180;
+    return `<circle cx="10" cy="10" r="7.6" fill="none" stroke="${color}" stroke-width="1.8"/><path d="M10 10V5.4A4.6 4.6 0 ${deg > 180 ? 1 : 0} 1 ${(10 + 4.6 * Math.cos(a)).toFixed(2)} ${(10 + 4.6 * Math.sin(a)).toFixed(2)}Z" fill="${color}"/>`;
+  };
+  const art = {
+    backlog: `<circle cx="10" cy="10" r="7.6" fill="none" stroke="var(--muted-fg)" stroke-width="1.8" stroke-dasharray="2.4 2.37"/>`,
+    planned: `<circle cx="10" cy="10" r="7.6" fill="none" stroke="var(--muted-fg)" stroke-width="1.8"/>`,
+    in_progress: pie(180, "var(--primary)"),
+    review: pie(270, "var(--info)"),
+    done: `<circle cx="10" cy="10" r="8.5" fill="var(--success)"/><path d="m6.4 10.3 2.4 2.4 4.8-5" fill="none" stroke="var(--bg)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`,
+  }[s];
+  return `<svg class="st" viewBox="0 0 20 20" aria-hidden="true">${art}</svg>`;
+}
+const pic = (id) => { const p = PROJECTS.find((x) => x.id === id); return `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="color:color-mix(in srgb, ${p.color} 82%, var(--fg))">${ICONS[p.icon]}</svg>`; };
+const act = (a, v = "") => `data-act="${a}" data-v="${esc(v)}"`;
+const title = (t) => {
+  const q = U.q.trim(); const text = t.t; const at = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
+  return at < 0 ? esc(text) : `${esc(text.slice(0, at))}<mark>${esc(text.slice(at, at + q.length))}</mark>${esc(text.slice(at + q.length))}`;
+};
+const lab = (l, a = "") => `<span class="lab" style="--l:oklch(0.62 0.16 ${HUES[l]})" ${a}>${l}</span>`;
+const labels = (t) => (t.labels ?? []).map((l) => lab(l)).join("");
+const needTag = (t, why = false) => t.need && t.s !== "done" ? `<span class="tag ${t.need.tone}">${ic(t.need.tone === "error" ? "circle-alert" : "triangle-alert")}<span class="cut">${esc(t.need.label)}${why ? `<span class="quiet" style="font-weight:400"> · ${esc(t.need.why)}</span>` : ""}</span></span>` : "";
+const lock = (t) => { const b = blockers(t); return b.length ? `<span title="Waits for ${b.map((x) => `#${x.n}`).join(", ")}">${ic("lock", "lock")}<span class="sr">Waits for ${b.map((x) => `#${x.n}`).join(", ")}</span></span>` : ""; };
+const star = (t) => (t.prio ? `<span style="color:var(--warning)" title="Priority"><svg class="ic" viewBox="0 0 24 24" style="fill:currentColor;font-size:13px">${ICONS.star}</svg></span>` : "");
+function segs(t) {
+  if (!t.plan) return "";
+  return `<span class="segs ${t.plan.length > 6 ? "w" : ""}" aria-hidden="true">${t.plan.map((x) => `<i class="${x[0]}"></i>`).join("")}</span><span class="num">${doneOf(t)}/${t.plan.length}</span>`;
+}
+const live = (t, text = "Working") => (t.agent && t.s === "in_progress" ? `<span class="live"><i></i>${text}</span>` : "");
+const pr = (t) => t.pr ? `<span class="pr ${t.pr.merged ? "merged" : t.pr.ok ? "" : "bad"}">${ic(t.pr.merged ? "git-merge" : "git-pull-request")}#${t.pr.n}${t.pr.merged ? "" : "<i></i>"}</span>` : "";
+const stepText = (t) => t.closed ? esc(t.closed) : !t.plan ? (t.s === "backlog" ? "No plan yet" : "") : t.s === "done" || t.s === "review" ? "" : esc(current(t)?.slice(2) ?? "");
+const statusBtn = (t) => `<button type="button" class="stbtn" ${act("status", t.n)} aria-haspopup="menu" aria-label="${nameOf(t.s)}. Change the status of #${t.n}">${st(t.s)}</button>`;
+function roll(list) {
+  const total = list.length || 1;
+  return `<span class="roll" aria-hidden="true">${[...ORDER].reverse().map((s) => `<i class="${s}" style="width:${(list.filter((t) => t.s === s).length / total) * 100}%"></i>`).join("")}</span>`;
+}
+
+/* ── Header, filters, epic ─────────────────────────────────────────────── */
+function header() {
+  const phone = isPhone(); const p = U.proj; const count = needing().length; const on = filtersOn();
+  if (phone && U.searching && S.ver !== "b") return `<div class="top" style="padding:0 4px 0 16px">${field()}<button type="button" class="textbtn" ${act("search-off")}>Cancel</button></div>`;
+  const view = U.view === "list" ? "board" : "list";
+  const name = `${pic(p)}<span class="cut">${p}</span>`;
+  const bits = [];
+  if (phone) bits.push(`<button type="button" class="ib" ${act("say", "In the app this opens the sidebar")} aria-label="Sidebar">${ic("panel-left")}</button>`);
+  bits.push(phone && S.ver !== "b" ? `<button type="button" class="proj" ${act("projects")} aria-haspopup="menu" aria-label="Project ${p}. Switch project">${name}${ic("chevron-down")}</button>` : `<div class="proj">${phone ? "<span>Tasks</span>" : name}</div>`);
+  bits.push(`<span class="push"></span>`);
+  if (phone) bits.push(`<button type="button" class="ib" ${act("view", view)} aria-label="Show as a ${view}" title="Show as a ${view}">${ic(view === "board" ? "columns-3" : "list")}</button>`);
+  else bits.push(`<div class="seg" role="group" aria-label="View"><button type="button" aria-pressed="${U.view === "list"}" ${act("view", "list")}>${ic("list")}List</button><button type="button" aria-pressed="${U.view === "board"}" ${act("view", "board")}>${ic("columns-3")}Board</button></div>`);
+  if (!(phone && S.ver === "b")) bits.push(`<button type="button" class="ib" ${act("needs")} aria-label="${count} tasks need you">${ic("bell")}${count ? `<b>${count}</b>` : ""}</button>`);
+  bits.push(`<button type="button" class="ib ${on ? "on" : ""}" ${act("filter")} aria-haspopup="menu" aria-label="Filter${on ? `, ${on} on` : ""}">${ic("list-filter")}</button>`);
+  if (phone) { if (S.ver !== "b") bits.push(`<button type="button" class="ib" ${act("search-on")} aria-label="Search">${ic("search")}</button>`); }
+  else bits.push(field());
+  return `<div class="top">${bits.join("")}</div>`;
+}
+const field = () => `<label class="field">${ic("search")}<input id="q" type="search" autocomplete="off" placeholder="Search tasks" aria-label="Search tasks" value="${esc(U.q)}"></label>`;
+const ONLY = { need: "Needs you", blocked: "Blocked", pr: "Has a pull request", prio: "Priority" };
+function chips() {
+  const list = [...[...U.only].map((k) => [`only:${k}`, ONLY[k]]), ...[...U.labels].map((l) => [`label:${l}`, l])];
+  return list.length ? `<div class="chips">${list.map(([k, text]) => `<button type="button" class="chip" ${act("unfilter", k)} aria-label="Remove the filter ${text}">${text}${ic("x")}</button>`).join("")}</div>` : "";
+}
+function epicHead() {
+  if (!U.epic) return "";
+  const e = byN(U.epic); const kids = cards().filter((t) => t.epic === e.n); const n = (s) => kids.filter((t) => t.s === s).length;
+  return `<div class="epichead"><div class="r"><span class="quiet">${ic("group")}</span><span class="num">#${e.n}</span><b class="cut">${esc(e.t)}</b><button type="button" class="ib" ${act("epic", "")} aria-label="Back to all tasks">${ic("x")}</button></div>${roll(kids)}<small>${n("done")} of ${kids.length} done · ${n("review")} in review · ${n("in_progress")} in progress</small></div>`;
+}
+function nothing() {
+  if (U.q.trim()) return elsewhere().length ? "" : `<div class="empty">${ic("search")}<b>No tasks match “${esc(U.q)}”</b><span>Search looks at titles, numbers, labels, tickets and epics.</span></div>`;
+  if (filtersOn()) return `<div class="empty">${ic("list-filter")}<b>No tasks match the filters</b><button type="button" class="btn" ${act("reset")}>Clear the filters</button></div>`;
+  return `<div class="empty">${ic("inbox")}<b>No tasks in ${U.proj}</b><span>Agents add tasks here as they work. You can add one too.</span><button type="button" class="btn" ${act("say", "In the app this opens a new task")}>${ic("plus")}New task</button></div>`;
+}
+const groupHead = (s, count, open, fixed) => fixed
+  ? `<div class="gh">${st(s)}${nameOf(s)}<span class="n">${count}</span></div>`
+  : `<button type="button" class="gh" aria-expanded="${open}" ${act("fold", s)}>${st(s)}${nameOf(s)}<span class="n">${count}</span>${ic("chevron-down", "chev")}</button>`;
+const otherHead = (n) => `<div class="gh">${ic("search")}In other projects<span class="n">${n}</span></div>`;
+
+/* ── A: one list ───────────────────────────────────────────────────────── */
+function rowA(t, other) {
+  const step = stepText(t);
+  if (!isPhone())
+    return `<div class="d-row ${U.open === t.n ? "sel" : ""}">${statusBtn(t)}<button type="button" class="go" ${act("open", t.n)}><span class="num">#${t.n}</span><span class="t cut">${title(t)}</span>${star(t)}${lock(t)}${needTag(t)}
+      <span class="rt">${other ? `<span class="tag quiet">${pic(t.p)}${t.p}</span>` : U.open ? "" : `<span class="quiet cut" style="max-width:210px;font-size:13px">${live(t, step) || step}</span>${pr(t)}`}<span class="pg">${segs(t)}</span><span class="num age">${t.up}</span></span></button></div>`;
+  return `<div class="a-row">${statusBtn(t)}<button type="button" class="go" ${act("open", t.n)}><span class="t">${title(t)}</span>
+    <span class="m"><span class="num">#${t.n}</span>${star(t)}${lock(t)}${other ? `<span class="tag">${pic(t.p)}${t.p}</span>` : `${segs(t)}<span class="step cut">${step}</span>`}${t.agent && t.s === "in_progress" ? `<span class="live"><i></i><span class="sr">An agent is working</span></span>` : ""}<span class="num push">${t.up}</span></span>${needTag(t, true)}</button></div>`;
+}
+function groupedByEpic(list, row) {
+  if (U.epic || U.q.trim()) return list.map((t) => row(t)).join("");
+  const loose = list.filter((t) => !t.epic); const ids = [...new Set(list.filter((t) => t.epic).map((t) => t.epic))];
+  return ids.map((id) => {
+    const e = byN(id); const kids = cards().filter((t) => t.epic === id);
+    return `<div class="epic"><button type="button" class="eh" ${act("epic", id)} title="Show only this epic">${ic("group")}<span class="num">#${id}</span><span class="cut">${esc(e.t)}</span>${roll(kids)}<span class="num">${kids.filter((t) => t.s === "done").length}/${kids.length}</span></button>${list.filter((t) => t.epic === id).map((t) => row(t)).join("")}</div>`;
+  }).join("") + loose.map((t) => row(t)).join("");
+}
+function groups(row, wrapEpics) {
+  const all = here(); const searching = !!U.q.trim(); const narrowed = searching || filtersOn();
+  const out = STATUSES.map(({ id }) => {
+    const list = all.filter((t) => t.s === id);
+    if (!list.length && (narrowed || !all.length)) return "";
+    const open = narrowed ? U.fold[id] !== true : (U.fold[id] === undefined ? id === "done" || id === "backlog" : U.fold[id]) === false;
+    return `<section>${groupHead(id, list.length, open)}${open ? (list.length ? (wrapEpics ? groupedByEpic(list, row) : list.map((t) => row(t)).join("")) : `<p class="none">Nothing here</p>`) : ""}</section>`;
+  }).join("");
+  const more = elsewhere();
+  return (all.length ? out : nothing()) + (more.length ? `<section>${otherHead(more.length)}${more.map((t) => row(t, true)).join("")}</section>` : "");
+}
+function needBar() {
+  const all = needing(); const mine = all.filter((t) => t.p === U.proj).length;
+  if (!all.length || !isPhone() || U.searching || filtersOn()) return "";
+  return `<button type="button" class="needbar" ${act("needs")}>${ic("triangle-alert")}<span>${all.length} ${all.length === 1 ? "task needs" : "tasks need"} you<small>${!mine ? "In other projects" : mine === all.length ? "All in this project" : `${mine} here, ${all.length - mine} in other projects`}</small></span>${ic("chevron-right")}</button>`;
+}
+const listA = () => `${chips()}${epicHead()}<div class="scroll" data-keep="a">${needBar()}${groups(rowA, true)}<div style="height:28px"></div></div>`;
+
+/* ── B: needs you first ────────────────────────────────────────────────── */
+function rowB(t, other) {
+  const next = nextOf(t.s); const epic = t.epic && !U.epic ? byN(t.epic).t : "";
+  const under = isPhone() ? `<div class="under" aria-hidden="true"><span>${next ? `${ic("arrow-right")}${nameOf(next)}` : ""}</span></div>` : "";
+  return `<div class="b-row" data-swipe="${t.n}">${under}<div class="face ${U.open === t.n ? "sel" : ""}"><button type="button" class="go" ${act("open", t.n)}><span class="t cut">${title(t)}</span>
+    <span class="m"><span class="num">#${t.n}</span>${star(t)}${lock(t)}${segs(t)}${other ? `<span class="tag">${pic(t.p)}${t.p}</span>` : needTag(t) || live(t) || `<span class="cut">${esc(epic) || (t.plan ? "" : stepText(t))}</span>`}</span></button>
+    <button type="button" class="ib" ${act("status", t.n)} aria-haspopup="menu" aria-label="Move #${t.n}">${ic("ellipsis")}</button></div></div>`;
+}
+function groupsB() {
+  const all = here(); const searching = !!U.q.trim();
+  if (isPhone() && U.tab === "search" && !searching) return `<div class="empty">${ic("search")}<b>Search every project</b><span>By title, number, label, ticket or epic.</span></div>`;
+  const box = (id, list, other) => {
+    const shown = searching || U.fold[id] === false ? list : list.slice(0, 5);
+    return `<div class="b-group">${shown.map((t) => rowB(t, other)).join("")}${list.length > shown.length ? `<button type="button" class="more" ${act("more", id)}>Show ${list.length - shown.length} more</button>` : ""}</div>`;
+  };
+  const out = STATUSES.map(({ id }) => { const list = all.filter((t) => t.s === id); return list.length ? `<section>${groupHead(id, list.length, true, true)}${box(id, list)}</section>` : ""; }).join("");
+  const more = elsewhere();
+  return (all.length ? out : nothing()) + (more.length ? `<section>${otherHead(more.length)}${box("other", more, true)}</section>` : "");
+}
+function home() {
+  const need = needing(); const working = cards().filter((t) => t.agent && t.s === "in_progress"); const phone = isPhone();
+  const card = (t) => `<div class="ncard"><button type="button" class="go" ${act("open", t.n)}><span class="from">${pic(t.p)}${t.p}<span class="num push">#${t.n} · ${t.up}</span></span><span class="t">${esc(t.t)}</span><span class="why">${ic(t.need.tone === "error" ? "circle-alert" : "triangle-alert", t.need.tone)}<span><b class="${t.need.tone}">${esc(t.need.label)}</b> ${esc(t.need.why)}</span></span></button><div class="acts"><button type="button" class="btn pri" ${act("do", t.n)}>${esc(t.need.act)}</button><button type="button" class="btn" ${act("status", t.n)}>${st(t.s)}${nameOf(t.s)}</button></div></div>`;
+  return `<div class="home">${phone ? "" : `<h2>${need.length ? `${need.length} ${need.length === 1 ? "task needs" : "tasks need"} you` : "Nothing needs you"}</h2>`}
+    <section>${phone ? `<h3>Needs you</h3>` : ""}<div class="stack two">${need.length ? need.map(card).join("") : `<div class="calm">${ic("circle-check", "ok")}Nothing needs you right now.</div>`}</div></section>
+    ${working.length ? `<section><h3>Working now</h3><div class="box">${working.map((t) => `<button type="button" class="line" ${act("open", t.n)}><span class="t cut">${esc(t.t)}</span><span class="live"><i></i>${t.up}</span><span class="m">${pic(t.p)}${segs(t)}<span class="cut">${stepText(t)}</span></span></button>`).join("")}</div></section>` : ""}
+    <section><h3>Projects</h3><div class="box">${PROJECTS.map((p) => { const l = cards().filter((t) => t.p === p.id); const open = l.filter((t) => t.s !== "done").length; return `<button type="button" class="line" ${act("goto", p.id)}><span class="t tag" style="font-size:inherit;gap:8px">${pic(p.id)}${p.id}</span><span class="num">${l.length ? `${open} open` : "No tasks"}</span><span class="m">${roll(l)}</span></button>`; }).join("")}</div></section></div>`;
+}
+function phoneB() {
+  const count = needing().length;
+  const tab = (id, icon, text) => `<button type="button" ${U.tab === id ? 'aria-current="page"' : ""} ${act("tab", id)}>${ic(icon)}${text}${id === "home" && count ? `<b>${count}</b>` : ""}</button>`;
+  const projects = `<div class="pchips" data-keep="pchips">${PROJECTS.map((p) => `<button type="button" aria-pressed="${p.id === U.proj}" ${act("project", p.id)}>${pic(p.id)}${p.id}</button>`).join("")}</div>`;
+  const body = U.tab === "home" ? `<div class="top" style="padding-left:16px"><div class="home" style="padding:0"><h2>How it's going</h2></div></div><div class="scroll" data-keep="home">${home()}</div>`
+    : U.tab === "search" ? `<div class="top" style="padding:0 16px">${field()}</div><div class="scroll" data-keep="bs">${groupsB()}</div>`
+    : `${header()}${projects}${U.view === "board" ? board() : `${chips()}${epicHead()}<div class="scroll" data-keep="b">${groupsB()}<div style="height:16px"></div></div>`}`;
+  return `${body}<nav class="tabs" aria-label="Pages">${tab("home", "inbox", "For you")}${tab("list", "list-todo", "Tasks")}${tab("search", "search", "Search")}</nav>`;
+}
+
+/* ── C: one status at a time ───────────────────────────────────────────── */
+function cardC(t, other) {
+  const next = nextOf(t.s); const need = t.need && t.s !== "done" ? t.need.tone : ""; const step = stepText(t);
+  return `<article class="c-card ${need}"><button type="button" class="go" ${act("open", t.n)}><span class="r">${U.q.trim() ? `${st(t.s)}<span class="sr">${nameOf(t.s)}</span>` : ""}<span class="num">#${t.n}</span>${t.ticket ? `<span class="tick">${t.ticket}</span>` : ""}${star(t)}${lock(t)}${pr(t)}${other ? `<span class="tag">${pic(t.p)}${t.p}</span>` : ""}<span class="num push">${t.up}</span></span><span class="t">${title(t)}</span>
+    ${needTag(t, true)}${t.labels?.length || t.epic ? `<span class="r">${labels(t)}${t.epic && !U.epic ? `<span class="tag quiet cut">${ic("group")}<span class="cut">${esc(byN(t.epic).t)}</span></span>` : ""}</span>` : ""}
+    ${t.plan || step ? `<span class="r">${segs(t)}<span class="quiet cut">${step}</span>${t.agent && t.s === "in_progress" ? `<span class="push">${live(t)}</span>` : ""}</span>` : ""}</button>
+    <div class="foot">${next ? `<button type="button" class="next" ${act("move", `${t.n}:${next}`)}>${ic("arrow-right")}Move to ${nameOf(next)}</button>` : ""}<button type="button" class="other" style="${next ? "" : "flex:1;border:0"}" ${act("status", t.n)} aria-haspopup="menu">Move…</button></div></article>`;
+}
+const statusTabs = (all) => { const list = here(); const tab = (id, text, l) => { const tones = l.filter((t) => t.need && t.s !== "done").map((t) => t.need.tone); return `<button type="button" role="tab" id="tab-${id}" aria-selected="${U.page === id}" ${act("page", id)}>${text}<span class="n">${l.length}</span>${tones.length ? `<u class="${tones.includes("error") ? "error" : ""}"><span class="sr">needs you</span></u>` : ""}</button>`; };
+  return `<div class="stabs" role="tablist" data-keep="stabs">${all ? tab("all", "All", list) : ""}${STATUSES.map((s) => tab(s.id, s.name, list.filter((t) => t.s === s.id))).join("")}</div>`; };
+function phoneC() {
+  const list = here();
+  if (U.q.trim()) return `<div class="page" data-keep="cs" style="flex:1">${list.map((t) => cardC(t)).join("") || nothing()}${elsewhere().length ? `${otherHead(elsewhere().length)}${elsewhere().map((t) => cardC(t, true)).join("")}` : ""}</div>`;
+  if (!list.length && !filtersOn()) return `${epicHead()}<div class="scroll">${nothing()}</div>`;
+  return `${chips()}${epicHead()}${statusTabs(false)}<div class="pages" id="pages">${STATUSES.map((s) => { const l = list.filter((t) => t.s === s.id); return `<div class="page" role="tabpanel" aria-labelledby="tab-${s.id}" data-keep="p-${s.id}" data-page="${s.id}">${l.map((t) => cardC(t)).join("") || `<div class="empty">${st(s.id)}<b>Nothing in ${s.name}</b></div>`}</div>`; }).join("")}</div>`;
+}
+function deskC() {
+  const list = here().filter((t) => U.page === "all" || t.s === U.page).sort((x, y) => ORDER.indexOf(x.s) - ORDER.indexOf(y.s)); const other = elsewhere(); const tight = !!U.open;
+  const tr = (t, o) => `<tr class="${U.open === t.n ? "sel" : ""}" ${act("open", t.n)}><td><span class="num">#${t.n}</span></td><td><button type="button" class="go cut">${title(t)}</button></td><td><button type="button" class="pick" ${act("status", t.n)} aria-haspopup="menu" aria-label="${nameOf(t.s)}. Change the status of #${t.n}">${st(t.s)}${nameOf(t.s)}${ic("chevron-down")}</button></td><td><span class="r" style="display:flex;align-items:center;gap:7px">${segs(t)}${tight ? "" : `<span class="cut quiet">${o ? t.p : stepText(t)}</span>`}</span></td><td>${needTag(t) || live(t) || lock(t)}</td>${tight ? "" : `<td><span style="display:flex;gap:4px">${labels(t)}</span></td><td>${pr(t)}</td><td><span class="num">${t.up}</span></td>`}</tr>`;
+  const cols = `<colgroup>${[64, "", 146, tight ? 124 : 190, 142, ...(tight ? [] : [112, 74, 76])].map((w) => `<col${w ? ` style="width:${w}px"` : ""}>`).join("")}</colgroup>`;
+  const head = `${cols}<thead><tr>${["", "Task", "Status", "Progress", "Now", ...(tight ? [] : ["Labels", "PR", "Updated"])].map((h) => `<th>${h || '<span class="sr">Number</span>'}</th>`).join("")}</tr></thead>`;
+  return `${chips()}${epicHead()}${statusTabs(true)}<div class="scroll" data-keep="table">${list.length || other.length ? `<table style="table-layout:fixed">${head}<tbody>${list.map((t) => tr(t)).join("")}</tbody></table>${other.length ? `<div style="height:12px"></div>${otherHead(other.length)}<table style="table-layout:fixed">${cols}<tbody>${other.map((t) => tr(t, true)).join("")}</tbody></table>` : ""}` : U.page !== "all" && here().length ? `<div class="empty"><b>Nothing in ${nameOf(U.page)}</b></div>` : nothing()}</div>`;
+}
+
+/* ── The board, the sidebar, the panel ─────────────────────────────────── */
+function board() {
+  return `<div class="board" data-keep="board">${STATUSES.map((s) => { const l = here().filter((t) => t.s === s.id); return `<div class="col"><h3>${s.name}<span class="num">${l.length}</span></h3>${l.slice(0, s.id === "done" ? 5 : 40).map((t) => `<button type="button" class="k" ${act("open", t.n)}><span class="r"><span class="num">#${t.n}</span>${lock(t)}${needTag(t)}<span class="num push">${t.up}</span></span><span class="t">${esc(t.t)}</span>${t.labels?.length ? `<span class="r">${labels(t)}</span>` : ""}<span class="r">${segs(t)}<span class="cut quiet">${stepText(t)}</span></span></button>`).join("")}</div>`; }).join("")}</div>`;
+}
+function sidebar() {
+  const need = needing();
+  return `<aside class="side" data-keep="side"><div class="brand">${ic("panel-left")}Aboard</div>${need.length ? `<h3>Needs attention<span>${need.length}</span></h3>${need.map((t) => `<button type="button" class="na" ${act("open", t.n)}><span class="r">${pic(t.p)}<span class="cut">${t.p}</span>${needTag(t)}</span><span class="cut"><span class="num">#${t.n}</span> ${esc(t.t)}</span></button>`).join("")}` : ""}
+    <h3>Projects</h3>${PROJECTS.map((p) => `<button type="button" class="p ${p.id === U.proj ? "on" : ""}" ${p.id === U.proj ? 'aria-current="true"' : ""} ${act("project", p.id)}>${pic(p.id)}<span class="cut">${p.id}</span><span class="num">${cards().filter((t) => t.p === p.id && t.s !== "done").length || ""}</span></button>`).join("")}</aside>`;
+}
+function panel(wide) {
+  const t = byN(U.open); if (!t) return ""; const phone = isPhone(); const now = t.s === "done" ? null : current(t); const wait = blockers(t); const isNew = seen.open !== t.n;
+  const stepIcon = { d: "circle-check", i: "circle-dot", b: "triangle-alert", o: "circle" };
+  return `<section class="panel ${wide ? "wide" : ""} ${isNew ? "new" : ""}" aria-label="Task #${t.n}"><div class="top"><button type="button" class="ib" ${act("close")} aria-label="Close the task">${ic(phone ? "arrow-left" : "x")}</button><span class="num">#${t.n}</span><button type="button" class="pick" ${act("status", t.n)} aria-haspopup="menu" aria-label="${nameOf(t.s)}. Change the status">${st(t.s)}${nameOf(t.s)}${ic("chevron-down")}</button><span class="push"></span><button type="button" class="ib" ${act("say", "In the app this is the task's menu")} aria-label="More">${ic("ellipsis")}</button></div>
+  <div class="scroll" data-keep="panel-${t.n}"><div class="pb"><div><h2>${esc(t.t)}</h2><div class="sub"><span class="tag">${pic(t.p)}${t.p}</span>${t.epic ? `<span class="tag">${ic("group")}${esc(byN(t.epic).t)}</span>` : ""}${t.prio ? `<span class="tag">${star(t)}Priority</span>` : ""}<span>Updated ${t.up} ago</span></div></div>
+  ${t.need && t.s !== "done" ? `<div class="call ${t.need.tone}"><p class="${t.need.tone}">${ic(t.need.tone === "error" ? "circle-alert" : "triangle-alert")}<b>${esc(t.need.label)}<span style="font-weight:400">${esc(t.need.why)}</span></b></p>${t.need.label === "Blocked" ? "" : `<button type="button" class="btn" ${act("do", t.n)}>${esc(t.need.act)}</button>`}</div>` : ""}
+  ${now && now[0] !== "b" ? `<div class="upto"><div class="r">${ic(stepIcon[now[0]], now[0] === "b" ? "warning" : "quiet")}<span>${esc(now.slice(2))}</span>${segs(t)}</div>${t.note ? `<p>${esc(t.note)}</p>` : ""}</div>` : ""}
+  ${t.text ? `<p>${esc(t.text)}</p>` : ""}
+  ${wait.length ? `<div class="links"><h3>Waits for</h3>${wait.map((b) => `<button type="button" ${act("open", b.n)}>${st(b.s)}<span class="num">#${b.n}</span><span class="cut">${esc(b.t)}</span></button>`).join("")}</div>` : ""}
+  <div><h3>Plan</h3>${t.plan ? `<ul class="steps">${t.plan.map((x) => `<li class="${x[0]}">${ic(stepIcon[x[0]])}<span>${esc(x.slice(2))}</span></li>`).join("")}</ul>` : `<p class="quiet">${t.closed ? esc(t.closed) : "No plan yet. It needs one before it can leave Backlog."}</p>`}</div>
+  ${t.labels?.length ? `<div><h3>Labels</h3><div style="display:flex;gap:6px">${labels(t)}</div></div>` : ""}
+  ${t.ticket || t.pr || t.agent ? `<div class="links"><h3>Links</h3>${t.agent ? `<button type="button" ${act("say", "In the app this opens the agent's session")}>${ic("square-pen")}Session${live(t)}</button>` : ""}${t.pr ? `<button type="button" ${act("say", "In the app this opens the pull request on GitHub")}>${pr(t)}<span>${t.pr.merged ? "Merged" : t.pr.ok ? "Checks pass" : "Checks failing"}</span></button>` : ""}${t.ticket ? `<button type="button" ${act("say", "In the app this opens the ticket")}>${ic("ticket")}${t.ticket}</button>` : ""}</div>` : ""}
+  </div></div></section>`;
+}
+
+/* ── Sheets on a phone, menus on a computer ────────────────────────────── */
+function sheet() {
+  const s = U.sheet; if (!s) return ""; let html = ""; let label = "";
+  if (s.kind === "status") {
+    const t = byN(s.n); const noPlan = !t.plan && t.s === "backlog"; label = `Move #${t.n}`;
+    html = `<h2>Move <b>#${t.n}</b> to</h2>${STATUSES.map((x) => `<button type="button" class="opt" ${t.s === x.id ? 'aria-current="true"' : ""} ${act("move", `${t.n}:${x.id}`)}>${st(x.id)}${x.name}${t.s === x.id ? ic("check", "end") : noPlan ? '<span class="end">Needs a plan</span>' : ""}</button>`).join("")}`;
+  } else if (s.kind === "projects") {
+    label = "Switch project";
+    html = `<h2>Project</h2>${PROJECTS.map((p) => { const n = needing().filter((t) => t.p === p.id); return `<button type="button" class="opt" ${p.id === U.proj ? 'aria-current="true"' : ""} ${act("project", p.id)}>${pic(p.id)}${p.id}${n.length ? `<span class="tag ${n.some((t) => t.need.tone === "error") ? "error" : "warning"}">${ic("triangle-alert")}${n.length}</span>` : ""}<span class="end">${cards().filter((t) => t.p === p.id && t.s !== "done").length} open</span></button>`; }).join("")}`;
+  } else if (s.kind === "needs") {
+    const list = needing(); label = "What needs you";
+    html = `<h2><b>Needs you</b></h2>${list.map((t) => `<button type="button" class="opt" style="padding-block:10px" ${act("open", t.n)}><span class="txt"><small style="display:flex;gap:6px;align-items:center">${pic(t.p)}${t.p}<span class="num push">${t.up}</span></small><span style="font-weight:500;display:block">${esc(t.t)}</span>${needTag(t, true)}</span></button>`).join("") || `<p class="foot">Nothing needs you right now.</p>`}`;
+  } else {
+    label = "Filter"; const epics = tasks.filter((t) => t.kind === "epic" && t.p === U.proj); const used = [...new Set(cards().filter((t) => t.p === U.proj).flatMap((t) => t.labels ?? []))].sort();
+    html = `<h2>Show only</h2>${Object.entries(ONLY).map(([k, text]) => `<button type="button" class="opt" aria-pressed="${U.only.has(k)}" ${act("only", k)}>${text}${U.only.has(k) ? ic("check", "end") : ""}</button>`).join("")}
+      ${epics.length ? `<hr><h2>Epic</h2>${epics.map((e) => `<button type="button" class="opt" aria-pressed="${U.epic === e.n}" ${act("epic", U.epic === e.n ? "" : e.n)}>${ic("group", "quiet")}${esc(e.t)}${U.epic === e.n ? ic("check", "end") : ""}</button>`).join("")}` : ""}
+      ${used.length ? `<hr><h2>Labels</h2><div class="wrap">${used.map((l) => lab(l, `role="button" tabindex="0" aria-pressed="${U.labels.has(l)}" ${act("label", l)}`)).join("")}</div>` : ""}${filtersOn() ? `<hr><button type="button" class="opt" ${act("reset")}>Clear the filters</button>` : ""}`;
+  }
+  const pos = isPhone() ? "" : `style="left:${s.x ?? 700}px;top:${s.y ?? 52}px"`;
+  return `<div class="scrim" ${act("sheet-off")}></div><div class="sheet ${seen.sheet === s.kind ? "" : "new"}" role="dialog" aria-label="${label}" ${pos}>${html}</div>`;
+}
+
+/* ── Drawing ───────────────────────────────────────────────────────────── */
+function render() {
+  const phone = isPhone(); const device = $("#device");
+  const keep = {}; for (const el of device.querySelectorAll("[data-keep]")) keep[el.dataset.keep] = [el.scrollTop, el.scrollLeft];
+  const focus = document.activeElement?.id === "q" ? $("#q").selectionStart : null; const focused = document.activeElement?.dataset?.act ? [document.activeElement.dataset.act, document.activeElement.dataset.v] : null;
+  let main;
+  if (phone && S.ver === "b") main = `<div class="main">${phoneB()}</div>`;
+  else if (U.view === "board") main = `<div class="main">${header()}${chips()}${epicHead()}${board()}</div>`;
+  else if (S.ver === "a") main = `<div class="main">${header()}${listA()}</div>`;
+  else if (S.ver === "c") main = `<div class="main">${header()}${phone ? phoneC() : deskC()}</div>`;
+  else main = `<div class="main">${header()}<div style="flex:1;display:flex;min-height:0"><div class="b-list">${chips()}${epicHead()}<div class="scroll" data-keep="b">${groupsB()}<div style="height:16px"></div></div></div>${U.open ? panel(true) : `<div class="scroll" data-keep="home" style="padding-top:18px">${home()}</div>`}</div></div>`;
+  const beside = U.open && !(S.ver === "b" && !phone && U.view === "list") ? panel(false) : "";
+  const toast = U.toast ? `<div class="toast ${phone && S.ver === "b" && !U.open ? "lift" : ""}" role="status">${esc(U.toast.text)}${U.toast.undo ? `<button type="button" class="textbtn" ${act("undo")}>Undo</button>` : '<span style="width:6px"></span>'}</div>` : "";
+  device.className = `device ${phone ? "phone" : "desk"}`;
+  device.innerHTML = (phone ? "" : sidebar()) + main + beside + sheet() + toast;
+  seen = { open: U.open, sheet: U.sheet?.kind };
+  for (const el of device.querySelectorAll("[data-keep]")) if (keep[el.dataset.keep]) [el.scrollTop, el.scrollLeft] = keep[el.dataset.keep];
+  if (focus !== null || U.focus) { const q = $("#q"); q?.focus({ preventScroll: true }); if (focus !== null) q?.setSelectionRange(focus, focus); U.focus = false; }
+  else if (focused) [...device.querySelectorAll(`[data-act="${focused[0]}"]`)].find((el) => el.dataset.v === focused[1])?.focus({ preventScroll: true });
+  const chip = $(".pchips [aria-pressed=\"true\"]"); if (chip && drawn !== U.proj) chip.parentElement.scrollLeft = chip.offsetLeft - 16;
+  drawn = U.proj;
+  showPage(false); size();
+}
+/** C on a phone: brings the chosen status's page into view, and its tab. */
+function showPage(smooth) {
+  const pages = $("#pages"); if (!pages) return;
+  const behavior = smooth ? "smooth" : "instant";
+  pages.scrollTo({ left: ORDER.indexOf(U.page) * pages.clientWidth, behavior });
+  markTab(behavior);
+}
+function markTab(behavior) {
+  const tabs = $(".stabs"); for (const el of tabs.children) el.setAttribute("aria-selected", String(el.dataset.v === U.page));
+  const el = $(`#tab-${U.page}`); tabs.scrollTo({ left: el.offsetLeft - (tabs.clientWidth - el.offsetWidth) / 2, behavior });
+}
+function size() {
+  const device = $("#device"); const fit = $("#fit"); const bar = $(".bar").offsetHeight; const room = innerHeight - bar;
+  if (narrow.matches) { fit.style.cssText = `height:${room}px`; device.style.cssText = "width:100%;height:100%"; return; }
+  if (S.size === "phone") { const h = Math.max(620, Math.min(844, room - 52)); fit.style.cssText = `width:390px;height:${h}px`; device.style.cssText = `width:390px;height:${h}px`; return; }
+  const avail = $("#stage").clientWidth - 32; const w = Math.max(1180, Math.min(1440, avail)); const scale = Math.min(1, avail / w); const h = Math.max(640, Math.min(900, (room - 48) / scale));
+  fit.style.cssText = `width:${w * scale}px;height:${h * scale}px`; device.style.cssText = `width:${w}px;height:${h}px;transform:scale(${scale})`;
+}
+function chrome() {
+  root.dataset.theme = S.theme;
+  $("#b-ver").innerHTML = Object.entries(VERSIONS).map(([id, v]) => `<button type="button" aria-pressed="${S.ver === id}" data-set="ver:${id}">${id.toUpperCase()}<span class="long">${v.name}</span></button>`).join("");
+  $("#b-state").innerHTML = STATES.map(([id, text]) => `<option value="${id}" ${S.state === id ? "selected" : ""}>${text}</option>`).join("");
+  $("#b-size").innerHTML = [["phone", "Phone"], ["desk", "Computer"]].map(([id, text]) => `<button type="button" aria-pressed="${S.size === id}" data-set="size:${id}">${text}</button>`).join("");
+  $("#b-theme").innerHTML = [["light", "Light", "sun"], ["dark", "Dark", "moon"]].map(([id, text, icon]) => `<button type="button" aria-pressed="${S.theme === id}" data-set="theme:${id}" aria-label="${text}">${ic(icon)}</button>`).join("");
+  $("#stage").className = `stage ${isPhone() ? "phone" : "desk"} ${U.notes ? "show-notes" : ""}`;
+  const v = VERSIONS[S.ver];
+  $("#notes").innerHTML = `<h2>${S.ver.toUpperCase()}. ${v.name}</h2><p>${v.lead}</p><dl>${v.points.map(([q, a]) => `<div><dt>${q}</dt><dd>${a}</dd></div>`).join("")}</dl><p class="fine">In every version the ${isPhone() ? "icon with columns at the top" : "List and Board switch"} goes to the board, and the choice is remembered on each device: a phone starts with the list, a computer with the board. The tasks are made up.</p>`;
+}
+function all() { chrome(); start(); writeHash(); }
+
+/* ── What a tap does ───────────────────────────────────────────────────── */
+function say(text, undo) { U.toast = { text, undo }; clearTimeout(toastTimer); toastTimer = setTimeout(() => { U.toast = null; render(); }, 5000); }
+function move(n, to) {
+  const t = byN(n); U.sheet = null;
+  if (t.s === to) return;
+  if (t.s === "backlog" && !t.plan) { say(`#${t.n} needs a plan first. The app opens its editor.`); return; }
+  const from = t.s; const at = tasks.indexOf(t); t.s = to;
+  tasks.splice(at, 1); tasks.unshift(t);
+  say(`#${t.n} moved to ${nameOf(to)}`, () => { t.s = from; tasks.splice(tasks.indexOf(t), 1); tasks.splice(at, 0, t); });
+}
+/** Where a menu opens on a computer: under the button, kept inside the window. */
+function anchor(el) {
+  const d = $("#device"); const box = d.getBoundingClientRect(); const k = box.width / d.offsetWidth || 1; const r = el.getBoundingClientRect();
+  return { x: Math.max(8, Math.min((r.left - box.left) / k, d.offsetWidth - 262)), y: Math.max(8, Math.min((r.bottom - box.top) / k + 4, d.offsetHeight - 300)) };
+}
+const toggle = (set, k) => (set.has(k) ? set.delete(k) : set.add(k));
+const ACTS = {
+  open: (v) => { U.sheet = null; U.open = Number(v); },
+  close: () => { U.open = null; },
+  status: (v, el) => { U.sheet = { kind: "status", n: Number(v), ...anchor(el) }; },
+  projects: (v, el) => { U.sheet = { kind: "projects", ...anchor(el) }; },
+  needs: (v, el) => { U.sheet = { kind: "needs", ...anchor(el) }; },
+  filter: (v, el) => { U.sheet = { kind: "filter", ...anchor(el) }; },
+  "sheet-off": () => { U.sheet = null; },
+  move: (v) => { const [n, to] = v.split(":"); move(n, to); },
+  undo: () => { U.toast.undo(); U.toast = null; clearTimeout(toastTimer); },
+  project: (v) => { U.proj = v; U.sheet = null; U.epic = null; U.labels.clear(); U.fold = {}; if (!isPhone()) U.open = null; },
+  goto: (v) => { ACTS.project(v); U.tab = "list"; },
+  tab: (v) => { U.tab = v; if (v === "search") U.focus = true; else U.q = ""; },
+  view: (v) => { U.view = v; U.searching = false; U.q = ""; },
+  fold: (v, el) => { U.fold[v] = el.getAttribute("aria-expanded") === "true"; },
+  more: (v) => { U.fold[v] = false; },
+  epic: (v) => { U.epic = v ? Number(v) : null; U.sheet = null; U.fold = {}; },
+  only: (v) => toggle(U.only, v),
+  label: (v) => toggle(U.labels, v),
+  unfilter: (v) => { const [k, x] = v.split(":"); (k === "only" ? U.only : U.labels).delete(x); },
+  reset: () => { U.only.clear(); U.labels.clear(); U.epic = null; U.sheet = null; },
+  "search-on": () => { U.searching = true; U.focus = true; U.view = "list"; },
+  "search-off": () => { U.searching = false; U.q = ""; },
+  page: (v) => { U.page = v; if ($("#pages")) { showPage(true); return true; } },
+  do: (v) => { const t = byN(v); if (t.need.label === "Blocked") U.open = t.n; else say(`In the app this is where you ${{ Sail: "let Sail try again", "Checks failing": "read the failing checks", "Changes requested": "read the review", "Needs input": "answer the agent" }[t.need.label]}`); },
+  say: (v) => say(v),
+};
+let swiped = false;
+document.addEventListener("click", (event) => {
+  const set = event.target.closest("[data-set]");
+  if (set) { const [k, v] = set.dataset.set.split(":"); S[k] = v; if (k === "theme") { chrome(); writeHash(); } else all(); return; }
+  if (event.target.closest("#about")) { U.notes = !U.notes; chrome(); return; }
+  const el = event.target.closest("[data-act]");
+  if (swiped || !el) return;
+  const before = U.toast;
+  const drawnAlready = ACTS[el.dataset.act](el.dataset.v, el) === true;
+  if (U.toast === before && el.dataset.act !== "close") U.toast = null; // the next tap puts the message away
+  if (!drawnAlready) render();
+});
+$("#b-state").addEventListener("change", (event) => { S.state = event.target.value; all(); });
+document.addEventListener("input", (event) => { if (event.target.id === "q") { U.q = event.target.value; U.open = isPhone() ? U.open : null; if (!isPhone()) U.view = "list"; render(); } });
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") { if (U.sheet) U.sheet = null; else if (U.open) U.open = null; else return; render(); }
+  if ((event.key === "Enter" || event.key === " ") && event.target.matches('[role="button"][data-act]')) { event.preventDefault(); event.target.click(); }
+});
+/* C: the tab follows a sideways swipe. */
+document.addEventListener("scrollend", (event) => {
+  if (event.target.id !== "pages") return;
+  const id = ORDER[Math.round(event.target.scrollLeft / event.target.clientWidth)];
+  if (id && id !== U.page) { U.page = id; markTab("smooth"); }
+}, true);
+/* B: swipe right for the next status, left for the picker. */
+let drag = null;
+document.addEventListener("pointerdown", (event) => {
+  swiped = false;
+  const row = isPhone() && event.target.closest("[data-swipe]"); if (!row) return;
+  drag = { row, face: $(".face", row), x: event.clientX, y: event.clientY, on: false, id: event.pointerId };
+});
+document.addEventListener("pointermove", (event) => {
+  if (!drag) return; const dx = event.clientX - drag.x; const dy = event.clientY - drag.y;
+  if (!drag.on) { if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { drag = null; return; } if (Math.abs(dx) < 9) return; drag.on = true; drag.face.classList.add("drag"); }
+  const t = byN(drag.row.dataset.swipe); const next = nextOf(t.s); drag.dx = Math.max(-150, Math.min(next ? 150 : 0, dx));
+  const under = $(".under", drag.row); under.classList.toggle("left", drag.dx < 0); under.style.opacity = Math.abs(drag.dx) > 84 ? 1 : 0.72;
+  under.innerHTML = `<span>${drag.dx < 0 ? "Move…" : `${ic("arrow-right")}${nameOf(next)}`}</span>`;
+  drag.face.style.transform = `translateX(${drag.dx}px)`;
+});
+function drop(cancelled) {
+  if (!drag) return; const { row, face, on, dx = 0 } = drag; drag = null; if (!on) return;
+  swiped = true; setTimeout(() => { swiped = false; }, 60); face.classList.remove("drag"); face.style.transform = "";
+  if (cancelled || Math.abs(dx) < 84) return;
+  const t = byN(row.dataset.swipe);
+  if (dx > 0) move(t.n, nextOf(t.s)); else U.sheet = { kind: "status", n: t.n };
+  render();
+}
+document.addEventListener("pointerup", () => drop(false));
+document.addEventListener("pointercancel", () => drop(true));
+
+S.theme = root.dataset.theme ?? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+readHash();
+narrow.addEventListener("change", all);
+addEventListener("resize", size);
+addEventListener("hashchange", () => { readHash(); all(); });
+all();
+</script>
+</body>
+</html>
