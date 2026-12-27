@@ -1,4 +1,4 @@
-import type { CreateTaskInput, PlanInput, UpdateTaskInput } from "@repo/contracts";
+import { attachmentToken, type CreateTaskInput, type PlanInput, type UpdateTaskInput } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { AppError } from "../errors.ts";
 import { TEST_JIRA } from "../test/fixtures.ts";
@@ -7,6 +7,8 @@ import { createTestHarness } from "../test/harness.ts";
 const plan = (...titles: string[]): PlanInput => ({
   phases: [{ title: "Build", steps: titles.map((title) => ({ title })) }],
 });
+
+const shot = (n: number) => attachmentToken(`00000000-0000-4000-8000-00000000000${n}`);
 
 function setup() {
   const h = createTestHarness();
@@ -69,16 +71,23 @@ describe("tasks", () => {
     const task = s.tasks.create({
       projectId: project.id,
       title: "T",
+      description: `The bug: ${shot(3)}`,
       plan: {
         phases: [
           {
             title: "One",
             steps: [
-              { title: "a", status: "done" },
+              { title: "a", status: "done", notes: `Before: ${shot(1)}` },
               { title: "b", status: "skipped" },
             ],
           },
-          { title: "Two", steps: [{ title: "c" }, { title: "d", status: "blocked" }] },
+          {
+            title: "Two",
+            steps: [
+              { title: "c", notes: `${shot(1)} ${shot(2)}` },
+              { title: "d", status: "blocked" },
+            ],
+          },
         ],
       },
     });
@@ -87,6 +96,8 @@ describe("tasks", () => {
     expect(summary.stepStatuses).toEqual(["done", "skipped", "todo", "blocked"]);
     expect(summary.currentStep).toMatchObject({ title: "d", index: "2.2", phaseTitle: "Two" });
     expect(summary.attention.map((a) => a.kind)).toEqual(["blocked_step"]);
+    // The image in the description is the bug, not a capture of the change.
+    expect(summary.screenshots).toBe(2);
   });
 
   it("reorders within a column and appends to the end on status change", () => {

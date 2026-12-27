@@ -40,8 +40,9 @@ show a menu opening in the wrong place or a warning running out of its popover; 
 states to capture into the step's notes: each menu or popover open, each warning or error shown, empty and
 full lists, and a narrow (phone) width where the layout can change. The step says the implementing agent opens
 the surface in a real browser, looks at every screenshot, fixes what is wrong before moving to Review, and
-attaches the captures with `update_step(step, status: "done", images: [absolute paths])`, saved as JPEG or
-WebP at a sensible width. A capture nobody looked at doesn't count. Skip the step for work with nothing to
+attaches the captures with
+`update_step(step, status: "done", images: [absolute paths], captions: [what each shows])`, saved as JPEG or
+WebP at a sensible width: the user checks the change from them, in the task's Screenshots section. A capture nobody looked at doesn't count. Skip the step for work with nothing to
 see (a backend change, docs, a refactor).
 
 ## Simple and complex tasks

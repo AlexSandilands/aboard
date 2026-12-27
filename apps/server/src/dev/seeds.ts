@@ -22,6 +22,7 @@ import { instanceIdOf } from "../instance.ts";
 import { childEnvironment } from "../integrations/childEnv.ts";
 import { CART_DRAWER_DESIGN, EDGE_CACHE_CONTEXT, INVOICE_PDFS_SPEC, REFUNDS_RATE_LIMIT } from "./longDescriptions.ts";
 import { ageLinks, seedModelPrices, seedUsage } from "./usageSeed.ts";
+import { cartPicture } from "./seedImages.ts";
 import { seedLarge, type LargeSeedOptions } from "./largeSeed.ts";
 import { transaction, type Db } from "../db/database.ts";
 import type { Services } from "../services/types.ts";
@@ -1948,6 +1949,74 @@ const machine: Scenario = (s, opts) => {
 };
 
 /**
+ * The Screenshots section in each state (docs/features/attachments.md#the-screenshots-section): three with captions, a
+ * ui task in Review with none, and one whose first image has no file. The first is priority, above enough cards to
+ * scroll, so the pinned lane draws it on one line.
+ */
+const screenshots: Scenario = (s) => {
+  const project = s.projects.create({ title: "Storefront", repository: acme("storefront") });
+  const picture = (filename: string, width: number, height: number, dark = false) => ({
+    filename,
+    mime: "image/png",
+    bytes: cartPicture(width, height, dark),
+  });
+  const attach = (taskId: string, step: string, files: ReturnType<typeof picture>[], captions: string[] = []) =>
+    s.plans.updateStep(
+      s.plans.resolveStepId(taskId, step),
+      {
+        status: "done",
+        appendNotes: s.attachments
+          .uploadFiles(taskId, files)
+          .map((a, i) => attachmentToken(a.id, captions[i] ?? a.filename))
+          .join("\n\n"),
+      },
+      AGENT,
+    );
+
+  const cart = addTask(s, project.id, {
+    title: "Show the cart as cards",
+    status: "review",
+    labels: ["ui"],
+    plan: steps("Cart", ["Lay the lines out as cards", "Screen capture"], true),
+  });
+  attach(
+    cart,
+    "1.2",
+    [
+      picture("cart-light.png", 1280, 800),
+      picture("cart-dark.png", 1280, 800, true),
+      picture("cart-phone.png", 390, 844),
+    ],
+    ["Cart with three items, light", "The same cart, dark", "Phone width: the pay button stays in view"],
+  );
+  s.tasks.update(cart, { priority: true }, "user");
+
+  addTask(s, project.id, { title: "Round the product photos", status: "review", labels: ["ui"] });
+
+  const missing = addTask(s, project.id, {
+    title: "Move the pay button under the total",
+    status: "review",
+    labels: ["ui"],
+    plan: {
+      phases: [
+        {
+          title: "Cart",
+          steps: [
+            {
+              title: "Screen capture",
+              notes: attachmentToken("00000000-0000-4000-8000-0000000000d1", "pay-button_before.png"),
+            },
+          ],
+        },
+      ],
+    },
+  });
+  attach(missing, "1.1", [picture("pay-button_after.png", 1280, 800)]);
+
+  for (let n = 1; n <= 12; n++) addTask(s, project.id, { title: `Tidy the storefront, part ${n}`, status: "planned" });
+};
+
+/**
  * Held tasks and one a machine handed back, for the card's number and the panel's chip
  * (docs/features/fleet.md#where-a-task-ran). The machine is made up, so it never connects: held tasks show it
  * as away.
@@ -2266,6 +2335,7 @@ const epics: Scenario = (s) => {
 
 export const SCENARIOS = {
   personal,
+  screenshots,
   handback,
   moving,
   merging,

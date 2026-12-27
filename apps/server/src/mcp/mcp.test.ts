@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ACTOR_HEADER, attachmentToken, SELF_LINK_T3_REFUSED } from "@repo/contracts";
+import { ACTOR_HEADER, attachmentToken, planScreenshots, SELF_LINK_T3_REFUSED } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -1011,6 +1011,35 @@ describe("images over MCP, for an agent on a machine", () => {
         notes: `Looks right.\n\n${attachmentToken(stored!.id, "menu-open.png")}`,
       });
       expect(text(ok)).toContain("Attached 1 image(s) to the task.");
+
+      // Captions go in the images' order; an empty one keeps the file name.
+      const captioned = await agent.callTool({
+        name: "update_step",
+        arguments: { task: ref, step: "1.1", images: [shot, shot], captions: ["Menu open, [dark]"] },
+      });
+      expect(captioned.isError).toBeFalsy();
+      expect(planScreenshots(board.services.tasks.detail(task.id).phases).map((s) => s.caption)).toEqual([
+        "Menu open",
+        "Menu open, dark",
+        "Menu open",
+      ]);
+
+      for (const images of [[shot], undefined]) {
+        const tooMany = await agent.callTool({
+          name: "update_step",
+          arguments: {
+            task: ref,
+            step: "1.1",
+            status: "todo",
+            captions: ["One", "Two"],
+            ...(images ? { images } : {}),
+          },
+        });
+        expect(tooMany.isError).toBe(true);
+        expect(text(tooMany)).toContain("one caption per image");
+      }
+      expect(board.services.attachments.forTask(task.id)).toHaveLength(3);
+      expect(board.services.tasks.detail(task.id).phases[0]!.steps[0]!.status).toBe("done");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

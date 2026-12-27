@@ -95,6 +95,8 @@ runner, on a made-up machine "Workstation" that never connects.
   second runner ([Fleet](../../../docs/features/fleet.md#running-a-runner-while-developing)), start a task there,
   switch the automations on, and the runs happen on that runner. Agents need a `claude` on the runner's `PATH`, or a
   stand-in set as the provider's CLI path in the runner's settings.
+- `screenshots`: tasks in Review for the Screenshots section and the card's mark: one with three captioned images (priority,
+  above enough cards to scroll), a `ui` task with none, and one with an image whose file is gone.
 - `handback`: a made-up machine "Engine" holding an In progress and a Done task, and a task it handed back by
   itself, for the card's machine letter (held and "ran on") and the panel's "Ran on Engine". The machine never
   connects, so its held tasks show it as away.
