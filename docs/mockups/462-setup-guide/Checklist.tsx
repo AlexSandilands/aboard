@@ -105,9 +105,9 @@ function doneLine(id: keyof typeof STEPS, mock: Mock): string {
     case "github":
       return "Signed in";
     case "project":
-      return mock.project ?? "Added";
+      return mock.projects.join(", ");
     case "sail":
-      return `On, ${mock.atOnce} at once`;
+      return mock.paused ? "Paused" : `On, ${mock.atOnce} at once`;
     case "backup":
       return "Every hour";
   }

@@ -51,7 +51,8 @@ export interface Mock {
   picked: Record<AgentId, boolean>;
   connected: Record<AgentId, boolean>;
   t3Connected: boolean;
-  project: string | null;
+  /** Projects added in the guide or on the Projects page. */
+  projects: string[];
   set: "hands_off" | "assist";
   /** The automations that are on. */
   autos: string[];
@@ -80,7 +81,7 @@ const FIRST: Mock = {
   picked: { "claude-code": true, codex: true, antigravity: false },
   connected: { "claude-code": false, codex: false, antigravity: false },
   t3Connected: false,
-  project: null,
+  projects: [],
   set: "hands_off",
   autos: [],
   paused: false,
@@ -137,8 +138,8 @@ function comeBack(m: Mock): Partial<Mock> | null {
 /** On from a step, done or skipped: back where it was opened, else the next one that isn't done, or the end. */
 export function goOn(id: StepId, mark: "done" | "skipped") {
   const m = get();
-  // Before a path is chosen nothing was asked for, so nothing is skipped.
-  const marks = mark === "skipped" && (m.path === null || m.marks[id] === "done") ? m.marks : { ...m.marks, [id]: mark };
+  // A step opened on its own wasn't asked for, so leaving it skips nothing.
+  const marks = mark === "skipped" && (m.back.length > 0 || m.marks[id] === "done") ? m.marks : { ...m.marks, [id]: mark };
   const steps = stepsOf({ ...m, marks });
   const next = steps.slice(steps.indexOf(id) + 1).find((step) => marks[step] !== "done") ?? "end";
   set({ marks, ...(comeBack(m) ?? show(m, next)) });
@@ -186,11 +187,16 @@ export function setAutos(autos: string[]) {
   set({ autos, marks: autos.length > 0 ? { ...rest, sail: "done" } : rest });
 }
 
-/** As the app does it: the untouched first board makes way, and Sail pauses if it was on. */
-export function bringBack(boards: string[]) {
+/** Whether the first board is untouched, so boards that come back replace it, its settings and its automations. */
+export const makesWay = ({ starter, projects }: Mock) => starter && projects.length === 0;
+
+/** As the app does it. The made-up boards had Sail on, with `autos`, so it is always paused once they are here. */
+export function bringBack(boards: string[], autos: string[]) {
   const m = get();
-  const starter = m.project !== null;
-  set({ boards, starter, openBoard: (starter ? undefined : boards[0]) ?? m.openBoard, paused: m.marks.sail === "done" });
+  const replaced: Partial<Mock> = makesWay(m)
+    ? { starter: false, openBoard: boards[0] ?? m.openBoard, autos, set: "hands_off", marks: { ...m.marks, sail: "done" } }
+    : {};
+  set({ boards: [...m.boards, ...boards], paused: true, ...replaced });
 }
 
 export const setMock = set;

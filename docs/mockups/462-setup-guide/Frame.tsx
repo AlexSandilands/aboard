@@ -60,7 +60,7 @@ export function Frame({
       </div>
       <footer
         className={cn(
-          "flex shrink-0 items-center gap-2 border-t border-border/60",
+          "flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60",
           inWindow ? "px-5 py-3.5 sm:px-8" : "px-4 py-3",
         )}
       >

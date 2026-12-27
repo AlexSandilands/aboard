@@ -8,7 +8,7 @@ const BOTH = { "claude-code": true, codex: true, antigravity: false };
 // The skipped states need a computer they can happen on, and the bar then shows that.
 const SOME_SKIPPED: Partial<Mock> = {
   path: "sail",
-  project: "storefront",
+  projects: ["storefront"],
   connected: BOTH,
   autos: autosOf("hands_off"),
   marks: { agents: "done", github: "skipped", project: "done", sail: "done", backup: "skipped" },

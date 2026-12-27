@@ -26,12 +26,13 @@ import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 import { Frame } from "./Frame";
-import { OLD_BOARDS } from "./boards";
+import { goneBoards } from "./boards";
 import {
   type AgentId,
   bringBack,
   connectPicked,
   goOn,
+  makesWay,
   type Mock,
   openStep,
   setAutos,
@@ -269,21 +270,20 @@ export const FOLDERS = [
 ];
 
 function ProjectStep() {
-  const { project, marks, boards } = useMock();
-  const done = marks.project === "done";
-  const [picked, setPicked] = useState(project);
+  const { projects, boards } = useMock();
+  const [picked, setPicked] = useState<string | null>(null);
   const { busy, wait } = useWait();
   return (
     <Frame
       id="project"
-      title={boards.length > 0 ? "Give a project its folder" : "Add your first project"}
+      title={projects.length > 0 ? "Add a project" : boards.length > 0 ? "Give a project its folder" : "Add your first project"}
       line={
-        boards.length > 0
+        boards.length > 0 && projects.length === 0
           ? "Your projects came back, but not their folders. Pick one on this computer for Sail to work in."
           : "Pick its folder on this computer. Each task gets a copy of its own, so your files stay as they are."
       }
       primary={
-        done && picked === project
+        projects.length > 0 && picked === null
           ? { label: "Continue", onClick: () => goOn("project", "done") }
           : {
               label: picked ? `Add ${picked}` : "Add project",
@@ -291,7 +291,7 @@ function ProjectStep() {
               busy,
               onClick: () =>
                 wait(() => {
-                  setMock({ project: picked });
+                  if (picked) setMock({ projects: [...projects, picked] });
                   goOn("project", "done");
                 }, 600),
             }
@@ -306,17 +306,18 @@ function ProjectStep() {
           <div role="radiogroup" aria-label="Project folder" className="[&>*+*]:border-t [&>*+*]:border-border/50">
             {FOLDERS.map(({ name, repository }) => {
               const Icon = repository ? FolderGit2Icon : FolderIcon;
+              const added = projects.includes(name);
               return (
                 <button
                   key={name}
                   type="button"
                   role="radio"
                   aria-checked={picked === name}
-                  disabled={!repository}
+                  disabled={!repository || added}
                   onClick={() => setPicked(name)}
                   className={cn(
                     "flex w-full items-center gap-3 px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-4",
-                    repository ? "cursor-pointer hover:bg-muted/25" : "opacity-64",
+                    repository && !added ? "cursor-pointer hover:bg-muted/25" : "opacity-64",
                     picked === name && "bg-accent/60",
                   )}
                 >
@@ -324,7 +325,7 @@ function ProjectStep() {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-foreground">{name}</span>
                     <span className="block truncate text-xs text-muted-foreground">
-                      {repository ?? "No git repository, so Sail can't work in it"}
+                      {added ? "Added already" : (repository ?? "No git repository, so Sail can't work in it")}
                     </span>
                   </span>
                   {picked === name ? <CheckIcon aria-hidden className="size-4 shrink-0 text-primary" /> : null}
@@ -503,16 +504,21 @@ const KEY =
   "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExample0 board-backup";
 
 function BackupStep() {
-  const { marks, repository, facts, boards, back, path, project } = useMock();
+  const mock = useMock();
+  const { marks, repository, boards, back } = mock;
   // Opened from the first question, by someone who had a board before.
-  const bringing = path === null && back.at(-1) === "choose";
+  const bringing = back.at(-1) === "choose";
   const done = marks.backup === "done";
-  const [at, setAt] = useState<"address" | "key" | "found">("address");
+  const gone = goneBoards(mock);
+  // Opened on its own once backed up, it is for the boards left in the repository.
+  const [at, setAt] = useState<"address" | "key" | "found">(
+    done && back.length > 0 && gone.length > 0 ? "found" : "address",
+  );
   const [address, setAddress] = useState(repository);
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const { busy, wait } = useWait();
   const name = address.trim().replace(/^https?:\/\//, "").replace(/\/$/, "");
-  const coming = OLD_BOARDS.filter((board) => !left.has(board.name)).map((board) => board.name);
+  const coming = gone.filter((board) => !left.has(board.name)).map((board) => board.name);
 
   if (done && at !== "found") {
     return (
@@ -535,6 +541,7 @@ function BackupStep() {
               </Status>
             }
           />
+          {gone.length > 0 ? <GoneRow names={gone.map((board) => board.name)} onBring={() => setAt("found")} /> : null}
         </SettingsGroup>
       </Frame>
     );
@@ -553,13 +560,13 @@ function BackupStep() {
           busy,
           onClick: () =>
             wait(() => {
-              bringBack(coming);
+              bringBack(coming, autosOf("hands_off"));
               setAt("address");
             }),
         }}
       >
         <SettingsGroup>
-          {OLD_BOARDS.map(({ name: board, tasks }) => (
+          {gone.map(({ name: board, tasks }) => (
             <SettingsRow
               key={board}
               title={board}
@@ -583,13 +590,11 @@ function BackupStep() {
         </SettingsGroup>
         <div className="space-y-1.5 text-xs text-muted-foreground">
           <p>
-            {project === null
-              ? "The empty board you started with makes way for them."
-              : "The board you started with stays, beside them."}
+            {makesWay(mock)
+              ? "The empty board you started with makes way for them, and its settings and automations are replaced by the backup's."
+              : "The boards you have now stay, beside them."}
           </p>
-          {marks.sail === "done" ? (
-            <p>Sail is paused on every board until you resume it, so nothing starts by itself.</p>
-          ) : null}
+          <p>Sail is paused on every board until you resume it, so nothing starts by itself.</p>
         </div>
       </Frame>
     );
@@ -612,7 +617,7 @@ function BackupStep() {
           onClick: () =>
             wait(() => {
               // Backed up from here on, whatever is done with the boards in it.
-              if (facts.oldBoards) setAt("found");
+              if (gone.length > 0) setAt("found");
               settle("backup", { repository: name });
             }),
         }}
@@ -661,6 +666,19 @@ function BackupStep() {
     </Frame>
   );
 }
+
+/** Boards left in the repository stay on offer, here and on Backups. */
+export const GoneRow = ({ names, onBring }: { names: string[]; onBring: () => void }) => (
+  <SettingsRow
+    title={`${names.join(" and ")} can come back`}
+    description={names.length === 1 ? "It is in the repository, but not here." : "They are in the repository, but not here."}
+    control={
+      <Button size="sm" variant="outline" onClick={onBring}>
+        Bring back…
+      </Button>
+    }
+  />
+);
 
 function Instruction({ number, title, children }: { number: number; title: string; children: ReactNode }) {
   return (

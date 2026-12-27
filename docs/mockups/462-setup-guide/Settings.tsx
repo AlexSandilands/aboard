@@ -43,7 +43,7 @@ import {
 import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 import { Segments } from "./GuideWindow";
-import { lanesOf } from "./boards";
+import { goneBoards, lanesOf } from "./boards";
 import {
   disconnect,
   type Mock,
@@ -59,7 +59,7 @@ import {
   stepsOf,
   useMock,
 } from "./state";
-import { ACCOUNT, AGENTS, AtOnceRow, autosOf, Status, STEPS } from "./steps";
+import { ACCOUNT, AGENTS, AtOnceRow, autosOf, GoneRow, Status, STEPS } from "./steps";
 
 const GROUPS: Array<{ label: string; pages: Array<[PageId, string, LucideIcon]> }> = [
   {
@@ -491,24 +491,33 @@ function Page({ page, mock }: { page: PageId; mock: Mock }): ReactNode {
           <AtOnceRow value={atOnce} />
         </SettingsSection>
       );
-    case "backups":
+    case "backups": {
+      const gone = goneBoards(mock).map((board) => board.name);
       return (
         <SettingsSection title="Status">
           {marks.backup === "done" ? (
-            <SettingsRow
-              title={repository}
-              status={<Status tone="success">Backed up just now</Status>}
-              description="Every hour. You can go back to any earlier day."
-            />
+            <>
+              <SettingsRow
+                title={repository}
+                status={<Status tone="success">Backed up just now</Status>}
+                description="Every hour. You can go back to any earlier day."
+              />
+              {gone.length > 0 ? <GoneRow names={gone} onBring={() => openStep("backup", "settings")} /> : null}
+            </>
           ) : (
             <SettingsRow
               title="Nothing is backed up"
               description="Your boards are only on this computer. If its disk fails, they're gone."
-              control={<Button size="sm" onClick={() => openStep("backup", "settings")}>Connect GitHub…</Button>}
+              control={
+                <Button size="sm" onClick={() => openStep("backup", "settings")}>
+                  Connect GitHub…
+                </Button>
+              }
             />
           )}
         </SettingsSection>
       );
+    }
     default:
       return (
         <SettingsGroup>

@@ -50,9 +50,14 @@ export const OLD_BOARDS: Array<{ name: string; color: number; tasks: number; lan
 
 const empty = (name: string): Lane => ({ name, counts: [0, 0, 0, 0, 0], cards: [] });
 
-export function lanesOf({ openBoard, project, starter, boards }: Mock): Lane[] {
+/** Boards in the backup that aren't here, so they can still come back. */
+export const goneBoards = ({ facts, boards }: Pick<Mock, "facts" | "boards">) =>
+  facts.oldBoards ? OLD_BOARDS.filter(({ name }) => !boards.includes(name)) : [];
+
+export function lanesOf({ openBoard, projects, starter, boards }: Mock): Lane[] {
   const lanes = OLD_BOARDS.find(({ name }) => name === openBoard)?.lanes ?? [empty("General")];
-  // The project the guide adds goes on the board that is open while it runs.
+  // A project the guide adds goes on the board that is open while it runs.
   const own = openBoard === (starter ? STARTER : boards[0]);
-  return own && project && !lanes.some(({ name }) => name === project) ? [...lanes, empty(project)] : lanes;
+  const added = own ? projects.filter((project) => !lanes.some(({ name }) => name === project)) : [];
+  return [...lanes, ...added.map(empty)];
 }

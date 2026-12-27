@@ -20,14 +20,15 @@ export const firstPrompt = (mock: Mock) =>
 
 export function End() {
   const mock = useMock();
-  const { path, marks, connected: agents, atOnce, version, project, paused, boards } = mock;
+  const { path, marks, connected: agents, atOnce, version, projects, paused, boards, autos } = mock;
+  const project = projects[0];
   const inWindow = use(InWindow);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   const skipped = stepsOf(mock).filter((id) => marks[id] !== "done");
   const connected = marks.agents === "done";
   const agent = AGENTS.find(({ id }) => agents[id])?.name ?? "your agent";
-  const close = () => setMock(version === "board" ? { list: false, back: [] } : { guide: null, back: [] });
+  const close = () => setMock(version === "board" ? { list: false, back: [] } : { guide: null, settings: null, back: [] });
   return (
     <>
       <div className={cn("min-h-0 flex-1 overflow-y-auto", inWindow ? "px-5 pt-6 pb-6 sm:px-8 sm:pt-7" : "px-4 py-5")}>
@@ -61,14 +62,19 @@ export function End() {
                       >
                         Resume it
                       </button>
+                      , and up to {atOnce} {atOnce === 1 ? "agent works" : "agents work"} at once.
                     </>
-                  ) : marks.sail === "done" && !starts(mock)
-                    ? "Sail reviews its pull request and fixes what it finds."
-                    : marks.sail === "done" && !project
-                    ? "Sail starts it once you've added its project."
-                    : marks.sail === "done"
-                    ? `Sail starts it within a minute. It has up to ${atOnce} ${atOnce === 1 ? "agent" : "agents"} going at once.`
-                    : "Your agent does the work itself, until Sail is on."}
+                  ) : starts(mock) ? (
+                    project ? (
+                      `Sail starts it within a minute. It has up to ${atOnce} ${atOnce === 1 ? "agent" : "agents"} going at once.`
+                    ) : (
+                      "Sail starts it once you've added its project."
+                    )
+                  ) : autos.includes("Review PRs") ? (
+                    `Your agent does the work, and Sail reviews its pull request${autos.includes("Fix PRs") ? " and fixes what it finds" : ""}.`
+                  ) : (
+                    "Your agent does the work itself, until Sail may start tasks."
+                  )}
                 </Next>
               </>
             ) : (

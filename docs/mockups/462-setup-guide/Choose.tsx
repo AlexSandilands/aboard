@@ -6,7 +6,8 @@ import { ProviderIcon } from "~/components/settings/agents/ProviderIcon";
 import { cn } from "~/lib/utils";
 import { InWindow } from "./Frame";
 import { Button } from "~/components/ui/button";
-import { choose, NAMES, openStep, type Path, stepsOf, useMock } from "./state";
+import { goneBoards } from "./boards";
+import { choose, makesWay, NAMES, openStep, type Path, stepsOf, useMock } from "./state";
 
 export function Choose() {
   const mock = useMock();
@@ -57,7 +58,7 @@ export function Choose() {
             <CheckIcon aria-hidden className="size-4 text-success" />
             {mock.boards.join(" and ")} {mock.boards.length === 1 ? "is" : "are"} back, and backed up every hour.
           </>
-        ) : mock.path === null && mock.marks.backup !== "done" ? (
+        ) : makesWay(mock) && (mock.marks.backup !== "done" || goneBoards(mock).length > 0) ? (
           <>
             Had a board before?
             <Button size="sm" variant="outline" onClick={() => openStep("backup", "choose")}>
@@ -89,7 +90,7 @@ function Card({
       type="button"
       onClick={() => choose(path)}
       className={cn(
-        "group flex cursor-pointer flex-col rounded-xl border bg-card/40 text-left transition-colors outline-none hover:border-primary/60 hover:bg-accent/30 focus-visible:ring-2 focus-visible:ring-ring",
+        "group flex min-w-0 cursor-pointer flex-col rounded-xl border bg-card/40 text-left transition-colors outline-none hover:border-primary/60 hover:bg-accent/30 focus-visible:ring-2 focus-visible:ring-ring",
         chosen ? "border-primary/60" : "border-border/70",
       )}
     >
@@ -127,7 +128,7 @@ function Flow({ from, to }: { from: End; to: End }) {
     >
       <Stop {...from} />
       <Line />
-      <span className="flex w-20 flex-col items-center gap-1.5">
+      <span className="flex w-20 min-w-0 flex-col items-center gap-1.5">
         <span className="flex h-10 items-center -space-x-1.5">
           {(["claude-code", "codex", "antigravity"] as const).map((id) => (
             <span
@@ -147,7 +148,7 @@ function Flow({ from, to }: { from: End; to: End }) {
 }
 
 const Stop = ({ icon, label, lit }: End) => (
-  <span className="flex w-20 flex-col items-center gap-1.5">
+  <span className="flex w-20 min-w-0 flex-col items-center gap-1.5">
     <span
       className={cn(
         "flex size-10 items-center justify-center rounded-lg border bg-popover shadow-xs/5 [&_svg]:size-5",
