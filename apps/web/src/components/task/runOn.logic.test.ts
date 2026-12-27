@@ -385,7 +385,7 @@ describe("several machines (ADR 0053)", () => {
 
   it("says on Any machine which machines it leaves out", () => {
     const any = (of: Parameters<typeof runOnOptions>[1]) => runOnOptions(project, of).find((o) => o.value === "any");
-    expect(any(all)?.note).toBe("Leaves out shuttle: only takes tasks you pick it for");
+    expect(any(all)?.note).toBe("Leaves out shuttle (only tasks you pick it for)");
     expect(any([engine, bridge])?.note).toBeUndefined();
   });
 

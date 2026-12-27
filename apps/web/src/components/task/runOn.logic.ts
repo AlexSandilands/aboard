@@ -462,7 +462,7 @@ export function runOnOptions(
       detail: "Picked when it starts",
       disabled: false,
       needsSetUp: false,
-      ...(leftOut.length > 0 ? { note: `Leaves out ${namesOf(leftOut)}: only takes tasks you pick it for` } : {}),
+      ...(leftOut.length > 0 ? { note: `Leaves out ${namesOf(leftOut)} (only tasks you pick it for)` } : {}),
     },
     // With one machine there is nothing to choose among, but a list saved before still has to show.
     ...(machines.length > 1 || list

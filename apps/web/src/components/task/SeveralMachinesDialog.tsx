@@ -83,7 +83,7 @@ function SeveralMachines({
         <DialogTitle>Several machines</DialogTitle>
         <DialogDescription>As {what} starts, the board picks a ready one with room.</DialogDescription>
       </DialogHeader>
-      <DialogPanel className="flex flex-col gap-3 text-sm">
+      <DialogPanel className="flex flex-col gap-3 space-y-0 text-sm">
         <ToggleGroup
           aria-label="Which machines"
           value={[mode]}
