@@ -5,9 +5,11 @@ import { defaultRunGh, type RunGh } from "./gh.ts";
 import {
   branchNameProblem,
   isTransientHostError,
+  StaleBaseError,
   StaleReviewError,
   toAppError,
   type GitHost,
+  type PrBase,
   type HostBranch,
   type MergeTarget,
   type PostedReview,
@@ -43,7 +45,12 @@ import { messageOf, type Logger } from "../util.ts";
 
 const ACTION_STATE_QUERY = `query PullRequestActionState($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) { id headRefOid isMergeQueueEnabled mergeStateStatus }
+    pullRequest(number: $number) {
+      id headRefOid baseRefName isMergeQueueEnabled mergeStateStatus
+      timelineItems(last: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
+        nodes { ... on BaseRefChangedEvent { createdAt } ... on AutomaticBaseChangeSucceededEvent { createdAt } }
+      }
+    }
   }
 }`;
 const ActionState = z.object({
@@ -51,10 +58,21 @@ const ActionState = z.object({
     pullRequest: z.object({
       id: z.string(),
       headRefOid: z.string(),
+      baseRefName: z.string().nullish(),
       isMergeQueueEnabled: z.boolean().nullish(),
       mergeStateStatus: z.string().nullish(),
+      /** The last change of the PR's base, by a person or by GitHub as the branch it was stacked on merged. */
+      timelineItems: z
+        .object({ nodes: z.array(z.object({ createdAt: z.string().nullish() }).nullable()).nullish() })
+        .nullish(),
     }),
   }),
+});
+
+/** Compared by the change's own time, never with this computer's clock: a review often starts seconds after a change. */
+const baseOf = (pr: z.infer<typeof ActionState>["repository"]["pullRequest"]): PrBase => ({
+  ref: pr.baseRefName ?? null,
+  changedAt: pr.timelineItems?.nodes?.at(-1)?.createdAt ?? null,
 });
 
 const RESOLVE_THREAD_MUTATION = `mutation ResolveReviewThread($threadId: ID!) {
@@ -117,7 +135,7 @@ const MERGE_TARGET_QUERY = `query PullRequestMergeTarget($owner: String!, $name:
     mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
     defaultBranchRef { name }
     pullRequest(number: $number) {
-      id state headRefOid baseRefName mergeStateStatus title number
+      id state headRefOid baseRefName baseRef { name } mergeStateStatus title number
       commits(last: ${SQUASH_COMMITS}) {
         totalCount
         nodes { commit { message parents { totalCount } } }
@@ -136,6 +154,8 @@ const MergeTargetData = z.object({
       state: z.string(),
       headRefOid: z.string(),
       baseRefName: z.string(),
+      // Null once the branch was deleted.
+      baseRef: z.object({ name: z.string() }).nullable(),
       mergeStateStatus: z.string().nullish(),
       title: z.string(),
       number: z.number(),
@@ -191,7 +211,7 @@ const EPIC_PR_QUERY = `query EpicPullRequest($owner: String!, $name: String!, $h
   repository(owner: $owner, name: $name) {
     id
     defaultBranchRef { name }
-    pullRequests(headRefName: $head, states: [OPEN], first: 10) { nodes { number url baseRefName } }
+    pullRequests(headRefName: $head, states: [OPEN], first: 20) { nodes { number url baseRefName isCrossRepository } }
   }
 }`;
 const EpicPrData = z.object({
@@ -199,7 +219,44 @@ const EpicPrData = z.object({
     id: z.string(),
     defaultBranchRef: z.object({ name: z.string() }).nullish(),
     pullRequests: z.object({
-      nodes: z.array(z.object({ number: z.number(), url: z.string(), baseRefName: z.string() }).nullable()),
+      nodes: z.array(
+        z
+          .object({
+            number: z.number(),
+            url: z.string(),
+            baseRefName: z.string(),
+            isCrossRepository: z.boolean().nullish(),
+          })
+          .nullable(),
+      ),
+    }),
+  }),
+});
+/** The open PR of the repository's own branch into `base`: a fork's branch can have the same name. */
+const ownPrInto = (repository: z.infer<typeof EpicPrData>["repository"], base: string | undefined) =>
+  repository.pullRequests.nodes.find((pr) => pr && !pr.isCrossRepository && pr.baseRefName === base) ?? null;
+const BRANCH_MERGES_QUERY = `query BranchMerges($owner: String!, $name: String!, $head: String!) {
+  repository(owner: $owner, name: $name) {
+    defaultBranchRef { name }
+    pullRequests(headRefName: $head, states: [MERGED], first: 20, orderBy: { field: CREATED_AT, direction: DESC }) {
+      nodes { url baseRefName isCrossRepository mergedAt }
+    }
+  }
+}`;
+const BranchMerges = z.object({
+  repository: z.object({
+    defaultBranchRef: z.object({ name: z.string() }).nullish(),
+    pullRequests: z.object({
+      nodes: z.array(
+        z
+          .object({
+            url: z.string(),
+            baseRefName: z.string(),
+            isCrossRepository: z.boolean().nullish(),
+            mergedAt: z.string().nullish(),
+          })
+          .nullable(),
+      ),
     }),
   }),
 });
@@ -223,6 +280,29 @@ const EpicBranchData = z.object({
     // Null in an empty repository, which has no commit to start from.
     defaultBranchRef: z.object({ name: z.string(), target: z.object({ oid: z.string() }).nullish() }).nullish(),
     ref: z.object({ name: z.string() }).nullish(),
+  }),
+});
+// The picker's list, and whether a branch somebody named is there.
+const LIST_BRANCHES_LIMIT = 50;
+const BRANCHES_QUERY = `query Branches($owner: String!, $name: String!, $query: String) {
+  repository(owner: $owner, name: $name) {
+    defaultBranchRef { name }
+    refs(
+      refPrefix: "refs/heads/", query: $query, first: ${LIST_BRANCHES_LIMIT},
+      orderBy: { field: TAG_COMMIT_DATE, direction: DESC }
+    ) {
+      pageInfo { hasNextPage }
+      nodes { name }
+    }
+  }
+}`;
+const BranchesData = z.object({
+  repository: z.object({
+    defaultBranchRef: z.object({ name: z.string() }).nullish(),
+    refs: z.object({
+      pageInfo: z.object({ hasNextPage: z.boolean() }),
+      nodes: z.array(z.object({ name: z.string() }).nullable()),
+    }),
   }),
 });
 const CREATE_REF_MUTATION = `mutation CreateRef($input: CreateRefInput!) {
@@ -605,6 +685,7 @@ export function createGithubHost(
         state: state === "MERGED" ? "merged" : state === "CLOSED" ? "closed" : "open",
         headOid: pr.headRefOid,
         base: pr.baseRefName,
+        baseExists: pr.baseRef !== null,
         defaultBranch: defaultBranchRef?.name ?? null,
         mergeState: asMergeState(pr.mergeStateStatus),
         mergeMethods: allowedMergeMethods(parsed.repository),
@@ -642,13 +723,25 @@ export function createGithubHost(
       await requireSignedIn(ref.host);
       return asAppError(async () => (await actionState(ref)).headRefOid);
     },
+    async prBase(ref) {
+      await requireSignedIn(ref.host);
+      return asAppError(async () => baseOf(await actionState(ref)));
+    },
     async postReview(ref, input) {
       await requireSignedIn(ref.host);
       try {
-        const { id, headRefOid: head } = await actionState(ref);
+        const state = await actionState(ref);
+        const { id, headRefOid: head } = state;
         const sha = input.reviewedSha.toLowerCase();
         if (sha.length < 7 || !(head.toLowerCase().startsWith(sha) || sha.startsWith(head.toLowerCase()))) {
           throw new StaleReviewError(head, input.reviewedSha);
+        }
+        if (input.base) {
+          const unnamed = "a branch GitHub doesn't name";
+          const now = baseOf(state);
+          if (!now.ref || now.ref !== input.base.ref || now.changedAt !== input.base.changedAt) {
+            throw new StaleBaseError(now.ref ?? unnamed, input.base.ref ?? unnamed);
+          }
         }
         // After the last read, immediately before each send (a resend with a fresh token too): the caller's last word
         // on posting at all.
@@ -780,6 +873,28 @@ export function createGithubHost(
         throw toAppError(error, "GitHub couldn't resolve the review thread: ");
       }
     },
+    async openPrFrom(at, branch) {
+      await requireSignedIn(at.host);
+      const [owner, name] = splitRepo(at.repo);
+      return asAppError(async () => {
+        const parsed = EpicPrData.safeParse(await api.graphql(at, EPIC_PR_QUERY, { owner, name, head: branch }));
+        if (!parsed.success) throw new Error("GitHub returned an unexpected repository shape");
+        const open = ownPrInto(parsed.data.repository, parsed.data.repository.defaultBranchRef?.name);
+        return open ? { number: open.number, url: open.url } : null;
+      });
+    },
+    async mergesOf(at, branch) {
+      const [owner, name] = splitRepo(at.repo);
+      const parsed = BranchMerges.safeParse(await api.graphql(at, BRANCH_MERGES_QUERY, { owner, name, head: branch }));
+      if (!parsed.success) throw new Error("GitHub returned an unexpected repository shape");
+      const { defaultBranchRef, pullRequests } = parsed.data.repository;
+      return pullRequests.nodes.flatMap((pr) =>
+        // A fork's branch of the same name isn't this repository's.
+        pr?.mergedAt && !pr.isCrossRepository && pr.baseRefName === defaultBranchRef?.name
+          ? [{ url: pr.url, mergedAt: pr.mergedAt }]
+          : [],
+      );
+    },
     async ensurePr(input) {
       await requireSignedIn(input.host);
       const [owner, name] = splitRepo(input.repo);
@@ -790,7 +905,7 @@ export function createGithubHost(
         const base = repository.defaultBranchRef?.name;
         if (!base) throw new Error("Can't tell the repository's default branch");
         if (base === input.head) throw new Error(`The epic's branch can't be the default branch (${base})`);
-        const open = repository.pullRequests.nodes.find((pr) => pr?.baseRefName === base);
+        const open = ownPrInto(repository, base);
         if (open) return { number: open.number, url: open.url, created: false };
         const created = CreatedPr.safeParse(
           await api.graphql(input, CREATE_PR_MUTATION, {
@@ -816,7 +931,7 @@ export function createGithubHost(
         const parsed = EpicPrData.safeParse(await api.graphql(ref, EPIC_PR_QUERY, { owner, name, head }));
         if (!parsed.success) throw new Error("GitHub returned an unexpected repository shape");
         const { repository } = parsed.data;
-        const open = repository.pullRequests.nodes.find((pr) => pr?.baseRefName === old.baseRef);
+        const open = ownPrInto(repository, old.baseRef);
         if (open) return { number: open.number, url: open.url, created: false };
         const carriesOn = `Carries on from #${old.number}, whose branch \`${old.headRef}\` is left as it is.`;
         const created = CreatedPr.safeParse(
@@ -869,6 +984,34 @@ export function createGithubHost(
           throw error;
         }
         return { ...found, created: true };
+      });
+    },
+    async findBranch(at, branch) {
+      await requireSignedIn(at.host);
+      const [owner, name] = splitRepo(at.repo);
+      return asAppError(async () => {
+        const parsed = EpicBranchData.safeParse(
+          await api.graphql(at, EPIC_BRANCH_QUERY, { owner, name, ref: `refs/heads/${branch}` }),
+        );
+        if (!parsed.success) throw new Error("GitHub returned an unexpected repository shape");
+        const { ref, defaultBranchRef } = parsed.data.repository;
+        return { exists: ref?.name === branch, defaultBranch: defaultBranchRef?.name ?? null };
+      });
+    },
+    async listBranches(at, query) {
+      await requireSignedIn(at.host);
+      const [owner, name] = splitRepo(at.repo);
+      return asAppError(async () => {
+        const parsed = BranchesData.safeParse(
+          await api.graphql(at, BRANCHES_QUERY, { owner, name, query: query.trim() || null }),
+        );
+        if (!parsed.success) throw new Error("GitHub returned an unexpected repository shape");
+        const { refs, defaultBranchRef } = parsed.data.repository;
+        return {
+          defaultBranch: defaultBranchRef?.name ?? null,
+          branches: refs.nodes.flatMap((node) => (node ? [node.name] : [])),
+          more: refs.pageInfo.hasNextPage,
+        };
       });
     },
     async setPrBody(ref, body) {

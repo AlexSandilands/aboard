@@ -4,6 +4,7 @@ import { createFakeGithub, fakePr } from "../../test/fakeGithub.ts";
 import { createFakeGithubApp } from "../../test/fakeGithubApp.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { signInBrowser } from "../../test/signIn.ts";
+import { ownersTask } from "../../test/tasks.ts";
 import { createGitHosts, gitHostIssues } from "./gitHosts.ts";
 import { createGithubApp, githubAppLogin } from "./githubApp.ts";
 import { createGithubHost } from "./githubHost.ts";
@@ -32,7 +33,8 @@ function cloud(
   const github = createFakeGithubApp({ owner: "Kay", api });
   const h = createTestHarness({ role: "cortex", integrations: { githubFetch: github.fetch } });
   const project = h.services.projects.create({ title: "Board", repository: "github.com/kay/board" });
-  const task = h.services.tasks.create({ title: "Task", projectId: project.id });
+  const plan = { phases: [{ title: "Do", steps: [{ title: "It", status: "done" as const }] }] };
+  const task = ownersTask(h.services, { title: "Task", projectId: project.id, plan });
   const connect = async () => {
     const app = h.integrations.githubApp!;
     const start = app.start("http://127.0.0.1:4317");
@@ -99,7 +101,6 @@ describe("a cloud server's poll", () => {
     gh.prs.set("kay/board#7", fakePr());
     await connect();
     github.install({ id: 1, account: "kay", repositories: ["board"] });
-    h.services.plans.setPlan(task.id, { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] }, "test");
     const added = link();
     await h.integrations.refreshLink(added.id);
     h.services.tasks.move(task.id, { status: "review" }, "test");
@@ -116,7 +117,6 @@ describe("a cloud server's poll", () => {
     gh.prs.set("kay/board#7", fakePr());
     await connect();
     github.install({ id: 1, account: "kay", repositories: ["board"] });
-    h.services.plans.setPlan(task.id, { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] }, "test");
     const added = link();
     await h.integrations.refreshLink(added.id);
     h.services.tasks.move(task.id, { status: "review" }, "test");
@@ -140,11 +140,6 @@ describe("a cloud server's poll", () => {
       c.gh.prs.set("kay/board#7", fakePr());
       await c.connect();
       c.github.install({ id: 1, account: "kay", repositories: ["board"], ...(permissions ? { permissions } : {}) });
-      c.h.services.plans.setPlan(
-        c.task.id,
-        { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
-        "test",
-      );
       const added = c.link();
       await c.h.integrations.refreshLink(added.id);
       c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
@@ -176,11 +171,6 @@ describe("a cloud server's poll", () => {
     c.gh.prs.set("kay/board#7", fakePr());
     await c.connect();
     c.github.install({ id: 1, account: "kay", repositories: ["board"] });
-    c.h.services.plans.setPlan(
-      c.task.id,
-      { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
-      "test",
-    );
     const added = c.link();
     await c.h.integrations.refreshLink(added.id);
     c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
@@ -199,11 +189,6 @@ describe("a cloud server's poll", () => {
     c.gh.prs.set("kay/board#7", fakePr());
     await c.connect();
     c.github.install({ id: 1, account: "kay", repositories: ["board"] });
-    c.h.services.plans.setPlan(
-      c.task.id,
-      { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
-      "test",
-    );
     const added = c.link();
     await c.h.integrations.refreshLink(added.id);
     c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
@@ -220,11 +205,6 @@ describe("a cloud server's poll", () => {
     c.gh.prs.set("kay/board#8", fakePr({ number: 8, headRefOid: "f".repeat(40) }));
     await c.connect();
     c.github.install({ id: 1, account: "kay", repositories: ["board"] });
-    c.h.services.plans.setPlan(
-      c.task.id,
-      { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
-      "test",
-    );
     const added = c.link();
     await c.h.integrations.refreshLink(added.id);
     c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
@@ -245,11 +225,6 @@ describe("a cloud server's poll", () => {
     c.gh.prs.set("kay/board#7", fakePr());
     await c.connect();
     c.github.install({ id: 1, account: "kay", repositories: ["board"] });
-    c.h.services.plans.setPlan(
-      c.task.id,
-      { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
-      "test",
-    );
     const added = c.link();
     await c.h.integrations.refreshLink(added.id);
     c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
@@ -426,10 +401,12 @@ describe("an epic's integration branch on a cloud server", () => {
     await h.integrations.setEpicDelivery(epic.id, "main", "user");
     await making;
     expect(delivery().delivery).toBe("main");
+    // The branch was made for it all the same, so it is the epic's own when it switches again.
+    expect(await switchIt()).toMatchObject({ delivery: "integration", integrationBranchAdopted: false });
   });
 
-  it("uses a branch already on GitHub as it is", async () => {
-    const { gh, github, connect, epic, switchIt } = setUp();
+  it("takes a branch already on GitHub for its own only when the epic made it, else once it is named", async () => {
+    const { gh, github, h, connect, epic, switchIt, delivery } = setUp();
     const branch = `epic/${epic.number}-checkout`;
     gh.branches.set(
       "kay/board",
@@ -440,7 +417,15 @@ describe("an epic's integration branch on a cloud server", () => {
     );
     await connect();
     github.install({ id: 1, account: "kay", repositories: ["board"] });
-    expect(await switchIt()).toMatchObject({ delivery: "integration", integrationBranch: branch });
+    await expect(switchIt()).rejects.toThrow(/already has a branch epic\/\d+-checkout.*the board didn't make it/);
+    expect(delivery()).toMatchObject({ integrationBranch: null });
+    // Named, it is used as it is, as any branch that existed already.
+    await h.integrations.setEpicDelivery(epic.id, "integration", "user", { branch });
+    expect(delivery()).toMatchObject({
+      delivery: "integration",
+      integrationBranch: branch,
+      integrationBranchAdopted: true,
+    });
     expect(gh.mutations).toEqual([]);
     expect(gh.branches.get("kay/board")!.get(branch)).toBe("theirs");
   });

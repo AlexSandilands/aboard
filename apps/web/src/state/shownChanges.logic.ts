@@ -73,7 +73,10 @@ const related = (relations: TaskRelation[], add: TaskSummary[], remove: readonly
   return added.length > 0 ? [...kept, ...added].sort((a, b) => a.number - b.number) : kept;
 };
 
-/** What an edit changes, for each task it changes. `find` gives a task on the board; `now` is when it was made. */
+/**
+ * What an edit changes, for each task it changes. `find` gives a task on the board; `now` is when it was made. A target
+ * branch isn't here: it is looked for on GitHub first, and refused when it isn't there.
+ */
 export function taskEdit(
   { id, ...input }: UpdateTaskInput & { id: string },
   find: FindTask,
@@ -173,8 +176,8 @@ export function restoredFlags(key: string | undefined): TaskChange {
 }
 
 /**
- * Shows a project's own settings. Its repository, its folder and archiving it aren't here: the server can refuse them,
- * so what they do shows once it is known.
+ * Shows a project's own settings. Its repository, its folder, its target branch and archiving it aren't here: the server
+ * can refuse them, so what they do shows once it is known.
  */
 export function shownProjectEdit({ id, ...input }: UpdateProjectInput & { id: string }): Shown[] {
   const edit = (project: Project): Project =>

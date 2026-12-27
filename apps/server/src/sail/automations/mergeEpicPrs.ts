@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   taskLabel,
+  taskTarget,
   SAIL_MERGE_EPIC_PRS,
   BRAND,
   describeCounts,
@@ -11,6 +12,8 @@ import {
   TASK_STATUSES,
   type SailRun,
   type TaskSummary,
+  isOfRepository,
+  lastMergeInto,
 } from "@repo/contracts";
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
@@ -68,7 +71,7 @@ export function mergeRuns(runs: readonly SailRun[], linkId: string, headOid: str
 }
 
 /** Merge failures that pass on their own besides GitHub's and the network's: a race with another merge or a push. */
-const MERGE_RACE = /base branch was modified|head branch was modified/i;
+const MERGE_RACE = /base branch was modified|head branch was modified|try again in a minute/i;
 
 interface EpicPrData {
   kind: "open_pr" | "update_pr";
@@ -243,20 +246,48 @@ export function epicPrTitle(epic: Pick<TaskSummary, "number" | "title">, childPr
 
 const hashOf = (text: string) => createHash("sha1").update(text).digest("hex").slice(0, 12);
 
-/** The epic's own PR from its branch: one whose head is the branch, or (before its first poll) any PR linked on it. */
-const epicPrLink = (epic: TaskSummary, branch: string): PrLink | "unpolled" | null => {
-  const prs = epic.links.filter(isPrLink);
-  const own = prs.find((l) => l.snapshot?.headRef === branch);
+/**
+ * The epic's own PR from its branch among `links`, its PRs of its project's repository: one whose head is the branch, or
+ * (before its first poll) any PR linked on it. The one still open when there are several. A branch that existed already
+ * merges more than once: only its PRs into the default branch are the epic's, and one that was closed, or merged before
+ * the last of the epic's work went in, needs a next one, so it counts as none.
+ */
+const epicPrLink = (epic: TaskSummary, branch: string, links: readonly PrLink[]): PrLink | "unpolled" | null => {
+  const adopted = epic.integrationBranchAdopted === true;
+  const prs = links.filter((l) => !l.snapshot?.isCrossRepository);
+  const from = prs.filter(
+    ({ snapshot }) =>
+      snapshot?.headRef === branch &&
+      (!adopted || (snapshot.baseRef === snapshot.defaultBranch && snapshot.state !== "closed")),
+  );
+  const own =
+    from.find((l) => l.snapshot?.state === "open" || l.snapshot?.state === "draft") ?? from.at(adopted ? -1 : 0);
+  if (own && adopted && own.snapshot?.state === "merged" && !epic.integrationMerge?.merged) {
+    return prs.some((l) => !l.snapshot) ? "unpolled" : null;
+  }
   if (own) return own;
   return prs.some((l) => !l.snapshot) ? "unpolled" : null;
 };
+
+/** On the run that opened an epic's PR: which one, so Sail only ever writes the description of a PR it opened itself. */
+const OPENED_PR = "openedPr";
+
+/**
+ * Whether Sail keeps the PR's description. On a branch the board made it does; from a branch that existed already the
+ * PR may be somebody else's, with words of their own, so only when Sail opened it.
+ */
+const describesPr = (services: Services, epic: TaskSummary, url: string): boolean =>
+  !epic.integrationBranchAdopted ||
+  services.sail
+    .runsForTask(epic.id, 500)
+    .some((r) => r.automation === SAIL_MERGE_EPIC_PRS && r.status === "succeeded" && r.output?.[OPENED_PR] === url);
 
 const schema = z.object({ intoMain: z.boolean() });
 type MergeReadyConfig = z.infer<typeof schema>;
 
 /**
  * Merge ready PRs (docs/guide/sail.md#merge-ready-prs; the key is still merge_epic_prs from when it only merged
- * into epic branches). Two targets:
+ * into epic branches). Three targets:
  * - Into epic branches, always on with it: for each epic delivered through an integration branch, merges a task's PR
  *   into the branch once `notMergeable` finds nothing in the way, with a merge commit if the repository allows one,
  *   else a squash, else a rebase (mergeIntoEpicBranch). Once per PR and head commit. A PR waiting for an approving
@@ -264,14 +295,17 @@ type MergeReadyConfig = z.infer<typeof schema>;
  *   task and notifies. The merge moves the task
  *   to Done, which unblocks what waits on it. It also opens a draft PR from the branch into the default branch once a
  *   task has merged, links it on the epic, and keeps its description listing the tasks. It never merges that PR.
- * - Into main, with `intoMain` on (off by default): tasks the user flagged for auto-merge, through merge_task_pr's own
- *   rules and merge (mergeIntoMain.ts), one PR at a time per repository.
+ * - Into a target branch somebody named for the task or its project (contracts' `taskTarget`), always on with it: tasks
+ *   the user flagged for auto-merge, through merge_task_pr's own rules and merge (mergeIntoMain.ts), one PR at a time per
+ *   repository.
+ * - Into main, with `intoMain` on (off by default): the same for tasks that go into the repository's default branch,
+ *   whether nobody named a branch or somebody named that one.
  */
 export const mergeEpicPrs = defineAutomation({
   key: SAIL_MERGE_EPIC_PRS,
   title: "Merge ready PRs",
   description:
-    "Merges a task's PR once it's reviewed, green and mergeable: into its epic's branch when the epic has one, and into main for tasks you flagged Auto-merge, if you switch that on.",
+    "Merges a task's PR once it's reviewed, green and mergeable: into its epic's branch when the epic has one, and for tasks you flagged Auto-merge, into their target branch, or into main if you switch that on.",
   needsAgent: false,
   needsRepo: true,
   group: "prs",
@@ -283,11 +317,11 @@ export const mergeEpicPrs = defineAutomation({
       kind: "boolean",
       tier: "essential",
       help: "Only tasks flagged Auto-merge. Off by default.",
-      info: "Also merges the PRs of tasks flagged Auto-merge into main once they're ready, one at a time per repository. Off: only epic branches.",
+      info: "Also merges the PRs of tasks flagged Auto-merge into main, the default branch, once they're ready, one at a time per repository. Off: only epic branches, and other target branches somebody set. A task whose target branch is main needs this on too.",
     },
   ],
   defaults: { intoMain: false } satisfies MergeReadyConfig,
-  // Into main is read per task (intoMainOn), so an epic's own setting counts as well as the project's.
+  // Into main is read per task (mergeSwitchOff), so an epic's own setting counts as well as the project's.
   check: ({ services, projects, now, wakeAt }) =>
     projects.flatMap(({ project }): Candidate[] => {
       const tasks = services.tasks.summaries({ projectId: project.id });
@@ -326,7 +360,8 @@ function intoEpicBranches(
     const changes = services.links.prChanges(children.flatMap((c) => prsInto(c, branch).map((l) => l.id)));
 
     const merges = children.flatMap((task) =>
-      prsInto(task, branch).flatMap((link): Candidate[] => {
+      // A task with a target branch of its own goes there instead, by its own switch (mergeIntoMain.ts).
+      (taskTarget(task).source === "epic" ? prsInto(task, branch) : []).flatMap((link): Candidate[] => {
         const timing = { now: now.getTime(), headSince: headSeenSince(link, changes.get(link.id)) };
         if (notMergeable(services, task, link, branch, runsOf(task.id), timing) !== null) {
           const until = checksWaitEnds(services, link, timing.now, timing.headSince);
@@ -362,13 +397,27 @@ function intoEpicBranches(
 
     if (!listedIds.has(epic.id)) return merges;
 
+    // The project's repository alone: a branch of another one may have the same name.
+    const { repository } = services.projects.get(epic.projectId);
+    const ofProject = (l: PrLink) => repository != null && isOfRepository(l.ref, repository);
+    const epicPrs = epic.links.filter((l): l is PrLink => isPrLink(l) && ofProject(l));
     // The epic's PR waits for something to collect: the first task merged into the branch.
-    const merged = children.flatMap((c) => prsInto(c, branch).filter((l) => l.snapshot?.state === "merged"));
+    const merged = children.flatMap((c) =>
+      prsInto(c, branch).filter((l) => l.snapshot?.state === "merged" && ofProject(l)),
+    );
     const first = merged[0];
     if (!first) return merges;
-    const own = epicPrLink(epic, branch);
+    const own = epicPrLink(epic, branch, epicPrs);
     if (own === "unpolled") return merges;
     if (own && own.snapshot?.state !== "open" && own.snapshot?.state !== "draft") return merges;
+    if (own && !describesPr(services, epic, own.url)) return merges;
+    const lastIn = epic.integrationBranchAdopted ? lastMergeInto(branch, merged) : null;
+    const closed = epicPrs.filter((l) => l.snapshot?.state === "closed" && l.snapshot.headRef === branch);
+    // One Sail opened and somebody closed was closed on purpose: no other before there is more work to take along.
+    const refused = closed.some(
+      (l) => describesPr(services, epic, l.url) && lastIn !== null && Date.parse(l.createdAt) >= Date.parse(lastIn),
+    );
+    if (!own && epic.integrationBranchAdopted && refused) return merges;
     const body = epicPrBody(epic, children, runsOf);
     const data: EpicPrData = {
       kind: own ? "update_pr" : "open_pr",
@@ -394,8 +443,10 @@ function intoEpicBranches(
           data,
         }
       : {
-          // With the merged count, so a failed attempt is tried again after the next merge.
-          dedupeKey: `epic-pr:${epic.id}:${branch}:${merged.length}`,
+          // With the merged count, or the last merge into a branch that existed already, whose PRs come one after
+          // another, and how many of those were closed: so a failed attempt is tried again after the next merge, and a
+          // PR somebody closed is followed by the one open instead of it, or a new one.
+          dedupeKey: `epic-pr:${epic.id}:${branch}:${epic.integrationBranchAdopted ? `${lastIn}${closed.length > 0 ? `:${closed.length}` : ""}` : merged.length}`,
           summary: `open a draft PR from ${branch} for epic ${taskLabel(epic)}`,
           taskId: epic.id,
           data,
@@ -415,8 +466,9 @@ async function actEpic(
     const link = task.links.find((l): l is PrLink => l.id === data.linkId && isPrLink(l));
     if (!link) return { status: "skipped", summary: "The PR link was removed" };
     // Re-checked on the latest state: a push, a new finding or the epic switching back since the check.
-    if (task.integrationBranch !== data.branch) {
-      return { status: "skipped", summary: `${taskLabel(task)}'s epic no longer delivers through ${data.branch}` };
+    const target = taskTarget(task);
+    if (target.source !== "epic" || target.branch !== data.branch) {
+      return { status: "skipped", summary: `${taskLabel(task)} no longer goes into ${data.branch}` };
     }
     if (link.snapshot?.headOid !== data.headOid) {
       return { status: "skipped", deferred: "head_moved", summary: `PR #${data.number} moved on before the merge` };
@@ -461,6 +513,15 @@ async function actEpic(
       }
       // The host's API limit ran out: the engine defers the run to the reset, using up no try.
       if (rateLimitOf(error)) throw error;
+      // The merge refreshed the link before it failed. When the task now has a reason to wait (a required approval, say,
+      // which the board's own refusal on a branch it didn't make doesn't name), that is a re-check, not the user's.
+      const after = services.tasks.summary(task.id);
+      const fresh = after.links.find((l): l is PrLink => l.id === link.id && isPrLink(l));
+      const wait =
+        fresh?.snapshot?.reviewDecision === "review_required"
+          ? "it still needs an approving review"
+          : fresh && notMergeable(services, after, fresh, data.branch, services.sail.runsForTask(task.id, 200), timing);
+      if (wait) return { status: "skipped", summary: `Didn't merge PR #${data.number}: ${wait}`, output: RECHECK };
       // A race (another PR just merged into the branch, a push) or a network error may pass: try again in a minute (`mergeRetryAt`).
       const passing =
         (error instanceof AppError && error.code === "CONFLICT") ||
@@ -496,13 +557,19 @@ async function actEpic(
       body: data.body,
     });
     services.links.add(epic.id, { value: pr.url }, actor);
-    if (!pr.created) await gitHosts.setPrBody({ host: data.host, repo: data.repo, number: pr.number }, data.body);
+    if (!pr.created && describesPr(services, epic, pr.url)) {
+      await gitHosts.setPrBody({ host: data.host, repo: data.repo, number: pr.number }, data.body);
+    }
     return {
+      ...(pr.created ? { output: { [OPENED_PR]: pr.url } } : {}),
       summary: `${pr.created ? "Opened draft" : "Linked"} PR #${pr.number} from ${data.branch} for epic ${taskLabel(epic)}`,
     };
   }
   const link = epic.links.find((l): l is PrLink => l.id === data.linkId && isPrLink(l));
   if (!link) return { status: "skipped", summary: "The epic's PR link was removed" };
+  if (!describesPr(services, epic, link.url)) {
+    return { status: "skipped", summary: `PR #${link.ref.number}'s description isn't Sail's to change` };
+  }
   await gitHosts.setPrBody(link.ref, data.body);
   return { summary: `Updated the description of PR #${link.ref.number}` };
 }

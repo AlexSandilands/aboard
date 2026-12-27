@@ -1,4 +1,5 @@
 import { implementingThread, REVIEW_TASK_OPERATION, taskLabel, type AgentHarness } from "@repo/contracts";
+import type { RunGit } from "../../integrations/backup/backup.ts";
 import type { ThreadWorkspace } from "../../integrations/t3/t3.ts";
 import {
   REVIEW_OUTPUT_SCHEMA,
@@ -15,10 +16,23 @@ import { defineOperation, type MachineOperation } from "./operations.ts";
 // machine runs its own headless reviewer in the task's worktree and answers what it found. The task's images come
 // with it: written to a folder of the review's own, which the reviewer may read, and removed once it has finished.
 
+/** The commit a worktree is at, or null when it holds anything uncommitted, which the reviewer reads too, or can't say. */
+async function committedHead(runGit: RunGit, cwd: string): Promise<string | null> {
+  try {
+    const status = await runGit(["--no-optional-locks", "status", "--porcelain"], cwd);
+    if (status.code !== 0 || status.stdout.trim()) return null;
+    const head = await runGit(["rev-parse", "HEAD"], cwd);
+    return head.code === 0 ? head.stdout.trim() || null : null;
+  } catch {
+    return null;
+  }
+}
+
 export function reviewTaskOperation(deps: {
   /** This machine, which the task's sessions here are linked with. */
   instanceId: string;
   runHeadless: RunHeadless;
+  runGit: RunGit;
   /** This machine's own path to the provider's CLI, if one is set. */
   cliFor: (provider: AgentHarness) => string | null;
   /** Where the task's thread in this machine's T3 Code works. */
@@ -58,6 +72,7 @@ export function reviewTaskOperation(deps: {
         });
         return { output: { summary, findings }, costUsd, usage: usage ?? [] };
       };
+      const before = await committedHead(deps.runGit, cwd);
       const { output, costUsd, usage } = await runAgentOperation(
         { agent: reviewer, cliFor: deps.cliFor, ...(deps.tempDir ? { tempDir: deps.tempDir } : {}) },
         {
@@ -74,7 +89,9 @@ export function reviewTaskOperation(deps: {
           signal,
         },
       );
-      return { ...output, costUsd, usage };
+      // Moved or edited under the reviewer, no one commit is what it read (mergeGate.ts merges only that one).
+      const after = before && (await committedHead(deps.runGit, cwd));
+      return { ...output, costUsd, usage, headSha: after === before ? before : null };
     },
   });
 }

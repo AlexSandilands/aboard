@@ -14,6 +14,7 @@ import type {
   AskSettingsResult,
   BucketStatus,
   EpicDelivery,
+  ProjectBranches,
   ConnectT3Result,
   GitHostStatus,
   LinkInput,
@@ -37,6 +38,8 @@ import type {
   T3LaunchOptions,
   T3ModelCatalog,
   T3ProjectCandidate,
+  UpdatedProject,
+  UpdateProjectInput,
   TaskDetail,
   TaskLink,
   TerminalInfo,
@@ -239,7 +242,31 @@ export interface Integrations {
    * Sets an epic's delivery. Switching to integration first makes sure its branch (`epic/<n>-<slug>`) is on origin,
    * creating it from origin's default branch and pushing it; a git failure refuses the switch.
    */
-  setEpicDelivery(epicId: string, delivery: EpicDelivery, actor: string): Promise<TaskDetail>;
+  setEpicDelivery(
+    epicId: string,
+    delivery: EpicDelivery,
+    actor: string,
+    opts?: {
+      /** An existing branch to deliver through; null for the board's own; left out keeps what the epic has. */
+      branch?: string | null | undefined;
+      /** The owner at a browser asks (TasksService.setDelivery). */
+      byUser?: boolean;
+    },
+  ): Promise<TaskDetail>;
+  /**
+   * Asks the project's git host, now, that `branch` exists: before it is saved as a target branch, and before work starts
+   * from it. Throws VALIDATION when it isn't there, and the host's own failure when it can't say.
+   */
+  checkTargetBranch(projectId: string, branch: string): Promise<void>;
+  /**
+   * Changes a project (folderProjects.update), asking for its new target branch first as `checkTargetBranch` does. With
+   * another repository the branches are asked of that one, which only a project that names it lets the server read: once
+   * it is saved, a new target is set only when it is there, and the note names it and every branch the project's open
+   * work goes into already that isn't. Nothing starts from or merges into a branch that isn't there.
+   */
+  updateProject(projectId: string, input: UpdateProjectInput): Promise<UpdatedProject>;
+  /** The branches a target can be picked from, as the project's git host has them now. */
+  targetBranches(projectId: string, query: string): Promise<ProjectBranches>;
   /**
    * Models, refs and defaults for starting a T3 Code thread for a task. With `handoffId` the suggested model is that
    * custom hand-off's, for the dialog it opens.

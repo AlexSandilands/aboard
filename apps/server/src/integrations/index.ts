@@ -18,6 +18,7 @@ import {
   providerActive,
   taskLabel,
   epicBranchName,
+  repositoryAddressOf,
   repositoryAt,
   type SailRun,
   type StartSessionInput,
@@ -32,10 +33,12 @@ import {
   tmuxAttachCommand,
   type TaskSummary,
   type LinkStatusReply,
+  taskTarget,
 } from "@repo/contracts";
 import { joinAddressOf } from "../http/addresses.ts";
 import { createWorktreeCleanup } from "../sail/cleanup.ts";
-import { ensureEpicBranch } from "../sail/epicBranch.ts";
+import { assertTargetName, targetFrom } from "../services/targets.ts";
+import { ensureEpicBranch, goneFromOrigin, type EpicBranch } from "../sail/epicBranch.ts";
 import { createSailEngine } from "../sail/engine.ts";
 import { createSailRunner } from "../sail/actions.ts";
 import type { Runner } from "../sail/types.ts";
@@ -49,7 +52,7 @@ import { defaultRunGit } from "./backup/backup.ts";
 import { createTaskStopper } from "./agents/stopTask.ts";
 import { createBucketIntegration } from "./bucket/index.ts";
 import { createBucketStore } from "./bucket/s3.ts";
-import { toAppError } from "./git/gitHost.ts";
+import { toAppError, type GitHost, type HostBranch, type RepoAt } from "./git/gitHost.ts";
 import { createGitHosts, gitHostActions, gitHostIssues } from "./git/gitHosts.ts";
 import { createGithubApp, githubRepositories, projectWanting } from "./git/githubApp.ts";
 import { createGithubHost } from "./git/githubHost.ts";
@@ -60,6 +63,7 @@ import { RUN_TOOLS_PATH, type RunToolsContext } from "../mcp/runTools.ts";
 import { mergeBusy } from "./git/mergeBusy.ts";
 import { createPrMerges } from "./git/prMerge.ts";
 import { createPrPoller } from "./git/prPoller.ts";
+import { createReleaseFinder } from "./git/releasePrs.ts";
 import { messageOf } from "./util.ts";
 import { mergeTaskPr } from "./git/mergeTaskPr.ts";
 import { createHeadlessExecutor } from "./agents/headlessExecutor.ts";
@@ -202,6 +206,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   });
   const hosts = createGitHosts([github]);
   const poller = createPrPoller({
+    findReleases: createReleaseFinder({ services: deps.services, ...(overrides.log ? { log: overrides.log } : {}) }),
     services: deps.services,
     hosts,
     wakeSail: () => sail.wake(),
@@ -501,23 +506,27 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       ...(overrides.log ? { log: overrides.log } : {}),
     });
   /**
-   * On a runner, a task in an epic delivered through an integration branch starts from that branch, made on origin
-   * with this machine's own login when it isn't there yet: the board made it when the epic was set up, but it may
-   * since have been deleted, and the board may be off.
+   * On a runner, readies the branch a task goes into (its target) before work on it starts. An epic's branch the board
+   * made is made again on origin, with this machine's own login, when it has since been deleted. The board makes no
+   * other: with `starts` (the work starts from it), one that is gone refuses the start, as a worktree would come from
+   * this clone's old copy of it, or from the wrong branch.
    */
-  const ensureEpicBranchHere = async (taskId: string | null, stillAllowed?: () => Promise<void>): Promise<void> => {
-    if (taskId) await ensureEpicBranchOf(deps.services().tasks.summary(taskId), stillAllowed);
-  };
-  /** The same for a task read from what came with its run: a Cortex's, which this machine keeps no copy of. */
-  const ensureEpicBranchOf = async (task: TaskSummary, stillAllowed?: () => Promise<void>): Promise<void> => {
-    const s = deps.services();
-    const root = s.projects.get(task.projectId).workspaceRoot;
-    const branch = task.integrationBranch;
-    if (task.kind === "epic" || !branch || !root) return;
-    // The whole of it in the queue: pushing a new branch moves origin's copy here too, and of two starts that find it
-    // missing the second should find it made. The wait can outlast the start's grant (ADR 0048), or the start itself:
-    // `stillAllowed` is asked once its turn comes.
-    await repoGate.run(root, () => ensureEpicBranch(fetchingGit, root, branch, stillAllowed));
+  const readyTarget = async (task: TaskSummary, starts: boolean, stillAllowed?: () => Promise<void>): Promise<void> => {
+    const root = deps.services().projects.get(task.projectId).workspaceRoot;
+    const { branch, boardMade, ...target } = taskTarget(task);
+    if (!branch || !root) return;
+    if (boardMade) {
+      // The whole of it in the queue: pushing a new branch moves origin's copy here too, and of two starts that find it
+      // missing the second should find it made. The wait can outlast the start's grant (ADR 0048), or the start itself:
+      // `stillAllowed` is asked once its turn comes.
+      await repoGate.run(root, () => ensureEpicBranch(fetchingGit, root, branch, stillAllowed));
+    } else if (starts && (await goneFromOrigin(fetchingGit, root, branch))) {
+      throw new AppError(
+        "CONFLICT",
+        `${taskLabel(task)} can't start: ${branch}, ${targetFrom({ ...target, branch, boardMade })}, isn't on origin any more. ` +
+          "Push it again, or choose another target branch",
+      );
+    }
   };
   // Built with the runner host below; only called once a run starts.
   const t3Blocker = createT3Blocker({
@@ -574,7 +583,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const runner: Runner = isRunner
     ? {
         async start(request, update) {
-          await ensureEpicBranchHere(request.run.taskId, request.stillAllowed);
+          const { taskId } = request.run;
+          if (taskId) {
+            const task = deps.services().tasks.summary(taskId);
+            await readyTarget(task, Boolean(request.workspace?.prBase), request.stillAllowed);
+          }
           return machineStarts.start(request, update);
         },
       }
@@ -989,7 +1002,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       },
       // A task's work Cortex sent starts only under a grant it asks for over the connection open then (ADR 0048).
       leases: (job, signal) => startLeaseFor(leaseDeps, job, signal),
-      ensureEpicBranch: ensureEpicBranchOf,
+      readyTarget,
       // The session's state follows its run, which ended without the harness's files changing.
       runEnded: refreshSession,
       runShell: overrides.runShell ?? runShellCommand,
@@ -1014,6 +1027,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         reviewTaskOperation({
           instanceId: deps.config.instanceId,
           runHeadless: overrides.runHeadless ?? createHeadlessReviewer(headless),
+          runGit: overrides.sailGit ?? defaultRunGit,
           cliFor: (provider) => harnessCliSetting(deps.services().settings.get(), provider),
           threadWorkspace: (link) => ownT3.threadWorkspace(link),
         }),
@@ -1082,6 +1096,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       runGit: fetchingGit,
       worktreesDir: deps.config.worktreesDir,
       machine: thisMachine,
+      readyTarget,
       linker: carriedLinker,
       detached: {
         platform: overrides.detachedSessions?.platform ?? process.platform,
@@ -1099,6 +1114,45 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     }),
   };
   let started = false;
+  /** The project's repository and the git host serving it, signed in; `what` is what they are asked for. */
+  const repositoryHost = async (projectId: string, what: string): Promise<{ at: RepoAt; host: GitHost }> => {
+    const project = deps.services().projects.get(projectId);
+    const at = project.repository ? repositoryAt(project.repository) : null;
+    if (!at) {
+      throw new AppError(
+        "VALIDATION",
+        `${project.title} has no repository address, so there is no repository to look for ${what} in`,
+      );
+    }
+    const host = await hosts.resolve(at.host);
+    if (!host) throw new AppError("VALIDATION", `No git host this server knows serves ${at.host}`);
+    return { at, host };
+  };
+  /** Refuses a branch the host doesn't have now, and one it can't answer for: nobody would know until work started. */
+  const existingBranch = async (
+    host: GitHost,
+    at: RepoAt,
+    branch: string,
+  ): Promise<{ defaultBranch: string | null }> => {
+    let found: Awaited<ReturnType<GitHost["findBranch"]>>;
+    try {
+      found = await host.findBranch(at, branch);
+    } catch (error) {
+      throw toAppError(error, `Couldn't check that ${at.repo} has a branch ${branch}: `);
+    }
+    if (!found.exists) {
+      throw new AppError(
+        "VALIDATION",
+        `${at.repo} has no branch ${branch} on ${host.definition.label}. Push it first, or choose one that exists`,
+      );
+    }
+    return { defaultBranch: found.defaultBranch };
+  };
+  /**
+   * The epic branches made since this server started, by epic: one whose delivery wasn't set after all (another switch
+   * came first) is there the next time, and the board's all the same.
+   */
+  const madeBranches = new Set<string>();
   /** Each epic's count of delivery switches asked for: a branch made for an earlier one sets nothing once it is done. */
   const deliverySwitches = new Map<string, number>();
   let warmTimer: NodeJS.Timeout | null = null;
@@ -1361,7 +1415,83 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         { method: input.method },
         actor,
       ),
-    async setEpicDelivery(epicId, delivery, actor) {
+    async checkTargetBranch(projectId, branch) {
+      assertTargetName(branch);
+      const { at, host } = await repositoryHost(projectId, "a target branch");
+      await existingBranch(host, at, branch);
+    },
+    async updateProject(projectId, input) {
+      const s = deps.services();
+      const before = s.projects.get(projectId).repository ?? null;
+      // An address that is none is refused as the change is made (services/projects.ts).
+      const next = input.repository ? repositoryAddressOf(input.repository) : null;
+      if (!next || next === before) {
+        // Without a repository there is none to ask, and the change is refused (services/projects.ts).
+        if (input.targetBranch && input.repository !== null) {
+          await integrations.checkTargetBranch(projectId, input.targetBranch);
+        }
+        return folderProjects.update(projectId, input);
+      }
+      if (input.targetBranch) assertTargetName(input.targetBranch);
+      const boardMade = s.tasks
+        .summaries({ projectId })
+        .filter((t) => t.kind === "epic" && t.status !== "done" && t.integrationBranch && !t.integrationBranchAdopted);
+      const updated = await folderProjects.update(
+        projectId,
+        input.targetBranch ? { ...input, targetBranch: null } : input,
+      );
+      // Another repository, or the same one renamed: what the project's work goes into has to be there too.
+      const wanted = new Map<string, string>();
+      const want = (branch: string | null | undefined, whose: string) => {
+        if (branch && !wanted.has(branch)) wanted.set(branch, whose);
+      };
+      want(input.targetBranch, "the project's target branch, which wasn't set");
+      want(updated.targetBranch, "the project's target branch");
+      for (const task of s.tasks.summaries({ projectId })) {
+        if (task.status === "done") continue;
+        if (task.kind !== "epic") want(task.targetBranch, `${taskLabel(task)}'s target branch`);
+        else if (task.integrationBranchAdopted) want(task.integrationBranch, `epic ${taskLabel(task)}'s branch`);
+      }
+      // Whether that is the same repository renamed can't be told, so the board's own branches there may be others'.
+      const disowned =
+        before !== null && boardMade.length > 0
+          ? `The board can't tell whether ${boardMade.map((t) => `${t.integrationBranch} (epic ${taskLabel(t)}'s)`).join(", ")} in ` +
+            `${next} ${boardMade.length === 1 ? "is the branch" : "are the branches"} it made, so it treats ` +
+            `${boardMade.length === 1 ? "it as one" : "them as ones"} that existed already: Fix PRs doesn't push there, and it isn't made again when it is gone. Link the pull requests of its tasks again by their new address, or the epic doesn't see them merge.`
+          : null;
+      if (wanted.size === 0) return { ...updated, note: [updated.note, disowned].filter(Boolean).join("\n") || null };
+      const missing: string[] = [];
+      let unread: string | null = null;
+      try {
+        const { at, host } = await repositoryHost(projectId, "its target branches");
+        for (const [branch, whose] of wanted) {
+          if (!(await host.findBranch(at, branch)).exists) missing.push(`${branch} (${whose})`);
+          else if (branch === input.targetBranch) s.projects.update(projectId, { targetBranch: branch });
+        }
+      } catch (error) {
+        unread =
+          `The board couldn't check that ${next} has the branches this project's work goes into ` +
+          `(${[...wanted].map(([branch, whose]) => `${branch}: ${whose}`).join("; ")}): ${messageOf(error)}`;
+      }
+      const notes = [
+        updated.note,
+        disowned,
+        missing.length > 0
+          ? `${next} has no branch ${missing.join(", nor ")}. Push it there, or choose another: no work starts from it, or merges into it, until then.`
+          : null,
+        unread,
+      ].filter((note) => note !== null);
+      return { ...s.projects.get(projectId), note: notes.length > 0 ? notes.join("\n") : null };
+    },
+    async targetBranches(projectId, query) {
+      const { at, host } = await repositoryHost(projectId, "a target branch");
+      try {
+        return await host.listBranches(at, query);
+      } catch (error) {
+        throw toAppError(error, `Couldn't read the branches of ${at.repo}: `);
+      }
+    },
+    async setEpicDelivery(epicId, delivery, actor, opts = {}) {
       const s = deps.services();
       const epic = s.tasks.summary(epicId);
       if (epic.kind !== "epic")
@@ -1369,13 +1499,49 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       // The latest switch wins: one made while a branch was still being made isn't undone when that ends.
       const asked = (deliverySwitches.get(epicId) ?? 0) + 1;
       deliverySwitches.set(epicId, asked);
-      const integrate = (branch: string) =>
+      const byUser = opts.byUser === true;
+      const integrate = (branch: string, how: { adopted?: boolean; found?: boolean }) =>
         deliverySwitches.get(epicId) === asked
-          ? s.tasks.setDelivery(epicId, "integration", branch, actor)
+          ? s.tasks.setDelivery(epicId, "integration", branch, actor, { ...how, byUser })
           : s.tasks.detail(epicId);
-      if (delivery === "main") return s.tasks.setDelivery(epicId, "main", null, actor);
+      /** The board's own branch, now that it is there: `created` false when it was before this. */
+      const integrateOwn = (branch: string, created: boolean) => {
+        // By its repository too, which the epic or its project may have changed since.
+        const key = `${epicId}\n${branch}\n${s.projects.get(s.tasks.summary(epicId).projectId).repository ?? ""}`;
+        if (created) madeBranches.add(key);
+        return integrate(branch, { found: !madeBranches.has(key) });
+      };
+      if (delivery === "main") return s.tasks.setDelivery(epicId, "main", null, actor, { byUser });
       // Already on it: nothing to make. A branch kept from an earlier switch is used again.
-      if (epic.delivery === "integration" && epic.integrationBranch) return s.tasks.detail(epicId);
+      const has = epic.delivery === "integration" ? epic.integrationBranch : null;
+      if (has && (opts.branch === undefined || opts.branch === has)) return s.tasks.detail(epicId);
+      if (has && opts.branch === null && !epic.integrationBranchAdopted) return s.tasks.detail(epicId);
+      if (opts.branch) {
+        assertTargetName(opts.branch);
+        const { at, host } = await repositoryHost(epic.projectId, "an epic's branch");
+        const { defaultBranch } = await existingBranch(host, at, opts.branch);
+        if (opts.branch === defaultBranch) {
+          throw new AppError(
+            "VALIDATION",
+            `${opts.branch} is the default branch of ${at.repo}: deliver the epic through pull requests to it instead`,
+          );
+        }
+        const set = integrate(opts.branch, { adopted: true });
+        if (set.integrationBranch !== opts.branch) return set;
+        // Its pull request into the default branch is the epic's, so the epic is Done when that merges. One that can't
+        // be looked for now is found when the first task merges (Merge ready PRs' ensurePr).
+        try {
+          const pr = await host.openPrFrom(at, opts.branch);
+          if (pr && s.tasks.summary(epicId).integrationBranch === opts.branch) {
+            s.links.add(epicId, { value: pr.url }, actor);
+          }
+        } catch (error) {
+          (overrides.log ?? console).warn(
+            `[epic] couldn't look for a pull request from ${opts.branch}: ${messageOf(error)}`,
+          );
+        }
+        return s.tasks.detail(epicId);
+      }
       const project = s.projects.get(epic.projectId);
       const branch = epicBranchName(epic);
       const couldnt = `Couldn't make the epic's branch ${branch}: `;
@@ -1394,12 +1560,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         }
         const host = await hosts.resolve(at.host);
         if (!host) throw new AppError("VALIDATION", `No git host this server knows serves ${at.host}`);
+        let made: HostBranch;
         try {
-          await host.ensureBranch(at, branch);
+          made = await host.ensureBranch(at, branch);
         } catch (error) {
           throw failed(error);
         }
-        return integrate(branch);
+        return integrateOwn(branch, made.created);
       }
       if (!project.workspaceRoot) {
         throw new AppError(
@@ -1407,12 +1574,13 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           `${project.title} has no workspace folder, so there is no repository to make the epic's branch in`,
         );
       }
+      let made: EpicBranch;
       try {
-        await ensureEpicBranch(fetchingGit, project.workspaceRoot, branch);
+        made = await ensureEpicBranch(fetchingGit, project.workspaceRoot, branch);
       } catch (error) {
         throw new AppError("VALIDATION", `${couldnt}${messageOf(error)}`);
       }
-      return integrate(branch);
+      return integrateOwn(branch, made.created);
     },
     testT3: () => t3.test(),
     connectT3: (value) => t3.connect(value),

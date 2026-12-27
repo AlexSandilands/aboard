@@ -93,6 +93,7 @@ describe("machine descriptor", () => {
         "projectIcons",
         "folderRemotes",
         "t3Catalog",
+        "targetBranch",
         "checkouts",
         "t3Projects",
       ],

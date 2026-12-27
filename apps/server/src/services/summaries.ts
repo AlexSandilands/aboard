@@ -10,6 +10,8 @@ import {
   deriveEpicRollup,
   deriveProgress,
   epicBranchMerge,
+  isOfRepository,
+  lastMergeInto,
   START_GRANT_MS,
   START_GRANT_SLACK_MS,
   type PlanPhase,
@@ -22,6 +24,8 @@ import {
   type TaskRelation,
   type TaskReview,
   type TaskSummary,
+  type IntegrationMerge,
+  type TaskLink,
 } from "@repo/contracts";
 import type { Repos } from "../db/repos/index.ts";
 import type { StartGrantRecord } from "../db/repos/holds.ts";
@@ -32,6 +36,7 @@ import type { FindingRecord, ReviewRecord } from "../db/repos/reviews.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import { isUncovered, versionOf } from "./approvals.ts";
 import { loadSettings } from "./settings.ts";
+import { integrationBranchOf } from "./targets.ts";
 
 export interface AssembledTask {
   record: TaskRecord;
@@ -88,10 +93,31 @@ export function taskRef(task: TaskRecord | undefined): TaskRef | null {
   return task ? { id: task.id, number: task.number, numberPrefix: task.numberPrefix, title: task.title } : null;
 }
 
-/** An integration epic's branch, for the epic itself and for its tasks; null otherwise. */
-function integrationBranchOf(record: TaskRecord, parent: TaskRecord | undefined): string | null {
-  const epic = record.kind === "epic" ? record : parent;
-  return epic?.delivery === "integration" ? epic.integrationBranch : null;
+/**
+ * Whether an integration epic's branch has merged (contracts' epicBranchMerge), from `links`, the epic's own. For a
+ * branch that existed already it reads when the epic's work last went in too, off its tasks' pull requests, archived
+ * ones included: a merge before that took only some of it.
+ */
+export function epicMergeOf(repos: Repos, epic: TaskRecord, links: readonly TaskLink[]): IntegrationMerge | null {
+  if (epic.kind !== "epic" || !epic.integrationBranchAdopted) return epicBranchMerge(epic, links);
+  const ofProject = ofProjectsRepository(repos, epic.projectId);
+  return epicBranchMerge(epic, links.filter(ofProject), lastWorkIn(repos, epic, ofProject));
+}
+
+/**
+ * Whether a link is of the project's own repository, for a branch with an ordinary name (`develop`), which any other
+ * repository may have too: with no repository, none is. A branch the board made has the epic's number in its name.
+ */
+function ofProjectsRepository(repos: Repos, projectId: string): (link: TaskLink) => boolean {
+  const repository = repos.projects.get(projectId)?.repository;
+  return (link) => !!repository && link.kind === "pr" && link.ref !== null && isOfRepository(link.ref, repository);
+}
+
+/** When the last of an epic's work merged into its branch; null for none. */
+function lastWorkIn(repos: Repos, epic: TaskRecord, ofProject: (link: TaskLink) => boolean): string | null {
+  if (!epic.integrationBranch) return null;
+  const children = repos.tasks.childrenOf([epic.id]).map((c) => c.id);
+  return lastMergeInto(epic.integrationBranch, repos.links.forTasks(children).map(toLink).filter(ofProject));
 }
 
 /** What was assembled since the database last changed, per board. */
@@ -225,6 +251,11 @@ function assemble(repos: Repos, records: readonly TaskRecord[]): Map<string, Ass
     };
   };
 
+  // Each task's project default, so that a summary alone says where its work goes (taskTarget).
+  const projectTargets = new Map(
+    [...new Set(records.map((r) => r.projectId))].map((id) => [id, repos.projects.get(id)?.targetBranch ?? null]),
+  );
+
   const gated = repos.gated();
   const gateOf = (record: TaskRecord, phases: readonly PlanPhase[]): TaskGate | undefined => {
     if (!gated || record.kind === "epic") return undefined;
@@ -317,9 +348,11 @@ function assemble(repos: Repos, records: readonly TaskRecord[]): Map<string, Ass
       manual: record.manual,
       dueDate: record.dueDate,
       delivery: record.kind === "epic" ? record.delivery : null,
-      integrationBranch: integrationBranchOf(record, record.parentId ? referenced.get(record.parentId) : undefined),
+      ...integrationBranchOf(record, record.parentId ? referenced.get(record.parentId) : undefined),
+      targetBranch: record.targetBranch,
+      projectTargetBranch: projectTargets.get(record.projectId) ?? null,
       workingBranch: record.workingBranch,
-      integrationMerge: epicBranchMerge(record, links),
+      integrationMerge: epicMergeOf(repos, record, links),
       review,
       suggestedModel: record.suggestedModel,
       import: issueImport,

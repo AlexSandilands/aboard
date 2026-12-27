@@ -7,6 +7,7 @@ import { placementTo } from "../../test/sail.ts";
 import { WorktreeHeadError, type RunnerRequest, type RunnerResult } from "../types.ts";
 import { orchestrate } from "./orchestrate.ts";
 import { SAIL_TASK_SESSIONS, sessionWorkspace, taskSessions } from "./taskSessions.ts";
+import { asOwner } from "../../test/signIn.ts";
 import { ownersTask, projectOnMachine } from "../../test/tasks.ts";
 
 /** On Cortex nothing starts on a task its owner hasn't approved: the tests' tasks are the owner's, approved as made. */
@@ -201,7 +202,7 @@ describe("Task sessions", () => {
     const { s, project, ask, pass, on, sessions } = setup();
     const child = ownersTask(s, { projectId: project.id, title: "Form", plan });
     const epic = s.tasks.createEpic({ projectId: project.id, title: "Checkout" }, [child.id], "user");
-    s.tasks.setDelivery(epic.id, "integration", "epic/9-checkout", "user");
+    asOwner(() => s.tasks.setDelivery(epic.id, "integration", "epic/9-checkout", "user"));
     s.tasks.move(child.id, { status: "in_progress" }, "agent");
     on();
     ask(child.id);

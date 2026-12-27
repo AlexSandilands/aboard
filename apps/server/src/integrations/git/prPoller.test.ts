@@ -1,4 +1,4 @@
-import type { PrSnapshot, TaskLink } from "@repo/contracts";
+import type { PrSnapshot, TaskLink, TaskSummary } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultSettings } from "../../test/fixtures.ts";
 import type { GitHost } from "./gitHost.ts";
@@ -70,11 +70,14 @@ function setup(prs: Record<number, Partial<PrSnapshot>>) {
     pollBudgetLow: () => budget.low,
     readSnapshot: (ref: { number: number }) => answer([ref.number]).then(([only]) => only!),
     readSnapshots: (_host: string, _repo: string, numbers: readonly number[]) => answer(numbers),
+    mergesOf: () => Promise.resolve([]),
   } as unknown as GitHost;
   const wakeSail = vi.fn<() => void>();
   const poller = createPrPoller({
     services: () => ({
       settings: { get: () => defaultSettings },
+      // No task here is in an epic, which is all the poller asks of one.
+      tasks: { summary: () => ({ integrationBranch: null }) as TaskSummary },
       links: {
         listByKind: () => links.slice(),
         get: (id) => links.find((l) => l.id === id)!,

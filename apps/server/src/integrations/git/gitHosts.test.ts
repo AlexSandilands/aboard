@@ -28,6 +28,7 @@ function fakeHost(signedIn: string[]): GitHost & { ensured: number } {
     holdsTasks: (h: string) => h === "github.com" || signedIn.includes(h),
     requireSignedIn: async () => {},
     prHead: async () => "abc",
+    prBase: async () => ({ ref: "main", changedAt: null }),
     agentHints: () => ({ checks: "checks" }),
   };
   return host as unknown as GitHost & { ensured: number };

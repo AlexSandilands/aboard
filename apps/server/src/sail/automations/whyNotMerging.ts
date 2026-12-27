@@ -7,22 +7,26 @@ import {
   type SailRun,
   type TaskSummary,
   clockTime,
+  taskTarget,
 } from "@repo/contracts";
 import { autoMergeVerdict } from "../../integrations/git/mergeTaskPr.ts";
 import type { Services } from "../../services/types.ts";
-import { awaitsApproval, headSeenSince, isPrLink, notMergeable, type PrLink } from "../mergeGate.ts";
+import { awaitsApproval, headSeenSince, inOtherRepository, isPrLink, notMergeable, type PrLink } from "../mergeGate.ts";
 import { mergeRuns, prsInto } from "./mergeEpicPrs.ts";
 import { mainRuns } from "./mergeIntoMain.ts";
 
-// Why a task flagged "merge it" isn't merging (docs/features/sail.md#why-merge-it-isnt-merging): the checks that Merge ready PRs
+// Why a task's PR isn't merging (docs/features/sail.md#why-merge-it-isnt-merging): the checks that Merge ready PRs
 // makes, asked for one task, for the panel and get_task. It decides nothing about what merges.
 
 const because = (reason: string, setting: NotMerging["setting"] = null): NotMerging => ({ reason, setting });
 /** Sail won't merge it as it is: the user can by hand, or somebody does `orElse`. */
 const byHand = (reason: string, orElse: string): NotMerging => ({ reason, setting: null, orElse });
 
-/** The switch that keeps Merge ready PRs from merging the task, the widest first. */
-function switchedOff(services: Services, task: TaskSummary, toMain: boolean): NotMerging | null {
+/**
+ * The switch that keeps Merge ready PRs from merging the task, the widest first. `toMain`: it goes into the default
+ * branch, which needs Into main too; a string says why that is so where the task's own target doesn't make it plain.
+ */
+function switchedOff(services: Services, task: TaskSummary, toMain: boolean | string): NotMerging | null {
   if (services.sail.status().paused) return because("Sail is paused", "pause_sail");
   const automation = services.sail.automations().find((a) => a.key === SAIL_MERGE_EPIC_PRS);
   if (!automation) return null;
@@ -35,7 +39,11 @@ function switchedOff(services: Services, task: TaskSummary, toMain: boolean): No
     return because("Merge ready PRs paused itself in this project after failing several times", "merge_ready_prs");
   }
   if (toMain && resolved.config?.intoMain !== true) {
-    return because(`Into main is off${whose(resolved.configSource.intoMain)} in Merge ready PRs`, "merge_ready_prs");
+    const why = typeof toMain === "string" ? `, and ${toMain}` : "";
+    return because(
+      `Into main is off${whose(resolved.configSource.intoMain)} in Merge ready PRs${why}`,
+      "merge_ready_prs",
+    );
   }
   if (resolved.preview) {
     return because(`Merge ready PRs is in Preview${whose(resolved.source)}, so it merges nothing`, "merge_ready_prs");
@@ -66,19 +74,27 @@ function afterTries(link: PrLink, runs: readonly SailRun[], key: string): NotMer
     : null;
 }
 
-function intoMain(services: Services, task: TaskSummary, open: readonly PrLink[], now: number): NotMerging | null {
+/** A task whose work goes into its target branch, or with none into the default one, by Merge ready PRs outside epics. */
+function intoTarget(services: Services, task: TaskSummary, open: readonly PrLink[], now: number): NotMerging | null {
   const verdict = autoMergeVerdict(services, task, now);
   // First what no switch would help with.
   if (verdict.kind === "yours") return because(verdict.reason);
   const link = verdict.link ?? open[0]!;
   const { baseRef, defaultBranch, headOid } = link.snapshot ?? {};
-  if (baseRef && defaultBranch && baseRef !== defaultBranch) {
+  const { branch } = taskTarget(task);
+  // A PR into another branch than a named target is the verdict's to say, above.
+  if (!branch && baseRef && defaultBranch && baseRef !== defaultBranch) {
     return byHand(
       `PR #${link.ref.number} goes into ${baseRef}, and Sail only merges into ${defaultBranch}, the default branch`,
       "change its base",
     );
   }
-  const off = switchedOff(services, task, true);
+  const toDefault = !branch
+    ? true
+    : !defaultBranch
+      ? `the board hasn't read yet whether ${branch} is the default branch`
+      : branch === defaultBranch && `${branch} is the default branch`;
+  const off = switchedOff(services, task, toDefault);
   if (off) return off;
   if (verdict.kind === "wait") return because(verdict.reason);
   const runs = services.sail.runsForTask(task.id, 200);
@@ -117,16 +133,39 @@ function intoEpicBranch(
 }
 
 /**
+ * Its only pull requests are closed, one of them because the branch it went into was deleted (the host closes it then):
+ * nothing merges until there is a new one.
+ */
+function baseDeleted(task: TaskSummary): NotMerging | null {
+  const prs = task.links.filter(isPrLink);
+  if (prs.some((l) => l.snapshot?.state !== "closed")) return null;
+  // Of a branch the task no longer goes into, it says nothing that helps.
+  const link = prs.find((l) => l.snapshot?.baseRefGone && l.snapshot.baseRef === taskTarget(task).branch);
+  if (!link) return null;
+  return because(
+    `PR #${link.ref.number} was closed, as ${link.snapshot?.baseRef}, which it went into, was deleted. ` +
+      "Choose another target branch, or make that one again and open a new pull request",
+  );
+}
+
+/**
  * Why Merge ready PRs isn't merging a task the user flagged for auto-merge, or null when there is nothing to say: the
- * task isn't flagged, has no open pull request, or is about to merge.
+ * task isn't flagged, is done, has no pull request to merge, or is about to merge. Into an epic's branch a task merges
+ * with no flag, so one whose pull request never will as it stands, being another repository's, says that too.
  */
 export function whyNotMerging(services: Services, task: TaskSummary, now: number): NotMerging | null {
-  if (task.kind === "epic" || task.autoMerge !== true || task.archivedAt !== null) return null;
+  if (task.kind === "epic" || task.archivedAt !== null) return null;
+  const target = taskTarget(task);
   const open = task.links.filter(
     (l): l is PrLink => isPrLink(l) && (l.snapshot?.state === "open" || l.snapshot?.state === "draft"),
   );
-  if (open.length === 0) return null;
-  return task.integrationBranch
-    ? intoEpicBranch(services, task, task.integrationBranch, open, now)
-    : intoMain(services, task, open, now);
+  if (task.autoMerge !== true) {
+    if (target.source !== "epic" || task.status !== "review") return null;
+    const elsewhere = open.map((link) => inOtherRepository(services, task, link));
+    return elsewhere.includes(null) || !elsewhere[0] ? null : because(elsewhere[0]);
+  }
+  if (open.length === 0) return task.status === "done" ? null : baseDeleted(task);
+  return target.source === "epic" && target.branch
+    ? intoEpicBranch(services, task, target.branch, open, now)
+    : intoTarget(services, task, open, now);
 }

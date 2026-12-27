@@ -22,7 +22,13 @@ import {
   verifyFilePath,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { StaleReviewError, type PostReviewInput, type ReviewThreadDetail } from "../../integrations/git/gitHost.ts";
+import {
+  StaleBaseError,
+  StaleReviewError,
+  type PostReviewInput,
+  type PrBase,
+  type ReviewThreadDetail,
+} from "../../integrations/git/gitHost.ts";
 import { GithubApiError } from "../../integrations/git/githubApi.ts";
 import { githubAgentHints } from "../../integrations/git/githubHost.ts";
 import { createRepos } from "../../db/repos/index.ts";
@@ -37,7 +43,8 @@ import {
   type RunnerResult,
 } from "../types.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
-import { notMergeable, isPrLink } from "../mergeGate.ts";
+import { notMergeable, isPrLink, type PrLink } from "../mergeGate.ts";
+import { taskPrReviewsAtHead } from "../prReviewers.ts";
 import {
   REVIEW_ATTEMPTS,
   reviewThreadMessage,
@@ -102,10 +109,14 @@ function setup(opts: { baseMergeCheck?: BaseMergeCheck } = {}) {
   let hold: Promise<void> | null = null;
   let usedModel: string | null = null;
   let postError: string | Error | null = null;
+  const reread: string[] = [];
   let runnerError: Error | null = null;
   /** The PR's head on GitHub right now: what the snapshot says, as in the real integration. */
   let live: () => string = () => SHA_A;
   let liveOverride: string | null = null;
+  /** The PR's base on GitHub right now; what the snapshot says unless a test sets it. */
+  let base: PrBase | null = null;
+  let snapshotNow: () => PrSnapshot | null = () => null;
   // The engine's clock runs ahead of the board's, past the settle window after a head move, unless a test sets it.
   let clockOffset = 3 * 60_000;
   /** The task's T3 thread, once a test links one; a nudge reaches it, as the real runner's does. */
@@ -155,6 +166,10 @@ function setup(opts: { baseMergeCheck?: BaseMergeCheck } = {}) {
       return { id, url: `https://github.com/acme/app/pull/7#pullrequestreview-${id}`, headOid, folded: 0 };
     },
     prHead: async () => live(),
+    prBase: async () => base ?? { ref: snapshotNow()?.baseRef ?? null, changedAt: null },
+    rereadPr: async (link) => {
+      reread.push(link.id);
+    },
   };
   const h = createTestHarness({ integrations: { automations: [reviewPrs, fixPrs] } });
   const engine = createSailEngine({
@@ -190,11 +205,11 @@ function setup(opts: { baseMergeCheck?: BaseMergeCheck } = {}) {
   };
   const linkId = () => s.tasks.summary(task.id).links.find((l) => l.kind === "pr")!.id;
   const setPr = (over: Partial<PrSnapshot> = {}) => s.links.setSnapshot(linkId(), snapshot(over));
-  live = () => {
-    if (liveOverride) return liveOverride;
+  snapshotNow = () => {
     const link = s.tasks.summary(task.id).links.find((l) => l.kind === "pr");
-    return (link?.kind === "pr" && link.snapshot?.headOid) || SHA_A;
+    return link?.kind === "pr" ? link.snapshot : null;
   };
+  live = () => liveOverride ?? snapshotNow()?.headOid ?? SHA_A;
   const pass = async () => {
     await engine.pass();
     await engine.idle();
@@ -228,6 +243,7 @@ function setup(opts: { baseMergeCheck?: BaseMergeCheck } = {}) {
     onMachine,
     requests,
     posts,
+    reread,
     linkId,
     setIssues: (next: PrReviewIssue[]) => (issues = next),
     answerWith: (fn: (request: RunnerRequest) => unknown) => (answer = fn),
@@ -240,6 +256,7 @@ function setup(opts: { baseMergeCheck?: BaseMergeCheck } = {}) {
     setLive: (sha: string | null) => {
       liveOverride = sha;
     },
+    setBase: (next: PrBase | null) => (base = next),
     setPr,
     pass,
     turnOn,
@@ -494,6 +511,88 @@ describe("review PRs: triggers", () => {
     expect(runs()).toHaveLength(2);
     expect(requests[1]!.prompt).toContain("review round 2 of 3");
     expect(requests[1]!.label).toBe("Review PRs · PR #7 round 2");
+  });
+
+  it("reviews the same head again, whole, once the PR goes into another branch", async () => {
+    const { s, task, requests, setPr, pass, turnOn, runs, linkId } = setup();
+    turnOn();
+    setPr({ baseRef: "main" });
+    await pass();
+    expect(prReviewOutput(runs()[0]!)).toMatchObject({ headOid: SHA_A, baseRef: "main", handoff: "clean" });
+    const reviews = () => {
+      const link = s.tasks.summary(task.id).links.find((l) => l.id === linkId());
+      return taskPrReviewsAtHead(s, s.tasks.summary(task.id), runs(), link as PrLink);
+    };
+    expect(reviews().combined?.handoff).toBe("clean");
+
+    setPr({ baseRef: "develop" });
+    // The verdict was of another diff: nothing counts until the head is read again.
+    expect(reviews().combined).toBeNull();
+    await pass();
+    await pass();
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.prompt).toContain("review round 2 of 3");
+    expect(requests[1]!.prompt).toContain("the PR went into `main` then and goes into `develop` now");
+    expect(requests[1]!.prompt).toContain("read the whole diff again this round");
+    expect(prReviewOutput(runs()[0]!)).toMatchObject({ headOid: SHA_A, baseRef: "develop" });
+    expect(reviews().combined?.handoff).toBe("clean");
+  });
+
+  it("doesn't count a review that doesn't say what it was read against, on a task with a target branch", async () => {
+    const { s, task, requests, setPr, pass, turnOn, runs } = setup();
+    turnOn();
+    // As a review from before the base was kept.
+    setPr();
+    const link = () => s.tasks.summary(task.id).links.find((l) => l.kind === "pr") as PrLink;
+    const old = { ...link(), snapshot: { ...link().snapshot!, baseRef: "develop" } };
+    await pass();
+    expect(requests).toHaveLength(1);
+    const run = runs()[0]!;
+    const bare = { ...run, output: { ...run.output } };
+    delete bare.output.baseRef;
+    expect(taskPrReviewsAtHead(s, s.tasks.summary(task.id), [bare], old).combined?.handoff).toBe("clean");
+    const targeted = { ...s.tasks.summary(task.id), targetBranch: "develop" };
+    expect(taskPrReviewsAtHead(s, targeted, [bare], old).combined).toBeNull();
+  });
+
+  it("counts nothing for a review whose base was changed while it ran, and reviews against the new one", async () => {
+    const { requests, posts, reread, setPr, pass, turnOn, failPost, runs, linkId } = setup();
+    turnOn();
+    setPr({ baseRef: "main" });
+    failPost(new StaleBaseError("develop", "main"));
+    await pass();
+    expect(posts[0]!.input.base).toEqual({ ref: "main", changedAt: null });
+    // Released: no round used, nothing failed, and the PR is read again before the next pass.
+    expect(runs()[0]).toMatchObject({
+      status: "skipped",
+      needsAttention: false,
+      summary: "PR #7's base branch was changed while it was being reviewed",
+    });
+    expect(prReviewOutput(runs()[0]!)).toBeNull();
+    expect(reread).toEqual([linkId()]);
+    failPost(null);
+    setPr({ baseRef: "develop" });
+    await pass();
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.prompt).toContain("review round 1 of 3");
+    expect(prReviewOutput(runs()[0]!)).toMatchObject({ headOid: SHA_A, baseRef: "develop" });
+  });
+
+  it("compares with the base as it was when the reviewer began, however shortly before that it was changed", async () => {
+    const { requests, posts, setPr, setBase, pass, turnOn, runs } = setup();
+    turnOn();
+    const changedAt = new Date().toISOString();
+    setPr({ baseRef: "develop" });
+    // GitHub already has another base than the board read: nobody reads the wrong diff.
+    setBase({ ref: "main", changedAt });
+    await pass();
+    expect(requests).toHaveLength(0);
+    expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: false });
+    setBase({ ref: "develop", changedAt });
+    await pass();
+    expect(requests).toHaveLength(1);
+    expect(posts.map((p) => p.input.base)).toEqual([{ ref: "develop", changedAt }]);
+    expect(prReviewOutput(runs()[0]!)).toMatchObject({ baseRef: "develop", round: 1 });
   });
 
   it("waits for a review that is still running, and skips it (no failure, no round) if the head moved meanwhile", async () => {

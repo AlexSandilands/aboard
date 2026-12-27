@@ -365,6 +365,11 @@ export const PrReviewRunOutput = z.object({
   prUrl: z.string(),
   /** The PR's head commit the review was posted against, in full: the same value as the snapshot's `headOid`. */
   headOid: z.string(),
+  /**
+   * The branch the PR went into when it was reviewed. A PR moved to another base shows another diff at the same head, so
+   * the verdict no longer holds (`reviewHoldsFor`). Left out by reviews from before it was kept.
+   */
+  baseRef: z.string().optional(),
   /** Which review of the PR this was, counting from 1. */
   round: z.number().int().positive(),
   maxRounds: z.number().int().positive(),
@@ -477,6 +482,23 @@ export function currentPrReview(
 ): PrReviewRunOutput | null {
   const latest = latestPrReview(runs, linkId, slotId);
   return latest && headOid && latest.headOid === headOid ? latest : null;
+}
+
+/** The branch a PR goes into now, for judging whether a review of it still holds. */
+export interface ReviewedBase {
+  ref: string | null | undefined;
+  /**
+   * A review that doesn't say what it was read against doesn't hold. Set for a task with a target branch of its own or
+   * its project's: such a review is from before there were any, when the PR went somewhere else.
+   */
+  mustSay: boolean;
+}
+
+/** Whether a review was read against the branch the PR goes into now. */
+export function reviewHoldsFor(output: Pick<PrReviewRunOutput, "baseRef">, base: ReviewedBase | undefined): boolean {
+  if (!base) return true;
+  if (output.baseRef === undefined) return !base.mustSay;
+  return output.baseRef === base.ref;
 }
 
 type KeyedReviewRun = ReviewRun & Pick<SailRun, "dedupeKey">;
@@ -609,6 +631,8 @@ export function prReviewsAtHead(
   linkId: string,
   headOid: string | null | undefined,
   slots: readonly ResolvedReviewer[],
+  /** Where the PR goes now: a review of this head read against another branch doesn't count. */
+  base?: ReviewedBase,
 ): PrReviewsAtHead {
   if (!headOid || slots.length === 0) return { reviewers: [], pending: [], stopped: [], combined: null };
   const ofLink = runs.filter(
@@ -618,7 +642,9 @@ export function prReviewsAtHead(
     const rounds = reviewerRounds(runs, linkId, slot, headOid);
     const atHead = ofLink.filter((r) => atHeadKey(r.dedupeKey, linkId, slot.id, headOid));
     const review =
-      atHead.map((r) => prReviewOutput(r)).find((o): o is PrReviewRunOutput => o?.headOid === headOid) ?? null;
+      atHead
+        .map((r) => prReviewOutput(r))
+        .find((o): o is PrReviewRunOutput => o?.headOid === headOid && reviewHoldsFor(o, base)) ?? null;
     const newest = atHead[0];
     // A review still queued or running (here, or at an older head the PR has since left) has counted its round
     // already, so it keeps the reviewer expected until it finishes.

@@ -26,7 +26,11 @@ import { canonicalPath } from "../sail/worktrees.ts";
 import { approveDefaultMachine } from "./approvals.ts";
 import type { Core, Effects } from "./core.ts";
 import { isOwner } from "./requester.ts";
+import { assertTargetBranch } from "./targets.ts";
 import type { ProjectRef, ProjectsService } from "./types.ts";
+
+/** The board itself, in the Logbook. */
+const BOARD_ACTOR = "board";
 
 /** True when `key` is `root` or lies inside it (segment-boundary aware). */
 export function isWithinWorkspace(key: string, root: string): boolean {
@@ -309,12 +313,14 @@ const unknownCheckout: MachineCheckoutLookup = () => "unknown";
 export function createProjectsService(
   core: Core,
   hooks: {
+    /** Works an epic's status out again (tasks.ts syncEpicStatus, which can't be imported here: it would be a cycle). */
+    syncEpic: (epicId: string, actor: string, fx: Effects) => void;
     onUnarchived?: (projectId: string) => void;
     onTasksDeleted?: (taskIds: readonly string[]) => void;
     checkout?: MachineCheckoutLookup;
     /** In the cloud: the repository is a project's key, and no folder is named or read. */
     byRepository?: boolean;
-  } = {},
+  },
 ): ProjectsService {
   const { repos } = core;
 
@@ -387,6 +393,39 @@ export function createProjectsService(
       "VALIDATION",
       `"${value}" isn't a repository address: pass its git remote (git remote get-url origin) or github.com/owner/repo`,
     );
+  };
+
+  /**
+   * The project has another repository, or the same one under a new name, which the board can't tell apart: the epic
+   * branches it made were made in the old one, and one of that name in the new may be somebody else's. So they count as
+   * branches that existed already, with none of what the board does to its own. A finished epic stays Done: its pull
+   * request is of the old address.
+   */
+  const disownEpicBranches = (projectId: string, fx: Effects): void => {
+    for (const epic of repos.tasks.list({ projectId, includeArchived: true })) {
+      if (epic.kind !== "epic" || epic.delivery !== "integration" || !epic.integrationBranch) continue;
+      const finished = epic.status === "done" && epic.resolution === null;
+      const next = {
+        ...epic,
+        integrationBranchAdopted: true,
+        integrationMergedAt: epic.integrationMergedAt ?? (finished ? nowIso() : null),
+      };
+      if (epic.integrationBranchAdopted && next.integrationMergedAt === epic.integrationMergedAt) continue;
+      repos.tasks.update(next);
+      fx.task(epic.id);
+      for (const child of repos.tasks.childrenOf([epic.id])) fx.task(child.id);
+    }
+  };
+
+  /**
+   * After the project's repository changed. Only its pull requests say when an epic's branch that existed already has
+   * merged (summaries.ts epicMergeOf), so one read while the project had no address counts once it has it back, and
+   * nothing else may ever look at that epic again.
+   */
+  const syncEpicsByRepository = (projectId: string, fx: Effects): void => {
+    for (const epic of repos.tasks.list({ projectId })) {
+      if (epic.kind === "epic" && epic.integrationBranchAdopted) hooks.syncEpic(epic.id, BOARD_ACTOR, fx);
+    }
   };
 
   const assertRepositoryFree = (address: string | null, selfId?: string) => {
@@ -813,6 +852,7 @@ export function createProjectsService(
           planSkill: null,
           // Its folder's machine is where it runs, fixed.
           runOn: onMachine?.machineId ?? null,
+          targetBranch: null,
           checklist: null,
           position: nextPosition(),
           collapsed: false,
@@ -907,10 +947,31 @@ export function createProjectsService(
           });
         }
         next.runOn = runOnOf(next);
+        if (input.targetBranch !== undefined) next.targetBranch = input.targetBranch;
+        if (!next.repository && next.targetBranch) {
+          if (input.targetBranch) {
+            throw new AppError(
+              "VALIDATION",
+              `${next.title} would have no repository, so ${input.targetBranch} can't be its target branch`,
+            );
+          }
+          // A branch of a repository it no longer has, however it lost it.
+          next.targetBranch = null;
+        }
         if (input.collapsed !== undefined) next.collapsed = input.collapsed;
         if (input.archived !== undefined)
           next.archivedAt = input.archived ? (current.archivedAt ?? next.updatedAt) : null;
         repos.projects.update(next);
+        if ((next.targetBranch ?? null) !== (current.targetBranch ?? null)) {
+          // Asked with its repository as it is now, which the same change may have set.
+          if (next.targetBranch) assertTargetBranch(repos, next.targetBranch, id, null);
+          // Its tasks' summaries say where their work goes.
+          for (const task of repos.tasks.list({ projectId: id })) fx.task(task.id);
+        }
+        if (next.repository !== current.repository) {
+          if (current.repository) disownEpicBranches(id, fx);
+          syncEpicsByRepository(id, fx);
+        }
         keepKeyFolder(current, next);
         fx.project(id);
         // Where its work without a task runs follows its folder's machine or its repository (workPlaces.placeOf): the
@@ -935,6 +996,7 @@ export function createProjectsService(
         const current = repos.projects.get(id);
         if (!current || current.repository || current.workspaceRoot !== workspaceRoot) return;
         repos.projects.update({ ...current, repository: address, updatedAt: nowIso() });
+        syncEpicsByRepository(id, fx);
         fx.project(id);
       });
     },

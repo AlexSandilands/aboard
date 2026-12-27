@@ -1,13 +1,20 @@
-import { EPIC_BRANCH_PREFIX, taskLabel, type MergeMethod, type MergePrInput, type TaskLink } from "@repo/contracts";
+import {
+  taskLabel,
+  taskTarget,
+  type MergeMethod,
+  type MergePrInput,
+  type TaskLink,
+  type TaskTarget,
+} from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import type { MergeClaims } from "../../services/mergeClaims.ts";
 import type { LinksService, TasksService } from "../../services/types.ts";
-import { toAppError, type DefaultBranchMergeInput, type EpicMergeInput, type GitHost } from "./gitHost.ts";
+import { toAppError, type TargetMergeInput, type EpicMergeInput, type GitHost } from "./gitHost.ts";
 import type { GitHosts } from "./gitHosts.ts";
 import { messageOf } from "../util.ts";
 
 // The board's merges, on any git host: the panel's merge button, Sail's merges into an epic's branch and
-// merge_task_pr's into the default branch. The guards here are the board's own; the host only reads and merges.
+// those of a task flagged for auto-merge into its target branch, the default one included. The guards here are the board's own; the host only reads and merges.
 
 /** Sail was about to merge where it never may. Nothing was merged. */
 export class MergeTargetError extends AppError {
@@ -30,39 +37,49 @@ export class AlreadyMergedError extends AppError {
 
 /**
  * The guard on every merge the board makes on its own (docs/decisions/0008-autopilot-engine.md): only into the branch
- * it was asked for. Sail's merges (`into: "epic"`, the default) must go into an epic's integration branch and
- * never into the default branch. merge_task_pr, for a task the user flagged for auto-merge, is the one path that
- * merges into the default branch (`into: "default"`), and only there. Checked against what the host says just before
- * the merge, so a PR retargeted since the last poll is caught.
+ * the board says the task goes into (`target`, contracts' `taskTarget` as it is now), never into whatever the PR happens
+ * to have as its base. `expectedBase` is the base the merge was decided for, and the rest is what the host says just
+ * before the merge, so a PR retargeted, a default branch renamed or a branch deleted since the last poll is caught.
+ * - `into: "epic"` (the default), Sail's merges of an epic's tasks: only the epic's branch, and never the default branch.
+ * - `into: "target"`, a task the user flagged for auto-merge: the target somebody named, or with none the default branch.
+ *   Whether it may go into the default branch is the caller's to ask as well (TargetMergeInput.stillAllowed).
  */
-export function checkSailMergeTarget(target: {
+export function checkSailMergeTarget(check: {
   base: string;
   expectedBase: string;
   defaultBranch: string | null;
-  into?: "epic" | "default";
+  /** False once the host says the base branch was deleted. */
+  baseExists?: boolean;
+  target: Pick<TaskTarget, "branch" | "source">;
+  into?: "epic" | "target";
 }): void {
-  if (target.defaultBranch === null) {
+  const { base, expectedBase, defaultBranch, target } = check;
+  if (defaultBranch === null) {
     throw new MergeTargetError("Can't tell the repository's default branch, so the board won't merge");
   }
-  if (target.into === "default") {
-    if (target.expectedBase !== target.defaultBranch) {
+  if (check.into === "target") {
+    if (target.source === "epic") {
+      throw new MergeTargetError(`The task goes into its epic's branch ${target.branch} now, not ${expectedBase}`);
+    }
+    if (target.branch === null && expectedBase !== defaultBranch) {
       throw new MergeTargetError(
-        `The PR targets ${target.expectedBase}, not the default branch (${target.defaultBranch}): merge_task_pr only merges into the default branch`,
+        `The PR targets ${expectedBase}, not the default branch (${defaultBranch}), and the task has no target branch of its own`,
       );
     }
-    if (target.base !== target.expectedBase) {
-      throw new MergeTargetError(`The PR now merges into ${target.base}, not ${target.expectedBase}`);
+    if (target.branch !== null && expectedBase !== target.branch) {
+      throw new MergeTargetError(`The PR targets ${expectedBase}, but the task goes into ${target.branch} now`);
     }
-    return;
+  } else {
+    if (base === defaultBranch || expectedBase === defaultBranch) {
+      throw new MergeTargetError(`Sail never merges an epic's task into the default branch (${defaultBranch})`);
+    }
+    if (target.source !== "epic" || target.branch !== expectedBase) {
+      throw new MergeTargetError(`${expectedBase} isn't the branch of the task's epic, so Sail won't merge into it`);
+    }
   }
-  if (target.base === target.defaultBranch || target.expectedBase === target.defaultBranch) {
-    throw new MergeTargetError(`Sail never merges into the default branch (${target.defaultBranch})`);
-  }
-  if (!target.expectedBase.startsWith(EPIC_BRANCH_PREFIX)) {
-    throw new MergeTargetError(`Sail only merges into an epic's integration branch, not ${target.expectedBase}`);
-  }
-  if (target.base !== target.expectedBase) {
-    throw new MergeTargetError(`The PR now merges into ${target.base}, not the epic's branch ${target.expectedBase}`);
+  if (base !== expectedBase) throw new MergeTargetError(`The PR now merges into ${base}, not ${expectedBase}`);
+  if (check.baseExists === false) {
+    throw new MergeTargetError(`${base}, the branch the PR goes into, no longer exists`);
   }
 }
 
@@ -94,11 +111,11 @@ export interface PrMerges {
    */
   mergeIntoEpicBranch(link: TaskLink, input: EpicMergeInput): Promise<{ method: MergeMethod }>;
   /**
-   * merge_task_pr's merge of a task's PR into the default branch, at `headOid`, once checkSailMergeTarget (into
-   * "default") passes on what the host says now. Then refreshes the link. Throws MergeTargetError for any other base,
-   * AppError for anything else the host refuses.
+   * The merge of a flagged task's PR into its target branch (merge_task_pr's, and Merge ready PRs'), at `headOid`, once
+   * checkSailMergeTarget (into "target") passes on what the host says now. Then refreshes the link. Throws
+   * MergeTargetError for any other base, AppError for anything else the host refuses.
    */
-  mergeIntoDefaultBranch(link: TaskLink, input: DefaultBranchMergeInput): Promise<void>;
+  mergeIntoTarget(link: TaskLink, input: TargetMergeInput): Promise<void>;
 }
 
 /**
@@ -116,7 +133,7 @@ export const WORKFLOW_REFUSED =
 const CLAIMED_BY = {
   button: "the Merge button",
   epic: "Sail",
-  default: "an auto-merge into the default branch",
+  target: "an auto-merge of the task",
 } as const;
 
 export function createPrMerges(deps: {
@@ -174,11 +191,11 @@ export function createPrMerges(deps: {
   const mergeChecked = async (
     link: TaskLink,
     input: {
-      into: "epic" | "default";
+      into: "epic" | "target";
       base: string;
       headOid: string;
       method?: MergeMethod;
-      stillAllowed?: (() => void) | undefined;
+      stillAllowed?: TargetMergeInput["stillAllowed"];
     },
   ): Promise<{ method: MergeMethod }> => {
     const notHosted = () => new AppError("VALIDATION", `Only a ${kindLabels()} pull request can be merged`);
@@ -189,20 +206,28 @@ export function createPrMerges(deps: {
     let merged: MergeMethod;
     try {
       const target = await host.mergeTarget(pr.ref);
-      checkSailMergeTarget({
-        base: target.base,
-        expectedBase: input.base,
-        defaultBranch: target.defaultBranch,
-        into: input.into,
-      });
+      /** The guard on what the host just said, and the board's own answer, both as they are at the moment of asking. */
+      const checkAllowed = () => {
+        checkSailMergeTarget({
+          base: target.base,
+          expectedBase: input.base,
+          defaultBranch: target.defaultBranch,
+          baseExists: target.baseExists,
+          target: taskTarget(deps.tasks().summary(link.taskId)),
+          into: input.into,
+        });
+        input.stillAllowed?.(target.base === target.defaultBranch);
+      };
+      checkAllowed();
       if (target.state !== "open") throw new AppError("CONFLICT", `The PR is ${target.state}`);
       if (target.headOid !== input.headOid) {
         throw new AppError("CONFLICT", `The PR moved on to ${target.headOid.slice(0, 7)} since it was checked`);
       }
-      // An admin's account may merge past branch rules (a required approval, an out-of-date branch); into the
-      // default branch the board only merges what the host would let anyone merge.
+      // An admin's account may merge past branch rules (a required approval, an out-of-date branch); except into a branch
+      // the board made for an epic, it only merges what the host would let anyone merge.
       const state = target.mergeState ?? "unknown";
-      if (input.into === "default" && !IMMEDIATELY_MERGEABLE.has(state)) {
+      const { boardMade } = taskTarget(deps.tasks().summary(link.taskId));
+      if (!boardMade && !IMMEDIATELY_MERGEABLE.has(state)) {
         const unresolved = pr.snapshot?.unresolvedThreads ?? 0;
         const shown = state.toUpperCase();
         throw new AppError(
@@ -219,7 +244,7 @@ export function createPrMerges(deps: {
         throw new AppError("VALIDATION", "The repository allows no merge method (merge commit, squash or rebase)");
       }
       // Asked immediately before each send, after the host's token is in hand: nothing awaits between it and the merge.
-      merged = await host.mergeAt(pr.ref, target, methods, input.stillAllowed);
+      merged = await host.mergeAt(pr.ref, target, methods, checkAllowed);
     } catch (error) {
       // Show the new head, or the PR merged or closed by hand, so the next check doesn't try the old head again.
       return failed(pr, error);
@@ -273,10 +298,10 @@ export function createPrMerges(deps: {
         mergeChecked(link, { into: "epic", base: input.base, headOid: input.headOid }),
       );
     },
-    async mergeIntoDefaultBranch(link, input) {
-      await claimed(link, CLAIMED_BY.default, () =>
+    async mergeIntoTarget(link, input) {
+      await claimed(link, CLAIMED_BY.target, () =>
         mergeChecked(link, {
-          into: "default",
+          into: "target",
           base: input.base,
           headOid: input.headOid,
           method: input.method,

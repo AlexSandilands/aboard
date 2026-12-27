@@ -2,6 +2,7 @@ import { awaitingBranchMerge, epicBranchName, type PlanInput } from "@repo/contr
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../errors.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { asOwner } from "../test/signIn.ts";
 
 const plan = (...titles: string[]): PlanInput => ({
   phases: [{ title: "Build", steps: titles.map((title) => ({ title })) }],
@@ -635,6 +636,32 @@ describe("integration epics", () => {
     expect(s.tasks.summary(epic.id).status).toBe("done");
   });
 
+  it("is Done once its project has its repository back, when its release merged while it had none", () => {
+    const repository = "github.com/acme/app";
+    const folder = "/code/app";
+    for (const filled of [false, true]) {
+      // A machine's own server is the one that reads a folder's address by itself.
+      const { services: s } = createTestHarness(filled ? { role: "runner" } : {});
+      const project = s.projects.create({ title: "App", repository, ...(filled ? { workspaceRoot: folder } : {}) });
+      const epic = s.tasks.create({ projectId: project.id, title: "Checkout", kind: "epic" });
+      asOwner(() => s.tasks.setDelivery(epic.id, "integration", "develop", "user", { adopted: true, byUser: true }));
+      const task = s.tasks.create({ projectId: project.id, title: "A", epicId: epic.id, plan: plan("a") });
+      const merged = (taskId: string, n: number, headRef: string, baseRef: string) => {
+        const link = s.links.add(taskId, { value: `https://${repository}/pull/${n}` }, "user");
+        const mergedAt = `2026-10-01T10:0${n}:00.000Z`;
+        s.links.setSnapshot(link.id, { ...snapshot("merged", headRef), baseRef, defaultBranch: "main", mergedAt });
+      };
+      merged(task.id, 1, "feat/a", "develop");
+      s.tasks.move(task.id, { status: "done" }, "user");
+      s.projects.update(project.id, { repository: null });
+      merged(epic.id, 2, "develop", "main");
+      expect(s.tasks.summary(epic.id)).toMatchObject({ status: "review", integrationMerge: { merged: false } });
+      if (filled) s.projects.fillRepository(project.id, folder, repository);
+      else s.projects.update(project.id, { repository });
+      expect(s.tasks.summary(epic.id)).toMatchObject({ status: "done", integrationMerge: { merged: true } });
+    }
+  });
+
   it("is Done when marked merged by moving it to Done", () => {
     const { s, epic } = finished();
     s.tasks.move(epic.id, { status: "done" }, "user");
@@ -670,7 +697,7 @@ describe("integration epics", () => {
     expect(s.tasks.summary(epic.id)).toMatchObject({ status: "done", integrationMerge: null });
     s.tasks.setDelivery(epic.id, "main", null, "user");
     expect(s.tasks.summary(epic.id)).toMatchObject({ status: "done", integrationMerge: null });
-    s.tasks.setDelivery(epic.id, "integration", "epic/5-main", "user");
+    s.tasks.setDelivery(epic.id, "integration", "epic/5-main", "user", { byUser: true });
     expect(s.tasks.summary(epic.id).status).toBe("review");
   });
 
@@ -690,11 +717,20 @@ describe("integration epics", () => {
   });
 
   it("clears a merge marked by hand when the delivery changes, and re-derives the epic", () => {
-    const { s, epic, branch } = finished();
+    const { s, epic, a, b, branch } = finished();
     s.tasks.move(epic.id, { status: "done" }, "user");
     // Same branch again is a no-op, so the mark stays.
     s.tasks.setDelivery(epic.id, "integration", branch, "user");
     expect(s.tasks.summary(epic.id).status).toBe("done");
+    // Its tasks' work is on this branch, so the epic can't leave it.
+    expect(() => s.tasks.setDelivery(epic.id, "integration", "epic/99-elsewhere", "user")).toThrow(/already started/);
+    expect(s.tasks.summary(epic.id).status).toBe("done");
+    // Closed without any work on the branch, nothing holds it there.
+    for (const task of [a, b]) {
+      s.tasks.move(task.id, { status: "planned" }, "user");
+      s.tasks.close(task.id, { resolution: "wont_do" }, "user");
+    }
+    s.tasks.move(epic.id, { status: "done" }, "user");
     s.tasks.setDelivery(epic.id, "integration", "epic/99-elsewhere", "user");
     expect(s.tasks.summary(epic.id)).toMatchObject({ status: "review", integrationMerge: { merged: false } });
   });

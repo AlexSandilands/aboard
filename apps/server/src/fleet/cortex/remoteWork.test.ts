@@ -361,7 +361,7 @@ describe("a run that ends while its epic's branch waits its turn in the reposito
     const { board, runner, project, task, there } = h;
     asOwner(() => {
       const epic = board.services.tasks.createEpic({ projectId: project.id, title: "Checkout" }, [task.id], "user");
-      board.services.tasks.setDelivery(epic.id, "integration", BRANCH, "user");
+      board.services.tasks.setDelivery(epic.id, "integration", BRANCH, "user", { byUser: true });
     });
     const gate = runner.integrations.runnerHost.repoGate;
     const checkout = there().workspaceRoot!;

@@ -15,7 +15,7 @@ import {
   taskShortUrl,
   workingBranchLine,
 } from "./handoff.ts";
-import type { TaskLink } from "./schemas.ts";
+import type { TaskLink, TaskSummary } from "./schemas.ts";
 import { EMPTY_MODEL_TIERS, type SuggestedModel } from "./providers/modelTiers.ts";
 
 const task = { id: "abc-123", number: 9, title: "Hand tasks to agents" };
@@ -271,15 +271,27 @@ describe("follow-up prompt", () => {
 
   it("points at the epic's branch while the code is only there", () => {
     const prompt = taskHandoffPrompt({
-      task: { ...done, parent: { id: "e", number: 3, title: "Epic" } },
+      task: { ...done, parent: { id: "e", number: 3, title: "Epic" }, integrationBranch: "epic/3-epic" },
       boardUrl: "http://x",
       mode: "followup",
-      epicBranch: "epic/3-epic",
+      codeBranch: "epic/3-epic",
     });
     expect(prompt).toContain("integration branch `epic/3-epic` of epic #3");
     expect(prompt).toContain("`origin/epic/3-epic`");
     expect(prompt).toContain("open a pull request against `epic/3-epic` (`gh pr create --base epic/3-epic`)");
     expect(prompt).not.toContain("on the default branch,");
+  });
+
+  it("points at the target branch while the code is only there", () => {
+    const prompt = taskHandoffPrompt({
+      task: { ...done, targetBranch: "develop" },
+      boardUrl: "http://x",
+      mode: "followup",
+      codeBranch: "develop",
+    });
+    expect(prompt).toContain("It merged into `develop`, its target branch");
+    expect(prompt).toContain("(`gh pr create --base develop`)");
+    expect(prompt).not.toContain("epic");
   });
 
   it("says when the board linked the session or thread", () => {
@@ -413,6 +425,27 @@ describe("suggestEpicsPrompt", () => {
   });
 });
 
+describe("a target branch in the prompts", () => {
+  const work = (target: Partial<TaskSummary>) =>
+    taskHandoffPrompt({ task: { ...task, kind: "task", ...target }, boardUrl: "http://x", mode: "work" });
+
+  it("says where the work starts and where its pull request goes, and what decided it", () => {
+    const own = work({ targetBranch: "release/2.1", projectTargetBranch: "develop" });
+    expect(own).toContain("This task's target branch is `release/2.1`: start from `origin/release/2.1`");
+    expect(own).toContain("`gh pr create --base release/2.1`");
+    expect(own).not.toContain("develop");
+    expect(work({ projectTargetBranch: "develop" })).toContain("This project's work goes into `develop`: start from");
+    expect(work({})).not.toContain("--base");
+  });
+
+  it("goes before the epic's branch, and never promises that Sail merges", () => {
+    const own = work({ targetBranch: "develop", integrationBranch: "epic/4-checkout" });
+    expect(own).not.toContain("epic/4-checkout");
+    expect(own).not.toContain("Sail merges");
+    expect(own).toContain("Don't merge it yourself.");
+  });
+});
+
 describe("integration branch delivery in the prompts", () => {
   const inEpic = {
     ...task,
@@ -451,6 +484,28 @@ describe("integration branch delivery in the prompts", () => {
     expect(unchosen).toContain("If epic_overview says the epic's delivery isn't chosen, ask me");
     const main = taskHandoffPrompt({ task: { ...epic, delivery: "main" }, boardUrl: "http://x", mode: "orchestrate" });
     expect(main).not.toContain("integration branch");
+  });
+
+  it("tells the orchestrator where tasks go that don't follow the epic, whichever way it is delivered", () => {
+    const epic = { ...task, kind: "epic" as const };
+    const told = (over: Partial<typeof epic> & Record<string, unknown>) =>
+      taskHandoffPrompt({ task: { ...epic, ...over }, boardUrl: "http://x", mode: "orchestrate" });
+    for (const over of [
+      { delivery: null },
+      { delivery: "main" as const },
+      { delivery: "integration" as const, integrationBranch: "epic/9-hand" },
+    ]) {
+      expect(told(over)).toContain(
+        "A task whose get_task has a `Target:` line goes into the branch that names instead",
+      );
+    }
+    expect(told({ delivery: "main" })).toContain("Each task starts from the default branch");
+    expect(told({ delivery: "main", projectTargetBranch: "develop" })).toContain(
+      "Each task starts from `origin/develop`, this project's target branch,",
+    );
+    // The epic's branch comes before the project's.
+    const both = told({ delivery: "integration", integrationBranch: "epic/9-hand", projectTargetBranch: "develop" });
+    expect(both).not.toContain("origin/develop");
   });
 });
 

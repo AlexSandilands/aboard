@@ -27,15 +27,15 @@ describe("new session dialog", () => {
     expect(initialWhere({ isRepo: false, defaultBaseRef: null })).toEqual({ mode: "current" });
   });
 
-  it("starts a task of an integration epic from its epic's branch, origin's copy first", () => {
+  it("starts a task from its target branch, origin's copy first", () => {
     const repo = { isRepo: true, defaultBaseRef: "main", branches: ["main", "epic/x", "origin/epic/x"] };
     expect(initialWhere(repo, "epic/x")).toEqual({ mode: "new_worktree", baseRef: "origin/epic/x" });
     expect(initialWhere({ ...repo, branches: ["main", "epic/x"] }, "epic/x")).toEqual({
       mode: "new_worktree",
       baseRef: "epic/x",
     });
-    // A branch that isn't there yet falls back to the default.
-    expect(initialWhere(repo, "epic/gone")).toEqual({ mode: "new_worktree", baseRef: "main" });
+    // One this folder hasn't fetched is asked of origin: the default branch would be the wrong place to start.
+    expect(initialWhere(repo, "develop")).toEqual({ mode: "new_worktree", baseRef: "origin/develop" });
   });
 
   it("needs a branch before a worktree can be made", () => {

@@ -29,6 +29,8 @@ interface ReviewRow {
   reviewer: string | null;
   skill: string | null;
   head_sha: string | null;
+  target_branch: string | null;
+  round_named: number;
   summary: string | null;
   error: string | null;
   nudged_at: string | null;
@@ -66,6 +68,8 @@ const toReview = (r: ReviewRow): ReviewRecord => ({
   reviewer: r.reviewer,
   skill: r.skill,
   headSha: r.head_sha,
+  targetBranch: r.target_branch,
+  roundNamed: r.round_named === 1,
   summary: r.summary,
   error: r.error,
   nudgedAt: r.nudged_at,
@@ -85,6 +89,8 @@ const toReviewRow = (r: ReviewRecord): ReviewRow => ({
   reviewer: r.reviewer,
   skill: r.skill,
   head_sha: r.headSha,
+  target_branch: r.targetBranch ?? null,
+  round_named: r.roundNamed ? 1 : 0,
   summary: r.summary,
   error: r.error,
   nudged_at: r.nudgedAt,

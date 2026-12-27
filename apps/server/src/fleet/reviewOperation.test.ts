@@ -1,16 +1,19 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
+import { removeFolder } from "../test/removeFolder.ts";
 import { asOwner } from "../test/signIn.ts";
 import type { HeadlessJob } from "../integrations/agents/headlessReview.ts";
 import { reviewOnMachine } from "./cortex/reviewOnMachine.ts";
 
-const stops: Array<() => void> = [];
-afterEach(() => {
-  for (const stop of stops.splice(0)) stop();
+const stops: Array<() => void | Promise<void>> = [];
+afterEach(async () => {
+  // Newest first: a pair of servers lets go of the folders made before it.
+  for (const stop of stops.splice(0).toReversed()) await stop();
 });
 
 const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
@@ -71,6 +74,51 @@ describe("a board review of a task on a machine", () => {
     expect(stopped.stopped).toEqual(["a review"]);
     // Ended, not left to run on in the task's worktree once the job is given up on.
     expect(active).toBe(false);
+  });
+
+  it("says which commit it read, unless the worktree held something uncommitted or moved meanwhile", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "review-head-"));
+    stops.push(() => removeFolder(folder));
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, encoding: "utf8" }).trim();
+    const commit = (name: string) => {
+      writeFileSync(join(folder, name), name);
+      git("add", ".");
+      git("-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", name);
+      return git("rev-parse", "HEAD");
+    };
+    git("init", "-q");
+    const head = commit("a.txt");
+    let during = (): void => {};
+    const runHeadless = () => {
+      during();
+      return Promise.resolve({ summary: "Clean", findings: [], costUsd: null });
+    };
+    const pair = await createBoardAndRunner({ runner: { log: { info() {}, warn() {} }, runHeadless } });
+    stops.push(pair.stop);
+    const { board, runner, machine } = pair;
+    const s = board.services;
+    const project = asOwner(() => s.projects.create({ title: "Notes", onMachine: { machineId: machine.id, folder } }));
+    const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan, sail: true }));
+    await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
+    const session = { harness: "claude-code" as const, sessionId: randomUUID(), cwd: folder };
+    s.links.add(
+      task.id,
+      { agentSession: { ...session, machine: { id: runner.instanceId, name: "engine" } } },
+      "claude",
+    );
+    const review = (id: string) =>
+      reviewOnMachine(board.integrations.remoteWork)(
+        machine.id,
+        s.tasks.summary(task.id),
+        { provider: "claude-code", model: null, effort: null, prompt: "Review" },
+        { id, images: [] },
+      );
+    expect((await review("round1")).headSha).toBe(head);
+    during = () => void commit("b.txt");
+    expect((await review("round2")).headSha).toBeNull();
+    during = () => {};
+    writeFileSync(join(folder, "a.txt"), "edited");
+    expect((await review("round3")).headSha).toBeNull();
   });
 
   it("answers no review of a task stopped after its machine finished reviewing it", async () => {

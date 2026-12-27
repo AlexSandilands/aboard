@@ -28,8 +28,11 @@ describe("the launch dialog for a task of an integration epic", () => {
     });
   });
 
-  it("follows T3's settings when the branch isn't listed, or the task has none", () => {
-    expect(initialWorkspaceChoice(options, "epic/9-other")).toEqual({ mode: "current", ref: null });
+  it("asks T3 for origin's copy of a branch it didn't list, never for the default branch instead", () => {
+    expect(initialWorkspaceChoice(options, "develop")).toEqual({ mode: "new_worktree", ref: "origin/develop" });
+  });
+
+  it("follows T3's settings for a task of the default branch", () => {
     expect(initialWorkspaceChoice(options)).toEqual({ mode: "current", ref: null });
   });
 });

@@ -95,9 +95,16 @@ export const registerReviewTools: ToolRegistrar = (server, { services, ctx, acto
           .int()
           .positive()
           .optional()
-          .describe("The round from your brief. Defaults to the open round."),
+          .describe(
+            "The round from your brief. Always pass it: Sail merges into a target branch only after a review that names its round. Defaults to the open round.",
+          ),
         summary: z.string().optional().describe("One paragraph: overall verdict and the main risks."),
-        headSha: z.string().optional().describe("Output of `git rev-parse HEAD` when you reviewed."),
+        headSha: z
+          .string()
+          .optional()
+          .describe(
+            "Output of `git rev-parse HEAD` when you reviewed. Always pass it: Sail merges only the reviewed commit into a target branch.",
+          ),
         findings: z.array(findingField),
         actor: actorField,
       },

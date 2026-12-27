@@ -9,7 +9,8 @@ import {
   parseProjectScope,
   epicBranchName,
   startedEpicTasks,
-  unmergedEpicBranch,
+  codeBranch,
+  lastMergeInto,
   deriveAttention,
   sessionHealth,
   isRunningSession,
@@ -595,6 +596,50 @@ describe("epicBranchMerge", () => {
     const open = epicBranchMerge(epic, [pr("draft", branch, 4)]);
     expect(open).toEqual({ merged: false, by: null, pr: { host: "github.com", repo: "o/r", number: 4 } });
     expect(epicBranchMerge(epic, [pr("merged", branch, 4)])).toEqual({ merged: true, by: "pr", pr: open!.pr });
+    // A fork's branch of the same name isn't the epic's.
+    const fork = pr("merged", branch, 5) as Extract<TaskLink, { kind: "pr" }>;
+    fork.snapshot!.isCrossRepository = true;
+    expect(epicBranchMerge(epic, [fork])).toEqual({ merged: false, by: null, pr: null });
+  });
+
+  describe("on a branch that existed already", () => {
+    const adopted = { ...epic, integrationBranchAdopted: true };
+    const at = (state: PrSnapshot["state"], number: number, over: Partial<PrSnapshot> = {}): TaskLink => {
+      const link = pr(state, branch, number) as Extract<TaskLink, { kind: "pr" }>;
+      return { ...link, snapshot: { ...link.snapshot!, baseRef: "main", defaultBranch: "main", ...over } };
+    };
+    const [before, after] = ["2026-10-01T10:00:00Z", "2026-10-03T10:00:00Z"];
+    const workIn = "2026-10-02T10:00:00Z";
+
+    it("counts a merge only once the last of the epic's work had gone in", () => {
+      const earlier = at("merged", 4, { mergedAt: before });
+      expect(epicBranchMerge(adopted, [earlier], workIn)).toMatchObject({ merged: false, pr: { number: 4 } });
+      expect(epicBranchMerge(adopted, [earlier, at("open", 9)], workIn)).toMatchObject({
+        merged: false,
+        pr: { number: 9 },
+      });
+      const release = at("merged", 9, { mergedAt: after });
+      expect(epicBranchMerge(adopted, [earlier, release], workIn)).toMatchObject({ merged: true, pr: { number: 9 } });
+      // More work went in after that release: it takes another one.
+      expect(epicBranchMerge(adopted, [earlier, release], "2026-10-04T10:00:00Z")?.merged).toBe(false);
+      // With none of the epic's work seen going in, nothing says what the merge took.
+      expect(epicBranchMerge(adopted, [release], null)?.merged).toBe(false);
+      expect(epicBranchMerge({ ...epic }, [earlier], workIn)?.merged).toBe(true);
+    });
+
+    it("leaves out its pull requests into any other branch than the default one", () => {
+      const elsewhere = at("merged", 5, { mergedAt: after, baseRef: "staging" });
+      expect(epicBranchMerge(adopted, [elsewhere], workIn)).toEqual({ merged: false, by: null, pr: null });
+      const open = at("open", 6, { baseRef: "staging" });
+      expect(epicBranchMerge(adopted, [open], workIn)?.pr).toBeNull();
+    });
+
+    it("reads when the epic's work last went in off its tasks' pull requests", () => {
+      const into = (number: number, baseRef: string, mergedAt: string) => at("merged", number, { baseRef, mergedAt });
+      const links = [into(1, branch, workIn), into(2, branch, before), into(3, "main", after), at("open", 4)];
+      expect(lastMergeInto(branch, links)).toBe(workIn);
+      expect(lastMergeInto("release/2", links)).toBeNull();
+    });
   });
 
   it("ignores PRs from other branches, and a closed one that never merged", () => {
@@ -663,15 +708,119 @@ describe("epic delivery helpers", () => {
     expect(started.map((c) => c.id)).toEqual(["2", "3"]);
   });
 
+  it("counts no task that goes elsewhere, nor a person's to-do, as started on the epic's delivery", () => {
+    const started = startedEpicTasks([
+      child("1", "in_progress", { targetBranch: "release/2" }),
+      child("2", "in_progress", { manual: true }),
+      child("3", "review", { targetBranch: null, manual: false }),
+    ]);
+    expect(started.map((c) => c.id)).toEqual(["3"]);
+  });
+
   it("finds a Done task's code on its epic's branch only until that branch merges", () => {
     const task = { kind: "task" as const, status: "done" as const, resolution: null, integrationBranch: "epic/3-x" };
     const open = { integrationMerge: { merged: false, by: null, pr: null } };
-    expect(unmergedEpicBranch(task, open)).toBe("epic/3-x");
-    expect(unmergedEpicBranch(task, { integrationMerge: { merged: true, by: "manual", pr: null } })).toBeNull();
-    expect(unmergedEpicBranch(task, undefined)).toBeNull();
-    expect(unmergedEpicBranch({ ...task, status: "review" }, open)).toBeNull();
-    expect(unmergedEpicBranch({ ...task, resolution: "wont_do" }, open)).toBeNull();
-    expect(unmergedEpicBranch({ ...task, integrationBranch: null }, open)).toBeNull();
+    expect(codeBranch(task, open)).toBe("epic/3-x");
+    expect(codeBranch(task, { integrationMerge: { merged: true, by: "manual", pr: null } })).toBeNull();
+    expect(codeBranch(task, undefined)).toBeNull();
+    expect(codeBranch({ ...task, status: "review" }, open)).toBeNull();
+    expect(codeBranch({ ...task, resolution: "wont_do" }, open)).toBeNull();
+    expect(codeBranch({ ...task, integrationBranch: null }, open)).toBeNull();
+    // Its own target wins over the epic's branch, so the epic's merge says nothing about it.
+    expect(codeBranch({ ...task, targetBranch: "develop" }, open)).toBeNull();
+  });
+
+  it("finds a Done task's code on its target branch until that branch merges into the default one", () => {
+    const merged = (over: Partial<PrSnapshot>): TaskLink =>
+      ({
+        kind: "pr",
+        snapshot: {
+          state: "merged",
+          baseRef: "develop",
+          defaultBranch: "main",
+          mergedAt: "2026-10-02T10:00:00Z",
+          ...over,
+        },
+      }) as TaskLink;
+    const task = {
+      kind: "task" as const,
+      status: "done" as const,
+      resolution: null,
+      integrationBranch: null,
+      targetBranch: "develop" as string | null,
+      links: [merged({})],
+    };
+    expect(codeBranch(task, null)).toBe("develop");
+    expect(codeBranch({ ...task, targetBranch: null, projectTargetBranch: "develop" }, null)).toBe("develop");
+    expect(codeBranch({ ...task, targetBranch: null }, null)).toBeNull();
+    expect(codeBranch({ ...task, status: "review" }, null)).toBeNull();
+    expect(codeBranch({ ...task, resolution: "duplicate" }, null)).toBeNull();
+    expect(codeBranch({ ...task, links: [merged({ reachedDefaultAt: "2026-10-03T10:00:00Z" })] }, null)).toBeNull();
+    // The target is the default branch by another way, or the base went unread.
+    expect(codeBranch({ ...task, links: [merged({ defaultBranch: "develop" })] }, null)).toBeNull();
+    expect(codeBranch({ ...task, links: [merged({ defaultBranch: undefined })] }, null)).toBeNull();
+    // The last one merged says where the work is now.
+    const later = merged({ baseRef: "main", mergedAt: "2026-10-05T10:00:00Z" });
+    expect(codeBranch({ ...task, links: [later, merged({})] }, null)).toBeNull();
+    expect(codeBranch({ ...task, links: [merged({ tookWork: true, baseRef: "main" }), merged({})] }, null)).toBeNull();
+    // Into where the task goes, whatever else merged later.
+    const docs = merged({ baseRef: "docs", mergedAt: "2026-10-05T10:00:00Z" });
+    expect(codeBranch({ ...task, links: [merged({}), docs] }, null)).toBe("develop");
+
+    // Another repository's merge says nothing of it, unless it was noted as taking the work there.
+    const other = {
+      ...merged({ baseRef: "main", mergedAt: "2026-10-05T10:00:00Z" }),
+      ref: { host: "github.com", repo: "o/docs", number: 3 },
+    } as TaskLink;
+    const own = { ...merged({}), ref: { host: "github.com", repo: "o/r", number: 1 } } as TaskLink;
+    expect(codeBranch({ ...task, links: [own, other] }, null, "github.com/o/r")).toBe("develop");
+    expect(codeBranch({ ...task, links: [other] }, null, "github.com/o/r")).toBeNull();
+    expect(codeBranch({ ...task, links: [own] }, null, null)).toBeNull();
+    expect(codeBranch({ ...task, links: [merged({ tookWork: true })] }, null, null)).toBe("develop");
+
+    // The merge that took the work is what counts, not where the settings send the task since.
+    const took = merged({ tookWork: true });
+    expect(codeBranch({ ...task, targetBranch: null, links: [took] }, null)).toBe("develop");
+    expect(codeBranch({ ...task, targetBranch: "release/2", links: [docs, took] }, null)).toBe("develop");
+    // One merged straight into the default branch isn't on its epic's branch, and one there is until the epic merges.
+    const inEpic = { ...task, targetBranch: null, integrationBranch: "epic/3-x" };
+    const open = { integrationMerge: { merged: false, by: null, pr: null } };
+    expect(codeBranch({ ...inEpic, links: [merged({ tookWork: true, baseRef: "main" })] }, open)).toBeNull();
+    const intoEpic = { ...inEpic, links: [merged({ tookWork: true, baseRef: "epic/3-x" })] };
+    expect(codeBranch(intoEpic, open)).toBe("epic/3-x");
+    expect(codeBranch(intoEpic, { integrationMerge: { merged: true, by: "manual", pr: null } })).toBeNull();
+    // Out of the epic since, its branch is a branch like any other.
+    expect(codeBranch({ ...intoEpic, integrationBranch: null }, null)).toBe("epic/3-x");
+  });
+
+  it("keeps a released task off its epic's branch when more goes in after, on a branch that existed already", () => {
+    const pr = (repo: string, over: Partial<PrSnapshot>) =>
+      ({
+        kind: "pr",
+        ref: { host: "github.com", repo, number: 1 },
+        snapshot: { state: "merged", baseRef: "develop", defaultBranch: "main", ...over },
+      }) as TaskLink;
+    const at = (day: number) => `2026-10-0${day}T10:00:00Z`;
+    const taskIn = (day: number, over: Partial<PrSnapshot> = {}) => ({
+      kind: "task" as const,
+      status: "done" as const,
+      resolution: null,
+      integrationBranch: "develop",
+      integrationBranchAdopted: true,
+      links: [pr("o/r", { mergedAt: at(day), tookWork: true, ...over })],
+    });
+    const release = (repo: string, over: Partial<PrSnapshot> = {}) =>
+      pr(repo, { headRef: "develop", baseRef: "main", mergedAt: at(3), ...over });
+    const waiting = (...links: TaskLink[]) => ({ integrationMerge: { merged: false, by: null, pr: null }, links });
+    expect(codeBranch(taskIn(1), waiting(release("O/R")))).toBeNull();
+    expect(codeBranch(taskIn(5), waiting(release("o/r")))).toBe("develop");
+    expect(codeBranch(taskIn(1), waiting(release("o/other"), release("o/r", { isCrossRepository: true })))).toBe(
+      "develop",
+    );
+    // The release was never linked on the epic: the poller found it.
+    expect(codeBranch(taskIn(1, { reachedDefaultAt: at(3) }), waiting())).toBeNull();
+    // The board's own branch merges once, for all of it.
+    expect(codeBranch({ ...taskIn(1), integrationBranchAdopted: false }, waiting(release("o/r")))).toBe("develop");
   });
 });
 

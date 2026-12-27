@@ -125,12 +125,19 @@ describe("absentSettings", () => {
   it("has of a project's settings only what the project it would open has", () => {
     const shown = (project: ServerFacts["project"], canManage = true) => {
       const ids = absentSettings(facts({ project, boards: { canManage } }));
-      return ["general.on-machine", "general.repository", "general.run-on", "checks", "danger-zone.move"].filter(
-        (id) => !ids.has(`project.${id}`),
-      );
+      return [
+        "general.on-machine",
+        "general.repository",
+        "general.target-branch",
+        "general.run-on",
+        "checks",
+        "danger-zone.move",
+      ].filter((id) => !ids.has(`project.${id}`));
     };
     const always = ["general.repository", "checks", "danger-zone.move"];
-    expect(shown({ project: repository, general: false }).sort()).toEqual([...always, "general.run-on"].sort());
+    expect(shown({ project: repository, general: false }).sort()).toEqual(
+      [...always, "general.run-on", "general.target-branch"].sort(),
+    );
     expect(shown({ project: folder, general: false }).sort()).toEqual([...always, "general.on-machine"].sort());
     expect(shown({ project: neither, general: false })).toEqual([
       "general.on-machine",
