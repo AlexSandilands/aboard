@@ -455,12 +455,12 @@ The server runs no agent, command or script itself. [Sail](sail.md) works on you
 - **Orchestrate, your custom automations and the review of other people's pull requests** run on the project's machine, the
   one under **Runs on** in its settings. Each automation's page has a **Runs on** section with the machine for each project. You can pick
   another there for Orchestrate in a project, and for a custom automation that runs on a schedule.
-- **Any machine** works here too, for the project or on the automation's page: each run goes to whichever machine has room
-  then, and the page shows which one that would be now. Each run in the history names the machine it ran on.
+- **Any machine** and **Several machines…** work here too, for the project or on the automation's page: each run goes to
+  whichever machine you allow has room then, and the page shows which one that would be now. Each run in the history names the machine it ran on.
 - **Choose a machine** means the project has none, and nothing runs until you pick one. With one machine connected, that one is used. A project without a repository,
   such as General, can't have one.
 - **Waiting for laptop** means the machine is off or can't take the work. It is done once when the machine is back, however many
-  times it was missed, and no other machine does it meanwhile. On Any machine, it waits only until any machine can take it.
+  times it was missed, and no other machine does it meanwhile. On Any machine or several, it waits only until one of them can take it.
 - **Schedules go by the board's time zone**, whichever machine runs them.
 - **Other people's pull requests** are read and answered by the server's GitHub App, so it has to be installed on the
   repository. The review itself runs on the machine. The ones that need you show under **Needs you** on the server.

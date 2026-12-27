@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import {
   ANY_MACHINE,
+  customAutomationKey,
   machineListValue,
   SAIL_ORCHESTRATE,
   type MachineProjectState,
   type MachineWait,
 } from "@repo/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { taskRunsOn } from "../../services/machines/runOn.ts";
@@ -218,6 +220,92 @@ describe("work that isn't a task's start", () => {
     runOn(task, only(engine, shuttle));
     const need = { projectId: project.id, taskId: task };
     expect(pickForOperation(s, fleet, need)).toMatchObject({ machineId: engine });
+  });
+});
+
+describe("an automation's own list", () => {
+  /** A scheduled automation of the board, on for every project. */
+  function scheduled() {
+    const all = setup();
+    const { s, project } = all;
+    const custom = asOwner(() =>
+      s.customAutomations.create({
+        name: "Nightly",
+        trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 24 } },
+        action: { kind: "shell", command: "true" },
+      } as never),
+    );
+    const pin = (value: string | null) => asOwner(() => s.customAutomations.setMachine(custom.id, value)).machineId;
+    const orchestrate = (value: string | null) => s.workPlaces.setOrchestrateMachine(project.id, value).picked;
+    const nightly = { automation: customAutomationKey(custom.id), projectId: project.id };
+    return { ...all, custom, pin, orchestrate, nightly };
+  }
+
+  it("is what each run picks from, over the project's machine", () => {
+    const { s, bridge, engine, shuttle, fleet, offline, projectOn, only, except, pin, orchestrate, nightly, work } =
+      scheduled();
+    projectOn(bridge);
+    pin(only(shuttle, engine));
+    orchestrate(only(shuttle, engine));
+    for (const its of [nightly, work]) {
+      expect(workMachine(s, fleet, its, true)).toMatchObject({ machine: { id: engine } });
+      expect(sailPlace(s, fleet, its)).toMatchObject({
+        any: true,
+        list: "Engine or shuttle",
+        source: "automation",
+        picked: only(engine, shuttle),
+      });
+    }
+    offline(engine);
+    for (const its of [nightly, work])
+      expect(workMachine(s, fleet, its, true)).toMatchObject({ machine: { id: shuttle } });
+    offline(shuttle);
+    expect(workMachine(s, fleet, nightly, true).wait).toMatchObject({
+      reason: "none-free",
+      detail: "Engine is offline; shuttle is offline",
+    });
+    pin(except(shuttle, engine));
+    expect(workMachine(s, fleet, nightly, true)).toMatchObject({ machine: { id: bridge } });
+  });
+
+  it("is saved one way, and refused empty or with a machine the board doesn't have", () => {
+    const { bridge, engine, only, except, pin, orchestrate } = scheduled();
+    for (const save of [pin, orchestrate]) {
+      expect(save(`except:${[engine, bridge].sort().reverse().join(",")}`)).toBe(except(engine, bridge));
+      // One machine under Only these is that machine.
+      expect(save(only(engine))).toBe(engine);
+      expect(() => save("only:")).toThrow("Choose at least one machine");
+      expect(() => save(except(engine, "gone"))).toThrow("No connected machine has the id gone");
+      expect(save(null)).toBeNull();
+    }
+  });
+
+  it("waits once every machine on it is removed, rather than follow the project", () => {
+    const { s, bridge, engine, shuttle, fleet, projectOn, only, pin, nightly } = scheduled();
+    projectOn(bridge);
+    pin(only(engine, shuttle));
+    for (const id of [engine, shuttle]) asOwner(() => s.fleet.remove(id));
+    expect(workMachine(s, fleet, nightly, true)).toMatchObject({ machine: null, wait: { reason: "none-free" } });
+    expect(sailPlace(s, fleet, nightly)).toMatchObject({ list: "No machine left", source: "automation" });
+  });
+
+  it("names the new install of a machine that was replaced, also where a change waits for a yes", () => {
+    const { h, s, bridge, engine, shuttle, project, custom, only, except, pin, orchestrate } = scheduled();
+    pin(only(bridge, engine));
+    orchestrate(except(engine));
+    const automation = { name: "Nightly", trigger: custom.trigger, action: custom.action } as never;
+    s.automationRequests.propose({ automation, note: "", replaces: "Nightly" }, { machineId: except(engine, shuttle) });
+    const fresh = s.fleet.add({
+      instanceId: randomUUID(),
+      name: "Engine 2",
+      routes: [{ kind: "socket", deviceId: "new" }],
+    }).id;
+    createRepos(h.db).fleet.give(engine, fresh);
+    expect(s.customAutomations.get(custom.id)).toMatchObject({
+      machineId: only(bridge, fresh),
+      proposal: { machineId: except(fresh, shuttle) },
+    });
+    expect(s.workPlaces.placeOf(SAIL_ORCHESTRATE, project.id).picked).toBe(except(fresh));
   });
 });
 

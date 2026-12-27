@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   ANY_MACHINE,
+  isPickedByBoard,
   machineListOf,
   machineListPhrase,
   awaitsFirstYes,
@@ -131,12 +132,19 @@ export function createAutomationRequestsService(
 
   /** The machine its work in the project would run on; with a change, the one that comes with it. */
   const machineIn = (custom: CustomAutomation, next: CustomDefinition, project: Project) => {
+    // A folder on a machine is worked on there, whatever is picked (workPlaces.ts).
+    if (project.onMachine) {
+      const machine = repos.fleet.get(project.onMachine.machineId);
+      return machine ? { id: machine.id, name: machine.name } : null;
+    }
     const asked = custom.proposal?.machineId;
     const picked = asked === undefined ? (custom.machineId ?? null) : asked;
     // Any machine reads "on any machine": each run picks its own (ADR 0044).
     const names = new Map([...repos.fleet.all().map((m) => [m.id, m.name] as const), [ANY_MACHINE, "any machine"]]);
-    if (next.trigger.kind === "schedule" && picked && names.has(picked))
-      return { id: picked, name: names.get(picked)! };
+    const own = next.trigger.kind === "schedule" ? picked : null;
+    const ownList = machineListOf(own);
+    if (ownList) return { id: own!, name: machineListPhrase(ownList, repos.fleet.all()) };
+    if (own && names.has(own)) return { id: own, name: names.get(own)! };
     // Without a pick it is the project's, which is also where a task with no machine of its own goes.
     const runOn = project.runOn;
     const list = machineListOf(runOn);
@@ -225,7 +233,7 @@ export function createAutomationRequestsService(
         title: p.title,
         machineId: machine?.id ?? null,
         machineName: machine?.name ?? null,
-        ...(p.repository === null ? { noRepository: true } : {}),
+        ...(p.repository === null && !p.onMachine ? { noRepository: true } : {}),
         ...(epics.length > 0 ? { epics } : {}),
       };
     });
@@ -339,8 +347,10 @@ export function createAutomationRequestsService(
           if (!pins && custom.machineId) customAutomations.setMachine(id, null);
           customAutomations.update(id, usingKept(request.next), { notTheirs: true });
           // One removed since it was asked for leaves it to each project's machine, as `machineIn` showed.
-          if (pins && asked !== undefined)
-            customAutomations.setMachine(id, asked && repos.fleet.get(asked) ? asked : null);
+          if (pins && asked !== undefined) {
+            const stands = isPickedByBoard(asked) || (asked !== null && repos.fleet.get(asked) !== null);
+            customAutomations.setMachine(id, stands ? asked : null, { checked: true });
+          }
         } else {
           const key = customAutomationKey(id);
           const scope = scopeOf(custom);

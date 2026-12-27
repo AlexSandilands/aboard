@@ -1,7 +1,8 @@
 import {
-  ANY_MACHINE,
   SAIL_ORCHESTRATE,
   customAutomationId,
+  isPickedByBoard,
+  machineListOf,
   resolveWorkPlace,
   type ResolvedWorkPlace,
   type SailWork,
@@ -9,10 +10,11 @@ import {
 import { AppError } from "../../errors.ts";
 import type { WorkOnMachine } from "../../db/repos/sailWork.ts";
 import type { Core } from "../core.ts";
+import { machineChoice } from "../projects.ts";
 
 // Where a cloud server's work without a task runs (ADRs 0032, 0044, docs/features/cortex.md#work-without-a-task): the
-// machine chosen for an automation, else the project's Runs on, either of which may be Any machine. The server decides
-// every run itself; fleet/cortex/workWait.ts picks the machine for one on Any machine.
+// machine chosen for an automation, else the project's Runs on, either of which may be Any machine or a list of machines
+// (ADR 0053). The server decides every run itself; fleet/cortex/workWait.ts picks the machine for one on either.
 //
 // Before ADR 0044 a machine's own Sail ran some of it, given out in `sail_work`. Nothing is given out any more: what a
 // machine still had drains once it has said it let go (`release`), and until then the server leaves it alone (`ownerOf`).
@@ -20,14 +22,14 @@ import type { Core } from "../core.ts";
 export interface WorkPlace extends ResolvedWorkPlace {
   /** The named machine's name; null without one. */
   machineName: string | null;
-  /** The machine picked for this automation, whatever it resolves to (`any` too); null without. */
+  /** What was picked for this automation, whatever it resolves to (`any` and a list too); null without. */
   picked: string | null;
 }
 
 export interface WorkPlacesService {
   /** Where the automation's work without a task runs in the project. Throws NOT_FOUND for a project that is gone. */
   placeOf(automation: string, projectId: string): WorkPlace;
-  /** Picks the machine Orchestrate runs on in a project, or Any machine; null follows the project's Runs on. */
+  /** Picks the machine Orchestrate runs on in a project, Any machine or a list; null follows the project's Runs on. */
   setOrchestrateMachine(projectId: string, machineId: string | null): WorkPlace;
   /** The machine that may still be acting on the work by itself, from before ADR 0044; null when none may. */
   ownerOf(automation: string, projectId: string): string | null;
@@ -82,11 +84,13 @@ export function createWorkPlacesService(core: Pick<Core, "repos" | "write">): Wo
 
     setOrchestrateMachine(projectId, machineId) {
       if (!repos.projects.get(projectId)) throw new AppError("NOT_FOUND", `Project ${projectId} not found`);
-      if (machineId !== null && machineId !== ANY_MACHINE && !repos.fleet.get(machineId)) {
+      if (machineId !== null && !isPickedByBoard(machineId) && !repos.fleet.get(machineId)) {
         throw new AppError("VALIDATION", `No machine ${machineId} is connected`);
       }
+      // One the project isn't set up on is no reason to refuse it, as with a machine picked by itself: its looks wait.
+      const picked = machineListOf(machineId) ? machineChoice(repos, machineId) : machineId;
       core.write((fx) => {
-        repos.sailWork.setPick(SAIL_ORCHESTRATE, projectId, machineId);
+        repos.sailWork.setPick(SAIL_ORCHESTRATE, projectId, picked);
         fx.sail();
       });
       return placeOf(SAIL_ORCHESTRATE, projectId);

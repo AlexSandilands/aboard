@@ -719,8 +719,8 @@ hint, as two computers can share one, so the confirmation asks whether the old i
 holds tasks or has a run going: its own, one Cortex sent it, or a held task's whose agent went there (`sail.hasRunsOn`). `replaces.refusal` on the new machine in `GET /api/fleet` has the reason.
 
 **The old record stays** and takes over the new install's id and connection, in one write. So everything that names it
-stands: name, prefix, note, limits, the projects and tasks set to run there, by name or in a [list](#several-machines)
-(`withMachineReplaced`), and approvals, unless the choice has changed since (`approveMachineReplaced`). Open pages hear of each project and task whose choice was rewritten. The old install's credentials are
+stands: name, prefix, note, limits, the projects, tasks and automations set to run there, by name or in a [list](#several-machines)
+(`withMachineReplaced`), a change to an automation that waits for a yes included, and approvals, unless the choice has changed since (`approveMachineReplaced`). Open pages hear of each project and task whose choice was rewritten. The old install's credentials are
 revoked, and its runs end as Cortex last knew them, those of tasks whose agents went there included. Asked twice, the second does nothing.
 
 **Its tasks stay with it** (`holds.comeBackReplaced`): no copy was lost, as there was none. A task that had started gets
@@ -1399,7 +1399,7 @@ task goes, instead of the user naming one
   picked it and whose choice Any machine was.
 
 Work without a task (Orchestrate, custom automations, other people's pull requests) follows a project's Any machine too,
-and can be set to it on the Automations page: each run picks a machine with the same rule as it is recorded
+and can be set to it, or to a [list](#several-machines), on the Automations page: each run picks a machine with the same rule as it is recorded
 ([work without a task](cortex.md#work-without-a-task), ADR 0044).
 
 ### Several machines
@@ -1424,11 +1424,14 @@ Between one machine and Any machine is a list ([ADR 0053](../decisions/0053-a-ta
   waits with "No machine left", and never falls to the epic's or project's choice (`emptyListReason`). With Sail on, a task
   whose list allows none of the board's machines is in Needs attention (`listAllowsNone`). One that was
   [replaced](#replacing-a-machine) is swapped in the list.
+- **An automation's own machine** takes a list too: Orchestrate's in a project (`setOrchestrateMachine`) and a scheduled custom
+  automation's (`setMachine`), and one an agent asks for with `draft_automation`. Each run goes to one of its machines, picked as it is
+  recorded. A custom automation's isn't checked against a project, as it can run in several.
 - **Who may go outside it.** The owner can [reassign](#reassigning-a-task) a task to any machine. An agent on a machine the
   task's own list leaves out can't take the task by moving it (`moveFrom`), as with a task set to another machine; an epic's or
   project's list doesn't stop it.
 - **[Approval](cortex.md#approval)** covers the list, and the pick changes nothing of it. An agent's change of the list takes it back.
-- **What the user sees.** **Several machines…** in the Runs on menu of a task, an epic, a project and the hand-off window opens
+- **What the user sees.** **Several machines…** in the Runs on menu of a task, an epic, a project, an automation and the hand-off window opens
   `SeveralMachinesDialog.tsx`, from two machines on or with a list saved before, with a row for each and what stands in its way (`severalRows`). Save is
   off, with why, while the ticks leave nothing to run on, or it is still being read whether the project is set up on any of them (`severalChoice`). The chip, a project's row and the card say the list
   in a few words (`machineListText`: "engine, bridge or 2 more"), with every name in the title. A card names its task's own list or

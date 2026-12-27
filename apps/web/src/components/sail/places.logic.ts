@@ -1,7 +1,10 @@
 import {
+  ANY_MACHINE,
   CHOOSE_A_MACHINE,
   SAIL_ORCHESTRATE,
   SAIL_REVIEW_PRS,
+  machineListOf,
+  machineListText,
   type CustomAutomation,
   type SailPlace,
 } from "@repo/contracts";
@@ -11,6 +14,35 @@ import { clockOf, withZone, zonedFormat } from "~/lib/boardClock.logic";
 
 /** Follows the project's Runs on, as a select's value. */
 export const PROJECTS_MACHINE = "project";
+
+/** Opens the chooser of several machines, as a select's value: never saved. */
+export const CHOOSE_SEVERAL = "several";
+
+/**
+ * What an automation's machine select offers, and which of it is chosen: the project's (`follow`), Any machine, a list as
+ * it is, the chooser of one, and each machine. One that was removed counts as no choice; a list stays one.
+ */
+export function machineChoices(
+  value: string | null,
+  machines: ReadonlyArray<{ id: string; name: string }>,
+  follow: string,
+): { current: string; options: Array<{ value: string; label: string; title?: string }> } {
+  const list = machineListOf(value);
+  const known = value === ANY_MACHINE || list !== null || machines.some((m) => m.id === value);
+  return {
+    current: value && known ? value : PROJECTS_MACHINE,
+    options: [
+      { value: PROJECTS_MACHINE, label: follow },
+      { value: ANY_MACHINE, label: "Any machine" },
+      ...(value && list
+        ? [{ value, label: machineListText(list, machines), title: machineListText(list, machines, { full: true }) }]
+        : []),
+      // With one machine there is nothing to choose among, but a list saved before can still be changed.
+      ...(machines.length > 1 || list ? [{ value: CHOOSE_SEVERAL, label: "Several machines…" }] : []),
+      ...machines.map((m) => ({ value: m.id, label: m.name })),
+    ],
+  };
+}
 
 const NEXT_RUN = zonedFormat(undefined, { weekday: "long", hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -73,13 +105,13 @@ export function placesOf(
 /** What the section says of itself; null for an automation whose work always has a task, which runs where the task is. */
 export function placesInfo(automation: string, custom: Pick<CustomAutomation, "trigger"> | undefined): string | null {
   if (automation === SAIL_ORCHESTRATE) {
-    return "Orchestrate looks over a project from its machine, unless you pick another here; on Any machine, each look goes to whichever has room. The sessions it asks for run where each task is.";
+    return "Orchestrate looks over a project from its machine, unless you pick another here; on Any machine, or on several, each look goes to one that has room. The sessions it asks for run where each task is.";
   }
   if (automation === SAIL_REVIEW_PRS) {
     return "The board finds other people's pull requests and posts the reviews with its own GitHub sign-in (Settings › Source control & issues › GitHub); the review itself runs on the project's machine, or on Any machine on whichever has room. A task's own pull request is reviewed where the task is.";
   }
   if (!custom) return null;
   return custom.trigger.kind === "schedule"
-    ? "It runs on the machine picked here, or on each project's own, by the board's clock; on Any machine, each run goes to whichever has room. A machine that is offline is waited for, and runs it once when it is back."
+    ? "It runs on the machine picked here, or on each project's own, by the board's clock; on Any machine, or on several, each run goes to one that has room. A machine that is offline is waited for, and runs it once when it is back."
     : "It runs on the task's machine, or on the project's when the task has none; on Any machine, on whichever has room.";
 }

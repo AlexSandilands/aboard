@@ -24,7 +24,7 @@ export interface ResolvedWorkPlace {
 
 /**
  * Where an automation's work without a task runs in a project: the machine picked for the automation, else the
- * project's; either may be Any machine, and the project's a list. A machine no longer connected (`known` says which are)
+ * project's; either may be Any machine or a list. A machine no longer connected (`known` says which are)
  * counts as no choice, as for a task; so does "here", since a cloud server runs nothing.
  */
 export function resolveWorkPlace(
@@ -94,10 +94,10 @@ export const SailPlace = SailWork.extend({
   machineName: z.string().nullable(),
   /** The choice is Any machine: each run picks its own, so `machineId` is only today's pick. */
   any: z.boolean(),
-  /** The project's list of machines in words ("Engine or Bridge"), when that is what each run picks from. */
+  /** The list of machines in words ("Engine or Bridge"), when that is what each run picks from. */
   list: z.string().optional(),
   source: z.enum(["automation", "project"]).nullable(),
-  /** The machine picked for this automation (in this project, for Orchestrate), whatever it resolves to; `any` too. */
+  /** The machine picked for this automation (in this project, for Orchestrate), whatever it resolves to; `any` and a list too. */
   picked: z.string().nullable(),
   wait: WorkWait.nullable(),
   /** The board's time zone, which its schedules go by; null while the board has none (the server's own clock). */
@@ -107,6 +107,6 @@ export const SailPlace = SailWork.extend({
 });
 export type SailPlace = z.infer<typeof SailPlace>;
 
-/** `PUT /api/sail/orchestrate/:projectId/machine`: a machine's id or `any`; null follows the project's Runs on again. */
+/** `PUT /api/sail/orchestrate/:projectId/machine`: a machine's id, `any` or a list; null follows the project's Runs on again. */
 export const SetOrchestrateMachineInput = z.object({ machineId: RunOn.nullable() });
 export type SetOrchestrateMachineInput = z.infer<typeof SetOrchestrateMachineInput>;

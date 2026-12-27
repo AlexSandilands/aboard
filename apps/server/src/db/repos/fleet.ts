@@ -1,6 +1,7 @@
 import { MachineKind, OwnSailLimits, MachineLogin, MachineRoute, withMachineReplaced } from "@repo/contracts";
 import { z } from "zod";
 import { parseJson } from "../database.ts";
+import { createSailCustomRepo } from "./sailCustom.ts";
 import type { Sql } from "./sql.ts";
 
 /** A connected machine as stored: who it is, how to reach it, and what it last said of itself. */
@@ -57,7 +58,6 @@ const NAMES_A_MACHINE = [
   ["projects", "run_on"],
   ["tasks", "run_on"],
   ["tasks", "ran_on_machine_id"],
-  ["sail_custom", "machine_id"],
   ["sail_runs", "machine_id"],
   ["sail_runs", "unreachable_machine_id"],
   ["sail_runs", "sent_to_id"],
@@ -128,6 +128,21 @@ const rowOf = (m: MachineRecord): MachineRow => ({
 
 /** Typed access to the machines a board is connected to. */
 export function createFleetRepo(sql: Sql) {
+  const custom = createSailCustomRepo(sql);
+
+  /** Puts `to` in the place of `from` in the lists of machines a column holds, and returns the rows it changed. */
+  const giveInLists = (table: string, column: string, from: string, to: string): number[] =>
+    sql
+      .all<{ rowid: number; runOn: string }>(
+        `SELECT rowid, ${column} AS runOn FROM ${table} WHERE ${column} LIKE 'only:%' OR ${column} LIKE 'except:%'`,
+      )
+      .flatMap(({ rowid, runOn }) => {
+        const now = withMachineReplaced(runOn, from, to);
+        if (now === runOn) return [];
+        sql.run(`UPDATE ${table} SET ${column} = ? WHERE rowid = ?`, now, rowid);
+        return [rowid];
+      });
+
   return {
     all(): MachineRecord[] {
       return sql.all<MachineRow>("SELECT * FROM fleet ORDER BY created_at, rowid").map(recordOf);
@@ -208,18 +223,14 @@ export function createFleetRepo(sql: Sql) {
           ...(stayed ? [from] : []),
         );
       }
-      // And in the lists of machines a task or a project may run on (ADR 0053).
+      // And in the lists of machines a task, a project or an automation may run on (ADR 0053).
       for (const table of ["projects", "tasks"] as const) {
-        const lists = sql.all<{ id: string; run_on: string }>(
-          `SELECT id, run_on FROM ${table} WHERE run_on LIKE 'only:%' OR run_on LIKE 'except:%'`,
-        );
-        for (const { id, run_on } of lists) {
-          const now = withMachineReplaced(run_on, from, to);
-          if (now === run_on) continue;
-          sql.run(`UPDATE ${table} SET run_on = ? WHERE id = ?`, now, id);
-          changed[table].push(id);
+        for (const rowid of giveInLists(table, "run_on", from, to)) {
+          changed[table].push(sql.get<{ id: string }>(`SELECT id FROM ${table} WHERE rowid = ?`, rowid)!.id);
         }
       }
+      giveInLists("sail_machines", "machine_id", from, to);
+      custom.giveMachine(from, to);
       sql.run("DELETE FROM fleet_sync WHERE machine_id = ?", to);
       sql.run("UPDATE fleet_sync SET machine_id = ? WHERE machine_id = ?", to, from);
       return changed;

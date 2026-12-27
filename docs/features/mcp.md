@@ -205,7 +205,7 @@ machine the user named, and never picks one.
   can't set it.
 - They also take `machines` (["engine", "bridge"]: only these) and `exceptMachines` (["shuttle"]: any but these), for
   [several machines](fleet.md#several-machines), under the same rules: only when the user named them, and one of the three
-  arguments at a time (`machineArgs`).
+  arguments at a time (`machineArgs`). `draft_automation` takes the same three for a schedule.
 - `move_task` to In Progress or Review through a machine gives a task no machine holds to that machine
   ([Placing it](fleet.md#held-tasks)). The result says "engine has it now", or in one line why engine can't take it, with
   the task moved all the same. A task the user set to run on another machine, or whose own list leaves this one out, isn't

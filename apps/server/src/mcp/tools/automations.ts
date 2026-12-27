@@ -18,7 +18,7 @@ import { z } from "zod";
 import { AppError } from "../../errors.ts";
 import { skillOnPage } from "../../services/automationRequests.ts";
 import type { Services } from "../../services/types.ts";
-import { machineRef } from "../machineNames.ts";
+import { machineArgs, machineNames } from "../machineNames.ts";
 import {
   boardUrl,
   findProject,
@@ -207,8 +207,21 @@ export const registerAutomationTools: ToolRegistrar = (server, { services, ctx }
           .optional()
           .describe(
             'For a schedule: the machine to run it on, by name or id, or "any" (Any machine: each run goes to whichever ' +
-              "has room), only when the user said so. Left out, each project's own machine runs it. One set off by a " +
-              "task runs where the task does.",
+              "has room), only when the user said so. For several, pass machines or exceptMachines instead. Left out, " +
+              "each project's own machine runs it. One set off by a task runs where the task does.",
+          ),
+        machines: machineNames
+          .optional()
+          .describe(
+            'For a schedule: several machines it may run on, by name or id (["engine", "bridge"]): each run goes to one ' +
+              "of them that has room, and no other. Only when the user named these machines. Pass one of machine, " +
+              "machines and exceptMachines.",
+          ),
+        exceptMachines: machineNames
+          .optional()
+          .describe(
+            'For a schedule: any machine but these, by name or id (["shuttle"]), one connected later included. Only when ' +
+              "the user named the machines to leave out.",
           ),
         note: z
           .string()
@@ -229,6 +242,7 @@ export const registerAutomationTools: ToolRegistrar = (server, { services, ctx }
     },
     (args) =>
       run(() => {
+        const runOn = machineArgs(ctx, args);
         const request = services.automationRequests.propose(
           {
             automation: args.automation,
@@ -241,7 +255,7 @@ export const registerAutomationTools: ToolRegistrar = (server, { services, ctx }
             ...(args.projects
               ? { projectIds: [...new Set(args.projects.map((ref) => projectOf(services, ref).id))] }
               : {}),
-            ...(args.machine ? { machineId: machineRef(ctx, args.machine, { any: true }) } : {}),
+            ...(runOn === undefined ? {} : { machineId: runOn }),
           },
         );
         const first =

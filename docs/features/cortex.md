@@ -1042,8 +1042,8 @@ requests belong to no task, so no machine holds them. The server decides every r
 | A custom automation set off by a task | The task's Run on, else the machine it ran on (unless the epic's or project's choice leaves that one out), else the epic's or project's |
 | Other people's pull requests          | The project's                                                     |
 
-Any of those choices can be **Any machine**, and a project's, an epic's or a task's a [list of machines](fleet.md#several-machines), which
-its work keeps to; an automation's own is one machine or Any machine. `services/machines/workPlaces.ts` says what was chosen; `fleet/cortex/workWait.ts`
+Any of those choices can be **Any machine** or a [list of machines](fleet.md#several-machines), which its work keeps to: an
+automation's own machine as much as a project's, an epic's or a task's. `services/machines/workPlaces.ts` says what was chosen; `fleet/cortex/workWait.ts`
 (`workMachine`, `taskWorkMachine`) says where a run goes now. The only connected machine is every project's choice by itself
 ([Fleet](fleet.md#choosing-a-machine-on-cortex)); between several nothing picks one for the owner: without a choice nothing runs, no
 run is recorded and the Automations page says **Choose a machine**. A project with neither a repository address nor
@@ -1089,7 +1089,7 @@ reaches. Its GitHub tools use the machine's `gh` there. What it asks for on a ta
 **On the Automations page**, `PlacesSection.tsx` lists the projects an automation is on in, with the machine (on Any machine, the one a run
 would pick now), what it waits for and the next run in the board's time (`GET /api/sail/places`). Orchestrate's machine is picked there
 per project (`PUT /api/sail/orchestrate/:id/machine`), a schedule's for the whole automation (`PUT /api/sail/custom/:id/machine`); both
-take `any`. The script **Test** button runs on the machine a run would go to now, for the signed-in owner only.
+take `any` and a [list](fleet.md#several-machines), which **Several machines…** in the menu there sets. The script **Test** button runs on the machine a run would go to now, for the signed-in owner only.
 
 Limits:
 

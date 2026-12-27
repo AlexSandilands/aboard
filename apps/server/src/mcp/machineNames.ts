@@ -32,7 +32,7 @@ export const machineField = z
       "unless a task names its own.",
   );
 
-const machineNames = z.array(z.string().trim().min(1)).min(1).max(50);
+export const machineNames = z.array(z.string().trim().min(1)).min(1).max(50);
 
 export const machinesField = machineNames.describe(
   'Several machines the task may run on, by name or id (["engine", "bridge"]): the board picks a ready one of them ' +
@@ -57,10 +57,7 @@ export interface MachineArgs {
  */
 export function machineArgs(ctx: AppContext, args: MachineArgs): string | null | undefined {
   if ([args.machine, args.machines, args.exceptMachines].filter((arg) => arg !== undefined).length > 1) {
-    throw new AppError(
-      "VALIDATION",
-      "Pass one of machine, machines and exceptMachines: each says where the task runs.",
-    );
+    throw new AppError("VALIDATION", "Pass one of machine, machines and exceptMachines: each says where it runs.");
   }
   const refs = (names: string[]) => names.map((name) => machineRef(ctx, name));
   if (args.machines) return machineListValue("only", refs(args.machines));

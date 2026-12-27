@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   ANY_MACHINE,
+  machineListOf,
   awaitsFirstYes,
   actionScripts,
   AUTOMATION_DRAFTS_MAX,
@@ -35,6 +36,7 @@ import type { RepoUrls } from "../integrations/git/gitRemote.ts";
 import type { RunScript } from "../integrations/scriptRunner.ts";
 import type { Core } from "./core.ts";
 import type { NotificationsService } from "./notifications.ts";
+import { machineChoice } from "./projects.ts";
 import type { SkillsService } from "./skills.ts";
 import { createTestScript } from "./testScript.ts";
 
@@ -85,11 +87,12 @@ export interface CustomAutomationsService {
    */
   sweepSwitches(): void;
   /**
-   * Pins a scheduled automation to a connected machine, whose Sail then runs it there (null: the board). Throws
-   * VALIDATION for one without a schedule (a task's automation runs where the task is), NOT_FOUND for an unknown
-   * machine.
+   * Pins a scheduled automation to a connected machine, Any machine or a list (null: each project's machine). Throws
+   * VALIDATION for one without a schedule (a task's automation runs where the task is) or a list with an unknown machine,
+   * NOT_FOUND for an unknown machine by itself. `checked`: it was, when it was asked for, and a machine removed from its
+   * list since is ignored there.
    */
-  setMachine(id: string, machineId: string | null): CustomAutomation;
+  setMachine(id: string, machineId: string | null, opts?: { checked?: boolean }): CustomAutomation;
   /**
    * Runs a draft script once, now, in a project's folder (it really executes: nothing about it is a dry run) and says
    * what it did. Nothing is saved. Throws NOT_FOUND for an unknown project or task, VALIDATION for a project with no
@@ -167,8 +170,9 @@ export function createCustomAutomationsService(
     return next;
   };
 
-  const assertPins = (def: Pick<CustomDefinition, "name" | "trigger">, machineId: string | null): void => {
-    if (machineId === null) return;
+  /** The machine, Any machine or list a scheduled automation is pinned to, as it is stored. */
+  const pinOf = (def: Pick<CustomDefinition, "name" | "trigger">, machineId: string | null): string | null => {
+    if (machineId === null) return null;
     if (def.trigger.kind !== "schedule") {
       throw new AppError(
         "VALIDATION",
@@ -176,8 +180,10 @@ export function createCustomAutomationsService(
       );
     }
     // Each run picks its own (ADR 0044).
-    if (machineId === ANY_MACHINE) return;
+    if (machineId === ANY_MACHINE) return machineId;
+    if (machineListOf(machineId)) return machineChoice(repos, machineId);
     if (!repos.fleet.get(machineId)) throw new AppError("NOT_FOUND", `Machine ${machineId} not found`);
+    return machineId;
   };
 
   const checkProjects = (projectIds: readonly string[]): void => {
@@ -362,13 +368,17 @@ export function createCustomAutomationsService(
       const now = core.now().toISOString();
       // The skill waits with it, and is kept in the board's skills only on the owner's yes (automationRequests.approve).
       const waiting = { ...asked, note, skill: bundle.skill ?? null, at: now };
+      const askedPin = (def: CustomDefinition) =>
+        asked.machineId === undefined ? {} : { machineId: pinOf(def, asked.machineId) };
       return core.write((fx) => {
         fx.sail();
         const fresh = target !== null && awaitsFirstYes(target);
         if (target && !fresh) {
           const definition = checked(changeOf(target, bundle, filled), target.id);
-          if (asked.machineId !== undefined) assertPins(definition, asked.machineId);
-          const next = { ...target, proposal: { ...waiting, projectIds: [], definition } };
+          const next = {
+            ...target,
+            proposal: { ...waiting, ...askedPin(definition), projectIds: [], definition },
+          };
           repos.sailCustom.update(next);
           return next;
         }
@@ -383,13 +393,12 @@ export function createCustomAutomationsService(
           ? checked(changeOf(target, bundle, filled), target.id)
           : checked(CreateCustomAutomationInput.parse(bundleToDefinition(bundle, filled)));
         const { name, trigger, filters, action } = def;
-        if (asked.machineId !== undefined) assertPins(def, asked.machineId);
         // A correction keeps where it was asked for, or a script meant for one project would wait to run in all of them.
         const {
           machineId = target?.machineId ?? null,
           projectIds = target?.proposal?.projectIds ?? [],
           ...rest
-        } = waiting;
+        } = { ...waiting, ...askedPin(def) };
         const next: CustomAutomation = {
           id: target?.id ?? randomUUID(),
           name,
@@ -426,13 +435,12 @@ export function createCustomAutomationsService(
       });
     },
 
-    setMachine(id, machineId) {
+    setMachine(id, machineId, { checked: wasChecked = false } = {}) {
       return core.write((fx) => {
         const current = get(id);
-        assertPins(current, machineId);
         const next = {
           ...current,
-          machineId,
+          machineId: wasChecked ? machineId : pinOf(current, machineId),
           updatedAt: core.now().toISOString(),
         };
         repos.sailCustom.update(next);

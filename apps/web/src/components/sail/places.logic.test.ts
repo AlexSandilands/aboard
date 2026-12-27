@@ -1,6 +1,6 @@
 import { SAIL_FIX_PRS, SAIL_ORCHESTRATE, SAIL_REVIEW_PRS, type SailPlace } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { placeLine, placesInfo, placesOf } from "./places.logic";
+import { CHOOSE_SEVERAL, machineChoices, placeLine, placesInfo, placesOf, PROJECTS_MACHINE } from "./places.logic";
 
 const place = (over: Partial<SailPlace> = {}): SailPlace => ({
   automation: SAIL_ORCHESTRATE,
@@ -60,6 +60,9 @@ describe("placeLine", () => {
     expect(placeLine(place({ any: true, list: "engine or bridge" })).text).toBe(
       "engine or bridge, the project's choice: each run picks one, now engine.",
     );
+    expect(placeLine(place({ any: true, list: "Any but shuttle", source: "automation" })).text).toBe(
+      "Any but shuttle: each run picks one, now engine.",
+    );
   });
 
   it("says on Any machine why none can take it now", () => {
@@ -103,6 +106,44 @@ describe("placeLine", () => {
     );
     expect(placeLine(next, undefined, "Europe/London").text).toMatch(` Next run ${when} (Asia/Tokyo).`);
     expect(placeLine(next, undefined, "Asia/Tokyo").text.endsWith(` Next run ${when}.`)).toBe(true);
+  });
+});
+
+describe("machineChoices", () => {
+  const engine = { id: "e", name: "engine" };
+  const machines = [engine, { id: "b", name: "bridge" }, { id: "s", name: "shuttle" }, { id: "a", name: "atlas" }];
+  const labels = (value: string | null, of = machines) => machineChoices(value, of, "Project's machine");
+
+  it("offers a list beside the machines, and names the one chosen", () => {
+    expect(labels(null).current).toBe(PROJECTS_MACHINE);
+    expect(labels(null).options.map((o) => o.label)).toEqual([
+      "Project's machine",
+      "Any machine",
+      "Several machines…",
+      "engine",
+      "bridge",
+      "shuttle",
+      "atlas",
+    ]);
+    const { current, options } = labels("only:a,b,e,s");
+    expect(current).toBe("only:a,b,e,s");
+    // Beside Several machines…, which opens the chooser again.
+    expect(options.slice(2, 4)).toEqual([
+      { value: current, label: "engine, bridge or 2 more", title: "engine, bridge, shuttle or atlas" },
+      { value: CHOOSE_SEVERAL, label: "Several machines…" },
+    ]);
+    expect(labels("except:s").options[2]!.label).toBe("Any but shuttle");
+  });
+
+  it("keeps a list whose machines were removed, but not a machine that was", () => {
+    expect(labels("only:gone")).toMatchObject({ current: "only:gone" });
+    expect(labels("only:gone").options[2]!.label).toBe("No machine left");
+    expect(labels("gone").current).toBe(PROJECTS_MACHINE);
+  });
+
+  it("offers no list with one machine, unless one was saved before", () => {
+    const has = (value: string | null) => labels(value, [engine]).options.some((o) => o.value === CHOOSE_SEVERAL);
+    expect([has(null), has("any"), has("except:e")]).toEqual([false, false, true]);
   });
 });
 

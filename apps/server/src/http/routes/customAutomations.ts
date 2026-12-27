@@ -10,6 +10,7 @@ import {
   TestScriptInput,
   UpdateCustomAutomationInput,
   type CustomAction,
+  RunOn,
 } from "@repo/contracts";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
@@ -68,11 +69,11 @@ export function registerCustomAutomationRoutes(app: Hono, { config, services, in
   );
   // A shared file (docs/features/sail.md#sharing-automations): the definition without the sharer's projects, epic and slot
   // tools, and the skill it names when that is one of the user's own.
-  // Where a scheduled automation runs: the board, or a connected machine (fleet.md#sail-on-the-machine).
+  // Where a scheduled automation runs: a connected machine, Any machine, a list, or each project's (null).
   app.put(
     "/api/sail/custom/:id/machine",
     handle(async (c) => {
-      const { machineId } = await parseBody(c, z.object({ machineId: z.string().min(1).nullable() }));
+      const { machineId } = await parseBody(c, z.object({ machineId: RunOn.nullable() }));
       if (machineId && integrations.fleet.can(machineId, "sail") === false) {
         throw new AppError(
           "CONFLICT",

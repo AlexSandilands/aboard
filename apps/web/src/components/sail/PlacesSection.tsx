@@ -1,65 +1,105 @@
 import {
-  ANY_MACHINE,
   SAIL_ORCHESTRATE,
   customAutomationKey,
   type CustomAutomation,
+  type Machine,
+  type Project,
   type SailAutomation,
   type SailMachine,
 } from "@repo/contracts";
+import { useState } from "react";
 import { DetailSection } from "~/components/settings/agents/SplitCard";
 import { SETTINGS_TEXT_WIDTH, SettingsRow } from "~/components/settings/shell/settingsLayout";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { Button } from "~/components/ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
+import { useMachineWaits } from "~/components/task/RunOn";
+import { machineUsable, runOnOptions } from "~/components/task/runOn.logic";
+import { useSeveralMachines } from "~/components/task/SeveralMachinesDialog";
+import { useFleet, useProjectCheckouts } from "~/state/fleet";
 import { useBoard } from "~/state/queries";
 import { useSailMachines, useSailPlaces, useSetAutomationMachine, useSetOrchestrateMachine } from "~/state/sailFleet";
-import { placeLine, placesInfo, placesOf, PROJECTS_MACHINE } from "./places.logic";
+import { CHOOSE_SEVERAL, machineChoices, placeLine, placesInfo, placesOf, PROJECTS_MACHINE } from "./places.logic";
 import { whereScopes } from "./where.logic";
 
 const NO_MACHINES: SailMachine[] = [];
+const NO_FLEET: Machine[] = [];
 
-/** A machine, Any machine, or the project's own: what a schedule and Orchestrate let the owner pick. */
+/** A machine, Any machine, several, or the project's own: what a schedule and Orchestrate let the owner pick. */
 function MachineSelect({
   label,
   follow,
   value,
+  project,
   onChange,
 }: {
   label: string;
   /** What following the project is called here. */
   follow: string;
   value: string | null;
+  /** The one project the pick is for; absent for one that holds in every project. */
+  project?: Project | undefined;
   onChange: (machineId: string | null) => void;
 }) {
   const machines = useSailMachines().data ?? NO_MACHINES;
-  // One removed since counts as no choice.
-  const known = value === ANY_MACHINE || machines.some((m) => m.id === value);
-  const current = value && known ? value : PROJECTS_MACHINE;
-  const options = [
-    { value: PROJECTS_MACHINE, label: follow },
-    { value: ANY_MACHINE, label: "Any machine" },
-    ...machines.map((m) => ({ value: m.id, label: m.name })),
-  ];
+  const { current, options } = machineChoices(value, machines, follow);
+  const several = useSeveralForWork({ value, project, onSave: onChange });
   return (
-    <Select
-      items={options}
-      value={current}
-      onValueChange={(next) => {
-        if (next !== null && next !== current) onChange(next === PROJECTS_MACHINE ? null : next);
-      }}
-    >
-      <SelectTrigger size="sm" className={SETTINGS_TEXT_WIDTH} aria-label={label}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectPopup>
-        {options.map((option) => (
-          <SelectItem key={option.value} value={option.value}>
-            {option.label}
-          </SelectItem>
-        ))}
-      </SelectPopup>
-    </Select>
+    <>
+      <Select
+        items={options}
+        value={current}
+        onValueChange={(next) => {
+          if (next === CHOOSE_SEVERAL) several.open();
+          else if (next !== null && next !== current) onChange(next === PROJECTS_MACHINE ? null : next);
+        }}
+      >
+        <SelectTrigger
+          size="sm"
+          className={SETTINGS_TEXT_WIDTH}
+          aria-label={label}
+          title={options.find((option) => option.value === current)?.title}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectPopup>
+          {options.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+      {several.dialog}
+    </>
   );
+}
+
+/** The chooser of several machines for an automation's runs. Where the project is on each is read once it is opened. */
+function useSeveralForWork({
+  value,
+  project,
+  onSave,
+}: {
+  value: string | null;
+  project: Project | undefined;
+  onSave: (machineId: string) => void;
+}) {
+  const [opened, setOpened] = useState(false);
+  const machines = useFleet().data?.machines ?? NO_FLEET;
+  const usable = machines.filter(machineUsable).map((m) => m.id);
+  const { checkoutOf, loading } = useProjectCheckouts(project?.id, usable, opened);
+  // For every project alike, only what holds in all of them is said of a machine, as for an epic's tasks.
+  const scope = { value, epic: !project };
+  const options = runOnOptions(project, machines, checkoutOf, loading, useMachineWaits(project?.id), scope);
+  const { open, dialog } = useSeveralMachines({ options, value, machines, what: "a run", onSave });
+  return {
+    open: () => {
+      setOpened(true);
+      open();
+    },
+    dialog,
+  };
 }
 
 /**
@@ -100,6 +140,7 @@ export function PlacesSection({
                   label={`Orchestrate in ${title} runs on`}
                   follow="Project's machine"
                   value={place.picked}
+                  project={board?.projects.find((p) => p.id === place.projectId)}
                   onChange={(machineId) => setPick.mutate({ projectId: place.projectId, machineId })}
                 />
               ) : place.machineId === null && !place.any ? (

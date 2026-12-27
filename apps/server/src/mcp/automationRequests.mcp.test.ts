@@ -322,6 +322,57 @@ describe("automations agents write on a cloud board", () => {
     expect(custom()).toMatchObject({ machineId: null, action: { body: "tidy()" } });
   });
 
+  it("asks for several machines, or any but some, and saves what the yes was given to", async () => {
+    const forge = addMachine(h, "forge");
+    const shuttle = addMachine(h, "shuttle");
+    const only = `only:${[machineId, forge].sort().join(",")}`;
+    const draft = { automation: nightly, projects: ["Alpha"] };
+    const both = await agent.call("draft_automation", { ...draft, machine: "forge", machines: ["engine"] });
+    expect(both.text).toContain("Pass one of machine, machines and exceptMachines");
+    expect(h.services.customAutomations.list()).toEqual([]);
+
+    const made = await agent.call("draft_automation", { ...draft, machines: ["forge", "engine"] });
+    expect(made.text).toContain("Alpha: on engine or forge");
+    await connector.call("approve_automation", { automation: nightly.name, version: await version() });
+    expect(custom().machineId).toBe(only);
+
+    // A change to each kind the board picks for, which a yes saves as it was asked for.
+    for (const [asked, words, saved] of [
+      [{ exceptMachines: ["shuttle"] }, "on any machine but shuttle", `except:${shuttle}`],
+      [{ machine: "any" }, "on any machine", "any"],
+      [{ machines: ["forge"] }, "on forge", forge],
+      [{ machines: ["engine", "forge"] }, "on engine or forge", only],
+    ] as const) {
+      const change = await agent.call("draft_automation", { automation: nightly, replaces: nightly.name, ...asked });
+      expect(change.text).toContain(`Alpha: ${words}`);
+      const yes = await connector.call("approve_automation", { automation: nightly.name, version: await version() });
+      expect(yes.isError).toBe(false);
+      expect(custom().machineId).toBe(saved);
+    }
+  });
+
+  it("keeps a list asked for when one of its machines, or each of them, is removed before the yes", async () => {
+    const [forge, shuttle] = [addMachine(h, "forge"), addMachine(h, "shuttle")];
+    await agent.call("draft_automation", { automation: nightly, projects: ["Alpha"] });
+    await connector.call("approve_automation", { automation: nightly.name, version: await version() });
+    const change = { automation: nightly, replaces: nightly.name, machines: ["forge", "shuttle"] };
+    for (const id of [forge, shuttle]) {
+      await agent.call("draft_automation", id === forge ? change : { ...change, machines: ["shuttle", "engine"] });
+      asOwner(() => h.services.fleet.remove(id));
+      const yes = await connector.call("approve_automation", { automation: nightly.name, version: await version() });
+      expect(yes.isError).toBe(false);
+      // Never the project's machine instead: the user said which may run it.
+      expect(custom().machineId).toContain(id);
+    }
+  });
+
+  it("says the machine of a project that is a folder there, whatever the automation is asked to run on", async () => {
+    addMachine(h, "forge");
+    asOwner(() => h.services.projects.create({ title: "Notes", onMachine: { machineId, folder: "/srv/notes" } }));
+    const made = await agent.call("draft_automation", { automation: nightly, projects: ["Notes"], machine: "forge" });
+    expect(made.text).toContain("Notes: on engine");
+  });
+
   it("keeps a correction in the projects it was asked for, unless it names others", async () => {
     const fixed = { ...nightly, action: { ...nightly.action, body: "console.log('fixed')" } };
     const correct = (projects?: string[]) =>

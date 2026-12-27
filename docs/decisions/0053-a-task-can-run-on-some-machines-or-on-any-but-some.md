@@ -1,7 +1,7 @@
 # 0053 A task can run on some machines, or on any but some
 
-Status: Accepted. Decided with the owner on 2026-12-27 (Alex), except the two points marked under Decision, which came up
-while building it.
+Status: Accepted. Decided with the owner on 2026-12-27 (Alex). Two points that came up while building it, an agent on a
+left-out machine and an automation's own machine, were settled with the owner on 2026-12-28.
 
 Extends [0039](0039-any-machine-cortex-picks-and-a-machine-asks-before-it-starts.md). Changes
 [0038](0038-a-machine-works-for-every-board-of-one-server.md): **Takes new work** has three settings, not two.
@@ -18,7 +18,7 @@ said that it existed.
 - **A list is Any machine with fewer to choose from.** **Only these** names the machines a task may run on, **Any except
   these** the ones it may not. The machines are filtered first, then the pick is the one of 0039. A machine connected later
   counts under Any except these, and not under Only these.
-- **A task, an epic and a project take one**, and the first that has a choice wins, as before. Lists don't add up: a task's
+- **A task, an epic, a project and an automation's own machine take one**, and the first that has a choice wins, as before. Lists don't add up: a task's
   own replaces its project's.
 - **It is stored where the choice was**, in `run_on`, as `only:<id>,<id>` or `except:<id>,<id>` with the ids sorted. So the
   same machines are always the same text, which is what an approval compares, and there is no migration. Only these with one
@@ -35,19 +35,21 @@ said that it existed.
 - **The owner can move a task to a machine outside its list.** The list says where the board may send it.
 - **An agent on a machine the task's own list leaves out can't take the task**, as with a task set to another machine. An
   epic's or a project's list doesn't stop it: that one says where tasks go by themselves, and the owner started the session
-  there (decided while building).
+  there.
 - **An agent sets a list only when the user named the machines**, and an approved task with another list needs approving
   again.
-- **An automation's own machine stays one machine or Any machine.** It follows a project's list when it has none (decided
-  while building).
+- **An automation's own machine takes a list too**, Orchestrate's in a project and a scheduled automation's: each run goes to
+  one of its machines that has room. With no machine of its own it follows the project's choice, a list included. It was
+  first built to take one machine or Any machine only, for no reason but the size of the change, and the owner wanted the
+  same choice everywhere.
 
 ## Consequences
 
 - Code that picks a machine must ask `fleet/cortex/pickAmong.ts` which ones it may pick, or it reaches one the owner left out.
 - `runOn === ANY_MACHINE` no longer says whether the board picks; `isPickedByBoard` does.
 - A list with offline machines waits although others are free, and the wait names each machine's reason.
-- Going back to an older version leaves tasks whose list it can't read: it takes the list for a machine it doesn't know, so
-  the epic's or project's choice decides. It reads the middle setting as No.
+- Going back to an older version leaves tasks and automations whose list it can't read: it takes the list for a machine it
+  doesn't know, so the next choice (the epic's or project's) decides. It reads the middle setting as No.
 - The words are short on a card ("engine, bridge or 2 more"), so its title names every machine.
 
 ## Alternatives considered
