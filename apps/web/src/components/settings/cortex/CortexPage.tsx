@@ -26,6 +26,7 @@ import { type FollowedMove, useMoveLine } from "../serverMove/MoveLine";
 import { SettingsGroup, SettingsNote } from "../shell/settingsLayout";
 import { SettingsScroller, SettingsTopBar } from "../shell/SettingsShell";
 import { CortexDetail } from "./CortexDetail";
+import { CortexUpdateBadge } from "./CortexUpdateSection";
 import { CortexMap } from "./CortexMap";
 import { coveredBy, type LargeMap, type LargeMapStep, nextLargeMap, settingsCoverAll, SHUT } from "./largeMap.logic";
 import { LargeMapWindow, MapSlot } from "./LargeMapWindow";
@@ -434,6 +435,7 @@ function MachineList({
           <SplitListItem
             icon={<Orb home={home.icon} size={24} />}
             title="Cortex"
+            badge={<CortexUpdateBadge />}
             subtitle={home.line}
             selected={selected === CORTEX}
             onSelect={() => pick(CORTEX)}

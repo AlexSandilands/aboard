@@ -35,7 +35,12 @@ export function serverPlatformOf(platform: string, arch: string): ServerPlatform
 /** The one-line command that installs a runner by hand on a machine, which then joins a board with a code. */
 export function runnerInstallCommand(
   version: string,
-  options: { /** The release files somewhere other than GitHub. */ baseUrl?: string | null } = {},
+  options: {
+    /** The release files somewhere other than GitHub. */
+    baseUrl?: string | null;
+    /** Set for the script, whose service keeps the variables it is installed with and goes back to the defaults of the rest. */
+    env?: Record<string, string>;
+  } = {},
 ): string {
   // One word to the shell, whatever the URL holds; a plain one stays as it is, so the usual command reads cleanly.
   const word = (value: string) => (/^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`);
@@ -43,7 +48,8 @@ export function runnerInstallCommand(
   // The script must be told too, or it would download the tarball from GitHub.
   const args = options.baseUrl ? ["--base-url", word(options.baseUrl)] : [];
   const script = word(`${base}/${RUNNER_INSTALL_SCRIPT}`);
-  return `curl -fsSL ${script} | sh${args.length > 0 ? ` -s -- ${args.join(" ")}` : ""}`;
+  const env = Object.entries(options.env ?? {}).map(([name, value]) => `${name}=${word(value)} `);
+  return `curl -fsSL ${script} | ${env.join("")}sh${args.length > 0 ? ` -s -- ${args.join(" ")}` : ""}`;
 }
 
 /**

@@ -107,6 +107,10 @@ export interface IntegrationOverrides {
   bucketFetch?: typeof fetch;
   /** Asks GitHub whether the backup repository is public (read by the board host, boards/host.ts). */
   backupFetch?: typeof fetch;
+  /** Asks GitHub for the releases of Cortex itself (read by the board host, boards/host.ts). */
+  updateFetch?: FetchFn;
+  /** Tests: the version this server says it is, for what is newer; a build from source has none. */
+  appVersion?: string;
   /** Reaches the other Cortex of a move of the whole server (ADR 0043). */
   moveFetch?: typeof fetch;
   /** Tests: a move of the whole server's tries and checks, spaced out over seconds on a real one. */

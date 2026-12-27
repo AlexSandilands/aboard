@@ -18,6 +18,7 @@ import {
 import { defaultHomeDir, serviceRunnerHome } from "../config.ts";
 import { runningServer } from "../serverFile.ts";
 import { LAUNCHD_LABEL, launchdPlist, systemdUnit, type ServiceFile, type ServiceSpec } from "./definitions.ts";
+import { keptEnv } from "./keptEnv.ts";
 import { readSwitches, writeSwitches } from "./switches.ts";
 
 // `<id>-server service install | uninstall | status`: runs the runner and this computer's Cortex as a background service
@@ -62,28 +63,11 @@ export interface ServiceDeps {
 const READY_TIMEOUT_MS = 20_000;
 const SERVICE = `${SERVER_LAUNCHER_NAME} service`;
 
-/** The variables the service keeps from the shell that installed it. */
-const KEPT_ENV = [
-  "PATH",
-  ...[
-    "HOME",
-    "PORT",
-    "BIND",
-    // Where the old board server kept its data, which the local Cortex brings boards in from.
-    "BOARD_HOME",
-    "CORTEX_HOME",
-    "CORTEX_PORT",
-    "CORTEX_BIND",
-    "RELEASE_URL",
-  ].map((name) => brandEnv(name)),
-];
-
 function spec(deps: ServiceDeps, command: string[]): ServiceSpec {
-  const environment: Record<string, string> = {};
-  for (const key of KEPT_ENV) {
-    const value = deps.env[key];
-    if (value) environment[key] = value;
-  }
+  const environment: Record<string, string> = {
+    ...(deps.env.PATH ? { PATH: deps.env.PATH } : {}),
+    ...keptEnv(deps.env),
+  };
   // How the runner knows a service will start it again when it exits to update (fleet/runner/selfUpdate.ts).
   environment[brandEnv("SERVICE")] = "1";
   return { command: [...command, SERVICE_FLAG], environment, logFile: join(deps.dataDir, "logs", "runner.log") };
