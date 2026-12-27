@@ -215,8 +215,12 @@ describe("asking a machine for its agents", () => {
     await board.integrations.machineProviders.setCliPath(forge.machine.id, "codex", "/srv/codex");
     expect(forge.app.services.settings.get().providers).toEqual([
       { id: "claude-code", enabled: true, cliPath: "/home/forge/claude" },
+      // Codex isn't added, and its path still arrives, so the machine reads that CLI.
+      { id: "codex", enabled: false, cliPath: "/srv/codex" },
     ]);
-    expect(runner.services.settings.get().providers[0]!.cliPath).toBe("/usr/bin/claude");
+    expect(runner.services.settings.get().providers).toEqual([
+      { id: "claude-code", enabled: true, cliPath: "/usr/bin/claude" },
+    ]);
     // Clearing one from here clears it there too, and it is kept as cleared.
     await board.integrations.machineProviders.setCliPath(machine.id, "claude-code", null);
     expect(board.services.fleet.cliPaths(machine.id)).toEqual({ "claude-code": null });

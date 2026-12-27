@@ -9,10 +9,12 @@ import {
   SAIL_ACTOR,
   SAIL_AUTO_ARCHIVE,
   SAIL_AUTO_PAUSE_FAILURES,
+  SAIL_PASSING_PAUSE_MINUTES,
   SAIL_START_PLANNED,
   automationHints,
   automationTitleOf,
   autoPauseReason,
+  latePauseReason,
   failureStreak,
   SAIL_FIX_PRS,
   SAIL_IMPROVE,
@@ -304,6 +306,13 @@ export interface SailService {
   isAutoPaused(automation: string, projectId: string): boolean;
   /** Lifts an auto-pause; failures count again from now. Publishes sail.changed. */
   resumeAutoPause(automation: string, projectId: string): void;
+  /** The automations paused in this project now, newest first. */
+  autoPausesIn(projectId: string): SailAutoPause[];
+  /**
+   * Lifts every pause that is due to lift itself by `now` (only passing errors caused it), as `resumeAutoPause` does.
+   * Returns when the next one is, or null.
+   */
+  liftDuePauses(now: Date): string | null;
   /** One page of an automation's (or every automation's) runs for the history page, newest first. */
   history(query: ListSailRunsQuery): SailRunPage;
   /**
@@ -529,6 +538,12 @@ export interface MachineLimits {
   /** The machine works for several boards, so `limits` hold for all of them together. */
   shared: boolean;
 }
+
+/** What the inbox entries about an automation pausing itself in a project have their dedupe keys start with. */
+const pauseKey = (automation: string, projectId: string) => `sail-paused:${automation}:${projectId}:`;
+
+/** Where the user resumes one, as the app names it. */
+const AUTOMATIONS_PAGE = "Settings → Sail → Automations";
 
 export function createSailService(
   core: Core,
@@ -1163,41 +1178,67 @@ export function createSailService(
           projectTitle: project.title,
           reason: p.reason ?? "",
           pausedAt: p.pausedAt!,
+          resumeAt: p.resumeAt,
         },
       ];
     });
 
   /**
    * After a real run in a project fails: when it is the automation's SAIL_AUTO_PAUSE_FAILURES-th failure there in
-   * a row (since it was last resumed), pauses the automation in that project and tells the user.
+   * a row (since it was last resumed), pauses the automation in that project and tells the user. A pause that only
+   * passing errors made lifts itself later (liftDuePauses).
    */
   const autoPauseAfter = (run: SailRun) => {
     if (deps.autoPause === false || run.dryRun || !run.projectId) return;
     // A part has no switch to resume it from; each failure is flagged on its task instead.
     if (find(run.automation)?.partOf) return;
-    const current = repos.sailAutoPauses.get(run.automation, run.projectId);
-    if (current?.pausedAt) return;
+    const { automation, projectId } = run;
+    const current = repos.sailAutoPauses.get(automation, projectId);
+    if (current?.pausedAt && !current.resumeAt) return;
     const streak = failureStreak(
-      repos.sailRuns.finishedInProject(run.automation, run.projectId, current?.countedFrom ?? null, 20),
+      repos.sailRuns.failedSinceSuccess(automation, projectId, current?.countedFrom ?? null),
     );
-    if (streak.count < SAIL_AUTO_PAUSE_FAILURES) return;
-    const project = repos.projects.get(run.projectId);
+    const inARow = streak.count >= SAIL_AUTO_PAUSE_FAILURES;
+    if (current?.pausedAt) {
+      // A run that was still going when it paused for passing errors. Another one changes nothing; a lasting failure
+      // means the pause must not lift itself, also when a success in between started the count again.
+      const own = failureStreak([run]);
+      const lasting = own.count > 0 && !own.passing && (run.finishedAt ?? "") >= current.pausedAt;
+      if (!lasting && (!inARow || streak.passing)) return;
+    } else if (!inARow) return;
+    const project = repos.projects.get(projectId);
     if (!project) return;
     const at = core.stamp();
-    const reason = autoPauseReason(streak.count, streak.last);
-    const title = titleOf(run.automation);
+    const resumeAt =
+      !current?.pausedAt && streak.passing
+        ? new Date(Date.parse(at) + SAIL_PASSING_PAUSE_MINUTES * 60_000).toISOString()
+        : null;
+    const reason = inARow ? autoPauseReason(streak.count, streak.last) : latePauseReason(run.error);
     core.write((fx) => {
-      repos.sailAutoPauses.pause(run.automation, run.projectId!, at, reason, run.id);
+      repos.sailAutoPauses.pause(automation, projectId, { at, reason, runId: run.id, resumeAt });
+      deps.notifications.resolve({ keyPrefix: pauseKey(automation, projectId) });
       fx.sail();
     });
     deps.notifications.notify({
       kind: "sail_failed",
       taskId: null,
-      title: `${title} paused in ${project.title}`,
-      body: `${reason}\nIt stays paused there until you resume it in Settings → Automations.`,
-      dedupeKey: `sail-paused:${run.automation}:${run.projectId}:${at}`,
+      title: `${titleOf(automation)} paused in ${project.title}`,
+      body: `${reason}\n${
+        resumeAt
+          ? `It resumes there by itself after ${SAIL_PASSING_PAUSE_MINUTES} minutes, or sooner if you resume it in ${AUTOMATIONS_PAGE}.`
+          : `It stays paused there until you resume it in ${AUTOMATIONS_PAGE}.`
+      }`,
+      dedupeKey: `${pauseKey(automation, projectId)}${at}`,
     });
   };
+
+  /** Lifts a pause and counts failures from now; the caller tells `onEnabled` once it is written. */
+  const liftPause = (automation: string, projectId: string) =>
+    core.write((fx) => {
+      repos.sailAutoPauses.resume(automation, projectId, core.stamp());
+      deps.notifications.resolve({ keyPrefix: pauseKey(automation, projectId) });
+      fx.sail();
+    });
 
   const machineLimitsOf = (machineId: string): MachineLimits => {
     if (!repos.fleet.get(machineId)) throw new AppError("NOT_FOUND", `Machine ${machineId} not found`);
@@ -1445,13 +1486,23 @@ export function createSailService(
       if (!repos.sailAutoPauses.get(automation, projectId)?.pausedAt) {
         throw new AppError("CONFLICT", `${titleOf(automation)} isn't paused in this project`);
       }
-      core.write((fx) => {
-        repos.sailAutoPauses.resume(automation, projectId, core.stamp());
-        deps.notifications.resolve({ keyPrefix: `sail-paused:${automation}:${projectId}:` });
-        fx.sail();
-      });
+      liftPause(automation, projectId);
       // Like lifting Pause Sail: what keeps its own schedule doesn't catch up on what passed while paused.
       deps.onEnabled?.(automation, [projectId]);
+    },
+    autoPausesIn: (projectId) => autoPaused().filter((p) => p.projectId === projectId),
+    liftDuePauses(now) {
+      let next: string | null = null;
+      for (const { automation, projectId, resumeAt } of repos.sailAutoPauses.paused()) {
+        if (!resumeAt) continue;
+        if (Date.parse(resumeAt) > now.getTime()) {
+          if (!next || resumeAt < next) next = resumeAt;
+          continue;
+        }
+        liftPause(automation, projectId);
+        deps.onEnabled?.(automation, [projectId]);
+      }
+      return next;
     },
     history({ cursor, limit = RUN_PAGE_DEFAULT, ...filter }) {
       const page = repos.sailRuns.history(filter, cursor, limit);
@@ -1745,7 +1796,7 @@ export function createSailService(
           // Only the pause this run's failure caused: another failure's stands, whatever this one turned out to be.
           if (pause?.pausedAt && pause.runId === run.id) {
             repos.sailAutoPauses.unpause(run.automation, pause.projectId);
-            deps.notifications.resolve({ keyPrefix: `sail-paused:${run.automation}:${pause.projectId}:` });
+            deps.notifications.resolve({ keyPrefix: pauseKey(run.automation, pause.projectId) });
             lifted = pause.projectId;
           }
         }

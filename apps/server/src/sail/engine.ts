@@ -468,6 +468,16 @@ export function createSailEngine(deps: {
     }
   };
 
+  /** Lifts the automations' own pauses that are due by `at`, and wakes for the next one. */
+  const liftPauses = (s: Services, at: Date) => {
+    try {
+      const next = self(() => s.sail.liftDuePauses(at));
+      if (next) wakeAt(Date.parse(next));
+    } catch (error) {
+      log.warn(`[sail] couldn't lift the pauses that are due: ${messageOf(error)}`);
+    }
+  };
+
   const runPass = async (): Promise<void> => {
     const s = deps.services();
     const at = now();
@@ -491,6 +501,8 @@ export function createSailEngine(deps: {
       log.warn(`[sail] couldn't release rate-limited runs: ${messageOf(error)}`);
     }
     for (const until of held.values()) wakeAt(Date.parse(until) + RESET_SLACK_MS);
+    // Before the checks, so what a due pause held is looked at in this pass.
+    liftPauses(s, at);
     for (const automation of s.sail.automations()) {
       if (deps.placement && !deps.placement.runsHere(automation)) continue;
       const look = () => runAutomation(s, automation, engine, at, held);
@@ -498,6 +510,8 @@ export function createSailEngine(deps: {
         log.warn(`[sail] ${automation.key} failed: ${messageOf(error)}`);
       });
     }
+    // Again for a pause this pass made.
+    liftPauses(s, at);
   };
 
   const pass = (): Promise<void> => {
