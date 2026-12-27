@@ -1,6 +1,7 @@
 import type { UsageService } from "../../services/usage.ts";
 import { track } from "../loopMonitor.ts";
 import { messageOf } from "../util.ts";
+import { createSharedTimers, createTurns, type SharedTimers, type Turns } from "../sharing.ts";
 
 /**
  * Reads every linked session's tokens every 10 minutes, archived tasks included, on its own timer: the session
@@ -10,15 +11,27 @@ import { messageOf } from "../util.ts";
 export const USAGE_SWEEP_MS = 10 * 60_000;
 const FIRST_SWEEP_MS = 30_000;
 
-export function createUsageSweep(usage: () => Pick<UsageService, "sweep" | "stop">, log: Pick<Console, "warn">) {
-  let timer: NodeJS.Timeout | null = null;
+/**
+ * `shared`: the machine's one timer and turn, on a runner with a store for each board: their sweeps go one after another,
+ * so they never read a computer's transcripts at the same time.
+ */
+export function createUsageSweep(
+  usage: () => Pick<UsageService, "sweep" | "stop">,
+  log: Pick<Console, "warn">,
+  shared: { timers: SharedTimers; turns: Turns } = { timers: createSharedTimers(), turns: createTurns() },
+) {
+  let leaveTimer: (() => void) | null = null;
+  let stopped = false;
   let first: NodeJS.Timeout | null = null;
   let running = false;
   const sweep = async () => {
     if (running) return;
     running = true;
     try {
-      await track("usage sweep", () => usage().sweep());
+      await shared.turns(async () => {
+        // Its turn may come after its board left the machine, whose database is closed then.
+        if (!stopped) await track("usage sweep", () => usage().sweep());
+      });
     } catch (error) {
       log.warn(`[usage] sweep: ${messageOf(error)}`);
     } finally {
@@ -27,15 +40,16 @@ export function createUsageSweep(usage: () => Pick<UsageService, "sweep" | "stop
   };
   return {
     start() {
-      first = setTimeout(() => void sweep(), FIRST_SWEEP_MS);
-      timer = setInterval(() => void sweep(), USAGE_SWEEP_MS);
-      first.unref();
-      timer.unref();
+      stopped = false;
+      first = setTimeout(() => void sweep(), FIRST_SWEEP_MS).unref();
+      leaveTimer ??= shared.timers.every("usage sweep", USAGE_SWEEP_MS, () => void sweep());
     },
     stop() {
       if (first) clearTimeout(first);
-      if (timer) clearInterval(timer);
-      first = timer = null;
+      first = null;
+      leaveTimer?.();
+      leaveTimer = null;
+      stopped = true;
       usage().stop();
     },
   };

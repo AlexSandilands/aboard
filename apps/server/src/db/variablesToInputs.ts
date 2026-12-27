@@ -60,7 +60,7 @@ const STARTER_TEXT: ReadonlyArray<[RegExp, string]> = [
   [/Variables: \$\(\$ctx\.vars \| ConvertTo-Json -Compress\) /g, ""],
   [/ inputs, vars, task, pr \}\.$/gm, " inputs, task, pr }."],
   [
-    /^(?:#|\/\/) vars are the project's variables \(Settings › [^)]*\)\. Reading one by name means [^\n]*(?:\n|$)/gm,
+    /^(?:#|\/\/) vars are the project's variables \(Settings \u203a [^)]*\)\. Reading one by name means [^\n]*(?:\n|$)/gm,
     "",
   ],
   [/^# Each variable is \S+ and each input (\S+); naming a variable means [^\n]*$/gm, "# Each input is $1."],

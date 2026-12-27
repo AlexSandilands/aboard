@@ -87,7 +87,7 @@ brand id and adds the key (`brandEnv("PORT")` is `<ID>_PORT`).
 
 | Variable                  | Default                     | Meaning                                                            |
 | ------------------------- | --------------------------- | ------------------------------------------------------------------ |
-| `brandEnv("HOME")`        | `~/.<id>-cortex` for Cortex, `~/.<id>-runner` for a runner | Data dir (`--cortex` takes it from `brandEnv("CORTEX_HOME")` instead). Holds `data.sqlite` (plus its WAL files), `server.json` while a server runs, `instance-id` (this data dir's id, see features/backup.md), `model-prices.json` (the last LiteLLM price list fetched, not backed up; features/token-usage.md), `cortex-releases.json` (Cortex's: the last list of releases fetched, not backed up; features/cortex.md#new-versions) and `worktrees/` for headless runs. Cortex's also holds `server.sqlite` and `boards/` ([boards](features/boards.md#files)), and with Tailscale sign-in `serve/tailscale.sock` ([Tailscale](features/cortex.md#tailscale)). A runner's holds `connection.json` (mode 0600: its Cortex's address and this machine's credential), for the service `service.json` (which of its parts are on; both features/fleet.md), and `repos/`, its clones of the board's projects (features/fleet.md#projects-on-a-machine) |
+| `brandEnv("HOME")`        | `~/.<id>-cortex` for Cortex, `~/.<id>-runner` for a runner | Data dir (`--cortex` takes it from `brandEnv("CORTEX_HOME")` instead). Holds `data.sqlite` (plus its WAL files), `server.json` while a server runs, `instance-id` (this data dir's id, see features/backup.md), `model-prices.json` (Cortex's: the last LiteLLM price list fetched, not backed up; features/token-usage.md), `cortex-releases.json` (Cortex's: the last list of releases fetched, not backed up; features/cortex.md#new-versions) and `worktrees/` for headless runs. Cortex's also holds `server.sqlite` and `boards/` ([boards](features/boards.md#files)), and with Tailscale sign-in `serve/tailscale.sock` ([Tailscale](features/cortex.md#tailscale)). A runner's holds `connection.json` (mode 0600: its Cortex's address and this machine's credential), for the service `service.json` (which of its parts are on; both features/fleet.md), and `repos/`, its clones of the board's projects (features/fleet.md#projects-on-a-machine) |
 | `brandEnv("PORT")`        | `4319` for Cortex, `4318` for a runner | Listen port. `--cortex` takes it from `brandEnv("CORTEX_PORT")` instead |
 | `brandEnv("WEB_PORT")`    | `5317`                      | Vite's port. A Cortex with `local` sign-in allows it as a Host and an Origin                     |
 | `brandEnv("TOKEN")`       | none                        | A runner only: an optional bearer token for `/api/*`, `/mcp` and `/events`. Cortex refuses it: each device has its own |
@@ -344,11 +344,12 @@ runner: Cortex hands it to the task's machine or answers `NEEDS_RUNNER`
   headless runs read goes through the same `GitHost`, served to the run as its
   [run tools](features/sail.md#run-tools). Nothing outside `integrations/git/github*.ts` imports `gh.ts`,
   `githubApi.ts` or the GraphQL code.
-- **T3 Code:** on a runner, discovery every 60 seconds from `~/.t3/userdata/server-runtime.json`, live thread status
-  every 20 seconds while a token is set (a runner polls whether or not a browser is open; Cortex asks the machines for
-  the status of the threads linked to its tasks), project import, and thread launches
+- **T3 Code:** on a runner, discovery every 60 seconds from `~/.t3/userdata/server-runtime.json`; live thread status
+  every 20 seconds while a token is set and it has a thread to follow, else every 10 minutes to see that the token still
+  works (a runner polls whether or not a browser is open; Cortex asks the machines for
+  the status of the threads linked to its tasks); project import; and thread launches
   over T3's WebSocket RPC. See [agent-handoff.md](features/agent-handoff.md).
-- **Model prices:** an hourly check fetches LiteLLM's model price list from GitHub once it is a day old; the last good copy is kept in the data dir. The only
+- **Model prices:** on Cortex, an hourly check fetches LiteLLM's model price list from GitHub once it is a day old; the last good copy is kept in the data dir. The only
   outbound call that isn't to a git host or T3 Code. See [token-usage.md](features/token-usage.md#litellms-price-list).
 - **Issue import:** not a timer. A task created with a `sourceUrl` starts a background job: Cortex reads a GitHub issue
   through its git host and makes the task from it. Only the optional summary needs a machine: a connected one runs it on
@@ -385,6 +386,15 @@ a new one too. Track the work, not a long wait for an answer: a job that waits i
 job that has already finished by the timer's next tick is still named; one that goes on past it has only the time up to
 its first wait. Work on a big input (files, folders, many rows) should yield: read with `fs/promises` and give the loop a
 turn between slices, as the usage sweep does ([token-usage.md](features/token-usage.md#the-sweep)).
+
+A runner has a store for each board, and what they read of the computer is read once for them all: the timers, reads and
+checks are shared ([fleet.md](features/fleet.md#one-machine-many-boards)), and `fleet/runner/idle.test.ts` holds an idle
+runner to a number of them.
+
+**The bundle is small and plain ASCII** (`apps/server/scripts/bundleServer.ts`), as every process keeps its own source in
+memory: whitespace and comments are taken out, with the licences written beside it, and one character outside Latin-1
+would make V8 keep the whole source at two bytes a character. Names stay, for stack traces. esbuild escapes strings but
+not regular expressions or `String.raw`, so write a character there as `\u…`; `bundleServer.test.ts` fails otherwise.
 
 What the server does by itself must not grow faster than the board. On a board of 420 tasks each pass of Sail once took
 1.7 s, because every automation, and Auto-archive for every Done epic, assembled every task's summary again:

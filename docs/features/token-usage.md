@@ -93,11 +93,15 @@ so nothing in a read may hold it for long (a 12 ms task fetch once took a second
   A session found nowhere (cleaned up, or run on another machine) isn't searched for again for an hour. The cheap look
   still runs every time, the session's own cwd folder or today's and yesterday's Codex folders, so a session that has
   just written its first line is found at once; a link made just now and a run that just ended (`fresh`) search
-  everywhere regardless. So does a session behind a T3 thread until its transcript has been read once: T3 doesn't say
-  which folder it ran in, so the cheap look can't find it.
+  everywhere regardless. Two kinds of read search again sooner than the hour (`eager`), each time once as long has passed
+  as the session was already missing for: a session behind a T3 thread until its transcript has been read once, as T3
+  doesn't say which folder it ran in and the cheap look can't find it, and the sessions Cortex asks a machine about, which
+  include those cleaned up long ago.
 - **Reads of one session wait for each other.** A read takes the stored cursor before it awaits the file, so two at once
   (the sweep and the session poll, say) would both start from it and count the same lines twice. `scanSession` runs
   behind a promise chain per `harness:sessionId`, `scanThread` behind one per thread.
+- **A runner's boards sweep one after another** and share what is remembered of the files
+  ([One machine, many boards](fleet.md#one-machine-many-boards)).
 - **Stopping the service ends a sweep in flight** at its next session, since the database closes behind it on shutdown.
 
 `usage.bench.test.ts` measures the longest block during a sweep of about 200 sessions (a 31 MB transcript, missing
@@ -140,7 +144,7 @@ the `~`. The panel's and the stats page's footnotes say where the prices came fr
 `integrations/usage/modelPrices.ts` fetches `model_prices_and_context_window.json` from BerriAI/litellm on
 raw.githubusercontent.com, falling back to the same file through `api.github.com` (`Accept:
 application/vnd.github.raw+json`), with a 10-second timeout. It checks hourly whether the list is a day old and
-fetches then, only while the pollers run; a failed fetch waits at least a minute before the next.
+fetches then, only on Cortex, which works out every cost, and only while the pollers run; a failed fetch waits at least a minute before the next.
 Calls in flight are shared. There is nothing to set: no route, no setting and no price of the user's own.
 
 - **What is read.** Only entries whose `litellm_provider` is `anthropic`, `openai` or `gemini`: their own list prices,

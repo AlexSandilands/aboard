@@ -33,6 +33,7 @@ import { canonicalPath, isInside } from "../../sail/worktrees.ts";
 import { endProcess } from "../processTree.ts";
 import { messageOf } from "../util.ts";
 import { track } from "../loopMonitor.ts";
+import { createSharedTimers, type SharedTimers } from "../sharing.ts";
 import { findClaudeTranscript } from "../usage/claudeUsage.ts";
 import { codexUsageFile } from "../usage/codexUsage.ts";
 import {
@@ -201,19 +202,21 @@ export function createSessionStatusReader(deps: {
   /** Drops session files whose pid now belongs to another process. */
   const sameProcess = async (sessions: ClaudeSessionFile[]): Promise<ClaudeSessionFile[]> => {
     const key = (s: ClaudeSessionFile) => `${s.pid}:${s.procStart}`;
-    const stale = sessions.filter((s) => {
-      const hit = s.procStart ? verified.get(key(s)) : undefined;
-      return s.procStart && (!hit || now() - hit.at > START_TIME_TTL_MS);
-    });
+    // By age, not by who asked: another board's sessions, read by another call, are still good.
+    for (const [k, { at }] of verified) if (now() - at > START_TIME_TTL_MS) verified.delete(k);
+    // Kept apart from `verified`, which another call may clear while this one waits for the start times.
+    const reused = new Set(sessions.map(key).filter((k) => verified.get(k)?.same === false));
+    const stale = sessions.filter((s) => s.procStart && !verified.has(key(s)));
     if (stale.length) {
       const starts = await deps.probe.startTimes([...new Set(stale.map((s) => s.pid))]).catch(() => null);
       for (const s of stale) {
         const start = starts?.get(s.pid);
-        verified.set(key(s), { same: start === undefined || start === s.procStart, at: now() });
+        const same = start === undefined || start === s.procStart;
+        verified.set(key(s), { same, at: now() });
+        if (!same) reused.add(key(s));
       }
     }
-    for (const k of verified.keys()) if (!sessions.some((s) => key(s) === k)) verified.delete(k);
-    return sessions.filter((s) => !s.procStart || verified.get(key(s))?.same !== false);
+    return sessions.filter((s) => !reused.has(key(s)));
   };
 
   /** A live session's own name, unless Claude only derived it from the folder, then the transcript's title. */
@@ -406,6 +409,38 @@ export function createSessionStatusReader(deps: {
         }
       }
       return out;
+    },
+  };
+}
+
+/**
+ * One reader for every board's store on a machine: calls made in the same turn (the stores' polls hang on one timer) are
+ * one read of the harnesses' files and of the locks, and each gets only the sessions it asked for.
+ */
+export function shareSessionReads(reader: SessionStatusReader): SessionStatusReader {
+  let batch: { refs: AgentSessionRef[]; result: Promise<Map<string, AgentSessionSnapshot>> } | null = null;
+  return {
+    processes: (ref) => reader.processes(ref),
+    async read(refs) {
+      if (refs.length === 0) return new Map();
+      if (!batch) {
+        const mine: AgentSessionRef[] = [];
+        // A turn later, so that whoever asks before the read starts is in it.
+        const result = Promise.resolve().then(() => {
+          batch = null;
+          return reader.read([...new Map(mine.map((ref) => [sessionKey(ref), ref])).values()]);
+        });
+        batch = { refs: mine, result };
+      }
+      batch.refs.push(...refs);
+      const all = await batch.result;
+      return new Map(
+        refs.flatMap((ref) => {
+          const key = sessionKey(ref);
+          const snapshot = all.get(key);
+          return snapshot ? [[key, snapshot] as const] : [];
+        }),
+      );
     },
   };
 }
@@ -641,16 +676,20 @@ export function createAgentSessionsIntegration(deps: {
   /** Poll with no browser connected: a runner has none, and its board shows what it reads. */
   always?: boolean;
   probe?: ProcessProbe;
+  /** Shared with the machine's other stores, on a runner; this one's own unless set. */
+  reader?: SessionStatusReader;
+  timers?: SharedTimers;
   host?: () => TerminalHost;
   spawn?: SpawnTerminal;
   log?: Logger;
 }): AgentSessionsIntegration {
-  const reader = createSessionStatusReader({ dirs: deps.dirs, probe: deps.probe ?? systemProcessProbe });
+  const reader = deps.reader ?? createSessionStatusReader({ dirs: deps.dirs, probe: deps.probe ?? systemProcessProbe });
+  const timers = deps.timers ?? createSharedTimers();
   const host = deps.host ?? systemTerminalHost;
   const spawnFn = deps.spawn ?? spawnTerminal;
   const log = deps.log ?? console;
   let polling: Promise<void> | null = null;
-  let timer: NodeJS.Timeout | null = null;
+  let leaveTimer: (() => void) | null = null;
 
   /** Whether the session is on this machine. */
   const here = (link: SessionLink): boolean => !link.ref.machine || link.ref.machine.id === deps.machineId;
@@ -960,15 +999,14 @@ export function createAgentSessionsIntegration(deps: {
     },
 
     start() {
-      if (timer) return;
-      timer = setInterval(() => {
+      leaveTimer ??= timers.every("agent sessions poll", SESSION_INTERVAL_MS, () => {
         if (deps.always || deps.bus.size > 0) void track("agent sessions poll", pollLive);
-      }, SESSION_INTERVAL_MS).unref();
+      });
     },
 
     stop() {
-      if (timer) clearInterval(timer);
-      timer = null;
+      leaveTimer?.();
+      leaveTimer = null;
     },
   };
 }

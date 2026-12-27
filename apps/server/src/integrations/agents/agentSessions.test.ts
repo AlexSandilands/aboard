@@ -14,6 +14,7 @@ import {
   SESSION_INTERVAL_MS,
   SESSION_POLL_TIMEOUT_MS,
   sessionKey,
+  shareSessionReads,
   START_TIME_TTL_MS,
   type AgentSessionServices,
   type LockHolders,
@@ -133,6 +134,28 @@ describe("Claude Code session status", () => {
     expect(out.get(sessionKey(claude(B)))).toEqual({ status: "idle", inApp: false });
   });
 
+  it("reads once for the boards that ask together, and gives each only the sessions it asked for", async () => {
+    const home = tempHome();
+    home.claudeFile(100, { sessionId: A, status: "busy" });
+    home.claudeFile(200, { sessionId: B, status: "idle" });
+    const inner = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([100, 200]).probe });
+    const asked: number[] = [];
+    const reader = shareSessionReads({
+      ...inner,
+      read: (refs) => {
+        asked.push(refs.length);
+        return inner.read(refs);
+      },
+    });
+    const [work, play] = await Promise.all([reader.read([claude(A)]), reader.read([claude(A), claude(B)])]);
+    expect(asked).toEqual([2]);
+    expect([...work.keys()]).toEqual([sessionKey(claude(A))]);
+    expect([...play.keys()]).toEqual([sessionKey(claude(A)), sessionKey(claude(B))]);
+    // A later question gets a later answer.
+    home.claudeFile(200, { sessionId: B, status: "busy" });
+    expect((await reader.read([claude(B)])).get(sessionKey(claude(B)))?.status).toBe("busy");
+  });
+
   it("says not running for a stale file whose pid is gone, or no file at all", async () => {
     const home = tempHome();
     home.claudeFile(100, { sessionId: A, status: "busy" });
@@ -171,6 +194,26 @@ describe("Claude Code session status", () => {
     now += START_TIME_TTL_MS + 1;
     await reader.read([claude(A)]);
     expect(calls).toHaveLength(2);
+  });
+
+  it("doesn't take a reused pid for the session's when what it knew goes stale during the read", async () => {
+    const home = tempHome();
+    home.claudeFile(100, { sessionId: A, status: "idle", procStart: "111" });
+    const { probe } = fakeProbe([100, 200], { 100: "999", 200: "222" });
+    let now = 0;
+    const slow: ProcessProbe = {
+      ...probe,
+      startTimes: (pids) => {
+        now += 3000;
+        return probe.startTimes(pids);
+      },
+    };
+    const reader = createSessionStatusReader({ dirs: home.dirs, probe: slow, now: () => now });
+    expect((await reader.read([claude(A)])).get(sessionKey(claude(A)))?.status).toBe("not_running");
+    now += START_TIME_TTL_MS - 1000;
+    home.claudeFile(200, { sessionId: B, status: "idle", procStart: "222" });
+    const out = await reader.read([claude(A), claude(B)]);
+    expect([A, B].map((id) => out.get(sessionKey(claude(id)))?.status)).toEqual(["not_running", "idle"]);
   });
 
   it("says unknown when a live process's file can't be parsed, since it may be ours", async () => {

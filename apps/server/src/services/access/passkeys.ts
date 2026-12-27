@@ -1,14 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Passkey } from "@repo/contracts";
-import {
-  generateAuthenticationOptions,
-  generateRegistrationOptions,
-  verifyAuthenticationResponse,
-  verifyRegistrationResponse,
-  type AuthenticationResponseJSON,
-  type PublicKeyCredentialCreationOptionsJSON,
-  type PublicKeyCredentialRequestOptionsJSON,
-  type RegistrationResponseJSON,
+import type {
+  AuthenticationResponseJSON,
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+  RegistrationResponseJSON,
 } from "@simplewebauthn/server";
 import { AppError, notFound } from "../../errors.ts";
 import type { PasskeyRecord } from "../../db/repos/passkeys.ts";
@@ -17,6 +13,9 @@ import { sha256 } from "./credentials.ts";
 
 // The owner's passkeys, on a Cortex that signs in with them (docs/features/cortex.md#passkeys, ADR 0041). The server
 // keeps each one's public key; the browser and the authenticator do the rest. No outside service is asked anything.
+
+/** Loaded at the first sign-in or setup: it and its certificate parsers take several megabytes, and a runner never needs it. */
+const webauthn = () => import("@simplewebauthn/server");
 
 const conflict = (message: string) => new AppError("CONFLICT", message);
 const validation = (message: string) => new AppError("VALIDATION", message);
@@ -108,8 +107,8 @@ export function createPasskeysService(
     list: () => repo.list().map(passkeyOf),
     count: () => repo.count(),
 
-    registrationOptions: ({ origin, challenge, userName }) =>
-      generateRegistrationOptions({
+    registrationOptions: async ({ origin, challenge, userName }) =>
+      (await webauthn()).generateRegistrationOptions({
         rpName,
         rpID: rpIdOf(origin),
         userName,
@@ -124,6 +123,7 @@ export function createPasskeysService(
       }),
 
     async register(response, { origin, challenge }, name, { setupCode } = {}) {
+      const { verifyRegistrationResponse } = await webauthn();
       let verified;
       try {
         verified = await verifyRegistrationResponse({
@@ -160,8 +160,8 @@ export function createPasskeysService(
       return passkeyOf(record);
     },
 
-    authenticationOptions: ({ origin, challenge }) =>
-      generateAuthenticationOptions({
+    authenticationOptions: async ({ origin, challenge }) =>
+      (await webauthn()).generateAuthenticationOptions({
         rpID: rpIdOf(origin),
         challenge: challengeBytes(challenge),
         // Empty: the browser offers whichever of the owner's passkeys it has, with nothing about them in the page.
@@ -178,6 +178,7 @@ export function createPasskeysService(
       spent.set(challenge, at + CHALLENGE_MS);
       const record = repo.byCredential(response.id);
       if (!record) throw validation("That passkey isn't one of this server's");
+      const { verifyAuthenticationResponse } = await webauthn();
       let verified;
       try {
         verified = await verifyAuthenticationResponse({

@@ -38,6 +38,7 @@ import type { RunShell } from "../../integrations/shellCommand.ts";
 import type { TaskStopper } from "../../integrations/agents/stopTask.ts";
 import { redact } from "../../integrations/agents/claudeTranscript.ts";
 import type { RunToolScope } from "../../mcp/runTokens.ts";
+import { track } from "../../integrations/loopMonitor.ts";
 import { elapsed, logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { CarriedLinker } from "./carriedLinks.ts";
 import type { JobHandler, MachineJobs } from "./jobs.ts";
@@ -350,14 +351,17 @@ export function createRunnerWork(deps: {
       const stillAllowed = lease ? () => lease.check() : undefined;
       await stillAllowed?.();
       try {
-        return await operation.run({
-          args: args.data,
-          cwd,
-          signal,
-          update,
-          ...(stillAllowed ? { stillAllowed } : {}),
-          exec: operationExec(cwd, signal, deadline, stillAllowed),
-        });
+        const run = () =>
+          operation.run({
+            args: args.data,
+            cwd,
+            signal,
+            update,
+            ...(stillAllowed ? { stillAllowed } : {}),
+            exec: operationExec(cwd, signal, deadline, stillAllowed),
+          });
+        // An agent's goes on for minutes, waiting: it would be named in every stall.
+        return await (spec.agent ? run() : track(`operation ${spec.id}`, run));
       } catch (error) {
         // A refusal of its lease (or of its start) is told as the abandonment it is, not as the operation failing.
         if (signal.aborted || error instanceof RunAbandonedError) throw error;
@@ -481,7 +485,7 @@ export function createRunnerWork(deps: {
             }
             // The skill its automation names, as Cortex says this machine should have it: in place before the agent looks.
             const skills = CarriedSkills.safeParse(sent.carriedSkills);
-            if (skills.success) s.skillSync.install(skills.data);
+            if (skills.success) await s.skillSync.install(skills.data);
           };
           // Stoppable while it readies: the task's integration branch waits its turn and is fetched, which takes no signal,
           // so a stop ends the wait at once. A fetch going on finishes by itself, and nothing after it starts.
