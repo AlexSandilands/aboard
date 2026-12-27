@@ -22,6 +22,7 @@ import {
   verifyFilePath,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AppError } from "../../errors.ts";
 import {
   StaleBaseError,
   StaleReviewError,
@@ -117,6 +118,7 @@ function setup(opts: { baseMergeCheck?: BaseMergeCheck } = {}) {
   let liveOverride: string | null = null;
   /** The PR's base on GitHub right now; what the snapshot says unless a test sets it. */
   let base: PrBase | null = null;
+  let baseError: Error | null = null;
   let snapshotNow: () => PrSnapshot | null = () => null;
   // The engine's clock runs ahead of the board's, past the settle window after a head move, unless a test sets it.
   let clockOffset = 3 * 60_000;
@@ -167,7 +169,10 @@ function setup(opts: { baseMergeCheck?: BaseMergeCheck } = {}) {
       return { id, url: `https://github.com/acme/app/pull/7#pullrequestreview-${id}`, headOid, folded: 0 };
     },
     prHead: async () => live(),
-    prBase: async () => base ?? { ref: snapshotNow()?.baseRef ?? null, changedAt: null },
+    prBase: async () => {
+      if (baseError) throw baseError;
+      return base ?? { ref: snapshotNow()?.baseRef ?? null, changedAt: null };
+    },
     rereadPr: async (link) => {
       reread.push(link.id);
     },
@@ -254,6 +259,7 @@ function setup(opts: { baseMergeCheck?: BaseMergeCheck } = {}) {
     setUsedModel: (model: string | null) => (usedModel = model),
     failPost: (message: string | Error | null) => (postError = message),
     failRunner: (error: Error | null) => (runnerError = error),
+    failBase: (error: Error | null) => (baseError = error),
     setLive: (sha: string | null) => {
       liveOverride = sha;
     },
@@ -1060,6 +1066,48 @@ describe("review PRs: the agent", () => {
     expect(requests).toHaveLength(2);
     expect(requests[1]!.prompt).toContain("review round 1 of 3");
     expect(runs()[0]).toMatchObject({ status: "succeeded" });
+  });
+
+  it.each(["Could not reach GitHub at github.com", "GitHub at github.com timed out", "HTTP 502: try again"])(
+    "tries again a minute later when GitHub failed while asked for the base: %s",
+    async (message) => {
+      vi.useFakeTimers();
+      const { engine, setPr, turnOn, failBase, runs, requests, setClockOffset } = setup();
+      setClockOffset(0);
+      turnOn();
+      // As the git host's client words and wraps it.
+      failBase(new AppError("VALIDATION", message));
+      setPr({ baseRef: "main" });
+      engine.start();
+      await vi.advanceTimersByTimeAsync(PR_SETTLE_MS + 10);
+      expect(runs()).toHaveLength(1);
+      expect(runs()[0]).toMatchObject({ status: "skipped", needsAttention: false, output: { retry: true } });
+      failBase(null);
+      await vi.advanceTimersByTimeAsync(NOT_STARTED_RETRY_MS - 1_000);
+      expect(runs()).toHaveLength(1);
+      expect(requests).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]!.prompt).toContain("review round 1 of 3");
+      expect(runs()[0]).toMatchObject({ status: "succeeded" });
+    },
+  );
+
+  it("fails at once when GitHub refuses to say the base, and defers for a rate limit", async () => {
+    const refused = setup();
+    refused.turnOn();
+    refused.failBase(new AppError("VALIDATION", "Could not resolve to a PullRequest with the number of 7."));
+    refused.setPr({ baseRef: "main" });
+    await refused.pass();
+    expect(refused.runs()[0]).toMatchObject({ status: "failed", needsAttention: true });
+
+    const limited = setup();
+    limited.turnOn();
+    const resetAt = new Date(Date.now() + 30 * 60_000).toISOString();
+    limited.failBase(new GithubApiError("rate_limited", "github.com", "GitHub API rate limit reached", resetAt));
+    limited.setPr({ baseRef: "main" });
+    await limited.pass();
+    expect(limited.runs()[0]).toMatchObject({ status: "skipped", deferred: "rate_limited" });
   });
 
   it("fails, flagged, once a passing error has used up every try", async () => {

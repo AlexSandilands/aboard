@@ -7,8 +7,8 @@ import {
   type PrReviewIssue,
   type RepoPrReviewVerdict,
 } from "@repo/contracts";
-import { AppError } from "../../errors.ts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { AppError } from "../../errors.ts";
 import {
   StaleReviewError,
   type PostReviewInput,
@@ -85,6 +85,7 @@ function setup() {
   const resolved: string[] = [];
   /** The heads prHead answers in turn (the last repeats); empty is the PR's own head. */
   let heads: string[] = [];
+  let headError: Error | null = null;
   /** Runs while the agent reviews: what changes on GitHub between the poll and the post. */
   let duringReview: (() => void) | null = null;
   let postErrors: string[] = [];
@@ -120,7 +121,10 @@ function setup() {
       return pr;
     },
     unchangedSince: async () => false,
-    prHead: async () => (heads.length > 1 ? heads.shift()! : (heads[0] ?? live ?? pr.headOid)),
+    prHead: async () => {
+      if (headError) throw headError;
+      return heads.length > 1 ? heads.shift()! : (heads[0] ?? live ?? pr.headOid);
+    },
     postReview: async (_ref, input) => {
       const head = heads[0] ?? live ?? pr.headOid;
       if (!head.startsWith(input.reviewedSha)) throw new StaleReviewError(head, input.reviewedSha);
@@ -224,6 +228,7 @@ function setup() {
     setPr: (next: Partial<RepoPr>) => (pr = { ...pr, ...next }),
     answer: (next: RepoPrReviewVerdict) => (verdict = next),
     setHeads: (next: string[]) => (heads = next),
+    failHead: (error: Error | null) => (headError = error),
     whileReviewing: (fn: (() => void) | null) => (duringReview = fn),
     failPosts: (...messages: string[]) => (postErrors = messages),
     failReads: (...messages: Array<string | Error>) => (readErrors = messages),
@@ -435,6 +440,24 @@ describe("other people's PRs: facts read again before posting", () => {
     expect(t.requests).toHaveLength(2);
     expect(t.reviews).toHaveLength(1);
   });
+
+  it.each(["Could not reach GitHub at github.com", "GitHub at github.com timed out"])(
+    "tries again after a minute when GitHub failed while asked for the head before the review: %s",
+    async (message) => {
+      const t = setup();
+      t.turnOn();
+      t.failHead(new AppError("VALIDATION", message));
+      await t.pass();
+      expect(t.runs()[0]).toMatchObject({ status: "skipped", output: { retry: true } });
+      t.failHead(null);
+      await t.pass();
+      expect(t.requests).toHaveLength(0);
+      t.setClock(new Date(Date.now() + 61_000));
+      await t.pass();
+      expect(t.requests).toHaveLength(1);
+      expect(t.reviews).toHaveLength(1);
+    },
+  );
 
   it("doesn't post again when GitHub took a post but answered with an error", async () => {
     const t = setup();

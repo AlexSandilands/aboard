@@ -112,6 +112,12 @@ describe("failureStreak", () => {
     );
     expect(once(`fix:pr:l:${HEAD}:checks`, `fix:pr:l:${HEAD}:review@1`, `fix:resolve:l:${HEAD}:t1`)).toBe(1);
     expect(once(`merge:l:${HEAD}`, `merge:l:${HEAD}:2`)).toBe(1);
+    // A custom automation's on new commits, tried again twice, and on a merged PR, whose head no longer moves.
+    expect(once(`pr_head:l:${HEAD}`, `retried:a:pr_head:l:${HEAD}`, `retried:b:pr_head:l:${HEAD}`)).toBe(1);
+    expect(once(`pr_head:l:${HEAD}`, `pr_head:l:${"b".repeat(40)}`, `pr_head:m:${HEAD}`)).toBe(3);
+    expect(once("pr_merged:l", "retried:a:pr_merged:l", "pr_merged:m")).toBe(2);
+    // Its other PR triggers don't name the head, which may have moved between two tries.
+    expect(once("pr_checks:l:2026-01-05T10:00:00Z", "retried:a:pr_checks:l:2026-01-05T10:00:00Z")).toBe(2);
     // One task's start failing three times is three failures, as before.
     expect(once("start:t1:x", "retried:a:start:t1:x", "retried:b:start:t1:x")).toBe(3);
   });

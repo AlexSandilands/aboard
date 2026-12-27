@@ -29,7 +29,7 @@ import { StaleReviewError, isTransientHostError, rateLimitOf, type RepoPr } from
 import type { GitHostActions } from "../../integrations/git/gitHosts.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
-import { NOT_STARTED_RETRY, failedBeforeAgent, reviewRetryAt } from "../reviewRetry.ts";
+import { NOT_STARTED_RETRY, failedBeforeAgent, hostReadMayPass, reviewRetryAt } from "../reviewRetry.ts";
 import { readyNoticeKey } from "../../services/repoPrReviews.ts";
 import type { Services } from "../../services/types.ts";
 import {
@@ -750,8 +750,8 @@ async function settleThreads(
 /**
  * GitHub failing in passing (`isTransientHostError`) while the PR is read again or posted to: nothing was decided on
  * the PR, so the run is skipped with `retry` and the next pass tries again, up to REPO_REVIEW_ATTEMPTS. Anything else
- * is thrown, failing the run. `notStarted`: git or the network failed before the agent started (failedBeforeAgent),
- * which is tried again the same way.
+ * is thrown, failing the run. `notStarted`: GitHub, git or the network failed in passing before the agent started
+ * (hostReadMayPass, failedBeforeAgent), which is tried again the same way, a minute later.
  */
 function retryLater(error: unknown, item: RepoPrData, notStarted = false): ActionResult {
   // A used-up rate limit is the engine's to defer until the reset, using up no try.
@@ -829,7 +829,7 @@ export async function actRepoPr(
   try {
     live = await gitHosts.prHead(ref);
   } catch (error) {
-    return retryLater(error, item);
+    return retryLater(error, item, hostReadMayPass(error));
   }
   if (live !== item.headOid) {
     return { status: "skipped", deferred: "head_moved", summary: `PR #${item.number} moved on to ${shortSha(live)}` };

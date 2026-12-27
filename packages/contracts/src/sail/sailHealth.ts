@@ -36,7 +36,8 @@ export type ResumeAutoPauseInput = z.infer<typeof ResumeAutoPauseInput>;
 /**
  * What a failed run was about, for counting failures: runs of one automation on one pull request at one head commit
  * share it, so three reviewers that start together and meet one problem are one failure, and so are their retries.
- * Any other run is its own.
+ * Any other run is its own, a custom automation's on failing checks, a conflict or a newly linked PR too: their keys
+ * name when that began, not the head, which may have moved between two tries.
  */
 export function failureSubject(run: Pick<SailRun, "id" | "dedupeKey">): string {
   const key = unretiredKey(run.dedupeKey);
@@ -45,8 +46,11 @@ export function failureSubject(run: Pick<SailRun, "id" | "dedupeKey">): string {
   if (repoPr !== null) return `${repoPr}${key.slice(repoPr.length).split(":")[0]}`;
   const taskPr = parseTaskPrRunKey(key);
   if (taskPr) return `${taskPr.linkId}:${taskPr.headOid}`;
-  // Fix PRs' and Merge ready PRs' own: `fix:pr:<link>:<head>:…`, `fix:resolve:…`, `merge:<link>:<head>`, `main:…`.
-  const own = /^(?:fix:(?:pr|resolve)|merge|main):([^:]+):([0-9a-f]{7,64})(?::|$)/.exec(key);
+  // A custom automation's on a merged PR, whose head no longer moves: `pr_merged:<link>`.
+  if (key.startsWith("pr_merged:")) return key;
+  // Fix PRs' and Merge ready PRs' own: `fix:pr:<link>:<head>:…`, `fix:resolve:…`, `merge:<link>:<head>`, `main:…`. And a
+  // custom automation's on new commits: `pr_head:<link>:<head>`.
+  const own = /^(?:fix:(?:pr|resolve)|merge|main|pr_head):([^:]+):([0-9a-f]{7,64})(?::|$)/.exec(key);
   return own ? `${own[1]}:${own[2]}` : run.id;
 }
 
@@ -78,6 +82,10 @@ export function failureStreak(runs: ReadonlyArray<Pick<SailRun, "id" | "dedupeKe
 /** The reason an auto-pause shows. */
 export const autoPauseReason = (count: number, lastError: string | null): string =>
   `Failed ${count} times in a row.${lastError ? ` The last: ${lastError}` : ""}`;
+
+/** The reason once a run still going at a pause that would have lifted itself failed for a lasting reason. */
+export const latePauseReason = (error: string | null): string =>
+  `A run that was still going when it paused failed for a reason that doesn't pass by itself.${error ? ` The error: ${error}` : ""}`;
 
 /** `GET /api/sail/automations/:automation/week`: an automation's last seven days, for its This week section. */
 export const AutomationWeek = z.object({

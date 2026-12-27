@@ -83,7 +83,7 @@ import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
 import { RUNNER_DEFAULTS, RUNNER_OPTION_SHAPE } from "../runnerOptions.ts";
 import { checksWaitEnds, headSeenSince, isPrLink } from "../mergeGate.ts";
 import { reviewedBase, reviewerAtHeadLabel, taskPrReviewers, taskPrReviewsAtHead } from "../prReviewers.ts";
-import { NOT_STARTED_RETRY, failedBeforeAgent, reviewRetryAt } from "../reviewRetry.ts";
+import { NOT_STARTED_RETRY, failedBeforeAgent, hostReadMayPass, reviewRetryAt } from "../reviewRetry.ts";
 import { threadSeen } from "../threads.ts";
 import {
   WorktreeHeadError,
@@ -1435,8 +1435,8 @@ async function postReview(
   let verdict: PrReviewVerdict;
   let posted: PostedReview;
   let reviewer: PrReviewer = { slotId: data.slot.id, provider: null, model: null };
-  // While GitHub is asked, whose failures in passing are tried again.
-  let posting = data.baseRef !== null && data.baseRef !== undefined;
+  // Where a failure came from, which decides whether it is tried again: GitHub asked for the base, the reviewer, the post.
+  let stage: "base" | "agent" | "post" = "base";
   const pr = { host: data.host, repo: data.repo, number: data.number };
   // With several reviewers, the session's name says which one this is.
   const which = data.reviewers > 1 ? ` · reviewer ${data.slot.id}` : "";
@@ -1445,7 +1445,7 @@ async function postReview(
     // against it, start to finish.
     const base = data.baseRef ? await gitHosts.prBase(pr) : null;
     if (base && base.ref !== data.baseRef) throw new StaleBaseError(base.ref ?? "another branch", data.baseRef!);
-    posting = false;
+    stage = "agent";
     const result = await runner.start({
       run,
       label: `Review PRs · PR #${data.number} round ${round}${which}`,
@@ -1497,7 +1497,7 @@ async function postReview(
       headOid: data.headOid,
       reviewer: reviewerLabel(reviewer),
     });
-    posting = true;
+    stage = "post";
     posted = await gitHosts.postReview(pr, {
       reviewedSha: data.headOid,
       ...(base ? { base } : {}),
@@ -1542,10 +1542,11 @@ async function postReview(
     // The host's API limit ran out: the engine defers the run to the reset, which uses up no try.
     if (rateLimitOf(error)) throw error;
     // GitHub failing in passing (an internal error, the network) after the agent had read: post again on the next pass.
-    // Or git or the network did before the agent started. Nothing was posted, so no round was used. The agent's own
-    // failures aren't retried here.
-    const notStarted = !posting && failedBeforeAgent(services, run.id, error);
-    if (notStarted || (posting && isTransientHostError(error))) {
+    // Or GitHub, git or the network did before the agent started, which is tried again a minute later. Nothing was
+    // posted, so no round was used. The agent's own failures aren't retried here.
+    const notStarted =
+      stage === "base" ? hostReadMayPass(error) : stage === "agent" && failedBeforeAgent(services, run.id, error);
+    if (notStarted || (stage === "post" && isTransientHostError(error))) {
       if (data.attempt < REVIEW_ATTEMPTS) {
         return {
           status: "skipped",

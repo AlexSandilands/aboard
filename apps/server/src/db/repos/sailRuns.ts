@@ -547,20 +547,19 @@ export function createSailRunsRepo(sql: Sql) {
     failedSinceSuccess(automation: string, projectId: string, after: string | null): SailRun[] {
       const scope = "automation = ? AND project_id = ? AND dry_run = 0 AND finished_at > ?";
       const args = [automation, projectId, after ?? ""] as const;
+      // Read on its own, once: as a subquery SQLite looks for it again for every failed run in the history.
+      const success = sql.get<{ finished_at: string; row: number }>(
+        `SELECT finished_at, rowid AS row FROM sail_runs WHERE ${scope} AND status = 'succeeded'
+         ORDER BY finished_at DESC, rowid DESC LIMIT 1`,
+        ...args,
+      );
       return sql
         .all<RunRow>(
-          `WITH success AS (
-             SELECT finished_at, rowid AS row FROM sail_runs WHERE ${scope} AND status = 'succeeded'
-             ORDER BY finished_at DESC, rowid DESC LIMIT 1
-           )
-           SELECT * FROM sail_runs WHERE ${scope} AND status = 'failed'
-             AND NOT EXISTS (
-               SELECT 1 FROM success WHERE success.finished_at > sail_runs.finished_at
-                 OR (success.finished_at = sail_runs.finished_at AND success.row > sail_runs.rowid)
-             )
+          `SELECT * FROM sail_runs WHERE ${scope} AND status = 'failed' AND (finished_at, rowid) > (?, ?)
            ORDER BY finished_at DESC, rowid DESC`,
           ...args,
-          ...args,
+          success?.finished_at ?? "",
+          success?.row ?? 0,
         )
         .map(toRun);
     },

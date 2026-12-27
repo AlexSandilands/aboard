@@ -1,4 +1,5 @@
 import { isPassingError, type SailRun } from "@repo/contracts";
+import { isTransientHostError } from "../integrations/git/gitHost.ts";
 import { messageOf } from "../integrations/util.ts";
 import type { Services } from "../services/types.ts";
 
@@ -23,6 +24,13 @@ export function failedBeforeAgent(services: Services, runId: string, error: unkn
   const run = services.sail.run(runId);
   return run.model === null && run.sessionId === null;
 }
+
+/**
+ * Whether the git host, asked about the PR before the agent starts, failed in a way that may pass: a passing error, or
+ * the host's own (an internal error, `HTTP 5xx`). A used-up rate limit is the engine's to defer (rateLimitOf).
+ */
+export const hostReadMayPass = (error: unknown): boolean =>
+  isPassingError(messageOf(error)) || isTransientHostError(error);
 
 /** When the review may be tried again, from its tries newest first; null for at once. */
 export function reviewRetryAt(tries: readonly SailRun[]): number | null {

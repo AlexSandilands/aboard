@@ -300,6 +300,32 @@ describe("a pause that lifts itself", () => {
     expect(s.sail.isAutoPaused("noop", project.id)).toBe(true);
   });
 
+  it("waits for the user after all when a success came before that lasting failure", () => {
+    const { s, project, fail, resumeAt, inbox } = paused();
+    vi.setSystemTime(Date.now() + MINUTE);
+    const ok = s.sail.record({
+      automation: "noop",
+      candidate: { dedupeKey: "ok", summary: "x", projectId: project.id },
+      dryRun: false,
+    })!;
+    s.sail.start(ok.id);
+    s.sail.finish(ok.id, {});
+    const due = resumeAt();
+    // Neither says anything against lifting it: one passes, the other wasn't the automation's fault.
+    fail(LOCKED);
+    fail("The board restarted while this run was going");
+    expect(resumeAt()).toBe(due);
+    fail("No reviewer is set up");
+    expect(s.sail.autoPausesIn(project.id)).toMatchObject([
+      { resumeAt: null, reason: expect.stringContaining("The error: No reviewer is set up") },
+    ]);
+    const unread = inbox().filter((i) => i.readAt === null);
+    expect(unread).toHaveLength(1);
+    expect(unread[0]!.body).toContain("It stays paused there until you resume it");
+    s.sail.liftDuePauses(new Date(Date.now() + 60 * MINUTE));
+    expect(s.sail.isAutoPaused("noop", project.id)).toBe(true);
+  });
+
   it("pauses again after three more failures while an outage lasts", async () => {
     const { engine, fail, isPaused, resumeAt } = paused();
     engine.start();

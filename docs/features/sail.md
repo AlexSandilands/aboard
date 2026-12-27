@@ -435,7 +435,9 @@ How each automation is doing, on its detail in Settings → Automations and in N
   failed runs there since its newest success, or since it was last resumed, and counts failures in a row (`failureStreak`: a success ends the
   streak; skipped runs, dry runs and runs the board's restart failed neither count nor break it). Failures on one pull
   request at one head commit count once (`failureSubject`, read from the dedupe key): a pull request's reviewers start
-  together, so one problem fails them all. At
+  together, so one problem fails them all. A custom automation's tries on new commits (`pr_head:`) and on a merged pull
+  request (`pr_merged:`) count so too. On failing checks, a conflict or a newly linked pull request each try counts by itself, as their
+  keys don't name the head. At
   `SAIL_AUTO_PAUSE_FAILURES` (3) it pauses the automation in that project (`sail_auto_pauses`, migration 045)
   with a reason ("Failed 3 times in a row. The last: …"), publishes `sail.changed` and sends a
   `sail_failed` notification. The engine then leaves the project out of the automation's check (a custom
@@ -455,11 +457,12 @@ How each automation is doing, on its detail in Settings → Automations and in N
   lifts the due ones at the start of a pass (`liftDuePauses`), as Resume does, and wakes for the next (`wakeAt`); the
   first pass after a restart lifts one that came due meanwhile. While an outage lasts, three more failures pause it
   again. One lasting failure among them, also of a run that was still going when it paused, leaves `resume_at` null:
-  only the user lifts that one. A lifted pause doesn't retry the runs that failed: a review that used up its tries still needs a Retry.
+  only the user lifts that one. That holds when a success came between the pause and that failure too, though the success
+  starts the count again. A lifted pause doesn't retry the runs that failed: a review that used up its tries still needs a Retry.
 
   **What agents are told.** `get_task` (of an open task), `board_overview` and `epic_overview` name each automation
   paused in the project, since when, why, and what ends it; `retry_sail_run` says that the retry waits for that
-  (`sail/pauseText.ts`). The reason a task isn't merging names it too, for Review PRs and Merge ready PRs, in the panel as
+  (`sail/pauseText.ts`), and names the pause when there is no run to retry, as for a pull request opened during it. The reason a task isn't merging names it too, for Review PRs and Merge ready PRs, in the panel as
   well. No tool resumes one.
 
 ### Passing errors
@@ -476,7 +479,9 @@ really ended is read once it can be ([Fleet](fleet.md#a-machine-that-couldnt-be-
 - A review, a task's or another person's pull request's, that meets a passing error before its agent has started is
   tried again a minute later, up to its three tries, without using a round or settling the head
   (`sail/reviewRetry.ts`). The fetch before its worktree is best effort, so when the pull request's branch or head then
-  isn't there, the error says why the fetch failed (`Worktree.fetchError`) and is judged by that.
+  isn't there, the error says why the fetch failed (`Worktree.fetchError`) and is judged by that. GitHub asked for the
+  pull request's base or head before the agent starts is tried again the same way, also for a failure of its own such as
+  `HTTP 502` (`hostReadMayPass`).
 - A pause that only passing errors made lifts itself, above.
 
 ### Needs attention

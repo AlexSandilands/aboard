@@ -18,9 +18,14 @@ export function pauseEnds(pause: Pick<SailAutoPause, "resumeAt">): string {
     : `${user}, in Settings → Sail → Automations; it doesn't lift by itself`;
 }
 
-/** The automations paused in a project now, a line each for an agent: since when, why, and what ends it. */
-export function pauseLines(services: Services, projectId: string): string[] {
-  return services.sail.autoPausesIn(projectId).map((pause) => {
+/** The automations paused in a project now, those `only` lets through, a line each for an agent: since when, why, and what ends it. */
+export function pauseLines(
+  services: Services,
+  projectId: string,
+  only: (automation: string) => boolean = () => true,
+): string[] {
+  const pauses = services.sail.autoPausesIn(projectId).filter((pause) => only(pause.automation));
+  return pauses.map((pause) => {
     const reason = pause.reason.replace(/\s+/g, " ").trim();
     const why = reason.length > REASON_MAX ? `${reason.slice(0, REASON_MAX - 1)}…` : reason;
     return (

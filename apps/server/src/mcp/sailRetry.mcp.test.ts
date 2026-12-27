@@ -121,6 +121,27 @@ describe("retrying a Sail run", () => {
     expect((await call("retry_sail_run", { task: "#1" })).text).toContain("Its next pass acts");
   });
 
+  it("names the pause also when the task has no run to retry", async () => {
+    const { projectId } = pauseWith(SAIL_REVIEW_PRS, "No reviewer is set up");
+    h.services.tasks.create({ projectId, title: "Its PR was opened during the pause" });
+    const none = await call("retry_sail_run", { task: "#2" });
+    expect(none.isError).toBe(true);
+    expect(none.text).toContain("no failed or skipped Sail run to retry, so nothing was asked of Sail.");
+    expect(none.text).toContain("Sail's Review PRs paused itself in this project at ");
+    expect(none.text).toContain("Only the user can resume it");
+    // By the automation asked for, by title too; another one's pause isn't why.
+    const reviews = await call("retry_sail_run", { task: "#2", automation: "Review PRs" });
+    expect(reviews.text).toContain("Review PRs paused itself");
+    for (const args of [{ automation: SAIL_FIX_PRS }, { freshBudget: true }]) {
+      expect((await call("retry_sail_run", { task: "#2", ...args })).text).not.toContain("paused itself");
+    }
+
+    // Its one failed run is with Sail already.
+    endedRun(SAIL_REVIEW_PRS, "mine", "failed");
+    while (!(await call("retry_sail_run", { task: "#1" })).isError);
+    expect((await call("retry_sail_run", { task: "#1" })).text).toContain("Review PRs paused itself");
+  });
+
   it("says when a pause made by passing errors lifts by itself", async () => {
     const { resumeAt } = pauseWith(SAIL_REVIEW_PRS, LOCKED);
     const at = `It lifts by itself at ${resumeAt!.slice(0, 16).replace("T", " ")} UTC. Only the user can resume it sooner`;

@@ -14,6 +14,7 @@ import {
   automationHints,
   automationTitleOf,
   autoPauseReason,
+  latePauseReason,
   failureStreak,
   SAIL_FIX_PRS,
   SAIL_IMPROVE,
@@ -1197,17 +1198,22 @@ export function createSailService(
     const streak = failureStreak(
       repos.sailRuns.failedSinceSuccess(automation, projectId, current?.countedFrom ?? null),
     );
-    if (streak.count < SAIL_AUTO_PAUSE_FAILURES) return;
-    // A run that was still going when it paused for passing errors: another one changes nothing, a lasting failure
-    // means it must not lift itself.
-    if (current?.pausedAt && streak.passing) return;
+    const inARow = streak.count >= SAIL_AUTO_PAUSE_FAILURES;
+    if (current?.pausedAt) {
+      // A run that was still going when it paused for passing errors. Another one changes nothing; a lasting failure
+      // means the pause must not lift itself, also when a success in between started the count again.
+      const own = failureStreak([run]);
+      const lasting = own.count > 0 && !own.passing && (run.finishedAt ?? "") >= current.pausedAt;
+      if (!lasting && (!inARow || streak.passing)) return;
+    } else if (!inARow) return;
     const project = repos.projects.get(projectId);
     if (!project) return;
     const at = core.stamp();
-    const resumeAt = streak.passing
-      ? new Date(Date.parse(at) + SAIL_PASSING_PAUSE_MINUTES * 60_000).toISOString()
-      : null;
-    const reason = autoPauseReason(streak.count, streak.last);
+    const resumeAt =
+      !current?.pausedAt && streak.passing
+        ? new Date(Date.parse(at) + SAIL_PASSING_PAUSE_MINUTES * 60_000).toISOString()
+        : null;
+    const reason = inARow ? autoPauseReason(streak.count, streak.last) : latePauseReason(run.error);
     core.write((fx) => {
       repos.sailAutoPauses.pause(automation, projectId, { at, reason, runId: run.id, resumeAt });
       deps.notifications.resolve({ keyPrefix: pauseKey(automation, projectId) });
