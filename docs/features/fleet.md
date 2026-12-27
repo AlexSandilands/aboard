@@ -139,8 +139,9 @@ release it has just downloaded and checked, whose hidden command `join-here` mak
 | Has the service, on an older version                                  | Updates it, keeping the service's settings (`withServiceSettings`), and joins                   |
 | Has the service, on a newer version                                   | Keeps that version and joins                                                                    |
 | Is a machine of this board already, at this address                   | Joins again as [the same machine](#joining-with-a-code)                                         |
-| Is one at another address, which still takes its credential           | Stops: nothing needs doing, or its credential is revoked first to change the address             |
-| Is a machine of another board of this server                          | Stops: it [works for every board there](#a-machine-for-several-boards) already                   |
+| Is one at another address, which still takes its credential | With a runner running, stops: nothing needs doing, or its credential is revoked first to change the address |
+| Is a machine of another board of this server | With a runner running, stops: it [works for every board there](#a-machine-for-several-boards) already |
+| Is either of those two, with no runner running | Installs or starts the service, which connects with the credential it has; the code isn't used |
 | Runs a runner that isn't the service's (the desktop app's)            | That one joins; nothing is installed beside it, and it is connected only while that runner runs |
 | Runs its own Cortex, or works for another server                      | Stops, and says how to end that first                                                           |
 | Can't have the service (no systemd session), or can't reach the board | Stops, and says why                                                                             |

@@ -188,6 +188,20 @@ describe("a computer that may join", () => {
     expect(lines.at(-1)).toContain("Once that is put right");
   });
 
+  it.each<[string, Computer]>([
+    ["this board at another address", { connection: connectionTo(board, TAILNET) }],
+    ["another board of this server", { connection: connectionTo(randomUUID()) }],
+    ["another board of this server, switched off", { connection: connectionTo(SECOND), switches: { runner: false } }],
+  ])("works for %s and runs no runner: gets one, and keeps the code", async (_, state) => {
+    const { check, joins, changes, lines, switches } = computer(state);
+    expect(await check()).toBe(0);
+    expect(changes).toEqual([]);
+    expect(await joins()).toBe(0);
+    expect(changes.filter((change) => change !== "switches")).toEqual(["service started"]);
+    expect(switches().runner).toBe(true);
+    expect(lines.at(-1)).toContain("the code wasn't needed");
+  });
+
   it("gets its runner switched on again", async () => {
     const { joins, switches } = computer({ switches: { runner: false } });
     expect(await joins()).toBe(0);
@@ -229,14 +243,29 @@ describe("a computer that may not join", () => {
       { connection: connectionTo(board, TAILNET), runner: { version: "0.0.0-old", service: true } },
       "machine of this board already",
     ],
-    ["works for another board of this server", { connection: connectionTo(randomUUID()) }, "Nothing needs doing"],
+    [
+      "works for another board of this server",
+      { connection: connectionTo(randomUUID()), runner: { version: BRAND.version, service: true } },
+      "nothing needs doing",
+    ],
+    [
+      "works for another board of this server through the app",
+      { connection: connectionTo(randomUUID()), runner: { version: "0.0.0-app", service: false } },
+      "nothing needs doing",
+    ],
+    [
+      "works for another board of this server, runs no runner and can't have the service",
+      { connection: connectionTo(randomUUID()), fails: ["systemctl --user show-environment"] },
+      "systemd doesn't answer",
+    ],
     [
       "works for another board of this server, at another address",
       {
         connection: connectionTo(SECOND, `${TAILNET}/b/aaaaaaaa`),
         boards: { [URL]: board, [`${URL}/b/aaaaaaaa`]: SECOND },
+        runner: { version: BRAND.version, service: true },
       },
-      "Nothing needs doing",
+      "nothing needs doing",
     ],
     [
       "has lost its connection to another board of this server",

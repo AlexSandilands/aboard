@@ -22,8 +22,8 @@ The window then says which machine has joined. Not the one you meant? Click **Re
 You can paste it on a machine that has the runner already: it updates the runner if it is older than the board, and
 connects it. When a machine can't join, because it runs its own board or works for another server, the line says so, says
 how to end that, and installs nothing. A machine that already works for this server, at another of its addresses or for
-another of its boards, is told that nothing needs doing. If something fails before the code is used, put it right and paste the same line
-again; the line says when you need a new code.
+another of its boards, needs no code: the line says so, or starts its runner if none is running there. If something fails
+before the code is used, put it right and paste the same line again; the line says when you need a new code.
 
 **Already installed?** in the window has a shorter command, for a machine with the runner:
 
