@@ -17,6 +17,7 @@ import { ClipboardPasteIcon, EllipsisIcon, ListTodoIcon, ListTreeIcon, PlusIcon 
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { DragKeys } from "~/components/shared/DragKeys";
 import { Button } from "~/components/ui/button";
 import { AddingRows } from "./AddingRows";
 import { useAdding } from "./useAdding";
@@ -173,6 +174,7 @@ function PlanPhases({ task, actions }: { task: TaskDetail; actions: PlanActions 
       onDragEnd={onDragEnd}
       onDragCancel={() => setDrag(null)}
     >
+      <DragKeys />
       <div className="flex flex-col gap-0.5">
         {task.phases.map((phase, index) => {
           const steps = (order[phase.id] ?? [])

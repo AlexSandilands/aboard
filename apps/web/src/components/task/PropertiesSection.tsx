@@ -7,7 +7,8 @@ import {
   type TaskDetail,
 } from "@repo/contracts";
 import { XIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { QUIET_CONTROL, SettingRow, valueInk } from "~/components/shared/OneRow";
 import { Button } from "~/components/ui/button";
@@ -133,8 +134,8 @@ function DueDateField({ task }: { task: TaskDetail }) {
   const { mutate: updateTask } = useUpdateTask();
   const readOnly = useReadOnly();
   const [picking, setPicking] = useState(false);
-  // Left from the keyboard, the field gives the focus back to the button that takes its place.
-  const [refocus, setRefocus] = useState(false);
+  // Takes the focus back from the field and the × as they go away.
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const { dueDate } = task;
   const state = dueDate ? dueStateOf(dueDate) : null;
   return (
@@ -158,8 +159,8 @@ function DueDateField({ task }: { task: TaskDetail }) {
             if (event.key !== "Enter" && event.key !== "Escape") return;
             event.preventDefault();
             event.stopPropagation();
-            setRefocus(true);
-            setPicking(false);
+            flushSync(() => setPicking(false));
+            buttonRef.current?.focus();
           }}
         />
       ) : (
@@ -169,21 +170,21 @@ function DueDateField({ task }: { task: TaskDetail }) {
               variant="ghost-muted"
               size="icon-xs"
               aria-label="Clear due date"
-              onClick={() => updateTask({ id: task.id, dueDate: null })}
+              onClick={() => {
+                buttonRef.current?.focus();
+                updateTask({ id: task.id, dueDate: null });
+              }}
             >
               <XIcon />
             </Button>
           ) : null}
           <SelectButton
             size="xs"
-            autoFocus={refocus}
+            ref={buttonRef}
             disabled={readOnly}
             aria-label={`Due date: ${dueDate ? dueDateLabel(dueDate) : "none"}`}
             className={cn(QUIET_CONTROL, valueInk(!!dueDate), state && state !== "later" && dueStateClassName(state))}
-            onClick={() => {
-              setRefocus(false);
-              setPicking(true);
-            }}
+            onClick={() => setPicking(true)}
           >
             {!dueDate || !state
               ? "None"

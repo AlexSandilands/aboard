@@ -14,9 +14,10 @@ import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowLeftToLineIcon, ArrowRightToLineIcon, GripVerticalIcon } from "lucide-react";
-import { useId, type ReactNode, type RefObject } from "react";
+import { useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { DragKeys } from "~/components/shared/DragKeys";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -63,14 +64,7 @@ const collisionDetection: CollisionDetection = (args) => {
  * The page's parts as they are laid out, each with a switch to hide it: drag a card or a whole group, or a section
  * within or between groups. In the task window they are listed by column, and a block can cross to the other one.
  */
-export function SectionsList({
-  inWindow,
-  beforeRef,
-}: {
-  inWindow: boolean;
-  /** The layout a drag started from, while there is one: Escape goes back to it. */
-  beforeRef: RefObject<SectionLayout | null>;
-}) {
+export function SectionsList({ inWindow }: { inWindow: boolean }) {
   const layout = useSectionLayout();
   const moveBlock = useTaskPanelPrefs((s) => s.moveBlock);
   const moveBlockToColumn = useTaskPanelPrefs((s) => s.moveBlockToColumn);
@@ -78,6 +72,8 @@ export function SectionsList({
   const moveRowToGroup = useTaskPanelPrefs((s) => s.moveRowToGroup);
   const restoreSections = useTaskPanelPrefs((s) => s.restoreSections);
   const sensors = useSortableSensors();
+  // The layout a drag started from, while there is one: a cancelled drag goes back to it.
+  const beforeRef = useRef<SectionLayout | null>(null);
 
   // Crossing into another column or group moves it there as it goes, so that list makes room for it.
   const onDragOver = ({ active, over }: DragOverEvent) => {
@@ -122,6 +118,7 @@ export function SectionsList({
         beforeRef.current = null;
       }}
     >
+      <DragKeys />
       {inWindow ? (
         (["main", "rail"] as const).map((column) => (
           <Column key={column} column={column} blocks={layout.blocks.filter((b) => layout.columns[b] === column)} />

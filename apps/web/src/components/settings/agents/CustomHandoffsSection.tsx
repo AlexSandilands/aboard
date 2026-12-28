@@ -28,6 +28,7 @@ import { ScriptEditor } from "~/components/sail/ScriptEditor";
 import { offeredHandoffTargets, shownProviders } from "../providers.logic";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
 import { useSortableSensors } from "~/hooks/useSortableSensors";
+import { DragKeys } from "~/components/shared/DragKeys";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -152,6 +153,7 @@ export function CustomHandoffsSection({ settings }: { settings: HandoffsSettings
                     modifiers={dragModifiers}
                     onDragEnd={onDragEnd}
                   >
+                    <DragKeys />
                     <SortableContext items={handoffs.map((h) => h.id)} strategy={verticalListSortingStrategy}>
                       {handoffs.map((handoff) => (
                         <HandoffRow
