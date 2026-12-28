@@ -61,7 +61,7 @@ export function MergeTargets({
             rejected={rejected}
             onConfig={onConfig}
             description="Only tasks flagged Auto-merge. Off by default."
-            info="Their pull request merges into main when it's ready, one at a time per repository: the same check the merge_task_pr tool uses. Flag a task in its panel's Sail section (Sail may: merge it), or ask an agent to. After each merge it reads the repository's other pull requests again, so one the merge left conflicting waits for a fix."
+            info="Their pull request merges into main when it's ready, one at a time per repository: the same check the merge_task_pr tool uses. Flag a task in its panel's Sail section (Sail may merge it), or ask an agent to. After each merge it reads the repository's other pull requests again, so one the merge left conflicting waits for a fix."
             status={flaggedStatus(info.flagged)}
           />
         ) : null}

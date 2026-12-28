@@ -354,7 +354,7 @@ export interface RunnerRequest {
   isolated?: boolean;
   /**
    * Headless read-only only: the agent reads text anyone can write (a GitHub issue, a CI log). It gets no MCP servers
-   * but its run tools, and no files outside its worktree.
+   * but its run tools, and no files outside its worktree on a provider that can confine reads (Codex can't).
    */
   untrustedInput?: boolean;
   /**

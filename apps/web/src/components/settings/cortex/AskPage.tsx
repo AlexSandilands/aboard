@@ -6,7 +6,7 @@ import { desktopBridge } from "~/lib/desktopBridge";
 import { useOffline } from "~/state/connection";
 import { useAskToManage } from "~/state/devices";
 import { useSigningOut } from "~/hooks/useSigningOut";
-import { SettingsGroup } from "../shell/settingsLayout";
+import { CardGroup } from "~/components/shared/CardGroup";
 import { SettingsScroller, SettingsTopBar } from "../shell/SettingsShell";
 import { Orb } from "./look";
 import { useCortexHome } from "./useCortex";
@@ -17,12 +17,12 @@ export function AskPage({ session }: { session: Pick<SessionInfo, "askedAt" | "m
     <>
       <SettingsTopBar page="cortex" />
       <SettingsScroller>
-        <SettingsGroup>
+        <CardGroup>
           <div className="flex flex-col items-center gap-5 px-6 py-14 text-center">
             <Orb home={home.icon} size={72} />
             {session.managed ? <Ask asked={session.askedAt !== null} /> : <NobodyManages />}
           </div>
-        </SettingsGroup>
+        </CardGroup>
       </SettingsScroller>
     </>
   );

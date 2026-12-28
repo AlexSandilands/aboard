@@ -66,9 +66,9 @@ export function StepStatusGlyph({ status, size = "md" }: { status: StepStatus; s
 
 /** Step title colour per status (T3 ComposerTasksBadge semantics). */
 export const STEP_TITLE_TONE: Record<StepStatus, string> = {
-  done: "text-muted-foreground/55",
-  in_progress: "text-foreground/90",
-  todo: "text-muted-foreground/70",
-  blocked: "text-foreground/90",
-  skipped: "text-muted-foreground/55 line-through",
+  done: "text-muted-foreground",
+  in_progress: "text-foreground",
+  todo: "text-foreground/85",
+  blocked: "text-foreground",
+  skipped: "text-muted-foreground line-through",
 };

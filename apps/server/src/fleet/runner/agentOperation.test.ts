@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { AgentJob } from "../../integrations/agents/headlessAgent.ts";
 import { createHeadlessExecutor } from "../../integrations/agents/headlessExecutor.ts";
+import { createRunTokens } from "../../mcp/runTokens.ts";
 import { runAgentOperation, type AgentOperationJob, type AgentRun } from "./agentOperation.ts";
 
 // The machine's side of an operation that runs an agent for Cortex: the job's lockdown and schema reach the CLI, the
@@ -60,7 +61,15 @@ const job = (
 function fakeCli(stdout: string | (() => string)) {
   const jobs: AgentJob[] = [];
   const seen: Buffer[] = [];
+  const tokens = createRunTokens();
   const executor = createHeadlessExecutor({
+    // A checklist run has no shell on Claude Code: the board serves it the folder.
+    runTools: {
+      mint: (runId, scope, ttlMs) => ({
+        url: "http://127.0.0.1:1/mcp/run",
+        ...tokens.mint(runId, scope, ttlMs),
+      }),
+    },
     runAgent: (agentJob) => {
       jobs.push(agentJob);
       const dirs = agentJob.args.flatMap((arg, i) => (agentJob.args[i - 1] === "--add-dir" ? [arg] : []));
@@ -95,6 +104,9 @@ describe("runAgentOperation on the headless executor", () => {
     expect(ran!.args).toEqual(expect.arrayContaining(["--json-schema", JSON.stringify(ANSWER_SCHEMA)]));
     expect(ran!.args).toEqual(expect.arrayContaining(["--model", "haiku", "--max-budget-usd", "0.5"]));
     expect(ran!.args).toContain("--no-session-persistence");
+    // Untrusted: no shell, and the folder's git history from the board.
+    expect(ran!.args[ran!.args.indexOf("--tools") + 1]).toBe("Read,Grep,Glob");
+    expect(ran!.args[ran!.args.indexOf("--append-system-prompt") + 1]).toContain("git_diff");
   });
 
   it("uses the machine's own path to the CLI when one is set", async () => {

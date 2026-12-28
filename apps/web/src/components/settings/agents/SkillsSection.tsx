@@ -56,14 +56,8 @@ import {
   useUpdateSkill,
 } from "~/state/skills";
 import { useSettingsNav } from "~/state/ui";
-import {
-  SettingsLink,
-  SettingsNote,
-  SettingsRow,
-  SettingsSection,
-  SettingsSectionHeader,
-  StatusDot,
-} from "../shell/settingsLayout";
+import { CardHeading } from "~/components/shared/CardGroup";
+import { SettingsLink, SettingsNote, SettingsRow, SettingsSection, StatusDot } from "../shell/settingsLayout";
 import {
   changedOn,
   changedOnText,
@@ -157,7 +151,7 @@ export function SkillsSection() {
   return (
     <>
       <section id="agents.skills" className="scroll-mt-4 space-y-2.5">
-        <SettingsSectionHeader
+        <CardHeading
           title="Skills"
           headerAction={
             <EditingControls>

@@ -1,14 +1,14 @@
 import type { TaskDetail } from "@repo/contracts";
 import {
+  AlignLeftIcon,
   ArrowUpToLineIcon,
   GaugeIcon,
   ImagesIcon,
-  InfoIcon,
   LinkIcon,
   ListTodoIcon,
   ScrollTextIcon,
   ShieldCheckIcon,
-  TagIcon,
+  SlidersHorizontalIcon,
   TerminalIcon,
   WorkflowIcon,
   type LucideIcon,
@@ -20,7 +20,7 @@ import { SailIcon } from "~/components/sail/SailIcon";
 import { useScrollSpyJump } from "~/hooks/useScrollSpy";
 import { flashElement } from "~/lib/flashElement";
 import { cn } from "~/lib/utils";
-import { useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
+import { useTaskPanelPrefs } from "~/state/ui";
 import {
   currentNavId,
   movePosition,
@@ -30,19 +30,19 @@ import {
   type NavEntry,
   type NavId,
   type NavPosition,
-  type SectionId,
 } from "./sections.logic";
+import type { ShownBlock } from "./pageLayout.logic";
 
 const NAV_ICONS: Record<NavId, LucideIcon> = {
   top: ArrowUpToLineIcon,
-  labels: TagIcon,
   screenshots: ImagesIcon,
   sessions: TerminalIcon,
   links: LinkIcon,
   review: ShieldCheckIcon,
   sail: SailIcon,
   plan: ListTodoIcon,
-  details: InfoIcon,
+  description: AlignLeftIcon,
+  properties: SlidersHorizontalIcon,
   usage: GaugeIcon,
   relations: WorkflowIcon,
   logbook: ScrollTextIcon,
@@ -76,19 +76,19 @@ const OPEN_NAME_CLASS =
  */
 export function TaskSectionNav({
   task,
-  exclude,
+  blocks,
   twoColumns,
   mainRef,
   railRef,
 }: {
   task: TaskDetail;
-  exclude: ReadonlyArray<SectionId>;
+  /** What the page shows, as it is laid out. */
+  blocks: ReadonlyArray<ShownBlock>;
   twoColumns: boolean;
   /** The scroll areas of the main column (or the only one) and the side column. */
   mainRef: RefObject<HTMLElement | null>;
   railRef: RefObject<HTMLElement | null>;
 }) {
-  const layout = useSectionLayout();
   const openForVisit = useTaskPanelPrefs((s) => s.openForVisit);
   const [position, setPosition] = useState<NavPosition>({ main: NAV_TOP, rail: null, column: "main" });
   const spy = { attachKey: twoColumns, threshold: READ_FROM_PX };
@@ -106,7 +106,7 @@ export function TaskSectionNav({
       spy,
     ),
   };
-  const entries = navEntries(task, layout, { exclude, twoColumns });
+  const entries = navEntries(task, blocks, twoColumns);
   const current = currentNavId(position, twoColumns);
 
   // A short panel scrolls the strip: keep the marked entry in view. The strip alone, where scrollIntoView would

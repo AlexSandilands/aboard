@@ -6,16 +6,18 @@ import {
   type TaskDetail,
   type TaskOperationId,
 } from "@repo/contracts";
-import { useId, type ReactNode } from "react";
+import { useState } from "react";
 
-import { TriangleAlertIcon } from "lucide-react";
 import { inheritDetail, resolvesTo } from "~/components/models/choicePicker.logic";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
+import { Switch } from "~/components/ui/switch";
 import { useEditPrReviewers, useUpdateTask } from "~/state/mutations";
-import { useBoardProject, useSettings } from "~/state/queries";
+import { useBoardProject, useSettings, useSettingsSelect } from "~/state/queries";
 import { cn } from "~/lib/utils";
 import { automationUpdate, MAY_FLAGS, mayState, type AutomationChange } from "./automation.logic";
+import { gateNotice } from "~/components/sail/gate.logic";
+import { PartHeading, QUIET_CONTROL, SettingRow, valueInk, WarningLine } from "~/components/shared/OneRow";
 import { PrReviewersControl } from "./PrReviewersControl";
 import { TaskOperationPicker } from "./TaskOperationPicker";
 
@@ -45,72 +47,89 @@ const OPERATION_ROWS: ReadonlyArray<{ op: TaskOperationId; label: string; hint: 
 ];
 
 /**
- * What Sail may do with this task, and the task's other automation settings, as the first part of its Sail
- * section: the chips (start it / merge it), its PR reviewers and its own model for each of Sail's runs on it.
- * Auto-review and the reviewer model are in Local review; Priority and For a person are in Details. Only tasks have
- * these, so an epic's panel leaves them out, and so does a task for a person: Sail, review and merge don't apply
- * to it.
+ * What Sail may do with this task: a switch each for starting and merging it, with how it stands on this task under it,
+ * then who does the work. Nearly every task takes that from Sail, so it is one folded line that says so, which opens
+ * by itself where the task picks its own. Auto-review and the reviewer model are in Local review; Priority and For a
+ * person are in Properties. Only tasks have these, so an epic leaves them out, and so does a task for a person: Sail,
+ * review and merge don't apply to it.
  */
 export function SailFlags({ task }: { task: TaskDetail }) {
   const { mutate: updateTask } = useUpdateTask();
   const { mutate: editReviewers } = useEditPrReviewers();
-  const settings = useSettings().data;
-  const globalReview = settings?.autoReview ?? false;
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const globalReview = useSettingsSelect((settings) => settings.autoReview) ?? false;
   const change = (next: AutomationChange, onError?: () => void) =>
     updateTask({ id: task.id, ...automationUpdate(next, globalReview, task) }, onError ? { onError } : undefined);
   const may = mayState(task, globalReview);
   if (task.manual) return null;
+  const own = OPERATION_ROWS.filter(({ op }) => task.operationModels?.[op]).length + (task.prReviewers ? 1 : 0);
+  const open = choice ?? own > 0;
+  const notice = gateNotice(task);
+  // That it is approved is in the section's header; here is only what approving it still leaves to do.
+  const approval = notice && !notice.needed ? notice.go : null;
   return (
-    <div className="flex flex-col gap-1 px-1.5 pb-1">
-      <Row label="Sail may" hint="What Sail and agents may do with this task without a person">
-        <div role="group" aria-label="Sail may" className="flex flex-wrap gap-1.5">
-          {MAY_FLAGS.map(({ flag, label, hint }) => (
-            <button
-              key={flag}
-              type="button"
-              aria-pressed={may[flag]}
-              title={hint}
-              className={cn(
-                "cursor-pointer rounded-full border px-2.5 py-0.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                may[flag]
-                  ? "border-info/40 bg-info/12 text-info-foreground"
-                  : "border-border/60 text-muted-foreground hover:bg-accent/40 hover:text-foreground",
-              )}
-              onClick={() => change({ setting: "may", flag, on: !may[flag] })}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </Row>
-      {task.notMerging ? <NotMergingNote notMerging={task.notMerging} /> : null}
-      <Row
-        label="PR reviewers"
-        hint="How many independent reviewers Review PRs runs on this task's pull request, or which models"
-      >
-        <PrReviewersControl task={task} onChange={(picked) => editReviewers({ id: task.id, change: picked })} />
-      </Row>
-      {OPERATION_ROWS.map(({ op, label, hint }) => (
-        <Row key={op} label={label} hint={hint}>
-          <TaskOperationPicker
-            task={task}
-            op={op}
-            label={label}
-            onChange={(choice, onError) => change({ setting: "operationModel", op, choice }, onError)}
+    <>
+      {MAY_FLAGS.map(({ flag, label, hint }) => (
+        <SettingRow
+          key={flag}
+          name={label}
+          info={hint}
+          detail={
+            flag === "start" ? (
+              approval
+            ) : task.notMerging ? (
+              <WarningLine>
+                <NotMergingText notMerging={task.notMerging} />
+              </WarningLine>
+            ) : null
+          }
+        >
+          <Switch
+            size="sm"
+            checked={may[flag]}
+            aria-label={label}
+            onCheckedChange={(on) => change({ setting: "may", flag, on })}
           />
-        </Row>
+        </SettingRow>
       ))}
-    </div>
+      <PartHeading
+        title="Reviewers and models"
+        open={open}
+        onToggle={() => setChoice(!open)}
+        end={<span className="shrink-0">{own ? `${own} set here` : "Inherited"}</span>}
+      />
+      {open ? (
+        <>
+          <SettingRow
+            name="PR reviewers"
+            info="How many independent reviewers Review PRs runs on this task's pull request, or which models"
+          >
+            <PrReviewersControl task={task} onChange={(picked) => editReviewers({ id: task.id, change: picked })} />
+          </SettingRow>
+          {OPERATION_ROWS.map(({ op, label, hint }) => (
+            <SettingRow key={op} name={label} info={hint}>
+              <TaskOperationPicker
+                task={task}
+                op={op}
+                label={label}
+                onChange={(picked, onError) => change({ setting: "operationModel", op, choice: picked }, onError)}
+              />
+            </SettingRow>
+          ))}
+        </>
+      ) : null}
+    </>
   );
 }
 
-/** Why Sail isn't merging its PR, under the chips and in line with them. The server words it (whyNotMerging). */
-function NotMergingNote({ notMerging: { reason, setting, orElse } }: { notMerging: NotMerging }) {
+/** Why Sail isn't merging the task's PR. The server words it (whyNotMerging). */
+export function NotMergingText({ notMerging: { reason, setting, orElse } }: { notMerging: NotMerging }) {
   const openSettings = useOpenSettings();
   const link = setting ? NOT_MERGING_SETTINGS[setting] : null;
   return (
-    <p className="ps-26 pb-0.5 text-xs wrap-anywhere text-muted-foreground">
-      Not merging yet: {reason}.{orElse ? ` Merge it yourself, or ${orElse}.` : null}
+    <>
+      <span className="font-medium text-foreground/85">Not merging yet:</span> {reason}.
+      {orElse ? ` Merge it yourself, or ${orElse}.` : null}
       {link ? (
         <>
           {" "}
@@ -123,27 +142,7 @@ function NotMergingNote({ notMerging: { reason, setting, orElse } }: { notMergin
           </button>
         </>
       ) : null}
-    </p>
-  );
-}
-
-export function Row({ label, hint, children }: { label: string; hint: string; children: ReactNode }) {
-  const hintId = useId();
-  return (
-    // The hint is also the mouse tooltip; describing the group makes it reach keyboard and screen-reader users.
-    <div
-      role="group"
-      aria-label={label}
-      aria-describedby={hintId}
-      className="flex min-h-6 items-center gap-2"
-      title={hint}
-    >
-      <h4 className="w-24 shrink-0 text-2xs text-muted-foreground/80 select-none">{label}</h4>
-      {children}
-      <span id={hintId} className="sr-only">
-        {hint}
-      </span>
-    </div>
+    </>
   );
 }
 
@@ -162,25 +161,34 @@ export function ReviewModelPicker({
   const project = useBoardProject(task.projectId);
   if (!settings) return null;
   const ctx = { task, projectOverride: project?.reviewModel ?? null, taskOverride: task.reviewModel };
-  // The override drives the board reviewer too, which needs more of its provider than the subagent does.
-  const board = resolvesTo("boardReviewer", ctx, settings);
+  const inherited = inheritDetail("reviewer", { ...ctx, taskOverride: null }, settings);
   return (
-    <>
-      <ModelChoicePicker
-        op="reviewer"
-        value={task.reviewModel}
-        inherit={{ label: "Inherit", detail: inheritDetail("reviewer", { ...ctx, taskOverride: null }, settings) }}
-        ariaLabel="Reviewer model for this task"
-        size="xs"
-        className="-ms-1.75 min-w-28"
-        onChange={(next) => onChange(overrideValue(next))}
-      />
-      {board.ok ? null : (
-        <span title={`Board reviewer: ${board.text}`} className="flex text-warning">
-          <TriangleAlertIcon aria-hidden className="size-3.5" />
-          <span className="sr-only">Board reviewer: {board.text}</span>
-        </span>
-      )}
-    </>
+    <ModelChoicePicker
+      op="reviewer"
+      value={task.reviewModel}
+      inherit={{ label: "Inherit", detail: inherited }}
+      ariaLabel={`Reviewer model for this task${task.reviewModel ? "" : ", inherited"}`}
+      size="xs"
+      className={cn(QUIET_CONTROL, valueInk(!!task.reviewModel))}
+      display={
+        task.reviewModel || !resolvesTo("reviewer", { ...ctx, taskOverride: null }, settings).ok
+          ? null
+          : { label: inherited, icon: { kind: "inherit" }, suffix: null }
+      }
+      onChange={(next) => onChange(overrideValue(next))}
+    />
   );
+}
+
+/** What keeps the board's own reviewer from running this task's review: the picked model drives it too. */
+export function useBoardReviewerProblem(task: TaskDetail): string | null {
+  const settings = useSettings().data;
+  const project = useBoardProject(task.projectId);
+  if (!settings) return null;
+  const board = resolvesTo(
+    "boardReviewer",
+    { task, projectOverride: project?.reviewModel ?? null, taskOverride: task.reviewModel },
+    settings,
+  );
+  return board.ok ? null : board.text;
 }

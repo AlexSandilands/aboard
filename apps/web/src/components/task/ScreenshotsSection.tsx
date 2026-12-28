@@ -4,6 +4,7 @@ import { ImageOffIcon } from "lucide-react";
 import { useAttachmentSource, useImageMissing } from "~/components/attachments/AttachmentSource";
 import { missingImageText } from "~/components/attachments/missingImage.logic";
 import { attachmentSrc } from "~/lib/api";
+import { IN_LINE } from "~/components/shared/OneRow";
 import { cn } from "~/lib/utils";
 import { useDialogs } from "~/state/ui";
 import { NO_SCREENSHOTS } from "./sections.logic";
@@ -18,9 +19,9 @@ export function ScreenshotsSection({ task }: { task: TaskDetail }) {
   return (
     <TaskSection title="Screenshots">
       {screenshots.length === 0 ? (
-        <p className="px-1.5 text-xs text-muted-foreground">{NO_SCREENSHOTS}</p>
+        <p className={cn(IN_LINE, "py-1 text-xs text-muted-foreground")}>{NO_SCREENSHOTS}</p>
       ) : (
-        <ul className="grid grid-cols-2 gap-x-2 gap-y-2.5 px-1.5 @min-[40rem]:grid-cols-3">
+        <ul className={cn(IN_LINE, "grid grid-cols-2 gap-3 pt-1 @min-[460px]:grid-cols-3")}>
           {screenshots.map((screenshot) => (
             <Screenshot key={screenshot.id} screenshot={screenshot} gallery={screenshots} />
           ))}

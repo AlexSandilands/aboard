@@ -155,7 +155,7 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
 
 ### In the panel
 
-- An epic's panel shows **Tasks** where a task shows where it's up to (`EpicChildren.tsx`): the roll-up, then
+- An epic's panel shows its **Tasks** in a card under [Now](board-layout.md#now), which has no step for it (`EpicChildren.tsx`): the roll-up, then
   each task by status with its progress, current step, attention and live T3 thread. **Show on board** toggles
   `?epic=`: it sets it (switching from another epic's filter), and while the board shows this epic it reads
   "Showing on board", is pressed and clears it. **Add task** opens the palette with the epic preselected.
@@ -167,7 +167,7 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
   choice only; nothing is handed over until a task starts. An epic starts with no choice: a task that becomes an
   epic drops its own machine (`makeEpic`), and migration 082 cleared any an epic kept from before. A task follows its
   epic's choice through the summary's `epicRunOn` (`taskRunsOn`).
-- The status in the top bar is read-only (`Epic · Backlog`), with the resolution beside it once closed. Plan and
+- The status in the top bar is read-only (`Epic · Backlog`), and a row in Now says as what it was closed. Plan and
   Local review are hidden; **Close as…** is offered, and **Reopen** once it is closed. The Done card shows the
   resolution after its roll-up.
 - A task's panel shows its epic as a chip under the title, and **More actions → Epic** moves it into another

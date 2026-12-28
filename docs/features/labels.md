@@ -3,7 +3,7 @@
 Board tasks: #18, #60.
 
 Labels tag a task with the kind of work it is (`ui`, `backend`, `bug`, `tech-debt`), so the user can
-filter the board down to one kind across every project. People set them in the task panel; agents set
+filter the board down to one kind across every project. People set them under the title in the task panel; agents set
 them over MCP and are asked to suggest some when they plan an unlabelled task.
 
 ## How it works
@@ -108,6 +108,6 @@ Cards show the first three labels and `+N` for the rest.
 | `apps/server/src/http/routes/labels.ts`                     | `/api/labels` routes                                                 |
 | `apps/server/src/mcp/format.ts`                             | Labels in renders, `labelHint` (Missing labels)                      |
 | `apps/web/src/components/labels/labels.logic.ts`            | Hashed hue, chip style, suggestions, `?labels=` parsing (tested)     |
-| `apps/web/src/components/labels/LabelChip.tsx`, `LabelsSection.tsx` | Chips, the colour picker, the panel's Labels section        |
+| `apps/web/src/components/labels/LabelChip.tsx`, `TaskLabels.tsx`    | Chips, the colour picker, the labels under the panel's title |
 | `apps/web/src/components/board/BoardHeader.tsx`             | Label filter menu and active filter chips                            |
 | `apps/web/src/state/mutations.ts`                           | `useEditLabels`, `useSetLabelColor`                                  |

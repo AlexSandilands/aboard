@@ -16,7 +16,7 @@ The board tells you when something needs you, so you don't have to keep it open.
 - A **Sail run fails** or gives up.
 - An **agent asks you to look at a task** (it is blocked, unsure, or has something ready to review). You decide when
   your agents do this, in your prompts or custom instructions, e.g. "after writing the plans, ask me to review them".
-  The task also shows under **Needs attention** with what they asked, and a **Dismiss** button in its panel.
+  The task also shows under **Needs attention** with what they asked, and an **×** to dismiss it in its panel.
 - **Tasks wait for your yes to start**: an agent turned Sail on for them, and they need [your approval](hosting.md#approving-tasks). You get
   one for all of them, half a minute after the last, and it opens the list where you say yes.
 - An agent **approved tasks with your yes**, on a machine where you [let agents do that](hosting.md#saying-yes-in-a-chat). You get one each

@@ -1,8 +1,8 @@
 # Plans
 
 A task's plan is an ordered list of phases, each an ordered list of steps with a status and notes. Plans
-are how anyone returning to a task, person or agent, sees where it's up to: the panel's timeline marks the
-current step, and agents get the same plan as text from `get_task`.
+are how anyone returning to a task, person or agent, sees where it's up to: the panel's [Now](board-layout.md#now)
+has the current step and its Plan card marks it, and agents get the same plan as text from `get_task`.
 
 ## How it works
 

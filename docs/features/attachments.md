@@ -51,7 +51,7 @@ stored on the board and written into the text as a pill; agents get its file pat
 
 ## The Screenshots section
 
-A task's screenshots are shown together near the top of its panel and window, so a UI change can be looked over in
+A task's screenshots are shown together in a section of its panel and window, so a UI change can be looked over in
 Review without starting the app.
 
 - **What is in it.** `planScreenshots` (`packages/contracts/src/screenshots.ts`) lists the images in the plan steps'

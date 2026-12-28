@@ -16,7 +16,7 @@ export function importSourceLabel(sourceUrl: string, ticketSystems: readonly Tic
 }
 
 /** Whether an import reads a GitHub milestone, which becomes an epic of its open issues. */
-export function isMilestoneImport(sourceUrl: string): boolean {
+function isMilestoneImport(sourceUrl: string): boolean {
   return parseGithubMilestone(sourceUrl) !== null;
 }
 
@@ -31,24 +31,11 @@ export function importPendingLabel(task: { import: TaskImport | null }): string 
   return pending.machine ? `Importing on ${pending.machine}` : "Fetching details…";
 }
 
-/** The panel's callout for a failed import: what failed, and the reason. Null unless it failed. */
-export function importFailure(
-  task: { import: TaskImport | null },
-  ticketSystems: readonly TicketSystem[] = [],
-): { title: string; reason: string } | null {
-  const failed = task.import;
-  if (failed?.status !== "failed") return null;
-  return {
-    title: `Couldn't import ${importSourceLabel(failed.sourceUrl, ticketSystems)}`,
-    reason: failed.error ?? "The import failed.",
-  };
-}
-
 /**
  * An imported epic's tasks while some of them are still importing: how many have finished (or failed) of those created
  * from an issue. Null for anything else, and once they all have.
  */
-export function epicImportProgress(task: {
+function epicImportProgress(task: {
   kind: TaskKind;
   import: TaskImport | null;
   children: ReadonlyArray<{ import: TaskImport | null }>;
@@ -57,4 +44,44 @@ export function epicImportProgress(task: {
   const imported = task.children.filter((c) => c.import !== null);
   const done = imported.filter((c) => c.import!.status !== "pending").length;
   return done < imported.length ? { done, total: imported.length } : null;
+}
+
+export interface ImportNotice {
+  state: "pending" | "failed" | "epic";
+  title: string;
+  text: string;
+}
+
+/** What the task's page says of its import: it runs, it failed and why, or how far an epic's tasks have got. */
+export function importNotice(
+  task: Parameters<typeof epicImportProgress>[0],
+  ticketSystems: readonly TicketSystem[] = [],
+): ImportNotice | null {
+  if (!task.import) return null;
+  const { sourceUrl, status, error, waiting } = task.import;
+  const source = importSourceLabel(sourceUrl, ticketSystems);
+  const milestone = isMilestoneImport(sourceUrl);
+  if (status === "failed") {
+    const reason = (error ?? "The import failed.").replace(/([^.!?])$/, "$1.");
+    return { state: "failed", title: `Couldn't import ${source}`, text: `${reason} The task is usable as it is.` };
+  }
+  const pending = importPendingLabel(task);
+  if (pending) {
+    return {
+      state: "pending",
+      title: pending,
+      text: waiting
+        ? `${waiting} It starts as soon as one can read ${source}.`
+        : milestone
+          ? `Reading ${source} to make it an epic of its open issues.`
+          : `Reading ${source} to fill in the title, description and labels.`,
+    };
+  }
+  const progress = epicImportProgress(task);
+  if (!progress) return null;
+  return {
+    state: "epic",
+    title: `Importing the epic's tasks: ${progress.done} of ${progress.total}`,
+    text: `${source} ${milestone ? "became an epic of its open issues" : "is an epic"}. Each of its tasks fills in its details as its issue is read.`,
+  };
 }

@@ -7,10 +7,9 @@ import {
   leftBehind,
   taskLabel,
 } from "@repo/contracts";
-import { ChevronDownIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
-import { useState } from "react";
+import { CopyIcon, EllipsisIcon, ExternalLinkIcon } from "lucide-react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 
-import { MachineLabel } from "~/components/sessions/MachineLabel";
 import { HarnessIcon, SessionMenuItems, T3Icon } from "~/components/sessions/SessionParts";
 import {
   folderName,
@@ -33,6 +32,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "~/components/ui/menu";
+import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { linkProps, openHref, t3LinkTargets } from "~/lib/t3Links";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
@@ -52,8 +52,7 @@ import {
   threadStatusPresentation,
   threadTitle,
 } from "./links.logic";
-import { PANEL_ICON_CLASS, PanelControl, PanelSplitGroup, PanelSplitSeparator } from "./PanelControl";
-import { PanelLabel } from "./PanelLabel";
+import { ADD_ROW, IN_LINE, OneRow, StateWord } from "~/components/shared/OneRow";
 import { SessionsSummary } from "./SectionSummaries";
 import { TaskSection } from "./TaskSection";
 import { useReadOnly } from "~/state/connection";
@@ -66,9 +65,8 @@ export function SessionsSection({ task }: { task: TaskDetail }) {
   const [showAll, setShowAll] = useState(false);
   const { sessionRows, folded } = groupLinks(task.links);
   const threads = sessionRows.filter((row) => row.kind === "t3_thread");
-  // One thread keeps the compact row; several get details so they can be told apart.
-  const multiThread =
-    threads.length > 1 ? { firstId: threads[0]!.id, showModel: threadModelsDiffer(threads) } : undefined;
+  // Several get details, so they can be told apart.
+  const multiThread = threads.length > 1 ? { showModel: threadModelsDiffer(threads) } : undefined;
   const { shown, hidden } = previewRows(sessionRows, showAll);
   // A started task that moved to another machine since a session ran: opening it would write code where the
   // task no longer is. Unknown while the machines load, so nothing is turned off on a guess.
@@ -87,9 +85,9 @@ export function SessionsSection({ task }: { task: TaskDetail }) {
         sessionRows.length > 0 && <SessionsSummary rows={sessionRows} taskId={task.id} t3={t3} settings={settings} />
       }
     >
-      <div className="flex flex-col gap-0.5">
+      <div>
         {sessionRows.length === 0 ? (
-          <p className="px-2.5 py-1 text-xs text-muted-foreground">No coding sessions yet</p>
+          <p className={cn(IN_LINE, "py-1 text-xs text-muted-foreground")}>No coding sessions yet</p>
         ) : null}
         {shown.map((row) =>
           row.kind === "t3_thread" ? (
@@ -115,15 +113,9 @@ export function SessionsSection({ task }: { task: TaskDetail }) {
           ),
         )}
         {sessionRows.length > SESSION_PREVIEW_COUNT ? (
-          <PanelControl
-            part="meta"
-            tone="muted"
-            className="ms-2 self-start"
-            aria-expanded={showAll}
-            onClick={() => setShowAll(!showAll)}
-          >
-            {showAll ? "Show fewer" : `Show ${hidden} more`}
-          </PanelControl>
+          <button type="button" aria-expanded={showAll} className={ADD_ROW} onClick={() => setShowAll(!showAll)}>
+            <span className="col-start-2 text-xs">{showAll ? "Show fewer" : `Show ${hidden} more`}</span>
+          </button>
         ) : null}
       </div>
     </TaskSection>
@@ -131,7 +123,6 @@ export function SessionsSection({ task }: { task: TaskDetail }) {
 }
 
 interface MultiThread {
-  firstId: string;
   showModel: boolean;
 }
 
@@ -159,103 +150,57 @@ function T3ThreadRow({
   const targets = t3LinkTargets(link.ref, t3, settings);
   const snapshot = link.snapshot;
   const status = snapshot ? threadStatusPresentation(snapshot.status) : null;
-  const showOpenLabel = !multiThread || multiThread.firstId === link.id;
-  // The first row says what it opens; another with nothing to be told by still needs a name.
-  const title = threadTitle(link) ?? (showOpenLabel ? null : "T3 Code thread");
-  const details = multiThread
-    ? [
-        ...threadDetails(snapshot, { showModel: multiThread.showModel }),
+  const dimmed = !isActiveThread(snapshot);
+  const menu = (
+    <>
+      {targets.secondary ? (
+        <MenuItem onClick={() => openHref(targets.secondary!.href)}>
+          <ExternalLinkIcon />
+          {targets.secondary.label}
+        </MenuItem>
+      ) : null}
+      <MenuItem onClick={() => copyToClipboard(link.ref.threadId, "thread id")}>
+        <CopyIcon />
+        Copy thread id
+      </MenuItem>
+      {sessions.length > 0 ? (
+        <>
+          <MenuSeparator />
+          <MenuGroup>
+            <MenuGroupLabel>Claude Code sessions</MenuGroupLabel>
+            {sessions.map((session) => (
+              <FoldedSession
+                key={session.id}
+                link={session}
+                onOpen={(mode) => open(session, mode)}
+                onRemove={() => onRemoveSession(session.id)}
+              />
+            ))}
+          </MenuGroup>
+        </>
+      ) : null}
+      <RemoveItem onRemove={onRemove} />
+    </>
+  );
+  return (
+    <WorkRow
+      icon={<T3Icon className="size-4" />}
+      name={threadTitle(link) ?? "T3 Code thread"}
+      about={[
+        "T3 Code",
+        link.ref.machine ? `on ${link.ref.machine.name}` : null,
+        multiThread ? threadDetails(snapshot, { showModel: multiThread.showModel }).join(" · ") : null,
         snapshot?.lastActivityAt ? formatRelativeTimeLabel(snapshot.lastActivityAt) : null,
         // Never read here: when it was linked is all there is to tell several apart by.
-        snapshot ? null : `Linked ${formatRelativeTimeLabel(link.createdAt)}`,
-      ].filter(Boolean)
-    : [];
-  const dimmed = !isActiveThread(snapshot);
-  const statusBadge = status ? (
-    <span className={cn("flex shrink-0 items-center gap-1.5 text-xs font-normal", status.colorClass)}>
-      <span aria-hidden className={cn("size-1.5 rounded-full", status.dotClass)} />
-      {status.label}
-    </span>
-  ) : null;
-  const machineLabel = link.ref.machine ? <MachineLabel name={link.ref.machine.name} /> : null;
-  return (
-    <PanelSplitGroup className={cn(dimmed && "opacity-60 hover:opacity-100 has-[[data-popup-open]]:opacity-100")}>
-      <PanelControl
-        part="primary"
-        title={targets.primary.label}
-        className={cn(multiThread && "h-auto items-start py-1.5")}
-        render={<a {...linkProps(targets.primary.href)} />}
-      >
-        <T3Icon className={PANEL_ICON_CLASS} />
-        {multiThread ? (
-          <span className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="flex min-w-0 items-center gap-2.5">
-              {showOpenLabel ? <PanelLabel className="shrink-0">Open in T3 Code</PanelLabel> : null}
-              <PanelLabel className={cn("flex-1", showOpenLabel && "font-normal text-muted-foreground")}>
-                {title}
-              </PanelLabel>
-              {machineLabel}
-              {statusBadge}
-            </span>
-            {details.length > 0 ? (
-              <span className="min-w-0 truncate text-xs leading-4 font-normal text-muted-foreground">
-                {details.join(" · ")}
-              </span>
-            ) : null}
-          </span>
-        ) : (
-          <>
-            <PanelLabel className="shrink-0">Open in T3 Code</PanelLabel>
-            <PanelLabel className="flex-1 font-normal text-muted-foreground">{title}</PanelLabel>
-            {machineLabel}
-            {statusBadge}
-          </>
-        )}
-      </PanelControl>
-      <PanelSplitSeparator />
-      <Menu>
-        <MenuTrigger
-          render={
-            <PanelControl
-              part="secondary"
-              aria-label="More thread actions"
-              className={cn(multiThread && "h-auto self-stretch")}
-            />
-          }
-        >
-          <ChevronDownIcon className={PANEL_ICON_CLASS} />
-        </MenuTrigger>
-        <MenuPopup align="end">
-          {targets.secondary ? (
-            <MenuItem onClick={() => openHref(targets.secondary!.href)}>
-              <ExternalLinkIcon />
-              {targets.secondary.label}
-            </MenuItem>
-          ) : null}
-          <MenuItem onClick={() => copyToClipboard(link.ref.threadId, "thread id")}>
-            <CopyIcon />
-            Copy thread id
-          </MenuItem>
-          {sessions.length > 0 ? (
-            <>
-              <MenuSeparator />
-              <MenuGroup>
-                <MenuGroupLabel>Claude Code sessions</MenuGroupLabel>
-                {sessions.map((session) => (
-                  <FoldedSession
-                    key={session.id}
-                    link={session}
-                    onOpen={(mode) => open(session, mode)}
-                    onRemove={() => onRemoveSession(session.id)}
-                  />
-                ))}
-              </MenuGroup>
-            </>
-          ) : null}
-          <RemoveItem onRemove={onRemove} />
-        </MenuPopup>
-      </Menu>
-    </PanelSplitGroup>
+        multiThread && !snapshot ? `Linked ${formatRelativeTimeLabel(link.createdAt)}` : null,
+      ]}
+      status={status}
+      dimmed={dimmed}
+      title={targets.primary.label}
+      target={linkProps(targets.primary.href)}
+      menuLabel="More thread actions"
+      menu={menu}
+    />
   );
 }
 
@@ -312,61 +257,112 @@ function SessionRow({
   const readOnly = useReadOnly();
   // A session on a machine is opened by asking the machine, which resumes it in tmux there.
   const available = Boolean(link.ref.machine) && !movedFrom;
+  const menu = (
+    <>
+      <SessionMenuItems link={link} includeOpen={false} onOpen={(mode) => open(link, mode)} />
+      <MenuItem onClick={() => copyToClipboard(link.ref.sessionId, "session id")}>
+        <CopyIcon />
+        Copy session id
+      </MenuItem>
+      <MenuItem onClick={() => copyToClipboard(link.ref.cwd, "folder")}>
+        <CopyIcon />
+        Copy folder
+      </MenuItem>
+      <RemoveItem onRemove={onRemove} />
+    </>
+  );
+  const title = movedFrom
+    ? movedFrom
+    : link.ref.machine
+      ? cloudOpenTitle(link.ref.machine.name)
+      : `${CLOUD_RESUME_HINT}.`;
   return (
-    <PanelSplitGroup className={cn(isSettledSession(link.snapshot) && "opacity-80 hover:opacity-100")}>
-      <PanelControl
-        part="primary"
-        className="h-auto min-h-8 py-1.5"
-        title={
-          movedFrom ? movedFrom : link.ref.machine ? cloudOpenTitle(link.ref.machine.name) : `${CLOUD_RESUME_HINT}.`
-        }
-        disabled={opening !== null || !available || readOnly}
-        aria-busy={opening !== null}
-        onClick={() => open(link)}
-      >
-        {opening ? (
+    <WorkRow
+      icon={
+        opening ? (
           <Spinner size="sm" aria-label="Opening" />
         ) : (
           <HarnessIcon harness={link.ref.harness} className="size-4" />
-        )}
-        {/* Where it runs and its status go on a second line when the name would be cut short beside them. */}
-        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-2">
-          <PanelLabel className="flex-auto">{name ?? `${harness} session`}</PanelLabel>
-          <span className="flex max-w-full min-w-0 items-center gap-2.5">
-            {link.ref.machine ? (
-              // On a machine the folder joins its name, so the row says which checkout there it works in.
-              <MachineLabel name={link.ref.machine.name} folder={link.ref.cwd} />
-            ) : movedFrom ? (
-              // Left here when the task moved to a machine: said, since the task's other rows are that machine's.
-              <MachineLabel name="This machine" folder={link.ref.cwd} />
-            ) : (
-              <PanelLabel className="max-w-48 font-normal text-muted-foreground">{folderName(link.ref.cwd)}</PanelLabel>
-            )}
-            <span className={cn("flex shrink-0 items-center gap-1.5 text-xs font-normal", status.colorClass)}>
-              <span aria-hidden className={cn("size-1.5 rounded-full", status.dotClass)} />
-              {link.snapshot?.inApp && !isSettledSession(link.snapshot) ? `${status.label} in T3` : status.label}
-            </span>
-          </span>
-        </span>
-      </PanelControl>
-      <PanelSplitSeparator />
-      <Menu>
-        <MenuTrigger render={<PanelControl part="secondary" aria-label="More session actions" />}>
-          <ChevronDownIcon className={PANEL_ICON_CLASS} />
-        </MenuTrigger>
-        <MenuPopup align="end">
-          <SessionMenuItems link={link} includeOpen={false} onOpen={(mode) => open(link, mode)} />
-          <MenuItem onClick={() => copyToClipboard(link.ref.sessionId, "session id")}>
-            <CopyIcon />
-            Copy session id
-          </MenuItem>
-          <MenuItem onClick={() => copyToClipboard(link.ref.cwd, "folder")}>
-            <CopyIcon />
-            Copy folder
-          </MenuItem>
-          <RemoveItem onRemove={onRemove} />
-        </MenuPopup>
-      </Menu>
-    </PanelSplitGroup>
+        )
+      }
+      name={name ?? `${harness} session`}
+      about={[
+        harness,
+        link.ref.machine
+          ? `on ${link.ref.machine.name === "This machine" ? "this machine" : link.ref.machine.name}`
+          : movedFrom
+            ? "on this machine"
+            : null,
+        folderName(link.ref.cwd),
+      ]}
+      status={
+        link.snapshot?.inApp && !isSettledSession(link.snapshot)
+          ? { ...status, label: `${status.label} in T3` }
+          : status
+      }
+      dimmed={isSettledSession(link.snapshot)}
+      title={title}
+      target={{
+        disabled: opening !== null || !available || readOnly,
+        "aria-busy": opening !== null,
+        onClick: () => open(link),
+      }}
+      menuLabel="More session actions"
+      menu={menu}
+    />
+  );
+}
+
+/**
+ * A thread or a session, both alike. Its name over what it is, and its status and menu centred on the two
+ * lines beside them.
+ */
+function WorkRow({
+  icon,
+  name,
+  about,
+  status,
+  dimmed,
+  title,
+  target,
+  menuLabel,
+  menu,
+}: {
+  icon: ReactNode;
+  name: string;
+  about: ReadonlyArray<string | null>;
+  status: { label: string; colorClass: string; dotClass: string } | null;
+  dimmed: boolean;
+  title: string;
+  target: ComponentProps<typeof OneRow>["target"];
+  menuLabel: string;
+  menu: ReactNode;
+}) {
+  return (
+    <OneRow
+      centered
+      icon={icon}
+      title={title}
+      name={<span className={cn("block truncate", dimmed && "text-muted-foreground")}>{name}</span>}
+      detail={<span className="block truncate">{about.filter(Boolean).join(" · ")}</span>}
+      target={target}
+      end={
+        status ? (
+          // Colour is for one that waits on you or is at work; one that has stopped needs none.
+          <StateWord dot={status.dotClass} tone={dimmed ? "text-muted-foreground" : status.colorClass}>
+            {status.label}
+          </StateWord>
+        ) : null
+      }
+      menuShown
+      menu={
+        <Menu>
+          <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label={menuLabel} />}>
+            <EllipsisIcon />
+          </MenuTrigger>
+          <MenuPopup align="end">{menu}</MenuPopup>
+        </Menu>
+      }
+    />
   );
 }

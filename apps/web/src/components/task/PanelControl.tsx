@@ -1,7 +1,6 @@
 // Adapted from T3 Code (apps/web/src/components/chat/ThreadDetailsControl.tsx + threadDetailsPanelStyles.ts), MIT — see NOTICE.
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
-import type { ComponentProps } from "react";
 
 import { cn } from "~/lib/utils";
 
@@ -19,14 +18,6 @@ const CONTROL =
 const parts = {
   /** Full-width row: icon + label. */
   row: `${CONTROL} w-full justify-start ${ROW_SURFACE}`,
-  /** Main half of a split row; sits in a PanelSplitGroup. */
-  primary: `${CONTROL} flex-1 justify-start rounded-e-none ${RESTING_SURFACE} ${HOVER_SURFACE}`,
-  /** Row content inside a PanelSplitGroup that owns the hover surface (rows with hover actions). */
-  fill: `${CONTROL} flex-1 justify-start ${RESTING_SURFACE}`,
-  /** Trailing half of a split row (menu chevron). */
-  secondary: `${CONTROL} w-8 justify-center rounded-s-none px-0 ${RESTING_SURFACE} ${HOVER_SURFACE}`,
-  /** Small square icon action. */
-  icon: `size-6 justify-center rounded-md border-transparent p-0 text-muted-foreground ${ROW_SURFACE}`,
   /** Small text control, such as a row's secondary action. */
   meta: `h-6 gap-1 rounded-md border-transparent px-1.5 text-xs font-medium text-muted-foreground ${ROW_SURFACE}`,
 };
@@ -70,24 +61,3 @@ export function PanelControl({
     ),
   });
 }
-
-/** Hover surface shared by a row and its trailing actions (split rows, rows with a menu). */
-export function PanelSplitGroup({ className, ...props }: ComponentProps<"div">) {
-  return (
-    <div
-      className={cn(
-        "group/row flex w-full min-w-0 items-center rounded-lg hover:bg-black/[0.035] has-[[data-popup-open]]:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:has-[[data-popup-open]]:bg-white/[0.08]",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-export function PanelSplitSeparator() {
-  return <span aria-hidden className="h-4 w-px shrink-0 bg-border/65" />;
-}
-
-/** Trailing actions that appear on row hover/focus (and stay while their menu is open). */
-export const ROW_HOVER_ACTION_CLASS =
-  "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100";
