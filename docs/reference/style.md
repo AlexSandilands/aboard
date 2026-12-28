@@ -148,6 +148,7 @@ folder that uses it until another area needs it, and then moves to `shared/`.
 |---|---|
 | `CardGroup`, `CardHeading` (`shared/CardGroup.tsx`) | A card of rows with hairlines between them, and the muted heading over it, with its action on the right |
 | `InfoHover` (`shared/InfoHover.tsx`) | What a setting does, behind an info button beside its name |
+| `DragKeys` (`shared/DragKeys.tsx`) | Inside every `DndContext` that can be in a dialog or menu, so a drag there hears Escape and the arrow keys |
 | `OneRow` (`shared/OneRow.tsx`) | [The task panel's row](#6-the-task-panel): a link, a session, a run, a finding |
 | `SettingRow` (same file) | A setting on a task: name, info button, control on the right edge |
 | `WarningLine` (same file) | Something in the way, as a line: a yellow sign, the words in grey |
