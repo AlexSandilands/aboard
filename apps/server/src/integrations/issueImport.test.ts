@@ -620,7 +620,6 @@ describe("issue import", () => {
       got.importer.resume();
       await got.importer.idle();
       expect(got.s.imports.get(task.id)?.waiting).toContain("sent to engine before the board restarted");
-      expect(vi.getTimerCount()).toBe(1);
       return { ...got, task, clock };
     }
     afterEach(() => vi.useRealTimers());
@@ -637,10 +636,12 @@ describe("issue import", () => {
     it("never fires once the board's integrations stop, as its database may be closed by then", async () => {
       const { s, importer, task, clock, sent } = await waiting();
       const pending = vi.spyOn(s.imports, "pending");
+      const fired = vi.spyOn(importer, "retryWaiting");
       importer.stop();
-      expect(vi.getTimerCount()).toBe(0);
       clock.at += RESENT_WAIT_MS;
       vi.advanceTimersByTime(RESENT_WAIT_MS);
+      // A stopped importer ignores a recheck, so a timer left running would only show here.
+      expect(fired).not.toHaveBeenCalled();
       importer.retryWaiting();
       importer.start(task.id);
       await importer.idle();

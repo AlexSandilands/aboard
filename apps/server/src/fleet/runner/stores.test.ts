@@ -24,6 +24,7 @@ import { git } from "../../test/gitRepo.ts";
 import { withoutProcesses } from "../../test/harness.ts";
 import type { StoreContext } from "./stores.ts";
 import { serverConfig } from "../../test/serverConfig.ts";
+import { ownFetch } from "../../test/ownFetch.ts";
 
 // A runner's stores (ADR 0038): one for each board of the server it works for, behind one front door.
 
@@ -60,7 +61,7 @@ const FROM_SERVER = {
 const call = (server: RunningServer, path: string, from?: typeof FROM_SERVER, init: RequestInit = {}) =>
   from
     ? Promise.resolve(server.fetch(new Request(`${server.url}${path}`, init), undefined, from))
-    : fetch(`${server.url}${path}`, init);
+    : ownFetch(`${server.url}${path}`, init);
 
 const setTotals = (ctx: AppContext, totals: SailLimits) =>
   createSettingsRepo(createSql((ctx as StoreContext).db)).set(SAIL_MACHINE_TOTALS_KEY, totals);
@@ -332,7 +333,7 @@ describe("a runner's stores", () => {
     const only = second!.tasks.create({ title: "Only theirs", projectId: second!.projects.general().id });
 
     const tool = async (name: string, args: Record<string, unknown>, at = "") => {
-      const res = await fetch(`${server.url}${at}/mcp`, {
+      const res = await ownFetch(`${server.url}${at}/mcp`, {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } }),
@@ -347,7 +348,7 @@ describe("a runner's stores", () => {
     expect(unclear.text).toContain(mine.id);
     expect(unclear.text).toContain(theirs.id);
     // Several calls in one message may each be for another board, so a batch is refused rather than given to the first.
-    const batch = await fetch(`${server.url}/mcp`, {
+    const batch = await ownFetch(`${server.url}/mcp`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
       body: JSON.stringify([
@@ -365,13 +366,14 @@ describe("a runner's stores", () => {
     // The REST route of a task, as a script on the machine calls it: an id, or a number only one board has, is that
     // board's.
     const titleOf = async (ref: string) =>
-      ((await (await fetch(`${server.url}/api/tasks/${encodeURIComponent(ref)}`)).json()) as { title: string }).title;
+      ((await (await ownFetch(`${server.url}/api/tasks/${encodeURIComponent(ref)}`)).json()) as { title: string })
+        .title;
     expect(await titleOf(theirs.id)).toBe("Theirs");
     expect(await titleOf(mine.id)).toBe("Mine");
     expect(await titleOf(taskLabel(only))).toBe("Only theirs");
-    expect((await fetch(`${server.url}/api/tasks/${encodeURIComponent(taskLabel(mine))}`)).status).toBe(409);
+    expect((await ownFetch(`${server.url}/api/tasks/${encodeURIComponent(taskLabel(mine))}`)).status).toBe(409);
     // A reference that can't be decoded is the first store's to answer, not a crash at the door.
-    expect((await fetch(`${server.url}/api/tasks/%E0%A4%A`)).status).toBeLessThan(500);
+    expect((await ownFetch(`${server.url}/api/tasks/%E0%A4%A`)).status).toBeLessThan(500);
   });
 
   it("asks the guard before it looks for the board an agent's call names", async () => {
@@ -383,7 +385,7 @@ describe("a runner's stores", () => {
     second!.tasks.create({ title: "Theirs", projectId: second!.projects.general().id });
 
     const unclear = (headers: Record<string, string>, at = "") =>
-      fetch(`${server.url}${at}/mcp`, {
+      ownFetch(`${server.url}${at}/mcp`, {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
         body: JSON.stringify({
@@ -403,11 +405,11 @@ describe("a runner's stores", () => {
       expect(text).not.toContain("Mine");
       expect(text).not.toContain(mine.id);
     }
-    const rest = await fetch(`${server.url}/api/tasks/${encodeURIComponent(taskLabel(mine))}`);
+    const rest = await ownFetch(`${server.url}/api/tasks/${encodeURIComponent(taskLabel(mine))}`);
     expect(rest.status).toBe(401);
     expect(await rest.text()).not.toContain(mine.id);
     // Nor whether the machine has a store of a board.
-    expect((await fetch(`${server.url}/b/none5678/api/tasks/${mine.id}`)).status).toBe(401);
+    expect((await ownFetch(`${server.url}/b/none5678/api/tasks/${mine.id}`)).status).toBe(401);
     // With it, the unclear call is refused with both ids, as before.
     const allowed = await unclear({ authorization: "Bearer the-board-token" });
     expect(allowed.status).toBe(200);

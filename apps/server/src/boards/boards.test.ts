@@ -20,6 +20,7 @@ import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { boardsServer as startBoards, stopServers, type BoardsServer } from "../test/boards.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
+import { ownFetch } from "../test/ownFetch.ts";
 
 /** `local` sign-in, as the Cortex on this computer has it: a page of its own needs no credential there (ADR 0041). */
 /** The boards of a Cortex on this computer, which its own pages reach as the owner. */
@@ -45,7 +46,7 @@ const archive = (s: BoardsServer, id: string) => s.request(`${BOARDS_PATH}/${id}
 /** Reads a board's live updates until `done`, and returns what came. */
 async function follow(s: BoardsServer, board: string) {
   const abort = new AbortController();
-  const res = await fetch(`${s.server.url}${board}/events`, {
+  const res = await ownFetch(`${s.server.url}${board}/events`, {
     signal: abort.signal,
   });
   const events: Array<{ type: string }> = [];
@@ -413,7 +414,7 @@ describe("the boards of a server", TIMEOUT, () => {
     const s = await boardsServer();
     const { id } = await s.add("Personal");
     const bare = (path: string, method: string) =>
-      fetch(`${s.server.url}${path}`, {
+      ownFetch(`${s.server.url}${path}`, {
         method,
         headers: { "content-type": "application/json" },
         body: "{}",

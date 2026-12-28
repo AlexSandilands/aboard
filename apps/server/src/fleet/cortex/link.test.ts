@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { BRAND, MACHINE_PROTOCOL_VERSION, type MachineDescriptor, type MachineRoute } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LINK_CHECK_INTERVAL_MS, createMachineLink, type LinkProbe, type LinkState } from "./link.ts";
-import { retryDelayMs } from "../shared/retry.ts";
+import { LINK_RETRY_MAX_MS, retryDelayMs } from "../shared/retry.ts";
 import type { RouteHandle } from "./tunnel.ts";
 
 const descriptor: MachineDescriptor = {
@@ -165,10 +165,14 @@ describe("a machine's link", () => {
   it("closed while a route is opening, closes that route and tries nothing more", async () => {
     let finish: (handle: RouteHandle) => void = () => {};
     const closed: string[] = [];
+    let opens = 0;
     let probes = 0;
     const link = createMachineLink({
       routes: [ssh],
-      open: () => new Promise<RouteHandle>((resolve) => (finish = resolve)),
+      open: () => {
+        opens += 1;
+        return new Promise<RouteHandle>((resolve) => (finish = resolve));
+      },
       probe: () => {
         probes += 1;
         return Promise.resolve(connected);
@@ -178,12 +182,13 @@ describe("a machine's link", () => {
     await vi.advanceTimersByTimeAsync(0);
     link.close();
     finish({ url: "http://first.test", close: () => closed.push("first"), ended: new Promise<string>(() => {}) });
-    await vi.advanceTimersByTimeAsync(LINK_CHECK_INTERVAL_MS * 2);
+    // Past the longest wait before a try. Not a count of the timers left: code of an earlier file in this worker may set
+    // some on this clock.
+    await vi.advanceTimersByTimeAsync(LINK_RETRY_MAX_MS * 2);
     expect(closed).toEqual(["first"]);
     expect(link.url()).toBeNull();
     // The one probe is the opened route's; no check ran after the close.
-    expect(probes).toBe(1);
-    expect(vi.getTimerCount()).toBe(0);
+    expect({ opens, probes }).toEqual({ opens: 1, probes: 1 });
   });
 
   it("waits 2s, 4s, 8s and at most five minutes between tries", () => {

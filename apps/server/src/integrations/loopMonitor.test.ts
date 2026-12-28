@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventBus } from "../bus.ts";
 import { activeJobs, createLoopMonitor, type LoopMonitor, requestLabel, track, trackSlow } from "./loopMonitor.ts";
 
+// The jobs that run are kept per process, and one of an earlier file in this worker may still wait for an answer that never
+// comes, which every line here would name. So this file has the module to itself.
+vi.hoisted(() => vi.resetModules());
+
 describe("loop monitor", () => {
   let clock = 0;
   const warn = vi.fn<(line: string) => void>();

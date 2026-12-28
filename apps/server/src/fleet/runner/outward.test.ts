@@ -47,6 +47,7 @@ import { bytesOf, decodeFrame, encodeFrame, keepAlive } from "../shared/socket.t
 import { ownerBrowserAt } from "../../test/moves.ts";
 import { removeFolder } from "../../test/removeFolder.ts";
 import { leaveUnplaced } from "../../test/unplaced.ts";
+import { ownFetch } from "../../test/ownFetch.ts";
 
 // Real servers on real sockets: a machine that connects to its board by itself (ADR 0027).
 
@@ -138,7 +139,7 @@ const connectTo = (runner: RunningServer, board: RunningServer, token: string, u
 
 const homeOf = (server: RunningServer) => (server.ctx.config as Config).homeDir;
 const statusOf = async (runner: RunningServer) =>
-  (await (await fetch(`${runner.url}${CONNECTION_PATH}`)).json()) as OutwardStatus;
+  (await (await ownFetch(`${runner.url}${CONNECTION_PATH}`)).json()) as OutwardStatus;
 const machinesOf = (board: RunningServer): Machine[] => board.ctx.integrations.fleet.list().machines;
 const connected = (board: RunningServer) =>
   vi.waitFor(
@@ -398,7 +399,7 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
       machineId: machine.id,
     });
     // The work comes with the task (ADR 0042): nothing of either is kept there.
-    const everything = await (await fetch(`${runner.url}/api/board`)).text();
+    const everything = await (await ownFetch(`${runner.url}/api/board`)).text();
     expect(everything).not.toContain("For engine");
     expect(everything).not.toContain("Nobody's business");
     for (const id of [assigned.id, other.id]) expect(() => there.tasks.summary(id)).toThrow(/not found/i);
@@ -479,7 +480,7 @@ describe("a machine that connects by itself", { timeout: 30_000 }, () => {
     connectTo(runner, board, (await credential(board)).token);
     expect(statSync(join(homeOf(runner), "connection.json")).mode & 0o777).toBe(0o600);
     await connected(board);
-    const settings = await fetch(`${runner.url}/api/settings`);
+    const settings = await ownFetch(`${runner.url}/api/settings`);
     expect(await settings.text()).not.toContain("connection");
   });
 });
@@ -637,7 +638,7 @@ describe("the connect command", { timeout: 30_000 }, () => {
         req.on("end", () => {
           seen.push(body);
           void (async () => {
-            const answer = await fetch(`${board.url}${req.url}`, {
+            const answer = await ownFetch(`${board.url}${req.url}`, {
               method: req.method,
               headers: { "content-type": req.headers["content-type"] ?? "application/json" },
               ...(req.method === "GET" || req.method === "HEAD" ? {} : { body }),
@@ -861,7 +862,7 @@ describe("the path machines connect at", { timeout: 30_000 }, () => {
     const board = await start({});
     const { token, device } = await credential(board);
     const url = `${board.url}${FLEET_CONNECT_PATH}`;
-    const res = await fetch(url, {
+    const res = await ownFetch(url, {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(FleetConnectInfo.parse(await res.json())).toMatchObject({
@@ -869,11 +870,11 @@ describe("the path machines connect at", { timeout: 30_000 }, () => {
       board: { instanceId: board.ctx.instanceId },
       device: { id: device.id, name: "engine" },
     });
-    expect((await fetch(url)).status).toBe(401);
-    expect((await fetch(url, { headers: { authorization: "Bearer nobody.knows" } })).status).toBe(401);
-    expect((await fetch(`${url}?token=${token}`)).status).toBe(401);
+    expect((await ownFetch(url)).status).toBe(401);
+    expect((await ownFetch(url, { headers: { authorization: "Bearer nobody.knows" } })).status).toBe(401);
+    expect((await ownFetch(`${url}?token=${token}`)).status).toBe(401);
     // A page of another site is never a machine, whatever it was given.
-    const page = await fetch(url, {
+    const page = await ownFetch(url, {
       headers: {
         authorization: `Bearer ${token}`,
         origin: "https://elsewhere.example",

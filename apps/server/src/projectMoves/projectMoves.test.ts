@@ -23,12 +23,13 @@ import { dumpBoard } from "../services/backup/dump.ts";
 import { readDumpDir, writeDumpDir } from "../services/backup/files.ts";
 import { loadDump } from "../services/backup/restore.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
-import { freePort } from "../test/moves.ts";
+import { onFreePort } from "../test/moves.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
 import { MOVED_TABLES } from "./collect.ts";
 import { SimulatedCrash, type MovePoint } from "./index.ts";
 import { pointerOf } from "./pointers.ts";
 import { TABLE_RULES } from "./tables.ts";
+import { ownFetch } from "../test/ownFetch.ts";
 
 const TIMEOUT = { timeout: 60_000 };
 const quiet = { log: { warn: () => {}, info: () => {} } };
@@ -39,16 +40,10 @@ afterEach(stopServers);
 
 /**
  * A Cortex on this computer (ADR 0041), on a free port: with `local` sign-in a request from here is the owner's, so the
- * test's requests need no credential. Another test may take the port first, and then it tries another.
+ * test's requests need no credential.
  */
 async function cortexHere(overrides: Parameters<typeof boardsServer>[1] = {}): Promise<BoardsServer> {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await boardsServer({ port: await freePort(), signIn: LOCAL_SIGN_IN, localRunner: null }, overrides);
-    } catch (error) {
-      if (attempt >= 5 || (error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
-    }
-  }
+  return onFreePort((port) => boardsServer({ port, signIn: LOCAL_SIGN_IN, localRunner: null }, overrides));
 }
 const LOCAL_SIGN_IN = {
   provider: { kind: "local" },
@@ -1366,7 +1361,7 @@ describe("a moved project and the backup", () => {
 
 /** A tool's answer over the server's `/mcp`; a refusal starts with "! ". */
 async function tool(s: BoardsServer, name: string, args: Record<string, unknown>): Promise<string> {
-  const res = await fetch(`${s.server.url}/mcp`, {
+  const res = await ownFetch(`${s.server.url}/mcp`, {
     method: "POST",
     headers: {
       "content-type": "application/json",

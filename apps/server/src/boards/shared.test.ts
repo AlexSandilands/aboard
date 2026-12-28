@@ -22,6 +22,7 @@ import { openServerStore } from "./store.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
 import { testBrowser } from "../test/signIn.ts";
+import { ownFetch } from "../test/ownFetch.ts";
 
 // What the boards of one server share: who may use it, its clock and the computer it is on (ADR 0033).
 
@@ -41,7 +42,7 @@ const ON_THIS_COMPUTER = {
 /** A browser of the owner's, on a whole server. */
 async function signIn(s: BoardsServer, returnTo?: string) {
   const request = (path: string, init: RequestInit = {}) =>
-    fetch(`${s.server.url}${path}`, { ...init, redirect: "manual" });
+    ownFetch(`${s.server.url}${path}`, { ...init, redirect: "manual" });
   const browser = testBrowser({ app: { request } as never }, { origin: s.server.url, headers: {}, peer: "127.0.0.1" });
   const back = await browser.request(await browser.callback("owner", returnTo));
   return { ...browser, back };
@@ -59,9 +60,9 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     const browser = await signIn(s);
     const { id } = await addBoard(browser, "Personal");
     expect((await browser.request(`/b/${id}/api/board`)).status).toBe(200);
-    expect((await fetch(`${s.server.url}/b/${id}/api/board`)).status).toBe(401);
+    expect((await ownFetch(`${s.server.url}/b/${id}/api/board`)).status).toBe(401);
     // A page asked for without signing in, whose board is kept.
-    const asked = await fetch(`${s.server.url}/b/${id}/settings?task=1`, {
+    const asked = await ownFetch(`${s.server.url}/b/${id}/settings?task=1`, {
       headers: { accept: "text/html" },
       redirect: "manual",
     });
@@ -102,19 +103,19 @@ describe("the devices of a cloud server", TIMEOUT, () => {
       };
     };
     const headers = await credential("client");
-    const refused = await fetch(`${s.server.url}${BOARDS_PATH}`, {
+    const refused = await ownFetch(`${s.server.url}${BOARDS_PATH}`, {
       method: "POST",
       headers,
       body: JSON.stringify({ name: "Mine", color: 1 }),
     });
     expect(refused.status).toBe(403);
-    expect(await read<BoardList>(fetch(`${s.server.url}${BOARDS_PATH}`, { headers }))).toMatchObject({
+    expect(await read<BoardList>(ownFetch(`${s.server.url}${BOARDS_PATH}`, { headers }))).toMatchObject({
       canManage: false,
     });
     // The assistant the owner talks to works over MCP alone, even with a credential made by hand.
     expect(
       (
-        await fetch(`${s.server.url}${BOARDS_PATH}`, {
+        await ownFetch(`${s.server.url}${BOARDS_PATH}`, {
           headers: await credential("connector"),
         })
       ).status,
@@ -225,14 +226,14 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     for (const { method, path } of routes) {
       const url = path.replace(/:\w+(\{[^}]*\})?/g, "x");
       expect([method, path, (await other.request(url, { method, json: {} })).status]).toEqual([method, path, 403]);
-      const program = await fetch(`${s.server.url}${url}`, { method, headers, body: "{}" });
+      const program = await ownFetch(`${s.server.url}${url}`, { method, headers, body: "{}" });
       expect([method, path, program.status]).toEqual([method, path, 403]);
     }
   });
 
   it("lets the new Cortex's answer to a move back in on this computer, and nothing else from another site", async () => {
     const s = await boardsServer(ON_THIS_COMPUTER);
-    const ask = (path: string) => fetch(`${s.server.url}${path}`, { headers: { "sec-fetch-site": "cross-site" } });
+    const ask = (path: string) => ownFetch(`${s.server.url}${path}`, { headers: { "sec-fetch-site": "cross-site" } });
     const back = await ask(`${SERVER_MOVE_ALLOWED_PATH}?${new URLSearchParams({ state: "x", code: "y" }).toString()}`);
     expect(back.status).toBe(400);
     expect(await back.text()).toContain("Start it again in Settings, under Move server");
@@ -277,7 +278,7 @@ describe("the devices of a cloud server", TIMEOUT, () => {
       }),
     );
     const tryCode = async (board: string, tried: string) => {
-      const res = await fetch(`${s.server.url}/b/${board}/fleet/join`, {
+      const res = await ownFetch(`${s.server.url}/b/${board}/fleet/join`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -321,7 +322,7 @@ describe("the devices of a cloud server", TIMEOUT, () => {
       token: string;
       board: { instanceId: string; name: string };
     }>(
-      fetch(`${s.server.url}/fleet/join`, {
+      ownFetch(`${s.server.url}/fleet/join`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -350,7 +351,7 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     expect(admitted).toEqual([personal.instanceId]);
 
     const connect = (path: string) =>
-      fetch(`${s.server.url}${path}`, {
+      ownFetch(`${s.server.url}${path}`, {
         headers: { authorization: `Bearer ${joined.token}` },
       });
     expect(await read(connect("/fleet/connect"))).toMatchObject({

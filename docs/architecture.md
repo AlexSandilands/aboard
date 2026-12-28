@@ -475,6 +475,17 @@ Node with the server's code loaded takes about 130 MB before it has any data, so
   `afterEach`. A file that mocks one of our modules (`vi.mock`) starts with `vi.hoisted(() => vi.resetModules())`, or it
   gets modules an earlier file loaded with the real one or a mock of its own. A test that only fails after another file in
   the same worker is usually one of these; `--sequence.shuffle.files` with a low `--maxWorkers` finds them.
+- What an earlier file left running goes on during a test, so a test checks its own code, not what the process shares.
+  With a fake clock on, `vi.getTimerCount()` counts everybody's timers: advance the clock past the longest wait and check
+  that nothing was done. Where a stopped flag also holds the work back, check that its own timer was cleared as well, but
+  not with a spy on a faked `setTimeout` or `clearTimeout`: restoring it puts the fake clock back for later files.
+  Jobs, connections and other module state are everybody's too: a file whose test needs a module to itself starts with
+  the same `vi.resetModules()` (`integrations/loopMonitor.test.ts`), and a test asks a server it started with `ownFetch`,
+  as `fetch` keeps one pool of connections for the whole worker and may use one that an earlier server closed. A server
+  that must know its port starts through `onFreePort`, which tries another when a test beside it took the port first; one
+  that starts only later in the test can't, and takes a `freePort`. A board reads its machines' logs even with the
+  pollers off, so a test that needs a machine left alone stops that board's `fleetSync` and `fleet`. A folder a process
+  ran in is removed with `removeFolder`, as Windows refuses until that process is gone.
 - Web: logic only (`*.logic.ts`, the board reducer) in a node environment, no DOM rendering.
 - Contracts: the pure helpers.
 - Under load (Windows, a busy CI runner, several agents on one machine) a test's time goes to starting processes, not

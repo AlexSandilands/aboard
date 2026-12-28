@@ -11,6 +11,7 @@ import { startServer } from "./server.ts";
 import { runningServerUrl } from "./serverFile.ts";
 import { withoutProcesses } from "./test/harness.ts";
 import { localCortexConfig, serverConfig } from "./test/serverConfig.ts";
+import { ownFetch } from "./test/ownFetch.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -37,17 +38,17 @@ describe("startServer", { timeout: 20_000 }, () => {
     expect(server.port).toBeGreaterThan(0);
     expect(server.url).toBe(`http://127.0.0.1:${server.port}`);
 
-    const health = await fetch(`${server.url}/api/health`);
+    const health = await ownFetch(`${server.url}/api/health`);
     expect(await health.json()).toEqual({ ok: true, id: BRAND.id, version: BRAND.version, role: "cortex" });
     // The Origin guard must know the real port, not the 0 we asked for.
-    const sameOrigin = await fetch(`${server.url}/api/health`, { headers: { origin: server.url } });
+    const sameOrigin = await ownFetch(`${server.url}/api/health`, { headers: { origin: server.url } });
     expect(sameOrigin.status).toBe(200);
 
-    const events = await fetch(`${server.url}/events`);
+    const events = await ownFetch(`${server.url}/events`);
     expect(events.status).toBe(200);
 
     await server.close();
-    await expect(fetch(`${server.url}/api/health`)).rejects.toThrow("fetch failed");
+    await expect(ownFetch(`${server.url}/api/health`)).rejects.toThrow("ECONNREFUSED");
     // Idempotent: a second quit signal must not throw on the closed DB.
     await server.close();
   });
@@ -175,7 +176,7 @@ describe("startServer", { timeout: 20_000 }, () => {
 
   it("reports the runner role in health", async () => {
     const server = await startServer(testConfig({ role: "runner" }), withoutProcesses());
-    const health = await fetch(`${server.url}/api/health`);
+    const health = await ownFetch(`${server.url}/api/health`);
     expect(await health.json()).toEqual({ ok: true, id: BRAND.id, version: BRAND.version, role: "runner" });
     await server.close();
   });
@@ -183,7 +184,7 @@ describe("startServer", { timeout: 20_000 }, () => {
   it("starts every board with a General project, once across restarts", async () => {
     const config = localConfig();
     const projectsOf = async (url: string) =>
-      (await (await fetch(`${url}/api/projects`)).json()) as Array<{ id: string; title: string }>;
+      (await (await ownFetch(`${url}/api/projects`)).json()) as Array<{ id: string; title: string }>;
     const first = await startServer(config, withoutProcesses());
     const before = await projectsOf(first.url);
     expect(before.map((p) => p.title)).toEqual(["General"]);
@@ -227,7 +228,7 @@ describe("startServer", { timeout: 20_000 }, () => {
     writeFileSync(join(webDist, "assets", "app-abc.js"), "console.log(1)");
     const server = await startServer(localConfig({ webDist }), withoutProcesses());
     const cacheControl = async (path: string) => {
-      const response = await fetch(`${server.url}${path}`);
+      const response = await ownFetch(`${server.url}${path}`);
       expect(response.status).toBe(200);
       return response.headers.get("cache-control");
     };

@@ -2,6 +2,7 @@ import { SERVER_MOVE_BACK_PATH, SERVER_MOVE_KEY_PATH, SERVER_MOVES_PATH } from "
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardsServer, stopServers } from "../test/boards.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
+import { ownFetch } from "../test/ownFetch.ts";
 
 // The new Cortex's side of a server move answers anyone who has the code or the key (ADR 0043), so an address that
 // keeps guessing is refused for a minute, as at sign-in.
@@ -21,7 +22,7 @@ const BACK = { from: "https://new.example.com" };
 async function cortex() {
   const { server } = await boardsServer({ role: "cortex", signIn: TEST_SIGN_IN });
   const post = async (path: string, body: unknown, key?: string) =>
-    fetch(`${server.url}${path}`, {
+    ownFetch(`${server.url}${path}`, {
       method: "POST",
       headers: { "content-type": "application/json", ...(key ? { authorization: `Bearer ${key}` } : {}) },
       body: JSON.stringify(body),

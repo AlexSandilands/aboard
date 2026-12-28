@@ -805,12 +805,14 @@ describe("moving the whole server to another Cortex", () => {
   }, 60_000);
 
   it("lets the owner back into a rolled-back copy with a setup link made there, and with nothing else", async () => {
-    const port = await freePort();
-    const origin = `http://127.0.0.1:${port}`;
-    const there = await boardsServer({
-      role: "cortex",
-      port,
-      signIn: { provider: { kind: "passkey" }, ownerEmail: "", origin, cookieSecret: "a cookie secret for tests" },
+    let origin = "";
+    const there = await onFreePort((port) => {
+      origin = `http://127.0.0.1:${port}`;
+      return boardsServer({
+        role: "cortex",
+        port,
+        signIn: { provider: { kind: "passkey" }, ownerEmail: "", origin, cookieSecret: "a cookie secret for tests" },
+      });
     });
     // A move that rolled back an hour ago, which shut every passkey that came with the copy out: nobody is enrolled.
     const at = new Date().toISOString();
@@ -1456,13 +1458,16 @@ describe("moving back", () => {
     // The machine: its Cortex, with this computer's runner inside it, and its service's runner once that Cortex stops.
     const cortexHome = mkdtempSync(join(tmpdir(), `${BRAND.id}-cortex-`));
     const runnerHome = mkdtempSync(join(tmpdir(), `${BRAND.id}-runner-`));
-    const cortexPort = await freePort();
+    let cortexPort = 0;
     const local = (runner: boolean) =>
       localCortexConfig(
         { homeDir: cortexHome, dbPath: join(cortexHome, "data.sqlite"), port: cortexPort },
         { runner, runnerHome },
       );
-    let machineCortex: RunningServer | null = await startServer(local(true), quiet);
+    let machineCortex: RunningServer | null = await onFreePort((port) => {
+      cortexPort = port;
+      return startServer(local(true), quiet);
+    });
     let serviceRunner = null as RunningServer | null;
     const service: ServiceParts = {
       runner: () => null,

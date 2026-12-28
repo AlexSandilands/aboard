@@ -7,12 +7,13 @@ import type { AppContext } from "../app.ts";
 import type { Config } from "../config.ts";
 import { git } from "../test/gitRepo.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
-import { freePort } from "../test/moves.ts";
+import { onFreePort } from "../test/moves.ts";
 import { removeFolder } from "../test/removeFolder.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 import { asOwner } from "../test/signIn.ts";
 import { PROCESS_TEST_TIMEOUT, SERVER_WAIT } from "../test/timeouts.ts";
 import { createConnectionFile } from "./runner/connectionFile.ts";
+import { ownFetch } from "../test/ownFetch.ts";
 
 // Which board a call of an agent on a machine is for (docs/features/fleet.md#a-machine-for-several-boards), above all
 // once the board the machine first joined is gone: a real Cortex and a real runner, and an agent at its one address.
@@ -68,7 +69,7 @@ async function joined(cloud: BoardsServer) {
     SERVER_WAIT,
   );
   const tool = async (name: string, args: Record<string, unknown> = {}, at = "/mcp") => {
-    const res = await fetch(`${runner.server.url}${at}`, {
+    const res = await ownFetch(`${runner.server.url}${at}`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } }),
@@ -78,7 +79,7 @@ async function joined(cloud: BoardsServer) {
   };
   /** Several calls in one request: what the whole of it was answered with. */
   const batch = async (calls: Array<{ name: string; arguments: Record<string, unknown> }>, at = "/mcp") => {
-    const res = await fetch(`${runner.server.url}${at}`, {
+    const res = await ownFetch(`${runner.server.url}${at}`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
       body: JSON.stringify(calls.map((params, id) => ({ jsonrpc: "2.0", id, method: "tools/call", params }))),
@@ -88,7 +89,7 @@ async function joined(cloud: BoardsServer) {
   /** What an agent that connects now is told: the instructions, and the tools with their arguments. */
   const told = async () => {
     const ask = async <T>(method: string, params: unknown): Promise<T> => {
-      const res = await fetch(`${runner.server.url}/mcp`, {
+      const res = await ownFetch(`${runner.server.url}/mcp`, {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 8, method, params }),
@@ -107,8 +108,17 @@ async function joined(cloud: BoardsServer) {
   return { runner, store, contextOf, tool, batch, told };
 }
 
-const cortex = async (config: Partial<Config> = {}) =>
-  boardsServer({ signIn: LOCAL_SIGN_IN, port: await freePort(), pollers: true, ...config });
+/** Its boards wait 0.2 s for a machine's news, not 8: a store isn't removed while it answers that. */
+const cortex = (config: Partial<Config> = {}) =>
+  onFreePort((port) =>
+    boardsServer({ signIn: LOCAL_SIGN_IN, port, pollers: true, ...config }, { fleet: { pollWaitMs: 200 } }),
+  );
+
+/** Before a machine joins: this board never calls it by itself, which would make its store there, again after a removal. */
+function neverCalls({ integrations }: AppContext): void {
+  integrations.fleetSync.stop();
+  integrations.fleet.stop();
+}
 
 /** A project of a repository on a board, with one task in it. */
 function project(ctx: AppContext, name: string, task: string) {
@@ -131,15 +141,11 @@ const titles = (ctx: AppContext) => ctx.services.tasks.summaries({}).map((t) => 
 
 /** A machine whose only store is the first: that of Side was never made, as before its board's first call. */
 async function withoutSideStore() {
-  // Without the pollers, no board goes on calling the machine by itself.
   const cloud = await cortex({ pollers: false });
   const side = (await cloud.host.create({ name: "Side", color: 3 })).id;
+  neverCalls(cloud.host.moving.contextOf(side)!);
   const machine = await joined(cloud);
-  const { store, contextOf } = machine;
-  const { fleet } = contextOf(side).integrations;
-  await vi.waitFor(() => expect(fleet.list().machines[0]?.connection).toBe("connected"), SERVER_WAIT);
-  // Refused while the machine still answers a call that board made as it connected.
-  await vi.waitFor(() => fleet.dropStore(fleet.list().machines[0]!.id, side), SERVER_WAIT);
+  const { store } = machine;
   expect(store(side) === undefined).toBe(true);
   return { home: cloud.host.defaultId(), side, ...machine };
 }
@@ -544,7 +550,7 @@ describe("an agent on a machine that names the board", { timeout: PROCESS_TEST_T
   it("changes no board at an address written another way, when it names another board", async () => {
     const { home, homeName, side, runner, contextOf } = await oneFolderOnTwoBoards();
     const send = async (at: string) => {
-      const res = await fetch(`${runner.server.url}${at}`, {
+      const res = await ownFetch(`${runner.server.url}${at}`, {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
         body: JSON.stringify({
@@ -640,12 +646,12 @@ describe("an agent on a machine that names the board", { timeout: PROCESS_TEST_T
   });
 
   it("is told its board's store is gone when that is removed while Cortex is asked about the call", async () => {
-    // Without the pollers, no board goes on calling the machine by itself.
     const cloud = await cortex({ pollers: false });
     const side = (await cloud.host.create({ name: "Side", color: 3 })).id;
+    neverCalls(cloud.host.moving.contextOf(side)!);
     const { runner, store, tool, contextOf } = await joined(cloud);
-    const { fleet } = contextOf(side).integrations;
-    await vi.waitFor(() => expect(fleet.list().machines[0]?.connection).toBe("connected"), SERVER_WAIT);
+    // As the server removes a deleted board's store: through a board that runs.
+    const { fleet } = contextOf(cloud.host.defaultId()).integrations;
     expect(refusal(await tool("list_tasks", { board: "Side" }))).toBeNull();
     const outward = runner.server.ctx.outward!;
     const ask = outward.ask.bind(outward);
@@ -658,7 +664,7 @@ describe("an agent on a machine that names the board", { timeout: PROCESS_TEST_T
       }
       return answer;
     });
-    const res = await fetch(`${runner.server.url}/b/${side}/mcp`, {
+    const res = await ownFetch(`${runner.server.url}/b/${side}/mcp`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
       body: JSON.stringify({
@@ -697,13 +703,7 @@ describe("an agent on a machine that names the board", { timeout: PROCESS_TEST_T
   });
 
   it("reaches a board this machine has no store of yet by its name", async () => {
-    const cloud = await cortex({ pollers: false });
-    const side = (await cloud.host.create({ name: "Side", color: 3 })).id;
-    const { store, tool, contextOf } = await joined(cloud);
-    const { fleet } = contextOf(side).integrations;
-    await vi.waitFor(() => expect(fleet.list().machines[0]?.connection).toBe("connected"), SERVER_WAIT);
-    await vi.waitFor(() => fleet.dropStore(fleet.list().machines[0]!.id, side), SERVER_WAIT);
-    expect(store(side) === undefined).toBe(true);
+    const { side, tool, contextOf } = await withoutSideStore();
     expect(refusal(await tool("add_to_backlog", { title: "Errand", general: true, board: "Side" }))).toBeNull();
     expect(titles(contextOf(side))).toEqual(["Errand"]);
   });
