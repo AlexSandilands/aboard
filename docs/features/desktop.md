@@ -219,6 +219,29 @@ The page runs in a process of its own, so it can die while the app goes on, whic
 - **`window.log`**, in the app's logs folder beside `server.log`, gets a line for each: the time, the reason, the exit
   code and the page's origin, never its whole address (`windowLog.ts`). Past 1 MB the older half goes.
 
+### How long a start takes
+
+Each start of the app adds one line to **`start.log`**, beside `window.log`: when each stage was reached, in milliseconds
+since the app's process began (`startLog.logic.ts`). It holds times only, no address, name or token.
+
+```text
+start: server answered 926 ms, signed in 934 ms, page loaded 1311 ms, boards 1397 ms, tasks 1669 ms, first cards 2454 ms
+```
+
+- The app itself knows the first two. The page reports the rest through the bridge (`reportStart`, `lib/startReport.ts`)
+  two seconds after its first cards are drawn. `boards` and `tasks` are when those answers had arrived, in whichever order.
+- A start that ends on one of the app's own pages says so instead: it couldn't reach the server, asked to sign in, or the
+  server didn't start.
+- **Few requests in a row.** `askCortex` (`boardServers.ts`) asks `GET /api/session`, whose answer also says the server is
+  up. Only when that isn't a clear yes does it ask `/api/health`, to tell a server that can't be reached, or isn't a
+  Cortex, from one that wants a sign-in. The page then asks for its tasks before its script has loaded
+  ([live sync](live-sync.md#the-first-load)).
+- `Server-Timing` on `/api/board` and `/api/boards` says how long the server took to read them, in the browser's
+  network tools.
+
+`pnpm --filter @repo/desktop start-timing` measures it, with what it showed in
+[architecture](../architecture.md#starting-the-app).
+
 ### Notifications and badges
 
 Only the board on screen is heard: a switch clears the badge and closes the last board's pop-ups (`forgetBoardSignals`),
@@ -553,11 +576,12 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | `apps/desktop/src/service.ts`                                                 | Whether the machine's background service runs this computer's Cortex or runner, and starting it                                                                                |
 | `apps/desktop/src/shell.logic.ts`                                             | Pure helpers (tested): health check, navigation, log tail, update mode and state                                                                                               |
 | `apps/desktop/src/windowRecovery.ts`, `windowRecovery.logic.ts`, `windowLog.ts` | Reloading or asking when the window's page crashes or hangs, and `window.log` |
+| `apps/desktop/src/startLog.logic.ts` | The line each start adds to `start.log` (tested) |
 | `apps/desktop/src/titleBar.ts`                                                | Title bar overlay options and sync                                                                                                                                             |
 | `apps/desktop/src/loginItem.ts`                                               | Start at login: Electron's login item, or an XDG autostart entry on Linux                                                                                                      |
 | `packages/contracts/src/desktop.ts`                                           | `desktopSandboxEnv`, `readDesktopSandbox` (sandbox shell wiring and guard), the ports                                                                                          |
 | `apps/desktop/src/preload.ts`, `ipc.ts`                                       | `window.desktopBridge`                                                                                                                                                         |
-| `apps/desktop/scripts/*.ts`                                                   | Build, launch, package                                                                                                                                                         |
+| `apps/desktop/scripts/*.ts`                                                   | Build, launch, package, `quit-check`, `start-timing`                                                                                                                                                     |
 | `apps/server/scripts/bundle.ts`                                               | The server bundle                                                                                                                                                              |
 | `apps/web/src/lib/windowControlsOverlay.ts`, `hooks/useTheme.ts`              | The web side of the title bar and theme                                                                                                                                        |
 | `apps/web/src/components/desktop/*`                                           | `useDesktopUpdate`, the Desktop app settings section, the update pill                                                                                                          |

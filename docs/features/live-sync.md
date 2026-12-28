@@ -11,7 +11,8 @@ to its TanStack Query cache.
 - Services publish `BoardEvent`s on the in-process `EventBus` after each committed write
   ([architecture.md](../architecture.md#how-a-change-flows)). The T3 poller publishes
   `integrations.changed` itself when T3 Code's status changes.
-- `GET /events` (`apps/server/src/sse.ts`) sends `event: ready` first, then each event as a default
+- `GET /events` (`apps/server/src/sse.ts`) sends `event: ready` first, with the board's revision
+  ([the first load](#the-first-load)), then each event as a default
   `message` with JSON data, and `event: ping` after 25 seconds idle. Every client gets every event.
 
 | Event                  | Carries                       | Client does                                         |
@@ -73,6 +74,21 @@ board counts that machine as disconnected; a change in either is a `task.upserte
   deleted instead of showing a task nothing can save.
 - **Offline:** see [below](#offline).
 - **Token:** EventSource can't send headers, so `eventsUrl()` adds `?token=` when one is set.
+
+### The first load
+
+The page asks for its tasks before its script has loaded, so the two arrive side by side:
+
+1. The server writes the board's id into every page it serves (`<meta name="board">`, `http/webApp.ts`). It is empty for a
+   board that can't be opened, and from Vite, where everything below is skipped.
+2. A small script in `index.html` asks for `/b/<id>/api/board` at once.
+3. The first read of the board takes that answer (`takeEarlyBoard` in `lib/earlyBoard.ts`), once. When it failed, the board
+   is read the usual way, which says why.
+
+The stream opens only once the script runs, so a change in between would reach nobody. The bus counts what it publishes:
+`/api/board` sends that count in a header (`BOARD_REVISION_HEADER`), taken before the read, and `ready` carries it
+too. When the two differ, `followBoardReads` reads the board once more. The count starts with a random part, so a server that
+restarted in between never matches.
 
 ### Hidden pages
 
@@ -242,4 +258,6 @@ filters live in the URL (`?labels=`, `?project=`). See [board-layout.md](board-l
 | `apps/web/src/state/shownChanges.logic.ts` | What a change to a task, a project or a Sail switch shows (tested) |
 | `apps/web/src/state/settingsWrites.ts`   | Optimistic, ordered settings writes (tested)                    |
 | `apps/web/src/state/ui.ts`               | zustand UI stores                                               |
+| `apps/server/src/http/webApp.ts`         | Serves the web app, with the board's id in its pages            |
+| `apps/web/src/lib/earlyBoard.ts`         | The board `index.html` asked for (tested)                       |
 | `apps/web/src/lib/api.ts`                | `api()` fetch wrapper, token capture, `eventsUrl()`             |

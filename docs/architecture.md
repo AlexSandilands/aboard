@@ -443,6 +443,35 @@ pnpm sandbox:measure --profile idle.cpuprofile --heap idle.heapsnapshot
 runs what the releases run. Processor time and waits depend on what else the computer does: compare two checkouts at the
 same time, never with a number from another day.
 
+## Starting the app
+
+What the desktop app waits for, from its process starting to the first cards, when Cortex is on another computer: who is
+signed in, the page, its script and styles, and the board's tasks. Three things keep that short:
+
+- **Compressed.** The web app's build writes a brotli and a gzip copy beside each of its files (`compressedCopies` in
+  `apps/web/vite.config.ts`), so everything that ships the build ships them, and the server sends them as they are
+  (`http/webApp.ts`). The script and styles are 0.65 MB instead of 2.8 MB. JSON that Cortex's `/api` answers a read
+  with is gzipped as it is sent, off the event loop, from 2 KB up (`http/compressAnswers.ts`). `/events`, `/mcp` and the machines'
+  connections aren't compressed: they are streams of small messages.
+- **Asked for early.** The page asks for its tasks before its script has loaded
+  ([live sync](features/live-sync.md#the-first-load)).
+- **Fewer requests in a row.** One request says both that the server is up and who is signed in
+  ([desktop](features/desktop.md#how-long-a-start-takes)).
+
+Medians in ms since the app's process began, with the large seed (420 tasks), December 2026. A first start has nothing in the browser's cache, as
+after an update:
+
+| Connection, start              | Tasks, before | Tasks, after | First cards, before | First cards, after |
+| ------------------------------ | ------------- | ------------ | ------------------- | ------------------ |
+| 10 Mbit/s, 40 ms each way, first  | 6221       | 2381         | 7390                | 4233               |
+| 10 Mbit/s, 40 ms each way, second | 4192       | 1959         | 5441                | 3542               |
+| This computer, first           | 2543          | 1676         | 4113                | 3739               |
+| This computer, second          | 2409          | 1595         | 3630                | 3481               |
+
+They come from `pnpm --filter @repo/desktop start-timing` (after `pnpm desktop:build`; Linux only), run on both builds in turn, five
+rounds before and four after, on a computer busy with other work: a quiet one shows the first cards in about two seconds. What is
+left is mostly Electron starting and the script running, which this doesn't change.
+
 ## Memory
 
 Node with the server's code loaded takes about 130 MB before it has any data, so what can be saved is what comes on top:
