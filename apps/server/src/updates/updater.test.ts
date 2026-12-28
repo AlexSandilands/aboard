@@ -21,6 +21,9 @@ function updater(kept: KeptOutcome | null = null) {
     kept,
     held: [] as boolean[],
     told: [] as CortexUpdateOutcome[],
+    /** Whether the owner can be notified, and whether that can be written down. */
+    reachable: true,
+    writable: true,
     /** What the download asked to be ended by. */
     signal: null as AbortSignal | null,
   };
@@ -37,6 +40,7 @@ function updater(kept: KeptOutcome | null = null) {
     shortOfRoom: () => state.short,
     outcome: () => state.kept,
     told: () => {
+      if (!state.writable) throw new Error("ENOSPC");
       state.kept = { ...state.kept!, told: true };
     },
     apply,
@@ -46,7 +50,10 @@ function updater(kept: KeptOutcome | null = null) {
     hold: (on) => state.held.push(on),
     running: () => state.running,
     refusal: () => state.refusal,
-    tell: (outcome) => state.told.push(outcome),
+    tell: (outcome) => {
+      if (state.reachable) state.told.push(outcome);
+      return state.reachable;
+    },
     version: OLD,
     pollMs: 1000,
     log: { warn() {} },
@@ -163,6 +170,22 @@ describe("Cortex's update, before it stops", () => {
     // Another version was installed by hand since.
     expect(updater(kept({ from: "0.9.0" })).updater.outcome()).toBeNull();
     expect(updater(kept({ result: "done", from: "0.9.0", to: OLD })).updater.outcome()?.result).toBe("done");
+  });
+
+  it("tells the owner at a later start when it couldn't at this one, and starts Cortex either way", () => {
+    const t = updater(kept({}));
+    t.state.reachable = false;
+    t.updater.start();
+    expect(t.state.kept?.told).toBe(false);
+    t.state.reachable = true;
+    t.state.writable = false;
+    expect(() => t.updater.start()).not.toThrow();
+    // Told, though it couldn't be written down: the next start says the same again, which the board takes as one.
+    expect([t.state.told.length, t.state.kept?.told]).toEqual([1, false]);
+    t.state.writable = true;
+    t.updater.start();
+    expect(t.state.kept?.told).toBe(true);
+    expect(new Set(t.state.told.map((outcome) => outcome.at)).size).toBe(1);
   });
 
   it("rounds what is needed up and what is free down", () => {

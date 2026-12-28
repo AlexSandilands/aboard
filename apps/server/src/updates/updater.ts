@@ -74,7 +74,8 @@ export function createCortexUpdater(deps: {
   running: () => string[];
   /** Why no update can start now (the server is moving, say); null when one can. */
   refusal: () => string | null;
-  tell: (outcome: CortexUpdateOutcome) => void;
+  /** Notifies the owner of one that failed. False when it couldn't be, for the next start to try again. */
+  tell: (outcome: CortexUpdateOutcome) => boolean;
   version?: string;
   now?: () => Date;
   pollMs?: number;
@@ -188,8 +189,13 @@ export function createCortexUpdater(deps: {
       const kept = here?.outcome();
       if (!kept || kept.told || kept.result !== "failed") return;
       const { told: _told, ...outcome } = kept;
-      deps.tell(outcome);
-      here!.told();
+      if (!deps.tell(outcome)) return;
+      try {
+        here!.told();
+      } catch (error) {
+        // Told again at the next start, which adds no second notification. Nothing Cortex should stay down for.
+        log.warn(`[update] couldn't write down that the owner was told: ${messageOf(error)}`);
+      }
     },
     stop() {
       if (timer) clearInterval(timer);

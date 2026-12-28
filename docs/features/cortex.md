@@ -1269,7 +1269,8 @@ release and the copy come back by themselves.
 **Who can.** `updatesItself` in the answer: a Cortex the service runs, from the folder the install script made (`installRoot` in
 `releaseInstall.ts`). `POST /api/cortex-update {"version": "1.4.2"}` starts it, only for a version that is offered now, and
 `DELETE` cancels it until Cortex stops. Both need a device that can manage Cortex, and agents have no way in. It is refused,
-saying why, without the disk space, while the server moves or boards are brought in, or while another update runs.
+saying why, without the disk space, while the server moves or boards are brought in, or while another update runs. A runner in
+a process of its own on this computer's runner folder ends it before Cortex stops, naming its address.
 
 **The two halves.** Cortex does the download and the wait (`updates/updater.ts`), in memory only, so a restart then ends the
 update with nothing changed. The [service](fleet.md#the-service) does the rest (`updates/service.ts`, called by
@@ -1282,8 +1283,13 @@ update with nothing changed. The [service](fleet.md#the-service) does the rest (
 | `outcome.json` | How the last one ended, for the page, the notification and `service status` |
 
 **While it waits** this computer takes no new work: Sail and jobs see the machine as [waiting](fleet.md#waiting-for-a-machine)
-(`updating`), and reviews, threads and sessions the user starts there are refused with the reason. A run that is going may
+(`updating`), and reviews, threads and sessions the user starts there are refused with the reason. So is a
+[job without a task](fleet.md#jobs-without-a-task) (a fix, Ask, a clone), in `taskless` (`remoteWork.ts`), unless its operation says
+`whileUpdating`: a short look, or settings the machine is sent. A project's checks wait for their next turn. A run that is going may
 finish, its follow-up commands included. Other machines go on.
+
+**The trial** ends in `ServiceParts.started`, which `startServer` waits for once all of Cortex has started: until then every
+call is answered 503, so nothing is taken that a way back would lose.
 
 **The copy** is `update-copy/` in each data folder ([what it is good for](backup.md#the-copy-an-update-makes)).
 

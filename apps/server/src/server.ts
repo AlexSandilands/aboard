@@ -68,6 +68,11 @@ export interface ServiceParts {
   update?: CortexUpdateHere | null;
   /** Asked once a Cortex has opened its boards and before any of them does anything; throwing keeps it from starting. */
   opened?: (boards: Boards) => void;
+  /**
+   * Waited for once all of a Cortex has started and before it takes any call; one that fails keeps it from starting. What
+   * a new version on trial was told would be lost with the way back (ADR 0057).
+   */
+  started?: () => void | Promise<void>;
 }
 
 /** What a Cortex needs of the service it runs in to update itself. */
@@ -125,6 +130,17 @@ export async function startServer(
     }
   }
 
+  const startsLast = served.boards ? service?.started : undefined;
+  let ready = !startsLast;
+  /** Machines' connections come in through it too. */
+  const answer: typeof served.fetch = (request, env, pairing) =>
+    ready
+      ? served.fetch(request, env, pairing)
+      : Response.json(
+          { error: { code: "UNAVAILABLE", message: `${BRAND.name} is starting. Try again in a moment.` } },
+          { status: 503, headers: { "retry-after": "1" } },
+        );
+
   const listen = (hostname: string) =>
     new Promise<Server>((resolve, reject) => {
       // Compression off, as `ws` has it: it costs memory for every machine connected, and most messages are small.
@@ -134,7 +150,7 @@ export async function startServer(
       });
       const s = serve(
         {
-          fetch: served.fetch,
+          fetch: answer,
           port: runtime.port,
           hostname,
           // Machines connect to a board; nothing connects to a runner this way.
@@ -204,7 +220,7 @@ export async function startServer(
   try {
     // With Tailscale sign-in, where `tailscale serve` reaches it: the login it names is believed there alone.
     if (runtime.signIn?.provider.kind === "tailscale") {
-      forServe = await listenForServe(runtime.homeDir, served.fetch, {
+      forServe = await listenForServe(runtime.homeDir, answer, {
         server: new WebSocketServer({
           noServer: true,
           maxPayload: MAX_FLEET_FRAME_BYTES,
@@ -227,6 +243,8 @@ export async function startServer(
       );
     }
     for (const { outward } of served.contexts()) outward?.start();
+    await startsLast?.();
+    ready = true;
     // Not awaited: Cortex is up whether or not this computer's runner is, and its log says why not.
     void served.localRunner?.start();
   } catch (error) {

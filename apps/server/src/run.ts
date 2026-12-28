@@ -1,10 +1,11 @@
 import { BRAND, brandEnv } from "@repo/contracts";
 import { boardUrlOf, listeningOn, loadConfig, serviceConfigs } from "./config.ts";
-import { RESTART_EXIT_CODE, releaseInstall } from "./releaseInstall.ts";
+import { releaseInstall } from "./releaseInstall.ts";
 import { installLogStamp } from "./logging.ts";
 import { startServer } from "./server.ts";
 import { createSupervisor } from "./osService/supervisor.ts";
 import { createServiceUpdate } from "./updates/service.ts";
+import { RESTART_EXIT_CODE } from "./updates/trial.ts";
 
 /** Set when running as an Electron utilityProcess; the desktop shell talks to us over it. */
 interface ParentPort {

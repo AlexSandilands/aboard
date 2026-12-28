@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +10,7 @@ import {
   serverReleaseName,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { TRIAL_FILE, TRIAL_START, TRIAL_STARTS } from "../src/updates/trial.ts";
+import { RESTART_EXIT_CODE, TRIAL_FILE, TRIAL_START, TRIAL_STARTS } from "../src/updates/trial.ts";
 import { launcherScript } from "./tarball.ts";
 
 const dirs: string[] = [];
@@ -72,10 +72,10 @@ describe("server tarball", () => {
       mkdirSync(join(root, "update"));
       const trial = join(root, TRIAL_FILE);
       writeFileSync(trial, "old\nnew\n");
-      const start = (arg = "--service") =>
+      const start = (arg = "--service", env: Record<string, string> = {}) =>
         spawnSync(join(root, "current", "bin", LAUNCHER_NAME), [arg], {
           encoding: "utf8",
-          env: { PATH: process.env.PATH },
+          env: { PATH: process.env.PATH, ...env },
         });
       return { trial, start, starts: () => readFileSync(trial, "utf8").split("\n").slice(2, -1) };
     }
@@ -88,6 +88,45 @@ describe("server tarball", () => {
       }
       expect(start()).toMatchObject({ status: 0, stdout: "old --service\n" });
       expect(starts()).toHaveLength(TRIAL_STARTS);
+    });
+
+    /** The new release with the real Node, on a server that is `script`. */
+    function onNode(script: string) {
+      const s = install(`exec "${process.execPath}" "$@"`);
+      writeFileSync(join(s.trial, "../../releases/new/lib/server.mjs"), script);
+      return s;
+    }
+
+    it("starts again after an exit that says all is well, which nobody asked for, and then runs the old one", () => {
+      for (const script of ["", "process.exit(0);"]) {
+        const { start } = onNode(script);
+        for (let i = 1; i <= TRIAL_STARTS; i++) expect(start().status).toBe(RESTART_EXIT_CODE);
+        expect(start()).toMatchObject({ status: 0, stdout: "old --service\n" });
+      }
+    });
+
+    it("leaves any other end as it is, and one after the trial", () => {
+      expect(onNode("process.exit(3);").start().status).toBe(3);
+      const { trial, start } = onNode(`import { rmSync } from "node:fs"; rmSync(process.env.TRIAL_PATH);`);
+      expect(start("--service", { TRIAL_PATH: trial }).status).toBe(0);
+      // And gives what it starts nothing to go by.
+      const env = onNode(`console.log(Object.keys(process.env).filter((key) => key.endsWith("_TRIAL")).length);`);
+      expect(env.start().stdout).toBe("0\n");
+    });
+
+    it.each([
+      ["before it listens for it", ""],
+      ["once it does", `process.on("SIGTERM", () => setTimeout(() => process.exit(0), 50));`],
+    ])("stays stopped when it is told to stop, %s", async (_when, handler) => {
+      const { trial } = onNode(`${handler} setInterval(() => {}, 1000); console.log("up");`);
+      const child = spawn(join(trial, "../../current/bin", LAUNCHER_NAME), ["--service"], {
+        env: { PATH: process.env.PATH },
+        stdio: ["ignore", "pipe", "inherit"],
+      });
+      const ended = new Promise((resolve) => child.once("exit", (code, signal) => resolve([code, signal])));
+      await new Promise((resolve) => child.stdout.once("data", resolve));
+      child.kill("SIGTERM");
+      expect(await ended).toEqual([0, null]);
     });
 
     it("counts only the service's starts, and only of the release on trial", () => {

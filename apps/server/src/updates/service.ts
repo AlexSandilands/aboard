@@ -37,13 +37,16 @@ export interface ServiceUpdate {
   copyAndSwitch(boards: readonly BoardSummary[]): Promise<void>;
   /** The copy or the switch didn't work: the old version goes on, on data nothing has changed. */
   abandon(why: string): void;
-  /** Cortex's data folder while an update is under way, else null. */
-  underWay(): string | null;
+  /** The data folders of the update that is under way, and whether this start is to put the copy back in them; else null. */
+  underWay(): { cortex: string; runner: string; putsBack: boolean } | null;
   /** Puts the copy back when it is this version's turn to, and says what else this start has to do. */
   atStart(): UpdateAtStart;
   /** Throws, naming it, when a board that opened before the update doesn't now. */
   checkBoards(boards: readonly BoardSummary[]): void;
-  /** The new version works: the update is over, and the copy stays until the next one. */
+  /**
+   * The new version works: the update is over, and the copy stays until the next one. Throws while the way back couldn't be
+   * put out of use on the disk: a later start would still take it, so Cortex may take no change until this returns.
+   */
   succeeded(): void;
   /** The new version didn't start this time. Kept, so that it is known should the process end before `goBack`. */
   didntStart(why: string): void;
@@ -69,6 +72,7 @@ export function createServiceUpdate(deps: {
   const version = deps.version ?? BRAND.version;
   const files = updateFiles(install.root);
   const running = install.nameOf(version);
+  let ending: UpdateMark | null = null;
 
   const record = (
     mark: Pick<UpdateMark, "from" | "to">,
@@ -197,7 +201,10 @@ export function createServiceUpdate(deps: {
 
     underWay() {
       try {
-        return files.mark()?.homes[0] ?? null;
+        const mark = files.mark();
+        if (!mark) return null;
+        const [cortex, runner] = mark.homes as [string, string];
+        return { cortex, runner, putsBack: running === mark.fromRelease && mark.stage !== "copying" };
       } catch {
         // `atStart` says so.
         return null;
@@ -248,13 +255,20 @@ export function createServiceUpdate(deps: {
     },
 
     succeeded() {
-      const mark = files.mark();
+      // Kept from a try that removed the mark and then failed.
+      const mark = files.mark() ?? ending;
+      ending = mark;
       // The trial ends first: a start counted after it would bring back data the owner has gone on from.
       files.clear();
+      ending = null;
       if (!mark) return;
       logInfo(log, "update", `${mark.from} → ${mark.to}: every board opened, so the update is done`);
       record(mark, { result: "done", why: null, cameBack: false });
-      install.keepOnly([mark.fromRelease, mark.toRelease]);
+      try {
+        install.keepOnly([mark.fromRelease, mark.toRelease]);
+      } catch (error) {
+        log.warn(`[update] couldn't remove the releases before ${mark.from}: ${messageOf(error)}`);
+      }
     },
 
     didntStart(why) {

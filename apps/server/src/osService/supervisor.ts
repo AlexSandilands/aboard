@@ -93,7 +93,6 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
    */
   let updating: "settling" | "trying" | "leaving" | "no" = update ? "settling" : "no";
   let failedTries = 0;
-  let succeededLate = false;
 
   const parts: ServiceParts = {
     update: update && {
@@ -105,6 +104,9 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     },
     opened: (boards) => {
       if (updating === "trying") update!.checkBoards(boards.all());
+    },
+    started: () => {
+      if (updating === "trying") update!.succeeded();
     },
     runner: () => running.runner,
     cortexConfig: () => deps.cortex(),
@@ -175,9 +177,11 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     if (!update || updating === "no") return true;
     if (updating === "leaving" || Date.now() < retryAt.cortex) return false;
     try {
+      const under = updating === "settling" ? update.underWay() : null;
       // Whatever the copy would replace, or the trial would run on, is another server's now.
-      const home = updating === "settling" ? update.underWay() : null;
-      if (home && (await runningServer(home))) update.leaveToOther();
+      if (under && (await runningServer(under.cortex))) update.leaveToOther();
+      // Its runner's folder is no reason to stay on a version that doesn't work, so that is waited for.
+      else if (under?.putsBack) await requireNoRunner(under.runner);
       if (updating === "settling") {
         const next = update.atStart();
         if (next === "leave") return leave();
@@ -218,16 +222,19 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       }
       return leave();
     }
-    try {
-      update.succeeded();
-    } catch (error) {
-      // Asked again at the next check: while the launcher counts starts, the next ones would bring back older data.
-      log.warn(`[service] the update is done, but couldn't be written down as done: ${messageOf(error)}`);
-      succeededLate = true;
-    }
     updating = "no";
     return true;
   }
+
+  /** Throws, naming it, when a runner runs on this computer's runner folder that isn't in `cortex`. */
+  const requireNoRunner = async (home: string, cortex: RunningServer | null = null): Promise<void> => {
+    const other = await runningServer(home);
+    if (!other || other.url === cortex?.localRunner?.server()?.url) return;
+    throw new Error(
+      `another runner runs at ${other.url} on this computer's runner folder (${home}), whose data an update copies ` +
+        "and may have to put back. Stop that one first",
+    );
+  };
 
   const leave = (): false => {
     updating = "leaving";
@@ -249,6 +256,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       let boards: BoardSummary[];
       try {
         if (closed || updating !== "no" || !cortex?.boards) throw new Error("the service is stopping or starting");
+        await requireNoRunner(deps.runner.homeDir, cortex);
         boards = cortex.boards.all();
         here.begin(version, boards);
       } catch (error) {
@@ -259,6 +267,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       updating = "leaving";
       try {
         await stopPart("cortex", true);
+        await requireNoRunner(deps.runner.homeDir);
         await here.copyAndSwitch(boards);
         deps.onRestart();
       } catch (error) {
@@ -311,10 +320,6 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
 
   async function check(): Promise<void> {
     if (closed || !(await settleUpdate())) return;
-    if (succeededLate) {
-      update!.succeeded();
-      succeededLate = false;
-    }
     const was = switches;
     switches = readFile();
     for (const part of PARTS) {

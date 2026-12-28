@@ -1224,7 +1224,13 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         const boards = host.readable().filter((board) => !board.archived);
         const lines = boards.flatMap((b) => workOn(b.ctx, ownMachine(), boards.length > 1 ? b.name : null));
         // What no board shows as a run: a look at a folder, a provider asked for its models.
-        const others = (deps.workHere?.() ?? 0) - lines.length;
+        // One on its way there counts too: that computer doesn't know of it yet.
+        const machine = ownMachine();
+        const going = boards.map((b) => (machine ? b.ctx.integrations.remoteWork.tasklessNow(machine) : 0));
+        const others = Math.max(
+          (deps.workHere?.() ?? 0) - lines.length,
+          going.reduce((sum, n) => sum + n, 0),
+        );
         return others > 0 ? [...lines, `${others} other short ${others === 1 ? "job" : "jobs"}`] : lines;
       },
       refusal: () =>
@@ -1235,7 +1241,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
             : null,
       tell: ({ from, to, why, cameBack, dataLeft, at }) => {
         const board = host.readable().find((b) => b.id === host.defaultId());
-        if (!board || board.archived) return;
+        if (!board || board.archived) return false;
         try {
           board.ctx.services.notifications.notify({
             kind: "cortex_update",
@@ -1249,8 +1255,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
                   : `${from} and your data from before the update are back.`),
             dedupeKey: `cortex_update:${to}:${at}`,
           });
+          return true;
         } catch (error) {
           log.warn(`[update] couldn't tell ${board.name} about the update that failed: ${messageOf(error)}`);
+          return false;
         }
       },
       ...(overrides?.appVersion ? { version: overrides.appVersion } : {}),

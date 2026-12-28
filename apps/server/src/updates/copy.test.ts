@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -95,9 +95,7 @@ describe("the copy an update makes", () => {
     for (const path of paths.slice(1)) database(path, "new");
     // Half of them back, as a power cut would leave it.
     for (const path of ["data.sqlite", join("boards", "two", "data.sqlite")]) {
-      rmSync(join(cortex, path));
-      writeFileSync(join(cortex, path), readFileSync(join(cortex, COPY_FOLDER, path)));
-      rmSync(join(cortex, COPY_FOLDER, path));
+      renameSync(join(cortex, COPY_FOLDER, path), join(cortex, path));
     }
     expect(restoreCopy(both())).toEqual([]);
     expect(restoreCopy(both())).toEqual([]);
@@ -111,6 +109,47 @@ describe("the copy an update makes", () => {
     rmSync(join(runner, COPY_FOLDER), { recursive: true });
     expect(restoreCopy(both())).toEqual([runner]);
     expect(valueIn(join(cortex, "data.sqlite"))).toBe("new");
+  });
+
+  it("puts nothing back when a database is gone from the copy, whose lists are both there", async () => {
+    const paths = server();
+    await makeCopy(both(), databasesOf(homes()));
+    for (const path of paths.slice(1)) database(path, "new");
+    rmSync(join(cortex, COPY_FOLDER, "boards", "two", "data.sqlite"));
+    expect(restoreCopy(both())).toEqual([cortex]);
+    expect(paths.slice(1).map(valueIn)).toEqual(paths.slice(1).map(() => "new"));
+    // Nor when the rest is back already: the two would be of different versions.
+    renameSync(join(cortex, COPY_FOLDER, "data.sqlite"), join(cortex, "data.sqlite"));
+    expect(restoreCopy(both())).toEqual([cortex]);
+  });
+
+  it("puts nothing back when the write-ahead log is gone from the copy of a board that didn't open", async () => {
+    server();
+    const broken = join(cortex, "boards", "two", "data.sqlite");
+    writeFileSync(broken, "not a database");
+    await makeCopy(both(), databasesOf(homes()), new Set([broken]));
+    // SQLite throws a log without a change in it away as it opens the database, so this one is put in the copy by hand.
+    const copy = join(cortex, COPY_FOLDER, "boards", "two", "data.sqlite");
+    writeFileSync(`${copy}-wal`, "its log");
+    const listPath = join(cortex, COPY_FOLDER, "copy.json");
+    const list = JSON.parse(readFileSync(listPath, "utf8")) as { databases: Array<Record<string, unknown>> };
+    const walFile = statSync(`${copy}-wal`, { bigint: true }).ino.toString();
+    Object.assign(
+      list.databases.find((db) => db.path === join("boards", "two", "data.sqlite"))!,
+      { wal: true, walFile },
+    );
+    writeFileSync(listPath, JSON.stringify(list));
+
+    const log = join(dir, "log");
+    renameSync(`${copy}-wal`, log);
+    writeFileSync(broken, "changed");
+    writeFileSync(`${broken}-wal`, "the new version's");
+    expect(restoreCopy(both())).toEqual([cortex]);
+    expect(readFileSync(broken, "utf8")).toBe("changed");
+    // Cut short with the log back and the database not yet.
+    renameSync(log, `${broken}-wal`);
+    expect(restoreCopy(both())).toEqual([]);
+    expect([broken, `${broken}-wal`].map((path) => readFileSync(path, "utf8"))).toEqual(["not a database", "its log"]);
   });
 
   it("copies a board that didn't open before as it is, and refuses any other that is damaged", async () => {
@@ -130,7 +169,7 @@ describe("the copy an update makes", () => {
     expect(statSync(join(cortex, COPY_FOLDER)).mode & 0o077).toBe(0);
   });
 
-  it("asks for twice the data, what the last copy takes counting as free", async () => {
+  it("asks for twice the data less what the last copy takes, and for all of the release", async () => {
     server();
     const databases = databasesOf(homes());
     const data = databases.reduce((sum, d) => sum + statSync(join(d.home, d.path)).size, 0);
@@ -143,5 +182,12 @@ describe("the copy an update makes", () => {
     const kept = copyBytes(cortex) + copyBytes(runner);
     expect(kept).toBeGreaterThan(0);
     expect(shortOfRoom(databases, [], () => data * 2 - kept)).toEqual([]);
+    expect(shortOfRoom(databases, [], () => data * 2 - kept - 1)).toMatchObject([{ needed: data * 2 - kept }]);
+    // The release is there before the last copy goes, so a copy larger than what the data needs makes no room for it.
+    writeFileSync(join(cortex, COPY_FOLDER, "more"), Buffer.alloc(data * 3));
+    expect(shortOfRoom(databases, [{ folder: dir, bytes: 500 }], () => 499)).toMatchObject([
+      { needed: 500, free: 499 },
+    ]);
+    expect(shortOfRoom(databases, [{ folder: dir, bytes: 500 }], () => 500)).toEqual([]);
   });
 });

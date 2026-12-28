@@ -7,3 +7,6 @@ export const TRIAL_FILE = "update/trial";
 export const TRIAL_START = "start";
 /** After this many starts that decided nothing, the launcher runs the old release instead. */
 export const TRIAL_STARTS = 3;
+
+/** What the service exits with to be started again: a failure, as neither systemd nor launchd starts it after a 0. */
+export const RESTART_EXIT_CODE = 75;

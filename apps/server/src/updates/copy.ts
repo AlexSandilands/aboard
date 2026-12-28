@@ -34,6 +34,9 @@ const CopiedDatabase = z.object({
   path: z.string(),
   /** Its `-wal` was copied too: only for a database that couldn't be read, which is copied as the files it is. */
   wal: z.boolean(),
+  /** Which file the copy is on its disk, and its `-wal`: putting it back keeps that, so it tells one put back from one lost. */
+  file: z.string(),
+  walFile: z.string().nullable(),
 });
 const CopyList = z.object({ databases: z.array(CopiedDatabase) });
 
@@ -48,6 +51,14 @@ const sizeOf = (path: string): number => {
     return statSync(path).size;
   } catch {
     return 0;
+  }
+};
+
+const fileAt = (path: string): string | null => {
+  try {
+    return statSync(path, { bigint: true }).ino.toString();
+  } catch {
+    return null;
   }
 };
 
@@ -68,7 +79,7 @@ export function databasesOf(homes: { cortex: string; runner: string }): DataData
 
 const bytesOf = ({ home, path }: DataDatabase): number => sizeOf(join(home, path)) + sizeOf(join(home, `${path}-wal`));
 
-/** Room an update needs on one disk, and what is free there. */
+/** Room an update needs on one disk, and what is free there now. */
 export interface DiskRoom {
   /** A folder on it. */
   folder: string;
@@ -78,7 +89,8 @@ export interface DiskRoom {
 
 /**
  * The disks without the room for an update: for a copy of `databases`, the same again for the new version to rewrite
- * them, and `also` (the release). What the last update's copy takes counts as free, as it makes way for this one.
+ * them, and `also` (the release). The last update's copy makes way for this one, so what it takes comes off what the data
+ * needs, and never off `also`, which is there before it goes.
  */
 export function shortOfRoom(
   databases: readonly DataDatabase[],
@@ -88,16 +100,22 @@ export function shortOfRoom(
     return bavail * bsize;
   },
 ): DiskRoom[] {
-  const disks = new Map<number, DiskRoom>();
-  const add = (folder: string, needed: number, freed = 0) => {
+  const disks = new Map<number, { folder: string; also: number; data: number }>();
+  const add = (folder: string, bytes: { also?: number; data?: number }) => {
     const { dev } = statSync(folder);
-    const disk = disks.get(dev) ?? { folder, needed: 0, free: freeAt(folder) };
-    disks.set(dev, { ...disk, needed: disk.needed + needed, free: disk.free + freed });
+    const disk = disks.get(dev) ?? { folder, also: 0, data: 0 };
+    disks.set(dev, { folder: disk.folder, also: disk.also + (bytes.also ?? 0), data: disk.data + (bytes.data ?? 0) });
   };
-  for (const { folder, bytes } of also) add(folder, bytes);
-  for (const home of new Set(databases.map((db) => db.home))) add(home, 0, copyBytes(home));
-  for (const database of databases) add(dirname(join(database.home, database.path)), 2 * bytesOf(database));
-  return [...disks.values()].filter((disk) => disk.needed > disk.free);
+  for (const { folder, bytes } of also) add(folder, { also: bytes });
+  for (const home of new Set(databases.map((db) => db.home))) add(home, { data: -copyBytes(home) });
+  for (const database of databases) add(dirname(join(database.home, database.path)), { data: 2 * bytesOf(database) });
+  return [...disks.values()]
+    .map((disk) => ({
+      folder: disk.folder,
+      needed: disk.also + Math.max(0, disk.data),
+      free: freeAt(disk.folder),
+    }))
+    .filter((disk) => disk.needed > disk.free);
 }
 
 /** What the copy in a data folder takes. */
@@ -163,7 +181,7 @@ export async function makeCopy(
     }
     chmodSync(to, statSync(from).mode);
     for (const file of [to, ...(wal ? [`${to}-wal`] : []), dirname(to)]) flush(file);
-    copied.get(home)!.push({ path, wal });
+    copied.get(home)!.push({ path, wal, file: fileAt(to)!, walFile: wal ? fileAt(`${to}-wal`) : null });
   }
   for (const [home, list] of copied) {
     writeDurably(join(home, COPY_FOLDER, LIST_FILE), `${JSON.stringify({ databases: list }, null, 2)}\n`);
@@ -171,15 +189,22 @@ export async function makeCopy(
   }
 }
 
-/** Whether the folder holds a whole copy. */
-const copyIn = (home: string): z.infer<typeof CopyList> | null =>
-  CopyList.nullable().parse(readJson(join(home, COPY_FOLDER, LIST_FILE)));
+/** What the folder's copy holds; null when it isn't whole: each file of it has to be there still, or be back already. */
+function copyIn(home: string): z.infer<typeof CopyList> | null {
+  const list = CopyList.nullable().parse(readJson(join(home, COPY_FOLDER, LIST_FILE)));
+  const whole = list?.databases.every(({ path, file, wal, walFile }) => {
+    const has = (name: string, id: string | null) =>
+      existsSync(join(home, COPY_FOLDER, name)) || (id !== null && fileAt(join(home, name)) === id);
+    return has(path, file) && (!wal || has(`${path}-wal`, walFile));
+  });
+  return whole ? list : null;
+}
 
 /**
  * Puts the copies in these data folders back in the place of what the new version made of the databases. Nothing may
- * have them open. Done again after it was cut short, it goes on: a database that is gone from the copy is back already.
- * The copy stays, empty but for its list, until `dropCopy`. Returns the folders without a
- * whole copy: with any, nothing is put back.
+ * have them open. Done again after it was cut short, it goes on: a database that is back already is the very file the copy
+ * was. The copy stays, empty but for its list, until `dropCopy`. Returns the folders without a whole copy: with any,
+ * nothing is put back.
  */
 export function restoreCopy(homes: readonly string[]): string[] {
   // All asked first: with one folder's copy gone, the other's alone would leave the two at different versions.

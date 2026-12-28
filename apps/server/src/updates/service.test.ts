@@ -164,7 +164,8 @@ describe.skipIf(process.platform === "win32")("an update of Cortex, in its servi
     old.begin(NEW, BOARDS);
     expect(updateLine(s.root)).toBe(`${OLD} → ${NEW}, copying the data`);
     await old.copyAndSwitch(BOARDS);
-    expect(old.underWay()).toBe(s.homes.cortex);
+    expect(old.underWay()).toEqual({ ...s.homes, putsBack: true });
+    expect(s.as(NEW).underWay()).toEqual({ ...s.homes, putsBack: false });
     expect(updateLine(s.root)).toContain("starting the new version (0 so far)");
     expect(s.current()).toBe(nameOf(NEW));
 
@@ -276,6 +277,46 @@ describe.skipIf(process.platform === "win32")("an update of Cortex, in its servi
     expect(s.as(OLD).outcome()).toMatchObject({ cameBack: true, dataLeft: true });
     expect(s.as(OLD).outcome()?.why).toContain(`There is no whole copy in ${s.homes.runner}, so the data is as`);
     expect(existsSync(join(s.homes.cortex, COPY_FOLDER, "data.sqlite"))).toBe(true);
+  });
+
+  it("puts nothing back when one database is gone from the copy, and keeps the rest of it", async () => {
+    const s = installed();
+    await upToRestart(s);
+    s.write("new");
+    rmSync(join(s.homes.cortex, COPY_FOLDER, "boards", "two", "data.sqlite"));
+    expect(boot(s, false)).toBe(OLD);
+    expect(s.data()).toEqual(["new", "new", "new", "new"]);
+    expect(s.as(OLD).outcome()).toMatchObject({ cameBack: true, dataLeft: true });
+    expect(existsSync(join(s.homes.runner, COPY_FOLDER, "data.sqlite"))).toBe(true);
+  });
+
+  it("isn't done while the way back can't be put out of use, and is once it can", async () => {
+    const s = installed();
+    await upToRestart(s);
+    const update = s.as(NEW);
+    expect(update.atStart()).toBe("try");
+    power.left = 1;
+    power.cut = "before";
+    expect(() => update.succeeded()).toThrow(PowerCut);
+    expect(s.files.mark()).toMatchObject({ stage: "trying" });
+    power.left = Infinity;
+    // The launcher's file goes, and the mark's turn fails.
+    power.left = 2;
+    expect(() => update.succeeded()).toThrow(PowerCut);
+    power.left = Infinity;
+    update.succeeded();
+    expect([s.files.mark(), s.files.onTrial()]).toEqual([null, false]);
+    expect(update.outcome()).toMatchObject({ result: "done" });
+  });
+
+  it("is done although the older releases can't be removed", async () => {
+    const s = installed();
+    await upToRestart(s);
+    s.install.keepOnly = () => {
+      throw new Error("EACCES");
+    };
+    expect(boot(s, true)).toBe(NEW);
+    expect(s.as(NEW).outcome()).toMatchObject({ result: "done" });
   });
 
   it("doesn't ask of the new version what the old one couldn't do", async () => {

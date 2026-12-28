@@ -470,14 +470,33 @@ It isn't a backup. It is on the same disk, holds no pasted images, and the next 
 case: a new version that starts, and turns out to be broken in a way only the owner sees. Going back then is done by hand, and
 **loses everything since the update**:
 
-1. Stop the service: `systemctl --user stop <id>-runner.service`, or on a Mac
-   `launchctl bootout gui/$(id -u)/<id>.runner`.
-2. In both data folders (`~/.<id>-cortex` and `~/.<id>-runner`), for each path in `update-copy/copy.json`: delete the live
-   database's `-wal` and `-shm` files, then move the copy over it. Where the entry says `"wal": true`, move the copy's own
-   `-wal` beside it too: that board's last changes are in it.
-3. Point `current` at the old release, which an update leaves in `releases/`:
-   `ln -sfn releases/<id>-server-<old version>-<platform> ~/.local/share/<id>-server/current`.
-4. Start the service again: `systemctl --user start <id>-runner.service`, or `<id>-server service install` on a Mac.
+1. Find the four places this is about, as none of them has to be the usual one:
+
+   | What | Where it is written | Usually |
+   | --- | --- | --- |
+   | The service file | The first line of `<id>-server service status` | `~/.config/systemd/user/<id>-runner.service`, or on a Mac `~/Library/LaunchAgents/<id>.runner.plist` |
+   | The install's folder | The service file's command, up to `/current/bin/` (the install script puts it under `XDG_DATA_HOME` when that is set) | `~/.local/share/<id>-server` |
+   | Cortex's data folder | The last `(data: …)` of the local Cortex in the service's log | `~/.<id>-cortex`, or `brandEnv("CORTEX_HOME")` in the service file |
+   | The runner's data folder | The last `(data: …)` of `running this computer's tasks` in that log | `~/.<id>-runner`, or `brandEnv("HOME")` in the service file |
+
+   The log is `journalctl --user -u <id>-runner.service`, or on a Mac the file the plist names under `StandardOutPath`. Each
+   of the two data folders has an `update-copy/copy.json`; go no further when one hasn't.
+
+2. Stop the service, and close the desktop app if it runs one of the two itself.
+   - On Linux: `systemctl --user stop <id>-runner.service`, which returns once it has stopped.
+   - On a Mac: `launchctl bootout gui/$(id -u)/<id>.runner`, which returns before it has. Wait until
+     `launchctl print gui/$(id -u)/<id>.runner` says that it can't find the service.
+
+   Neither data folder may have a `server.json` now. One that is still there belongs to a server that runs, or to one that was
+   killed: see whether its `pid` runs before you go on.
+3. In both data folders, for each path in `update-copy/copy.json`: delete the live database's `-wal` and `-shm` files, then
+   move the copy over it. Where the entry says `"wal": true`, move the copy's own `-wal` beside it too: that board's last
+   changes are in it.
+4. In the install's folder, point `current` at the old release, which an update leaves in `releases/`:
+   `ln -sfn releases/<id>-server-<old version>-<platform> current`.
+5. Start the service again as it was installed. Don't run `service install` for it, which writes the service file anew.
+   - On Linux: `systemctl --user start <id>-runner.service`.
+   - On a Mac: `launchctl bootstrap gui/$(id -u) <the plist>`.
 
 Both folders and the release have to go back together: an old version refuses data a newer one has changed.
 

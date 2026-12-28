@@ -30,16 +30,13 @@ import { logInfo, type Logger } from "./integrations/util.ts";
 // one the service starts. A runner's update (fleet/runner/selfUpdate.ts) and Cortex's (updates/) both put a new release
 // in place through it.
 
-/** The exit code that asks the service to start us again: non-zero, so both systemd and launchd restart it. */
-export const RESTART_EXIT_CODE = 75;
-
 export interface ReleaseInstallDeps {
   env?: NodeJS.ProcessEnv;
   platform?: string;
   arch?: string;
   fetch?: typeof fetch;
-  /** Runs a program to its end; rejects when it fails. Returns its stdout. */
-  exec?: (exe: string, args: string[]) => Promise<string>;
+  /** How long a new release may take to say its version. */
+  probeMs?: number;
   log?: Logger;
 }
 
@@ -51,7 +48,8 @@ export interface ReleaseInstall {
   /**
    * Puts `version` in its folder, unless it is there already: downloaded, checked against its checksum, unpacked, and run
    * once with `--version`. It is on the disk by then, so a power cut can't leave `current` at half a release. Nothing
-   * points at it yet. One that doesn't answer is removed, for the next try to download it afresh.
+   * points at it yet. One that doesn't answer in time is removed, for the next try to download it afresh. `signal` ends
+   * it, with whatever it runs; one asked for meanwhile begins once the one before has ended.
    */
   fetch(version: string, signal?: AbortSignal): Promise<void>;
   /** Points `current` at a release that is in its folder. */
@@ -60,16 +58,45 @@ export interface ReleaseInstall {
   keepOnly(releases: readonly string[]): void;
 }
 
-const execFile = (exe: string, args: string[]): Promise<string> =>
+/** Loading the whole server for `--version` takes a second or two; a slow or busy computer gets a lot more. */
+const PROBE_MS = 60_000;
+
+/** Runs a program to its end; rejects when it fails, takes too long or is ended, once it is gone. Returns its stdout. */
+const execFile = (exe: string, args: string[], signal?: AbortSignal, timeoutMs?: number): Promise<string> =>
   new Promise((resolve, reject) => {
-    const child = spawn(exe, args, { stdio: ["ignore", "pipe", "pipe"] });
+    signal?.throwIfAborted();
+    // Its own group, so what it started itself is ended with it.
+    const child = spawn(exe, args, { stdio: ["ignore", "pipe", "pipe"], detached: true });
+    let ended: Error | null = null;
+    const end = (why: Error) => {
+      ended ??= why;
+      try {
+        process.kill(-child.pid!, "SIGKILL");
+      } catch {
+        // Gone already, or it never started: its own events say so.
+      }
+    };
+    const onAbort = () => end(new Error(`${basename(exe)} was cancelled`));
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const late = timeoutMs
+      ? setTimeout(() => end(new Error(`${basename(exe)} didn't answer in ${timeoutMs / 1000} seconds`)), timeoutMs)
+      : null;
+    const over = () => {
+      signal?.removeEventListener("abort", onAbort);
+      if (late) clearTimeout(late);
+    };
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
     child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
-    child.once("error", reject);
+    child.once("error", (error) => {
+      over();
+      reject(error);
+    });
     child.once("close", (code) => {
-      if (code === 0) resolve(stdout);
+      over();
+      if (ended) reject(ended);
+      else if (code === 0) resolve(stdout);
       else reject(new Error(stderr.trim() || `${basename(exe)} exited with ${code}`));
     });
   });
@@ -94,12 +121,14 @@ export function installRoot(launcher: string | undefined): string | null {
 export function releaseInstall(deps: ReleaseInstallDeps = {}): ReleaseInstall | null {
   const env = deps.env ?? process.env;
   const fetchFn = deps.fetch ?? fetch;
-  const exec = deps.exec ?? execFile;
   const log = deps.log ?? console;
-  const root = installRoot(env[brandEnv("LAUNCHER")]);
-  const platform = serverPlatformOf(deps.platform ?? process.platform, deps.arch ?? process.arch);
+  const found = installRoot(env[brandEnv("LAUNCHER")]);
+  const known = serverPlatformOf(deps.platform ?? process.platform, deps.arch ?? process.arch);
   // The marker `service install` puts in the service: without a service, exiting would just stop the server.
-  if (!root || !platform || env[brandEnv("SERVICE")] !== "1") return null;
+  if (!found || !known || env[brandEnv("SERVICE")] !== "1") return null;
+  // Named again for the functions below, which may be called at any time and so know nothing of that check.
+  const root: string = found;
+  const platform: ServerPlatform = known;
   const releases = join(root, "releases");
 
   async function download(url: string, signal?: AbortSignal): Promise<Buffer> {
@@ -110,55 +139,68 @@ export function releaseInstall(deps: ReleaseInstallDeps = {}): ReleaseInstall | 
     return Buffer.from(await res.arrayBuffer());
   }
 
+  async function fetchRelease(version: string, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    const name = serverReleaseName(version, platform);
+    const dest = join(releases, name);
+    const launcher = join(dest, "bin", SERVER_LAUNCHER_NAME);
+    if (existsSync(launcher)) logInfo(log, "update", `${name} is here already`);
+    else {
+      const base = env[brandEnv("RELEASE_URL")] || serverReleaseBaseUrl(version);
+      if (!base) throw new Error("There is nowhere to download releases from");
+      logInfo(log, "update", `downloading ${name} from ${base}`);
+      const sums = (await download(`${base}/${SERVER_CHECKSUMS}`, signal)).toString("utf8");
+      const expected = sums
+        .split(/\r?\n/)
+        .map((line) => line.trim().split(/\s+/))
+        .find(([, file]) => file === `${name}.tar.gz`)?.[0];
+      if (!expected) throw new Error(`The release's checksums don't list ${name}.tar.gz`);
+      const tarball = await download(`${base}/${name}.tar.gz`, signal);
+      const actual = createHash("sha256").update(tarball).digest("hex");
+      if (actual !== expected.toLowerCase()) {
+        throw new Error(`The download doesn't match its checksum (${actual}, not ${expected})`);
+      }
+      const tmp = join(releases, `.download.${randomUUID()}`);
+      mkdirSync(tmp, { recursive: true });
+      try {
+        writeFileSync(join(tmp, `${name}.tar.gz`), tarball);
+        await execFile("tar", ["-xzf", join(tmp, `${name}.tar.gz`), "-C", tmp], signal);
+        rmSync(dest, { recursive: true, force: true });
+        renameSync(join(tmp, name), dest);
+        logInfo(log, "update", `${name} downloaded, checked against its checksum and unpacked`);
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+    }
+    // Run once before anything points at it: a release that can't start here is found now, not by the service.
+    try {
+      const reported = (await execFile(launcher, ["--version"], signal, deps.probeMs ?? PROBE_MS)).trim();
+      if (reported !== version) throw new Error(`The release says it is version ${reported || "?"}, not ${version}`);
+    } catch (error) {
+      // Cancelled, it says nothing of the release.
+      if (signal?.aborted) throw error;
+      if (realpathSync(join(root, "current")) !== realpathSync(dest)) rmSync(dest, { recursive: true, force: true });
+      throw error;
+    }
+    signal?.throwIfAborted();
+    // Also one that was here already: whoever put it there may just have done so.
+    await flushFolder(dest);
+    flush(releases);
+    logInfo(log, "update", `${name} started with --version`);
+  }
+
+  /** One at a time: two would replace the same folder under each other. */
+  let fetching: Promise<void> = Promise.resolve();
+
   return {
     root,
     platform,
     nameOf: (version) => serverReleaseName(version, platform),
 
-    async fetch(version, signal) {
-      const name = serverReleaseName(version, platform);
-      const dest = join(releases, name);
-      const launcher = join(dest, "bin", SERVER_LAUNCHER_NAME);
-      if (existsSync(launcher)) logInfo(log, "update", `${name} is here already`);
-      else {
-        const base = env[brandEnv("RELEASE_URL")] || serverReleaseBaseUrl(version);
-        if (!base) throw new Error("There is nowhere to download releases from");
-        logInfo(log, "update", `downloading ${name} from ${base}`);
-        const sums = (await download(`${base}/${SERVER_CHECKSUMS}`, signal)).toString("utf8");
-        const expected = sums
-          .split(/\r?\n/)
-          .map((line) => line.trim().split(/\s+/))
-          .find(([, file]) => file === `${name}.tar.gz`)?.[0];
-        if (!expected) throw new Error(`The release's checksums don't list ${name}.tar.gz`);
-        const tarball = await download(`${base}/${name}.tar.gz`, signal);
-        const actual = createHash("sha256").update(tarball).digest("hex");
-        if (actual !== expected.toLowerCase()) {
-          throw new Error(`The download doesn't match its checksum (${actual}, not ${expected})`);
-        }
-        const tmp = join(releases, `.download.${randomUUID()}`);
-        mkdirSync(tmp, { recursive: true });
-        try {
-          writeFileSync(join(tmp, `${name}.tar.gz`), tarball);
-          await exec("tar", ["-xzf", join(tmp, `${name}.tar.gz`), "-C", tmp]);
-          rmSync(dest, { recursive: true, force: true });
-          renameSync(join(tmp, name), dest);
-          logInfo(log, "update", `${name} downloaded, checked against its checksum and unpacked`);
-        } finally {
-          rmSync(tmp, { recursive: true, force: true });
-        }
-      }
-      // Run once before anything points at it: a release that can't start here is found now, not by the service.
-      try {
-        const reported = (await exec(launcher, ["--version"])).trim();
-        if (reported !== version) throw new Error(`The release says it is version ${reported || "?"}, not ${version}`);
-      } catch (error) {
-        if (realpathSync(join(root, "current")) !== realpathSync(dest)) rmSync(dest, { recursive: true, force: true });
-        throw error;
-      }
-      // Also one that was here already: whoever put it there may just have done so.
-      await flushFolder(dest);
-      flush(releases);
-      logInfo(log, "update", `${name} started with --version`);
+    fetch(version, signal) {
+      const next = fetching.then(() => fetchRelease(version, signal));
+      fetching = next.catch(() => {});
+      return next;
     },
 
     pointAt(release) {

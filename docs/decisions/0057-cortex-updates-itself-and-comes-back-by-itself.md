@@ -26,17 +26,24 @@ manage Cortex sees it, and no agent can use it.
 1. **Download and check.** The release is unpacked beside the running one, checked against its SHA-256, and its launcher has
    to answer `--version`. All of it is flushed to disk before anything points at it, as the launcher in it is also what
    would bring the old version back. It is what a runner's update does, in the same code (`releaseInstall.ts`).
-2. **Wait.** This computer starts no new work, and the update waits for what runs here. Other machines go on. The page names
+   A release that never answers is ended after a minute, with all it started, and so is one that is being tried when the
+   owner cancels.
+2. **Wait.** This computer starts no new work, with a task or without one, and the update waits for what runs here and what is
+   on its way here. A short look (a folder's list, a skill's text) and settings it is sent still go there. Other machines go on. The page names
    what it waits for, with **Cancel**. There is no "update anyway". The hold is in memory only, so a restart lets go of it.
-3. **Mark, stop, copy.** The mark is written, Cortex stops, and every database is copied: `server.sqlite`, each board
+3. **Mark, stop, copy.** Refused while another process runs a runner on this computer's runner folder: its databases are in
+   the copy too. The mark is written, Cortex stops, and every database is copied: `server.sqlite`, each board
    (archived ones too) and this computer's runner's, which the new version changes as well. Stopping first is what makes the copy
    as late as it can be: nothing can be written after it that a way back would lose. Each copy is opened and checked.
 4. **Switch.** The mark says the new version is on trial, `current` is pointed at it, and the process exits for its
    service to start it.
 5. **Decide.** The new version has made it once Cortex is up and every board that opened before the update opens again. Then
-   the mark goes, and the copy stays until the next update. Otherwise the mark says to go back, `current` is pointed at the
+   the launcher's file and the mark go, and the copy stays until the next update. Otherwise the mark says to go back, `current` is pointed at the
    old release, and the process exits. The old release puts the copy back before it opens anything, says why on the
    page and in a notification, and clears the mark.
+
+Until the mark and the launcher's file are gone, the new version answers every call with 503: what it took would be lost by a
+way back that is still set. When they can't be removed, it hasn't made it, and goes back.
 
 The old version restores its own data, rather than the new one: it is the version known to work here, and the only one that
 runs when the new one can't.
@@ -48,6 +55,7 @@ runs when the new one can't.
 | The copy fails, or the disk fills up while copying        | The old version, which starts Cortex again on data nothing has changed                |
 | Cortex doesn't start, or a board that opened no longer does | The new version, after three tries                                                   |
 | The new version ends before it can decide                 | The launcher, a shell script: it counts the starts and runs the old release at the fourth |
+| The new version ends as if all were well (exit code 0), which no service starts again | What the launcher loads into Node before it: it ends with a failure instead, unless it was told to stop |
 | The new version hangs                                     | The launcher's watcher, which ends it after 15 minutes; that counts as a start too      |
 | A crash or a power cut                                    | Whichever version starts next, from the mark                                          |
 
@@ -64,8 +72,9 @@ announces. What a start does follows from the mark and from which release is run
 | `trying`  | Put the copy back, say why                            | Try, at most three times over  |
 | `back`    | Put the copy back, say why                            | Point `current` back and exit  |
 
-Putting the copy back is a rename per database, and one that is gone from the copy has been put back already, so it can be cut
-short anywhere and done again. Cortex isn't started on data that is half put back.
+Putting the copy back is a rename per database, so it can be cut short anywhere and done again. The list of the copy says which
+file on the disk each one is (its inode, which a rename keeps): one that is gone from the copy was put back when the live
+database is that very file, and is lost otherwise. Cortex isn't started on data that is half put back.
 `current` goes back before the data does, so the new version is never tried on data that is half put back.
 When a part of the copy is missing, nothing is put back, the rest stays for its owner, and the page says that the data didn't
 come back. The way back needs no room on the
@@ -73,14 +82,17 @@ disk: a mark that can't be written is only logged, as the old release running wh
 tried again by itself.
 
 A release put in place by hand meanwhile is neither of the two: it clears the mark and leaves the copy where it is. So does
-the service when another server has taken up the data meanwhile (the desktop app): putting the copy back would lose what it wrote.
+the service when another server has taken up Cortex's data meanwhile (the desktop app): putting the copy back would lose what it
+wrote. A runner that somebody started on this computer's runner folder is waited for instead, and Cortex stays away until it has
+stopped: its folder is no reason to stay on a version that doesn't work, and nothing is put back under a server that runs.
 
 ### Defaults
 
 - **One copy**, the last update's. It is in the data folder, on the same disk, so putting it back is a rename. It isn't a
   backup: it goes with the disk.
 - **Pasted images aren't in it.** They are files a version adds to and doesn't rewrite.
-- **The space is asked first**, for the release, the copy, and as much again for the new version to rewrite the data. Too
+- **The space is asked first**, for the release, the copy, and as much again for the new version to rewrite the data. The
+  last update's copy makes room for the data only: it is still there while the release is downloaded. Too
   little is refused before anything starts, with how much is needed.
 - **T3 Code threads and terminal sessions aren't waited for.** They run outside the service and go on; they can't reach
   the board while it restarts. The page says so.
@@ -100,6 +112,7 @@ the service when another server has taken up the data meanwhile (the desktop app
 - The formats of the mark and of `trial` are read by another version than the one that wrote them. They are only ever added to.
 - Every release from this one on carries the check in its launcher. An update from an older version is the install command.
 - `current` changes only while no server of ours has a database open.
+- The owner is told of a failed update at each start until that was written down, and gets one notification of it.
 - A server that fails after it has begun to listen closes itself, so a failed try takes no changes that the way back would lose.
 - A board that didn't open before the update doesn't stop it, and is copied as it is.
 
@@ -113,4 +126,5 @@ the service when another server has taken up the data meanwhile (the desktop app
 | Start the new version beside the old on a copy       | It would act twice: Sail, GitHub and the machines' connections can't tell a trial from the real one          |
 | Count the starts in systemd (`StartLimitBurst`)      | launchd has no such thing, and it stops the service instead of bringing the old version back                |
 | Copy without asking what space there is              | A disk that fills up halfway also stops the boards that run                                                 |
+| Run Node under the launcher's shell, to see its exit code | The service's process would be the shell, where `service status` and joining go by its being the server |
 | Keep a Railway token and redeploy from here          | A credential that can delete the server, kept to save one click                                             |

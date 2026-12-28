@@ -1,4 +1,15 @@
-import { existsSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -23,6 +34,7 @@ import { withoutProcesses } from "../test/harness.ts";
 import { ownFetch } from "../test/ownFetch.ts";
 import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
+import { COPY_FOLDER } from "../updates/copy.ts";
 import { createServiceUpdate } from "../updates/service.ts";
 import { createSupervisor, type Supervisor } from "./supervisor.ts";
 import { writeSwitches } from "./switches.ts";
@@ -275,6 +287,12 @@ describe.skipIf(process.platform === "win32")("Update now", { timeout: PROCESS_T
     await waitFor(async () => (await read(cortex)).progress?.state === "waiting");
     expect((await read(cortex)).progress?.waitingFor).toEqual(["1 other short job"]);
     expect(held()).toBe(true);
+    // Let through just before the hold, and still on its way: the runner knows of nothing.
+    runs = 0;
+    const onItsWay = vi.spyOn(cortex.ctx.integrations.remoteWork, "tasklessNow").mockReturnValue(2);
+    expect((await read(cortex)).progress?.waitingFor).toEqual(["2 other short jobs"]);
+    runs = 1;
+    onItsWay.mockRestore();
     await api(cortex, CORTEX_UPDATE_PATH, "DELETE");
     expect(held()).toBe(false);
     expect(await read(cortex)).toMatchObject({ progress: null, outcome: null });
@@ -300,6 +318,97 @@ describe.skipIf(process.platform === "win32")("Update now", { timeout: PROCESS_T
     expect(s.lines.join("\n")).toContain("another server runs on the data");
     await app.close();
     await waitFor(() => second.supervisor.cortex());
+  });
+
+  it("begins no update while another process runs this computer's runner, whose data it would copy", async () => {
+    const s = installed();
+    // Its own, before the service had one inside its Cortex.
+    const own = await startServer(s.runner, withoutProcesses());
+    cleanups.push(() => own.close());
+    const { supervisor } = s.boot();
+    const cortex = await up(supervisor);
+    await offered(cortex);
+    await press(cortex);
+    const outcome = await waitFor(async () => (await read(cortex)).outcome);
+    expect(outcome).toMatchObject({ result: "failed", cameBack: false });
+    expect(outcome.why).toContain(`another runner runs at ${own.url}`);
+    expect(supervisor.cortex()).toBe(cortex);
+    expect(s.current()).toBe(nameOf(OLD));
+    expect(existsSync(join(s.root, "update", "mark.json"))).toBe(false);
+  });
+
+  it("goes back only once a runner that was started meanwhile has stopped, and loses none of the copy", async () => {
+    const s = installed();
+    const first = s.boot();
+    const cortex = await up(first.supervisor);
+    await waitFor(() => cortex.localRunner?.status().state === "running");
+    await offered(cortex);
+    await press(cortex);
+    await first.restarted;
+    await first.supervisor.close();
+    // The new version didn't work, and somebody started a runner by hand before the old one was back.
+    s.install.pointAt(nameOf(OLD));
+    const data = join(s.runner.homeDir, "data.sqlite");
+    const own = await startServer(s.runner, withoutProcesses());
+    cleanups.push(() => own.close());
+    const { ino } = statSync(data);
+
+    const second = s.boot();
+    await second.supervisor.start();
+    await waitFor(() => s.lines.some((line) => line.includes(`another runner runs at ${own.url}`)));
+    expect(second.supervisor.cortex()).toBeNull();
+    expect(statSync(data).ino).toBe(ino);
+    expect(existsSync(join(s.runner.homeDir, COPY_FOLDER, "data.sqlite"))).toBe(true);
+    await own.close();
+    const back = await waitFor(() => second.supervisor.cortex());
+    expect((await read(back)).outcome).toMatchObject({ result: "failed", cameBack: true });
+    expect(statSync(data).ino).not.toBe(ino);
+  });
+
+  it("takes no call in a new version that can't put the way back out of use, and goes back from it", async () => {
+    const s = installed();
+    const first = s.boot();
+    const cortex = await up(first.supervisor);
+    const { url } = cortex;
+    await offered(cortex);
+    await press(cortex);
+    await first.restarted;
+    await first.supervisor.close();
+    s.cortex.port = Number(new URL(url).port);
+    // The trial's file can't be removed. A change taken now would be lost at a later start.
+    const folder = join(s.root, "update");
+    chmodSync(folder, 0o500);
+    cleanups.push(() => chmodSync(folder, 0o700));
+    const second = s.boot();
+    await second.supervisor.start();
+    await second.restarted;
+    expect(second.supervisor.cortex()).toBeNull();
+    await expect(ownFetch(`${url}/api/health`)).rejects.toThrow("ECONNREFUSED");
+    await second.supervisor.close();
+    chmodSync(folder, 0o700);
+    expect(s.current()).toBe(nameOf(OLD));
+    const back = await up(s.boot().supervisor);
+    expect((await read(back)).outcome).toMatchObject({ result: "failed", cameBack: true });
+  });
+
+  it("answers nothing but that it is starting until the service has agreed", async () => {
+    const s = installed();
+    let agree = () => {};
+    let asked = () => {};
+    const waiting = new Promise<void>((resolve) => (asked = resolve));
+    const agreed = new Promise<void>((resolve) => (agree = resolve));
+    const starting = startServer(s.cortex, withoutProcesses(), {
+      runner: () => null,
+      started: () => (asked(), agreed),
+    });
+    await waiting;
+    const { url } = JSON.parse(readFileSync(join(s.cortex.homeDir, "server.json"), "utf8")) as { url: string };
+    const boards = () => ownFetch(`${url}/api/boards`);
+    expect((await boards()).status).toBe(503);
+    agree();
+    const server = await starting;
+    cleanups.push(() => server.close());
+    expect((await boards()).status).toBe(200);
   });
 
   it("refuses a version that isn't offered", async () => {
