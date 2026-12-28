@@ -70,6 +70,11 @@ export interface ToolContext {
    * of its own to start or message threads (agentT3Threads).
    */
   fromRun?: boolean;
+  /**
+   * An agent on a machine whose agents may pass on the owner's yes is offered approve_task (ADR 0056): on the machine as
+   * Cortex last told it, on Cortex as the machine says. The connector needs none of it.
+   */
+  approves?: boolean;
 }
 
 /** A call a runner of a Cortex passed on from one of its agents. */
@@ -89,7 +94,13 @@ export interface PassedOnCall {
    * no agent here: this says which harness to ask to link its session (harnessOfClient).
    */
   client?: string;
+  /** The machine offers this agent approve_task, and its credential allows it now (ADR 0056): it is told how to use it. */
+  mayApprove?: boolean;
 }
+
+/** Whether the caller can record the user's yes with approve_task: the connector, or an agent on a machine they let. */
+export const canApprove = (passedOn: PassedOnCall | undefined): boolean =>
+  isConnector() || passedOn?.mayApprove === true;
 
 /** The machine a call was passed on from, and what it read of the folders it names. */
 export type CallerMachine = Pick<PassedOnCall, "machineId" | "origins">;
@@ -193,7 +204,7 @@ export const sailField = z
       "started automatically. Set it only when the user has said so; ask first, never on your own. Flagging approves " +
       'nothing: a task that says "Approval: needed" then waits in one list with the others, at the top of Needs ' +
       "attention on the board, and starts once the user has said yes, there or to their connector. Flag every task they " +
-      "named, then tell them to look there. You can't change Sail's own settings.",
+      "named, then tell them to look there, or record their yes with approve_task if you have that tool. You can't change Sail's own settings.",
   );
 
 export const autoMergeField = z
@@ -775,7 +786,7 @@ export function taskResult(
       ? { selfLink: { harness: harnessOfClient(passedOn.client), label: opts.selfLink } }
       : {}
     : { selfLinkHints: false };
-  const shared = { ...own, machineLine: machineLine(ctx, task), canApprove: isConnector() };
+  const shared = { ...own, machineLine: machineLine(ctx, task), canApprove: canApprove(passedOn) };
   const body = opts.planningHints
     ? renderTaskShort(task, project, {
         ...shared,

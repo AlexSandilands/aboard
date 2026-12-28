@@ -1,5 +1,11 @@
-/** Takes the server's database back to before the last migration that changed a table: a switch had when it went off. */
-export const BEFORE_NO_LAST_PLACES = "ALTER TABLE sail_settings ADD COLUMN last_on_at TEXT;";
+/** Takes the server's database back to before the last migration that changed a table: no agent could pass on a yes. */
+const BEFORE_PASSES_ON_YES = "ALTER TABLE devices DROP COLUMN passes_on_yes;";
+
+/** Back to when a switch had when it went off too, the one before it. */
+export const BEFORE_NO_LAST_PLACES = [
+  BEFORE_PASSES_ON_YES,
+  "ALTER TABLE sail_settings ADD COLUMN last_on_at TEXT;",
+].join("\n");
 
 /** Back to before a device could manage Cortex or not too, the one before it. */
 export const BEFORE_CAN_MANAGE = [

@@ -1,4 +1,8 @@
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { brotliCompress, constants, gzip } from "node:zlib";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import type { Plugin, ProxyOptions, Rolldown } from "vite";
@@ -6,6 +10,9 @@ import { defineConfig } from "vitest/config";
 import { BRAND, brandEnv, storageKey } from "../../packages/contracts/src/brand.ts";
 import { DEFAULT_CORTEX_PORT, DEFAULT_WEB_PORT } from "../../packages/contracts/src/desktop.ts";
 import defaultThemePaintSnapshot from "./src/theme/defaultThemePaint.json" with { type: "json" };
+
+const brotli = promisify(brotliCompress);
+const gzipped = promisify(gzip);
 
 // This computer's Cortex, which `pnpm dev` runs (scripts/dev.ts moves it with `PORT` or `CORTEX_PORT` alike); the
 // sandbox sets `PORT` to its own.
@@ -133,6 +140,47 @@ function firstDownloadLimit(): Plugin {
   };
 }
 
+const COMPRESSIBLE = /\.(?:js|css|svg|json|txt|webmanifest)$/;
+/** Below this a file fits in a packet either way. */
+const COMPRESS_FROM_BYTES = 1024;
+
+/**
+ * Writes a `.br` and a `.gz` copy beside every file of the build that gets smaller by it, for the server to send to a
+ * browser that takes one (apps/server/src/http/webApp.ts). Made here, once, as it takes
+ * seconds: too long for a request to wait for. They are part of the build, so whatever ships it ships them. Not of
+ * index.html, which the server writes a board into.
+ */
+function compressedCopies(): Plugin {
+  let outDir = "";
+  let written = false;
+  const copy = async (path: string) => {
+    const file = await readFile(path);
+    if (file.length < COMPRESS_FROM_BYTES) return;
+    await Promise.all([
+      brotli(file, {
+        params: { [constants.BROTLI_PARAM_QUALITY]: 10, [constants.BROTLI_PARAM_SIZE_HINT]: file.length },
+      }).then((br) => writeFile(`${path}.br`, br)),
+      gzipped(file, { level: constants.Z_BEST_COMPRESSION }).then((gz) => writeFile(`${path}.gz`, gz)),
+    ]);
+  };
+  return {
+    name: "compressed-copies",
+    apply: "build",
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    writeBundle() {
+      written = true;
+    },
+    // Last, so the files of public/ are there too.
+    async closeBundle() {
+      if (!written) return;
+      const files = await readdir(outDir, { recursive: true });
+      await Promise.all(files.filter((file) => COMPRESSIBLE.test(file)).map((file) => copy(join(outDir, file))));
+    },
+  };
+}
+
 const events: ProxyOptions = {
   target,
   changeOrigin,
@@ -146,7 +194,7 @@ const events: ProxyOptions = {
 };
 
 export default defineConfig({
-  plugins: [brandHtml(), idleChunks(), firstDownloadLimit(), react(), tailwindcss()],
+  plugins: [brandHtml(), idleChunks(), firstDownloadLimit(), compressedCopies(), react(), tailwindcss()],
   resolve: {
     alias: { "~": fileURLToPath(new URL("./src", import.meta.url)) },
   },

@@ -19,6 +19,7 @@ export const NotificationKind = z.enum([
   "agent_request",
   "automation_draft",
   "start_request",
+  "yes_passed_on",
   "backup_notice",
 ]);
 export type NotificationKind = z.infer<typeof NotificationKind>;
@@ -53,14 +54,21 @@ export const NOTIFICATION_KIND_GROUP: Record<NotificationKind, NotificationGroup
   sail_notice: "sail",
   automation_draft: "sail",
   start_request: "sail",
+  yes_passed_on: "sail",
   suggestion: "suggestions",
   backup_notice: "backup",
 };
+
+/** One of several tasks a notification is about, as it was then: it may have been renamed, moved or deleted since. */
+export const NotifiedTask = z.object({ id: z.string(), label: z.string(), title: z.string() });
+export type NotifiedTask = z.infer<typeof NotifiedTask>;
 
 export const InboxNotification = z.object({
   id: z.string(),
   kind: NotificationKind,
   taskId: z.string().nullable(),
+  /** All the tasks of one about several, which has no `taskId`: opening it lists them. */
+  tasks: z.array(NotifiedTask).optional(),
   /** The headline, e.g. "Checks failing on #12". */
   title: z.string(),
   /** The task (`#81 Title`) and any detail. */
@@ -79,6 +87,7 @@ export type NotificationList = z.infer<typeof NotificationList>;
 export interface NotifyInput {
   kind: NotificationKind;
   taskId?: string | null;
+  tasks?: NotifiedTask[];
   title: string;
   body: string;
   /** Changes exactly when the state does; a second notify with the same key is dropped. */
@@ -130,6 +139,8 @@ export const NOTIFICATION_KIND_SWITCH: Record<NotificationKind, NotificationSwit
   task_quiet: "quiet",
   task_unblocked: "news",
   sail_notice: "news",
+  // What the user hears of an approval an agent gave in their name (ADR 0056), which nothing else would tell them of.
+  yes_passed_on: null,
   // Rare, and about the only copy of the user's data.
   backup_notice: null,
 };

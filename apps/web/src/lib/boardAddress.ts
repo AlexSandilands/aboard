@@ -19,11 +19,17 @@ export const boardBase: string = board ? boardBasePath(board) : "";
 export const onBoard = (path: string): string => `${boardBase}${path}`;
 
 /**
- * The board an address without one was opened on, once the server has said which (`pinBoard`). A request from the page
+ * The board an address without one was opened on, once the server has said which: in the page, else in its list of
+ * boards (`pinBoard`). A request from the page
  * names it from then: at such an address the server answers for its default board, which archiving this one changes,
  * and the page would read and write another board's data before it is sent on.
  */
-let pinned: string | null = null;
+let pinned: string | null = typeof document === "undefined" ? null : boardOfPage();
+
+/** The board the server wrote in the page it served; null from Vite, or for a board that can't be opened. */
+function boardOfPage(): string | null {
+  return document.querySelector<HTMLMetaElement>('meta[name="board"]')?.content || null;
+}
 
 /** Takes the board the server says this page is on; the first answer stands. Returns the page's board. */
 export function pinBoard(id: string): string {

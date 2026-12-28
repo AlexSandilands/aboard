@@ -1,6 +1,7 @@
-import type { InboxNotification, ManageAsk, NotificationList } from "@repo/contracts";
+import type { InboxNotification, ManageAsk, NotificationList, TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  approvedRows,
   askPopup,
   deliveryTarget,
   filterByGroup,
@@ -52,9 +53,38 @@ describe("opening one", () => {
       notificationTarget({ kind, taskId });
     expect(target("sail_failed", "t1")).toEqual({ open: "task", taskId: "t1" });
     expect(target("start_request")).toEqual({ open: "start_tasks" });
+    expect(target("yes_passed_on")).toEqual({ open: "settings", target: "server.fleet" });
     expect(target("automation_draft")).toEqual({ open: "settings", target: "sail.automations.needs-you" });
     expect(target("backup_notice")).toEqual({ open: "settings", target: "backups" });
     expect(target("sail_failed")).toBeNull();
+  });
+
+  it("lists every task of a yes to many, each with how to stop it as it is now", () => {
+    const tasks = Array.from({ length: 50 }, (_, i) => ({
+      id: `t${i + 1}`,
+      label: `#${i + 1}`,
+      title: `Task ${i + 1} ${"with a long title ".repeat(8)}`,
+    }));
+    const target = notificationTarget({ kind: "yes_passed_on", taskId: null, tasks });
+    expect(target).toEqual({ open: "approved_tasks", tasks });
+    const on = (number: number, over: Partial<TaskSummary>) =>
+      ({ id: `t${number}`, number, title: `Now ${number}`, kind: "task", archivedAt: null, ...over }) as TaskSummary;
+    const rows = approvedRows(tasks, [
+      on(1, { status: "planned" }),
+      on(2, { status: "review", autoMerge: true }),
+      on(3, { status: "done" }),
+    ]);
+    expect(rows.map((row) => row.label)).toEqual(tasks.map((task) => task.label));
+    expect(rows[0]).toMatchObject({
+      id: "t1",
+      title: "Now 1",
+      advice: expect.stringContaining("turn Sail off for it"),
+    });
+    expect(rows[1]!.advice).toBe(
+      "To stop it, turn Sail off for it, move it back to Backlog so Sail leaves its pull request alone, and stop its thread or session.",
+    );
+    expect(rows[2]!.advice).toBe("It is finished or archived.");
+    expect(rows[49]).toMatchObject({ title: tasks[49]!.title, advice: "It isn't on this board any more." });
   });
 
   it("from its pop-up works for one the cached inbox doesn't hold, by the answer to marking it read", async () => {

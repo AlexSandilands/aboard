@@ -933,7 +933,7 @@ describe("MCP endpoint", () => {
     expect(await read("list_tasks", { repository: "github.com/acme/proj", attentionOnly: true })).toContain("#1");
 
     h.services.attention.dismissAll(task.id, "user");
-    expect(await read("get_task", { task: "#1" })).not.toContain("Needs attention");
+    expect(await read("get_task", { task: "#1" })).not.toContain("Needs attention:");
     expect(await read("list_tasks", { repository: "github.com/acme/proj", attentionOnly: true })).not.toContain("#1");
   });
 });

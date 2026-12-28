@@ -1,4 +1,4 @@
-import { SESSION_PATH, BOARDS_PATH, parseCortexAddress, type DesktopBoardList } from "@repo/contracts";
+import { SESSION_PATH, SessionInfo, BOARDS_PATH, parseCortexAddress, type DesktopBoardList } from "@repo/contracts";
 import { healthVerdict, listedBoards, notACortex } from "./boards.logic.ts";
 
 // Asking Cortex what it holds (docs/features/desktop.md#boards-on-a-cortex). `fetch` is given: Cortex's sends the app's
@@ -9,6 +9,8 @@ export type ServerFetch = (url: string, init?: RequestInit) => Promise<Response>
 const TIMEOUT_MS = 8000;
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+const nothingAnswered = (origin: string, error: unknown) => `Nothing answered at ${origin} (${messageOf(error)}).`;
 
 /** Whether an address the user typed is a Cortex that answers. The origin to keep, or why not. */
 export async function checkCortexAddress(
@@ -22,16 +24,13 @@ export async function checkCortexAddress(
 }
 
 /** Asks Cortex's `/api/health`, which needs no credential: whether it answers, and as a Cortex. */
-export async function reachCortex(
-  origin: string,
-  fetch: ServerFetch,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+async function reachCortex(origin: string, fetch: ServerFetch): Promise<{ ok: true } | { ok: false; error: string }> {
   let body: unknown;
   try {
     const response = await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
     body = await response.json().catch(() => null);
   } catch (error) {
-    return { ok: false, error: `Nothing answered at ${origin} (${messageOf(error)}).` };
+    return { ok: false, error: nothingAnswered(origin, error) };
   }
   const problem = notACortex(healthVerdict(body));
   return problem ? { ok: false, error: problem } : { ok: true };
@@ -46,6 +45,32 @@ export async function cortexSignedIn(origin: string, fetch: ServerFetch): Promis
   } catch {
     return "unreachable";
   }
+}
+
+/**
+ * Whether Cortex answers and the app's session opens it, in one request where both are so, as at nearly every start: its
+ * answer says who is asking, which nothing but a Cortex can. Anything else asks `/api/health` too, for what is there: a
+ * 401 can be any server's. `fetch` sends the session, `plainFetch` doesn't.
+ */
+export async function askCortex(
+  origin: string,
+  fetch: ServerFetch,
+  plainFetch: ServerFetch,
+): Promise<{ state: "signed-in" } | { state: "signed-out" } | { state: "unreachable"; error: string | null }> {
+  let response: Response;
+  try {
+    response = await fetch(`${origin}${SESSION_PATH}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch (error) {
+    return { state: "unreachable", error: nothingAnswered(origin, error) };
+  }
+  if (response.ok && SessionInfo.safeParse(await response.json().catch(() => null)).success) {
+    return { state: "signed-in" };
+  }
+  const reach = await reachCortex(origin, plainFetch);
+  if (!reach.ok) return { state: "unreachable", error: reach.error };
+  if (response.status === 401) return { state: "signed-out" };
+  // A Cortex whose answer this version doesn't know still opens its board.
+  return response.ok ? { state: "signed-in" } : { state: "unreachable", error: null };
 }
 
 /**

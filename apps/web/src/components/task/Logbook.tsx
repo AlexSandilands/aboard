@@ -22,6 +22,7 @@ import { Markdown } from "~/components/markdown/Markdown";
 import { usePanelTaskLinks } from "./PanelTaskLinks";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
+import { cn } from "~/lib/utils";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { useAddNote } from "~/state/mutations";
 import { describeEvent, type LogbookIcon } from "./logbook.logic";
@@ -79,7 +80,7 @@ export function Logbook({ task, projects }: { task: TaskDetail; projects: Readon
           <li key={event.id} className="py-0.5">
             <div className="flex min-h-6 min-w-0 items-center gap-1.5 text-[13px] leading-relaxed">
               <span className="flex size-5 shrink-0 items-center justify-center">{ICONS[line.icon]}</span>
-              <span className="min-w-0 flex-1 truncate text-secondary-label">
+              <span className={cn("min-w-0 flex-1 text-secondary-label", line.whole ? "wrap-break-word" : "truncate")}>
                 <span className="font-medium text-foreground/80">{actorTitle(event.actor)}</span> {line.text}
               </span>
               <time

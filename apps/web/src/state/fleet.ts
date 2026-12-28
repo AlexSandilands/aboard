@@ -23,6 +23,7 @@ import {
   type ProjectChecklistView,
   type ReplaceMachineInput,
   type SetMachineTrustInput,
+  type SetPassesOnYesInput,
   type UpdateMachineInput,
   userMcpServers,
 } from "@repo/contracts";
@@ -97,6 +98,14 @@ export const useSetMachineTrust = () =>
   useAtOnce<SetMachineTrustInput & { id: string }, Machine>("Couldn't change the machine's trust", () => ({
     save: ({ id, ...input }) => api(`/api/fleet/${enc(id)}/trust`, { method: "PUT", body: input }),
     shows: ({ id, trust }) => [shownOnMachine(id, (machine) => ({ ...machine, trust }))],
+    order: ({ id }) => `machine:${id}`,
+  }));
+
+/** Lets the machine's agents pass on your yes to a task, or stops it (ADR 0056). */
+export const useSetPassesOnYes = () =>
+  useAtOnce<SetPassesOnYesInput & { id: string }, Machine>("Couldn't change what the machine's agents can do", () => ({
+    save: ({ id, ...input }) => api(`/api/fleet/${enc(id)}/pass-on-yes`, { method: "PUT", body: input }),
+    shows: ({ id, passesOnYes }) => [shownOnMachine(id, (machine) => ({ ...machine, passesOnYes }))],
     order: ({ id }) => `machine:${id}`,
   }));
 

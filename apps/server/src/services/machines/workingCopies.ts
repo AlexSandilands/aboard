@@ -31,6 +31,8 @@ const ENTRIES_PER_READ = 200;
 const SETTINGS_REVISION_KEY = "settings_revision";
 /** Where a runner keeps whether its owner lets its sessions be read from elsewhere (Share session history). */
 const SESSIONS_SHARED_KEY = "sessions_shared";
+/** Where a runner keeps whether Cortex said its agents may pass on the owner's yes (ADR 0056). */
+const PASSES_ON_YES_KEY = "passes_on_yes";
 
 export interface WorkingCopiesService {
   /** On a runner: the revision of the board's settings it last took (`PUT /fleet/settings`); null when it never did. */
@@ -42,6 +44,12 @@ export interface WorkingCopiesService {
    */
   sessionsShared(): boolean;
   setSessionsShared(on: boolean): void;
+  /**
+   * On a runner: whether its agents are offered approve_task, as Cortex last sent it with its settings. Off until told. It
+   * only lists the tool: Cortex decides at each call.
+   */
+  passesOnYes(): boolean;
+  setPassesOnYes(on: boolean): void;
   /** The runner's project for one of the board's, or null when it has none yet (see `adoptProject`). */
   projectFor(project: CopiedProject): Project | null;
   /** The board's id for one of this runner's projects; null for one the board hasn't named. */
@@ -422,6 +430,10 @@ export function createWorkingCopiesService(
     sessionsShared: () => repos.workingCopies.state(SESSIONS_SHARED_KEY) !== "0",
     setSessionsShared(on) {
       repos.workingCopies.setState(SESSIONS_SHARED_KEY, on ? "1" : "0");
+    },
+    passesOnYes: () => repos.workingCopies.state(PASSES_ON_YES_KEY) === "1",
+    setPassesOnYes(on) {
+      repos.workingCopies.setState(PASSES_ON_YES_KEY, on ? "1" : "0");
     },
     changes(after, boardEpoch) {
       const own = epoch();

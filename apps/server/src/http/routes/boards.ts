@@ -6,7 +6,7 @@ import { AppError } from "../../errors.ts";
 import { canManage, fromPage } from "../caller.ts";
 import { forbidden } from "../guard.ts";
 import { ownerOnlyTo } from "../publicGuard.ts";
-import { errorResponse, handle, idParam, noContent, parseBody } from "../respond.ts";
+import { errorResponse, handle, idParam, noContent, parseBody, timedJson } from "../respond.ts";
 
 /** What an archived board still answers when something is changed: the server's own, which isn't the board's to refuse. */
 const SERVERS_OWN =
@@ -62,7 +62,9 @@ export function registerBoardRoutes(
   );
   app.get(
     BOARDS_PATH,
-    handle((c) => c.json({ boards: boards.list(), current: boardId, canManage: manages(c) } satisfies BoardList)),
+    handle((c) =>
+      timedJson(c, () => ({ boards: boards.list(), current: boardId, canManage: manages(c) }) satisfies BoardList),
+    ),
   );
   app.post(
     BOARDS_PATH,

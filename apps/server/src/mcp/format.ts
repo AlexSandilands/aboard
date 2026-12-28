@@ -61,7 +61,9 @@ import {
   ApprovalHow,
   approvalText,
   awaitsGo,
+  passedOnBy,
   isGated,
+  mergesUnasked,
   needsApproval,
   notStartedYet,
   originText,
@@ -390,6 +392,7 @@ export function eventText(event: LogbookEntry): string {
         spoken: `with a spoken yes to ${event.actor}`,
         sail: "by turning Sail on",
         planned: "by moving it to Planned",
+        passed_on: `with their yes, passed on by ${passedOnBy(str("agent"), str("machine"))}`,
       } as Partial<Record<ApprovalHow, string>>;
       what = `the user approved it ${by[how] ?? "by starting a thread on the board"}`;
       break;
@@ -1254,6 +1257,20 @@ export function renderTaskDetail(
   return lines.join("\n");
 }
 
+/**
+ * What to tell the user before they say yes to a task that may merge without them; empty for one that doesn't. Into an
+ * epic's branch a task merges with no flag (whyNotMerging).
+ */
+function mergesItself(task: TaskSummary, before = "and"): string {
+  const merges = mergesUnasked(task);
+  if (merges === "epic") return `, ${before} that its pull request may merge into its epic's branch without them`;
+  return merges ? `, ${before} that its pull request may merge without them (auto-merge is on)` : "";
+}
+
+/** For an app that read its tools before the owner let its machine pass on a yes: it learns of a new one as it connects. */
+const NO_TOOL_YET =
+  "if you have no approve_task, the user allowed it after you connected: they reconnect you to the board, or say yes on the board themselves";
+
 /** Where the user says yes to a task that needs it. One Sail is on for waits in a list, for one yes to all of them (ADR 0053). */
 function whereToApprove(task: TaskSummary): string {
   if (waitsToStart(task)) {
@@ -1265,7 +1282,13 @@ function whereToApprove(task: TaskSummary): string {
   }
   const how =
     "They do that on the board, by turning Sail on for it, moving it to Planned or starting it, or by telling their connector";
-  if (task.sail !== true || task.status !== "backlog") return how;
+  if (task.sail !== true) {
+    return (
+      `${how}. If they tell you to have it started, flag it for Sail (update_task sail: "on"): once it is planned too, it ` +
+      'waits in the list "Start these tasks?" at the top of Needs attention, where one click says yes'
+    );
+  }
+  if (task.status !== "backlog") return how;
   return (
     `${how}. Sail is on for it, so once it is planned it joins the list "Start these tasks?" at the top of Needs attention, ` +
     "where one click says yes to all that wait"
@@ -1274,7 +1297,8 @@ function whereToApprove(task: TaskSummary): string {
 
 /**
  * Whether the user has approved a task of a cloud board, and where it came from; null on a board without the gate and
- * for what the gate doesn't hold. `canApprove` is the connector, which passes on the user's yes.
+ * for what the gate doesn't hold. `canApprove`: the reader may pass on the user's yes, as the connector and agents on a
+ * machine the user allowed it for do (ADR 0056).
  */
 export function approvalLine(task: TaskSummary, canApprove: boolean): string | null {
   const { gate } = task;
@@ -1288,7 +1312,7 @@ export function approvalLine(task: TaskSummary, canApprove: boolean): string | n
     return (
       `Approval: needed. ${from ? `${from}. ` : ""}${before}Nothing starts on it, and nothing merges its pull request, until the user approves it. ` +
       (canApprove
-        ? `Tell them what it is and where it came from, and record their yes with approve_task(version: "${gate.version}"), which approves it as it is here`
+        ? `Tell them what it is and where it came from${mergesItself(task)}, and record their yes with approve_task(version: "${gate.version}"), which approves it as it is here (${NO_TOOL_YET})`
         : `${whereToApprove(task)}; there is no tool for you to do it, so don't start it another way`)
     );
   }
@@ -1299,15 +1323,18 @@ export function approvalLine(task: TaskSummary, canApprove: boolean): string | n
   const cancels = notStartedYet(task.status)
     ? ` Until it starts, a change to its title, description, plan, project, target branch or machine by anyone but the user${trust ? ` or ${machine}` : ""} cancels that`
     : "";
-  // What the level leaves to the user (ADR 0046): a Trusted machine's task waits in Backlog for them.
+  // What the level leaves to the user (ADR 0046): a Trusted machine's task waits in Backlog for them, or for a yes of
+  // theirs that is passed on (ADR 0056).
   const next =
-    trust?.level === "trusted" && task.status === "backlog"
-      ? ` Tasks from ${machine} go to Backlog, and the user moves one to Planned when they want it done; leave it there.`
-      : awaitsGo(gate.approval)
-        ? " Its pull request isn't merged until the user gives their go, on the board: by turning Sail on for it or starting it."
-        : trust
-          ? " Sail starts it only once it is flagged: turn Sail on only when the user told you to."
-          : "";
+    canApprove && awaitsGo(gate.approval)
+      ? ` It still waits for the user's go. When they say yes to it in this conversation${mergesItself(task, "after you told them")}, record it with approve_task(version: "${gate.version}")${task.status === "backlog" ? "; you can move it to Planned after that" : ""} (${NO_TOOL_YET}).`
+      : trust?.level === "trusted" && task.status === "backlog"
+        ? ` Tasks from ${machine} go to Backlog, and the user moves one to Planned when they want it done; leave it there.`
+        : awaitsGo(gate.approval)
+          ? " Its pull request isn't merged until the user gives their go, on the board: by turning Sail on for it or starting it."
+          : trust
+            ? " Sail starts it only once it is flagged: turn Sail on only when the user told you to."
+            : "";
   return `Approval: approved ${approvalText(gate.approval, "the user")} (${at}).${from ? ` ${from}.` : ""}${next}${cancels}`;
 }
 
