@@ -29,17 +29,8 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowDownUpIcon, ChevronsDownUpIcon, ChevronsUpDownIcon, LayoutGridIcon, RefreshCwIcon } from "lucide-react";
-import {
-  type RefObject,
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { ArrowDownUpIcon, ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import {
   Menu,
@@ -50,37 +41,33 @@ import {
   MenuRadioItem,
   MenuTrigger,
 } from "~/components/ui/menu";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { Skeleton } from "~/components/ui/skeleton";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { afterSlides, finishSlides } from "~/lib/slide";
 import { cn } from "~/lib/utils";
-import { taskPanelOpen } from "~/lib/windowZoom";
-import { isReadOnly, useReadOnly } from "~/state/connection";
+import { isReadOnly } from "~/state/connection";
 import { isPlanRequired, useMoveTask, useUpdateProject, useUpdateTask } from "~/state/mutations";
-import { queryKeys, useArchivedTasks, useBoard, useSettings } from "~/state/queries";
-import { anyDialogOpen, useBoardPick, useBoardView, useDialogs, usePalette, usePanel, useReveal } from "~/state/ui";
+import { queryKeys, useBoard } from "~/state/queries";
+import { anyDialogOpen, useBoardPick, useBoardView, useDialogs, useReveal } from "~/state/ui";
 import {
-  buildLanes,
   COLUMN_PREVIEW_COUNT,
   columnCounts,
   findRow,
   laneRows,
   PRIORITY_ROW_ID,
-  reuseUnchangedLanes,
   rowIndex,
   STATUS_ORDER,
   visibleCellTasks,
   type Lane,
 } from "./board.logic";
 import { isCellCollapsed, isColumnMixed } from "./columnCollapse.logic";
-import { BoardContext, type BoardContextValue } from "./BoardContext";
+import { BoardContext } from "./BoardContext";
+import { BoardLoadError, NoProjects } from "./BoardEmpty";
 import { BoardHeader } from "./BoardHeader";
 import { BOARD_GRID_CLASS_NAME, BoardLane } from "./BoardLane";
 import { PriorityLane } from "./PriorityLane";
-import { useBoardFilters, useOpenTask, useProjectFilter, useSelectedTaskId } from "./boardNavigation";
-import { cardClickOpens } from "./boardSelection.logic";
+import { useBoardFilters, useProjectFilter, useSelectedTaskId } from "./boardNavigation";
 import { dropAnimation, snapshotCardRects, useBoardFlip } from "./cardMotion";
 import {
   byPosition,
@@ -118,6 +105,8 @@ import { advanceReveal, revealHiddenMessage, revealProgressFor, type RevealProgr
 import { revealCard } from "./revealCard";
 import { isAppModalPath } from "~/components/layout/appModal.logic";
 import { TaskCardOverlay } from "./TaskCard";
+import { useBoardLanes } from "./useBoardLanes";
+import { useCardContext } from "./useCardContext";
 import { moveUpdate } from "~/components/task/automation.logic";
 
 const STATUS_LABEL = Object.fromEntries(TASK_STATUSES.map((s) => [s.value, s.label])) as Record<TaskStatus, string>;
@@ -179,44 +168,6 @@ const KEYBOARD_OPTIONS = {
 };
 
 /** The main board: header, sticky column headers and one swimlane per project. */
-/** The task a plain click on a card opened, and whether the docked panel was already open then. */
-interface LastClicked {
-  id: string;
-  at: number;
-  panelWasOpen: boolean;
-}
-
-/**
- * What the window of a double-click grows out of: its first click opened the panel, so the panel only counts when it
- * was open before that. Otherwise the window comes out of the card that was clicked.
- */
-const doubleClickSource = (last: LastClicked | null) => (last && !last.panelWasOpen ? "card" : undefined);
-
-/** How soon after a card's click a second one still counts as its double-click, landing off the card. */
-const DOUBLE_CLICK_MS = 600;
-
-/**
- * The second click of a double-click on a card, when it lands off every card: while the board narrows for the panel,
- * the View Transition puts its snapshot over the page and the click goes to the root. It still expands the task the
- * first click opened. A second click on a card is the card's own (`cardClickOpens`).
- */
-function useDoubleClickOutsideCards(
-  lastClickedRef: RefObject<LastClicked | null>,
-  expand: (last: LastClicked) => void,
-) {
-  const onClick = useEffectEvent((event: MouseEvent) => {
-    const last = lastClickedRef.current;
-    if (event.detail !== 2 || event.altKey || !last || performance.now() - last.at > DOUBLE_CLICK_MS) return;
-    if (event.target instanceof Element && event.target !== document.documentElement) return;
-    expand(last);
-  });
-  useEffect(() => {
-    const listener = (event: MouseEvent) => onClick(event);
-    window.addEventListener("click", listener);
-    return () => window.removeEventListener("click", listener);
-  }, []);
-}
-
 export function Board() {
   const boardQuery = useBoard();
   const projectFilter = useProjectFilter();
@@ -254,21 +205,7 @@ export function Board() {
       {boardQuery.data ? (
         <BoardContent board={boardQuery.data} projectFilter={scopedIds} />
       ) : boardQuery.isError ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <LayoutGridIcon />
-            </EmptyMedia>
-            <EmptyTitle>Couldn't load the board</EmptyTitle>
-            <EmptyDescription>{boardQuery.error.message}</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button variant="outline" size="sm" onClick={() => void boardQuery.refetch()}>
-              <RefreshCwIcon />
-              Retry
-            </Button>
-          </EmptyContent>
-        </Empty>
+        <BoardLoadError message={boardQuery.error.message} onRetry={() => void boardQuery.refetch()} />
       ) : (
         <BoardSkeleton />
       )}
@@ -390,11 +327,7 @@ function ColumnSortMenu({ status, label, sorts }: { status: TaskStatus; label: s
 function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectFilter: ReadonlyArray<string> }) {
   useBoardFlip(board);
   const queryClient = useQueryClient();
-  const filters = useBoardFilters();
   const pinPriorityLane = useBoardView((s) => s.pinPriorityLane);
-  const showArchived = filters.archived;
-  const archivedQuery = useArchivedTasks(showArchived);
-  const archivedTasks = showArchived ? archivedQuery.data : undefined;
   const collapsedColumns = useBoardView((s) => s.collapsedColumns);
   const cellOverrides = useBoardView((s) => s.cellOverrides);
   const toggleColumnCollapsed = useBoardView((s) => s.toggleColumnCollapsed);
@@ -404,45 +337,11 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
   // Deferred: opening or closing a task re-renders the whole board for the highlight alone, and an urgent render
   // would block the task panel's slide for its length; deferred, React renders it in slices between frames.
   const selectedTaskId = useDeferredValue(useSelectedTaskId());
-  const openTask = useOpenTask();
-  // The task the last plain click opened, which the second click of a double-click expands.
-  const lastClickedRef = useRef<LastClicked | null>(null);
-  useDoubleClickOutsideCards(
-    lastClickedRef,
-    (last) => void openTask(last.id, { reveal: false, expanded: true, from: doubleClickSource(last) }),
-  );
-  const settings = useSettings().data;
   const moveTask = useMoveTask();
   const updateProject = useUpdateProject();
   const updateTask = useUpdateTask();
 
-  const builtLanes = useMemo(
-    () =>
-      buildLanes(
-        board,
-        {
-          projectIds: projectFilter,
-          search: filters.text,
-          attentionOnly: filters.attention,
-          hasPrOnly: filters.hasPr,
-          labels: filters.labels,
-          epicId: filters.epicId,
-          inProgressOnly: filters.inProgress,
-          priorityLane: true,
-          taskFilters: filters,
-        },
-        archivedTasks,
-        columnSorts,
-      ),
-    [board, projectFilter, filters, archivedTasks, columnSorts],
-  );
-  // Keep unchanged lanes referentially stable across rebuilds so memoized lanes skip rendering.
-  const [stableLanes, setStableLanes] = useState({ built: builtLanes, lanes: builtLanes });
-  let lanes = stableLanes.lanes;
-  if (stableLanes.built !== builtLanes) {
-    lanes = reuseUnchangedLanes(stableLanes.lanes, builtLanes);
-    setStableLanes({ built: builtLanes, lanes });
-  }
+  const { lanes, archivedTasks } = useBoardLanes(board, projectFilter, { priorityLane: true });
   // Every row's cells can be collapsed on their own: a lane's loose cells and each epic band.
   const rowIds = useMemo(() => lanes.flatMap((lane) => laneRows(lane).map((row) => row.id)), [lanes]);
   const rows = useMemo(() => rowIndex(lanes), [lanes]);
@@ -456,41 +355,11 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
     ? ((tasksById.get(selectedTaskId) ?? archivedTasks?.find((task) => task.id === selectedTaskId))?.projectId ?? null)
     : null;
 
-  const suppressClickRef = useRef(false);
   // State rather than a ref: the relation lines inside it run their layout effects before React attaches a parent's
   // ref, so on the first render a ref would still be empty and they'd never measure.
   const [content, setContent] = useState<HTMLDivElement | null>(null);
-  const context = useMemo<BoardContextValue>(
-    () => ({
-      openTask: (id, click) => {
-        switch (cardClickOpens(click)) {
-          case "open":
-            lastClickedRef.current = { id, at: performance.now(), panelWasOpen: taskPanelOpen() };
-            return void openTask(id, { reveal: false, expanded: false });
-          case "window":
-            return void openTask(id, { reveal: false, expanded: true });
-          case "expand":
-            // The task the first click opened, by id: its navigation may not have landed yet, and the card under
-            // this click may be another one, moved there as the board narrowed.
-            return void openTask(lastClickedRef.current?.id ?? id, {
-              reveal: false,
-              expanded: true,
-              from: doubleClickSource(lastClickedRef.current),
-            });
-          case "none":
-            return;
-        }
-      },
-      revealTask: (id) => void openTask(id),
-      openPlanEditor: (id) => void openTask(id, { reveal: false }).then(() => usePanel.getState().requestPlanEditor()),
-      suppressClickRef,
-      t3: board.integrations.t3,
-      settings,
-      projects: board.projects,
-      labelColors: board.labelColors,
-    }),
-    [openTask, board.integrations.t3, settings, board.projects, board.labelColors],
-  );
+  const context = useCardContext(board);
+  const { suppressClickRef, openPlanEditor } = context;
 
   const sensors = useSensors(useSensor(PointerSensor, POINTER_OPTIONS), useSensor(KeyboardSensor, KEYBOARD_OPTIONS));
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -611,10 +480,6 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
       const next = preview && landing !== null ? { ...preview, index: landing } : preview;
       return samePlacement(current, next) ? current : next;
     });
-  };
-
-  const openPlanEditor = (taskId: string) => {
-    void openTask(taskId, { reveal: false }).then(() => usePanel.getState().requestPlanEditor());
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -937,29 +802,5 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
         </div>
       </div>
     </BoardContext>
-  );
-}
-
-function NoProjects() {
-  const readOnly = useReadOnly();
-  return (
-    <Empty>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <LayoutGridIcon />
-        </EmptyMedia>
-        <EmptyTitle>No projects yet</EmptyTitle>
-        <EmptyDescription>Add a project to start tracking tasks.</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button
-          size="sm"
-          disabled={readOnly}
-          onClick={() => usePalette.getState().openPalette({ kind: "add-project" })}
-        >
-          Add a project
-        </Button>
-      </EmptyContent>
-    </Empty>
   );
 }
