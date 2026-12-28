@@ -3,10 +3,18 @@ import { ChevronRightIcon } from "lucide-react";
 import { memo, useMemo, useRef } from "react";
 import { cn } from "~/lib/utils";
 import { useListView } from "~/state/ui";
-import { attentionDot, flattenGroups, groupsCount, isFolded, type ListGroups, type ListTab } from "./list.logic";
-import { ListEmpty } from "./ListEmpty";
+import {
+  attentionDot,
+  emptyBecause,
+  flattenGroups,
+  groupsCount,
+  isFolded,
+  type ListGroups,
+  type ListTab,
+} from "./list.logic";
+import { ListEmpty, NothingHere } from "./ListEmpty";
 import { StatusTabs } from "./StatusTabs";
-import { LABELS_CELL, LIST_COLUMNS, TaskRow, WIDE_CELL } from "./TaskRow";
+import { LABELS_CELL, LIST_COLUMNS, NUMBER_CELL, PROGRESS_CELL, TaskRow, WIDE_CELL } from "./TaskRow";
 import { useKeepFocus } from "./useKeepFocus";
 import { useListReveal } from "./useListReveal";
 
@@ -72,6 +80,9 @@ export function TaskTable({
   const row = { selectedTaskId, compact, search };
   const shown = tab === "all" ? TASK_STATUSES.filter((s) => !narrowed || groups[s.value].length > 0) : [];
   const empty = tab === "all" ? shown.length === 0 : groups[tab].length === 0;
+  const because = emptyBecause(groups, narrowed);
+  // Other projects' matches need no word about these ones having none, unless another tab has some.
+  const quiet = others.length > 0 && because === "filters";
   return (
     <>
       <StatusTabs
@@ -89,13 +100,11 @@ export function TaskTable({
         data-board-scroll
         className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden bg-background surface-grain bg-local"
       >
-        {empty && others.length > 0 ? null : empty ? (
-          narrowed ? (
-            <ListEmpty />
-          ) : (
-            <p className="p-10 text-center text-sm text-muted-foreground">Nothing here</p>
-          )
-        ) : null}
+        {!empty || quiet ? null : because === "filters" ? (
+          <ListEmpty />
+        ) : (
+          <NothingHere elsewhere={narrowed ? groupsCount(groups) : 0} onShowAll={() => pickTab("all")} />
+        )}
         {empty && others.length === 0 ? null : (
           <div role="table" aria-label="Tasks" className="pb-6">
             <ColumnHeader />
@@ -139,7 +148,7 @@ const selectedIn = (tasks: ReadonlyArray<TaskSummary>, selectedTaskId: string | 
   tasks.some((task) => task.id === selectedTaskId) ? selectedTaskId : null;
 
 const BAR =
-  "sticky top-[34px] z-10 flex h-[29px] items-center border-b border-border/65 bg-[color-mix(in_srgb,var(--muted)_60%,var(--background))] text-[12.5px]";
+  "sticky top-[34px] z-10 flex h-[29px] items-center border-b border-border/65 bg-[color-mix(in_srgb,var(--muted)_60%,var(--background))] text-[12.5px] whitespace-nowrap";
 
 function ColumnHeader() {
   return (
@@ -151,11 +160,13 @@ function ColumnHeader() {
         <div role="columnheader">
           <span className="sr-only">Status</span>
         </div>
-        <div role="columnheader">
+        <div role="columnheader" className={NUMBER_CELL}>
           <span className="sr-only">Number</span>
         </div>
         <div role="columnheader">Task</div>
-        <div role="columnheader">Progress</div>
+        <div role="columnheader" className={PROGRESS_CELL}>
+          Progress
+        </div>
         <div role="columnheader" className={WIDE_CELL}>
           Now
         </div>

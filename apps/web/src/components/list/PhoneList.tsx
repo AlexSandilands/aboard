@@ -3,8 +3,8 @@ import { memo, useDeferredValue, useEffect, useEffectEvent, useLayoutEffect, use
 import { STATUS_ORDER } from "~/components/board/board.logic";
 import { cn } from "~/lib/utils";
 import { useListView } from "~/state/ui";
-import { attentionDot, flattenGroups, pageAt, type ListGroups } from "./list.logic";
-import { ListEmpty } from "./ListEmpty";
+import { attentionDot, emptyBecause, flattenGroups, pageAt, type ListGroups } from "./list.logic";
+import { ListEmpty, NothingHere } from "./ListEmpty";
 import { PhoneCard, PhoneRow } from "./PhoneCard";
 import { StatusTabs } from "./StatusTabs";
 import { useKeepFocus } from "./useKeepFocus";
@@ -113,6 +113,7 @@ function Pages({ groups, others, narrowed, showProject, search }: PhoneListProps
       })),
     [groups],
   );
+  const because = emptyBecause(groups, narrowed);
   return (
     <>
       <StatusTabs tabs={tabs} active={page} onPick={goTo} panelId={panelId} className="h-11.5 px-1" />
@@ -144,21 +145,16 @@ function Pages({ groups, others, narrowed, showProject, search }: PhoneListProps
           >
             {!drawAll && value !== page ? null : groups[value].length > 0 ? (
               <Tasks tasks={groups[value]} showProject={showProject} showStatus={false} search={search} />
-            ) : narrowed ? (
-              <ListEmptyPage anywhere={STATUS_ORDER.some((status) => groups[status].length > 0)} />
+            ) : because === "filters" ? (
+              <ListEmpty />
             ) : (
-              <p className="p-10 text-center text-muted-foreground">Nothing here</p>
+              <NothingHere />
             )}
           </div>
         ))}
       </div>
     </>
   );
-}
-
-/** An empty page of a narrowed list: the filters' doing only where no page has anything. */
-function ListEmptyPage({ anywhere }: { anywhere: boolean }) {
-  return anywhere ? <p className="p-10 text-center text-muted-foreground">Nothing here</p> : <ListEmpty />;
 }
 
 /** What a search finds, of every status in one list: it would be a guess which page to look on. */

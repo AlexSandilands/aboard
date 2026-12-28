@@ -42,6 +42,8 @@ export const PhoneHeader = memo(function PhoneHeader({ scopedProjects }: { scope
     return (
       <SearchBar
         focus={searchOpen}
+        // One shown for a search from elsewhere stays too once it is used, also while its text is empty.
+        onUse={() => setSearchOpen(true)}
         onClose={() => {
           setSearchOpen(false);
           // Once the bar is back.
@@ -153,7 +155,7 @@ function ProjectButton({ scopedProjects }: { scopedProjects: ReadonlyArray<Proje
 }
 
 /** The search field that takes the bar's place. `focus`: opened by hand, so typing starts at once. */
-function SearchBar({ focus, onClose }: { focus: boolean; onClose: () => void }) {
+function SearchBar({ focus, onUse, onClose }: { focus: boolean; onUse: () => void; onClose: () => void }) {
   const [text, setText] = useSearchText();
   const input = useRef<HTMLInputElement>(null);
   const cancel = () => {
@@ -174,6 +176,7 @@ function SearchBar({ focus, onClose }: { focus: boolean; onClose: () => void }) 
           type="search"
           enterKeyHint="search"
           value={text}
+          onFocus={onUse}
           onChange={(event) => setText(event.currentTarget.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") event.currentTarget.blur();

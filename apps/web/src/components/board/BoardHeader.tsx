@@ -71,34 +71,41 @@ export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scope
         </div>
       </div>
       <div data-vt-move className="ms-auto flex shrink-0 items-center gap-1.5">
-        <ViewSwitch />
+        {/* What gives way as an open task takes the room, the least needed first. Closing the task brings it back. */}
+        <div className="contents @max-2xs/topbar:hidden">
+          <ViewSwitch />
+        </div>
         <EditingControls hideWhenArchived>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost-muted"
-                  size="icon-sm"
-                  aria-label="New general task"
-                  busy={newGeneralTask.pending}
-                  onClick={newGeneralTask.start}
-                />
-              }
-            >
-              <InboxIcon />
-            </TooltipTrigger>
-            <TooltipPopup>New general task</TooltipPopup>
-          </Tooltip>
+          <div className="contents @max-xs/topbar:hidden">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost-muted"
+                    size="icon-sm"
+                    aria-label="New general task"
+                    busy={newGeneralTask.pending}
+                    onClick={newGeneralTask.start}
+                  />
+                }
+              >
+                <InboxIcon />
+              </TooltipTrigger>
+              <TooltipPopup>New general task</TooltipPopup>
+            </Tooltip>
+          </div>
           <PauseSailButton />
         </EditingControls>
         <NotificationsBell />
-        <RowHeightToggle />
+        <div className="contents @max-sm/topbar:hidden">
+          <RowHeightToggle />
+        </div>
         <FilterMenu scopedProjects={scopedProjects} />
         <Button variant="outline" size="xs" onClick={() => usePalette.getState().openPalette()}>
           <SearchIcon />
-          <span className="text-muted-foreground max-sm:sr-only">Search</span>
+          <span className="text-muted-foreground max-sm:sr-only @max-md/topbar:sr-only">Search</span>
           {paletteShortcut ? (
-            <KbdGroup className="max-sm:hidden">
+            <KbdGroup className="max-sm:hidden @max-md/topbar:hidden">
               <Kbd>{paletteShortcut}</Kbd>
             </KbdGroup>
           ) : null}

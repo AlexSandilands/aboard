@@ -27,7 +27,8 @@ column's own sort applies. A sort made by hand only means something within a pro
 each other in lane order. With more than one project in the list, each row shows its project.
 
 A search also lists what it finds outside the chosen projects, under **In other projects**, with the other filters
-applied. Titles mark what matched.
+applied. Titles mark what matched. A status with nothing says so, and where other statuses have matches it leads to them; only
+when no status has any are the search and the filters blamed (`emptyBecause`).
 
 ### On a computer
 
@@ -41,14 +42,15 @@ narrow the list; empty sections are left out then.
 | Number   | With the machine's letter ([board-layout.md](board-layout.md#where-a-task-runs-on-the-card-and-panel))   |
 | Task     | The project's icon, the title, the priority star, Manual and Archived                                  |
 | Progress | The segments, the count and the current step                                                           |
-| Now      | One thing (`taskNow`): what needs the user, else Working, else a lock. Also how a Done task was closed, and the due date |
+| Now      | One thing (`taskNow`): what needs the user, else Working (not for Codex and Copilot, which only say that a session is open), else a lock. Also how a Done task was closed, and the due date |
 | Labels   | Two, then **+N**                                                                                       |
 | PR       | The first, then **+N**                                                                                 |
 | Updated  | How long ago                                                                                           |
 | Hand off | The menu a board's card has ([agent-handoff.md](agent-handoff.md))                                     |
 
 The columns follow the list's own width (`@container/list`), as the sidebar and an open task take from it. Labels go first;
-beside an open task only the status, number, title and progress are left, with Now as an icon after the title. Rows are
+beside an open task only the status, number, title and progress are left, with Now as an icon after the title. On a small
+screen the progress goes too, and at last the number. The top bar gives way in the same manner (`@container/topbar`). Rows are
 46 px high, or 36 px with **Compact rows** in the top bar.
 
 A row opens its task as a card does (`useTaskPress`): click for the panel, double-click or Alt+click for the window,
@@ -91,14 +93,16 @@ scroll to, and a second click shows all of them again.
 
 The table is a grid of `div`s with table roles. The title is a button: Enter opens the task, Ctrl/⌘+Enter picks it, and ↑ and ↓ go to
 the title above or below. The tabs take the arrow keys, Home and End. When a task leaves its section, `useKeepFocus`
-gives the focus that was in its row to the row that took its place, instead of letting it fall to the top of the page. On
+gives the focus that was in its row to the row that took its place, instead of letting it fall to the top of the page. It
+forgets the place once the focus goes elsewhere, except into a menu or window, which gives it back. On
 a phone the pages beside the open one are `inert`.
 
 ### Speed
 
 Rows and cards are memoized on their task object, and `reuseUnchangedGroups` keeps the list of a status whose tasks are the same, so
 an update draws one row. `content-visibility` skips the ones off screen, which it can't do for a real `<table>`'s rows. The
-list is a script of its own ([what loads when](board-layout.md#what-loads-when)).
+list is a script of its own ([what loads when](board-layout.md#what-loads-when)), loaded by `LazyListView`: when that fails the
+top bar stays, with Try again below it.
 
 ## Decisions
 
@@ -118,7 +122,7 @@ All under `apps/web/src/components/`.
 | File                                                        | What it does                                                            |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `list/list.logic.ts`                                        | Groups, order, dots, Now, needs, folds, stored view, reveal steps (tested) |
-| `list/ListView.tsx`, `useListTasks.ts`                      | The list, and the tasks in it                                           |
+| `list/LazyListView.tsx`, `ListView.tsx`, `useListTasks.ts`  | Loading the list, the list, and the tasks in it |
 | `list/useTasksView.ts`, `ViewSwitch.tsx`                    | Which view is shown, and the switch                                     |
 | `list/TaskTable.tsx`, `TaskRow.tsx`                         | The table on a computer: tabs, sections, columns                        |
 | `list/PhoneList.tsx`, `PhoneCard.tsx`                       | The pages on a phone, the cards and compact rows                        |

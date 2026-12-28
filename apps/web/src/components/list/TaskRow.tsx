@@ -32,17 +32,22 @@ const NO_MACHINES: Machine[] = [];
 /**
  * The table's columns: status, number, task, progress, now, labels, PR, updated, hand off. They follow the list's own
  * width, not the window's, as the open task's panel and the sidebar take from it: first the labels go, and beside an
- * open task only the first four are left, what Now says being icons after the title.
+ * open task only the first four are left, what Now says being icons after the title. On a small screen the progress goes
+ * there too, and at last the number: the title is what tells the tasks apart.
  */
 export const LIST_COLUMNS = cn(
   "grid grid-cols-[50px_52px_minmax(0,1fr)_270px_150px_116px_84px_70px_44px] items-center",
   "@max-[1120px]/list:grid-cols-[50px_52px_minmax(0,1fr)_226px_150px_84px_70px_44px]",
   "@max-[960px]/list:grid-cols-[50px_52px_minmax(0,1fr)_170px_140px_80px_56px_40px]",
   "@max-[820px]/list:grid-cols-[50px_52px_minmax(0,1fr)_132px]",
+  "@max-[440px]/list:grid-cols-[42px_52px_minmax(0,1fr)]",
+  "@max-[260px]/list:grid-cols-[42px_minmax(0,1fr)]",
 );
 /** Cells that are only there while the table has its room. */
 export const WIDE_CELL = "@max-[820px]/list:hidden";
 export const LABELS_CELL = "@max-[1120px]/list:hidden";
+export const PROGRESS_CELL = "@max-[440px]/list:hidden";
+export const NUMBER_CELL = "@max-[260px]/list:hidden";
 /** What stands in for them after the title. */
 const TIGHT_ONLY = "hidden @max-[820px]/list:flex";
 
@@ -112,7 +117,7 @@ export const TaskRow = memo(function TaskRow({
           />
           <span className="sr-only">{STATUS_LABELS[task.status]}</span>
         </div>
-        <div role="cell" className="flex min-w-0 text-xs">
+        <div role="cell" className={cn("flex min-w-0 text-xs", NUMBER_CELL)}>
           <MachineNumber task={task} placement={placementOf(task, project, machines)} />
         </div>
         <div role="cell" className="flex min-w-0 items-center gap-2 pe-4">
@@ -159,7 +164,10 @@ export const TaskRow = memo(function TaskRow({
             </span>
           ) : null}
         </div>
-        <div role="cell" className="flex min-w-0 items-center gap-2 pe-4 text-xs text-muted-foreground">
+        <div
+          role="cell"
+          className={cn("flex min-w-0 items-center gap-2 pe-4 text-xs text-muted-foreground", PROGRESS_CELL)}
+        >
           {total > 0 ? (
             <>
               <TaskSegments steps={task.stepStatuses} done={done} total={total} />

@@ -6,6 +6,7 @@ import type { ColumnSorts } from "~/components/board/columnSort.logic";
 import { REVEAL_EXPIRY_MS } from "~/components/board/reveal.logic";
 import {
   attentionDot,
+  emptyBecause,
   epicSummary,
   flattenGroups,
   hasFiltersBesidesSearch,
@@ -255,6 +256,15 @@ describe("isNarrowed", () => {
     expect(isNarrowed(readFilters({}))).toBe(false);
     expect(isNarrowed(readFilters({ archived: true }))).toBe(false);
     expect(isNarrowed(readFilters({ q: "pay" }))).toBe(true);
+  });
+});
+
+describe("emptyBecause", () => {
+  const none = { backlog: [], planned: [], in_progress: [], review: [], done: [] };
+  it("blames the filters only when they leave nothing in any status", () => {
+    expect(emptyBecause(none, true)).toBe("filters");
+    expect(emptyBecause({ ...none, review: [task("a")] }, true)).toBe("status");
+    expect(emptyBecause(none, false)).toBe("status");
   });
 });
 

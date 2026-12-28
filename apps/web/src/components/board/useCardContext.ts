@@ -1,6 +1,7 @@
 import type { BoardSnapshot } from "@repo/contracts";
 import { useEffect, useEffectEvent, useMemo, useRef, type RefObject } from "react";
 import type { TasksView } from "~/components/list/list.logic";
+import { isMobileNow } from "~/hooks/useMediaQuery";
 import { taskPanelOpen } from "~/lib/windowZoom";
 import { useSettings } from "~/state/queries";
 import { usePanel } from "~/state/ui";
@@ -40,7 +41,8 @@ function useDoubleClickOutsideCards(
   const onClick = useEffectEvent((event: MouseEvent) => {
     const last = lastClickedRef.current;
     if (event.detail !== 2 || event.altKey || isPickClick(event)) return;
-    if (!last || performance.now() - last.at > DOUBLE_CLICK_MS) return;
+    // On a phone the first tap opened the window already.
+    if (!last || performance.now() - last.at > DOUBLE_CLICK_MS || isMobileNow()) return;
     if (event.target instanceof Element && event.target.closest(CONTROLS)) return;
     lastClickedRef.current = null;
     expand(last);
@@ -74,6 +76,8 @@ export function useCardContext(board: BoardSnapshot, view: TasksView): BoardCont
           case "window":
             return void openTask(id, { reveal: false, expanded: true });
           case "expand": {
+            // On a phone the first tap opened the window already.
+            if (isMobileNow()) return;
             // The task the first click opened, by id: its navigation may not have landed yet, and the card under
             // this click may be another one, moved there as the board narrowed.
             const last = lastClickedRef.current;

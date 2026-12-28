@@ -30,7 +30,8 @@ import {
 } from "@repo/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDownUpIcon, ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
-import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { LazyListView, preloadListView } from "~/components/list/LazyListView";
 import { ListSkeleton } from "~/components/list/ListSkeleton";
 import { useTasksView } from "~/components/list/useTasksView";
 import { Button } from "~/components/ui/button";
@@ -172,10 +173,6 @@ const KEYBOARD_OPTIONS = {
   keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space"] },
 };
 
-/** The list is a script of its own, which a computer that never opens it doesn't run. */
-const loadListView = () => import("~/components/list/ListView");
-const ListView = lazy(loadListView);
-
 /**
  * The main page: its header, then the tasks as a board (sticky column headers and one swimlane per project) or as a list
  * (`components/list`). Filters, the project scope and the open task are in the URL, so they stay when the view changes.
@@ -185,7 +182,7 @@ export function Board() {
   const isMobile = useIsMobile();
   // Fetched beside the board's tasks rather than after them, which is when it is first drawn.
   useEffect(() => {
-    if (view === "list") void loadListView();
+    if (view === "list") preloadListView();
   }, [view]);
   const boardQuery = useBoard();
   const projectFilter = useProjectFilter();
@@ -233,9 +230,7 @@ export function Board() {
       )}
       {boardQuery.data ? (
         view === "list" ? (
-          <Suspense fallback={<ListSkeleton />}>
-            <ListView board={boardQuery.data} projectFilter={scopedIds} />
-          </Suspense>
+          <LazyListView board={boardQuery.data} projectFilter={scopedIds} />
         ) : (
           <BoardContent board={boardQuery.data} projectFilter={scopedIds} />
         )

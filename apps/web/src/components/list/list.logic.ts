@@ -109,6 +109,10 @@ export const isNarrowed = (filters: FilterState): boolean => activeFilterCount({
 /** The same without the search: what an empty result can be blamed on. */
 export const hasFiltersBesidesSearch = (filters: FilterState): boolean => isNarrowed({ ...filters, text: "" });
 
+/** Why a status shows no tasks: the filters are to blame only where they leave nothing in any status. */
+export const emptyBecause = (groups: ListGroups, narrowed: boolean): "status" | "filters" =>
+  narrowed && groupsCount(groups) === 0 ? "filters" : "status";
+
 /** `text` cut at every place `search` occurs, whatever its case. */
 export function splitMatches(text: string, search: string): Array<{ text: string; match: boolean }> {
   const query = search.trim().toLowerCase();

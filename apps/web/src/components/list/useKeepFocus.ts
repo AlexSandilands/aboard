@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 const ROW = "[data-task-card]";
+/** Where the primitives put their menus and windows. */
+const OVERLAY = "[data-base-ui-portal]";
 
 interface Place {
   row: Element;
@@ -31,9 +33,16 @@ export function useKeepFocus(list: RefObject<HTMLElement | null>) {
         if (last.current?.row.isConnected && document.activeElement === document.body) last.current = null;
       });
     };
+    // Gone elsewhere on purpose, so the place is given up. A menu or a window over the page gives the focus back.
+    const onFocusElsewhere = (event: FocusEvent) => {
+      const target = event.target as Element;
+      if (!box.contains(target) && !target.closest(OVERLAY)) last.current = null;
+    };
+    document.addEventListener("focusin", onFocusElsewhere);
     box.addEventListener("focusin", onFocusIn);
     box.addEventListener("focusout", onFocusOut);
     return () => {
+      document.removeEventListener("focusin", onFocusElsewhere);
       box.removeEventListener("focusin", onFocusIn);
       box.removeEventListener("focusout", onFocusOut);
     };
