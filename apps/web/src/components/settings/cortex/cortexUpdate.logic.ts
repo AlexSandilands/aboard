@@ -1,5 +1,5 @@
 // What Settings → Cortex says about new versions of Cortex (docs/features/cortex.md#new-versions).
-import { type CortexUpdate, type DesktopUpdateState, isPrereleaseVersion } from "@repo/contracts";
+import { type CortexUpdate, type DesktopUpdateState, isPrereleaseVersion, isReleaseVersion } from "@repo/contracts";
 import { agoText } from "~/components/desktop/desktopUpdate.logic";
 
 /** Cortex asks once a day, so an older answer than this means that GitHub hasn't answered since. */
@@ -38,6 +38,71 @@ export function cortexUpdateView(
   return { badge: { label: "Up to date", tone: "success" }, text: `Checked ${agoText(checked, now)}.` };
 }
 
+/** An outcome is news for this long. A failure stays until the next try, as it says why this version still runs. */
+const DONE_SHOWN_MS = 24 * 60 * 60_000;
+
+export type UpdateProgressView = {
+  title: string;
+  /** Said under it. */
+  text: string;
+  waitingFor: string[];
+  canCancel: boolean;
+};
+
+/**
+ * An update of Cortex by itself that is under way (ADR 0057), or null. `away`: the server didn't answer the last time. While
+ * an update goes, that is the restart, which nothing else can tell the page.
+ */
+export function updateProgressView({ version, progress }: CortexUpdate, away: boolean): UpdateProgressView | null {
+  if (!progress) return null;
+  const to = `v${progress.version}`;
+  if (away || progress.state === "restarting") {
+    return {
+      title: `Restarting with ${to}…`,
+      text:
+        "Cortex copies its data and starts again, mostly within a minute. This page carries on by itself. If " +
+        `${to} doesn't start, v${version} comes back with your data, which can take some minutes.`,
+      waitingFor: [],
+      canCancel: false,
+    };
+  }
+  if (progress.state === "downloading") {
+    return { title: `Downloading ${to}…`, text: "Everything goes on as usual.", waitingFor: [], canCancel: true };
+  }
+  const { waitingFor } = progress;
+  const runs = waitingFor.length === 1 ? "1 run" : `${waitingFor.length} runs`;
+  return {
+    title: waitingFor.length === 0 ? `Installing ${to}…` : `Waiting for ${runs} to end`,
+    text: `${to} is ready. No new work starts on Cortex's computer until it is installed. Your other machines go on.`,
+    waitingFor,
+    canCancel: true,
+  };
+}
+
+/** How the last update by itself ended, while that is worth saying. */
+export function updateOutcomeView(
+  { outcome }: CortexUpdate,
+  now: number,
+): { tone: "success" | "error"; title: string; text: string | null } | null {
+  if (!outcome) return null;
+  const { result, from, to, at, why, cameBack } = outcome;
+  if (result === "done") {
+    const ago = now - Date.parse(at);
+    return ago > DONE_SHOWN_MS ? null : { tone: "success", title: `Updated from v${from} to v${to}.`, text: null };
+  }
+  return {
+    tone: "error",
+    title: cameBack
+      ? `The update to v${to} didn't work. v${from} is back, with your data from before it.`
+      : `The update to v${to} didn't work. Nothing has changed.`,
+    text: why,
+  };
+}
+
+/** Whether this page came from another version than the Cortex it talks to now: it was open through an update. */
+export const pageIsOld = ({ version }: CortexUpdate, page: string): boolean =>
+  isReleaseVersion(page) && isReleaseVersion(version) && page !== version;
+
 /**
  * What goes beside the app's own update of the Cortex it runs: null while it has none to install. A release that is only
  * told of has its notes as the main button already (`updateStatusView`).
@@ -52,12 +117,13 @@ export interface UpdateStep {
   /** What is between backticks is code. */
   text: string;
   command?: string;
+  link?: { label: string; href: string };
 }
 
 const COMPOSE = "docker compose pull && docker compose up -d";
 
 /** How to install `update.release` on the kind of host it runs on, after the backup every one of them starts with. */
-export function updateSteps({ runBy, version, release, installCommand }: CortexUpdate): UpdateStep[] {
+export function updateSteps({ runBy, version, release, installCommand, hostUrl }: CortexUpdate): UpdateStep[] {
   if (!release) return [];
   const tag = `\`:${release.version}\``;
   // `latest` is never a pre-release, so an image that is one, or is to be, names its version.
@@ -89,6 +155,7 @@ export function updateSteps({ runBy, version, release, installCommand }: CortexU
           text: named
             ? `On Railway, under the service's Settings → Source, change the image's tag ${named}.`
             : `On Railway, redeploy the service. If its image names a version, under Settings → Source, change that to ${tag} instead.`,
+          ...(hostUrl ? { link: { label: "Open the service on Railway", href: hostUrl } } : {}),
         },
       ];
     case "other":
