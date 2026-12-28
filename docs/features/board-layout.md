@@ -1,7 +1,7 @@
 # Board and panel layout
 
 Board tasks: #54 (columns), #56 (panel sections), #58 (thread links on cards), #118 (Sessions section), #22 (priority lane), #207 (pinning it), #153 (sorting columns), #149 (the task window), #160 (choosing a section's window column).
-The filters and saved views are in [saved-views.md](saved-views.md).
+The filters and saved views are in [saved-views.md](saved-views.md), and the same tasks shown as a list are in [list-view.md](list-view.md).
 
 A board with many projects and a long Done column gets tall, and the task panel gets crowded. This doc
 covers how the board and the panel decide what to show: collapsible columns, the task's page and its
@@ -103,6 +103,7 @@ list still saves the order of the whole board: the listed projects trade the pla
 stay where they were (`moveAmongVisible`). The project filter menu reorders the same order
 ([saved-views.md](saved-views.md#the-project-scope)).
 The scope itself is remembered across restarts, so the list is still narrowed after the app reopens.
+In the [list view](list-view.md#revealing-a-task) a click shows one project alone instead, and every project stays listed.
 
 ### Collapsing columns
 
@@ -178,6 +179,13 @@ board snapshot, else a neutral "This task isn't on the board" that points at Sho
 the snapshot may be archived or just not loaded yet). Filters are never changed. Requests made when a task opens stay
 silent. The action is `jump` in `PINNABLE_ACTIONS`: first in the More menu and pinned by default. It is offered for
 archived tasks too: with Show archived on their card is on the board, and the reveal decides.
+
+In the list view `useListReveal` acts on the request instead ([list-view.md](list-view.md#revealing-a-task)), and the action
+reads **Show in list**.
+
+Both go through `useJumpToOpenTask`, as the task window would cover the card: it docks first, and on a phone, where there is
+no side to dock to, it closes. The task is then no longer the open one, so a collapsed cell that hides its card past the
+preview is expanded (`expand-cell`).
 
 `BoardContent` acts on the request as the board changes, one step at a time (`revealStep` in `reveal.logic.ts`):
 expand the project lane or folded epic band hiding the card (each once per request), wait for the task to be the open
@@ -415,6 +423,8 @@ it). It isn't a preference: a task opened normally is docked, and a `#N` link fo
 window (`withOpenTask` in `board/taskWindow.logic.ts`: an `expanded` left out keeps what the open task had). Closing the
 task drops it (`withClosedTask`).
 
+- **On a phone** every open task is in the window, whatever the URL says, in the board view too (`useTaskExpanded`): the
+  docked panel is at most 70% of the screen wide. There is no dock button there, and Back closes the task.
 - **Ways in.** Double-click a card, Alt+click a card, **Open in window** in the shared task menu (the card's right-click
   menu and the panel's More menu, epics included; in the window's own menu it reads **Dock to the side**), the expand
   button at the end of the panel's top bar, and `panel.expand` (default `f`), a toggle for the open task. Nothing is
@@ -422,8 +432,8 @@ task drops it (`withClosedTask`).
   (`cardClickOpens`): a plain click opens the docked panel at once, as before, and the second click of a double-click
   (`event.detail === 2`, no `dblclick`, so single clicks wait for nothing) expands the task the _first_ click opened
   (Board remembers it by id), whichever card is under the pointer by then. While the board narrows for the panel its
-  View Transition snapshot takes that second click, which lands on `<html>`; a window listener in `Board`
-  (`useDoubleClickOutsideCards`) catches it there. Alt+click opens the window in one step; an Alt or repeated press
+  View Transition snapshot takes that second click, which lands on `<html>`, or in Firefox on whatever is under the
+  pointer by then; a window listener (`useDoubleClickOutsideCards`) catches it, unless it lands on a control. Alt+click opens the window in one step; an Alt or repeated press
   starts no drag and selects no text (`isWindowPress`). Shift is left alone: holding it shows the full dependency
   chains. Some Linux window managers take Alt+click; double-click, the menu and `f` cover them.
 - **Closing.** The dock button, `f` (`dockTaskWindow`) and the browser's Back dock the task again. Esc (the `back`
@@ -434,8 +444,8 @@ task drops it (`withClosedTask`).
   whose first click counts as before it, Open in window on a bare board) the window closes onto the card, and the task
   has no panel behind its window either (`AppLayout`), so the board is at full width under it. A `#N` link followed
   in the window inherits its record (`noteTaskOpened`); docking makes the panel the task's home, and a URL restored
-  on load has no record and docks. The window's **×**, a delete and `panel.toggle` close the task (`closeTaskWindow`). Docking and closing play the window's out-animation first, then navigate. `j` (`task.reveal`) docks and jumps
-  to the card.
+  on load has no record and docks. The window's **×**, a delete and `panel.toggle` close the task (`closeTaskWindow`). Docking and closing play the window's out-animation first, then navigate. `j` (`task.reveal`) and
+  **Jump to card** dock and jump to the card; on a phone they close the window.
 - **Zoom.** The window grows out of the docked panel when that is open, otherwise out of the task's card, and shrinks
   back into the panel when it docks or onto the card when the task closes; with the card off screen it fades. It is
   the **Zoom windows from their source** setting ([appearance.md](appearance.md#window-zoom)). A task opened straight
@@ -965,7 +975,7 @@ To add a command: add it to `KeybindingCommand` and `DEFAULT_KEYBINDINGS`, run i
 ### What loads when
 
 The board is the first download. Settings with its editors, Stats, the social feed, the run history and the rich editor are
-scripts of their own (`lazyPages` in `components/layout/lazyPage.tsx`, or an `import()` that can be tried again), run when first opened, as code that has run
+scripts of their own, and so is the [list view](list-view.md) (`lazyPages` in `components/layout/lazyPage.tsx`, or an `import()` that can be tried again), run when first opened, as code that has run
 stays in memory. Once the page is idle their files are fetched with `modulepreload`, which doesn't run them, so they
 open without a wait and also while the board is [offline](live-sync.md#offline): `IDLE_CHUNKS` in `vite.config.ts` lists
 them, the build names their files in `index.html`, and `lib/idlePreload.ts` fetches those. An import of one of them from
@@ -980,7 +990,7 @@ The build fails when the first download (its script, what that imports, and the 
 
 ### Persistence
 
-Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localStorage under
+They live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localStorage under
 `storageKey(...)`:
 
 - `board-view` holds the column collapse state, which epic bands are folded, the priority lane's
@@ -990,6 +1000,7 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
   version 4: `migrateBoardView` drops the filters older versions stored and version 0's per-lane `expandedDone`, which
   has no per-column equivalent, and renames version 1's `idea` collapse keys to `backlog`; version 4 drops the switches that are gone
   (the priority lane and the Sail countdown, which are on for everyone).
+- `list-view` holds the list view: whether it is shown, its folded sections and the row height ([list-view.md](list-view.md#choosing-the-view)).
 - `appearance` holds the sidebar banner, `scrollToTask`, and the contrast, glass, panel animation and font prefs
   ([appearance.md](appearance.md); the theme itself has its own keys there).
 - `task-panel` holds the pinned actions, the page's layout, whether runs are folded and the side nav's switch. Read the

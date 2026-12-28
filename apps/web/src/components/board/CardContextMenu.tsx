@@ -2,6 +2,7 @@ import { TASK_STATUSES, type TaskSummary } from "@repo/contracts";
 import { CheckIcon, MoveRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { announceMoved } from "~/components/list/announceMoved";
 import { TaskMenuItems } from "~/components/task/TaskMenuItems";
 import { useSetTaskStatus } from "~/components/task/useSetTaskStatus";
 import { ContextMenu, ContextMenuPopup, ContextMenuTrigger } from "~/components/ui/context-menu";
@@ -44,10 +45,14 @@ function CardMenuItems({ task }: { task: TaskSummary }) {
 }
 
 function SingleMenuItems({ task }: { task: TaskSummary }) {
-  const { openPlanEditor, projects } = useBoardContext();
+  const { openPlanEditor, projects, view } = useBoardContext();
   const closeTask = useCloseTask();
   const selectedTaskId = useSelectedTaskId();
-  const setStatus = useSetTaskStatus(task, () => openPlanEditor(task.id));
+  const setStatus = useSetTaskStatus(
+    task,
+    () => openPlanEditor(task.id),
+    view === "list" ? (status) => announceMoved(task, status) : undefined,
+  );
   return (
     <TaskMenuItems
       task={task}

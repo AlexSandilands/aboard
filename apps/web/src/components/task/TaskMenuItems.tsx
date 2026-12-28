@@ -26,7 +26,9 @@ import {
 import type { ReactNode, SyntheticEvent } from "react";
 
 import { dockTaskWindow } from "./taskWindowExit";
-import { useJumpToTask, useOpenTask, useSelectedTaskId, useTaskExpanded } from "~/components/board/boardNavigation";
+import { useTasksView } from "~/components/list/useTasksView";
+import { useIsMobile } from "~/hooks/useMediaQuery";
+import { useOpenTask, useSelectedTaskId, useTaskExpanded } from "~/components/board/boardNavigation";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import {
@@ -46,6 +48,7 @@ import { epicOptions } from "./epic.logic";
 import { epicOpenTasks } from "./resolution.logic";
 import { copyToClipboard } from "./InlineInput";
 import { menuActions, type PinnableAction } from "./taskActions.logic";
+import { useJumpToOpenTask } from "./useJumpToOpenTask";
 import { useSetTaskStatus } from "./useSetTaskStatus";
 
 export interface ActionDef {
@@ -61,12 +64,18 @@ export function useTaskMenuActions(task: TaskSummary, onOpenPlanEditor: () => vo
   const { mutate: updateTask } = useUpdateTask();
   const { mutate: reopenEpic } = useReopenEpic();
   const setStatus = useSetTaskStatus(task, onOpenPlanEditor);
-  const jumpToTask = useJumpToTask();
+  const jumpToTask = useJumpToOpenTask();
+  const inList = useTasksView() === "list";
   const jumpShortcut = useShortcutLabel("task.reveal");
   const hasPlan = task.progress.total > 0;
   const archived = task.archivedAt !== null;
   return {
-    jump: { label: "Jump to card", icon: LocateFixedIcon, run: () => jumpToTask(task.id), shortcut: jumpShortcut },
+    jump: {
+      label: inList ? "Show in list" : "Jump to card",
+      icon: LocateFixedIcon,
+      run: () => jumpToTask(task.id),
+      shortcut: jumpShortcut,
+    },
     plan: { label: hasPlan ? "Edit plan" : "Write plan", icon: ListTodoIcon, run: onOpenPlanEditor },
     // Back to where a plan allows: a planless task can only be in Backlog. An epic goes where its tasks put it.
     reopen: {
@@ -262,6 +271,8 @@ function WindowMenuItem({ task }: { task: TaskSummary }) {
   const selectedTaskId = useSelectedTaskId();
   const inWindow = expanded && selectedTaskId === task.id;
   const shortcut = useShortcutLabel("panel.expand");
+  // Every task is in the window there, and there is nothing to dock to.
+  if (useIsMobile()) return null;
   return (
     <MenuItem
       onClick={() => {

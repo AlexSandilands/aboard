@@ -43,7 +43,7 @@ files under each app.
 
 - [Installing and the first run](guide/install.md): where the server runs (this computer, the cloud, somewhere else), and `setup` on a machine without the app
 - [Installing on Arch Linux](guide/arch-linux.md): the install script, what it does, doing it by hand
-- [Using the board](guide/using-the-board.md): plans, closing, links, labels, layout, shortcuts
+- [Using the board](guide/using-the-board.md): the list, phones, plans, closing, links, labels, layout, shortcuts
 - [Several boards](guide/boards.md): making, switching, archiving and deleting boards, moving a project to another, and how agents find the right one
 - [Settings](guide/settings.md): the settings page, its groups and how to get to them
 - [Recurring tasks](guide/recurring-tasks.md): tasks made on a schedule
@@ -75,6 +75,7 @@ files under each app.
 - [Bringing boards into Cortex](features/board-moves.md): the old board server's boards from its folder; board files, export and import
 - [Moving the server](features/server-moves.md): the whole Cortex to another machine or an installed Cortex, re-pointing runners, rolling back and moving back
 - [Board and panel layout](features/board-layout.md): collapsible columns and panel sections, links on cards, the settings page
+- [List view](features/list-view.md): the board's tasks as a table on a computer and a page per status on a phone
 - [Setup guide](features/setup-guide.md): what a new user sets up, run again from Settings, and the marks on what is missing
 - [Board filters and saved views](features/saved-views.md): filters as URL params, matching, named views kept on the server
 - [GitHub PRs](features/github-prs.md): live PR state and merging, on github.com and Enterprise hosts

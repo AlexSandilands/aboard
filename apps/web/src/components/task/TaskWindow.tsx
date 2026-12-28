@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { AppRouteModal } from "~/components/layout/AppRouteModal";
+import { useIsMobile } from "~/hooks/useMediaQuery";
 import { cardZoomTarget, noteTaskDocked, panelZoomTarget, takeWindowSource, type WindowZoom } from "~/lib/windowZoom";
 import { TaskPanelContent } from "./TaskPanel";
 import { closeTaskWindow, dockTaskWindow, resetTaskWindowLeave, taskWindowLeaveCloses } from "./taskWindowExit";
@@ -10,6 +11,8 @@ import { closeTaskWindow, dockTaskWindow, resetTaskWindowLeave, taskWindowLeaveC
  * (`onDocked`); its Close button closes the task. Esc and a press on the backdrop go back where the task came from:
  * docked when a panel was open as it was opened, otherwise closed onto its card (`taskHomeIsPanel`). The docked panel
  * stays behind the window at its width, with a placeholder (see `TaskPanel`), unless the task came from the board.
+ *
+ * On a phone it is where every task opens (`useTaskExpanded`): it fills the screen, and has nothing to dock to.
  *
  * The window grows out of where it was opened from, the docked panel or the task's card (recorded by the way in:
  * `noteWindowSource`), and shrinks into the panel when it docks or onto the card when the task closes
@@ -36,6 +39,7 @@ export function TaskWindow({
       if (focused instanceof HTMLElement && contents?.contains(focused)) focused.blur();
     };
   }, []);
+  const phone = useIsMobile();
   const zoom = useMemo<WindowZoom>(
     () => ({
       // No recorded source is a window restored, which fades.
@@ -63,7 +67,7 @@ export function TaskWindow({
           key={taskId}
           taskId={taskId}
           layout="window"
-          onDock={() => void dockTaskWindow()}
+          onDock={phone ? undefined : () => void dockTaskWindow()}
           onClose={() => void closeTaskWindow()}
         />
       </div>

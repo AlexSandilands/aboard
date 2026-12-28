@@ -211,7 +211,7 @@ export function TaskPanelContent({
   layout?: TaskPanelLayout;
   onClose: () => void;
   /** The window's Dock button. */
-  onDock?: () => void;
+  onDock?: (() => void) | undefined;
 }) {
   const detail = useTaskDetail(taskId);
   useTaskView(taskId, detail.data?.links.some((l) => l.kind === "pr" && l.ref !== null) ?? false);

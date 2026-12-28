@@ -1,4 +1,5 @@
 import type { AppSettings, Project, T3IntegrationStatus } from "@repo/contracts";
+import type { TasksView } from "~/components/list/list.logic";
 import { createContext, use, type RefObject } from "react";
 
 /**
@@ -6,6 +7,8 @@ import { createContext, use, type RefObject } from "react";
  * cards only re-render when their own task object or selection changes.
  */
 export interface BoardContextValue {
+  /** Which view the cards are in. In the list a moved task goes out of sight, so its menu says where it went. */
+  view: TasksView;
   /**
    * Opens the panel for a card the pointer is on, so the board stays where it is. Given the click, an Alt+click opens
    * the task window and a double-click's second click expands the task the first opened (see `cardClickOpens`).

@@ -9,6 +9,7 @@ import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { useToday } from "~/hooks/useClock";
 import { useReadOnly } from "~/state/connection";
 import { useUpdateTask } from "~/state/mutations";
 import { useBoardPick } from "~/state/ui";
@@ -20,7 +21,6 @@ import { MachineNeedLine, MachineNumber, MovingLine } from "~/components/task/Ru
 import { placementOf, type Placement } from "~/components/task/runOn.logic";
 import { useFleetSelect } from "~/state/fleet";
 import { Spinner } from "~/components/ui/spinner";
-import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { AttentionIcon } from "./attention";
 import { attentionLabel, PRIORITY_ROW_ID, screenshotsLabel, ticketKeys, topAttention } from "./board.logic";
@@ -28,6 +28,7 @@ import { useBoardContext } from "./BoardContext";
 import { isPickClick, isWindowPress } from "./boardSelection.logic";
 import { CardContextMenu } from "./CardContextMenu";
 import { blockedLabel } from "./dependencies.logic";
+import { Elapsed } from "./Elapsed";
 import { CardLinks, chipClassName, hasCardLinks, linkHandlers, PrStatusChip } from "./CardLinks";
 import { cardLinks } from "./cardLinks.logic";
 import { canStartT3Thread, showHandoffActions } from "~/components/handoff/handoff.logic";
@@ -151,7 +152,7 @@ export const TaskCardContent = memo(function TaskCardContent({
           className="ml-auto shrink-0 tabular-nums text-secondary-label"
           title={new Date(task.updatedAt).toLocaleString()}
         >
-          {formatElapsedDurationLabel(task.updatedAt)}
+          <Elapsed since={task.updatedAt} />
         </span>
         {archivable && task.kind !== "epic" && !task.archivedAt ? <PriorityButton task={task} /> : null}
         {archivable && task.status === "done" && !task.archivedAt ? <ArchiveButton task={task} /> : null}
@@ -237,15 +238,16 @@ function ScreenshotsMark({ task }: { task: TaskSummary }) {
 }
 
 /** The due date, only when one is set: muted until it is due today (amber) or overdue (red). Never on Done cards. */
-function DueChip({ dueDate }: { dueDate: string }) {
-  const state = dueStateOf(dueDate);
+export function DueChip({ dueDate }: { dueDate: string }) {
+  const today = useToday();
+  const state = dueStateOf(dueDate, today);
   return (
     <span
       title={`${dueStateText(state)}: ${dueDate}`}
       className={cn("shrink-0 tabular-nums text-2xs", dueStateClassName(state), state !== "later" && "font-medium")}
     >
       <span className="sr-only">{dueStateText(state)} </span>
-      {dueDateLabel(dueDate)}
+      {dueDateLabel(dueDate, today)}
     </span>
   );
 }
@@ -340,7 +342,7 @@ export function ArchiveButton({ task }: { task: TaskSummary }) {
 }
 
 /** Muted "Done by #4" / "Duplicate of #4" / "Won't do" on closed cards; the number opens the delivering task. */
-function ResolutionChip({ task }: { task: TaskSummary }) {
+export function ResolutionChip({ task }: { task: TaskSummary }) {
   const { revealTask } = useBoardContext();
   const label = resolutionLabel(task);
   if (!label) return null;

@@ -5,6 +5,7 @@ import { AttentionSection } from "./AttentionSection";
 import { ProjectsSection } from "./ProjectsSection";
 import { SidebarBrandRow } from "./SidebarBrandRow";
 import { SidebarFooterMenu } from "./SidebarFooterMenu";
+import { SidebarPhoneActions } from "./SidebarPhoneActions";
 import { SidebarSearchHeader } from "./SidebarSearchHeader";
 import { ViewsSection } from "./ViewsSection";
 
@@ -24,6 +25,7 @@ export function AppSidebar() {
       >
         {board ? (
           <>
+            <SidebarPhoneActions />
             <AttentionSection tasks={board.tasks} projects={board.projects} />
             <ViewsSection />
             <ProjectsSection board={board} />

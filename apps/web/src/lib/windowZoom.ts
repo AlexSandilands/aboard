@@ -1,3 +1,4 @@
+import { isMobileNow } from "~/hooks/useMediaQuery";
 import {
   homeIsPanel,
   homeOnTaskOpened,
@@ -79,9 +80,12 @@ export function noteTaskDocked(taskId: string) {
   home = { taskId, panel: true };
 }
 
-/** Whether `taskId`'s window goes back to the docked panel; a task with no record (a restored URL) does. */
+/**
+ * Whether `taskId`'s window goes back to the docked panel; a task with no record (a restored URL) does. Never on a
+ * phone, which has no docked panel.
+ */
 export function taskHomeIsPanel(taskId: string): boolean {
-  return homeIsPanel(home, taskId);
+  return !isMobileNow() && homeIsPanel(home, taskId);
 }
 
 /** The docked panel, when it is open (not sliding out). */

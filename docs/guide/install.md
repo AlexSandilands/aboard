@@ -42,7 +42,7 @@ through what that needs:
 3. **Projects**: the folders you work in, or their repositories' addresses.
 4. **Sail**, if you chose **Sail does**: what it may do by itself, and how many agents work at once.
 
-You can skip any step and close the guide at any time. While much is missing, the board's top bar has a **Set up** button;
+You can skip any step and close the guide at any time. While much is missing, the board's top bar (the sidebar on a phone) has a **Set up** button;
 its × removes it for good. To run the guide again, or to change who starts your agents, open **Settings → General**.
 
 ### Choosing again

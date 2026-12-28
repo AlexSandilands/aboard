@@ -1,4 +1,5 @@
 import { closeAppWindow } from "~/components/layout/AppRouteModal";
+import { isMobileNow } from "~/hooks/useMediaQuery";
 import { taskHomeIsPanel } from "~/lib/windowZoom";
 import { leaveCloses } from "~/lib/windowZoom.logic";
 
@@ -26,9 +27,9 @@ export const closeTaskWindow = (): boolean => leave("close");
 
 /**
  * Docks the open task from the task window, after the window has animated out: its Dock button, the menu's Dock to
- * the side and `panel.expand`. False when no window is open.
+ * the side and `panel.expand`. False when no window is open, and on a phone, which has no side to dock to.
  */
-export const dockTaskWindow = (): boolean => leave("dock");
+export const dockTaskWindow = (): boolean => !isMobileNow() && leave("dock");
 
 /** Whether leaving `taskId`'s window now closes the task rather than docking it. */
 export const taskWindowLeaveCloses = (taskId: string): boolean => leaveCloses(leaving, taskHomeIsPanel(taskId));

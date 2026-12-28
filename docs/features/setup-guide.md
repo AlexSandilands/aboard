@@ -71,8 +71,8 @@ after it.
 - **Settings › General › Setup**: Start, Continue or Open the guide, and **Change** for the path. Settings search finds both
   rows, and the command palette has **Open the setup guide**.
 - **A button in the board's top bar** while two or more steps are missing, Backup not counted: **Set up**, and **Finish
-  setup** once a path was chosen. Its × is for good. On a phone it always says Set up, and under 22rem it is left out, as it
-  would push the filter and the search off the screen.
+  setup** once a path was chosen. Its × is for good. Where an open task or a small window leaves the bar no room it is
+  left out. A phone has it as a row in the sidebar (`SidebarPhoneActions`); both read `useSetUpSuggestion`.
 
 Only a device that [can manage Cortex](cortex.md#who-can-manage-cortex) has any of this, and not on an archived board.
 
