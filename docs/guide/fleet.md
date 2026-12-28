@@ -13,16 +13,26 @@ brings its own Node.
 A machine always connects to the board, never the other way round, so it works from anywhere: a board
 [in the cloud](hosting.md), a laptop that comes and goes, a computer behind a router.
 
-1. Click **Add machine**. The window makes a code for the machine.
-2. On the machine, run the first command it shows, which installs the runner as a background service. Skip it if the
-   runner is there already.
-3. On the machine, run the second command, which has your code in it:
-
-   ```sh
-   aboard-server connect https://<the board's address> K7P4-9QXM
-   ```
+1. Click **Add machine**. The window shows one line, with a code for the machine in it.
+2. Paste the line in a terminal on the machine, or over SSH. It installs the runner as a background service and connects
+   it.
 
 The window then says which machine has joined. Not the one you meant? Click **Remove** there.
+
+You can paste it on a machine that has the runner already: it connects that one and ends nothing that runs on it. A runner
+older than the board then [updates](#version-and-updates) once its runs have finished. One from before 0.17 has to update
+before it can connect, so with runs going on there, the line asks you to paste it again later. When a machine can't join, because it runs its own board or works for another server, the line says so, says
+how to end that, and installs nothing. A machine that already works for this server, at another of its addresses or for
+another of its boards, needs no code: the line says so, or starts its runner if none is running there. If something fails
+before the code is used, put it right and paste the same line again; the line says when you need a new code.
+
+**Already installed?** in the window has a shorter command, for a machine with the runner:
+
+```sh
+aboard-server connect https://<the board's address> K7P4-9QXM
+```
+
+It also has the code by itself, for a command that asks for it, such as `aboard-server setup`.
 
 **In the desktop app**, showing a board that runs elsewhere, the page asks **Run agents on this computer too?** at the top:
 click **Use this computer**, and the app asks you before this computer joins. A computer works for one Cortex at a time.
@@ -35,7 +45,7 @@ network.
 
 - The code works once, for ten minutes. **New code** gives you another, which cancels the last. Closing the window
   cancels it too, so keep it open until the machine has joined.
-- To type the code yourself, leave it out: the command asks for it.
+- To type the code yourself, leave it out of `aboard-server connect`: the command asks for it.
 - `aboard-server connect status` says how the connection is, and `aboard-server connect stop` ends it. To cut a machine
   off from the board's side, remove it from the Fleet.
 - `aboard-server share-sessions off` keeps the transcripts of the machine's agent sessions on it, whatever the board's
@@ -56,7 +66,7 @@ it for you. There are two ways:
   do nothing else: the page and the API stay closed to them.
 - **Over https:** put a proxy in front of the board that forwards only `/fleet/connect` and `/fleet/join` (under the board's
   address on a server with several boards, such as `/b/main/fleet/join`; the window names them), and enter
-  its address in Add machine's address field, which the command then uses.
+  its address in Add machine's address field, which the line then uses.
 
 Plain `http` is refused on an ordinary home network, since the machine's credential would travel in the open.
 

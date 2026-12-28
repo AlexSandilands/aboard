@@ -3,7 +3,9 @@
 import {
   FLEET_CONNECT_PATH,
   FLEET_JOIN_PATH,
-  SERVER_LAUNCHER_NAME,
+  runnerConnectCommand,
+  runnerInstallCommand,
+  type FleetResponse,
   type JoinAddress,
   type JoinCodeStatus,
   type Machine,
@@ -57,8 +59,6 @@ export function joinUrlFrom(typed: string): string | null {
   }
 }
 
-export const connectCommand = (url: string, code: string): string => `${SERVER_LAUNCHER_NAME} connect ${url} ${code}`;
-
 /**
  * Whether a code would be of use: the board has to answer at the address. One that listens on its own computer only
  * still does through an https address put in front of it.
@@ -89,12 +89,27 @@ export const proxyPaths = (base: string): [string, string] => [
   `${base}${FLEET_JOIN_PATH}`,
 ];
 
-/** The command to run on the machine: only with a code, at an address it can reach (`canJoinAt`). */
-export function joinCommand(
+export interface JoinCommands {
+  /** Installs the runner where it is missing, and joins. Null for a server with no release to install: run from source. */
+  install: string | null;
+  /** Joins a machine that has the runner. */
+  connect: string;
+}
+
+/** The commands to run on the machine: only with a code, at an address it can reach (`canJoinAt`). */
+export function joinCommands(
   url: string | null,
-  address: JoinAddress,
+  fleet: Pick<FleetResponse, "joinAddress" | "version" | "releaseAvailable" | "releaseUrl">,
   code: { code: string } | null,
   base: string,
-): string | null {
-  return code && canJoinAt(url, address) ? connectCommand(`${url}${base}`, code.code) : null;
+): JoinCommands | null {
+  if (!code || !canJoinAt(url, fleet.joinAddress)) return null;
+  const join = { url: `${url}${base}`, code: code.code };
+  return {
+    install: fleet.releaseAvailable
+      ? // The server's version, not this page's: a tab stays open across an update of the server.
+        runnerInstallCommand(fleet.version, { baseUrl: fleet.releaseUrl, join })
+      : null,
+    connect: runnerConnectCommand(join),
+  };
 }

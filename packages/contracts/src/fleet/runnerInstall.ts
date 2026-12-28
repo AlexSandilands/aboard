@@ -32,7 +32,20 @@ export function serverPlatformOf(platform: string, arch: string): ServerPlatform
   return isServerPlatform(name) ? name : null;
 }
 
-/** The one-line command that installs a runner by hand on a machine, which then joins a board with a code. */
+/** One word to a POSIX shell, whatever it holds; a plain one stays as it is, so the usual command reads cleanly. */
+export const shellWord = (value: string): string =>
+  /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+
+/** A board's address, as the machine reaches it, and a join code from its Add machine window. */
+export interface JoinTarget {
+  url: string;
+  code: string;
+}
+
+/**
+ * The one-line command that installs a runner on a machine. With `join` it joins that board too, or only joins where a
+ * runner is there already; without, the machine joins afterwards with `connect` (`runnerConnectCommand`).
+ */
 export function runnerInstallCommand(
   version: string,
   options: {
@@ -40,22 +53,46 @@ export function runnerInstallCommand(
     baseUrl?: string | null;
     /** Set for the script, whose service keeps the variables it is installed with and goes back to the defaults of the rest. */
     env?: Record<string, string>;
+    join?: JoinTarget;
   } = {},
 ): string {
-  // One word to the shell, whatever the URL holds; a plain one stays as it is, so the usual command reads cleanly.
-  const word = (value: string) => (/^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`);
-  const base = options.baseUrl || serverReleaseBaseUrl(version) || "<release URL>";
-  // The script must be told too, or it would download the tarball from GitHub.
-  const args = options.baseUrl ? ["--base-url", word(options.baseUrl)] : [];
-  const script = word(`${base}/${RUNNER_INSTALL_SCRIPT}`);
-  const env = Object.entries(options.env ?? {}).map(([name, value]) => `${name}=${word(value)} `);
+  const { baseUrl, join } = options;
+  const base = baseUrl || serverReleaseBaseUrl(version) || "<release URL>";
+  const args = [
+    // The script must be told too, or it would download the tarball from GitHub.
+    ...(baseUrl ? ["--base-url", shellWord(baseUrl)] : []),
+    ...(join ? ["--join", shellWord(join.url), shellWord(join.code)] : []),
+  ];
+  const script = shellWord(`${base}/${RUNNER_INSTALL_SCRIPT}`);
+  const env = Object.entries(options.env ?? {}).map(([name, value]) => `${name}=${shellWord(value)} `);
   return `curl -fsSL ${script} | ${env.join("")}sh${args.length > 0 ? ` -s -- ${args.join(" ")}` : ""}`;
 }
+
+/** The command that joins a machine to a board where the runner is installed already. */
+export const runnerConnectCommand = ({ url, code }: JoinTarget): string =>
+  `${SERVER_LAUNCHER_NAME} connect ${shellWord(url)} ${shellWord(code)}`;
+
+/**
+ * The launcher's command `install-runner.sh --join` leaves the decisions to (apps/server/src/osService/joinHere.ts):
+ * `--check <url>` says whether this computer may join, changing nothing, and `<url> <code>` joins it. With
+ * `JOIN_ONLY_FLAG` first it never installs: the release that runs it is deleted afterwards.
+ */
+export const JOIN_HERE_COMMAND = "join-here";
+export const JOIN_ONLY_FLAG = "--only";
+/** The script's `--port`: apart from the shell's variable, which gives way to the port an installed service has. */
+export const JOIN_PORT_FLAG = "--port";
+
+/** What its `--check` exits with where a runner runs that isn't the service's: that one joins, and nothing is installed. */
+export const JOIN_ONLY_EXIT_CODE = 3;
 
 /**
  * `install-runner.sh` for `version`: downloads that release's tarball for the machine it runs on, checks it against
  * the release's checksums, unpacks it under `~/.local/share/<id>-server/releases/`, points `current` and
  * `~/.local/bin/<id>-server` at it, installs the background service and says how to join a board.
+ *
+ * With `--join` it joins the board as well, and is for a computer in any state: it downloads and checks the release, asks
+ * it whether this computer may join (nothing is changed when it may not), installs what is missing and joins last, so
+ * that the code is only used once everything else has worked.
  *
  * POSIX sh, and safe to pipe into `sh`: nothing in it reads stdin. Running it again installs over what is there, so
  * it is also how a runner is updated by hand.
@@ -67,16 +104,22 @@ export function runnerInstallScript(version: string): string {
 #   --version <v>     the release to install (default ${version})
 #   --base-url <url>  where the release files are, instead of GitHub
 #   --port <n>        the port the runner listens on, on this machine only
+#   --join <url> <code>  join the board at that address too, with a code from its Add machine window
 set -eu
 
 version="${version}"
 base_url=""
 port=""
+join_url=""
+join_code=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --version) version="$2"; shift 2 ;;
     --base-url) base_url="$2"; shift 2 ;;
     --port) port="$2"; shift 2 ;;
+    --join)
+      if [ $# -lt 3 ] || [ -z "$2" ] || [ -z "$3" ]; then echo "--join needs the board's address and a code." >&2; exit 2; fi
+      join_url="$2"; join_code="$3"; shift 3 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -105,10 +148,11 @@ export PATH
 name="${launcher}-$version-$platform"
 root="\${XDG_DATA_HOME:-$HOME/.local/share}/${launcher}"
 bin="$HOME/.local/bin"
-mkdir -p "$root/releases" "$bin"
+mkdir -p "$root/releases"
 
 # Migrations only go forward: a runner already here on a newer version is never moved back, by a board or by hand.
 installed=""
+keep=""
 if [ -x "$root/current/bin/${launcher}" ]; then
   installed="$("$root/current/bin/${launcher}" --version 2>/dev/null </dev/null | head -n 1)" || installed=""
 fi
@@ -124,12 +168,19 @@ if [ -n "$installed" ] && [ "$installed" != "$version" ]; then
     split(x[2], r, "."); split(y[2], s, ".")
     if (x[2] != "" && y[2] != "" && r[1] == s[1] && r[2] + 0 > s[2] + 0) print 1; else print 0
   }')"
-  if [ "$newer" = 1 ]; then
+  if [ "$newer" = 1 ] && [ -n "$join_url" ]; then
+    echo "The runner on this machine is on $installed, newer than $version, so it is kept."
+    keep=1
+  elif [ "$newer" = 1 ]; then
     fail "The runner on this machine is on $installed, newer than $version, and a runner is never moved back a version. Update the board instead."
   fi
 fi
 
-if [ -x "$root/releases/$name/bin/${launcher}" ]; then
+release="$root/releases/$name"
+fresh=""
+if [ -n "$keep" ]; then
+  release="$root/current"
+elif [ -x "$release/bin/${launcher}" ]; then
   echo "${BRAND.name} runner $version is already downloaded."
 else
   tmp="$(mktemp -d "$root/releases/.download.XXXXXX")"
@@ -152,19 +203,48 @@ else
   mv "$tmp/$name" "$root/releases/$name"
   rm -rf "$tmp"
   trap - EXIT
+  fresh=1
+fi
+
+# Leaves no trace of a download that isn't going to be installed.
+undo() {
+  if [ -n "$fresh" ]; then rm -rf "$release"; fi
+  rmdir "$root/releases" "$root" 2>/dev/null || true
+}
+
+if [ -n "$join_url" ]; then
+  # Before anything is changed: the release says why this computer can't join, or that a runner is running here already
+  # which isn't the service's (the desktop app's): that one joins, and nothing is installed beside it.
+  answer=0
+  "$release/bin/${launcher}" ${JOIN_HERE_COMMAND} --check "$join_url" </dev/null || answer=$?
+  if [ "$answer" = ${JOIN_ONLY_EXIT_CODE} ]; then
+    answer=0
+    "$release/bin/${launcher}" ${JOIN_HERE_COMMAND} ${JOIN_ONLY_FLAG} "$join_url" "$join_code" </dev/null || answer=$?
+    undo
+    exit "$answer"
+  fi
+  if [ "$answer" != 0 ]; then
+    undo
+    fail "Nothing was installed, and the code wasn't used."
+  fi
 fi
 
 # \`current\` is what the service runs through, so an update only has to point it at another release.
-ln -sfn "releases/$name" "$root/current"
+mkdir -p "$bin"
+if [ -z "$keep" ]; then ln -sfn "releases/$name" "$root/current"; fi
 ln -sfn "$root/current/bin/${launcher}" "$bin/${launcher}"
 
 if [ -n "$port" ]; then
   ${brandEnv("PORT")}="$port"
   export ${brandEnv("PORT")}
 fi
+if [ -n "$join_url" ]; then
+  "$bin/${launcher}" ${JOIN_HERE_COMMAND} \${port:+${JOIN_PORT_FLAG} "$port"} "$join_url" "$join_code" </dev/null || exit 1
+  exit 0
+fi
 "$bin/${launcher}" service install </dev/null || fail "The runner is installed in $root, but its service didn't start."
 
-echo "The ${BRAND.name} runner is installed. To work for a board, choose Add machine there and run the"
-echo "${launcher} connect command it shows on this machine."
+echo "The ${BRAND.name} runner is installed. To work for a board, choose Add machine there and paste the line it"
+echo "shows on this machine."
 `;
 }

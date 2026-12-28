@@ -43,18 +43,19 @@ export async function runningServerUrl(homeDir: string): Promise<string | null> 
   return (await runningServer(homeDir))?.url ?? null;
 }
 
-/** The server running on `homeDir` and what its health says, or null. */
-export async function runningServer(homeDir: string): Promise<{ url: string; health: Health } | null> {
+/** The server running on `homeDir`, its process and what its health says, or null. */
+export async function runningServer(homeDir: string): Promise<{ url: string; pid: number; health: Health } | null> {
   let url: string;
+  let pid: number;
   try {
-    url = ServerFile.parse(JSON.parse(readFileSync(join(homeDir, SERVER_FILE), "utf8"))).url;
+    ({ url, pid } = ServerFile.parse(JSON.parse(readFileSync(join(homeDir, SERVER_FILE), "utf8"))));
   } catch {
     return null;
   }
   try {
     const res = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(2000) });
     const health = Health.safeParse(await res.json());
-    return health.success && health.data.id === BRAND.id ? { url, health: health.data } : null;
+    return health.success && health.data.id === BRAND.id ? { url, pid, health: health.data } : null;
   } catch {
     return null;
   }
