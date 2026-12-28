@@ -4,6 +4,7 @@ import {
   type BoardList,
   type TaskMoveInput,
   type TaskMovePreview,
+  type TaskMoveRequest,
   type TaskMoveResult,
 } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -62,7 +63,7 @@ export function MoveTasksDialog({
   // The projects there the user chose, by the project the tasks are in; the rest go into their match.
   const [into, setInto] = useState<Record<string, string>>({});
   const move = useMutation({
-    mutationFn: (input: TaskMoveInput) => api<TaskMoveResult>(TASK_MOVES_PATH, { body: input }),
+    mutationFn: (input: TaskMoveRequest) => api<TaskMoveResult>(TASK_MOVES_PATH, { body: input }),
     onSuccess: () => onMoved?.(),
   });
   const done = move.data;
@@ -177,7 +178,11 @@ export function MoveTasksDialog({
               <Button size="sm" variant="outline" disabled={move.isPending} onClick={onClose}>
                 Cancel
               </Button>
-              <Button size="sm" disabled={!ready} onClick={() => ready && move.mutate(input)}>
+              <Button
+                size="sm"
+                disabled={!ready}
+                onClick={() => ready && move.mutate({ ...input, assigned: shown.assigned })}
+              >
                 {move.isPending ? <Spinner className="size-3.5" /> : <ArrowRightLeftIcon />}
                 {move.isPending ? "Moving…" : single ? "Move task" : `Move ${name}`}
               </Button>

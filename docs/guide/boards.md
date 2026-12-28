@@ -113,6 +113,7 @@ To move one task, or a few, and leave their project where it is:
      move together are kept.
    - Its Sail flag is turned off, and no agent starts on it there until you approve it again.
    - A task set to run on a machine that may not run the other project follows that project's choice instead.
+   - A task with a target branch of its own loses it when the other project is of another repository.
 4. If something is in the way, it names the tasks, such as one an agent is working on. Nothing moves until all of them can.
 5. Click **Move**, then **Open** the board, or stay where you are.
 

@@ -1213,6 +1213,40 @@ describe("a moved project and the backup", () => {
     TIMEOUT.timeout,
   );
   it(
+    "names a task that moved twice by the number it has where it is now",
+    async () => {
+      const s = await cortexHere(quiet);
+      const main = s.host.defaultId();
+      const [b, c] = [(await s.add("B")).id, (await s.add("C")).id];
+      const A = ctxOf(s, main);
+      const { project, task } = seed(A);
+      const before = A.services.backup.dump();
+      // Each board has used more numbers than the one before it.
+      for (const [board, used] of [
+        [b, 5],
+        [c, 20],
+      ] as const) {
+        const { services } = ctxOf(s, board);
+        const general = services.projects.general().id;
+        for (let i = 0; i < used; i++) services.tasks.create({ projectId: general, title: "Mine" });
+      }
+      await moved(s, main, { projectId: project.id, to: { board: b } });
+      const onB = ctxOf(s, b).services.tasks.summary(task.id).number;
+      await moved(s, b, { projectId: project.id, to: { board: c } });
+      const onC = ctxOf(s, c).services.tasks.summary(task.id).number;
+      expect(onC).not.toBe(onB);
+      expect(A.services.backup.diff(before).tasks.find((t) => t.taskId === task.id)?.movedAway).toMatchObject({
+        board: { id: c, name: "C" },
+        toNumber: onC,
+        toNumberPrefix: "",
+      });
+      expect(() => A.services.backup.restoreTask(before, task.number, { actor: "user" })).toThrow(
+        `to the board "C", as #${onC}`,
+      );
+    },
+    TIMEOUT.timeout,
+  );
+  it(
     "doesn't restore a moved task while the board it went to can't be read: it may be there",
     async () => {
       const s = await cortexHere(quiet);
@@ -1591,6 +1625,30 @@ describe("a move the server stopped in", () => {
       TIMEOUT.timeout,
     );
   }
+
+  it(
+    "keeps the project locked when its board is archived and restored before the move ends",
+    async () => {
+      const s = await cortexHere(quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const { project, task } = seed(A);
+      A.db.exec("CREATE TRIGGER stuck BEFORE DELETE ON projects BEGIN SELECT RAISE(ABORT, 'disk is full'); END");
+      expect((await move(s, main, { projectId: project.id, to: { board: personal } })).status).toBe(500);
+      A.db.exec("DROP TRIGGER stuck");
+      await s.host.archive(main);
+      await s.host.restore(main);
+      const { services } = ctxOf(s, main);
+      expect(() => services.tasks.update(task.id, { title: "Lost?" }, "user")).toThrow(/being moved to "Personal"/);
+      expect(() => services.tasks.create({ projectId: project.id, title: "Lost?" })).toThrow(/being moved/);
+
+      const again = await s.restart(quiet);
+      expect(count(ctxOf(again, main).db, "SELECT count(*) AS n FROM projects WHERE id = ?", project.id)).toBe(0);
+      expect(ctxOf(again, personal).services.tasks.summary(task.id).title).toBe("Build it");
+    },
+    TIMEOUT.timeout,
+  );
 
   it(
     "keeps the old board's copy locked while a stopped move waits for the other board, and loses nothing",

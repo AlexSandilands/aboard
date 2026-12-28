@@ -30,6 +30,16 @@ export function pointerOf(db: Db, ref: string): MovedAway | null {
       | undefined;
     if (row) break;
   }
+  // The number a machine had given it before that, which names nothing else here.
+  for (const { prefix, number } of row ? [] : parseTaskNumberRef(text)) {
+    if (!prefix) continue;
+    row = db
+      .prepare(
+        `SELECT * FROM moved_tasks WHERE json_extract(alias_json, '$.numberPrefix') = ? AND json_extract(alias_json, '$.number') = ?`,
+      )
+      .get(prefix, number) as PointerRow | undefined;
+    if (row) break;
+  }
   return row ? pointerFrom(row) : null;
 }
 

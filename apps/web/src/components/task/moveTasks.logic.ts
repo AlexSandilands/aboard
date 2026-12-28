@@ -108,6 +108,10 @@ export function previewNotes(preview: TaskMovePreview): MoveNote[] {
       rows: preview.sailFlagsOff.map(rowOf),
     },
     {
+      title: `${count(preview.branchesCleared.length, "task")} ${preview.branchesCleared.length === 1 ? "loses its" : "lose their"} target branch, as the project there isn't of the same repository.`,
+      rows: preview.branchesCleared.map(({ task, branch }) => ({ ...rowOf(task), detail: branch })),
+    },
+    {
       title: `${count(preview.machinesCleared.length, "task")} can't run on ${preview.machinesCleared.length === 1 ? "its" : "their"} machine there, and ${preview.machinesCleared.length === 1 ? "follows the project's choice" : "follow their project's choice"}.`,
       rows: preview.machinesCleared.map(rowOf),
     },

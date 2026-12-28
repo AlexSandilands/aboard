@@ -20,6 +20,8 @@ export interface NumberChoice {
   number: number;
   /** Set when the task's number was taken there: what it was where it came from. */
   movedFrom: MovedFrom | null;
+  /** It was on that board before, and gets the number it had there. */
+  back: boolean;
 }
 
 export interface MovePlan {
@@ -138,10 +140,12 @@ function numbersFor(
   const ids = JSON.stringify(tasks.map((t) => String(t.id)));
   // A pointer this board kept when the task left it before: its number here is its own again.
   const back = new Map(
-    all(target, `SELECT task_id, number, number_prefix FROM moved_tasks WHERE task_id ${IN}`, ids).map((p) => [
-      String(p.task_id),
-      { prefix: String(p.number_prefix), number: Number(p.number) },
-    ]),
+    all(target, `SELECT task_id, number, number_prefix, alias_json FROM moved_tasks WHERE task_id ${IN}`, ids).map(
+      (p) => [
+        String(p.task_id),
+        { prefix: String(p.number_prefix), number: Number(p.number), alias: movedFromOf(p.alias_json) },
+      ],
+    ),
   );
   const taken = new Set(
     [
@@ -166,8 +170,8 @@ function numbersFor(
 
   const numbers = new Map<string, NumberChoice>();
   const machineCounters = new Map<string, number>();
-  const keep = (id: string, prefix: string, number: number, movedFrom: MovedFrom | null) => {
-    numbers.set(id, { prefix, number, movedFrom });
+  const keep = (id: string, prefix: string, number: number, movedFrom: MovedFrom | null, returns = false) => {
+    numbers.set(id, { prefix, number, movedFrom, back: returns });
     taken.add(`${prefix}#${number}`);
     if (prefix) machineCounters.set(prefix, Math.max(machineCounters.get(prefix) ?? 0, number));
   };
@@ -179,9 +183,9 @@ function numbersFor(
     if (before && !taken.has(`${before.prefix}#${before.number}`)) {
       const same = before.prefix === prefix && before.number === number;
       // Back where it was renumbered from: it says nothing of the board between.
-      keep(id, before.prefix, before.number, same ? movedFromOf(task) : null);
+      keep(id, before.prefix, before.number, before.alias ?? (same ? cameFrom(task) : null), true);
     } else if (free(prefix, number) && (prefix === "" || samePrefix(prefix))) {
-      keep(id, prefix, number, movedFromOf(task));
+      keep(id, prefix, number, cameFrom(task));
     } else {
       later.push(task);
     }
@@ -203,10 +207,17 @@ function numbersFor(
 }
 
 /** What a task already said of where it was renumbered from, kept while its number stays. */
-function movedFromOf(task: Row): MovedFrom | null {
-  if (typeof task.moved_from_json !== "string") return null;
+function cameFrom(task: Row): MovedFrom | null {
+  const from = movedFromOf(task.moved_from_json);
+  // A number a machine gave it on the board it leaves names it there only: that board's pointer keeps it.
+  return from?.sameBoard ? null : from;
+}
+
+/** A `moved_from_json`, read. */
+export function movedFromOf(json: Row[string] | undefined): MovedFrom | null {
+  if (typeof json !== "string") return null;
   try {
-    return JSON.parse(task.moved_from_json) as MovedFrom;
+    return JSON.parse(json) as MovedFrom;
   } catch {
     return null;
   }

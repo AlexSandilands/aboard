@@ -213,6 +213,8 @@ export interface ProjectsService {
   lockForMove(id: string, why: string | null): void;
   /** Why it, or a task of it, is on its way to another board; null when neither is. */
   lockedForMove(id: string): string | null;
+  /** Whether the whole project is on its way, so nothing can be put into it: it can when only tasks of it are. */
+  movingAway(id: string): boolean;
   /**
    * While single tasks move to another board (ADR 0059), every change to them is refused with `why`, their trash, purge
    * and move to another project too; null, for the same move, lets them through again. The move writes past it.

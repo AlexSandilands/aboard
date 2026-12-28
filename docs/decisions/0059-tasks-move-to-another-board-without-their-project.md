@@ -39,6 +39,7 @@ The owner wants to move one task, or several picked cards at once.
 | Its epic                                                      | An epic is within a project, which stays                                                                                   |
 | Blocks, blocked by and closed by, with tasks that stay        | Links don't cross boards (0040). They are kept between tasks that move together                                            |
 | Its Sail flag, and its approval                               | A yes is for a task in its project (`services/approvals.ts`), and an agent mustn't start in another one on the strength of it |
+| Its target branch, when the project there is of another repository | The branch is of the repository the task leaves                                      |
 | Its machine, when that machine may not run the project there  | The project's choice there counts instead                                                                                  |
 
 The dialog says each before the move, and the Logbooks of the task and of the tasks it was linked with say it after. A task
@@ -48,6 +49,10 @@ that stays and loses a blocker that isn't done loses its Sail flag, as with a pr
 
 What stands in a project's way (0040), looked at for the chosen tasks only. An epic, an archived task and one in the trash are refused as well: an epic
 means its tasks, and the other two aren't on the board to be picked. The app leaves them out of a pick and says how many.
+
+So is a project there that is itself being moved away by an unfinished move, since what is put into it would stay behind, and
+a move whose tasks would now go somewhere else than the owner was shown: a match is looked up again as the move runs, and what
+the owner said yes to is the project they saw.
 
 ### One code path
 

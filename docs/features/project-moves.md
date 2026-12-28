@@ -56,8 +56,10 @@ left out and counted, as the other bulk items do.
    the same id, the same repository, or General for General. Without a match the owner has to choose, and the move waits for it.
 3. **Preview**, from `POST /api/task-moves/preview`, asked again on every choice: what stands in the way, the new numbers (and the
    old ones a returning task gets back), the epics they leave, the links with tasks that stay, the Sail flags that go off, the
-   machines cleared, and what machines hold.
-4. **Move** runs `POST /api/task-moves`. The dialog then gives each new number, with **Open it on <board>**. The pick is
+   target branches lost, the machines cleared, and what machines hold. A board with no project in use can't take them, which it says.
+4. **Move** runs `POST /api/task-moves` with the preview's `assigned`, which says which project each task leaves and goes
+   into. Matches are looked up again as the move runs, so when another tab has changed a project's repository or a task's
+   project since, the move is refused and the dialog asks for the preview again. The dialog then gives each new number, with **Open it on <board>**. The pick is
    cleared, and a panel that was open on a moved task shows the moved notice.
 
 At most 500 tasks go in one move (`TASK_MOVE_MAX`).
@@ -70,6 +72,7 @@ What differs from a project's move:
 | Epic            | Dropped                                                                                                                    |
 | Links           | Dropped with every task that stays, those of the same project too, and kept between tasks that move together                |
 | Sail            | The flag goes off on every one, and each needs [approval](cortex.md#approval) again                                        |
+| Target branch   | Kept when the project there is of the same repository, else cleared (`branchesCleared`)                                     |
 | Machine choice  | Kept when that machine may run the project there, else cleared to the project's choice (`machinesCleared`)                 |
 | PR reviews      | `repo_pr_reviews` stay with the project, which goes on reviewing those pull requests                                       |
 | Place           | The end of their columns, in the order they had                                                                            |
@@ -108,7 +111,9 @@ keeps the old one in `tasks.moved_from_json` (`TaskSummary.movedFrom`):
 - `get_task` says "Was #12 on the board "Main" until it moved here with its project on …";
 - the command palette finds it by the old number.
 
-A task moving back to a board it left gets its number there again. Text that mentions numbers isn't rewritten.
+A task moving back to a board it left gets its number there again. A machine's number that a migration into Cortex replaced
+(`movedFrom.sameBoard`, `#E7`) belongs to the board it was made on: it stays there with the pointer (`moved_tasks.alias_json`),
+where it leads to the task, doesn't go along to the other board, and is the task's again when it comes back. Text that mentions numbers isn't rewritten.
 
 ### What the old board keeps
 
@@ -156,7 +161,8 @@ steps and how a start after a crash finishes or undoes a move. For single tasks,
 (`task_ids_json`), and a start looks at those tasks only. While a project moves it is read-only
 (`services.projects.lockForMove`): nothing changes it or its tasks, and none of its tasks is trashed, purged or put in
 another project. A second move of it is refused. A move a start can't settle (the other board can't be opened, or
-finishing it fails) leaves the project read-only on the old board until a later start does. A stopped move whose old
+finishing it fails) leaves the project read-only on the old board until a later start does, also when that board is archived and
+restored meanwhile (`holdUnfinished`). Nothing can be moved into such a project (`movingAway`): it would never leave with it. A stopped move whose old
 board has more of the project's tasks than the new board received is kept open, and the project locked, rather than
 removing tasks that never moved. Either way the lock's message says the way out: start the server with both boards
 open, or keep the old board's copy by deleting the project on the new board (or the new board itself) and starting

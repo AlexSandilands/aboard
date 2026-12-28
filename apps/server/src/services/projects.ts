@@ -808,6 +808,7 @@ export function createProjectsService(
       else locked.set(id, { why, tasks: new Set(repos.tasks.idsForProject(id)) });
     },
     lockedForMove: lockOn,
+    movingAway: (id) => locked.has(id),
     lockTasksForMove(moveId, taskIds, why) {
       if (why === null) lockedTasks.delete(moveId);
       else lockedTasks.set(moveId, { why, tasks: new Set(taskIds) });

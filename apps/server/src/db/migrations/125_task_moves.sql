@@ -6,3 +6,7 @@ ALTER TABLE project_moves ADD COLUMN task_ids_json TEXT;
 
 -- Set for a task that moved without its project, which stayed here.
 ALTER TABLE moved_tasks ADD COLUMN alone INTEGER NOT NULL DEFAULT 0 CHECK (alone IN (0, 1));
+
+-- The number a machine had given the task before a migration into Cortex (`moved_from_json` with `sameBoard`), as it was
+-- here: `#E7` in a note or commit of this board still finds it, and it is the task's again when it comes back.
+ALTER TABLE moved_tasks ADD COLUMN alias_json TEXT;

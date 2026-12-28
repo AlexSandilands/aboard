@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import { cp } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -17,11 +17,13 @@ import {
   type RepositoryElsewhere,
   type TaskMoveInput,
   type TaskMovePreview,
+  type TaskMoveRequest,
   type TaskMoveResult,
 } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import type { BoardHost } from "../boards/host.ts";
 import { openDatabase, transaction, type Db } from "../db/database.ts";
+import type { ProjectMoveRecord } from "../db/repos/projectMoves.ts";
 import { AppError } from "../errors.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { collectProject, collectTasks, named, type MovingRows, type Row } from "./collect.ts";
@@ -58,9 +60,14 @@ export interface ProjectMoves {
   move(fromBoard: string, input: ProjectMoveInput, opts?: { actor?: string }): Promise<ProjectMoveResult>;
   /** The same for single tasks, which go into projects the other board has. */
   previewTasks(fromBoard: string, input: TaskMoveInput): TaskMovePreview;
-  moveTasks(fromBoard: string, input: TaskMoveInput, opts?: { actor?: string }): Promise<TaskMoveResult>;
+  moveTasks(fromBoard: string, input: TaskMoveRequest, opts?: { actor?: string }): Promise<TaskMoveResult>;
   /** At start, before the boards run: finishes or undoes each move the journal hasn't closed. */
   recover(): void;
+  /**
+   * Before a board opened again starts its work: what an unfinished move left on it is read-only as before. The locks
+   * live in the services of a board, which are new then.
+   */
+  holdUnfinished(board: string): void;
   /**
    * Where a task that moved away from `board` is now, following it when it moved on again; null when
    * `ref` (an id, or a number) names no task that moved away from there.
@@ -296,6 +303,20 @@ export function createProjectMoves(
     return refusals;
   };
 
+  /** A project there that a stopped move keeps read-only takes nothing in: what came would never leave with it. */
+  const movingTargets = (to: BoardContext, into: Iterable<string>, toName: string): ProjectMoveRefusal[] =>
+    [...new Set(into)].flatMap((id) =>
+      !to.services.projects.movingAway(id)
+        ? []
+        : [
+            {
+              kind: "moving" as const,
+              message: `The project on "${toName}" is being moved to another board itself, so nothing can be put into it until that ends:`,
+              items: [to.services.projects.get(id).title],
+            },
+          ],
+    );
+
   /** A board as a new one starts, with nothing on it. */
   const scratchBoard = (): Db => openDatabase(":memory:");
 
@@ -341,12 +362,13 @@ export function createProjectMoves(
     const from = openBoard(fromBoard, "from");
     const rows = collectProject(from.ctx.db, input.projectId);
     const refusals = ownRefusals(from.ctx, rows);
-    const { db: target, to, close, ...there } = previewTarget(fromBoard, input.board, rows);
+    const { db: target, ctx, to, close, ...there } = previewTarget(fromBoard, input.board, rows);
     refusals.push(...there.refusals);
     try {
       const at = new Date().toISOString();
       const plan = planMove(from.ctx.db, target, rows, { into: input.into, fromBoard: from.name, at });
       refusals.push(...planRefusals(plan, to?.name ?? "the new board", rows));
+      if (ctx && to) refusals.push(...movingTargets(ctx, plan.targets.values(), to.name));
       const tasks = rows.rows.tasks;
       return {
         project: { id: String(rows.projects[0]!.id), title: rows.title },
@@ -389,6 +411,17 @@ export function createProjectMoves(
   };
   const chosenTargets = (targets: readonly TaskTarget[]) =>
     new Map(targets.flatMap(({ project, into }) => (into ? [[String(project.id), into.id] as const] : [])));
+  /**
+   * Which project each task leaves and which it goes into, as one text to compare: a match is looked up again as the move
+   * runs, and another tab may have changed a project's repository, or a task's project, since the owner confirmed.
+   */
+  const assignedTo = (rows: MovingRows, targets: readonly TaskTarget[]): string => {
+    const into = chosenTargets(targets);
+    const pairs = rows.rows.tasks.map(({ id, project_id }) => [id, project_id, into.get(String(project_id)) ?? null]);
+    return createHash("sha256")
+      .update(JSON.stringify(pairs.sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1))))
+      .digest("hex");
+  };
   /** Whether the owner's choice of machine for a task can stay in a project of that board. */
   const mayRunOnThere =
     (ctx: BoardContext): NonNullable<PlanOptions["mayRunOn"]> =>
@@ -401,12 +434,22 @@ export function createProjectMoves(
         throw error;
       }
     };
-  /** A project the owner chose for tasks that isn't there to go into (any more). */
+  /** Why the board has nowhere to put the tasks: no project in use at all, or not the one the owner chose (any more). */
   const goneTargets = (
+    to: Db,
     targets: readonly TaskTarget[],
     chosen: TaskMoveInput["into"],
     toName: string,
   ): ProjectMoveRefusal[] => {
+    if (openProjects(to).length === 0) {
+      return [
+        {
+          kind: "into",
+          message: `"${toName}" has no project in use to put the tasks in. Make one there or bring one back from its archive, or choose another board.`,
+          items: [],
+        },
+      ];
+    }
     const gone = targets.filter((t) => t.into === null && chosen[String(t.project.id)] !== undefined);
     return gone.length === 0
       ? []
@@ -433,7 +476,13 @@ export function createProjectMoves(
         fromBoard: from.name,
         at: new Date().toISOString(),
       });
-      if (to) refusals.push(...planRefusals(plan, to.name, rows), ...goneTargets(targets, input.into, to.name));
+      if (ctx && to) {
+        refusals.push(
+          ...planRefusals(plan, to.name, rows),
+          ...goneTargets(ctx.db, targets, input.into, to.name),
+          ...movingTargets(ctx, plan.targets.values(), to.name),
+        );
+      }
       const tasks = rows.rows.tasks;
       return {
         from: { id: fromBoard, name: from.name },
@@ -451,6 +500,7 @@ export function createProjectMoves(
           };
         }),
         targets: ctx ? openProjects(target) : [],
+        assigned: assignedTo(rows, targets),
         images: rows.rows.task_attachments.length,
         missingImages: missingImages(fromBoard, rows),
         lostLinks: lostLinks(from.ctx.db, rows),
@@ -458,6 +508,9 @@ export function createProjectMoves(
         sailFlagsOff: flagsOff(from.ctx.db, rows)
           .filter((t) => !rows.taskIds.has(t.id))
           .map((t) => t.label),
+        branchesCleared: tasks
+          .filter((t) => plan.branchesCleared.has(String(t.id)))
+          .map((t) => ({ task: named(t), branch: String(t.target_branch) })),
         machinesCleared: tasks.filter((t) => plan.machinesCleared.has(String(t.id))).map(named),
         renumbered: ctx ? renumberedBy(rows, plan) : [],
         takenBack: held(from.ctx, rows).all,
@@ -525,6 +578,10 @@ export function createProjectMoves(
   ) => {
     if (whole) ctx.services.projects.lockForMove(String(projects[0]!.id), why);
     else ctx.services.projects.lockTasksForMove(moveId, taskIds, why);
+  };
+  /** Lets it go again: in the board as it was, and as it is now, should it have been opened again meanwhile. */
+  const unlock = (board: string, ctx: BoardContext, moveId: string, rows: MovingRows) => {
+    for (const each of new Set([ctx, host.moving.contextOf(board) ?? ctx])) lock(each, moveId, rows, null);
   };
   /**
    * The epics the tasks were in follow the tasks they have left. Not in the transaction that took the tasks off: a
@@ -595,6 +652,7 @@ export function createProjectMoves(
       const { options, refusals } = move.options(from.ctx, to.ctx, rows, to.name);
       const plan = planMove(from.ctx.db, to.ctx.db, rows, { ...options, fromBoard: from.name, at });
       refusals.unshift(...planRefusals(plan, to.name, rows));
+      refusals.push(...movingTargets(to.ctx, plan.targets.values(), to.name));
       if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
       return plan;
     };
@@ -622,7 +680,7 @@ export function createProjectMoves(
     crashAt("started");
     /** Back as it was on both boards; what to throw, saying why. */
     const undo = (error: unknown): unknown => {
-      lock(from.ctx, moveId, rows0, null);
+      unlock(fromBoard, from.ctx, moveId, rows0);
       placeOn(from.ctx, from.name);
       dropImages(to.ctx.db, toDir, rows0.taskIds);
       host.store.write(() =>
@@ -717,7 +775,7 @@ export function createProjectMoves(
     const epics = rows.crossLinks.flatMap((l) => (l.kind === "epic" ? [l.otherId] : []));
     epicsFollow(from.ctx, from.name, [...new Set(epics)]);
     settleDone(moveId, fromBoard, rows.taskIds);
-    lock(from.ctx, moveId, rows, null);
+    unlock(fromBoard, from.ctx, moveId, rows);
     // A machine that joined meanwhile passed the projects of the tasks by.
     if (!rows.whole) placeOn(from.ctx, from.name);
     from.ctx.bus.publish({ type: "board.reset" });
@@ -762,20 +820,27 @@ export function createProjectMoves(
   };
 
   /** Their projects stay, so nothing is done to the projects' folders on machines. */
-  const finishTasks = async (fromBoard: string, input: TaskMoveInput, actor: string): Promise<TaskMoveResult> => {
+  const finishTasks = async (fromBoard: string, input: TaskMoveRequest, actor: string): Promise<TaskMoveResult> => {
     const { moveId, board, rows, plan, images } = await carryOut(
       fromBoard,
       {
         collect: () => pickedTasks(openBoard(fromBoard, "from").ctx, input.taskIds),
         options: (from, to, picked, toName) => {
           const targets = taskTargets(from.db, to.db, picked, input.into);
-          const refusals = goneTargets(targets, input.into, toName);
+          const refusals = goneTargets(to.db, targets, input.into, toName);
           const unsure = targets.filter((t) => t.into === null && input.into[String(t.project.id)] === undefined);
-          if (unsure.length > 0) {
+          if (refusals.length === 0 && unsure.length > 0) {
             refusals.push({
               kind: "into",
               message: `"${toName}" has no project that is the same. Choose one there for the tasks of:`,
               items: unsure.map((t) => String(t.project.title)),
+            });
+          }
+          if (refusals.length === 0 && assignedTo(picked, targets) !== input.assigned) {
+            refusals.push({
+              kind: "into",
+              message: `The project a task is in, or the one it goes into on "${toName}", has changed since you looked. Check where they go, then move them.`,
+              items: [],
             });
           }
           return { options: { targets: chosenTargets(targets), mayRunOn: mayRunOnThere(to) }, refusals };
@@ -873,7 +938,10 @@ export function createProjectMoves(
     const numbers = new Map<string, NumberChoice>(
       (
         to.prepare(`SELECT id, number, number_prefix FROM tasks WHERE id ${IN}`).all(JSON.stringify(taskIds)) as Row[]
-      ).map((t) => [String(t.id), { prefix: String(t.number_prefix), number: Number(t.number), movedFrom: null }]),
+      ).map((t) => [
+        String(t.id),
+        { prefix: String(t.number_prefix), number: Number(t.number), movedFrom: null, back: false },
+      ]),
     );
     // Every other board is looked at, but not the one it leaves, whose copy is what this move is about.
     const others = host.all().filter((b) => b.id !== move.fromBoard && b.id !== move.toBoard);
@@ -882,7 +950,7 @@ export function createProjectMoves(
       if (!wentOn) continue;
       const dbs = others.map((b) => host.moving.contextOf(b.id)?.db);
       if (dbs.some((db) => db?.prepare("SELECT 1 FROM tasks WHERE id = ?").get(id) !== undefined)) {
-        numbers.set(id, { prefix: wentOn.numberPrefix, number: wentOn.number, movedFrom: null });
+        numbers.set(id, { prefix: wentOn.numberPrefix, number: wentOn.number, movedFrom: null, back: false });
       } else if (dbs.includes(undefined)) {
         throw new AppError("CONFLICT", "a board some of its tasks may have moved on to isn't open");
       }
@@ -899,6 +967,41 @@ export function createProjectMoves(
       )
       .get(projectId, id) !== undefined;
 
+  /**
+   * While a move stays open, what is left of it where it was is kept as it is: the lock lives in memory, and a task
+   * changed or added there would be removed with the rest, or never reach the other board. The owner ends it either way:
+   * by opening both boards again, or by deleting the copy on the other board to keep this one.
+   */
+  const hold = (move: ProjectMoveRecord) => {
+    const from = host.moving.contextOf(move.fromBoard);
+    const toName = recordOf(move.toBoard)?.name ?? move.toBoard;
+    // Tasks put into a project the other board had keep it company there: only they are deleted to keep this copy.
+    const intoTitle = (() => {
+      if (move.intoProjectId === null) return null;
+      const row = host.moving
+        .contextOf(move.toBoard)
+        ?.db.prepare("SELECT title FROM projects WHERE id = ?")
+        .get(move.intoProjectId) as { title: string } | undefined;
+      return row?.title ?? "the project they went into";
+    })();
+    const picked = move.taskIds;
+    const keepHere = picked
+      ? `delete ${picked.length === 1 ? "the task" : "the tasks"} for good (trash, then empty it) on "${toName}", or that board,`
+      : intoTitle === null
+        ? `delete the project on "${toName}", or that board,`
+        : `delete for good (trash, then empty it) the tasks that came into "${intoTitle}" on "${toName}", or that board,`;
+    const them = picked && picked.length !== 1 ? "them" : "it";
+    const why =
+      `${movingIs(move.projectTitle, picked)} being moved to "${toName}", so ${them === "it" ? "it" : "they"} can't be ` +
+      `changed until the move ends. The server finishes it when it next starts with both boards open. To keep ${them} ` +
+      `here instead, ${keepHere} and start the server again.`;
+    if (picked) from?.services.projects.lockTasksForMove(move.id, picked, why);
+    else from?.services.projects.lockForMove(move.projectId, why);
+  };
+  const holdUnfinished: ProjectMoves["holdUnfinished"] = (board) => {
+    for (const move of host.store.projectMoves.open()) if (move.fromBoard === board) hold(move);
+  };
+
   const recover = () => {
     for (const move of host.store.projectMoves.open()) {
       const from = host.moving.contextOf(move.fromBoard);
@@ -907,32 +1010,7 @@ export function createProjectMoves(
         db.prepare("SELECT 1 FROM project_moves WHERE id = ? AND side = ?").get(move.id, which) !== undefined;
       const now = new Date().toISOString();
       const toName = recordOf(move.toBoard)?.name ?? move.toBoard;
-      // While the move stays open, what is left of the project where it was is kept as it is: the lock lived in memory,
-      // and a task changed or added there now would be removed with the rest, or never reach the other board. The owner
-      // ends it either way: by opening both boards again, or by deleting the copy on the other board to keep this one.
-      // Tasks put into a project the other board had keep it company there: only they are deleted to keep this copy.
-      const intoTitle = (() => {
-        if (move.intoProjectId === null) return null;
-        const row = to?.db.prepare("SELECT title FROM projects WHERE id = ?").get(move.intoProjectId) as
-          | { title: string }
-          | undefined;
-        return row?.title ?? "the project they went into";
-      })();
       const picked = move.taskIds;
-      const keepHere = picked
-        ? `delete ${picked.length === 1 ? "the task" : "the tasks"} for good (trash, then empty it) on "${toName}", or that board,`
-        : intoTitle === null
-          ? `delete the project on "${toName}", or that board,`
-          : `delete for good (trash, then empty it) the tasks that came into "${intoTitle}" on "${toName}", or that board,`;
-      const them = picked && picked.length !== 1 ? "them" : "it";
-      const hold = () => {
-        const why =
-          `${movingIs(move.projectTitle, picked)} being moved to "${toName}", so ${them === "it" ? "it" : "they"} can't be ` +
-          `changed until the move ends. The server finishes it when it next starts with both boards open. To keep ${them} ` +
-          `here instead, ${keepHere} and start the server again.`;
-        if (picked) from?.services.projects.lockTasksForMove(move.id, picked, why);
-        else from?.services.projects.lockForMove(move.projectId, why);
-      };
       /** The tasks of the move that a board has: those the journal names, or the project's. */
       const tasksOn = (db: Db, projectId: string): string[] =>
         (picked
@@ -950,7 +1028,7 @@ export function createProjectMoves(
       }
       if (!from || !to) {
         log.warn(`[project moves] the move of ${move.projectTitle} waits for both boards to open`);
-        hold();
+        hold(move);
         continue;
       }
       try {
@@ -1009,7 +1087,7 @@ export function createProjectMoves(
         );
       } catch (error) {
         log.warn(`[project moves] couldn't settle the move of ${move.projectTitle}: ${messageOf(error)}`);
-        if (host.store.projectMoves.open().some((m) => m.id === move.id)) hold();
+        if (host.store.projectMoves.open().some((m) => m.id === move.id)) hold(move);
       }
     }
   };
@@ -1109,6 +1187,7 @@ export function createProjectMoves(
       await settleFirst(fromBoard, (db) => collectProject(db, input.projectId));
       return inTurn(() => finishMove(fromBoard, input, opts.actor ?? ACTOR));
     },
+    holdUnfinished,
     moveTasks: async (fromBoard, input, opts = {}) => {
       await settleFirst(fromBoard, (db) => collectTasks(db, input.taskIds));
       return inTurn(() => finishTasks(fromBoard, input, opts.actor ?? ACTOR));
@@ -1138,8 +1217,7 @@ function renumberedBy(rows: MovingRows, plan: Pick<MovePlan, "numbers">): Renumb
         title: String(task.title),
         from: taskLabel({ number: Number(task.number), numberPrefix: String(task.number_prefix) }),
         to: taskLabel({ number: choice.number, numberPrefix: choice.prefix }),
-        // The only number a task changes to without saying what it was before (chooseNumbers in plan.ts).
-        back: choice.movedFrom === null,
+        back: choice.back,
       },
     ];
   });

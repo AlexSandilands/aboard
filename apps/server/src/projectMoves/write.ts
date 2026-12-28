@@ -5,7 +5,7 @@ import type { Db } from "../db/database.ts";
 import { AppError } from "../errors.ts";
 import type { CrossLink, MovedTable, MovingRows, Row } from "./collect.ts";
 import { MOVED_TABLES } from "./collect.ts";
-import type { MovePlan } from "./plan.ts";
+import { movedFromOf, type MovePlan } from "./plan.ts";
 
 // The two writes of a move (ADRs 0040, 0059), each one transaction the caller opens: the project, or the single tasks, onto
 // the other board with its record of the move, then off the board they leave with the pointers. Rows go in as the
@@ -249,7 +249,7 @@ export function loadInto(
         ? {
             fromNumber: taskNumberValue({ number: Number(task.number), numberPrefix: String(task.number_prefix) }),
             // Home again, to the number it had here.
-            ...(choice.movedFrom === null ? { back: true } : {}),
+            ...(choice.back ? { back: true } : {}),
           }
         : {}),
       ...(ownProject ? {} : { into: titles.get(projectOf.get(id)!) ?? "" }),
@@ -356,8 +356,8 @@ export function removeFrom(
   );
 
   const pointer = db.prepare(
-    `INSERT INTO moved_tasks (task_id, number, number_prefix, title, move_id, to_board_id, to_board_name, to_number, to_number_prefix, moved_at, alone)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO moved_tasks (task_id, number, number_prefix, title, move_id, to_board_id, to_board_name, to_number, to_number_prefix, moved_at, alone, alias_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   for (const task of rows.rows.tasks) {
     const choice = plan.numbers.get(String(task.id));
@@ -380,6 +380,8 @@ export function removeFrom(
       choice.prefix,
       at,
       rows.whole ? 0 : 1,
+      // The number a machine gave it before a migration into Cortex, which names it on this board only.
+      movedFromOf(task.moved_from_json)?.sameBoard ? task.moved_from_json! : null,
     );
   }
 

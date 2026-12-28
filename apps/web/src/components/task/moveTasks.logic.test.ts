@@ -32,11 +32,13 @@ const preview = (more: Partial<TaskMovePreview> = {}): TaskMovePreview => ({
   refusals: [],
   projects: [{ ...shop, into: there, match: { ...there, why: "repository" } }],
   targets: [there, { id: "q2", title: "General" }],
+  assigned: "a",
   images: 0,
   missingImages: 0,
   lostLinks: [],
   sailOff: [],
   sailFlagsOff: [],
+  branchesCleared: [],
   machinesCleared: [],
   renumbered: [],
   takenBack: [],
@@ -115,6 +117,7 @@ describe("the dialog", () => {
         ],
         sailOff: ["#12 Fix login"],
         sailFlagsOff: ["#20 Ship it"],
+        branchesCleared: [{ task: "#12 Fix login", branch: "release/2" }],
         machinesCleared: ["#12 Fix login", "#13 Add logo"],
         takenBack: ["#13 Add logo"],
         missingImages: 1,
@@ -126,11 +129,13 @@ describe("the dialog", () => {
       "2 links to tasks that stay are dropped.",
       "1 task loses its Sail flag.",
       "1 task that stays loses its Sail flag, with a blocker that isn't done.",
+      "1 task loses its target branch, as the project there isn't of the same repository.",
       "2 tasks can't run on their machine there, and follow their project's choice.",
       "1 task that machines hold is taken back first.",
       "1 image has no file here, and moves without one.",
     ]);
     expect(notes[0]!.rows).toEqual([{ number: "#12 → #57", title: "Fix login" }]);
+    expect(notes[5]!.rows).toEqual([{ number: "#12", title: "Fix login", detail: "release/2" }]);
     expect(notes[2]!.rows[0]).toEqual({
       number: "#12",
       title: "Fix login is blocked by #4 Checkout",

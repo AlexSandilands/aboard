@@ -119,7 +119,11 @@ export function createBackupService(
     if (!pointer || !deps.whereIs) return pointer;
     const found = deps.whereIs(taskId);
     // Named by the board that has it: one it went on to from a board restored since, which kept no pointer, too.
-    if (found?.now) return { ...pointer, board: { id: found.now.boardId, name: found.now.boardName } };
+    // With its number there, which it may have been given on the way.
+    if (found?.now) {
+      const { boardId, boardName, number, numberPrefix } = found.now;
+      return { ...pointer, board: { id: boardId, name: boardName }, toNumber: number, toNumberPrefix: numberPrefix };
+    }
     // A board on the list that can't be read may have it: only a look at every board says it is on none.
     return found?.unreadable ? pointer : null;
   };

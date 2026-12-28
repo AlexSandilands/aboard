@@ -25,6 +25,10 @@ export const TaskMoveInput = z.object({
 });
 export type TaskMoveInput = z.infer<typeof TaskMoveInput>;
 
+/** The move itself: what was asked for, with the preview's `assigned` the owner confirmed. */
+export const TaskMoveRequest = TaskMoveInput.extend({ assigned: z.string().max(100) });
+export type TaskMoveRequest = z.infer<typeof TaskMoveRequest>;
+
 /** Why a project there is the one a project's tasks go into unless the owner says otherwise. */
 export const TaskMoveMatchWhy = z.enum([...SameProjectWhy.options, "general"]);
 export type TaskMoveMatchWhy = z.infer<typeof TaskMoveMatchWhy>;
@@ -49,6 +53,8 @@ export const TaskMovePreview = z.object({
   ),
   /** The projects there that tasks can go into. */
   targets: z.array(NamedProject),
+  /** Says which project each task leaves and goes into: the move is refused when that is another by then. */
+  assigned: z.string(),
   images: z.number().int(),
   /** Images the board has a row for but no file: their rows move, still without one. */
   missingImages: z.number().int(),
@@ -57,6 +63,8 @@ export const TaskMovePreview = z.object({
   sailOff: z.array(z.string()),
   /** Tasks that stay and lose a blocker that isn't done, and so their Sail flag. */
   sailFlagsOff: z.array(z.string()),
+  /** Tasks (`#12 Title`) that lose their target branch, as the project they go into isn't of the same repository. */
+  branchesCleared: z.array(z.object({ task: z.string(), branch: z.string() })),
   /** Tasks whose machine can't run the project they go into, which follow that project's choice instead. */
   machinesCleared: z.array(z.string()),
   /** Tasks whose number is taken there, with the one each gets. */

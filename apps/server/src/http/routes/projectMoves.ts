@@ -7,6 +7,7 @@ import {
   repositoryAddressOf,
   TASK_MOVES_PATH,
   TaskMoveInput,
+  TaskMoveRequest,
 } from "@repo/contracts";
 import type { Hono } from "hono";
 import type { AppContext } from "../../app.ts";
@@ -56,7 +57,7 @@ export function registerProjectMoveRoutes(
   app.post(
     TASK_MOVES_PATH,
     handle(async (c) =>
-      c.json(await server.projectMoves().moveTasks(server.boardId, await parseBody(c, TaskMoveInput))),
+      c.json(await server.projectMoves().moveTasks(server.boardId, await parseBody(c, TaskMoveRequest))),
     ),
   );
 }

@@ -77,7 +77,7 @@ export function PreviewLoading() {
 /** What stands in the way, each with the tasks or machines it is about. */
 export function MoveRefusals({ refusals }: { refusals: readonly ProjectMoveRefusal[] }) {
   return refusals.map((refusal) => (
-    <Alert key={refusal.kind} variant="warning">
+    <Alert key={`${refusal.kind}:${refusal.message}`} variant="warning">
       <AlertTitle>{refusal.message}</AlertTitle>
       {refusal.items.length > 0 ? (
         <AlertDescription>
