@@ -60,13 +60,8 @@ import {
   WORKSPACE_OPTIONS,
   type HandoffEdit,
 } from "../customHandoffs.logic";
-import {
-  SETTINGS_PICKER_WIDTH,
-  SettingsNote,
-  SettingsRow,
-  SettingsSectionHeader,
-  SettingsSubsection,
-} from "../shell/settingsLayout";
+import { CardHeading } from "~/components/shared/CardGroup";
+import { SETTINGS_PICKER_WIDTH, SettingsNote, SettingsRow, SettingsSubsection } from "../shell/settingsLayout";
 import {
   CONTROL_PICKER,
   DetailBody,
@@ -144,7 +139,7 @@ export function CustomHandoffsSection({ settings }: { settings: HandoffsSettings
   return (
     <SettingsSubsection id="agents.handoffs">
       <section className="space-y-2.5">
-        <SettingsSectionHeader title="Custom hand-offs" />
+        <CardHeading title="Custom hand-offs" />
         <SplitCard
           detailOpen={split.opened && selected !== null}
           list={

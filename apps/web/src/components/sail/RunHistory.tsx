@@ -2,7 +2,7 @@ import { taskNumberValue, SAIL_ALL_RUNS, RUN_DELETE_IDS_MAX, type SailRun, type 
 import { ListChecksIcon, SearchIcon, Trash2Icon } from "lucide-react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { useEffect, useMemo, useState } from "react";
-import { SettingsGroup } from "~/components/settings/shell/settingsLayout";
+import { CardGroup } from "~/components/shared/CardGroup";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -466,7 +466,7 @@ function RunList({
   return (
     <>
       {error ? <p className="text-xs text-destructive-foreground">{error}</p> : null}
-      <SettingsGroup>
+      <CardGroup>
         <ul className="flex flex-col divide-y divide-border/50">
           {runs.map((run) => (
             <RunHistoryRow
@@ -498,7 +498,7 @@ function RunList({
             />
           ))}
         </ul>
-      </SettingsGroup>
+      </CardGroup>
       <div className="flex min-h-8 items-center gap-2 text-xs text-muted-foreground">
         <div ref={watchEnd} className="flex flex-1 items-center">
           {hasMore ? (
