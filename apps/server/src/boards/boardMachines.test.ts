@@ -6,6 +6,8 @@ import {
   machineListValue,
   DEVICES_PATH,
   FLEET_CHANGES_PATH,
+  RUNNER_HOLD_PATH,
+  RunnerHoldReply,
   SAIL_REVIEW_PRS,
   SAIL_START_PLANNED,
   type AddDeviceResult,
@@ -114,6 +116,39 @@ describe("what a machine asks", () => {
 });
 
 describe("a machine of a server with several boards", { timeout: 30_000 }, () => {
+  it("starts nothing for any board while its app waits to hand it over, and goes on when that is over", async () => {
+    const server = await start({});
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const held = () => [server.ctx, boardCtx(server, side)].map((ctx) => machinesOn(ctx)[0]?.heldForUpdate);
+    await until(() => expect(machinesOn(boardCtx(server, side))[0]?.connection).toBe("connected"));
+    expect(held()).toEqual([false, false]);
+
+    const hold = (method: string) => ownFetch(`${runner.url}${RUNNER_HOLD_PATH}`, { method });
+    const res = await hold("PUT");
+    expect(RunnerHoldReply.parse(await res.json())).toEqual({ work: 0, agents: 0 });
+    await until(() => expect(held()).toEqual([true, true]));
+    // Cortex's own hold on it, for an update, neither ends this one nor is ended by it.
+    const host = server.boards as BoardHost;
+    const { machines } = host.scope(host.defaultId());
+    machines.holdForUpdate(machinesOn(server.ctx)[0]!.id);
+    expect((await hold("DELETE")).status).toBe(204);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(held()).toEqual([true, true]);
+    machines.holdForUpdate(null);
+    expect(held()).toEqual([false, false]);
+
+    // Nobody renews it: the app that asked is gone.
+    runner.ctx.outward!.hold(300);
+    await until(() => expect(held()).toEqual([true, true]));
+    await until(() => expect(held()).toEqual([false, false]));
+  });
+
   it("keeps a board whose store on a machine has a worktree with changes that aren't committed", async () => {
     const server = await start({});
     const side = (await server.boards!.create({ name: "Side", color: 3 })).id;

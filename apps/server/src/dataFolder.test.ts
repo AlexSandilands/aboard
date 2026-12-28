@@ -3,9 +3,10 @@ import { once } from "node:events";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { DataFolderInUseError, dataFolderInUse, takeDataFolder } from "./dataFolder.ts";
+import { DataFolderInUseError, dataFolderInUse, refuseNewerData, takeDataFolder } from "./dataFolder.ts";
 import { startServer } from "./server.ts";
 import { withoutProcesses } from "./test/harness.ts";
 import { serverConfig } from "./test/serverConfig.ts";
@@ -22,6 +23,19 @@ const folder = () => {
 };
 
 describe("a data folder", () => {
+  it("isn't for an app older than the service that used it last", async () => {
+    const homeDir = folder();
+    const config = serverConfig({ homeDir, role: "runner" });
+    // One nobody has used yet, then one this very version has.
+    refuseNewerData(config);
+    await (await startServer(config, withoutProcesses())).close();
+    refuseNewerData(config);
+    const newer = new DatabaseSync(config.dbPath);
+    newer.prepare("INSERT INTO migrations (name, applied_at) VALUES (?, ?)").run("9999_newer.sql", "2099-01-01");
+    newer.close();
+    expect(() => refuseNewerData(config)).toThrow("last used by a newer version");
+  });
+
   it("is one server's at a time, and free again once it lets go", () => {
     const home = folder();
     expect(dataFolderInUse(home)).toBe(false);

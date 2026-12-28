@@ -397,8 +397,9 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
         take: (config) => {
           const letGo = takeDataFolder(config.homeDir);
           try {
-            // After an update that went back without the runner's folder, which another runner had used on a newer version.
-            if (service && dataIsNewer(config)) {
+            // After an update that went back without the runner's folder, which another runner had used on a newer version;
+            // in the desktop app, after a background service that had updated itself past it.
+            if ((service || runtime.startedBy === "desktop") && dataIsNewer(config)) {
               throw new Error(
                 `its data in ${config.homeDir} was last used by a newer version, which this one could damage`,
               );

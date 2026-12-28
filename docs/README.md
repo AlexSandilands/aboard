@@ -159,6 +159,7 @@ files under each app.
 - [0055 PR reviewers read everything, but not strangers' comments](decisions/0055-pr-reviewers-read-everything-but-strangers-comments.md)
 - [0056 An agent on a machine may pass on the owner's yes, where the owner switched it on](decisions/0056-an-agent-on-a-machine-may-pass-on-the-owners-yes.md)
 - [0057 Cortex updates itself as a service, and comes back by itself when the new version doesn't start](decisions/0057-cortex-updates-itself-and-comes-back-by-itself.md)
+- [0058 One switch moves this computer between the app and the background service](decisions/0058-one-switch-moves-this-computer-between-the-app-and-the-service.md)
 
 ### Reference
 

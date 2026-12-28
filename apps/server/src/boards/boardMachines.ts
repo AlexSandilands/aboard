@@ -218,6 +218,9 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     return { names: hasSeveral(deps.boards()) ? boardNames(deps.boards()) : null };
   };
 
+  /** The install behind each credential that has connected. */
+  const installs = new Map<string, string>();
+
   const connections = createMachineConnections({
     board: (device, descriptor) => identityFor(descriptor.instanceId, deps.identityOf(anyBoard(device.id))),
     active: (deviceId) => anyBoard(deviceId).ctx.services.devices.active(deviceId),
@@ -226,6 +229,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     joined(device, descriptor) {
       const home = anyBoard(device.id);
       home.ctx.integrations.fleet.joined(device, descriptor);
+      installs.set(device.id, descriptor.instanceId);
       // The others use the connection from now on too.
       const id = repo.byInstance(descriptor.instanceId)?.id;
       if (!id) return;
@@ -233,8 +237,10 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
         if (board.id !== home.id) board.ctx.integrations.fleet.machinesChanged(id);
       }
     },
-    heartbeat(deviceId, load) {
+    heartbeat(deviceId, load, held) {
       for (const { ctx } of deps.running()) ctx.integrations.fleet.heartbeat(deviceId, load);
+      const machine = repo.byInstance(installs.get(deviceId) ?? "");
+      if (machine) holdMachine(machine.id, asking, held);
     },
     ...(deps.asks
       ? {
@@ -367,7 +373,26 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     }
   };
 
-  let held: string | null = null;
+  /** The machine Cortex is in, while Cortex waits to update itself (ADR 0057). */
+  const updating = new Set<string>();
+  /** Those that said they want no new work (ADR 0058), as of their last heartbeat. */
+  const asking = new Set<string>();
+  const isHeld = (machineId: string) => updating.has(machineId) || asking.has(machineId);
+  /** Holds back what would start on the machine, for the reason `why` stands for, or lets go of it. */
+  const holdMachine = (machineId: string, why: Set<string>, on: boolean): void => {
+    const before = isHeld(machineId);
+    if (on) why.add(machineId);
+    else why.delete(machineId);
+    if (isHeld(machineId) === before) return;
+    // Sail looks again too, for what waited.
+    limitsChanged(machineId);
+    if (!before || !deps.pollers) return;
+    // What wasn't sent to it meanwhile, as when it connects.
+    for (const { ctx } of deps.running()) {
+      ctx.integrations.skillSyncs.connected(machineId);
+      ctx.integrations.boardAccess.connected(machineId);
+    }
+  };
 
   const shared: SharedMachines = {
     identityFor,
@@ -491,17 +516,8 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
 
     takesWork: (machineId) => repo.setting(machineId, "takesWork"),
     holdForUpdate(machineId) {
-      const before = held;
-      if (before === machineId) return;
-      held = machineId;
-      // Sail looks again too, for what waited.
-      for (const id of [before, machineId]) if (id) limitsChanged(id);
-      if (!before || !deps.pollers) return;
-      // What wasn't sent to it meanwhile, as when it connects.
-      for (const { ctx } of deps.running()) {
-        ctx.integrations.skillSyncs.connected(before);
-        ctx.integrations.boardAccess.connected(before);
-      }
+      for (const id of updating) if (id !== machineId) holdMachine(id, updating, false);
+      if (machineId) holdMachine(machineId, updating, true);
     },
 
     limitsOf(machineId) {
@@ -528,7 +544,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
 
     switches: {
       get: (machineId, key) => repo.setting(machineId, key),
-      heldForUpdate: (machineId) => machineId === held,
+      heldForUpdate: isHeld,
       settable: (machineId) => shared.ready() || repo.get(machineId) !== null,
       set(machineId, key, value) {
         // Not on the list (a second board's row for a machine that works for the first): saying nothing would leave it

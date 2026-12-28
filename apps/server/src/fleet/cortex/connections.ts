@@ -86,8 +86,11 @@ export interface ConnectionsDeps {
   admit: (device: Pick<Device, "id" | "name">, descriptor: MachineDescriptor) => void;
   /** The connection is in place: make it the machine's route and use it. */
   joined: (device: Pick<Device, "id" | "name">, descriptor: MachineDescriptor) => void;
-  /** The machine connected as `deviceId` said it is online and ready. Not called for a connection another one replaced. */
-  heartbeat?: (deviceId: string, load: MachineLoad | null) => void;
+  /**
+   * The machine connected as `deviceId` said it is online and ready. Not called for a connection another one replaced.
+   * `held`: it wants no new work for now (ADR 0058).
+   */
+  heartbeat?: (deviceId: string, load: MachineLoad | null, held: boolean) => void;
   /**
    * The next connection's number (ADR 0048): never one given before, this server's restarts included, so a grant asked
    * over an earlier connection never passes for one of this. Left out, numbers count on from the clock.
@@ -145,7 +148,7 @@ interface Connection {
 
 function createConnection(
   socket: WebSocket,
-  onHeartbeat: (load: MachineLoad | null) => void,
+  onHeartbeat: (load: MachineLoad | null, held: boolean) => void,
   onAsk: (head: Extract<MachineFrame, { type: "ask" }>, body: Uint8Array) => void,
 ): Connection {
   let lastId = 0;
@@ -156,7 +159,7 @@ function createConnection(
     const frame = decodeFrame(MachineFrame, bytesOf(data));
     // Nothing else is a machine's to send; one that does isn't speaking our protocol.
     if (!frame) return socket.terminate();
-    if (frame.head.type === "heartbeat") return onHeartbeat(frame.head.load ?? null);
+    if (frame.head.type === "heartbeat") return onHeartbeat(frame.head.load ?? null, frame.head.held === true);
     if (frame.head.type === "ask") return onAsk(frame.head, frame.body);
     const { id, status, headers } = frame.head;
     const call = waiting.get(id);
@@ -337,9 +340,10 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
       };
       const connection = createConnection(
         socket,
-        (load) => {
+        (load, held) => {
           trackSlow("a machine's heartbeat", () => {
-            if (connected.get(device.id) === connection && deps.active(device.id)) deps.heartbeat?.(device.id, load);
+            if (connected.get(device.id) === connection && deps.active(device.id))
+              deps.heartbeat?.(device.id, load, held);
           });
         },
         (head, body) => void answerAsk(head, body),

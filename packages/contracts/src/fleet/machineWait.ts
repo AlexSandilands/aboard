@@ -50,9 +50,12 @@ export const otherMachinesFolder = (title: string): string =>
 export const needsUpdateForTarget = (name: string, branch: string | null): string =>
   `${name} needs an update first: it doesn't know target branches, so it could start work for ${branch} from the wrong branch`;
 
-/** Why this computer starts nothing while Cortex waits to update itself (ADR 0057). */
+/**
+ * Why a machine starts nothing for now: Cortex, whose process it is in, waits to update itself (ADR 0057), or the app
+ * there waits to hand it over to the background service or back (ADR 0058). Both start its server again.
+ */
 export const heldForUpdateReason = (name: string): string =>
-  `${name} starts nothing new until Cortex has updated itself`;
+  `${name} starts nothing new until its server has restarted, which waits for the work there to end`;
 
 /**
  * Why `machine` can't start a task now, or null when it can. With `project`, also whether that project has a folder

@@ -67,6 +67,9 @@ import {
   type MachineSession,
   type MachineStatusInput,
   type OutwardStatus,
+  RUNNER_HOLD_MS,
+  RUNNER_HOLD_PATH,
+  type RunnerHoldReply,
 } from "@repo/contracts";
 import { existsSync } from "node:fs";
 import type { Hono } from "hono";
@@ -154,11 +157,26 @@ export function registerFleetApiRoutes(
     handle((c) => c.json(descriptor())),
   );
   if (role !== "runner") return;
-  if (outward)
+  if (outward) {
     app.get(
       CONNECTION_PATH,
       handle((c) => c.json(outward.status() satisfies OutwardStatus)),
     );
+    app.put(
+      RUNNER_HOLD_PATH,
+      handle((c) => {
+        outward.hold(RUNNER_HOLD_MS);
+        return c.json(integrations.runnerHost.machineInFlight() satisfies RunnerHoldReply);
+      }),
+    );
+    app.delete(
+      RUNNER_HOLD_PATH,
+      handle((c) => {
+        outward.hold(null);
+        return noContent(c);
+      }),
+    );
+  }
 
   app.get(
     FLEET_SESSION_PATH,

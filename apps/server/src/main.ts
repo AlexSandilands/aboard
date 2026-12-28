@@ -1,4 +1,12 @@
-import { BRAND, DEFAULT_RUNNER_PORT, JOIN_HERE_COMMAND, SERVICE_FLAG, brandEnv, localCortexEnv } from "@repo/contracts";
+import {
+  BRAND,
+  DEFAULT_RUNNER_PORT,
+  JOIN_HERE_COMMAND,
+  KEEP_CONNECTED_COMMAND,
+  SERVICE_FLAG,
+  brandEnv,
+  localCortexEnv,
+} from "@repo/contracts";
 import { endCommand } from "./cli/endCommand.ts";
 import { defaultHomeDir } from "./config.ts";
 import { runServer, runService } from "./run.ts";
@@ -47,6 +55,10 @@ if (args[0] === "service") {
   // Not in the usage: the install script's, which `connect` and `setup` are the commands beside.
   const { runJoinHereCommand } = await import("./osService/joinHere.ts");
   code = await runJoinHereCommand(args.slice(1));
+} else if (args[0] === KEEP_CONNECTED_COMMAND) {
+  // Not in the usage: the desktop app's switch, for which `service` is the command.
+  const { runKeepConnectedCommand } = await import("./osService/keepConnected.ts");
+  code = await runKeepConnectedCommand(args.slice(1));
 } else if (args[0] === "share-sessions") {
   const { runShareSessionsCommand } = await import("./cli/shareSessions.ts");
   code = runShareSessionsCommand(args.slice(1));

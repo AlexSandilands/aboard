@@ -1,0 +1,259 @@
+import { SERVER_LAUNCHER_NAME, SYSTEMD_UNIT, ServiceSwitches, brandEnv } from "@repo/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReleaseInstall } from "../releaseInstall.ts";
+import type { ServiceDeps } from "./cli.ts";
+import { keepConnected, type KeepConnectedDeps } from "./keepConnected.ts";
+
+const HOME = "/home/u/runner";
+const CORTEX = "/home/u/cortex";
+const ROOT = `/home/u/.local/share/${SERVER_LAUNCHER_NAME}`;
+const LAUNCHER = `${ROOT}/current/bin/${SERVER_LAUNCHER_NAME}`;
+const UNIT = `/home/u/.config/systemd/user/${SYSTEMD_UNIT}`;
+
+interface Computer {
+  unit: string | null;
+  switches: ServiceSwitches;
+  active: boolean;
+  enabled: boolean;
+  current: string | null;
+}
+
+/** A computer with systemd: what a command does to it, and what goes wrong there. */
+function computer(
+  start: Partial<Computer> = {},
+  options: {
+    /** `systemctl --user <verb>` that fails. */
+    fails?: string;
+    /** The service starts and its servers never answer. */
+    mute?: boolean;
+    installed?: Partial<KeepConnectedDeps["app"]>;
+    deps?: Partial<KeepConnectedDeps>;
+    service?: Partial<ServiceDeps>;
+    /** Called once the service has been stopped. */
+    onStop?: () => void;
+  } = {},
+) {
+  const now: Computer = {
+    unit: null,
+    switches: ServiceSwitches.parse({}),
+    active: false,
+    enabled: false,
+    current: null,
+    ...start,
+  };
+  const commands: string[] = [];
+  const fetched: string[] = [];
+  const answers = () => now.active && !options.mute;
+  const service: ServiceDeps = {
+    platform: "linux",
+    env: { PATH: "/app/bin", [brandEnv("HOME")]: HOME, [brandEnv("PORT")]: "4400" },
+    userHome: "/home/u",
+    uid: 501,
+    user: "u",
+    serverCommand: ["/tmp/.mount/electron", "/tmp/.mount/server.mjs"],
+    dataDir: HOME,
+    run(command, args) {
+      const line = [command, ...args].join(" ");
+      commands.push(line);
+      if (options.fails && line.startsWith(`systemctl --user ${options.fails}`)) {
+        return { status: 1, stdout: "", stderr: "no bus" };
+      }
+      const verb = args[1];
+      if (command === "loginctl") return { status: 0, stdout: "yes", stderr: "" };
+      if (verb === "is-active") return { status: 0, stdout: now.active ? "active" : "inactive", stderr: "" };
+      if (verb === "enable") now.enabled = true;
+      if (verb === "disable") now.enabled = false;
+      if (verb === "restart" || args.includes("--now")) now.active = verb !== "disable";
+      if (verb === "disable") options.onStop?.();
+      return { status: 0, stdout: "", stderr: "" };
+    },
+    writeFile: (path, contents) => {
+      if (path === UNIT) now.unit = contents;
+    },
+    mkdir: () => {},
+    removeFile: (path) => {
+      if (path === UNIT) now.unit = null;
+    },
+    exists: (path) => path === UNIT && now.unit !== null,
+    readFile: (path) => (path === UNIT ? now.unit : null),
+    runnerUrl: async () => (answers() ? "http://127.0.0.1:4400" : null),
+    runnerPid: async () => (answers() ? 100 : null),
+    cortexUrl: async () => (answers() && now.switches.cortex ? "http://127.0.0.1:4319" : null),
+    update: () => null,
+    switches: () => now.switches,
+    setSwitches: (next) => (now.switches = next),
+    // No test waits: only the clock moves.
+    sleep: async (ms) => void vi.setSystemTime(Date.now() + ms),
+    out: () => {},
+    ...options.service,
+  };
+  const releases: ReleaseInstall = {
+    root: ROOT,
+    platform: "linux-x64",
+    nameOf: (version) => version,
+    fetch: async (version) => void fetched.push(version),
+    pointAt: (release) => (now.current = release),
+    keepOnly: () => {},
+  };
+  const app = { runner: HOME, cortex: CORTEX };
+  const deps: KeepConnectedDeps = {
+    service,
+    app,
+    installed: now.unit === null ? null : { ...app, ...options.installed },
+    releases,
+    current: async () => now.current,
+    linkCommand: () => {},
+    updating: () => false,
+    newer: () => false,
+    inUse: () => false,
+    loginPath: async () => "/usr/bin:/home/u/.local/bin",
+    ...options.deps,
+  };
+  return { now, commands, fetched, run: (...args: string[]) => keepConnected(args, deps) };
+}
+
+beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"] }));
+afterEach(() => void vi.useRealTimers());
+
+const ON = ServiceSwitches.parse({ runner: true });
+const CORTEX_ON = ServiceSwitches.parse({ cortex: true });
+const OFF = ServiceSwitches.parse({ runner: false });
+const unitOf = "ExecStart=x --service";
+const running = (switches: ServiceSwitches): Partial<Computer> => ({
+  unit: unitOf,
+  switches,
+  active: true,
+  enabled: true,
+  current: "1.2.0",
+});
+
+describe("putting the release in place", () => {
+  it("installs the app's version where there is none or an older one, and never moves a newer one back", async () => {
+    for (const current of [null, "1.1.0", "1.2.0-rc.1"]) {
+      const { run, now, fetched } = computer({ current });
+      expect(await run("fetch", "1.2.0")).toEqual({ ok: true, launcher: LAUNCHER });
+      expect([now.current, fetched]).toEqual(["1.2.0", ["1.2.0"]]);
+    }
+    for (const current of ["1.2.0", "1.3.0"]) {
+      const { run, now, fetched } = computer({ current });
+      expect(await run("fetch", "1.2.0")).toEqual({ ok: true, launcher: LAUNCHER });
+      expect([now.current, fetched]).toEqual([current, []]);
+    }
+  });
+
+  it("says why it couldn't, and only takes a release's version", async () => {
+    const { run } = computer({}, { deps: { current: async () => Promise.reject(new Error("no room")) } });
+    expect(await run("fetch", "1.2.0")).toEqual({ ok: false, why: "no room" });
+    expect((await run("fetch", "../x")).ok).toBe(false);
+    expect((await computer({}, { deps: { releases: null } }).run("fetch", "1.2.0")).ok).toBe(false);
+  });
+});
+
+describe("switching the service on", () => {
+  it("runs the release's launcher on the app's own folder and port, with the PATH of a terminal", async () => {
+    const { run, now } = computer();
+    expect(await run("on", "runner", LAUNCHER)).toEqual({ ok: true });
+    expect(now).toMatchObject({ active: true, enabled: true, switches: { runner: true, cortex: false } });
+    expect(now.unit).toContain(`ExecStart="${LAUNCHER}" "--service"`);
+    expect(now.unit).toContain(`${brandEnv("HOME")}=${HOME}"`);
+    expect(now.unit).toContain(`${brandEnv("PORT")}=4400"`);
+    expect(now.unit).toContain("PATH=/usr/bin:/home/u/.local/bin");
+    expect(now.unit).not.toContain(".mount");
+  });
+
+  it("runs Cortex, with the runner inside it, where the app does", async () => {
+    const { run, now } = computer({ unit: unitOf, switches: OFF });
+    expect(await run("on", "cortex", LAUNCHER)).toEqual({ ok: true });
+    expect(now.switches).toMatchObject({ cortex: true, now: [] });
+  });
+
+  it("leaves nothing behind when systemd refuses a first install", async () => {
+    for (const fails of ["daemon-reload", "enable", "restart"]) {
+      const { run, now } = computer({}, { fails });
+      expect(await run("on", "cortex", LAUNCHER)).toEqual({ ok: false, why: expect.stringContaining("no bus") });
+      expect(now).toMatchObject({ unit: null, active: false, enabled: false, switches: ServiceSwitches.parse({}) });
+    }
+  });
+
+  it("switches off again a service that never answers, and puts back the one that was there", async () => {
+    const { run, now } = computer(
+      { unit: "ExecStart=old --service", switches: OFF },
+      { service: { runnerUrl: async () => null, cortexUrl: async () => null } },
+    );
+    expect(await run("on", "runner", LAUNCHER)).toEqual({
+      ok: false,
+      why: expect.stringContaining("isn't answering"),
+    });
+    expect(now).toMatchObject({ unit: "ExecStart=old --service", active: false, enabled: false, switches: OFF });
+  });
+
+  it("is refused, changing nothing, where the computer would become another machine or an update is halfway", async () => {
+    const cases: Array<[ReturnType<typeof computer>, string]> = [
+      [computer({}, { service: { platform: "win32" } }), "Only Linux"],
+      [computer({}, { fails: "show-environment" }), "systemd doesn't answer"],
+      [computer({}, { deps: { releases: null } }), "processor"],
+      [computer({}, { deps: { updating: () => true } }), "being updated"],
+      [computer({}, { service: { dataDir: "/home/u/elsewhere" } }), "isn't clear"],
+      [computer({ unit: unitOf }, { installed: { runner: "/srv/other" } }), "/srv/other"],
+      [computer({ unit: unitOf }, { installed: { cortex: "/srv/cortex" } }), "/srv/cortex"],
+      [computer(running(ON)), "service runner off"],
+    ];
+    for (const [at, why] of cases) {
+      const before = { ...at.now };
+      expect(await at.run("can-on", "cortex")).toEqual({ ok: false, why: expect.stringContaining(why) });
+      expect(await at.run("on", "cortex", LAUNCHER)).toEqual({ ok: false, why: expect.stringContaining(why) });
+      expect(at.now).toEqual(before);
+    }
+    // A runner alone never opens the Cortex folder, so where the service has that doesn't matter.
+    const runner = computer({ unit: unitOf, switches: OFF }, { installed: { cortex: "/srv/cortex" } });
+    expect(await runner.run("can-on", "runner")).toEqual({ ok: true });
+  });
+});
+
+describe("switching the service off", () => {
+  it("stops it for good, leaves it installed, and returns once its data is free", async () => {
+    let looks = 0;
+    const { run, now } = computer(running(CORTEX_ON), { deps: { inUse: (dir) => dir === CORTEX && looks++ < 3 } });
+    expect(await run("off")).toEqual({ ok: true });
+    expect(looks).toBeGreaterThan(3);
+    expect(now).toMatchObject({ unit: unitOf, active: false, enabled: false });
+    expect(now.switches).toMatchObject({ runner: false, cortex: false });
+  });
+
+  it("is refused where the app couldn't go on, changing nothing", async () => {
+    const cases: Array<[ReturnType<typeof computer>, string]> = [
+      [computer(running(ON), { deps: { newer: (dir) => dir === HOME } }), "Update the app first"],
+      [computer(running(ON), { deps: { updating: () => true } }), "being updated"],
+      [computer({ ...running(ON), unit: 'ExecStart=x "--runner"' }), "earlier version"],
+    ];
+    for (const [at, why] of cases) {
+      const before = { ...at.now };
+      expect(await at.run("can-off")).toEqual({ ok: false, why: expect.stringContaining(why) });
+      expect(await at.run("off")).toEqual({ ok: false, why: expect.stringContaining(why) });
+      expect(at.now).toEqual(before);
+    }
+  });
+
+  it("goes on as it was when it can't be stopped, holds on to its data, or began to update itself", async () => {
+    let updating = false;
+    const cases: Array<[ReturnType<typeof computer>, string]> = [
+      [computer(running(CORTEX_ON), { fails: "disable" }), "no bus"],
+      [computer(running(CORTEX_ON), { deps: { inUse: () => true } }), "still uses its data"],
+      [
+        computer(running(CORTEX_ON), { deps: { updating: () => updating }, onStop: () => (updating = true) }),
+        "being updated",
+      ],
+    ];
+    for (const [at, why] of cases) {
+      expect(await at.run("off")).toEqual({ ok: false, why: expect.stringContaining(why) });
+      expect(at.now).toMatchObject({ active: true, enabled: true, switches: CORTEX_ON });
+    }
+  });
+
+  it("can be taken back, for an app whose own server didn't start", async () => {
+    const { run, now } = computer(running(CORTEX_ON));
+    await run("off");
+    expect(await run("resume", "cortex")).toEqual({ ok: true });
+    expect(now).toMatchObject({ active: true, enabled: true, switches: { cortex: true, now: [] } });
+  });
+});

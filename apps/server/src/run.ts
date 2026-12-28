@@ -1,5 +1,6 @@
 import { BRAND, brandEnv } from "@repo/contracts";
 import { boardUrlOf, listeningOn, loadConfig, serviceConfigs } from "./config.ts";
+import { refuseNewerData } from "./dataFolder.ts";
 import { releaseInstall } from "./releaseInstall.ts";
 import { installLogStamp } from "./logging.ts";
 import { startServer } from "./server.ts";
@@ -27,6 +28,7 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
     console.error(`[${BRAND.id}] unhandled rejection in background work:`, reason);
   });
   const config = loadConfig(env, args);
+  if (parentPort) refuseNewerData(config);
   let server = await startServer(config);
   console.log(
     `[${BRAND.id}] listening on ${listeningOn(config, server.port)} in the ${config.role} role  (data: ${config.homeDir})`,

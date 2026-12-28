@@ -18,6 +18,7 @@ import {
   SERVER_CHECKSUMS,
   SERVER_LAUNCHER_NAME,
   brandEnv,
+  isReleaseVersion,
   serverPlatformOf,
   serverReleaseBaseUrl,
   serverReleaseName,
@@ -27,8 +28,8 @@ import { flush, flushFolder } from "./durableFile.ts";
 import { logInfo, type Logger } from "./integrations/util.ts";
 
 // The folder the install script puts releases in, `<root>/releases/<release>`, and `<root>/current`, which points at the
-// one the service starts. A runner's update (fleet/runner/selfUpdate.ts) and Cortex's (updates/) both put a new release
-// in place through it.
+// one the service starts. A runner's update (fleet/runner/selfUpdate.ts), Cortex's (updates/) and the desktop app's switch
+// (osService/keepConnected.ts) all put a release in place through it.
 
 export interface ReleaseInstallDeps {
   env?: NodeJS.ProcessEnv;
@@ -117,19 +118,44 @@ export function installRoot(launcher: string | undefined): string | null {
   }
 }
 
+/** The version of the release `current` points at, asked of its launcher; null when there is none that runs. */
+export async function installedVersion(root: string, probeMs = PROBE_MS): Promise<string | null> {
+  const launcher = join(root, "current", "bin", SERVER_LAUNCHER_NAME);
+  if (!existsSync(launcher)) return null;
+  const said = await execFile(launcher, ["--version"], undefined, probeMs).catch(() => "");
+  return isReleaseVersion(said.trim()) ? said.trim() : null;
+}
+
 /** This server's install, or null where it can't put a release in place: not from the install script, or no service. */
 export function releaseInstall(deps: ReleaseInstallDeps = {}): ReleaseInstall | null {
   const env = deps.env ?? process.env;
+  const root = installRoot(env[brandEnv("LAUNCHER")]);
+  // The marker `service install` puts in the service: without a service, exiting would just stop the server.
+  return root && env[brandEnv("SERVICE")] === "1" ? releasesIn(root, deps) : null;
+}
+
+/**
+ * The releases in `root`, which needn't be there yet: the desktop app makes it, for the background service it switches on
+ * (osService/keepConnected.ts). Null when there is no release for this computer.
+ */
+export function releasesIn(root: string, deps: ReleaseInstallDeps = {}): ReleaseInstall | null {
+  const env = deps.env ?? process.env;
   const fetchFn = deps.fetch ?? fetch;
   const log = deps.log ?? console;
-  const found = installRoot(env[brandEnv("LAUNCHER")]);
   const known = serverPlatformOf(deps.platform ?? process.platform, deps.arch ?? process.arch);
-  // The marker `service install` puts in the service: without a service, exiting would just stop the server.
-  if (!found || !known || env[brandEnv("SERVICE")] !== "1") return null;
+  if (!known) return null;
   // Named again for the functions below, which may be called at any time and so know nothing of that check.
-  const root: string = found;
   const platform: ServerPlatform = known;
   const releases = join(root, "releases");
+
+  /** The folder `current` points at; null for a first install, which has none. */
+  function currentRelease(): string | null {
+    try {
+      return realpathSync(join(root, "current"));
+    } catch {
+      return null;
+    }
+  }
 
   async function download(url: string, signal?: AbortSignal): Promise<Buffer> {
     // A folder of release files, for trying an update without publishing one.
@@ -179,7 +205,7 @@ export function releaseInstall(deps: ReleaseInstallDeps = {}): ReleaseInstall | 
     } catch (error) {
       // Cancelled, it says nothing of the release.
       if (signal?.aborted) throw error;
-      if (realpathSync(join(root, "current")) !== realpathSync(dest)) rmSync(dest, { recursive: true, force: true });
+      if (currentRelease() !== realpathSync(dest)) rmSync(dest, { recursive: true, force: true });
       throw error;
     }
     signal?.throwIfAborted();

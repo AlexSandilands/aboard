@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { BRAND } from "@repo/contracts";
 import { SERVER_DB_FILE } from "./boards/onDisk.ts";
 import type { Config } from "./config.ts";
 import { unknownMigrations } from "./db/database.ts";
@@ -51,3 +52,15 @@ export function dataFolderInUse(homeDir: string): boolean {
 /** Whether a newer version used the data in `homeDir` last. A board other than the first says so at its own address. */
 export const dataIsNewer = ({ dbPath, homeDir }: Pick<Config, "dbPath" | "homeDir">): boolean =>
   unknownMigrations(dbPath).length > 0 || serverDatabaseIsNewer(join(homeDir, SERVER_DB_FILE));
+
+/**
+ * Throws when a newer version has used the data this server is about to open. For the desktop app's own server: the
+ * background service updates itself, so an app that was closed for a while may be the older of the two (ADR 0058).
+ */
+export function refuseNewerData(config: Pick<Config, "dbPath" | "homeDir">): void {
+  if (!dataIsNewer(config)) return;
+  throw new Error(
+    `The data in ${config.homeDir} was last used by a newer version, which ${BRAND.version} could damage. Update the app, ` +
+      "then start it again.",
+  );
+}
