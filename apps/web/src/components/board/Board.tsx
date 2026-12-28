@@ -69,7 +69,7 @@ import { BoardContext } from "./BoardContext";
 import { BoardLoadError, NoProjects } from "./BoardEmpty";
 import { BoardHeader } from "./BoardHeader";
 import { BOARD_GRID_CLASS_NAME, BoardLane } from "./BoardLane";
-import { PhoneHeader } from "./PhoneHeader";
+import { PhoneFilters, PhoneHeader } from "./PhoneHeader";
 import { PriorityLane } from "./PriorityLane";
 import { useBoardFilters, useProjectFilter, useSelectedTaskId } from "./boardNavigation";
 import { dropAnimation, snapshotCardRects, useBoardFlip } from "./cardMotion";
@@ -218,7 +218,14 @@ export function Board() {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {isMobile ? <PhoneHeader scopedProjects={scopedProjects} /> : <BoardHeader scopedProjects={scopedProjects} />}
+      {isMobile ? (
+        <>
+          <PhoneHeader scopedProjects={scopedProjects} />
+          <PhoneFilters inList={view === "list"} />
+        </>
+      ) : (
+        <BoardHeader scopedProjects={scopedProjects} />
+      )}
       {boardQuery.data ? (
         view === "list" ? (
           <Suspense fallback={<ListSkeleton />}>

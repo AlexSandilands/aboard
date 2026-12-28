@@ -5,11 +5,30 @@ Done**. Agents move tasks along over MCP; you can do everything they can from th
 
 ![A task in Review with its labels, a PR with changes requested, review findings, Sail settings and its plan](../../.github/assets/task-panel.webp)
 
+## The board as a list
+
+**List / Board** in the top bar shows the same tasks as a list. The filters, the search and the open task stay when you
+switch, and each device remembers its choice. A phone starts with the list, a computer with the board.
+
+On a computer the list is a table with a section per status; click a section's bar to fold it. The tabs above it show one
+status at a time, and a dot on a tab says that something in it needs you. To move a task, click the round mark at the
+start of its row and pick a status. **Compact rows** in the top bar fits more on the screen. Everything else works as on
+the board's cards: right-click for the menu, Ctrl-click (⌘-click on a Mac) to pick several, double-click for the window.
+
+## On a phone
+
+The list has a page for each status: swipe, or tap a name at the top. **⋯** on a card moves it to another status. When a task
+needs you, its card says why, and has a button if there is something to do right there: **Approve**, **Answer** or
+**See the pull request**. Tap a card to open the task on the whole screen; Back brings you back to where you were.
+
+Tap the project's name in the top bar to see another project, or all of them. **Compact rows**, under the filter button,
+swaps the cards for shorter rows. New general task, Pause Sail and the command palette are in the sidebar.
+
 ## The General project
 
 Not everything you track belongs to a code project: a presentation to update, something a colleague sent you to
 review. Every board starts with a **General** lane, a project with no folder, for these. Click the inbox button in the
-board's top bar, or choose _New general task_ in the command palette, to add a task to it. Agents file a task there
+board's top bar (in the sidebar on a phone), or choose _New general task_ in the command palette, to add a task to it. Agents file a task there
 when they pass `general: true`. General is an ordinary project: rename it, archive it or delete it in its settings,
 and when a task turns into real work, move it into the right project with _Move to project_ in the task panel.
 Projects you add later appear before General, so it stays the last lane until you reorder it. Since it has no
@@ -171,7 +190,7 @@ Star a task on its card (the star shows when you hover it), choose **Mark as pri
 it moves to a **Priority** lane at the top of the board, above every project, whatever you are filtering. The lane
 shows priority tasks from all projects in their usual columns, each with its project's name; drag a card between
 columns there to change its status (finished tasks go back to their own project), or onto its own project's lane to take it off the lane. Sail starts priority
-tasks first.
+tasks first. The [list](#the-board-as-a-list) has no such lane: priority tasks come first in their status there.
 
 The pin button in the lane's header keeps it under the column headers while you scroll. Once you have scrolled
 past the top, a pinned lane shows each card on one line (number, project, title and whether it has a PR, is blocked or
@@ -243,6 +262,10 @@ To get back to the card of the task that is open, use **Jump to card** in the pa
 menu, where the pin icon moves it in or out of the header) or press `J`. It always moves the board, whatever the
 setting above says. If the card isn't on the board, a message says why: a filter may hide it (your filters stay as they
 are), or it is archived and **Show archived** is off.
+
+In the [list](#the-board-as-a-list) the same unfolds the task's section, or turns to its page on a phone, and the action
+is called **Show in list**. Epics have no row there. Clicking a project in the sidebar shows only that project; click it
+again to see all of them.
 
 ## Filters and saved views
 
@@ -393,7 +416,7 @@ Manual, with the card where you dropped it.
 | `Ctrl/Cmd K` | Command palette      |
 | `Ctrl/Cmd ,` | [Settings](settings.md) |
 | `N`          | New task             |
-| `J`          | Jump to the open task's card on the board |
+| `J`          | Jump to the open task on the board or in the list |
 | `Esc`        | Leave the task window (back to the panel or the board), close the task panel, or close Settings or Stats |
 | `F`          | Open the task in a window, or dock it again |
 | `Ctrl/Cmd B` | Show or hide the sidebar |

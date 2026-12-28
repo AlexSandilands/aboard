@@ -2,13 +2,7 @@ import type { BoardSnapshot } from "@repo/contracts";
 import { useDeferredValue } from "react";
 import { BoardContext } from "~/components/board/BoardContext";
 import { NoProjects } from "~/components/board/BoardEmpty";
-import { ActiveLabelFilters, FiltersActive } from "~/components/board/BoardHeader";
-import {
-  useBoardFilters,
-  useLabelFilter,
-  useSelectedTaskId,
-  useSetLabelFilter,
-} from "~/components/board/boardNavigation";
+import { useBoardFilters, useSelectedTaskId } from "~/components/board/boardNavigation";
 import { useBoardFlip } from "~/components/board/cardMotion";
 import { useCardContext } from "~/components/board/useCardContext";
 import { useIsMobile } from "~/hooks/useMediaQuery";
@@ -48,24 +42,9 @@ export default function ListView({
   return (
     <BoardContext value={context}>
       <div className="@container/list flex min-h-0 flex-1 flex-col">
-        {phone ? <PhoneFilters /> : null}
         <EpicHeading />
         {phone ? <PhoneList {...shown} /> : <TaskTable {...shown} selectedTaskId={selectedTaskId} />}
       </div>
     </BoardContext>
-  );
-}
-
-/** The filters that are on, which a phone's top bar has no room for. The search and the epic show themselves. */
-function PhoneFilters() {
-  const filters = useBoardFilters();
-  const labels = useLabelFilter();
-  const setLabels = useSetLabelFilter();
-  if (!isNarrowed({ ...filters, text: "", epicId: null })) return null;
-  return (
-    <div className="flex shrink-0 items-center gap-2 overflow-x-auto px-4 pb-2 [scrollbar-width:none]">
-      <FiltersActive />
-      <ActiveLabelFilters selected={labels} onChange={(next) => void setLabels(next)} />
-    </div>
   );
 }

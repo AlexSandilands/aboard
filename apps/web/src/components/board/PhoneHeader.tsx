@@ -3,6 +3,7 @@ import { ChevronDownIcon, LayersIcon, SearchIcon, XIcon } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { BoardDot } from "~/components/boards/BoardDot";
 import { BoardMenuItems, useSwitcherBoards } from "~/components/boards/BoardSwitcher";
+import { isNarrowed } from "~/components/list/list.logic";
 import { ViewSwitchButton } from "~/components/list/ViewSwitch";
 import { NotificationsBell } from "~/components/notifications/NotificationsBell";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
@@ -19,7 +20,8 @@ import {
 } from "~/components/ui/menu";
 import { SidebarTrigger } from "~/components/ui/sidebar";
 import { useBoardProjects } from "~/state/queries";
-import { useBoardFilters, useSetProjectScope } from "./boardNavigation";
+import { ActiveEpicFilter, ActiveLabelFilters, FiltersActive } from "./BoardHeader";
+import { useBoardFilters, useLabelFilter, useSetLabelFilter, useSetProjectScope } from "./boardNavigation";
 import { FilterMenu } from "./FilterMenu";
 import { useSearchText } from "./useSearchText";
 
@@ -70,6 +72,24 @@ export const PhoneHeader = memo(function PhoneHeader({ scopedProjects }: { scope
     </header>
   );
 });
+
+/**
+ * The filters that are on, under the top bar, which has no room for them on a phone. The search shows itself there, and
+ * the epic does in the list, which has a heading for it.
+ */
+export function PhoneFilters({ inList }: { inList: boolean }) {
+  const filters = useBoardFilters();
+  const labels = useLabelFilter();
+  const setLabels = useSetLabelFilter();
+  if (!isNarrowed({ ...filters, text: "", epicId: inList ? null : filters.epicId })) return null;
+  return (
+    <div className="flex shrink-0 items-center gap-2 overflow-x-auto px-4 pb-2 [scrollbar-width:none]">
+      <FiltersActive />
+      {inList ? null : <ActiveEpicFilter />}
+      <ActiveLabelFilters selected={labels} onChange={(next) => void setLabels(next)} />
+    </div>
+  );
+}
 
 /** Which project is shown, and a menu to go to another, to all of them, or to another board. */
 function ProjectButton({ scopedProjects }: { scopedProjects: ReadonlyArray<Project> }) {
