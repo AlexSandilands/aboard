@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import { z } from "zod";
-import { SAIL_ACTOR, BRAND, CallToolReply, parseReviewMarker, startsWithSailMark, taskLabel } from "@repo/contracts";
+import { SAIL_ACTOR, BRAND, CallToolReply, taskLabel } from "@repo/contracts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -18,6 +18,7 @@ import { errorResult, run, taskField, textResult, type ToolContext } from "./sha
 import { messageOf } from "../integrations/util.ts";
 import type { MachineCodeState } from "../fleet/cortex/remoteWork.ts";
 import { hookVerdict } from "../integrations/agents/runPolicy.ts";
+import { leftOut, reviewerMaySee, type ReviewerPost } from "./reviewerPosts.ts";
 import { RUN_SERVER_NAME, type PrSlice, type RunGrant, type RunTokens } from "./runTokens.ts";
 import {
   UNTRUSTED,
@@ -73,11 +74,20 @@ export interface RunToolsContext {
   gitHost: (host: string) => RunHost | null;
 }
 
+const prOf = (grant: RunGrant, { host: at, repo, number }: PrSlice, host: GitHostReads) =>
+  cached(grant, "pr", () => host.getPr({ host: at, repo, number }));
+
+/** Whether the run's reviewer may see a post on its pull request (reviewerPosts.ts). */
+async function maySeeOn(grant: RunGrant, target: PrSlice, host: GitHostReads): Promise<(p: ReviewerPost) => boolean> {
+  const reads = { prAuthor: (await prOf(grant, target, host)).author, people: target.people ?? [] };
+  return (post) => reviewerMaySee(post, reads);
+}
+
 /** The PR slice: read the one pull request the run reviews. */
 function registerPrReviewTools(server: McpServer, grant: RunGrant, target: PrSlice, host: GitHostReads): void {
   const ref = { host: target.host, repo: target.repo, number: target.number };
   const files = () => cached(grant, "files", () => host.listFiles(ref));
-  const pr = () => cached(grant, "pr", () => host.getPr(ref));
+  const pr = () => prOf(grant, target, host);
   const readOnly = { readOnlyHint: true, openWorldHint: false };
   // Offered only to a reviewer with an earlier round: the commit is the grant's, never the agent's to name.
   const since = target.lastReviewed;
@@ -183,21 +193,19 @@ function registerPrReviewTools(server: McpServer, grant: RunGrant, target: PrSli
       description:
         "Read the pull request's conversation comments, review summaries and inline review comments, oldest first. " +
         "Each starts with its kind and numeric id (an inline comment also names its file and line, the comment it " +
-        "replies to and its review), so you can tell which earlier points were answered. Long threads are paged.",
+        "replies to and its review), so you can tell which earlier points were answered. Comments by people with no access to the " +
+        "repository are left out, and the result says how many. Long threads are paged.",
       inputSchema: { page: pageField },
       annotations: readOnly,
     },
     ({ page = 1 }) =>
-      run(async () =>
-        textResult(
-          commentsPage(await cached(grant, "comments", () => host.getComments(ref)), page, "pr_comments(page: %)"),
-        ),
-      ),
+      run(async () => {
+        const all = await cached(grant, "comments", () => host.getComments(ref));
+        const seen = all.filter(await maySeeOn(grant, target, host));
+        return textResult(commentsPage(seen, page, "pr_comments(page: %)", leftOut(all.length - seen.length)));
+      }),
   );
 }
-
-/** Whether a comment is one of Sail's on another person's PR (its marker, or the header it starts with). */
-const isSailPost = (body: string): boolean => parseReviewMarker(body) !== null || startsWithSailMark(body);
 
 /**
  * The review set for another person's PR: the PR review tools, plus its review threads (resolved or not, with whose
@@ -215,7 +223,8 @@ function registerRepoPrReviewTools(server: McpServer, grant: RunGrant, target: P
       description:
         "Read every review thread on the pull request, resolved or not, with each comment's numeric id, author and " +
         "text, and the file and line it is on. A thread whose first comment is Sail's is marked as yours: those " +
-        "are the ones you may say are fixed or answer in a dispute, by the id of their first comment. Long lists are paged.",
+        "are the ones you may say are fixed or answer in a dispute, by the id of their first comment. Replies by people with no access to " +
+        "the repository are left out, and the result says how many. Long lists are paged.",
       inputSchema: { page: pageField },
       annotations: readOnly,
     },
@@ -224,15 +233,24 @@ function registerRepoPrReviewTools(server: McpServer, grant: RunGrant, target: P
         if (!host.readRepoPr) return textResult("This host doesn't serve review threads.");
         const pr = await cached(grant, "repoPr", () => host.readRepoPr!(ref));
         if (pr.threads.length === 0) return textResult("No review threads.");
-        const blocks = pr.threads.map((t) => {
+        const maySee = await maySeeOn(grant, target, host);
+        const threads = pr.threads
+          .map((t) => ({ thread: t, seen: t.comments.filter(maySee) }))
+          .filter(({ seen }) => seen.length > 0);
+        const count = (lists: ReadonlyArray<readonly unknown[]>) => lists.reduce((n, l) => n + l.length, 0);
+        const note = leftOut(count(pr.threads.map((t) => t.comments)) - count(threads.map((t) => t.seen)));
+        if (threads.length === 0) return textResult(`No review threads to show. ${note}`.trim());
+        const blocks = threads.map(({ thread: t, seen }) => {
+          // Cortex says which threads are Sail's, by their first comment, shown or not: this machine's own login may
+          // be another than Cortex posts as, and anyone can copy Sail's mark.
           const first = t.comments[0];
-          const yours = first && first.author === pr.viewer && isSailPost(first.body);
+          const yours = first !== undefined && (target.ownThreads ?? []).includes(first.id);
           const at = first?.path ? ` on ${first.path}${first.line ? `:${first.line}` : ""}` : "";
           const head = `[thread ${first?.id ?? "?"}${at}, ${t.resolved ? "resolved" : "unresolved"}${yours ? ", yours (Sail's)" : ""}]`;
           return {
             lines: [
               head,
-              ...t.comments.flatMap((c) => [
+              ...seen.flatMap((c) => [
                 `  [comment ${c.id} by ${c.author ?? "unknown"}, ${c.createdAt}]`,
                 ...(c.body.trim()
                   ? c.body
@@ -248,7 +266,7 @@ function registerRepoPrReviewTools(server: McpServer, grant: RunGrant, target: P
         });
         const picked = pickPage(packPages(blocks), page, "The threads");
         return textResult(
-          `${pr.threads.length} thread${pr.threads.length === 1 ? "" : "s"}, page ${picked.page} of ${picked.pages}. ${UNTRUSTED}\n\n${picked.text}${more(picked.page, picked.pages, "pr_threads(page: %)")}`,
+          `${threads.length} thread${threads.length === 1 ? "" : "s"}, page ${picked.page} of ${picked.pages}. ${note ? `${note} ` : ""}${UNTRUSTED}\n\n${picked.text}${more(picked.page, picked.pages, "pr_threads(page: %)")}`,
         );
       }),
   );

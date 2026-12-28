@@ -7,6 +7,7 @@ import {
   checkNeeds,
   gradeName,
   HEADLESS_CAPABILITIES,
+  HEADLESS_HARNESSES,
   IMPORT_TICKET_NEEDS,
   mcpListOver,
   mcpProviderOf,
@@ -36,10 +37,11 @@ import {
   TaskOperationId,
 } from "./operations.ts";
 import { BRAND } from "./brand.ts";
+import { requestNeeds } from "./requestShapes.ts";
 import type { ProviderSetting } from "./providers/providers.ts";
 
 const CODEX_NOTE =
-  "Codex can't confine its file reads, so text anyone can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.";
+  "Codex can't confine its file reads, so text anyone can write (an issue, a pull request's comments, a repository's files) could make it copy a local file into what it returns.";
 
 const on = (...ids: ProviderSetting["id"][]): ProviderSetting[] => ids.map((id) => ({ id, enabled: true }));
 
@@ -132,7 +134,27 @@ describe("the operation registry", () => {
     expect(missingNeeds("codex", ["runTools"])).toEqual([]);
     expect(missingNeeds("copilot-cli", ["runTools"])).toEqual(["runTools"]);
     // A PR review reads through them instead of following tool rules of its own.
-    expect(OPERATIONS.prReview.needs).toEqual(["outputSchema", "untrusted", "runTools"]);
+    expect(OPERATIONS.prReview.needs).toEqual(["outputSchema", "readOnly", "runTools"]);
+  });
+
+  it("holds PR reviews to read-only, and keeps the lockdown for what reads text from anyone", () => {
+    for (const id of ["prReview", "repoPrReview"] as const) {
+      expect(requestNeeds(id)).toEqual(["outputSchema", "readOnly", "runTools"]);
+      for (const harness of HEADLESS_HARNESSES) {
+        expect(checkNeeds(harness, requestNeeds(id))).toEqual({ missing: [], relaxed: [] });
+      }
+    }
+    for (const id of [
+      "orchestrate",
+      "improve",
+      "customItem",
+      "githubImport",
+      "ticketImport",
+      "projectChecklist",
+    ] as const) {
+      expect(requestNeeds(id)).toContain("untrusted");
+      expect(needsNote("codex", requestNeeds(id))).toContain(CODEX_NOTE);
+    }
   });
 
   it("reads stored operation models one by one, dropping what doesn't parse or has no setting any more", () => {
@@ -334,14 +356,20 @@ describe("resolveOperationModel: picking a provider", () => {
   });
 
   it("runs a relaxed provider like any other, with its note", () => {
-    const r = resolveOperationModel("prReview", { automation: [{ tier: "deep" }] }, settings());
+    const r = resolveOperationModel("orchestrate", { automation: [{ tier: "deep" }] }, settings());
     expect(r).toMatchObject({ ok: true, provider: "codex", model: "gpt-5.5" });
     expect(r).toMatchObject({ warning: CODEX_NOTE, note: CODEX_NOTE });
   });
 
-  it("runs PR review, issue import and checklists on Codex alone, with its note", () => {
+  it("runs PR review on Codex alone in full, and issue import and checklists with its note", () => {
     const codexOnly = settings({ providers: on("codex") });
-    for (const op of ["prReview", "issueImport", "projectChecklist"] as const) {
+    expect(resolveOperationModel("prReview", {}, codexOnly)).toMatchObject({
+      ok: true,
+      provider: "codex",
+      source: "default",
+      warning: null,
+    });
+    for (const op of ["issueImport", "projectChecklist"] as const) {
       expect(resolveOperationModel(op, {}, codexOnly)).toMatchObject({
         ok: true,
         provider: "codex",
@@ -357,14 +385,14 @@ describe("resolveOperationModel: picking a provider", () => {
     const bare = { ...tiers, standard: { description: null, t3: null, cli: {} } };
     const order = (...ids: ProviderSetting["id"][]) => settings({ modelTiers: bare, providers: on(...ids) });
     for (const added of [order("codex", "claude-code"), order("claude-code", "codex")]) {
-      expect(resolveOperationModel("prReview", {}, added)).toMatchObject({
+      expect(resolveOperationModel("orchestrate", {}, added)).toMatchObject({
         ok: true,
         provider: "claude-code",
         warning: null,
         note: null,
       });
     }
-    expect(resolveOperationModel("prReview", {}, order("antigravity", "codex"))).toMatchObject({
+    expect(resolveOperationModel("orchestrate", {}, order("antigravity", "codex"))).toMatchObject({
       ok: true,
       provider: "codex",
       warning: CODEX_NOTE,
@@ -374,16 +402,16 @@ describe("resolveOperationModel: picking a provider", () => {
   it("runs a tier on its preferred relaxed provider whatever picked the tier", () => {
     const standardCodex = settings({ modelTiers: { ...tiers, standard: { ...tiers.standard, provider: "codex" } } });
     // Only the operation's default picked the standard tier; its preferred provider still runs it.
-    expect(resolveOperationModel("prReview", {}, standardCodex)).toMatchObject({
+    expect(resolveOperationModel("orchestrate", {}, standardCodex)).toMatchObject({
       ok: true,
       provider: "codex",
       source: "default",
       warning: CODEX_NOTE,
     });
-    // The task's own model, through the board's inherit.
+    // The task's own model, through the board's inherit. A PR review needs no lockdown, so no note.
     expect(
       resolveOperationModel("prReview", { task: task("deep") }, settings({ operationModels: { prReview: "inherit" } })),
-    ).toMatchObject({ ok: true, provider: "codex", source: "tier", warning: CODEX_NOTE });
+    ).toMatchObject({ ok: true, provider: "codex", source: "tier", warning: null });
     expect(
       resolveOperationModel(
         "issueImport",
@@ -526,12 +554,12 @@ describe("resolveOperationModel: picking a provider", () => {
         "Custom automations without a task is set to run gpt-5.5 on Codex, but it uses your own MCP servers, which run on Claude Code (set on this automation).",
     });
     // A typed model on a relaxed provider runs, with its note.
-    const pr = resolveOperationModel(
-      "prReview",
+    const relaxed = resolveOperationModel(
+      "orchestrate",
       {},
-      settings({ operationModels: { prReview: { provider: "codex", model: "gpt-5.5" } } }),
+      settings({ operationModels: { orchestrate: { provider: "codex", model: "gpt-5.5" } } }),
     );
-    expect(pr).toMatchObject({ ok: true, provider: "codex", warning: expect.stringContaining("can't confine") });
+    expect(relaxed).toMatchObject({ ok: true, provider: "codex", warning: expect.stringContaining("can't confine") });
     expect(resolveOperationModel("orchestrate", {}, typed({ provider: "copilot-cli", model: "gpt-5.5" }))).toEqual({
       ok: false,
       reason: "Orchestrate is set to run gpt-5.5 on Copilot CLI, which can't run it yet.",
@@ -581,6 +609,8 @@ describe("runNeeds", () => {
   it("turns what a run asks into the needs the resolver checks providers against", () => {
     expect(runNeeds({ access: "edit" })).toEqual(["edit"]);
     expect(runNeeds({ access: "read-only" })).toEqual([]);
+    expect(runNeeds({ access: "read-only", isolated: true })).toEqual(["readOnly"]);
+    expect(runNeeds({ access: "read-only", isolated: true, untrusted: true })).toEqual(["untrusted"]);
     expect(runNeeds({ access: "none", outputSchema: {} })).toEqual(["noTools", "outputSchema"]);
     expect(runNeeds({ access: "read-only", untrusted: true, tools: ["mcp__jira__get_issue"] })).toEqual([
       "untrusted",

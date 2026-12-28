@@ -43,6 +43,22 @@ export const READ_ONLY_TOOLS = [
   "Bash(git rev-parse *)",
 ];
 
+/**
+ * What an isolated run may use, and the only built-in tools it has: no shell. Allow rules add up, so with one a global
+ * `Bash` rule in the user's own settings (which stay, as some carry the login) would let a reviewer commit or push. Its
+ * git history comes from the board's folder tools instead (`gitToolsLine`).
+ */
+export const ISOLATED_TOOLS = ["Read", "Grep", "Glob"];
+
+/** The built-in tools a locked-down run has at all, so a global allow rule of the user's (WebFetch, say) finds no tool. */
+const UNTRUSTED_BUILTINS = "Read,Grep,Glob,Bash";
+
+/**
+ * What every read-only agent is denied, whatever allows it: the edit tools, and git's `--output`, which makes `diff`,
+ * `log` and `show` write their result to any file. Matched as the command is written, so a guard rail like pushDenyRules.
+ */
+export const READ_ONLY_DENIED = ["Edit", "Write", "NotebookEdit", "Bash(git *--output*)"];
+
 /** What an agent with edit access may use without asking. `--permission-mode acceptEdits` covers file edits. */
 export const EDIT_TOOLS = [
   "Read",
@@ -98,7 +114,7 @@ export function pushDenyRules(defaultBranch: string | null): string[] {
  * What an agent that reads untrusted text may use, instead of the read-only list. The file tools reach only the working
  * directory (a bare `Read` reaches any file the user can). git is limited to three exact commands: `git diff`, `show`
  * and `log` take any path, so they read any file (a path outside the work tree makes `diff` compare files) and write
- * any file (`--output=`). The change itself comes from the board's run tools (a PR review's `pr_diff`).
+ * any file (`--output=`). What it works on comes from the board's run tools (Orchestrate's `pr_diff`).
  */
 const UNTRUSTED_TOOLS = [
   "Read(./**)",
@@ -108,6 +124,29 @@ const UNTRUSTED_TOOLS = [
   "Bash(git status --short)",
   "Bash(git log --oneline -20)",
 ];
+
+/** Tells an agent with no shell which of the board's folder tools (mcp/workspaceTools.ts) stands for which git command. */
+export const gitToolsLine = (toolName: (tool: string) => string): string =>
+  `You can't run commands: where you are told to run a git command, call the matching tool instead (git merge-base: ${toolName("git_merge_base")}; git diff: ${toolName("git_diff")}; git status: ${toolName("git_status")}; git log: ${toolName("git_log")}; git show: ${toolName("git_show")}).`;
+
+/** A run tool's name in Claude Code. */
+const runToolName = (tool: string) => `mcp__${RUN_SERVER_NAME}__${tool}`;
+
+/**
+ * The flags that hold an isolated Claude Code run to reading, whatever the user's settings allow: no shell, no edit
+ * tools, only the run's MCP server, and none of the checkout's settings (its allow rules and hooks).
+ */
+export function isolationArgs(runTools: AgentArgsInput["runTools"] | null): string[] {
+  return [
+    "--strict-mcp-config",
+    ...(runTools ? ["--mcp-config", runTools.configPath] : []),
+    "--setting-sources",
+    "user",
+    "--tools",
+    ISOLATED_TOOLS.join(","),
+    ...(runTools?.workspace ? ["--append-system-prompt", gitToolsLine(runToolName)] : []),
+  ];
+}
 
 export interface AgentArgsInput {
   access: AgentAccess;
@@ -144,8 +183,9 @@ export interface AgentArgsInput {
   outputSchemaPath?: string;
   /**
    * A read-only run held apart from the user's setup (the `readOnly` capability): none of their MCP servers, the
-   * checkout's settings or a CLI's own hosted tools; only the run tools, when it has them. For the user's own input
-   * (a task's diff, a settings question); `untrusted` locks down further. Read-only agents only.
+   * checkout's settings or a CLI's own hosted tools; only the run tools, when it has them. It may read any file and all
+   * of git's history. For input the user trusts (a task's diff, a PR review); `untrusted` locks down further.
+   * Read-only agents only.
    */
   isolated?: boolean;
   /** Nothing to resume: the CLI keeps no session (a reviewer's verdict, a settings answer). */
@@ -160,9 +200,9 @@ export interface AgentArgsInput {
    * The board's run tools (docs/decisions/0013-board-served-run-tools.md): the run's `/mcp/run` URL, and an MCP config
    * file naming only that server with the run's token (runToolsMcpConfig), for a CLI that reads one. The token itself
    * reaches a CLI that reads it from its environment as RUN_TOKEN_ENV. The run's tools are all allowed: the endpoint
-   * serves only those its operation may use.
+   * serves only those its operation may use. `workspace` says the run's folder is among them (the workspace slice).
    */
-  runTools?: { url: string; configPath: string };
+  runTools?: { url: string; configPath: string; workspace?: boolean };
   /**
    * For a run that keeps the user's servers: the MCP endpoint of the board that started it, and an MCP config file
    * naming it, under the board's own name, so it takes the place of whatever registration the user has under that name
@@ -236,7 +276,7 @@ export function agentArgs(input: AgentArgsInput): string[] {
   const readOnly = input.access === "read-only";
   const none = input.access === "none";
   const lockedDown = readOnly && input.untrusted;
-  // Isolated but trusted: the reviewer's read-only list without the board, and no MCP servers but the run's.
+  // Isolated but trusted: any file and git's history, with no shell and no MCP servers but the run's.
   const isolated = readOnly && !input.untrusted && Boolean(input.isolated);
   // A no-tools run gets none, run tools included.
   const runTools = none ? null : (input.runTools ?? null);
@@ -262,14 +302,14 @@ export function agentArgs(input: AgentArgsInput): string[] {
             ? input.untrusted
               ? UNTRUSTED_TOOLS
               : isolated
-                ? READ_ONLY_TOOLS
+                ? ISOLATED_TOOLS
                 : [...READ_ONLY_TOOLS, `mcp__${BRAND.id}`]
             : EDIT_TOOLS),
           ...(runTools ? [`mcp__${RUN_SERVER_NAME}`] : []),
           ...(input.tools ?? []),
         ]),
     "--disallowedTools",
-    ...(readOnly ? ["Edit", "Write", "NotebookEdit"] : []),
+    ...(readOnly ? READ_ONLY_DENIED : []),
     ...pushDenyRules(input.defaultBranch),
     ...(input.deniedTools ?? []),
     // The user's other entries for a board: a rule naming the server alone takes away all of its tools.
@@ -279,21 +319,16 @@ export function agentArgs(input: AgentArgsInput): string[] {
     // anything or run hooks, for anyone who can push to it. The user's own settings stay (some set up the login), so
     // only the built-in tools it needs are available: a global allow rule for WebFetch or the like finds no tool.
     // With run tools, those are the only MCP servers it gets.
-    ...(lockedDown
-      ? [
-          "--strict-mcp-config",
-          ...(mcpConfigs.length > 0 ? ["--mcp-config", ...mcpConfigs] : []),
-          "--setting-sources",
-          "user",
-          "--tools",
-          "Read,Grep,Glob,Bash",
-        ]
-      : isolated
+    ...(isolated
+      ? isolationArgs(runTools)
+      : lockedDown
         ? [
             "--strict-mcp-config",
             ...(mcpConfigs.length > 0 ? ["--mcp-config", ...mcpConfigs] : []),
             "--setting-sources",
             "user",
+            "--tools",
+            UNTRUSTED_BUILTINS,
           ]
         : // Any other run keeps the user's servers and gets the run's on top.
           mcpConfigs.length > 0
@@ -447,11 +482,12 @@ export interface HeadlessDriver {
   /** Optional: run the job directly instead of going through `withDriverArgs` + `runAgent` + `parse`. */
   run?(job: DriverRunJob): Promise<AgentOutcome>;
   /**
-   * Tools the board serves a job that `run` takes, in place of the CLI's own: the run's folder (`workspace`: listing,
-   * searching, git history, for a read-only run of a CLI whose shell is refused) and its answer (`result`: the result
-   * tool, for a run with an output schema on a CLI that takes none). The executor mints them with the run's tools.
+   * Tools the board serves in place of the CLI's own: the run's folder (`workspace`: listing, searching, git history,
+   * for a read-only run that gets no shell; `isolated` where only those runs get none) and its answer (`result`: the
+   * result tool, for a run with an output schema on a CLI that takes none). The executor mints them with the run's
+   * tools.
    */
-  serves?: { workspace: boolean; result: boolean };
+  serves?: { workspace: boolean | "isolated"; result: boolean };
 }
 
 /** A one-shot CLI driver whose argv and stdout parser are always present. */
@@ -468,6 +504,7 @@ export const claudeDriver: ArgvHeadlessDriver = {
   capabilities: HEADLESS_CAPABILITIES["claude-code"],
   args: agentArgs,
   parse: (stdout, outputSchema) => parseAgentOutput(stdout, Boolean(outputSchema)),
+  serves: { workspace: "isolated", result: false },
   otherBoards: async ({ userHome, cwd, url }) => otherBoardNames(await claudeMcpEntries(userHome, cwd), url),
 };
 

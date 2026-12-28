@@ -284,7 +284,7 @@ export interface RunnerRequest {
   operation: OperationId;
   /**
    * The request's entry in REQUEST_SHAPES, which the proof test runs on every offered provider. A headless run whose
-   * access, untrusted text, schema, run tools or tools don't match it fails before it starts (requestShapeMismatch).
+   * access, lockdown, schema, run tools or tools don't match it fails before it starts (requestShapeMismatch).
    * Absent only on a request from a board too old to send one (a connected machine's).
    */
   shape?: RequestShapeId;
@@ -348,8 +348,13 @@ export interface RunnerRequest {
   /** Headless only: a JSON schema the agent's answer must match, returned as `output`. */
   outputSchema?: object | null;
   /**
-   * Headless read-only only: the agent reads text anyone can write (a PR's description and comments). It gets no MCP
-   * servers but its run tools, and no files outside its worktree.
+   * Headless read-only only: held apart from the user's setup (no MCP servers but its run tools, none of the checkout's
+   * settings), but trusted to read, git history included: a PR reviewer (ADR 0055). `untrustedInput` locks down further.
+   */
+  isolated?: boolean;
+  /**
+   * Headless read-only only: the agent reads text anyone can write (a GitHub issue, a CI log). It gets no MCP servers
+   * but its run tools, and no files outside its worktree.
    */
   untrustedInput?: boolean;
   /**

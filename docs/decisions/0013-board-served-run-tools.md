@@ -1,6 +1,8 @@
 # 0013 Board-served run tools
 
-Status: Accepted
+Status: Accepted. PR reviews no longer count as reading untrusted text, since
+[0055](0055-pr-reviewers-read-everything-but-strangers-comments.md): they keep their run tools, which leave out strangers'
+comments.
 
 ## Context
 

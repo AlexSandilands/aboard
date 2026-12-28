@@ -154,6 +154,7 @@ files under each app.
 - [0052 Cortex has one backup for all its boards](decisions/0052-cortex-has-one-backup-for-all-its-boards.md)
 - [0053 One yes on the board starts all the tasks an agent flagged](decisions/0053-one-yes-starts-the-tasks-an-agent-flagged.md)
 - [0054 A task can run on some machines, or on any but some](decisions/0054-a-task-can-run-on-some-machines-or-on-any-but-some.md)
+- [0055 PR reviewers read everything, but not strangers' comments](decisions/0055-pr-reviewers-read-everything-but-strangers-comments.md)
 - [0056 An agent on a machine may pass on the owner's yes, where the owner switched it on](decisions/0056-an-agent-on-a-machine-may-pass-on-the-owners-yes.md)
 
 ### Reference

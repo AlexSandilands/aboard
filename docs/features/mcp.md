@@ -471,7 +471,8 @@ A second, separate server: `POST /mcp/run` serves one headless Sail run the tool
 bound to its target, with a run token as its credential (`mcp/runTools.ts`, [ADR 0013](../decisions/0013-board-served-run-tools.md),
 [sail.md](sail.md#run-tools)). A pull request slice is the PR review set: `pr_overview`, `pr_files`, `pr_diff`
 and `pr_comments`, read-only and paged (from a reviewer's second round `pr_files` and `pr_diff` can show only what
-changed since its last, with `sinceLastRound`), and for another person's PR the same plus `pr_threads` and `repo_issue`. A
+changed since its last, with `sinceLastRound`), and for another person's PR the same plus `pr_threads` and `repo_issue`; comments and replies by
+[strangers](sail.md#whose-comments-a-reviewer-reads) are left out. A
 board slice is some of the board's own tools, registered as `/mcp` registers them and filtered by name, with the
 run's writes pinned to its actor: Orchestrate's, Dream's and an untrusted check item's sets. A host slice is
 Orchestrate's pull request and CI reads (`pr_status`, `pr_checks`, `ci_run`, `ci_log`, `ci_rerun` and the PR reads with
@@ -485,8 +486,8 @@ the commits on each not pushed, each branch's newest commit and worktrees with u
 machine, an offline machine and one that doesn't answer in 30 seconds are said plainly ([sail.md](sail.md#work-on-another-machine)).
 The run tools of the PR and host slices, `start_task_session` and
 `machine_status` are not in the board's `/mcp` server, so no other agent sees
-them, and a run gets no board tool its board slice doesn't name. Two slices the executor adds for a driver whose CLI
-refuses the shell or takes no output schema (Antigravity over ACP): the workspace slice (`list_files`, `search_files`,
+them, and a run gets no board tool its board slice doesn't name. Two slices the executor adds for a run with
+no shell (Antigravity over ACP, an isolated one on Claude Code) or whose CLI takes no output schema (Antigravity): the workspace slice (`list_files`, `search_files`,
 `git_status`, `git_log`, `git_diff`, `git_show`, `git_merge_base`, confined to the run's folders;
 `mcp/workspaceTools.ts`) and the result slice (`submit_result`, whose input schema is the run's output schema;
 `mcp/resultTool.ts`). A hook slice answers nothing over MCP: it is the run's policy, which `POST /mcp/run/hook` answers

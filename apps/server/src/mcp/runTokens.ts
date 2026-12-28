@@ -15,11 +15,17 @@ export const RUN_TOKEN_ENV = brandEnv("RUN_TOKEN");
 /**
  * The pull request a run reads: its title, files, diff and comments, and no other. `threadsAndIssues` adds its review
  * threads and its repository's issues, for another person's PR (Review PRs' other-people's-PRs source).
+ * `people` are the logins whose comments the reviewer reads whatever access GitHub shows them to have, beside the PR's
+ * author's: Review PRs' People list and the accounts Cortex posts under (reviewerPosts.ts).
+ * `ownThreads` are the threads Cortex knows for Sail's own, by their first comment's id: the machine that reads them may
+ * be signed in to GitHub as somebody else than Cortex posts as (its GitHub App, say).
  * `lastReviewed` is the head commit of this reviewer's own last round, which `sinceLastRound` reads the changes from; the
  * agent can't name another.
  */
 export interface PrSlice extends PrRef {
   threadsAndIssues?: boolean;
+  people?: readonly string[];
+  ownThreads?: readonly number[];
   lastReviewed?: string;
 }
 
@@ -53,7 +59,7 @@ export interface HostSlice {
 }
 
 /**
- * The run's own folder, for a driver that refuses the shell (mcp/workspaceTools.ts): listing, searching and git history
+ * The run's own folder, for a run that gets no shell (mcp/workspaceTools.ts): listing, searching and git history
  * of `root`, and listing the extra folders it may read. Every path is checked to stay inside them.
  */
 export interface WorkspaceSlice {
@@ -61,6 +67,11 @@ export interface WorkspaceSlice {
   root: string;
   /** Folders outside it the run may also read (a task's screenshots). */
   readDirs: readonly string[];
+  /**
+   * git may use the repository the folder is only a part of (a project in a monorepo): for a run on input the user
+   * trusts, which reads any file.
+   */
+  outerRepo?: boolean;
 }
 
 /** Where the result tool keeps the answer, for the driver to read once the run ends. */

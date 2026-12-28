@@ -136,8 +136,18 @@ export type HostPrChanges =
   | { ok: true; files: HostPrFile[]; baseOnly: number; baseMerged: boolean }
   | { ok: false; reason: string };
 
+/** Who wrote a post on a PR, as far as a reviewer's filter needs it (mcp/reviewerPosts.ts). */
+export interface PostStanding {
+  /** Its author has access to the repository, as far as the host shows: it can hide a private organisation's member. */
+  trusted: boolean;
+  /** Written by a bot account, by the account's type: a person can have a bot's name. */
+  bot: boolean;
+  /** Written by an account the board posts as here (GitHost.ownAccounts), told by the account and never by Sail's mark. */
+  own: boolean;
+}
+
 /** A conversation comment, a review's own body, or an inline comment on the diff. */
-export interface HostComment {
+export interface HostComment extends PostStanding {
   id: number;
   kind: "conversation" | "review" | "inline";
   author: string | null;
@@ -318,7 +328,9 @@ export interface RepoPr {
     id: string;
     resolved: boolean;
     canResolve: boolean;
-    comments: Array<RepoPrPost & { id: number; createdAt: string; path: string | null; line: number | null }>;
+    comments: Array<
+      RepoPrPost & PostStanding & { id: number; createdAt: string; path: string | null; line: number | null }
+    >;
   }>;
   /** Approvals or requests for changes someone dismissed, oldest first. */
   dismissals: Array<{
@@ -597,6 +609,11 @@ export interface GitHost extends GitHostReads, GitHostCi {
   reaches(host: string): boolean;
   /** Throws an AppError saying how to sign in, unless the CLI is installed and signed in to `host`. */
   requireSignedIn(host: string): Promise<void>;
+  /**
+   * The logins the board posts under on `host`, lower case: the signed-in account's and, where that is the server's
+   * app, its owner's.
+   */
+  ownAccounts(host: string): Promise<string[]>;
   /**
    * Whether this server may merge in the repository, where its own login decides that rather than a snapshot's
    * `canMerge`: a cloud server's app (ADR 0034), whose grant holds whoever read the PR last, a machine for a task it

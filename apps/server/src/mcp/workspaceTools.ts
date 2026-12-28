@@ -12,12 +12,12 @@ import { more, pageField } from "./runRender.ts";
 import { run, textResult } from "./shared.ts";
 import type { WorkspaceSlice } from "./runTokens.ts";
 
-// The workspace slice (docs/features/sail.md#folder-tools): a run's own folder served as tools, for a driver that
-// refuses the shell (Antigravity over ACP): listing and searching files, and git history. Each takes structured
-// arguments and never a command line: `git diff`, `show` and `log` take any path and `--output=`, so a raw command
-// could read or write any file. Every path is resolved (symlinks and `..`) and must stay inside the run's folder or
-// one of its extra folders; git runs only in the run's folder, with its paths literal and no refs that read as
-// options.
+// The workspace slice (docs/features/sail.md#folder-tools): a run's own folder served as tools, for a run that gets
+// no shell (Antigravity over ACP, an isolated Claude Code one): listing and searching files, and git history. Each
+// takes structured arguments and never a command line: `git diff`, `show` and `log` take any path and `--output=`, so
+// a raw command could read or write any file. Every path is resolved (symlinks and `..`) and must stay inside the
+// run's folder or one of its extra folders; git runs only in the run's folder, with its paths literal and no refs
+// that read as options.
 
 /** Files a listing walks at most, so a huge folder can't hold the run up. */
 const MAX_FILES = 20_000;
@@ -80,15 +80,16 @@ const shown = (folders: Folders, path: string): string => {
  * git's environment: no repository but the run's folder's own. git looks for one from its working folder upwards, so a
  * folder inside a bigger checkout (a project in a monorepo, a temp folder under a home that is a repository) would
  * serve the outer repository's files through `HEAD:../…` or a whole-repo diff: the ceiling stops the search at the
- * run's folder, so such a folder is no git checkout here. Listing and searching (`listing`) may still use the
- * repository the folder is part of: they only ever name paths under the run's folder (a literal pathspec, run from
- * it), and git's list leaves out ignored files (node_modules, build output) that a walk would wade through.
+ * run's folder, so such a folder is no git checkout here, except for a run on trusted input (`outerRepo`). Listing
+ * and searching (`outer`) may still use the repository the folder is part of: they only ever name paths under the
+ * run's folder (a literal pathspec, run from it), and git's list leaves out ignored files (node_modules, build
+ * output) that a walk would wade through.
  */
-function gitEnv(root: string, listing: boolean): Record<string, string> {
+function gitEnv(root: string, outer: boolean): Record<string, string> {
   const env = childEnvironment({
     GIT_OPTIONAL_LOCKS: "0",
     GIT_TERMINAL_PROMPT: "0",
-    ...(listing ? {} : { GIT_CEILING_DIRECTORIES: dirname(root) }),
+    ...(outer ? {} : { GIT_CEILING_DIRECTORIES: dirname(root) }),
   });
   for (const key of GIT_LOCATION_VARS) delete env[key];
   return env;
@@ -102,7 +103,7 @@ function git(
   root: string,
   args: readonly string[],
   quiet: readonly number[] = [],
-  opts: { listing?: boolean; literal?: boolean } = {},
+  opts: { outer?: boolean; literal?: boolean } = {},
 ): Promise<string> {
   return new Promise((resolveRun, reject) => {
     execFile(
@@ -112,7 +113,7 @@ function git(
       ["-c", "core.fsmonitor=false", ...(opts.literal === false ? [] : ["--literal-pathspecs"]), "--no-pager", ...args],
       {
         cwd: root,
-        env: gitEnv(root, opts.listing ?? false),
+        env: gitEnv(root, opts.outer ?? false),
         timeout: GIT_TIMEOUT_MS,
         maxBuffer: GIT_MAX_BUFFER,
         windowsHide: true,
@@ -133,14 +134,14 @@ function git(
  * folder kept as a repository that ignores `*` would list nothing). For listing and searching only; otherwise a walk.
  */
 const inWorkTree = async (root: string): Promise<boolean> => {
-  const tracked = await git(root, ["rev-parse", "--is-inside-work-tree"], [], { listing: true }).then(
+  const tracked = await git(root, ["rev-parse", "--is-inside-work-tree"], [], { outer: true }).then(
     (out) => out.trim() === "true",
     () => false,
   );
   if (!tracked) return false;
   // check-ignore exits 0 for an ignored path and 1 for one that isn't. It takes no literal pathspecs, and its one
   // path here is fixed.
-  return git(root, ["check-ignore", "-q", "--", "."], [], { listing: true, literal: false }).then(
+  return git(root, ["check-ignore", "-q", "--", "."], [], { outer: true, literal: false }).then(
     () => false,
     () => true,
   );
@@ -180,7 +181,7 @@ async function filesUnder(folders: Folders, dir: string): Promise<string[]> {
       folders.root,
       ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", rel],
       [],
-      { listing: true },
+      { outer: true },
     );
     return [...new Set(out.split("\0").filter(Boolean))].slice(0, MAX_FILES).map((p) => join(folders.root, p));
   }
@@ -234,6 +235,7 @@ export function registerWorkspaceTools(server: McpServer, slice: WorkspaceSlice)
     roots: [root, ...slice.readDirs.map(resolvePath)],
   };
   const extra = folders.roots.slice(1);
+  const history = (args: readonly string[]) => git(root, args, [], { outer: slice.outerRepo ?? false });
   const extraLine = extra.length > 0 ? ` You may also read these folders by absolute path: ${extra.join(", ")}.` : "";
 
   server.registerTool(
@@ -307,7 +309,7 @@ export function registerWorkspaceTools(server: McpServer, slice: WorkspaceSlice)
               rel,
             ],
             [1],
-            { listing: true },
+            { outer: true },
           );
           matches = out.split("\n").filter(Boolean).slice(0, MAX_MATCHES);
         } else {
@@ -359,7 +361,7 @@ export function registerWorkspaceTools(server: McpServer, slice: WorkspaceSlice)
     },
     () =>
       run(async () => {
-        const out = await git(root, ["status", "--short", "--branch"]);
+        const out = await history(["status", "--short", "--branch"]);
         return textResult(out.trim() || "Nothing to report.");
       }),
   );
@@ -377,7 +379,7 @@ export function registerWorkspaceTools(server: McpServer, slice: WorkspaceSlice)
       },
       annotations: readOnly,
     },
-    ({ base, head = "HEAD" }) => run(async () => textResult((await git(root, ["merge-base", head, base])).trim())),
+    ({ base, head = "HEAD" }) => run(async () => textResult((await history(["merge-base", head, base])).trim())),
   );
 
   server.registerTool(
@@ -404,7 +406,7 @@ export function registerWorkspaceTools(server: McpServer, slice: WorkspaceSlice)
       run(async () => {
         const target = path ? relative(root, inside(folders, path, { rootOnly: true })) || "." : null;
         const revs = head ? [base ?? "HEAD", head] : [base ?? "HEAD"];
-        const out = await git(root, [
+        const out = await history([
           "diff",
           "--no-ext-diff",
           "--no-textconv",
@@ -439,7 +441,7 @@ export function registerWorkspaceTools(server: McpServer, slice: WorkspaceSlice)
     ({ ref = "HEAD", path, limit = 30 }) =>
       run(async () => {
         const target = path ? relative(root, inside(folders, path, { rootOnly: true })) || "." : null;
-        const out = await git(root, [
+        const out = await history([
           "log",
           "--no-color",
           "--no-decorate",
@@ -471,7 +473,7 @@ export function registerWorkspaceTools(server: McpServer, slice: WorkspaceSlice)
     ({ ref, path, page = 1 }) =>
       run(async () => {
         const target = path ? relative(root, inside(folders, path, { rootOnly: true })) || "." : null;
-        const out = await git(root, [
+        const out = await history([
           "show",
           "--no-ext-diff",
           "--no-textconv",
