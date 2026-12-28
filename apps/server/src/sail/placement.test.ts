@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
 import { machineWorkWait } from "../fleet/cortex/workWait.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { mergeEpicPrs } from "./automations/mergeEpicPrs.ts";
 import { reviewPrs } from "./automations/reviewPrs.ts";
 import { cloudPlacement } from "./placement.ts";
 import type { Candidate } from "./types.ts";
@@ -109,5 +110,30 @@ describe("a task on a machine that Cortex's update holds back", () => {
     expect(placement.owns(nothing, reviewPrs)).toBe(true);
     held.mockReturnValue(false);
     expect(placement.owns(review, reviewPrs)).toBe(true);
+  });
+
+  it("gets nothing that Cortex makes itself either, while that waits to stop", () => {
+    const s = createTestHarness().services;
+    const project = s.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const task = s.tasks.create({ projectId: project.id, title: "Ship it" });
+    let selfHeld = true;
+    const placement = cloudPlacement(() => true, {
+      services: () => s,
+      workMachine: () => ({ machine: ENGINE, wait: null }),
+      taskWorkMachine: () => ({ machine: ENGINE, wait: null }),
+      selfHeld: () => selfHeld,
+    });
+    const merge: Candidate = { dedupeKey: "a", summary: "merge", taskId: task.id };
+    const nothing: Candidate = { dedupeKey: "b", summary: "hand over", taskId: task.id, startsNoAgent: true };
+    const review: Candidate = { dedupeKey: "c", summary: "review", taskId: task.id };
+    const owned = () => [
+      placement.owns(merge, mergeEpicPrs),
+      placement.owns(nothing, reviewPrs),
+      // On another machine, which goes on.
+      placement.owns(review, reviewPrs),
+    ];
+    expect(owned()).toEqual([false, false, true]);
+    selfHeld = false;
+    expect(owned()).toEqual([true, true, true]);
   });
 });

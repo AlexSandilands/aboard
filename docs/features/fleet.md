@@ -286,7 +286,8 @@ as it may be newer. A step back that fails too is part of the reason it prints.
 still runs (`RunnerHoldReply`: everything a stop would cut short, the agents among it, and whether the runner is updating itself). The app asks again to go on, and
 `DELETE` ends it, so an app that died leaves nothing held. The runner says so to its Cortex at once in its heartbeat (`held`), and
 Cortex sends it nothing new, as it does to its own runner while it [waits to update itself](cortex.md#cortex-updating-itself):
-`heldForUpdate` on the machine, with the reason where a start is refused. **Takes new work** isn't changed. A Cortex from before this
+`heldForUpdate` on the machine, with the reason where a start is refused. Where this is the computer Cortex
+itself is on, Cortex's own Sail starts nothing either, a merge say. **Takes new work** isn't changed. A Cortex from before this
 goes on sending work, and the app waits for that too.
 
 ### Logs

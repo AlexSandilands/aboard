@@ -84,7 +84,7 @@ export interface IntegrationDeps {
   services: () => Services;
   /** The board's view of the server it shares with others; none for a runner, or a test of one board. */
   server?: Pick<BoardScope, "boardId" | "priceList" | "name" | "boards" | "readOnly" | "listCopyProblem"> &
-    Partial<Pick<BoardScope, "gitLogins" | "machines" | "projectMoves">>;
+    Partial<Pick<BoardScope, "gitLogins" | "machines" | "ownRunner" | "projectMoves">>;
   /** A store's view of the runner it is in (fleet/runner/stores.ts); none for a board. */
   runner?: RunnerScope;
   /** What is read of this computer, shared by a runner's stores; this one's own unless set. */
