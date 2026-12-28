@@ -37,10 +37,17 @@ export const CORTEX_UPDATE_PATH = "/api/cortex-update";
  */
 export const CORTEX_BUSY_PATH = "/api/cortex-busy";
 export const CortexBusy = z.object({
-  /** In a sentence; null when it can stop. */
-  why: z.string().nullable(),
+  /** In a sentence. */
+  why: z.string(),
+  /** Whether it ends by itself before long, so that it can be waited for. A server move takes its owner, and up to a week. */
+  passes: z.boolean(),
 });
 export type CortexBusy = z.infer<typeof CortexBusy>;
+export const CortexBusyReply = z.object({
+  /** Null when Cortex can stop. */
+  busy: CortexBusy.nullable(),
+});
+export type CortexBusyReply = z.infer<typeof CortexBusyReply>;
 
 /** Query strings are text; anything but `1` is not asked for. */
 export const CortexUpdateQuery = z.object({ insiders: z.string().optional() });

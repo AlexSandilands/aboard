@@ -1,4 +1,10 @@
-import { BRAND, taskLabel, type CortexUpdateOutcome, type CortexUpdateProgress } from "@repo/contracts";
+import {
+  BRAND,
+  taskLabel,
+  type CortexBusy,
+  type CortexUpdateOutcome,
+  type CortexUpdateProgress,
+} from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import { AppError } from "../errors.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
@@ -15,8 +21,8 @@ const POLL_MS = 2_000;
 export interface CortexUpdater {
   /** Whether this Cortex can update itself at all. */
   available: boolean;
-  /** What Cortex is in the middle of that a restart would cut off, in a sentence; null when nothing is. */
-  busy(): string | null;
+  /** What Cortex is in the middle of that a restart would cut off; null when nothing is. */
+  busy(): CortexBusy | null;
   progress(): CortexUpdateProgress | null;
   /** How the last one ended; null for one that says nothing of the running version any more. */
   outcome(): CortexUpdateOutcome | null;
@@ -75,7 +81,7 @@ export function createCortexUpdater(deps: {
   /** What still runs on this computer, a line for each. */
   running: () => string[];
   /** What Cortex is in the middle of that a restart would cut off (the server is moving, say); null when nothing is. */
-  refusal: () => string | null;
+  refusal: () => CortexBusy | null;
   /** Notifies the owner of one that failed. False when it couldn't be, for the next start to try again. */
   tell: (outcome: CortexUpdateOutcome) => boolean;
   version?: string;
@@ -127,7 +133,7 @@ export function createCortexUpdater(deps: {
         try {
           if (going?.state !== "waiting" || deps.running().length > 0) return;
           const refused = deps.refusal();
-          if (refused) throw new AppError("CONFLICT", refused);
+          if (refused) throw new AppError("CONFLICT", refused.why);
           requireRoom(null);
         } catch (error) {
           fail(to, error);
@@ -171,7 +177,7 @@ export function createCortexUpdater(deps: {
       if (going?.version === to) return;
       if (going) throw new AppError("CONFLICT", `The update to ${going.version} is under way. Cancel it first.`);
       const refused = deps.refusal();
-      if (refused) throw new AppError("CONFLICT", refused);
+      if (refused) throw new AppError("CONFLICT", refused.why);
       requireRoom(here.install.nameOf(to));
       failedHere = null;
       const abort = new AbortController();

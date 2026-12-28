@@ -481,7 +481,8 @@ const keepConnectedDeps: KeepConnectedDeps = {
     return url ? holdRunner(localFetch, `${url}${RUNNER_HOLD_PATH}`, HOLD_TIMEOUT_MS) : "gone";
   },
   async cortexBusy() {
-    return server ? cortexBusy(localFetch, `${server.url}${CORTEX_BUSY_PATH}`, HOLD_TIMEOUT_MS) : null;
+    // Not `localFetch`: Cortex takes no runner's token, and would refuse the owner's app for it.
+    return server ? cortexBusy(plainFetch, `${server.url}${CORTEX_BUSY_PATH}`, HOLD_TIMEOUT_MS) : null;
   },
   async release() {
     const url = runnerUrl();

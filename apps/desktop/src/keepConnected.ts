@@ -1,4 +1,10 @@
-import { BRAND, KeepConnectedReply, type DesktopKeepConnected, type ServicePart } from "@repo/contracts";
+import {
+  BRAND,
+  KeepConnectedReply,
+  type CortexBusy,
+  type DesktopKeepConnected,
+  type ServicePart,
+} from "@repo/contracts";
 import type { HoldAnswer } from "./keepConnected.logic.ts";
 
 // Keep this computer connected when the app is closed (docs/features/desktop.md#when-the-app-is-closed, ADR 0058): hands this
@@ -38,8 +44,8 @@ export interface KeepConnectedDeps {
   command: (part: ServicePart, args: string[], signal?: AbortSignal) => Promise<{ output: string }>;
   /** Holds new work off this computer's runner for a while, and says what still runs. */
   hold: () => Promise<HoldAnswer>;
-  /** What this computer's Cortex is in the middle of that a stop would cut off, in a sentence. Asked only where it is here. */
-  cortexBusy: () => Promise<string | null>;
+  /** What this computer's Cortex is in the middle of that a stop would cut off. Asked only where it is here. */
+  cortexBusy: () => Promise<CortexBusy | null>;
   release: () => Promise<void>;
   /** Runs `work` with nothing else starting, stopping or switching this computer's server; a quit waits for it. */
   exclusively: (work: () => Promise<void>) => Promise<void>;
@@ -156,7 +162,9 @@ export function createKeepConnected(deps: KeepConnectedDeps): KeepConnected {
   }
 
   /** Holds new work off, and says what a stop would cut off now. */
-  async function look(part: ServicePart): Promise<{ work: number; agents: number; busy: string | null } | "tooOld"> {
+  async function look(
+    part: ServicePart,
+  ): Promise<{ work: number; agents: number; busy: CortexBusy | null } | "tooOld"> {
     const [answer, busy] = await Promise.all([deps.hold(), part === "cortex" ? deps.cortexBusy() : null]);
     if (answer === "tooOld") return answer;
     return { ...(answer === "gone" ? { work: 0, agents: 0 } : { work: answer.work, agents: answer.agents }), busy };
@@ -181,7 +189,9 @@ export function createKeepConnected(deps: KeepConnectedDeps): KeepConnected {
         throw new Error("The background service is from an earlier version. Update this computer first, on this page.");
       }
       if (answer) {
-        change = { to, stage: "waiting", ...answer };
+        // Not one to wait for with new work held off: it is the owner's to finish.
+        if (answer.busy && !answer.busy.passes) throw new Error(answer.busy.why);
+        change = { to, stage: "waiting", ...answer, busy: answer.busy?.why ?? null };
         quiet = answer.work === 0 && answer.busy === null ? quiet + 1 : 0;
         if (quiet >= QUIET_LOOKS) return;
       }
@@ -237,8 +247,10 @@ export function createKeepConnected(deps: KeepConnectedDeps): KeepConnected {
     let held = false;
     try {
       let launcher: string | undefined;
+      // Before the download, which would be for nothing. One that can't be told now is asked again before anything stops.
+      const busy = part === "cortex" ? await deps.cortexBusy().catch(() => null) : null;
+      if (busy && !busy.passes) throw new Error(busy.why);
       if (to) {
-        // Before the download, which would be for nothing.
         await run(part, ["can-on", part]);
         if (signal.aborted) throw new Cancelled();
         try {

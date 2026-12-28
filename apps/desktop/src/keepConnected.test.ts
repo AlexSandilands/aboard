@@ -1,9 +1,10 @@
-import type { KeepConnectedReply, ServicePart } from "@repo/contracts";
+import type { CortexBusy, KeepConnectedReply, ServicePart } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import type { HoldAnswer } from "./keepConnected.logic.ts";
 import { createKeepConnected, keepConnectedQuestion, type KeepConnectedDeps } from "./keepConnected.ts";
 
 const LAUNCHER = "/opt/release/bin/server";
+const BRINGING: CortexBusy = { why: "Boards are being brought in.", passes: true };
 
 /** A computer whose server the app or the service runs, never both. `log` is what was done to them, in order. */
 function computer(over: Partial<KeepConnectedDeps> = {}, part: ServicePart = "cortex") {
@@ -16,7 +17,7 @@ function computer(over: Partial<KeepConnectedDeps> = {}, part: ServicePart = "co
     app: "own" as "own" | "attached" | null,
     held: false,
     work: [] as HoldAnswer[],
-    busy: [] as (string | null)[],
+    busy: [] as (CortexBusy | null)[],
     fails: {} as Record<string, string>,
     startFails: [] as (string | null)[],
     failures: [] as { to: boolean; why: string; asked: boolean }[],
@@ -149,12 +150,14 @@ describe("turning it on", () => {
     const { now, keep } = computer({
       sleep: async () => void seen.push([keep.read()!.change?.busy, now.runs]),
     });
-    now.busy = ["Boards are being brought in.", null, "The server is moving."];
+    const importing = { why: "A board is being imported.", passes: true };
+    // The first is asked before the download.
+    now.busy = [BRINGING, BRINGING, null, importing];
     await keep.set(true);
     expect(seen.slice(0, 3)).toEqual([
       ["Boards are being brought in.", "app"],
       [null, "app"],
-      ["The server is moving.", "app"],
+      ["A board is being imported.", "app"],
     ]);
     expect(now.runs).toBe("service");
 
@@ -169,7 +172,7 @@ describe("turning it on", () => {
     const { now, keep } = computer({
       exclusively: async (work) => {
         // A bring that began while it waited its turn.
-        if (++turns === 1) now.busy = ["Boards are being brought in."];
+        if (++turns === 1) now.busy = [BRINGING];
         await work();
         expect(now.runs).toBe(turns === 1 ? "app" : "service");
       },
@@ -178,6 +181,27 @@ describe("turning it on", () => {
     expect(turns).toBe(2);
     expect(now.log.filter((line) => line === "stop")).toHaveLength(1);
   });
+
+  it.each([true, false])(
+    "is refused while the server moves, whether to: %s, with nothing held or stopped",
+    async (to) => {
+      const { now, keep } = computer();
+      if (!to) await keep.set(true);
+      now.log = [];
+      const moving = { why: "The server is moving.", passes: false };
+      now.busy = [moving];
+      await keep.set(to);
+      expect(keep.read()?.failed).toEqual({ to, why: "The server is moving." });
+      expect(now).toMatchObject({ runs: to ? "app" : "service", held: false, log: to ? ["ask"] : [] });
+
+      // One that began during the wait.
+      now.busy = [null, moving];
+      await keep.set(to);
+      expect(keep.read()?.failed).toEqual({ to, why: "The server is moving." });
+      expect(now).toMatchObject({ runs: to ? "app" : "service", held: false });
+      expect(now.log).not.toContain("stop");
+    },
+  );
 
   it("goes back to the app's server when the service doesn't start", async () => {
     const { now, keep } = computer();

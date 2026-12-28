@@ -58,7 +58,7 @@ app asks once, downloads the server and hands over to it.
 
 - **It stays the same machine**, with its name, folders and tasks.
 - **Running tasks finish first.** The page says how many it waits for, and nothing new starts here meanwhile. **Cancel** leaves
-  things as they are. It also waits while boards are being brought in or the server moves.
+  things as they are. It also waits while boards are being brought in, and can't be switched while the server moves.
 - **After you log out**, it goes on if your system allows that. If not, the page says it stays connected until you log out, with
   one command to run to change that. The app never asks for your password.
 - **Turning it off** brings back the app's own. The background service stays installed, switched off. To remove it, run

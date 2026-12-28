@@ -1,4 +1,4 @@
-import { CortexBusy, RunnerHoldReply } from "@repo/contracts";
+import { type CortexBusy, CortexBusyReply, RunnerHoldReply } from "@repo/contracts";
 import type { ServerFetch } from "./boardServers.ts";
 import type { TurnedOn } from "./keepConnected.ts";
 
@@ -31,11 +31,11 @@ export async function holdRunner(fetch: ServerFetch, url: string, timeoutMs: num
 }
 
 /** What the Cortex at `url` (`CORTEX_BUSY_PATH`) is in the middle of; null for nothing, and for one too old to say. */
-export async function cortexBusy(fetch: ServerFetch, url: string, timeoutMs: number): Promise<string | null> {
+export async function cortexBusy(fetch: ServerFetch, url: string, timeoutMs: number): Promise<CortexBusy | null> {
   const response = await ask(fetch, url, "GET", timeoutMs);
   if (!response || response.status === 404) return null;
   if (!response.ok) throw new Error(`Cortex answered ${response.status}`);
-  return CortexBusy.parse(await response.json()).why;
+  return CortexBusyReply.parse(await response.json()).busy;
 }
 
 export interface FirstRunChoice {

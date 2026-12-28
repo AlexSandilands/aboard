@@ -35,7 +35,7 @@ describe("keepConnectedView", () => {
     const change = { to: true, stage: "waiting", work: 1, agents: 1, busy } as const;
     expect(keepConnectedView(state({ cortexHere: true, change })).progress).toMatchObject({
       title: "Changes when Cortex has finished",
-      text: busy,
+      text: `${busy} Nothing new starts on this computer until then.`,
       canCancel: true,
     });
   });

@@ -22,8 +22,9 @@ describe("what still runs", () => {
 
   it("is what Cortex says of itself, where it can", async () => {
     const busy = (fetch: () => Promise<Response>) => cortexBusy(fetch, "http://127.0.0.1:1/api/cortex-busy", 1000);
-    expect(await busy(answering(200, { why: "The server is moving." }))).toBe("The server is moving.");
-    expect(await busy(answering(200, { why: null }))).toBeNull();
+    const moving = { why: "The server is moving.", passes: false };
+    expect(await busy(answering(200, { busy: moving }))).toEqual(moving);
+    expect(await busy(answering(200, { busy: null }))).toBeNull();
     expect(await busy(answering(404))).toBeNull();
     expect(await busy(failing(REFUSED))).toBeNull();
     await expect(busy(answering(500))).rejects.toThrow("500");

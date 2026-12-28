@@ -1,4 +1,4 @@
-import type { CortexUpdateOutcome } from "@repo/contracts";
+import type { CortexBusy, CortexUpdateOutcome } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CortexUpdateHere } from "../server.ts";
 import type { DiskRoom } from "./copy.ts";
@@ -17,7 +17,7 @@ function updater(kept: KeptOutcome | null = null) {
   const state = {
     running: [] as string[],
     short: [] as DiskRoom[],
-    refusal: null as string | null,
+    refusal: null as CortexBusy | null,
     kept,
     held: [] as boolean[],
     told: [] as CortexUpdateOutcome[],
@@ -118,7 +118,7 @@ describe("Cortex's update, before it stops", () => {
     t.state.short = [{ folder: "/data", needed: 3 * GB, free: GB }];
     expect(() => t.updater.begin(NEW)).toThrow("needs 3.0 GB free where /data is, and 1.0 GB is");
     t.state.short = [];
-    t.state.refusal = "The server is moving.";
+    t.state.refusal = { why: "The server is moving.", passes: false };
     expect(() => t.updater.begin(NEW)).toThrow("moving");
     t.state.refusal = null;
     expect(t.updater.progress()).toBeNull();

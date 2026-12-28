@@ -391,8 +391,9 @@ the stage (`DesktopKeepConnected.change`):
 | `switching`   | Stops the app's server, starts the service with that part and attaches to it                        | Stops the service and, once it is gone, starts the app's |
 
 - **Waiting** asks the runner every 2 seconds with [`PUT /api/hold`](fleet.md#holding-new-work), and, where Cortex is here, Cortex
-  itself with `GET /api/cortex-busy`: bringing or importing boards and a server move aren't the runner's work, and an update of
-  Cortex refuses to cut them off too (`CortexUpdater.busy`). It goes on after two looks in a row that find nothing, and looks once
+  itself with `GET /api/cortex-busy`: bringing or importing boards isn't the runner's work, and an update of
+  Cortex refuses to cut it off too (`CortexUpdater.busy`). A server move, which its owner has to finish (`passes: false`), isn't waited
+  for: the switch fails with the reason, before the download and with nothing held. It goes on after two looks in a row that find nothing, and looks once
   more when it has its turn, right before anything stops (`keepConnected.ts`). Another choice of where the server runs, an update
   of the app and a quit cancel it too; once servers are being stopped, a quit waits for the end.
 - **A failure puts back what was.** The app's own server starts again, or the service does, and the page says why (`failed`)

@@ -49,7 +49,8 @@ export function keepConnectedDemo(
     ask: (question) => (has("asks") ? ask(question) : Promise.resolve(true)),
     command: async (_part, args, signal) => ({ output: JSON.stringify(await reply(args, signal)) }),
     hold: async () => (has("busy") || looks++ < 2 ? { work: 2, agents: 2 } : { work: 0, agents: 0 }),
-    cortexBusy: async () => (has("bringing") ? "Boards are being brought in. Wait until that has finished." : null),
+    cortexBusy: async () =>
+      has("bringing") ? { why: "Boards are being brought in. Wait until that has finished.", passes: true } : null,
     release: async () => {},
     exclusively: (work) => work(),
     stop: async () => {},
