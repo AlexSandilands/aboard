@@ -73,9 +73,19 @@ describe("GET /api/cortex-update", () => {
     const h = createTestHarness({ role: "cortex" });
     await signInBrowser(h);
     const other = await signInBrowser(h);
-    expect((await other.request(CORTEX_UPDATE_PATH)).status).toBe(403);
+    for (const method of ["GET", "POST", "DELETE"]) {
+      expect((await other.request(CORTEX_UPDATE_PATH, { method })).status).toBe(403);
+    }
     const runner = createTestHarness({ role: "runner" });
     expect((await runner.request(CORTEX_UPDATE_PATH)).status).toBe(404);
+  });
+
+  it("can't update a Cortex that no service of ours runs", async () => {
+    const { s } = await cortex({ pollers: true });
+    await set(s, true);
+    expect(await read(s)).toMatchObject({ updatesItself: false, progress: null, outcome: null });
+    const res = await s.request(CORTEX_UPDATE_PATH, { method: "POST", json: { version: "1.6.0" } });
+    expect([res.status, await res.text()]).toEqual([409, expect.stringContaining("can't update itself")]);
   });
 
   it("shows each example in the sandbox, which never asks", async () => {
@@ -87,6 +97,18 @@ describe("GET /api/cortex-update", () => {
       const update = CortexUpdate.parse(await read(s));
       expect([example, example.startsWith(update.runBy) || update.release === null]).toEqual([example, true]);
     }
+    // Update now can be pressed there, and cancelled.
+    const press = (method: string) =>
+      s.request(CORTEX_UPDATE_PATH, method === "POST" ? { method, json: { version: "1.5.0" } } : { method });
+    await show("service-updates-itself");
+    expect((await press("POST")).status).toBe(200);
+    expect((await read(s)).progress).toMatchObject({ state: "waiting", waitingFor: { length: 2 } });
+    expect((await press("DELETE")).status).toBe(204);
+    expect((await read(s)).progress).toBeNull();
+    await show("service-no-space");
+    const refused = await press("POST");
+    expect([refused.status, await refused.text()]).toEqual([409, expect.stringContaining("isn't enough disk space")]);
+
     await show("service");
     expect((await read(s)).installCommand).toContain("install-runner.sh");
     await set(s, false);

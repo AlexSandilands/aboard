@@ -14,7 +14,7 @@ import { backup, DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { BOARD_DB_FILE, BOARDS_FOLDER, SERVER_DB_FILE, boardDatabase, boardsOnDisk } from "../boards/onDisk.ts";
 import { messageOf } from "../integrations/util.ts";
-import { flush, readJson, writeDurably } from "./files.ts";
+import { flush, readJson, writeDurably } from "../durableFile.ts";
 
 // The copy of the data an update of Cortex makes, and how it comes back (ADR 0057): every database of Cortex and of this
 // computer's runner, which the new version changes as it opens them. It is made while neither runs. Each data folder's

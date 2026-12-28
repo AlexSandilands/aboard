@@ -28,6 +28,7 @@ import { publicOrigin } from "./signInConfig.ts";
 import { createLoadMeter } from "./fleet/runner/load.ts";
 import { freeSlotsOnMachine } from "./fleet/runner/share.ts";
 import { createRunnerStores } from "./fleet/runner/stores.ts";
+import type { ServiceUpdate } from "./updates/service.ts";
 
 export interface RunningServer {
   /** The bound port (differs from `config.port` when that was 0). */
@@ -62,6 +63,19 @@ export interface ServiceParts {
   cortexConfig?: () => Config;
   /** Switches the service to running the Cortex, its runner inside it: a server move here just switched to the copy. */
   switchToCortex?: () => void;
+  /** How its Cortex updates itself (ADR 0057); null where the service can't put a release in place. */
+  update?: CortexUpdateHere | null;
+  /** Asked once a Cortex has opened its boards and before any of them does anything; throwing keeps it from starting. */
+  opened?: (boards: Boards) => void;
+}
+
+/** What a Cortex needs of the service it runs in to update itself. */
+export interface CortexUpdateHere extends Pick<ServiceUpdate, "install" | "shortOfRoom" | "outcome" | "told"> {
+  /**
+   * Stops this Cortex, copies the data and starts `version`. Rejects when it can't even begin, with Cortex still running;
+   * what goes wrong later is the outcome's to say, at Cortex's next start.
+   */
+  apply(version: string): Promise<void>;
 }
 
 /** A runner inside a Cortex (ADR 0041): that Cortex's app, which a Move back reaches through it (ADR 0043). */
@@ -98,7 +112,17 @@ export async function startServer(
   // Copied because the Origin guard reads the port per request and port 0 is only known after listen.
   const runtime: Config = { ...config };
   const served =
-    runtime.role === "runner" ? serveRunner(runtime, overrides, service, inside) : serveBoards(runtime, overrides);
+    runtime.role === "runner"
+      ? serveRunner(runtime, overrides, service, inside)
+      : serveBoards(runtime, overrides, service);
+  if (served.boards && service?.opened) {
+    try {
+      service.opened(served.boards);
+    } catch (error) {
+      served.close();
+      throw error;
+    }
+  }
 
   const listen = (hostname: string) =>
     new Promise<Server>((resolve, reject) => {
@@ -285,7 +309,7 @@ function serveRunner(
 }
 
 /** A Cortex: every board on its list, each behind its own address (boards/front.ts). */
-function serveBoards(runtime: Config, overrides?: IntegrationOverrides): Served {
+function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?: ServiceParts): Served {
   const web = runtime.webDist && existsSync(runtime.webDist) ? runtime.webDist : null;
   const withWeb = (app: Hono, board: string | null = null): BoardFetch => {
     if (web) serveWebApp(app, web, board);
@@ -299,6 +323,8 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides): Served 
     closedApp: (boards, board) => withWeb(createClosedApp(boards, board)),
     ownRunner: () => (runnerHere ? instanceIdOf(runnerHere.homeDir) : null),
     ...(runnerHere ? { ownRunnerDevice: connectionCredentialId(runnerHere.homeDir) } : {}),
+    updateHere: service?.update ?? null,
+    workHere: () => localRunner?.server()?.ctx.integrations.runnerHost.machineWorkInFlight() ?? 0,
   });
   const current = (): AppContext => {
     const [board] = host.readable();

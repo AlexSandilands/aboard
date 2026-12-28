@@ -1,0 +1,249 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { BRAND, SERVER_LAUNCHER_NAME, type CortexUpdateOutcome } from "@repo/contracts";
+import { boardDatabase, boardsOnDisk } from "../boards/onDisk.ts";
+import type { BoardSummary } from "../boards/types.ts";
+import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
+import type { ReleaseInstall } from "../releaseInstall.ts";
+import { databasesOf, dropCopy, makeCopy, restoreCopy, shortOfRoom, type DiskRoom } from "./copy.ts";
+import { updateFiles, type KeptOutcome, type UpdateMark } from "./mark.ts";
+
+// The part of an update of Cortex that happens while no Cortex runs (ADR 0057): the copy, the switch to the new release,
+// and at the next start, whether it worked and the way back. The supervisor (osService/supervisor.ts) calls it, as it
+// is what starts and stops Cortex.
+
+/** What a release takes: its download and what it unpacks to, both there for a moment. */
+const RELEASE_BYTES = 400 * 1024 ** 2;
+
+/** What a start of the service has to do about an update, before anything else. */
+export type UpdateAtStart =
+  /** Nothing, or nothing more: Cortex starts as ever. */
+  | "none"
+  /** This is the new version, on trial. */
+  | "try"
+  /** This is the new version, and it is the old one's turn: end, so the service starts that. */
+  | "leave";
+
+export interface ServiceUpdate {
+  install: ReleaseInstall;
+  /** The disks without the room for it. `release`: whether the download still has to fit too. */
+  shortOfRoom: (release: string | null) => DiskRoom[];
+  outcome: () => KeptOutcome | null;
+  /** The owner was notified of the outcome. */
+  told: () => void;
+  /** Writes down that the data is about to be copied. Cortex still runs: throwing here stops nothing. */
+  begin(version: string, boards: readonly BoardSummary[]): void;
+  /** Once Cortex has stopped: copies the data and points `current` at the new release. The process ends next. */
+  copyAndSwitch(boards: readonly BoardSummary[]): Promise<void>;
+  /** The copy or the switch didn't work: the old version goes on, on data nothing has changed. */
+  abandon(why: string): void;
+  /** Cortex's data folder while an update is under way, else null. */
+  underWay(): string | null;
+  /** Puts the copy back when it is this version's turn to, and says what else this start has to do. */
+  atStart(): UpdateAtStart;
+  /** Throws, naming it, when a board that opened before the update doesn't now. */
+  checkBoards(boards: readonly BoardSummary[]): void;
+  /** The new version works: the update is over, and the copy stays until the next one. */
+  succeeded(): void;
+  /** The new version doesn't work: the old release is next, and puts the copy back. */
+  goBack(why: string): void;
+  /**
+   * Another server took up the data while the update was under way (the desktop app's): what it writes must not be lost to
+   * the copy, which stays where it is. The update is over.
+   */
+  leaveToOther(): void;
+}
+
+export function createServiceUpdate(deps: {
+  install: ReleaseInstall;
+  homes: () => { cortex: string; runner: string };
+  version?: string;
+  now?: () => Date;
+  freeAt?: (folder: string) => number;
+  log?: Logger;
+}): ServiceUpdate {
+  const { install } = deps;
+  const log = deps.log ?? console;
+  const version = deps.version ?? BRAND.version;
+  const files = updateFiles(install.root);
+  const running = install.nameOf(version);
+
+  const record = (
+    mark: Pick<UpdateMark, "from" | "to">,
+    over: Pick<CortexUpdateOutcome, "result" | "why" | "cameBack">,
+  ) => {
+    const { from, to } = mark;
+    try {
+      files.setOutcome({
+        from,
+        to,
+        at: (deps.now?.() ?? new Date()).toISOString(),
+        told: over.result === "done",
+        ...over,
+      });
+    } catch (error) {
+      // The page can't say how it ended. The update itself doesn't depend on it.
+      log.warn(`[update] couldn't write down how the update to ${to} ended: ${messageOf(error)}`);
+    }
+  };
+
+  const failed = (mark: UpdateMark, why: string, cameBack: boolean) => {
+    log.warn(`[update] ${mark.from} → ${mark.to} failed: ${why}`);
+    record(mark, { result: "failed", why, cameBack });
+    files.clear();
+    // Downloaded afresh if it is tried again.
+    install.keepOnly([mark.fromRelease]);
+  };
+
+  function comeBack(mark: UpdateMark): void {
+    const starts = files.starts();
+    const why =
+      mark.why ??
+      (starts === 0
+        ? "it was cut short before the new version had started"
+        : `${mark.to} ended ${starts === 1 ? "once" : `${starts} times`} before it had started`);
+    // Said first, and `current` next, so a start after a power cut here goes on with this and nothing else.
+    if (mark.stage !== "back") files.setMark({ ...mark, stage: "back", why });
+    install.pointAt(mark.fromRelease);
+    const back = restoreCopy(mark.homes);
+    logInfo(log, "update", back ? "the data from before the update is back" : "there is no copy to put back");
+    failed(mark, back ? why : `${why}. The copy of the data is gone, so the data is as ${mark.to} left it`, true);
+    dropCopy(mark.homes);
+  }
+
+  return {
+    install,
+
+    shortOfRoom(release) {
+      const here = release !== null && existsSync(join(install.root, "releases", release));
+      const also = release === null || here ? [] : [{ folder: install.root, bytes: RELEASE_BYTES }];
+      return shortOfRoom(databasesOf(deps.homes()), also, deps.freeAt);
+    },
+    outcome: files.outcome,
+    told() {
+      const outcome = files.outcome();
+      if (outcome && !outcome.told) files.setOutcome({ ...outcome, told: true });
+    },
+
+    begin(to, boards) {
+      const { cortex, runner } = deps.homes();
+      files.setMark({
+        stage: "copying",
+        from: version,
+        to,
+        fromRelease: running,
+        toRelease: install.nameOf(to),
+        homes: [cortex, runner],
+        boards: boards.filter((b) => b.error === null).map(({ id, name }) => ({ id, name })),
+        why: null,
+      });
+    },
+
+    async copyAndSwitch(boards) {
+      const mark = files.mark();
+      if (!mark) throw new Error("No update is under way");
+      const homes = deps.homes();
+      const broken = new Set(boards.filter((b) => b.error !== null).map((b) => b.id));
+      const unreadable = (boardsOnDisk(homes.cortex) ?? [])
+        .filter((board) => broken.has(board.id))
+        .map((board) => boardDatabase(homes.cortex, board));
+      const databases = databasesOf(homes);
+      logInfo(log, "update", `copying ${databases.length} database(s) before the update to ${mark.to}`);
+      await makeCopy(mark.homes, databases, new Set(unreadable));
+      files.setMark({ ...mark, stage: "trying" });
+      files.beginTrial(mark);
+      install.pointAt(mark.toRelease);
+      log.warn(`[update] ${mark.from} → ${mark.to}: the data is copied; restarting`);
+    },
+
+    abandon(why) {
+      const mark = files.mark();
+      if (!mark) return;
+      install.pointAt(mark.fromRelease);
+      failed(mark, why, false);
+      dropCopy(mark.homes);
+    },
+
+    underWay() {
+      try {
+        return files.mark()?.homes[0] ?? null;
+      } catch {
+        // `atStart` says so.
+        return null;
+      }
+    },
+
+    atStart() {
+      let mark: UpdateMark | null;
+      try {
+        mark = files.mark();
+      } catch (error) {
+        // Written in one step, so something else wrote it. An old version still refuses data a newer one has changed.
+        log.warn(`[update] can't tell how far an update was, so it is left as it is: ${messageOf(error)}`);
+        files.clear();
+        return "none";
+      }
+      if (!mark) {
+        if (files.onTrial()) files.clear();
+        return "none";
+      }
+      if (running === mark.fromRelease) {
+        if (mark.stage === "copying") {
+          failed(mark, "it was cut short while the data was being copied, before anything had changed", false);
+          dropCopy(mark.homes);
+        } else comeBack(mark);
+        return "none";
+      }
+      if (running === mark.toRelease && mark.stage === "trying") return "try";
+      if (running === mark.toRelease && mark.stage === "back") {
+        install.pointAt(mark.fromRelease);
+        return "leave";
+      }
+      log.warn(
+        `[update] ${version} was installed by hand while ${mark.from} was updating to ${mark.to}: that update is over, ` +
+          `and its copy of the data stays in ${mark.homes.join(" and ")}`,
+      );
+      files.clear();
+      return "none";
+    },
+
+    checkBoards(boards) {
+      for (const { id, name } of files.mark()?.boards ?? []) {
+        const board = boards.find((b) => b.id === id);
+        if (!board) throw new Error(`the board "${name}" isn't there any more`);
+        if (board.error !== null) throw new Error(`the board "${name}" doesn't open: ${board.error}`);
+      }
+    },
+
+    succeeded() {
+      const mark = files.mark();
+      // The trial ends first: a start counted after it would bring back data the owner has gone on from.
+      files.clear();
+      if (!mark) return;
+      logInfo(log, "update", `${mark.from} → ${mark.to}: every board opened, so the update is done`);
+      record(mark, { result: "done", why: null, cameBack: false });
+      install.keepOnly([mark.fromRelease, mark.toRelease]);
+    },
+
+    goBack(why) {
+      const mark = files.mark();
+      if (!mark) throw new Error("No update is under way");
+      if (!existsSync(join(install.root, "releases", mark.fromRelease, "bin", SERVER_LAUNCHER_NAME))) {
+        throw new Error(`${mark.from} isn't in ${install.root} any more, so nothing can go back to it`);
+      }
+      files.setMark({ ...mark, stage: "back", why });
+      install.pointAt(mark.fromRelease);
+      log.warn(`[update] ${mark.to} doesn't work: ${why}. Going back to ${mark.from}`);
+    },
+
+    leaveToOther() {
+      const mark = files.mark();
+      if (!mark) return;
+      log.warn(
+        `[update] another server runs on the data, so nothing of it is put back any more. The copy from before the ` +
+          `update stays in ${mark.homes.join(" and ")}`,
+      );
+      files.clear();
+    },
+  };
+}

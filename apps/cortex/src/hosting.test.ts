@@ -52,6 +52,14 @@ describe("serverEnv", () => {
     expect(runBy(branded({ RUN_BY: "other" }))).toBe("other");
   });
 
+  it("names the service's page on Railway, which every id of it is needed for", () => {
+    const page = (env: Env) => serverEnv(env)[brandEnv("HOST_PAGE")];
+    const ids = { RAILWAY_PROJECT_ID: "p", RAILWAY_SERVICE_ID: "s", RAILWAY_ENVIRONMENT_ID: "e" };
+    expect(page(ids)).toBe("https://railway.com/project/p/service/s?environmentId=e");
+    expect(page({ ...ids, RAILWAY_SERVICE_ID: "" })).toBeUndefined();
+    expect(page({})).toBeUndefined();
+  });
+
   it("lets what is set by hand win, and takes a blank for unset", () => {
     const railway = { RAILWAY_PROJECT_ID: "p", RAILWAY_PUBLIC_DOMAIN: "board.up.railway.app", PORT: "8080" };
     const own = branded({

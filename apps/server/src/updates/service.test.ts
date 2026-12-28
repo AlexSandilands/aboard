@@ -1,0 +1,294 @@
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { BRAND, SERVER_LAUNCHER_NAME, brandEnv, serverReleaseName } from "@repo/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { BoardSummary } from "../boards/types.ts";
+import type * as durableFile from "../durableFile.ts";
+import { releaseInstall } from "../releaseInstall.ts";
+import { COPY_FOLDER } from "./copy.ts";
+import { updateFiles, updateLine } from "./mark.ts";
+import { createServiceUpdate } from "./service.ts";
+import { TRIAL_FILE, TRIAL_START, TRIAL_STARTS } from "./trial.ts";
+
+// A power cut: everything the update does that has to be on the disk goes through these, and one of them doesn't return.
+const power = vi.hoisted(() => ({ left: Infinity, cut: "before" as "before" | "after" }));
+class PowerCut extends Error {}
+vi.mock("../durableFile.ts", async (original) => {
+  const real = await original<typeof durableFile>();
+  const until =
+    <A extends unknown[]>(work: (...args: A) => void) =>
+    (...args: A): void => {
+      power.left -= 1;
+      if (power.left < 0 || (power.left === 0 && power.cut === "before")) throw new PowerCut();
+      work(...args);
+      if (power.left === 0) throw new PowerCut();
+    };
+  return {
+    ...real,
+    flush: until(real.flush),
+    writeDurably: until(real.writeDurably),
+    removeDurably: until(real.removeDurably),
+  };
+});
+
+const dirs: string[] = [];
+afterEach(() => {
+  power.left = Infinity;
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const OLD = "1.0.0";
+const NEW = "1.1.0";
+const nameOf = (version: string) => serverReleaseName(version, "linux-x64");
+
+function database(path: string, sql: string): void {
+  mkdirSync(join(path, ".."), { recursive: true });
+  const db = new DatabaseSync(path);
+  db.exec(sql);
+  db.close();
+}
+
+/** An install on `OLD` with `NEW` downloaded, and a Cortex with two boards and its runner, whose data say `old`. */
+function installed() {
+  const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-service-update-`));
+  dirs.push(dir);
+  const root = join(dir, "share");
+  for (const version of [OLD, NEW]) {
+    const bin = join(root, "releases", nameOf(version), "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, SERVER_LAUNCHER_NAME), "#!/bin/sh\n", { mode: 0o755 });
+  }
+  symlinkSync(join("releases", nameOf(OLD)), join(root, "current"));
+  const homes = { cortex: join(dir, "cortex"), runner: join(dir, "runner") };
+  const table = "CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('old');";
+  database(
+    join(homes.cortex, "server.sqlite"),
+    `${table} CREATE TABLE boards (id TEXT, name TEXT, is_first INTEGER, archived_at TEXT, created_at TEXT);
+     INSERT INTO boards VALUES ('one', 'One', 1, NULL, '1'), ('two', 'Two', 0, NULL, '2')`,
+  );
+  const paths = [
+    join(homes.cortex, "data.sqlite"),
+    join(homes.cortex, "boards", "two", "data.sqlite"),
+    join(homes.runner, "data.sqlite"),
+  ];
+  for (const path of paths) database(path, table);
+  paths.push(join(homes.cortex, "server.sqlite"));
+
+  const install = releaseInstall({
+    env: { [brandEnv("LAUNCHER")]: join(root, "current", "bin", SERVER_LAUNCHER_NAME), [brandEnv("SERVICE")]: "1" },
+    platform: "linux",
+    arch: "x64",
+    log: { warn() {} },
+  })!;
+  const current = () => basename(readlinkSync(join(root, "current")));
+  const as = (version: string) =>
+    createServiceUpdate({ install, homes: () => homes, version, log: { warn() {} }, freeAt: () => Infinity });
+  const data = () =>
+    paths.map((path) => {
+      const db = new DatabaseSync(path);
+      try {
+        return (db.prepare("SELECT v FROM t").get() as { v: string }).v;
+      } finally {
+        db.close();
+      }
+    });
+  const write = (v: string) => {
+    for (const path of paths) database(path, `UPDATE t SET v = '${v}'`);
+  };
+  return { root, homes, install, current, as, data, write, files: updateFiles(root) };
+}
+type Installed = ReturnType<typeof installed>;
+
+const board = (id: string, name: string, error: string | null = null) => ({ id, name, error }) as BoardSummary;
+const BOARDS = [board("one", "One"), board("two", "Two")];
+
+/** The old version's part of an update, up to the restart. */
+async function upToRestart(s: Installed): Promise<void> {
+  const old = s.as(OLD);
+  old.begin(NEW, BOARDS);
+  await old.copyAndSwitch(BOARDS);
+}
+
+/**
+ * The service starting whatever `current` points at, until it stays up: the launcher's count, then what the supervisor does.
+ * Returns the version that runs.
+ */
+function boot(s: Installed, works: boolean): string {
+  for (let starts = 0; starts < 12; starts++) {
+    let version = s.current() === nameOf(NEW) ? NEW : OLD;
+    if (version === NEW && existsSync(join(s.root, TRIAL_FILE))) {
+      if (s.files.starts() >= TRIAL_STARTS) version = OLD;
+      else appendFileSync(join(s.root, TRIAL_FILE), `${TRIAL_START}\n`);
+    }
+    const update = s.as(version);
+    const next = update.atStart();
+    if (next === "leave") continue;
+    if (next === "none") return version;
+    // Its migrations have run by the time it can tell.
+    s.write("new");
+    try {
+      update.checkBoards(works ? BOARDS : [BOARDS[0]!, board("two", "Two", "no such column")]);
+    } catch (error) {
+      update.goBack((error as Error).message);
+      continue;
+    }
+    update.succeeded();
+    return version;
+  }
+  throw new Error("it goes round in circles");
+}
+
+describe.skipIf(process.platform === "win32")("an update of Cortex, in its service", () => {
+  it("copies the data, starts the new version and keeps the copy and the old release", async () => {
+    const s = installed();
+    const old = s.as(OLD);
+    expect(old.underWay()).toBeNull();
+    old.begin(NEW, BOARDS);
+    expect(updateLine(s.root)).toBe(`${OLD} → ${NEW}, copying the data`);
+    await old.copyAndSwitch(BOARDS);
+    expect(old.underWay()).toBe(s.homes.cortex);
+    expect(updateLine(s.root)).toContain("starting the new version (0 so far)");
+    expect(s.current()).toBe(nameOf(NEW));
+
+    expect(boot(s, true)).toBe(NEW);
+    expect(s.data()).toEqual(["new", "new", "new", "new"]);
+    expect(s.files.mark()).toBeNull();
+    expect(existsSync(join(s.root, TRIAL_FILE))).toBe(false);
+    expect(s.as(NEW).outcome()).toMatchObject({ result: "done", from: OLD, to: NEW, told: true, cameBack: false });
+    expect(updateLine(s.root)).toContain(`${OLD} → ${NEW} done`);
+    expect(existsSync(join(s.homes.cortex, COPY_FOLDER, "data.sqlite"))).toBe(true);
+    expect(readdirSync(join(s.root, "releases")).toSorted()).toEqual([nameOf(OLD), nameOf(NEW)].toSorted());
+    // The next start is an ordinary one.
+    expect(s.as(NEW).atStart()).toBe("none");
+  });
+
+  it("brings the old version and the data back when a board doesn't open, and says which", async () => {
+    const s = installed();
+    await upToRestart(s);
+    expect(boot(s, false)).toBe(OLD);
+    expect(s.data()).toEqual(["old", "old", "old", "old"]);
+    const why = `the board "Two" doesn't open: no such column`;
+    expect(s.as(OLD).outcome()).toMatchObject({ result: "failed", why, told: false, cameBack: true });
+    expect(s.files.mark()).toBeNull();
+    expect(existsSync(join(s.homes.cortex, COPY_FOLDER))).toBe(false);
+    // The release that doesn't work isn't kept, so another try downloads it afresh.
+    expect(readdirSync(join(s.root, "releases"))).toEqual([nameOf(OLD)]);
+  });
+
+  it("brings them back when the new version never gets as far as deciding", async () => {
+    const s = installed();
+    await upToRestart(s);
+    appendFileSync(join(s.root, TRIAL_FILE), `${TRIAL_START}\n`.repeat(TRIAL_STARTS));
+    s.write("new");
+    expect(boot(s, true)).toBe(OLD);
+    expect(s.data()).toEqual(["old", "old", "old", "old"]);
+    expect(s.as(OLD).outcome()?.why).toBe(`${NEW} ended 3 times before it had started`);
+  });
+
+  it("doesn't ask of the new version what the old one couldn't do", async () => {
+    const s = installed();
+    const boards = [BOARDS[0]!, board("two", "Two", "broken")];
+    // Not a database at all: it is copied as the file it is.
+    writeFileSync(join(s.homes.cortex, "boards", "two", "data.sqlite"), "nonsense");
+    const old = s.as(OLD);
+    old.begin(NEW, boards);
+    await old.copyAndSwitch(boards);
+    expect(() => s.as(NEW).checkBoards(boards)).not.toThrow();
+    expect(() => s.as(NEW).checkBoards([])).toThrow('the board "One" isn\'t there any more');
+  });
+
+  it("goes on with the old version when the copy fails, on data nothing has changed", async () => {
+    const s = installed();
+    writeFileSync(join(s.homes.cortex, "data.sqlite"), "nonsense");
+    const old = s.as(OLD);
+    old.begin(NEW, BOARDS);
+    await expect(old.copyAndSwitch(BOARDS)).rejects.toThrow("can't be copied");
+    old.abandon("no room");
+    expect(s.current()).toBe(nameOf(OLD));
+    expect(old.outcome()).toMatchObject({ result: "failed", why: "no room", cameBack: false });
+    expect(old.atStart()).toBe("none");
+  });
+
+  it("leaves a release put in place by hand meanwhile alone, and data another server took up", async () => {
+    const byHand = installed();
+    await upToRestart(byHand);
+    expect(byHand.as("2.0.0").atStart()).toBe("none");
+    expect(byHand.files.mark()).toBeNull();
+    expect(existsSync(join(byHand.homes.cortex, COPY_FOLDER, "data.sqlite"))).toBe(true);
+
+    const taken = installed();
+    await upToRestart(taken);
+    taken.write("the app");
+    taken.as(NEW).leaveToOther();
+    expect(taken.as(NEW).atStart()).toBe("none");
+    expect(taken.data()[0]).toBe("the app");
+  });
+
+  it("asks for the room of the release and the copy, and for less once the release is here", () => {
+    const s = installed();
+    const update = createServiceUpdate({ install: s.install, homes: () => s.homes, version: OLD, freeAt: () => 1000 });
+    const [short] = update.shortOfRoom(nameOf("9.9.9"));
+    const [ready] = update.shortOfRoom(nameOf(NEW));
+    expect(short!.needed - ready!.needed).toBe(400 * 1024 ** 2);
+    expect(ready).toMatchObject({ free: 1000 });
+    expect(s.as(OLD).shortOfRoom(null)).toEqual([]);
+  });
+
+  // The new version works, or it doesn't; and the power goes at each thing that is written on the way, before or after it.
+  // Whatever runs in the end has its own data, all of it, and says how the update ended.
+  it.each([
+    { works: true, cut: "before" },
+    { works: true, cut: "after" },
+    { works: false, cut: "before" },
+    { works: false, cut: "after" },
+  ] as const)("is never a mix after a power cut (new version works: $works, $cut a write)", async ({ works, cut }) => {
+    const ends = new Set<string>();
+    const bad: unknown[] = [];
+    let cuts = 0;
+    for (let wasCut = true; wasCut;) {
+      const s = installed();
+      power.cut = cut;
+      power.left = cuts + 1;
+      let version: string | null = null;
+      try {
+        await upToRestart(s);
+        version = boot(s, works);
+      } catch (error) {
+        // `copyAndSwitch` wraps what a copy ran into.
+        const cause = (error as Error).cause ?? error;
+        if (!(cause instanceof PowerCut)) throw error;
+      }
+      wasCut = power.left <= 0;
+      power.left = Infinity;
+      version ??= boot(s, works);
+      ends.add(version);
+      const outcome = s.files.outcome();
+      const say = version === NEW ? "new" : "old";
+      const whole = s.data().every((value) => value === say) && s.current() === nameOf(version);
+      const over = s.files.mark() === null && !s.files.onTrial();
+      // Cut between the end of the trial and saying so, a version that works says nothing; one that failed always does,
+      // unless the power went before the update had begun.
+      const said = outcome
+        ? outcome.result === (version === NEW ? "done" : "failed")
+        : version === NEW || (cuts === 0 && cut === "before");
+      if (!whole || !over || !said) bad.push({ cuts, version, data: s.data(), current: s.current(), over, outcome });
+      if (wasCut) cuts += 1;
+    }
+    expect(bad).toEqual([]);
+    // It was cut everywhere, and not only at the first few.
+    expect(cuts).toBeGreaterThan(15);
+    expect([...ends].toSorted()).toEqual(works ? [OLD, NEW] : [OLD]);
+  });
+});

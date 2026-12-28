@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -10,6 +10,7 @@ import {
   serverReleaseName,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
+import { TRIAL_FILE, TRIAL_START, TRIAL_STARTS } from "../src/updates/trial.ts";
 import { launcherScript } from "./tarball.ts";
 
 const dirs: string[] = [];
@@ -52,6 +53,67 @@ describe("server tarball", () => {
       expect(warnings).toBe("1");
     },
   );
+
+  describe.skipIf(process.platform === "win32")("with a new version on trial after Cortex's update", () => {
+    /** An install with an old and a new release, whose `node` is a script. */
+    function install(node: string, options?: Parameters<typeof launcherScript>[0]) {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), `${BRAND.id}-trial-`)));
+      dirs.push(root);
+      for (const [release, script] of [
+        ["old", 'echo "old $3"'],
+        ["new", node],
+      ] as const) {
+        mkdirSync(join(root, "releases", release, "bin"), { recursive: true });
+        mkdirSync(join(root, "releases", release, "lib"));
+        writeFileSync(join(root, "releases", release, "bin", LAUNCHER_NAME), launcherScript(options), { mode: 0o755 });
+        writeFileSync(join(root, "releases", release, "lib", "node"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+      }
+      symlinkSync(join("releases", "new"), join(root, "current"));
+      mkdirSync(join(root, "update"));
+      const trial = join(root, TRIAL_FILE);
+      writeFileSync(trial, "old\nnew\n");
+      const start = (arg = "--service") =>
+        spawnSync(join(root, "current", "bin", LAUNCHER_NAME), [arg], {
+          encoding: "utf8",
+          env: { PATH: process.env.PATH },
+        });
+      return { trial, start, starts: () => readFileSync(trial, "utf8").split("\n").slice(2, -1) };
+    }
+
+    it("runs the old one at the fourth start that decided nothing", () => {
+      const { start, starts } = install("exit 1");
+      for (let i = 1; i <= TRIAL_STARTS; i++) {
+        expect(start().status).toBe(1);
+        expect(starts()).toEqual(Array<string>(i).fill(TRIAL_START));
+      }
+      expect(start()).toMatchObject({ status: 0, stdout: "old --service\n" });
+      expect(starts()).toHaveLength(TRIAL_STARTS);
+    });
+
+    it("counts only the service's starts, and only of the release on trial", () => {
+      const { trial, start, starts } = install("echo new");
+      expect(start("--version").stdout).toBe("new\n");
+      expect(starts()).toEqual([]);
+      writeFileSync(trial, `old\nother\n${`${TRIAL_START}\n`.repeat(9)}`);
+      expect(start().stdout).toBe("new\n");
+      expect(starts()).toHaveLength(9);
+      rmSync(trial);
+      expect(start().stdout).toBe("new\n");
+    });
+
+    it("starts the new one all the same when the old one is gone", () => {
+      const { trial, start } = install("echo new");
+      writeFileSync(trial, `gone\nnew\n${`${TRIAL_START}\n`.repeat(9)}`);
+      expect(start().stdout).toBe("new\n");
+    });
+
+    it("ends one that hangs, and leaves one that has made it alone", () => {
+      const often = { everySeconds: 0.1, looks: 3 };
+      expect(install("exec sleep 30", often).start().signal).toBe("SIGKILL");
+      const made = install('rm "$(dirname "$0")/../../../update/trial"; sleep 1; echo made it', often);
+      expect(made.start().stdout).toBe("made it\n");
+    });
+  });
 
   it("starts Node from this repo as the release does", () => {
     for (const path of ["../package.json", "../../cortex/package.json"]) {

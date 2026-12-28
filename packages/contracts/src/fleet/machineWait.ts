@@ -1,4 +1,3 @@
-import { BRAND } from "../brand.ts";
 import { machineT3Unavailable, type Machine } from "./fleet.ts";
 import { noProviderWorks } from "./machineReadiness.ts";
 import type { ProviderId } from "../providers/providers.ts";
@@ -53,7 +52,7 @@ export const needsUpdateForTarget = (name: string, branch: string | null): strin
 
 /** Why this computer starts nothing while Cortex waits to update itself (ADR 0057). */
 export const heldForUpdateReason = (name: string): string =>
-  `${name} starts nothing new until ${BRAND.name} has updated itself`;
+  `${name} starts nothing new until Cortex has updated itself`;
 
 /**
  * Why `machine` can't start a task now, or null when it can. With `project`, also whether that project has a folder

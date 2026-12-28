@@ -82,6 +82,8 @@ export interface Config {
   modelPricesPath: string;
   /** A Cortex's: what started it, which decides how it is updated (`brandEnv("RUN_BY")`); `other` when nothing said. */
   startedBy?: CortexStarter;
+  /** Cortex's page at the host it runs on, where it is updated, when what started it says so: the image does on Railway. */
+  hostPage?: string | null;
   /** With the background service: the variables it was installed with, which installing a new version has to keep. */
   serviceEnv?: Record<string, string>;
   /** A board's in a server's list: what is in front of everything it serves, such as `/b/k3f9x2ab` (ADR 0033). */
@@ -294,7 +296,7 @@ export function loadConfig(
     modelPricesPath: join(homeDir, "model-prices.json"),
     releaseUrl: env[brandEnv("RELEASE_URL")] || null,
     ...cloud,
-    ...(role === "cortex" ? { startedBy: loadStarter(env) } : {}),
+    ...(role === "cortex" ? { startedBy: loadStarter(env), hostPage: loadHostPage(env) } : {}),
     ...(localRunner === undefined ? {} : { localRunner }),
     ...(role === "cortex" ? { oldBoardHome: oldBoardHomeOf(env) } : {}),
   };
@@ -305,6 +307,14 @@ function loadStarter(env: NodeJS.ProcessEnv): CortexStarter {
   const parsed = CortexStarter.safeParse(value);
   if (parsed.success) return parsed.data;
   throw new Error(`${brandEnv("RUN_BY")} must be ${CortexStarter.options.join(", ")}, not "${value}"`);
+}
+
+/** An address the page links to, so anything but http(s) is a mistake to stop at. */
+function loadHostPage(env: NodeJS.ProcessEnv): string | null {
+  const value = env[brandEnv("HOST_PAGE")]?.trim();
+  if (!value) return null;
+  if (/^https?:$/.test(URL.parse(value)?.protocol ?? "")) return value;
+  throw new Error(`${brandEnv("HOST_PAGE")} must be an http or https address, not "${value}"`);
 }
 
 /**

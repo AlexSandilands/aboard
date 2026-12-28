@@ -1,9 +1,10 @@
 import { BRAND, brandEnv } from "@repo/contracts";
 import { boardUrlOf, listeningOn, loadConfig, serviceConfigs } from "./config.ts";
-import { RESTART_EXIT_CODE } from "./releaseInstall.ts";
+import { RESTART_EXIT_CODE, releaseInstall } from "./releaseInstall.ts";
 import { installLogStamp } from "./logging.ts";
 import { startServer } from "./server.ts";
 import { createSupervisor } from "./osService/supervisor.ts";
+import { createServiceUpdate } from "./updates/service.ts";
 
 /** Set when running as an Electron utilityProcess; the desktop shell talks to us over it. */
 interface ParentPort {
@@ -98,13 +99,29 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
  */
 export async function runService(env: NodeJS.ProcessEnv): Promise<void> {
   installLogStamp();
+  const configs = serviceConfigs(env);
+  const install = releaseInstall({ env });
+  const update = install
+    ? createServiceUpdate({
+        install,
+        homes: () => ({ cortex: configs.cortex().homeDir, runner: configs.runner.homeDir }),
+      })
+    : null;
+  let stopping = false;
+  // The service starts us again only after a failure. A new version on trial that ends as if all were well (nothing left
+  // to do, say) would leave the computer without a Cortex, on neither version.
+  process.on("exit", (code) => {
+    if (code === 0 && !stopping && update?.underWay()) process.exitCode = RESTART_EXIT_CODE;
+  });
   const supervisor = createSupervisor({
-    ...serviceConfigs(env),
+    ...configs,
+    update,
     start: (config, parts) => startServer(config, undefined, parts),
     // As in runServer: a failure code is what makes systemd start it again, now on the new release.
     onRestart: () => void shutdown(RESTART_EXIT_CODE),
   });
   async function shutdown(code = 0) {
+    stopping = true;
     await supervisor.close();
     process.exit(code);
   }

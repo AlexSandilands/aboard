@@ -23,6 +23,7 @@ import {
   serverReleaseName,
   type ServerPlatform,
 } from "@repo/contracts";
+import { flush } from "./durableFile.ts";
 import { logInfo, type Logger } from "./integrations/util.ts";
 
 // The folder the install script puts releases in, `<root>/releases/<release>`, and `<root>/current`, which points at the
@@ -53,7 +54,7 @@ export interface ReleaseInstall {
    */
   fetch(version: string, signal?: AbortSignal): Promise<void>;
   /** Points `current` at a release that is in its folder. */
-  pointAt(release: string): void;
+  pointAt: (release: string) => void;
   /** Removes every release but these. */
   keepOnly(releases: readonly string[]): void;
 }
@@ -76,7 +77,7 @@ const execFile = (exe: string, args: string[]): Promise<string> =>
  * Where the install script put this server: `<root>/releases/<release>/bin/<launcher>`, run through `<root>/current`.
  * Null for one unpacked by hand, which has no `current` to repoint.
  */
-function installRoot(launcher: string | undefined): string | null {
+export function installRoot(launcher: string | undefined): string | null {
   if (!launcher) return null;
   try {
     const releases = dirname(dirname(dirname(realpathSync(launcher))));
@@ -156,6 +157,8 @@ export function releaseInstall(deps: ReleaseInstallDeps = {}): ReleaseInstall | 
       const next = join(root, `current.${randomUUID()}`);
       symlinkSync(join("releases", release), next);
       renameSync(next, join(root, "current"));
+      // On the disk before anything goes by it: an update's next step depends on it after a power cut (ADR 0057).
+      flush(root);
       logInfo(log, "update", `${release} is now current`);
     },
 

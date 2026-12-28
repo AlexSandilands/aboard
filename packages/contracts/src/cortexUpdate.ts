@@ -33,6 +33,35 @@ export type CortexRelease = z.infer<typeof CortexRelease>;
 export const CORTEX_UPDATE_PATH = "/api/cortex-update";
 /** Query strings are text; anything but `1` is not asked for. */
 export const CortexUpdateQuery = z.object({ insiders: z.string().optional() });
+/** How far an update of Cortex by itself is (ADR 0057). Once it restarts, only the page can say so: the server is away. */
+export const CortexUpdateProgress = z.object({
+  /** `waiting`: the release is ready, and this computer's work has to end first. Until `restarting` it can be cancelled. */
+  state: z.enum(["downloading", "waiting", "restarting"]),
+  /** The version it goes to. */
+  version: z.string(),
+  /** While it waits: each run or other work it waits for, in a line. */
+  waitingFor: z.array(z.string()),
+});
+export type CortexUpdateProgress = z.infer<typeof CortexUpdateProgress>;
+
+/** How the last update of Cortex by itself ended. It is written by one version and read by another: only add to it. */
+export const CortexUpdateOutcome = z.object({
+  result: z.enum(["done", "failed"]),
+  from: z.string(),
+  to: z.string(),
+  /** ISO 8601. */
+  at: z.string(),
+  /** Why it failed. */
+  why: z.string().nullable(),
+  /** `failed` once the new version had been started: the old one and the data came back. */
+  cameBack: z.boolean(),
+});
+export type CortexUpdateOutcome = z.infer<typeof CortexUpdateOutcome>;
+
+/** `POST /api/cortex-update` starts it, `DELETE` cancels it. The version is the one the page offered. */
+export const StartCortexUpdateInput = z.object({ version: z.string().min(1).max(100) });
+export type StartCortexUpdateInput = z.infer<typeof StartCortexUpdateInput>;
+
 export const CortexUpdate = z.object({
   /** The running version. */
   version: z.string(),
@@ -43,5 +72,13 @@ export const CortexUpdate = z.object({
   release: CortexRelease.nullable(),
   /** With `service`, the command that installs `release`, with the settings the service was installed with. */
   installCommand: z.string().nullable(),
+  /** Whether it can update itself (Update now): a background service the install script installed. */
+  updatesItself: z.boolean(),
+  /** The update under way, or null. */
+  progress: CortexUpdateProgress.nullable(),
+  /** How the last one ended, while it still says something about the running version. */
+  outcome: CortexUpdateOutcome.nullable(),
+  /** With `railway`, the service's page there, where it is updated; null when Railway doesn't say which it is. */
+  hostUrl: z.string().nullable(),
 });
 export type CortexUpdate = z.infer<typeof CortexUpdate>;

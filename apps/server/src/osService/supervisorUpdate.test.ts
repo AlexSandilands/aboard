@@ -1,0 +1,266 @@
+import { existsSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import {
+  BRAND,
+  BRAND_REPOSITORY,
+  CORTEX_UPDATE_PATH,
+  type CortexUpdate,
+  releaseNotesUrl,
+  SERVER_CHECKSUMS,
+  SERVER_LAUNCHER_NAME,
+  ServiceSwitches,
+  brandEnv,
+  serverReleaseName,
+  type NotificationList,
+} from "@repo/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { boardDatabase, boardsOnDisk } from "../boards/onDisk.ts";
+import { releaseInstall } from "../releaseInstall.ts";
+import { startServer, type RunningServer } from "../server.ts";
+import { withoutProcesses } from "../test/harness.ts";
+import { ownFetch } from "../test/ownFetch.ts";
+import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
+import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
+import { createServiceUpdate } from "../updates/service.ts";
+import { createSupervisor, type Supervisor } from "./supervisor.ts";
+import { writeSwitches } from "./switches.ts";
+
+// Cortex updating itself in its service (ADR 0057), with real servers on a throwaway install: both "versions" are this
+// code, told apart by the version each is given. What a power cut leaves is in updates/service.test.ts.
+
+const OLD = "1.0.0";
+const NEW = "1.1.0";
+const nameOf = (version: string) => serverReleaseName(version, "linux-x64");
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+/** This computer's Cortex on `OLD` in its service, which may ask for new versions and hears of `NEW`. */
+function installed() {
+  const root = mkdtempSync(join(tmpdir(), `${BRAND.id}-install-`));
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  for (const version of [OLD, NEW]) {
+    const bin = join(root, "releases", nameOf(version), "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, SERVER_LAUNCHER_NAME), `#!/bin/sh\necho ${version}\n`, { mode: 0o755 });
+  }
+  symlinkSync(join("releases", nameOf(OLD)), join(root, "current"));
+  const env = { [brandEnv("LAUNCHER")]: join(root, "current/bin", SERVER_LAUNCHER_NAME), [brandEnv("SERVICE")]: "1" };
+  const install = releaseInstall({ env, platform: "linux", arch: "x64", log: { warn() {} } })!;
+
+  const runner = serverConfig({ role: "runner" });
+  const cortex = localCortexConfig({ startedBy: "service", pollers: true }, { runnerHome: runner.homeDir });
+  cleanups.push(() => {
+    for (const { homeDir } of [runner, cortex]) rmSync(homeDir, { recursive: true, force: true });
+  });
+  writeSwitches(runner.homeDir, ServiceSwitches.parse({ cortex: true }));
+  const release = {
+    tag_name: `v${NEW}`,
+    published_at: "2026-11-01T10:00:00Z",
+    html_url: releaseNotesUrl(BRAND_REPOSITORY!, NEW),
+    assets: [{ name: SERVER_CHECKSUMS }],
+  };
+  const lines: string[] = [];
+
+  /** The service's process, on whatever `current` points at. `restarted` resolves when it asks to be started again. */
+  function boot() {
+    const version = basename(readlinkSync(join(root, "current"))) === nameOf(NEW) ? NEW : OLD;
+    let restart = () => {};
+    const restarted = new Promise<void>((resolve) => (restart = resolve));
+    const log = { info: (line: string) => lines.push(line), warn: (line: string) => lines.push(line) };
+    const homes = () => ({ cortex: cortex.homeDir, runner: runner.homeDir });
+    const supervisor = createSupervisor({
+      runner,
+      cortex: () => cortex,
+      update: createServiceUpdate({ install, homes, version, log }),
+      start: (given, parts) =>
+        startServer(
+          given,
+          withoutProcesses({
+            appVersion: version,
+            updateFetch: () => Promise.resolve(Response.json([release])),
+            log: { info() {}, warn() {} },
+          }),
+          parts,
+        ),
+      onRestart: restart,
+      checkMs: 20,
+      retryMs: 50,
+      trialRetryMs: 10,
+      log,
+    });
+    cleanups.push(() => supervisor.close());
+    return { version, supervisor, restarted };
+  }
+  const current = () => basename(readlinkSync(join(root, "current")));
+  return { root, install, runner, cortex, lines, boot, current };
+}
+
+/** The first answer that is one, however long a busy machine takes. */
+const waitFor = <T>(read: () => T | null | undefined | false | Promise<T | null | undefined | false>): Promise<T> =>
+  vi.waitFor(
+    async () => {
+      const value = await read();
+      if (!value) throw new Error("not yet");
+      return value;
+    },
+    { timeout: 30_000, interval: 50 },
+  );
+
+const api = async <T>(server: RunningServer, path: string, method = "GET", body?: unknown): Promise<T> => {
+  const res = await ownFetch(`${server.url}${path}`, {
+    method,
+    headers: { origin: server.url, "content-type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
+  return (res.status === 204 ? undefined : await res.json()) as T;
+};
+const read = (server: RunningServer) => api<CortexUpdate>(server, CORTEX_UPDATE_PATH);
+/** The page offers it once GitHub was asked, which switching the check on does at once. */
+const offered = async (server: RunningServer) => {
+  for (const checkForUpdates of [false, true]) await api(server, "/api/settings", "PATCH", { checkForUpdates });
+  return read(server);
+};
+const press = (server: RunningServer) => api<CortexUpdate>(server, CORTEX_UPDATE_PATH, "POST", { version: NEW });
+const up = async (supervisor: Supervisor) => {
+  await supervisor.start();
+  return waitFor(() => supervisor.cortex());
+};
+
+describe.skipIf(process.platform === "win32")("Update now", { timeout: PROCESS_TEST_TIMEOUT }, () => {
+  it("restarts Cortex on the new version, with every board and its runner", async () => {
+    const s = installed();
+    const first = s.boot();
+    const cortex = await up(first.supervisor);
+    await api(cortex, "/api/boards", "POST", { name: "Work", color: 200 });
+    expect(await offered(cortex)).toMatchObject({ version: OLD, updatesItself: true, release: { version: NEW } });
+    expect(await press(cortex)).toMatchObject({ progress: { version: NEW } });
+    await first.restarted;
+    expect(first.supervisor.cortex()).toBeNull();
+    expect(s.current()).toBe(nameOf(NEW));
+    await first.supervisor.close();
+
+    const second = s.boot();
+    expect(second.version).toBe(NEW);
+    const now = await up(second.supervisor);
+    expect(await read(now)).toMatchObject({
+      version: NEW,
+      release: null,
+      progress: null,
+      outcome: { result: "done", from: OLD, to: NEW },
+    });
+    expect((await api<{ boards: unknown[] }>(now, "/api/boards")).boards).toHaveLength(2);
+    await waitFor(() => now.localRunner?.status().state === "running");
+    expect(existsSync(join(s.root, "update", "mark.json"))).toBe(false);
+  });
+
+  it("comes back by itself when a board doesn't open in the new version, and tells the owner why", async () => {
+    const s = installed();
+    const first = s.boot();
+    const cortex = await up(first.supervisor);
+    await api(cortex, "/api/boards", "POST", { name: "Work", color: 200 });
+    await offered(cortex);
+    await press(cortex);
+    await first.restarted;
+    await first.supervisor.close();
+
+    // As a migration that breaks one board would leave it.
+    const work = boardsOnDisk(s.cortex.homeDir)!.find((board) => !board.first)!;
+    const db = new DatabaseSync(boardDatabase(s.cortex.homeDir, work));
+    db.exec("PRAGMA foreign_keys = OFF; DROP TABLE tasks");
+    db.close();
+    const second = s.boot();
+    await second.supervisor.start();
+    await second.restarted;
+    expect(second.supervisor.cortex()).toBeNull();
+    expect(s.lines.filter((line) => line.includes("didn't start"))).toHaveLength(1);
+    expect(s.current()).toBe(nameOf(OLD));
+    await second.supervisor.close();
+
+    const third = s.boot();
+    expect(third.version).toBe(OLD);
+    const back = await up(third.supervisor);
+    const { outcome, version } = await read(back);
+    expect(version).toBe(OLD);
+    expect(outcome).toMatchObject({ result: "failed", cameBack: true });
+    expect(outcome!.why).toContain('the board "Work" doesn\'t open');
+    const { boards } = await api<{ boards: Array<{ error: string | null }> }>(back, "/api/boards");
+    expect(boards.map((board) => board.error)).toEqual([null, null]);
+    const told = await api<NotificationList>(back, "/api/notifications");
+    expect(told.items.map((n) => [n.kind, n.title])).toEqual([["cortex_update", `Cortex is still on ${OLD}`]]);
+    // Told once, not at every start.
+    await third.supervisor.close();
+    const fourth = await up(s.boot().supervisor);
+    expect((await api<NotificationList>(fourth, "/api/notifications")).items).toHaveLength(1);
+  });
+
+  it("goes on with this version when it can't switch to the new one", async () => {
+    const s = installed();
+    const { supervisor } = s.boot();
+    const cortex = await up(supervisor);
+    await offered(cortex);
+    const pointAt = s.install.pointAt;
+    s.install.pointAt = (release) => {
+      if (release === nameOf(NEW)) throw new Error("the disk is full");
+      pointAt(release);
+    };
+    await press(cortex);
+    const again = await waitFor(() => (supervisor.cortex() === cortex ? null : supervisor.cortex()));
+    expect((await read(again)).outcome).toMatchObject({ result: "failed", why: "the disk is full", cameBack: false });
+    expect(s.current()).toBe(nameOf(OLD));
+  });
+
+  it("waits for this computer's runs, can be cancelled, and then starts work again", async () => {
+    const s = installed();
+    const { supervisor } = s.boot();
+    const cortex = await up(supervisor);
+    await offered(cortex);
+    const runner = await waitFor(() => cortex.localRunner?.server() ?? null);
+    let runs = 1;
+    runner.ctx.integrations.runnerHost.machineWorkInFlight = () => runs;
+    const held = () => cortex.ctx.integrations.fleet.list().machines.some((machine) => machine.heldForUpdate);
+    await waitFor(() => cortex.ctx.services.fleet.list().length > 0);
+    await press(cortex);
+    await waitFor(async () => (await read(cortex)).progress?.state === "waiting");
+    expect((await read(cortex)).progress?.waitingFor).toEqual(["1 other short job"]);
+    expect(held()).toBe(true);
+    await api(cortex, CORTEX_UPDATE_PATH, "DELETE");
+    expect(held()).toBe(false);
+    expect(await read(cortex)).toMatchObject({ progress: null, outcome: null });
+    runs = 0;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(supervisor.cortex()).toBe(cortex);
+  });
+
+  it("leaves the data alone when the desktop app's Cortex has taken it up meanwhile", async () => {
+    const s = installed();
+    const first = s.boot();
+    const cortex = await up(first.supervisor);
+    await offered(cortex);
+    await press(cortex);
+    await first.restarted;
+    await first.supervisor.close();
+
+    const app = await startServer(s.cortex, withoutProcesses());
+    cleanups.push(() => app.close());
+    const second = s.boot();
+    await second.supervisor.start();
+    expect(existsSync(join(s.root, "update", "mark.json"))).toBe(false);
+    expect(s.lines.join("\n")).toContain("another server runs on the data");
+    await app.close();
+    await waitFor(() => second.supervisor.cortex());
+  });
+
+  it("refuses a version that isn't offered", async () => {
+    const s = installed();
+    const cortex = await up(s.boot().supervisor);
+    await expect(press(cortex)).rejects.toThrow("409");
+    await offered(cortex);
+    await expect(api(cortex, CORTEX_UPDATE_PATH, "POST", { version: "9.9.9" })).rejects.toThrow("isn't offered");
+  });
+});

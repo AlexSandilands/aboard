@@ -14,6 +14,7 @@ import type { AppSignInCodes } from "../services/access/appSignIn.ts";
 import type { FailureLimit } from "../services/access/failureLimit.ts";
 import type { SharedMachines } from "./boardMachines.ts";
 import type { OthersOnMachine } from "../sail/limits.ts";
+import type { CortexUpdater } from "../updates/updater.ts";
 
 // What a board knows of the server it is on (ADR 0033). A board needs none of it to do its own work; what has to look
 // across boards goes through `AppContext.server`, which a runner and a test of one board have none of.
@@ -113,6 +114,8 @@ export interface BoardScope extends ServerData {
   backup: () => CortexBackup | null;
   /** A Cortex's: whether a newer version of it is out, asked once a day for the whole server. */
   updates: () => UpdateCheck | null;
+  /** A Cortex's: its update of itself, where it can (ADR 0057). */
+  updater: () => CortexUpdater | null;
   /** Something was done on it: kept to the minute, for the Boards page. */
   used(): void;
   /** A Cortex's: the instance id of this computer's runner inside it (ADR 0041), when it has one. */

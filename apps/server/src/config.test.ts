@@ -37,6 +37,11 @@ describe("loadConfig", () => {
     // A build from source is told by its version.
     expect(() => startedBy("source")).toThrow(/RUN_BY must be service, docker, railway, desktop, other/);
     expect(loadConfig(env({ [brandEnv("RUN_BY")]: "docker" }), ["--runner"]).startedBy).toBeUndefined();
+    const page = (value: string) => loadConfig(env({ ...LOCAL, [brandEnv("HOST_PAGE")]: value })).hostPage;
+    expect(page("https://railway.com/project/p")).toBe("https://railway.com/project/p");
+    expect(page("")).toBeNull();
+    // It becomes a link.
+    expect(() => page("javascript:alert(1)")).toThrow("HOST_PAGE must be an http or https address");
   });
 
   it("is a Cortex that serves its web app by default, and asks how its owner signs in", () => {

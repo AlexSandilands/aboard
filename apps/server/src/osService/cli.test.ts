@@ -44,6 +44,7 @@ function fakeDeps(
     readFile: (path) => files.get(path) ?? null,
     runnerUrl: async () => (started ? "http://127.0.0.1:4400" : null),
     runnerPid: async () => (started ? 100 : null),
+    update: () => null,
     cortexUrl: async () => (started && switches.cortex ? "http://127.0.0.1:4319" : null),
     switches: () => switches,
     setSwitches: (next) => (switches = next),
