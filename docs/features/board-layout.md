@@ -594,13 +594,14 @@ One icon left of the hand-off button says whether Sail starts the task and wheth
 | Sail starts it | Merges by itself | Icon |
 | --- | --- | --- |
 | no | no | Faint grey, only on a card that is pointed at or focused, like the priority star. Always there without a hover (touch) |
-| yes | no | Blue (`text-primary`) |
-| yes | yes | Blue, with the booster lit orange where the tail was (`SailLitIcon`) |
+| yes | no | The theme's accent (`text-primary`), blue in the standard theme |
+| yes | yes | The accent, with the booster lit orange where the tail was (`SailLitIcon`) |
 | no | yes | Faint grey, always there |
 
-The states build up: grey, then blue, then the booster. Every one but the last is `SailIcon` with its tail, so the booster
-needs both settings (`boosterLit`): a task that would merge by itself but that Sail doesn't start is only told apart from
-one with neither by staying visible without a hover, and in words.
+The states build up: grey, then the accent, then the booster. Every one but the last is `SailIcon` with its tail, so the
+booster needs both settings (`boosterLit`): a task that would merge by itself but that Sail doesn't start is only told apart
+from one with neither by staying visible without a hover, and in words. On touch both are always there and look the same,
+so only the words (the button's name and the popover) tell them apart.
 
 - **Merges by itself** is `mergesUnasked`: **Never** in Check with me, and any task that goes into its epic's own branch.
 - **In words too.** The tooltip and the button's name say both ("Sail starts it · Merges by itself"), so colour is never the

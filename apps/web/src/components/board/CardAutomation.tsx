@@ -19,7 +19,7 @@ import {
 } from "./cardAutomation.logic";
 import { chipClassName, linkHandlers } from "./CardLinks";
 
-/** The spaceship, with its booster lit when the task also gets there by itself (`boosterLit`). */
+/** The spaceship, with its booster lit when Sail starts the task and it merges by itself (`boosterLit`). */
 export function AutomationIcon({ state }: { state: CardAutomationState }) {
   const Icon = boosterLit(state) ? SailLitIcon : SailIcon;
   return <Icon aria-hidden className="size-3.5 shrink-0" />;
