@@ -112,8 +112,8 @@ Switch on the ones you use. Until one is on, Sail starts no task. Pick one to se
   in. You install the CLI and sign in on the machine itself. Type a **command** only when the machine should run another CLI
   than the one on its PATH. For T3 Code, paste a pairing link once per machine and choose **Connect** ([T3 Code](t3-code.md)).
 - **Board access**: whether the agents you start yourself can read and update your tasks. Switching a provider on adds the
-  board's **MCP server** and [**skills**](#skills) on each machine that has it, also one that joins later. It first shows
-  which files it changes, and on which machines, and asks.
+  board's **MCP server** on each machine that has it, and its [**skills**](#skills) on every machine, also on one that joins
+  later. It first shows which files it changes, and on which machines, and asks.
   - **Connect** does it where that hasn't happened: the provider was on before an update, or you took the board out by hand.
     The command it runs is under **Or run the command yourself**.
   - A board you switched off in the provider's own config doesn't count as connected; the page says how to switch it on again.

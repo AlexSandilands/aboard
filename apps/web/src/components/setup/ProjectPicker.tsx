@@ -21,6 +21,7 @@ import { cn } from "~/lib/utils";
 import { useFleet } from "~/state/fleet";
 import { useBoard, useMachineFsBrowse } from "~/state/queries";
 import {
+  type AddressLines,
   type FolderRow,
   folderLine,
   folderRows,
@@ -29,6 +30,7 @@ import {
   searchRows,
   startFolder,
   type ToAdd,
+  wrongToSay,
 } from "./addProjects.logic";
 
 /** So many folders and the list has a search. */
@@ -269,11 +271,19 @@ function Folder({
 }
 
 /** Repository addresses, one a line, where there are no folders to list. */
-export function RepositoryAddresses({ onPicked, disabled }: Pick<PickerProps, "onPicked" | "disabled">) {
+export function RepositoryAddresses({
+  onRead,
+  disabled,
+}: {
+  onRead: (lines: AddressLines) => void;
+  disabled: boolean;
+}) {
   const projects = useBoard().data?.projects ?? [];
   const [text, setText] = useState("");
+  const [left, setLeft] = useState(false);
   const inputId = useId();
   const { there, wrong } = readAddresses(text, projects);
+  const said = wrongToSay(text, wrong, left);
   return (
     <div className="space-y-2">
       <label htmlFor={inputId} className="block text-xs font-medium text-foreground/80">
@@ -288,20 +298,20 @@ export function RepositoryAddresses({ onPicked, disabled }: Pick<PickerProps, "o
         value={text}
         onChange={(event) => {
           setText(event.target.value);
-          onPicked(readAddresses(event.target.value, projects).add);
+          setLeft(false);
+          onRead(readAddresses(event.target.value, projects));
         }}
+        onBlur={() => setLeft(true)}
       />
       {there.length > 0 ? (
         <p className="text-xs text-muted-foreground">
           {listWords(there)} {there.length === 1 ? "is" : "are"} added already.
         </p>
       ) : null}
-      {/* A line still being typed isn't wrong yet. */}
-      {wrong.length > 0 && (/\s$/.test(text) || wrong.length > 1) ? (
-        <p role="status" className="text-xs break-words text-warning-foreground">
-          Not a repository address: {listWords(wrong)}.
-        </p>
-      ) : null}
+      {/* Its room is kept: it comes as the box is left, and mustn't move the button from under the press that left it. */}
+      <p role="status" className="min-h-4 text-xs break-words text-warning-foreground">
+        {said.length > 0 ? `Not a repository address: ${listWords(said)}. Correct or remove it.` : null}
+      </p>
     </div>
   );
 }

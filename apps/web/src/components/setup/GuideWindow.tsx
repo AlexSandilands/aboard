@@ -3,7 +3,7 @@ import type { AppSettings, SetupFrom, SetupStatus } from "@repo/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppRouteModal, closeAppWindow } from "~/components/layout/AppRouteModal";
 import { OfflineBanner } from "~/components/layout/OfflineBanner";
 import { ArchivedBanner } from "~/components/boards/ArchivedBanner";
@@ -51,8 +51,11 @@ const selectOpened = (settings: AppSettings) => settings.setupGuide.opened;
 export function GuideWindow() {
   const at: GuidePlace = useSearch({ strict: false, select: (s) => s.step }) ?? "choose";
   const from = (useSearch({ strict: false, select: (s) => s.from }) as SetupFrom[] | undefined) ?? NOWHERE;
+  const set = useSearch({ strict: false, select: (s) => s.set });
   const queryClient = useQueryClient();
-  const open = useOpenGuide();
+  const openGuide = useOpenGuide();
+  /** What is picked on Sail's step goes along, to be there when the user is back on it. */
+  const open = (place: GuidePlace, alone: readonly SetupFrom[] = NOWHERE) => openGuide(place, { from: alone, set });
   const openSettings = useOpenSettings();
   const leaveWindow = useLeaveWindow();
   const save = useSaveGuide();
@@ -88,19 +91,23 @@ export function GuideWindow() {
     return true;
   };
 
-  const guide: Guide = {
+  const guideAt = (isHere: () => boolean): Guide => ({
     path: path ?? null,
     status,
     steps,
     from,
+    set,
+    pickSet: (next) => void openGuide(at, { from, set: next, replace: true }),
     choose: (next) => {
       save({ path: next });
       void open(nextPlace(stepsOf(next, status, withGithub), status));
     },
+    isHere,
     goOn: async (step) => {
-      if (comeBack(step)) return;
+      if (!isHere() || comeBack(step)) return;
       // What was just set up counts at once: the next screen goes by it.
       await queryClient.refetchQueries({ queryKey: queryKeys.setup });
+      if (!isHere()) return;
       const now = queryClient.getQueryData<SetupStatus>(queryKeys.setup) ?? status;
       void open(nextPlace(stepsOf(path ?? null, now, withGithub), now, step));
     },
@@ -109,8 +116,7 @@ export function GuideWindow() {
     },
     openStep: (step, here) => void open(step, [...from, here]),
     leave: closeAppWindow,
-  };
-  const Screen = SCREENS[at];
+  });
   return (
     <AppRouteModal
       label="Setup guide"
@@ -122,7 +128,7 @@ export function GuideWindow() {
         from.length === 0 && "sm:min-h-[min(35rem,100%)]",
       )}
     >
-      <GuideContext value={guide}>
+      <GuideContext value={guideAt(() => true)}>
         <Header at={at} />
         <OfflineBanner />
         <ArchivedBanner />
@@ -133,12 +139,33 @@ export function GuideWindow() {
             <Spinner size="lg" tone="muted" />
           </div>
         ) : (
-          <div key={at} className="flex min-h-0 flex-1 flex-col">
-            <Screen />
-          </div>
+          <Visit key={`${at} ${from.join()}`} at={at} guideAt={guideAt} />
         )}
       </GuideContext>
     </AppRouteModal>
+  );
+}
+
+/** Asked after a wait, so it is no state: nothing is drawn by it. */
+function newVisit() {
+  let here = false;
+  return { isHere: () => here, set: (next: boolean) => void (here = next) };
+}
+
+/** One visit to a screen: what it still waits for once it is over takes the user nowhere (`isHere`). */
+function Visit({ at, guideAt }: { at: GuidePlace; guideAt: (isHere: () => boolean) => Guide }) {
+  const [visit] = useState(newVisit);
+  useLayoutEffect(() => {
+    visit.set(true);
+    return () => visit.set(false);
+  }, [visit]);
+  const Screen = SCREENS[at];
+  return (
+    <GuideContext value={guideAt(visit.isHere)}>
+      <div className="flex min-h-0 flex-1 flex-col">
+        <Screen />
+      </div>
+    </GuideContext>
   );
 }
 

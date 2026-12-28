@@ -581,7 +581,7 @@ either differs from its folder (`skills/aboard/`, `skills/aboard-automations/`).
 
 An agent on a machine uses the board through an entry in its own CLI, `cortex` at the machine's runner. Cortex puts it
 there: **switching a provider on** connects it on each machine that has its CLI, and [its skills](#the-boards-skills) go
-with the same switch. **Switching it off** takes out what Cortex added, and nothing the user added. Settings and the
+to every machine with the same switch, one without the CLI too. **Switching it off** takes out what Cortex added, and nothing the user added. Settings and the
 [setup guide](setup-guide.md#the-steps) say first what is added, on which machines and in which file (`writes` in
 `PROVIDERS`), and ask; a machine that keeps an app's config elsewhere says so (`movedTo` in its report), and
 one too old to say has no path shown.

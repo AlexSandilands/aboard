@@ -16,7 +16,7 @@ import {
 } from "~/components/ui/dialog";
 import { useSkillLibrary } from "~/state/skills";
 import { plural } from "../fleet/fleet.logic";
-import { type Added, machineWords, nothingElse } from "./connectAgents.logic";
+import { type Added, lackingWords, machineWords, nothingElse } from "./connectAgents.logic";
 import { type Standings, useLookAgain } from "./useStandings";
 
 /** An app's download page, then a look for it once the user is back. */
@@ -61,6 +61,7 @@ export function WhatConnectingAdds({ adds, standings }: { adds: readonly Added[]
             {several ? (
               <span className="block font-medium text-foreground/80">
                 {PROVIDERS[a.id].label} on {machineWords(a.machines, here)}
+                {lackingWords(a)}
               </span>
             ) : null}
             <span className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
@@ -78,7 +79,10 @@ export function WhatConnectingAdds({ adds, standings }: { adds: readonly Added[]
           </li>
         ))}
       </ul>
-      <p>{nothingElse(adds, here)} Switch an agent off in Settings to take both out again.</p>
+      <p>
+        {nothingElse(adds, here)} A machine you add later gets the same. Switch an agent off in Settings to take both
+        out again.
+      </p>
     </div>
   );
 }
@@ -94,7 +98,7 @@ const Written = ({ path, unknown, children }: { path: string | null; unknown: st
   </span>
 );
 
-/** Asks before an agent app is switched on, as that writes to its own files on every machine that has it. */
+/** Asks before an agent app is switched on, as that writes to its own files, and its skills on machines without it too. */
 export function ConnectProviderDialog({
   id,
   adds,
@@ -109,8 +113,8 @@ export function ConnectProviderDialog({
   onClose: () => void;
 }) {
   const { label } = PROVIDERS[id];
-  const machines = adds.flatMap((a) => a.machines);
-  const none = machines.length === 0;
+  const having = adds.filter((a) => a.has === true).flatMap((a) => a.machines);
+  const none = having.length === 0;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPopup className="max-w-xl" showCloseButton={false}>
@@ -118,11 +122,11 @@ export function ConnectProviderDialog({
           <DialogTitle>Connect {label}?</DialogTitle>
           <DialogDescription>
             {none
-              ? `Once a machine has it, the board adds its address to ${label}'s MCP servers there, and its skills. It can then read and update your tasks.`
-              : `It can then read and update your tasks, on ${machineWords(machines, standings.here)}.`}
+              ? `${adds.length === 0 ? "Every machine you add gets the board's skills for it." : "No machine says that it has it, so only the board's skills for it are added now."} Once one has it, the board adds its address to ${label}'s MCP servers there, and it can read and update your tasks.`
+              : `It can then read and update your tasks, on ${machineWords(having, standings.here)}.`}
           </DialogDescription>
         </DialogHeader>
-        {none ? null : (
+        {adds.length === 0 ? null : (
           <DialogPanel>
             <h3 className="mb-2 text-xs font-medium text-foreground/80">What connecting adds</h3>
             <WhatConnectingAdds adds={adds} standings={standings} />

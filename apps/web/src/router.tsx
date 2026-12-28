@@ -7,7 +7,7 @@ import {
   redirect,
   type ParsedLocation,
 } from "@tanstack/react-router";
-import { BoardFilterParams, SAIL_ALL_RUNS, SetupFrom, type TaskDetail } from "@repo/contracts";
+import { BoardFilterParams, SAIL_ALL_RUNS, SetupFrom, SetupSet, type TaskDetail } from "@repo/contracts";
 import { z } from "zod";
 import { resolveTaskNumber } from "./components/board/taskNumberLink.logic.ts";
 import { RunHistorySearch } from "./components/sail/runHistory.logic.ts";
@@ -186,11 +186,12 @@ const statsRoute = createRoute({
 
 /**
  * `?step=` is where the guide is (a step, or its end; without it, the first question). `?from=` is where one step was
- * opened from on its own, the last one first to go back to.
+ * opened from on its own, the last one first to go back to. `?set=` is what was picked on Sail's step, not switched on yet.
  */
 const SetupSearch = z.object({
   step: z.custom<GuidePlace>(isGuidePlace).optional().catch(undefined),
   from: z.array(SetupFrom).optional().catch(undefined),
+  set: SetupSet.optional().catch(undefined),
 });
 
 const setupRoute = createRoute({

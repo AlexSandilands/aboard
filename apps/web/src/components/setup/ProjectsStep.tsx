@@ -2,27 +2,31 @@
 // folders to list.
 import { useState } from "react";
 import { useCanBrowseFolders } from "~/components/command/useFolderBrowse";
-import { asSentence } from "~/components/settings/fleet/fleet.logic";
+import { asSentence, listWords, plural } from "~/components/settings/fleet/fleet.logic";
 import { Callout } from "~/components/settings/fleet/parts";
-import { addLabel, type ToAdd } from "./addProjects.logic";
+import { toastManager } from "~/components/ui/toast";
+import { addLabel, allAdded, type ToAdd } from "./addProjects.logic";
 import { Frame } from "./Frame";
 import { useGuide } from "./guide";
 import { FolderTicks, type NotAdded, RepositoryAddresses, useAddProjects } from "./ProjectPicker";
 
 export function ProjectsStep() {
-  const { path, status, goOn } = useGuide();
+  const { path, status, goOn, isHere } = useGuide();
   const sail = path === "sail";
   const folders = useCanBrowseFolders();
   const { busy, addAll } = useAddProjects();
   const [picked, setPicked] = useState<ToAdd[]>([]);
+  const [wrong, setWrong] = useState<readonly string[]>([]);
   const [failed, setFailed] = useState<NotAdded[]>([]);
   const some = status?.projects === "done";
   const add = async () => {
     const left = await addAll(picked);
+    // They went on meanwhile, so they aren't taken along, but still hear of what wasn't added.
+    if (!isHere()) return sayNotAdded(left);
     setFailed(left);
     // Those that weren't added stay ticked, to try again or leave out.
     setPicked(picked.filter(({ name }) => left.some((one) => one.name === name)));
-    if (left.length === 0) await goOn("projects");
+    if (allAdded(left, wrong)) await goOn("projects");
   };
   return (
     <Frame
@@ -37,10 +41,10 @@ export function ProjectsStep() {
             ? "Type the addresses of their repositories. Each task gets a copy of its own, on a computer that has the repository."
             : "Type the addresses of the repositories you work in. Each gets a lane on the board, and its tasks show up there."
       }
-      done={some && picked.length === 0 && failed.length === 0}
+      done={some && picked.length === 0 && allAdded(failed, wrong)}
       primary={{
         label: addLabel(picked.map((p) => p.name)),
-        disabled: picked.length === 0,
+        disabled: picked.length === 0 && wrong.length === 0,
         busy,
         onClick: () => void add(),
       }}
@@ -59,8 +63,28 @@ export function ProjectsStep() {
       {folders ? (
         <FolderTicks picked={picked} onPicked={setPicked} sail={sail} disabled={busy} />
       ) : (
-        <RepositoryAddresses onPicked={setPicked} disabled={busy} />
+        <RepositoryAddresses
+          onRead={(lines) => {
+            setPicked(lines.add);
+            setWrong(lines.wrong);
+          }}
+          disabled={busy}
+        />
       )}
     </Frame>
   );
+}
+
+/** What wasn't added, for someone who has left the step. */
+function sayNotAdded(failed: readonly NotAdded[]) {
+  const [one] = failed;
+  if (!one) return;
+  toastManager.add({
+    type: "error",
+    title: failed.length === 1 ? `${one.name} wasn't added` : `${plural(failed.length, "project")} weren't added`,
+    description:
+      failed.length === 1
+        ? asSentence(one.reason)
+        : `${listWords(failed.map((f) => f.name))}. ${asSentence(one.reason)}`,
+  });
 }

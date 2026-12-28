@@ -70,6 +70,8 @@ describe("a path's steps", () => {
     expect(segmentOf("agents", "github", steps, "done")).toBe("done");
     expect(segmentOf("projects", "github", steps, "missing")).toBe("todo");
     expect(segmentOf("projects", "end", steps, "missing")).toBe("skipped");
+    // Not known yet, it is no more skipped than done.
+    expect(segmentOf("agents", "end", steps, "unknown")).toBe("todo");
   });
 });
 
@@ -137,6 +139,14 @@ describe("what reminds of a missing step", () => {
       button: "Continue",
       text: "Still to do: GitHub, Projects.",
     });
-    expect(guideRow(guide({ path: "me" }), ALL).button).toBe("Open");
+    expect(guideRow(guide({ path: "me" }), ALL)).toEqual({
+      button: "Open",
+      text: "Every step is done. Open it to change how you use the board.",
+    });
+    // One that can't be said yet is no more done than missing.
+    expect(guideRow(guide({ path: "me" }), { ...ALL, agents: "unknown" })).toEqual({
+      button: "Open",
+      text: "Not known yet: Agents.",
+    });
   });
 });

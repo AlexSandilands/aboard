@@ -98,7 +98,9 @@ export interface Place {
 export interface Added {
   id: ProviderId;
   machines: Machine[];
-  /** The board's address, in its MCP servers. Null where the board is in them already, or it can't be put there. */
+  /** Whether the app is on them; null where that isn't known. The skills go to a machine without it too. */
+  has: boolean | null;
+  /** The board's address, in its MCP servers. Null where the board is in them already, or it can't be put there now. */
   address: Place | null;
   /** The board's skills. Null where they are sent already, as to every app switched on. */
   skills: Place | null;
@@ -114,7 +116,15 @@ function placesOn(
   return movedTo === undefined ? { config: null, skills: null } : (movedTo ?? PROVIDERS[id].writes!);
 }
 
-/** What connecting `id` writes, and on which machines. Empty for one no machine has: nothing is written until one does. */
+const has = (s: Standing): boolean | null => {
+  if (having([s]).length > 0) return true;
+  return s.line === "Not installed" ? false : null;
+};
+
+/**
+ * What connecting `id` writes, and on which machines. Its address goes only where the app is, but its skills go to every
+ * machine, as Cortex sends each the same (`fleet/cortex/skillSyncs.ts`): one that is away gets them once it connects.
+ */
 export function added(
   id: ProviderId,
   list: readonly Standing[],
@@ -123,14 +133,17 @@ export function added(
 ): Added[] {
   if (!AGENT_APPS.includes(id)) return [];
   const groups = new Map<string, Added>();
-  for (const { machine, access } of having(list)) {
+  for (const standing of list) {
+    const { machine, access } = standing;
     const places = placesOn(
       id,
       opts.reports?.find((r) => r.machine.id === machine.id),
     );
-    const wants = access!.state !== "connected" && !opts.needsUpdate(machine.id);
+    const there = has(standing);
+    const wants = there === true && access!.state !== "connected" && !opts.needsUpdate(machine.id);
     const one: Omit<Added, "machines"> = {
       id,
+      has: there,
       address: wants ? { path: places.config } : null,
       skills: on ? null : { path: places.skills },
     };
@@ -140,8 +153,13 @@ export function added(
     group.machines.push(machine);
     groups.set(key, group);
   }
-  return [...groups.values()];
+  // The machines it can be used on first.
+  return [...groups.values()].toSorted((a, b) => Number(b.has === true) - Number(a.has === true));
 }
+
+/** What is said of a machine that gets the skills without having the app, or without it being known. */
+export const lackingWords = ({ has: there }: Pick<Added, "has">): string =>
+  there === true ? "" : there === false ? ", where it isn't installed" : ", where it may not be installed";
 
 /** The machines as a sentence has them. The Cortex's own computer, and the one the app runs on, is "this computer". */
 export function machineWords(machines: readonly Machine[], here: string | null): string {

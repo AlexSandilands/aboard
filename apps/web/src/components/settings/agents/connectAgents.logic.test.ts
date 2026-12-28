@@ -1,6 +1,15 @@
 import type { Machine, MachineProviders, ProviderBoardAccess, ProviderPlaces } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { added, agentOf, machineWords, nothingElse, outOfReach, switchedOn, toConnect } from "./connectAgents.logic";
+import {
+  added,
+  agentOf,
+  lackingWords,
+  machineWords,
+  nothingElse,
+  outOfReach,
+  switchedOn,
+  toConnect,
+} from "./connectAgents.logic";
 import type { Standing } from "./providersPage.logic";
 
 const machine = (name: string, over: Partial<Machine> = {}): Machine =>
@@ -94,8 +103,9 @@ describe("what connecting adds", () => {
     on = false,
     needsUpdate: (id: string) => boolean = () => false,
   ) =>
-    added("claude-code", list, on, { reports, needsUpdate }).map(({ machines, address, skills }) => ({
+    added("claude-code", list, on, { reports, needsUpdate }).map(({ machines, has, address, skills }) => ({
       on: machines.map((m) => m.name),
+      has,
       address,
       skills,
     }));
@@ -104,32 +114,56 @@ describe("what connecting adds", () => {
     const moved = { config: "~/work/.claude.json", skills: "~/work/skills" };
     const list = [at("desk", "not-connected"), at("laptop", "not-connected"), at("work", "failed")];
     expect(adds(list, [report("desk", null), report("laptop", null), report("work", moved)])).toEqual([
-      { on: ["desk", "laptop"], address: { path: PLACES.config }, skills: { path: PLACES.skills } },
-      { on: ["work"], address: { path: moved.config }, skills: { path: moved.skills } },
+      { on: ["desk", "laptop"], has: true, address: { path: PLACES.config }, skills: { path: PLACES.skills } },
+      { on: ["work"], has: true, address: { path: moved.config }, skills: { path: moved.skills } },
     ]);
   });
 
   it("names no path the machine hasn't confirmed", () => {
     expect(adds([at("old", "not-connected")], [report("old")])).toEqual([
-      { on: ["old"], address: { path: null }, skills: { path: null } },
+      { on: ["old"], has: true, address: { path: null }, skills: { path: null } },
     ]);
   });
 
   it("leaves out what is there already, or can't be put there", () => {
     const reports = [report("desk", null)];
     const skills = { path: PLACES.skills };
-    expect(adds([at("desk", "connected")], reports)).toEqual([{ on: ["desk"], address: null, skills }]);
+    expect(adds([at("desk", "connected")], reports)).toEqual([{ on: ["desk"], has: true, address: null, skills }]);
     expect(adds([at("desk", "not-connected")], reports, false, () => true)).toEqual([
-      { on: ["desk"], address: null, skills },
+      { on: ["desk"], has: true, address: null, skills },
     ]);
     expect(adds([at("desk", "connected")], reports, true)).toEqual([]);
     expect(adds([at("desk", "failed")], reports, true)).toEqual([
-      { on: ["desk"], address: { path: PLACES.config }, skills: null },
+      { on: ["desk"], has: true, address: { path: PLACES.config }, skills: null },
     ]);
   });
 
-  it("adds nothing where the app isn't, nor for T3 Code", () => {
-    expect(adds([at("desk", "absent", NOT_THERE)], [report("desk", null)])).toEqual([]);
+  it("names every machine that gets the skills, the app on it or not", () => {
+    const list = [at("laptop", "absent", NOT_THERE), at("desk", "not-connected")];
+    const skills = { path: PLACES.skills };
+    expect(adds(list, [report("desk", null), report("laptop", null)])).toEqual([
+      { on: ["desk"], has: true, address: { path: PLACES.config }, skills },
+      { on: ["laptop"], has: false, address: null, skills },
+    ]);
+    // Once it is on they have been sent, so connecting it again where it failed writes nothing on the other.
+    expect(adds([at("desk", "failed"), at("laptop", "absent", NOT_THERE)], [], true).map((a) => a.on)).toEqual([
+      ["desk"],
+    ]);
+  });
+
+  it("names a machine that hasn't said what it has, or is away", () => {
+    const skills = { path: null };
+    const silent = at("desk", "absent", { ...NOT_THERE, line: "Checking…" });
+    const away = at("laptop", null, { ...NOT_THERE, line: "Offline" });
+    expect(adds([silent, away], [])).toEqual([{ on: ["desk", "laptop"], has: null, address: null, skills }]);
+    expect([true, false, null].map((has) => lackingWords({ has }))).toEqual([
+      "",
+      ", where it isn't installed",
+      ", where it may not be installed",
+    ]);
+  });
+
+  it("adds nothing for T3 Code", () => {
     expect(added("t3-code", [at("desk", null)], false, { reports: [], needsUpdate: upToDate })).toEqual([]);
   });
 
@@ -138,7 +172,7 @@ describe("what connecting adds", () => {
     const laptop = machine("laptop");
     expect(machineWords([desk, laptop], null)).toBe("this computer and laptop");
     expect(machineWords([laptop], laptop.instanceId)).toBe("this computer");
-    const one = { id: "claude-code", machines: [desk], address: null, skills: null } as const;
+    const one = { id: "claude-code", machines: [desk], has: true, address: null, skills: null } as const;
     expect(nothingElse([{ ...one, machines: [desk] }], null)).toBe("Nothing else on this computer changes.");
     expect(nothingElse([{ ...one, machines: [desk, laptop] }], null)).toBe("Nothing else on those machines changes.");
   });

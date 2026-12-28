@@ -58,6 +58,10 @@ export function stepsOf(path: SetupPath | null, status: SetupStatus | undefined,
 
 const isDone = (status: SetupStatus | undefined, step: GuideStep) => status?.[step] === "done";
 
+/** Whether every step is known to be done: one that can't be said yet isn't missing, but isn't done either. */
+export const allDone = (steps: readonly GuideStep[], status: SetupStatus | undefined): boolean =>
+  steps.every((step) => isDone(status, step));
+
 /** The first step that isn't done, of those after `after`; the end when none is left. */
 export function nextPlace(steps: readonly GuideStep[], status: SetupStatus | undefined, after?: GuideStep): GuidePlace {
   const from = after ? steps.indexOf(after) + 1 : 0;
@@ -83,7 +87,7 @@ export function stepsLeft(path: SetupPath, status: SetupStatus | undefined): str
 
 export type SegmentState = "now" | "done" | "skipped" | "todo";
 
-/** How a step's segment in the window's header is drawn: one passed that isn't done was skipped. */
+/** How a step's segment in the window's header is drawn: one passed that is missing was skipped. */
 export function segmentOf(
   step: GuideStep,
   at: GuidePlace,
@@ -92,6 +96,7 @@ export function segmentOf(
 ): SegmentState {
   if (step === at) return "now";
   if (state === "done") return "done";
+  if (state === "unknown") return "todo";
   const passed = at === "end" || (at !== "choose" && steps.indexOf(step) < steps.indexOf(at));
   return passed ? "skipped" : "todo";
 }
@@ -125,8 +130,11 @@ export function guideRow(guide: SetupGuide, status: SetupStatus | undefined): { 
     return { button: "Start", text: "A few short steps, from connecting your agents to your first task." };
   }
   if (!status) return { button: "Open", text: "Set up your agents, GitHub and projects, step by step." };
-  const left = notSetUp(stepsOf(guide.path, status), status).map((step) => SETUP_ITEMS[step].name);
-  return left.length === 0
+  const steps = stepsOf(guide.path, status);
+  const names = (some: readonly GuideStep[]) => some.map((step) => SETUP_ITEMS[step].name).join(", ");
+  const left = notSetUp(steps, status);
+  if (left.length > 0) return { button: "Continue", text: `Still to do: ${names(left)}.` };
+  return allDone(steps, status)
     ? { button: "Open", text: "Every step is done. Open it to change how you use the board." }
-    : { button: "Continue", text: `Still to do: ${left.join(", ")}.` };
+    : { button: "Open", text: `Not known yet: ${names(steps.filter((step) => !isDone(status, step)))}.` };
 }

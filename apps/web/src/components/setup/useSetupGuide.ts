@@ -1,4 +1,4 @@
-import type { AppSettings, SetupFrom, SetupGuide, SetupItem, SetupStatus } from "@repo/contracts";
+import type { AppSettings, SetupGuide, SetupItem, SetupReturn, SetupStatus } from "@repo/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
 import { useConnection } from "~/state/connection";
@@ -40,16 +40,21 @@ export function useNotSetUpPages(): ReadonlySet<SettingsPageId> {
   );
 }
 
-/** Opens the guide where it was left, or at `place`; `from`: that step alone, which then goes back there. */
+/**
+ * Opens the guide where it was left, or at `place`. `from`: that step alone, which then goes back there. `set`: what is
+ * picked on Sail's step meanwhile. `replace`: the browser's Back leaves out where it is now.
+ */
 export function useOpenGuide() {
   const navigate = useNavigate();
   return useCallback(
-    (place: GuidePlace, from: readonly SetupFrom[] = []) =>
+    (place: GuidePlace, { from = [], set, replace = false }: Partial<SetupReturn> & { replace?: boolean } = {}) =>
       navigate({
         to: "/setup",
+        replace,
         search: {
           ...(place === "choose" ? {} : { step: place }),
           ...(from.length > 0 ? { from: [...from] } : {}),
+          ...(set ? { set } : {}),
         },
       }),
     [navigate],

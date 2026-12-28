@@ -1,6 +1,6 @@
 import { SAIL_FIX_PRS, SAIL_REVIEW_PRS, SAIL_START_PLANNED } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { type EndFacts, endWords, folderToAsk } from "./end.logic";
+import { agentsTrust, type EndFacts, endWords, folderToAsk } from "./end.logic";
 
 const app = { title: "Shop", repository: "github.com/you/shop" };
 const plain = { title: "Notes", repository: null, onMachine: { machineId: "m1", folder: "/home/you/notes" } };
@@ -8,9 +8,11 @@ const plain = { title: "Notes", repository: null, onMachine: { machineId: "m1", 
 const pushed = { ...plain, title: "Site", onMachine: { ...plain.onMachine, remote: "github.com/you/site" } };
 const facts = (over: Partial<EndFacts> = {}): EndFacts => ({
   path: "sail",
+  ready: true,
   agents: "done",
   github: "done",
   agent: "Codex",
+  trust: ["self"],
   projects: [app],
   folderInGit: false,
   on: [SAIL_START_PLANNED, SAIL_REVIEW_PRS, SAIL_FIX_PRS],
@@ -29,7 +31,63 @@ describe("the setup guide's end", () => {
       "Now give the board its first task. Paste this to your agent in any project:",
     );
     expect(endWords(facts({ projects: [plain, app] })).line).toContain("in a project, such as Shop");
-    expect(endWords(facts({ agents: "missing" })).title).toBe("Connect an agent first");
+    expect(endWords(facts({ agents: "missing", ready: false })).title).toBe("Connect an agent first");
+  });
+
+  it("says that it is ready only once every step is known to be done", () => {
+    expect(endWords(facts()).title).toBe("You're ready");
+    // GitHub skipped, or not known yet.
+    expect(endWords(facts({ ready: false, github: "missing" })).title).toBe("That's enough to start");
+    // The agent isn't known of and the rest is done: neither connected nor missing.
+    const { title, line } = endWords(facts({ ready: false, agents: "unknown", agent: null }));
+    expect(title).toBe("Your first task");
+    expect(line).toBe(
+      "The board hasn't heard yet whether an agent is connected. Once one is, paste this to it in Shop:",
+    );
+  });
+
+  describe("on a machine whose tasks wait for the owner", () => {
+    const next = (over: Partial<EndFacts>) => endWords(facts(over)).next.slice(1);
+
+    it("says to approve it first, as by default on a machine that joined a Cortex in the cloud", () => {
+      const trust = agentsTrust([{ trust: "ask", connected: true }], "done", false);
+      expect(next({ trust })).toEqual([
+        "Nothing starts on it until you approve it, flagged or not: move it to Planned yourself, or do what its Sail section says.",
+        "Sail then starts it within a minute. It has up to 5 agents going at once.",
+      ]);
+      for (const over of [
+        { paused: true },
+        { projects: [plain] },
+        { projects: [plain], folderInGit: null },
+        { projects: [] },
+        { on: [SAIL_REVIEW_PRS] },
+        { on: [] },
+      ]) {
+        const [waits, then, ...rest] = next({ trust, ...over });
+        expect(waits).toContain("until you approve it");
+        expect(then).toMatch(/ then |paused too/);
+        expect(rest).toEqual([]);
+      }
+    });
+
+    it("says to move a Trusted machine's to Planned, and nothing where it needs no yes", () => {
+      expect(next({ trust: ["trusted"] })[0]).toBe("Nothing starts on it until you move it to Planned.");
+      expect(next({ trust: ["trusted", "ask"] })[0]).toContain("until you approve it");
+      expect(next({ trust: ["self", "ask"] })[0]).toContain("If its Sail section says");
+      expect(next({ trust: ["self", "full"] })).toHaveLength(1);
+      expect(next({ trust: ["ask"], path: "me" }).join()).not.toContain("approve");
+    });
+
+    it("goes by the machines an agent is connected on", () => {
+      const [own, joined] = [{ trust: "self", connected: true } as const, { trust: "ask", connected: false } as const];
+      expect(agentsTrust([own, joined], "done", true)).toEqual(["self"]);
+      expect(agentsTrust([own, { ...joined, connected: true }], "done", true)).toEqual(["self", "ask"]);
+      // One with a credential of its own is on none.
+      expect(agentsTrust([joined], "done", false)).toEqual(["ask"]);
+      expect(agentsTrust([{ ...own, connected: false }], "missing", true)).toEqual(["self"]);
+      expect(agentsTrust([], "missing", true)).toEqual(["self"]);
+      expect(agentsTrust([], "missing", false)).toEqual(["ask"]);
+    });
   });
 
   it("mentions the flag only where Sail starts tasks", () => {
@@ -40,7 +98,7 @@ describe("the setup guide's end", () => {
   });
 
   it("promises no pull request without a repository or GitHub", () => {
-    for (const over of [{ projects: [plain] }, { github: "missing" as const }]) {
+    for (const over of [{ projects: [plain] }, { github: "missing" as const }, { github: "unknown" as const }]) {
       expect(endWords(facts({ on: [SAIL_REVIEW_PRS], ...over })).prompt).not.toContain("pull request");
       expect(last({ on: [SAIL_REVIEW_PRS], ...over })).toBe(
         "Your agent does the work itself, until Sail may start tasks.",

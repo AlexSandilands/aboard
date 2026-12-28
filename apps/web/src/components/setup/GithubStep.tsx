@@ -12,7 +12,7 @@ import { useGuide } from "./guide";
 import { githubNote } from "./github.logic";
 
 export function GithubStep() {
-  const { path, from } = useGuide();
+  const { path, from, set } = useGuide();
   const github = useGithubStatus();
   const [outcome] = useGithubOutcome();
   const [checked, setChecked] = useState(false);
@@ -58,7 +58,7 @@ export function GithubStep() {
                 node: (
                   <ConnectGithubButton
                     label={app?.state === "unreadable" ? "Connect again" : "Connect GitHub"}
-                    setup={from}
+                    setup={{ from, set }}
                     size="default"
                   />
                 ),

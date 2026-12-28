@@ -120,6 +120,20 @@ export function readAddresses(text: string, projects: readonly OnBoard[]): Addre
   return read;
 }
 
+/**
+ * The lines to call wrong now. The last one may still be being typed, so it isn't one yet, unless the user `left` the box:
+ * to press the button too, so nothing that was pasted is passed over in silence.
+ */
+export function wrongToSay(text: string, wrong: readonly string[], left: boolean): readonly string[] {
+  if (left || /[\s,]$/.test(text)) return wrong;
+  const last = text.split(/[\s,]+/).at(-1);
+  return wrong.at(-1) === last ? wrong.slice(0, -1) : wrong;
+}
+
+/** Whether the step is over once its projects were added: nothing failed, and nothing typed was left out. */
+export const allAdded = (failed: readonly unknown[], wrong: readonly string[]): boolean =>
+  failed.length === 0 && wrong.length === 0;
+
 /** The step's button: what it adds, by name while it is one. */
 export function addLabel(names: readonly string[]): string {
   if (names.length === 0) return "Add projects";

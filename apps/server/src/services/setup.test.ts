@@ -196,6 +196,28 @@ describe("what is set up", () => {
     const { id } = h.services.projects.create({ title: "Shop", repository: "https://github.com/kay/shop" });
     h.services.sail.setScope("project", id, "review_prs", { mode: "on" });
     expect((await read(h)).sail).toBe("done");
+    h.services.sail.setScope("project", id, "review_prs", { mode: "inherit" });
+    h.services.sail.setScope("board", null, "review_prs", { mode: "preview" });
+    expect((await read(h)).sail).toBe("done");
+  });
+
+  it("doesn't count one that is on only for a project or an epic that is archived", async () => {
+    const h = createTestHarness();
+    const { sail, projects, tasks } = h.services;
+    const on = async () => (await read(h)).sail;
+    const { id } = projects.create({ title: "Shop", repository: "https://github.com/kay/shop" });
+    sail.setScope("project", id, "review_prs", { mode: "on" });
+    projects.update(id, { archived: true });
+    expect(await on()).toBe("missing");
+    projects.update(id, { archived: false });
+    expect(await on()).toBe("done");
+
+    sail.setScope("project", id, "review_prs", { mode: "inherit" });
+    const epic = tasks.create({ projectId: id, title: "Checkout", kind: "epic" } as never);
+    sail.setScope("epic", epic.id, "start_planned", { mode: "on" }, id);
+    expect(await on()).toBe("done");
+    tasks.update(epic.id, { archived: true }, "user");
+    expect(await on()).toBe("missing");
   });
 
   it("counts a repository, or a cloud server's bucket", async () => {

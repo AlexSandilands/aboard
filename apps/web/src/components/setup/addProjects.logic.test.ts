@@ -2,6 +2,7 @@ import type { FsBrowseResult } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   addLabel,
+  allAdded,
   folderLine,
   folderName,
   folderRows,
@@ -9,6 +10,7 @@ import {
   readAddresses,
   searchRows,
   startFolder,
+  wrongToSay,
 } from "./addProjects.logic";
 
 type Entry = FsBrowseResult["entries"][number];
@@ -89,6 +91,21 @@ describe("repository addresses", () => {
       { name: "notes", input: { repository: "gitlab.com/robin/notes" } },
     ]);
     expect(read).toMatchObject({ there: ["Site"], wrong: ["nope"] });
+  });
+
+  it("passes over no line that isn't one, also in a paste that doesn't end in a new line", () => {
+    const text = "robin/trail\nnope";
+    const { add, wrong } = readAddresses(text, []);
+    expect(add).toHaveLength(1);
+    // The last may still be being typed; leaving the box, as for the button, settles it.
+    expect(wrongToSay(text, wrong, false)).toEqual([]);
+    expect(wrongToSay(text, wrong, true)).toEqual(["nope"]);
+    expect(wrongToSay(`${text}\n`, wrong, false)).toEqual(["nope"]);
+    expect(wrongToSay("nope\nrobin/trail", ["nope"], false)).toEqual(["nope"]);
+    // The step stays, though the other was added.
+    expect(allAdded([], wrong)).toBe(false);
+    expect(allAdded([{ name: "trail", reason: "" }], [])).toBe(false);
+    expect(allAdded([], [])).toBe(true);
   });
 });
 

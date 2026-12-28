@@ -8,11 +8,11 @@ import { CommandSnippet, SettingsRow, StatusDot } from "~/components/settings/sh
 import { CardGroup } from "~/components/shared/CardGroup";
 import { Button } from "~/components/ui/button";
 import { useSetSailPaused } from "~/state/mutations";
-import { useBoard, useMachineFsBrowse, useSailOverview, useSailStatus } from "~/state/queries";
-import { endWords, folderToAsk } from "./end.logic";
+import { useBoard, useLetInLocally, useMachineFsBrowse, useSailOverview, useSailStatus } from "~/state/queries";
+import { agentsTrust, endWords, folderToAsk } from "./end.logic";
 import { ScreenTitle } from "./Frame";
 import { useGuide } from "./guide";
-import { notSetUp, SETUP_ITEMS } from "./setup.logic";
+import { allDone, notSetUp, SETUP_ITEMS } from "./setup.logic";
 
 export function End() {
   const { path, status, steps, openStep, leave } = useGuide();
@@ -22,7 +22,12 @@ export function End() {
   const setPaused = useSetSailPaused();
   const { items } = useBoardAutomations();
   const standings = useStandings();
-  const agent = AGENT_APPS.find((id) => standings.of(id).some((s) => s.access?.state === "connected"));
+  const local = useLetInLocally() === true;
+  const on = AGENT_APPS.map((id) => ({
+    id,
+    machines: standings.of(id).flatMap((s) => (s.access?.state === "connected" ? [s.machine.id] : [])),
+  }));
+  const agent = on.find((a) => a.machines.length > 0)?.id;
   const skipped = status ? notSetUp(steps, status) : [];
   const projects = board?.projects.filter((p) => p.id !== board.generalProjectId) ?? [];
   // Only Sail's end speaks of it.
@@ -30,9 +35,15 @@ export function End() {
   const folder = useMachineFsBrowse(asked?.machineId ?? null, asked?.folder ?? "", Boolean(asked)).data;
   const words = endWords({
     path,
+    ready: allDone(steps, status),
     agents: status?.agents ?? "unknown",
     github: status?.github ?? "unknown",
     agent: agent ? PROVIDERS[agent].label : null,
+    trust: agentsTrust(
+      standings.machines.map((m) => ({ trust: m.trust, connected: on.some((a) => a.machines.includes(m.id)) })),
+      status?.agents ?? "unknown",
+      local,
+    ),
     projects,
     folderInGit: folder?.git ?? null,
     on: items.flatMap(({ automation, entry }) => (entry.mode === "on" ? [automation.key] : [])),
@@ -42,7 +53,7 @@ export function End() {
   return (
     <>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-3 pb-6 sm:px-8 sm:pt-4">
-        <ScreenTitle>{skipped.length === 0 ? "You're ready" : words.title}</ScreenTitle>
+        <ScreenTitle>{words.title}</ScreenTitle>
         <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground">{words.line}</p>
         <div className="mt-4 space-y-5">
           <CommandSnippet command={words.prompt} wrap />

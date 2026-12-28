@@ -23,9 +23,15 @@ The first question is **Who starts your agents?** The answer, `path`, decides th
   It promises only what is switched on and there (`end.logic.ts`): nothing about pull requests for a project with no
   repository on a git host, and it says so when Sail is paused. That a folder has no git, where Sail does one task at a time,
   is said by name only once its machine said so: a repository without an `origin` has no address on the board either.
+  Where the agent's machine isn't [trusted](cortex.md#machine-trust), as by default on a Cortex in the cloud, it says first
+  that the task waits for the user's approval, or for their move to Planned (`agentsTrust`): a flag alone starts nothing.
+  **You're ready** is for when every step is known to be done; one that isn't known yet is called neither done nor missing.
 - **One step on its own.** Opened from Settings, from the end or from the warning on Sail's step, a step goes back to where
   it was opened. `?step=` and `?from=` in the address say where the guide is, so the browser's Back works too, and so does
-  coming back from GitHub.
+  coming back from GitHub. `?set=` is what was picked on Sail's step and not switched on yet, so a visit to a missing step,
+  or to GitHub, doesn't lose it.
+- **Leaving a step while it works.** What a step still does goes on, and a project that couldn't be added is said in a toast,
+  but only the step that is open moves the guide on (`isHere`).
 - **Opening by itself** (`OpensItself`). Once, over the bare board, on a server with no agents and no projects. Never over
   the desktop app's step for bringing old boards in, which is in Settings
   ([A first run's bring](board-moves.md#a-first-runs-bring)).
@@ -40,7 +46,7 @@ really there, never by whether the guide was run, so it is right for someone who
 | Agents | A switched-on provider has [the board's MCP server](mcp.md#board-access) on some machine, or an agent with a credential from Devices has called |
 | GitHub | `gh` is signed in, or the [GitHub App](cortex.md#with-a-github-app) is connected |
 | Projects | Any board has a project other than General |
-| Sail | An automation is on or in Preview, on any board |
+| Sail | An automation is on or in Preview, on any board. A switch of an archived project or epic doesn't count, as it runs nothing |
 | Backup | A backup is set up: GitHub or the host's bucket |
 
 `unknown` is for a machine or GitHub that hasn't answered yet. Nothing is shown for it, so no mark flashes by at the start.
@@ -80,13 +86,15 @@ Each step is made of the parts its settings page has.
 
 - **Agents** (`AgentsStep`, `agents/ConnectAgents.tsx`, `connectAgents.logic.ts`). Every offered agent app, on a machine or
   not; one that isn't there has **Get it**. **What connecting adds** names the machines, the config file and the skills
-  folder, and nothing is written before **Connect**. An agent only on machines that can't be asked now, as they are offline
+  folder, and nothing is written before **Connect**. The board's address goes only where the app is, but
+  [its skills go to every machine](mcp.md#the-boards-skills), so those without the app are named too. An agent only on machines that can't be asked now, as they are offline
   or need an update, says so instead of having a switch (`outOfReach`). T3 Code is optional. With no machine yet, on a new Cortex in the cloud,
   the step offers to [add a computer](fleet.md) first.
 - **GitHub** (`GithubStep`, `GithubParts.tsx`). `gh auth login` where Cortex runs on this computer; connecting an app where it
   doesn't. GitHub sends the browser back to the guide when connecting started there ([Cortex](cortex.md#with-a-github-app)).
 - **Projects** (`ProjectPicker`, `addProjects.logic.ts`). Ticks several folders, repositories first. Where this browser can't
-  list folders it takes repository addresses. One that can't be added says why, and the rest still are.
+  list folders it takes repository addresses. One that can't be added says why, and the rest still are. A line that is no
+  address is said once the user leaves the box, as they do to press the button, and the step stays open for it.
 - **Sail** (`SailStep`, `SailSet`). Hands-off is chosen beforehand, or Assist, with how many agents work at once. It
   only switches automations on, and names those that Assist would leave on. It warns when something Sail needs was skipped.
 

@@ -43,8 +43,11 @@ function projects({ services, server }: Setup): SetupState {
 }
 
 function sail({ services }: Setup): SetupState {
-  const on = services.sail.modes().some((row) => row.mode === "on" || row.mode === "preview");
-  return there(on || services.sail.elsewhere().length > 0);
+  const everywhere = services.sail
+    .modes()
+    .some((row) => row.scopeKind === "board" && (row.mode === "on" || row.mode === "preview"));
+  // By `ownOn`: the switch of an archived project or epic stays on and runs nothing.
+  return there(everywhere || services.sail.ownOn().size > 0 || services.sail.elsewhere().length > 0);
 }
 
 function backup({ server }: Setup): SetupState {

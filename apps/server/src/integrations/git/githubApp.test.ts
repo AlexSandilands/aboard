@@ -421,7 +421,12 @@ describe("the routes", () => {
     const step = `/setup?step=github&from=${encodeURIComponent('["settings","end"]')}`;
     expect(own.html).toContain(`href="http://127.0.0.1:4317${step.replace("&", "&#38;")}"`);
     expect(await installed()).toBe(`${step}&github=installed`);
-    await connect("?from=setup&via=//evil.example");
+    // With what was picked on Sail's step meanwhile.
+    await connect("?from=setup&via=sail&set=assist");
+    expect(await installed()).toBe(
+      `/setup?step=github&from=${encodeURIComponent('["sail"]')}&set=assist&github=installed`,
+    );
+    await connect("?from=setup&via=//evil.example&set=evil");
     expect(await installed()).toBe("/setup?step=github&github=installed");
 
     // Started again from Settings, or from any other page an address names.

@@ -1,7 +1,6 @@
 // The setup guide's Sail step: how much it does, how many agents at once, and what it still waits for.
-import type { AutomationSetId } from "@repo/contracts";
 import { TriangleAlertIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { useBoardAutomations } from "~/components/sail/AutomationRows";
 import { pickedKeys } from "~/components/sail/turnOn.logic";
 import { useTurnOn } from "~/components/sail/useTurnOn";
@@ -15,10 +14,9 @@ import { anyOn, firstSet } from "./sailSet.logic";
 import type { GuideStep } from "./setup.logic";
 
 export function SailStep() {
-  const { goOn } = useGuide();
+  const { goOn, set: picked, pickSet } = useGuide();
   const { message, items } = useBoardAutomations();
   const turnOn = useTurnOn();
-  const [picked, setPicked] = useState<AutomationSetId | null>(null);
   const set = picked ?? firstSet(items);
   const keys = pickedKeys(set, items);
   const chosen = items.flatMap(({ automation }) => (keys.includes(automation.key) ? [automation] : []));
@@ -37,7 +35,7 @@ export function SailStep() {
     >
       <SailWaitsFor />
       {message === null ? (
-        <SailSet set={set} onSet={setPicked} items={items} />
+        <SailSet set={set} onSet={pickSet} items={items} />
       ) : (
         <CardGroup>
           <SettingsNote>{message}</SettingsNote>

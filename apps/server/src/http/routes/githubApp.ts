@@ -94,7 +94,7 @@ export function registerGithubAppRoutes(app: Hono, { config, integrations, serve
   // Each time it is opened is a new start, whose state takes the place of the one before: it is never kept (page sends
   // no-store), and lapses after ten minutes.
   app.get(GITHUB_APP_CONNECT_PATH, (c) => {
-    const step = setupGithubPage({ from: c.req.query("from"), via: c.req.queries("via") });
+    const step = setupGithubPage({ from: c.req.query("from"), via: c.req.queries("via"), set: c.req.query("set") });
     const setup = step === null ? undefined : `${server?.pagePath() ?? ""}${step}`;
     const back = setup
       ? `<a class="button" href="${escapeHtml(`${origin()}${setup}`)}">Back to setup</a>`

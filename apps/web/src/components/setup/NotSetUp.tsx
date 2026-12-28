@@ -29,7 +29,7 @@ export function NotSetUp({ page }: { page: SettingsPageId }) {
           <Button size="sm" variant="ghost-muted" onClick={() => silence(step)}>
             Don&apos;t remind me
           </Button>
-          <Button size="sm" variant="outline" onClick={() => void open(step, ["settings"])}>
+          <Button size="sm" variant="outline" onClick={() => void open(step, { from: ["settings"] })}>
             Set up
           </Button>
         </span>
