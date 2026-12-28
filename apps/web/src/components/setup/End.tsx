@@ -4,7 +4,8 @@ import { ArrowRightIcon } from "lucide-react";
 import { useBoardAutomations } from "~/components/sail/AutomationRows";
 import { AGENT_APPS } from "~/components/settings/agents/connectAgents.logic";
 import { useStandings } from "~/components/settings/agents/useStandings";
-import { CommandSnippet, SettingsGroup, SettingsRow, StatusDot } from "~/components/settings/shell/settingsLayout";
+import { CommandSnippet, SettingsRow, StatusDot } from "~/components/settings/shell/settingsLayout";
+import { CardGroup } from "~/components/shared/CardGroup";
 import { Button } from "~/components/ui/button";
 import { useSetSailPaused } from "~/state/mutations";
 import { useBoard, useMachineFsBrowse, useSailOverview, useSailStatus } from "~/state/queries";
@@ -61,7 +62,7 @@ export function End() {
           {skipped.length > 0 ? (
             <section className="space-y-2">
               <h3 className="text-xs font-medium text-foreground/80">Not set up yet</h3>
-              <SettingsGroup>
+              <CardGroup>
                 {skipped.map((step) => (
                   <SettingsRow
                     key={step}
@@ -80,7 +81,7 @@ export function End() {
                     }
                   />
                 ))}
-              </SettingsGroup>
+              </CardGroup>
               <p className="text-xs text-muted-foreground">
                 {skipped.length === 1
                   ? "It is marked in Settings until you do it."

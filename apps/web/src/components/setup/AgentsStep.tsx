@@ -19,7 +19,8 @@ import { ProviderIcon } from "~/components/settings/agents/ProviderIcon";
 import { T3Row } from "~/components/settings/agents/T3Row";
 import { type Standings, useLookAgain, useStandings } from "~/components/settings/agents/useStandings";
 import { useAddMachine } from "~/components/settings/cortex/useAddMachine";
-import { CommandSnippet, SettingsGroup, SettingsNote, SettingsRow } from "~/components/settings/shell/settingsLayout";
+import { CommandSnippet, SettingsNote, SettingsRow } from "~/components/settings/shell/settingsLayout";
+import { CardGroup } from "~/components/shared/CardGroup";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import { useConnectBoard } from "~/state/fleet";
@@ -107,7 +108,7 @@ export function AgentsStep() {
       primary={primary}
     >
       {noMachine || standings.loading ? (
-        <SettingsGroup>
+        <CardGroup>
           <SettingsNote>
             {standings.loading ??
               (local === false ? (
@@ -118,10 +119,10 @@ export function AgentsStep() {
                 </span>
               ))}
           </SettingsNote>
-        </SettingsGroup>
+        </CardGroup>
       ) : (
         <>
-          <SettingsGroup>
+          <CardGroup>
             {agents.map((agent) => (
               <AgentRow
                 // A new row for each state: Chromium stops laying out one that gains lines under it, as with an error.
@@ -140,7 +141,7 @@ export function AgentsStep() {
                 }
               />
             ))}
-          </SettingsGroup>
+          </CardGroup>
           {adds.length > 0 ? (
             <section>
               <h3 className="mb-2 text-xs font-medium text-foreground/80">What connecting adds</h3>
@@ -241,7 +242,7 @@ function T3Part({ standings, on, onUse }: { standings: Standings; on: boolean; o
   if (!standing) return null;
   const { machine, ready } = standing;
   return (
-    <SettingsGroup>
+    <CardGroup>
       <T3Row
         standing={standing}
         title={<Name id="t3-code" optional />}
@@ -262,6 +263,6 @@ function T3Part({ standings, on, onUse }: { standings: Standings; on: boolean; o
         }
         onConnected={onUse}
       />
-    </SettingsGroup>
+    </CardGroup>
   );
 }

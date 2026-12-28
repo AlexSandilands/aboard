@@ -2,7 +2,7 @@
 import { AUTOMATION_SET_IDS, AUTOMATION_SETS, type AutomationSetId } from "@repo/contracts";
 import { ChevronRightIcon } from "lucide-react";
 import { AgentsAtOnce } from "~/components/sail/SailSettingsSection";
-import { SettingsGroup } from "~/components/settings/shell/settingsLayout";
+import { CardGroup } from "~/components/shared/CardGroup";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { cn } from "~/lib/utils";
 import { useSailOverview } from "~/state/queries";
@@ -53,7 +53,7 @@ export function SailSet({
           Automations.
         </p>
       ) : null}
-      <SettingsGroup>
+      <CardGroup>
         {engine ? <AgentsAtOnce engine={engine} brief /> : null}
         <Collapsible>
           <CollapsibleTrigger className="group flex min-h-10 w-full items-center gap-2 px-3 text-start text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-4">
@@ -73,7 +73,7 @@ export function SailSet({
             </ul>
           </CollapsiblePanel>
         </Collapsible>
-      </SettingsGroup>
+      </CardGroup>
     </>
   );
 }

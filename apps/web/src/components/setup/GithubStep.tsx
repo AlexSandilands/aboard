@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Callout } from "~/components/settings/fleet/parts";
 import { ghInUse, githubSetUp, installedOnText } from "~/components/settings/githubApp.logic";
 import { ConnectGithubButton, GhRows, GithubLink, useGithubOutcome } from "~/components/settings/GithubParts";
-import { SettingsGroup, SettingsNote, SettingsRow } from "~/components/settings/shell/settingsLayout";
+import { SettingsNote, SettingsRow } from "~/components/settings/shell/settingsLayout";
+import { CardGroup } from "~/components/shared/CardGroup";
 import { useGithubStatus } from "~/state/githubApp";
 import { Frame } from "./Frame";
 import { useGuide } from "./guide";
@@ -70,7 +71,7 @@ export function GithubStep() {
           <p role="status">{note.text}</p>
         </Callout>
       ) : null}
-      <SettingsGroup>
+      <CardGroup>
         {github.error ? (
           <SettingsNote>Couldn&apos;t read how this server reaches GitHub. {github.error.message}</SettingsNote>
         ) : !status ? (
@@ -93,7 +94,7 @@ export function GithubStep() {
             }
           />
         )}
-      </SettingsGroup>
+      </CardGroup>
       {checked && gh && !done && !github.isFetching ? (
         <p role="status" className="text-xs text-warning-foreground">
           gh still says that it isn&apos;t signed in on this computer.

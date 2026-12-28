@@ -5,7 +5,8 @@ import { type ReactNode, useState } from "react";
 import { useBoardAutomations } from "~/components/sail/AutomationRows";
 import { pickedKeys } from "~/components/sail/turnOn.logic";
 import { useTurnOn } from "~/components/sail/useTurnOn";
-import { SettingsGroup, SettingsNote } from "~/components/settings/shell/settingsLayout";
+import { SettingsNote } from "~/components/settings/shell/settingsLayout";
+import { CardGroup } from "~/components/shared/CardGroup";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Frame } from "./Frame";
 import { useGuide } from "./guide";
@@ -38,9 +39,9 @@ export function SailStep() {
       {message === null ? (
         <SailSet set={set} onSet={setPicked} items={items} />
       ) : (
-        <SettingsGroup>
+        <CardGroup>
           <SettingsNote>{message}</SettingsNote>
-        </SettingsGroup>
+        </CardGroup>
       )}
     </Frame>
   );

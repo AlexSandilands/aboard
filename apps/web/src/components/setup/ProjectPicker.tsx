@@ -9,7 +9,8 @@ import { MachinePicker } from "~/components/machines/MachinePicker";
 import { useThisComputerInstanceId } from "~/components/settings/fleet/thisComputer";
 import { listWords } from "~/components/settings/fleet/fleet.logic";
 import { BlurInput } from "~/components/settings/shell/BlurInput";
-import { SettingsGroup, SettingsNote } from "~/components/settings/shell/settingsLayout";
+import { SettingsNote } from "~/components/settings/shell/settingsLayout";
+import { CardGroup } from "~/components/shared/CardGroup";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
@@ -95,9 +96,9 @@ export function FolderTicks({ picked, onPicked, sail, disabled }: PickerProps) {
       {machine ? (
         <Folders key={machine.id} machine={machine} {...{ picked, onPicked, sail, disabled }} />
       ) : (
-        <SettingsGroup>
+        <CardGroup>
           <SettingsNote>{machines ? "This computer isn't connected yet." : "Asking for the folders…"}</SettingsNote>
-        </SettingsGroup>
+        </CardGroup>
       )}
     </div>
   );
@@ -169,7 +170,7 @@ function Folders({ machine, picked, onPicked, sail, disabled }: PickerProps & { 
           onChange={(event) => setQuery(event.target.value)}
         />
       ) : null}
-      <SettingsGroup className="overflow-hidden">
+      <CardGroup className="overflow-hidden">
         {error ? (
           <p role="alert" className="px-3 py-3 text-xs break-words text-destructive-foreground sm:px-4">
             {error.message}
@@ -199,7 +200,7 @@ function Folders({ machine, picked, onPicked, sail, disabled }: PickerProps & { 
             ))}
           </div>
         )}
-      </SettingsGroup>
+      </CardGroup>
     </div>
   );
 }
