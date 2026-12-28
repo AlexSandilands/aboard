@@ -51,8 +51,8 @@ What stands in a project's way (0040), looked at for the chosen tasks only. An e
 means its tasks, and the other two aren't on the board to be picked. The app leaves them out of a pick and says how many.
 
 So is a project there that is itself being moved away by an unfinished move, since what is put into it would stay behind, and
-a move whose tasks would now go somewhere else than the owner was shown: a match is looked up again as the move runs, and what
-the owner said yes to is the project they saw.
+a move whose tasks would now go somewhere else than the owner was shown, or lose a target branch they weren't shown: both are
+worked out again as the move runs, and what the owner said yes to is what they saw.
 
 ### One code path
 

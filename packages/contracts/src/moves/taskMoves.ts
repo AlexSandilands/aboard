@@ -53,7 +53,10 @@ export const TaskMovePreview = z.object({
   ),
   /** The projects there that tasks can go into. */
   targets: z.array(NamedProject),
-  /** Says which project each task leaves and goes into: the move is refused when that is another by then. */
+  /**
+   * Says which project each task leaves and goes into, and the target branch it loses: the move is refused when that is
+   * different by then.
+   */
   assigned: z.string(),
   images: z.number().int(),
   /** Images the board has a row for but no file: their rows move, still without one. */

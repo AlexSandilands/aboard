@@ -120,6 +120,8 @@ interface Move {
     options: Pick<PlanOptions, "into" | "targets" | "mayRunOn">;
     refusals: ProjectMoveRefusal[];
   };
+  /** Whether the plan is still the one the owner confirmed; asked when nothing else stands in the way. */
+  confirmed?: (rows: MovingRows, plan: MovePlan, toName: string) => ProjectMoveRefusal[];
   to: ProjectMoveInput["to"];
 }
 
@@ -412,14 +414,19 @@ export function createProjectMoves(
   const chosenTargets = (targets: readonly TaskTarget[]) =>
     new Map(targets.flatMap(({ project, into }) => (into ? [[String(project.id), into.id] as const] : [])));
   /**
-   * Which project each task leaves and which it goes into, as one text to compare: a match is looked up again as the move
-   * runs, and another tab may have changed a project's repository, or a task's project, since the owner confirmed.
+   * Which project each task leaves, which it goes into and the target branch it loses there, as one text to compare: all of
+   * it is worked out again as the move runs, and another tab may have changed a project's repository, or a task's project or
+   * branch, since the owner confirmed. A machine that is cleared isn't in it: taking a held task back sets its machine.
    */
-  const assignedTo = (rows: MovingRows, targets: readonly TaskTarget[]): string => {
-    const into = chosenTargets(targets);
-    const pairs = rows.rows.tasks.map(({ id, project_id }) => [id, project_id, into.get(String(project_id)) ?? null]);
+  const assignedTo = (rows: MovingRows, plan: Pick<MovePlan, "targets" | "branchesCleared">): string => {
+    const each = rows.rows.tasks.map(({ id, project_id, target_branch }) => [
+      id,
+      project_id,
+      plan.targets.get(String(project_id)) ?? null,
+      plan.branchesCleared.has(String(id)) ? target_branch : null,
+    ]);
     return createHash("sha256")
-      .update(JSON.stringify(pairs.sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1))))
+      .update(JSON.stringify(each.sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1))))
       .digest("hex");
   };
   /** Whether the owner's choice of machine for a task can stay in a project of that board. */
@@ -500,7 +507,7 @@ export function createProjectMoves(
           };
         }),
         targets: ctx ? openProjects(target) : [],
-        assigned: assignedTo(rows, targets),
+        assigned: assignedTo(rows, plan),
         images: rows.rows.task_attachments.length,
         missingImages: missingImages(fromBoard, rows),
         lostLinks: lostLinks(from.ctx.db, rows),
@@ -653,6 +660,7 @@ export function createProjectMoves(
       const plan = planMove(from.ctx.db, to.ctx.db, rows, { ...options, fromBoard: from.name, at });
       refusals.unshift(...planRefusals(plan, to.name, rows));
       refusals.push(...movingTargets(to.ctx, plan.targets.values(), to.name));
+      if (refusals.length === 0) refusals.push(...(move.confirmed?.(rows, plan, to.name) ?? []));
       if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
       return plan;
     };
@@ -836,15 +844,18 @@ export function createProjectMoves(
               items: unsure.map((t) => String(t.project.title)),
             });
           }
-          if (refusals.length === 0 && assignedTo(picked, targets) !== input.assigned) {
-            refusals.push({
-              kind: "into",
-              message: `The project a task is in, or the one it goes into on "${toName}", has changed since you looked. Check where they go, then move them.`,
-              items: [],
-            });
-          }
           return { options: { targets: chosenTargets(targets), mayRunOn: mayRunOnThere(to) }, refusals };
         },
+        confirmed: (picked, planned, toName) =>
+          assignedTo(picked, planned) === input.assigned
+            ? []
+            : [
+                {
+                  kind: "into",
+                  message: `Where a task goes on "${toName}", or the target branch it loses there, has changed since you looked. Check it again, then move.`,
+                  items: [],
+                },
+              ],
         to: { board: input.board },
       },
       actor,

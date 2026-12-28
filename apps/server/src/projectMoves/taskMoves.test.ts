@@ -827,6 +827,45 @@ describe("where tasks go", () => {
   );
 
   it(
+    "is refused when a task would lose a target branch the owner wasn't shown, in the project they chose",
+    async () => {
+      const { s, main, personal, A, B, project, there, task } = await twoBoards();
+      const setBranch = (branch: string | null) =>
+        A.db.prepare("UPDATE tasks SET target_branch = ? WHERE id = ?").run(branch, task.id);
+      const refused = async (body: Record<string, unknown>, assigned: string) => {
+        const res = await move(s, main, { ...body, assigned });
+        expect(res.status).toBe(409);
+        expect(await res.text()).toContain("the target branch it loses there, has changed since you looked");
+        expect([has(A, task.id), has(B, task.id)]).toEqual([true, false]);
+      };
+
+      // The chosen project is of another repository by now.
+      setBranch("release/2");
+      const chosen = { taskIds: [task.id], board: personal, into: { [project.id]: there.id } };
+      const kept = await preview(s, main, chosen);
+      expect(kept.branchesCleared).toEqual([]);
+      B.services.projects.update(there.id, { repository: "github.com/acme/other" });
+      await refused(chosen, kept.assigned);
+
+      // The task was given a branch, then another one.
+      const general = { ...chosen, into: { [project.id]: B.services.projects.general().id } };
+      setBranch(null);
+      const without = await preview(s, main, general);
+      setBranch("release/2");
+      await refused(general, without.assigned);
+      const withOne = await preview(s, main, general);
+      setBranch("release/3");
+      await refused(general, withOne.assigned);
+      expect(s.host.store.projectMoves.open()).toEqual([]);
+
+      const looked = await preview(s, main, general);
+      expect(looked.branchesCleared).toMatchObject([{ branch: "release/3" }]);
+      expect((await move(s, main, { ...general, assigned: looked.assigned })).status).toBe(200);
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
     "says which tasks lose their target branch, in a project of another repository only",
     async () => {
       const { s, main, personal, A, B, project, task } = await twoBoards();

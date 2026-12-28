@@ -58,8 +58,8 @@ left out and counted, as the other bulk items do.
    old ones a returning task gets back), the epics they leave, the links with tasks that stay, the Sail flags that go off, the
    target branches lost, the machines cleared, and what machines hold. A board with no project in use can't take them, which it says.
 4. **Move** runs `POST /api/task-moves` with the preview's `assigned`, which says which project each task leaves and goes
-   into. Matches are looked up again as the move runs, so when another tab has changed a project's repository or a task's
-   project since, the move is refused and the dialog asks for the preview again. The dialog then gives each new number, with **Open it on <board>**. The pick is
+   into, and the target branch it loses. Both are worked out again as the move runs, so when another tab has changed a project's
+   repository, or a task's project or target branch, so that either is different, the move is refused and the dialog asks for the preview again. The dialog then gives each new number, with **Open it on <board>**. The pick is
    cleared, and a panel that was open on a moved task shows the moved notice.
 
 At most 500 tasks go in one move (`TASK_MOVE_MAX`).
