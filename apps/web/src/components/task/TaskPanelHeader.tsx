@@ -122,7 +122,7 @@ export function TaskPanelHeader({
   return (
     <header className={inWindow ? WINDOW_TOP_BAR_CLASS : PANEL_TOP_BAR_CLASS}>
       {inWindow ? null : <ClosePanelButton onClose={onClose} />}
-      <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{taskLabel(task)}</span>
+      <span className="shrink-0 ps-1 text-xs text-muted-foreground tabular-nums">{taskLabel(task)}</span>
       {task.movedFrom ? (
         <Tooltip>
           <TooltipTrigger render={<span className="min-w-0 truncate text-xs text-muted-foreground" />}>

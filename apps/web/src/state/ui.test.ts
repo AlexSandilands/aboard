@@ -1,5 +1,6 @@
 import { storageKey } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_LAYOUT, normalizeSectionLayout } from "~/components/task/pageLayout.logic";
 import { useAppearance, useReveal, useTaskPanelPrefs } from "./ui";
 
 afterEach(() => {
@@ -23,13 +24,25 @@ describe("requestReveal", () => {
   });
 });
 
-describe("section columns", () => {
-  it("saves a moved section's column, and the reset clears it", () => {
-    const prefs = () => useTaskPanelPrefs.getState();
-    prefs().moveSectionToColumn("plan", "rail");
-    expect(prefs().sections.columns).toEqual({ plan: "rail" });
+describe("the page's layout", () => {
+  const prefs = () => useTaskPanelPrefs.getState();
+  const layout = () => normalizeSectionLayout(prefs().sections);
+
+  it("saves what was moved and hidden, and the reset clears it", () => {
+    prefs().moveBlock("history", "description");
+    prefs().moveBlockToColumn("plan", "rail");
+    prefs().moveRow("logbook", "links");
+    prefs().moveRowToGroup("review", "settings");
+    prefs().setPartHidden("usage", true);
+    expect(layout().blocks[0]).toBe("history");
+    expect(layout().columns.plan).toBe("rail");
+    expect(layout().rows.work).toEqual(["screenshots", "sessions", "logbook", "links", "relations"]);
+    expect(layout().rows.settings).toEqual(["properties", "sail", "review"]);
+    expect(layout().hidden).toEqual(["usage"]);
+    prefs().setPartHidden("usage", false);
+    expect(layout().hidden).toEqual([]);
     prefs().resetSections();
-    expect(prefs().sections.columns).toBeUndefined();
+    expect(layout()).toEqual(DEFAULT_LAYOUT);
   });
 });
 
@@ -37,29 +50,24 @@ describe("sections a jump opened", () => {
   const prefs = () => useTaskPanelPrefs.getState();
 
   it("opens one without touching the saved choices, and its header takes that back", () => {
-    useTaskPanelPrefs.setState({ sections: { collapsed: { links: true } } });
+    useTaskPanelPrefs.setState({ sections: { collapsed: { plan: true } } });
     const saved = prefs().sections;
-    // Links starts open here and was collapsed by choice; Usage is collapsed by default; on another task, where Links
-    // is empty and collapsed by default, collapsing it again must not clear the choice either.
-    for (const [id, byDefault] of [
-      ["links", false],
-      ["usage", true],
-      ["links", true],
-    ] as const) {
+    // Plan was folded by choice, Usage is folded by default.
+    for (const id of ["plan", "usage"] as const) {
       prefs().openForVisit(id);
       expect(prefs().openedForVisit).toEqual([id]);
-      prefs().toggleSection(id, byDefault);
+      prefs().toggleSection(id);
       expect(prefs().openedForVisit).toEqual([]);
       expect(prefs().sections).toBe(saved);
     }
   });
 
-  it("collapses a section that was open before the jump on the first click", () => {
+  it("folds a section that was open before the jump on the first click", () => {
     prefs().openForVisit("plan");
-    prefs().toggleSection("plan", false);
+    prefs().toggleSection("plan");
     expect(prefs().openedForVisit).toEqual([]);
     expect(prefs().sections.collapsed).toEqual({ plan: true });
-    prefs().toggleSection("plan", false);
+    prefs().toggleSection("plan");
     expect(prefs().sections.collapsed).toEqual({});
   });
 
@@ -83,8 +91,8 @@ describe("the saved task panel prefs", () => {
   });
 
   /** The store as a page load finds it, with `saved` in the browser's storage. */
-  async function load(saved: object) {
-    const items = new Map([[storageKey("task-panel"), JSON.stringify({ state: saved, version: 3 })]]);
+  async function load(saved: object, version = 4) {
+    const items = new Map([[storageKey("task-panel"), JSON.stringify({ state: saved, version })]]);
     const localStorage = {
       getItem: (key: string) => items.get(key) ?? null,
       setItem: (key: string, value: string) => void items.set(key, value),
@@ -97,11 +105,28 @@ describe("the saved task panel prefs", () => {
     return { store, stored: () => JSON.parse(items.get(storageKey("task-panel"))!).state };
   }
 
-  it("shows the side nav for a layout saved before it existed, and keeps that layout", async () => {
-    const { store, stored } = await load({ sections: { hidden: ["usage"] }, runsFolded: true });
-    expect(store.getState()).toMatchObject({ showSideNav: true, runsFolded: true, sections: { hidden: ["usage"] } });
-    store.getState().setShowSideNav(false);
-    expect(stored()).toMatchObject({ showSideNav: false, sections: { hidden: ["usage"] } });
+  it("starts everyone fresh once, keeping their pins", async () => {
+    const old = {
+      pinnedActions: ["plan"],
+      sections: { order: ["logbook"], hidden: ["plan"], columns: { plan: "rail" } },
+      showSideNav: true,
+      runsFolded: true,
+    };
+    const { store, stored } = await load(old, 3);
+    expect(store.getState()).toMatchObject({
+      pinnedActions: ["plan"],
+      sections: {},
+      showSideNav: false,
+      runsFolded: true,
+    });
+    store.getState().setPartHidden("usage", true);
+    store.getState().setShowSideNav(true);
+    expect(stored()).toMatchObject({ showSideNav: true, sections: { hidden: ["usage"] } });
+  });
+
+  it("keeps a layout saved since", async () => {
+    const { store } = await load({ sections: { hidden: ["usage"] }, showSideNav: true });
+    expect(store.getState()).toMatchObject({ sections: { hidden: ["usage"] }, showSideNav: true });
   });
 
   it("never saves the sections a jump opened", async () => {

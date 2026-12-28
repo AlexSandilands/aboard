@@ -8,7 +8,8 @@ import { Spinner } from "~/components/ui/spinner";
 import { useDebouncedValue } from "~/hooks/useDebouncedValue";
 import { useUpdateTask } from "~/state/mutations";
 import { useBoardProject, useProjectBranches } from "~/state/queries";
-import { Row } from "./SailFlags";
+import { cn } from "~/lib/utils";
+import { QUIET_CONTROL, SettingRow, valueInk } from "~/components/shared/OneRow";
 import { branchChoices, followedTarget, prElsewhere, targetGone, targetLabel } from "./targetBranch.logic";
 
 const TYPING_MS = 250;
@@ -191,43 +192,42 @@ export function TargetBranchField({ task }: { task: TaskDetail }) {
   const gone = targetGone(task);
   const started = task.status === "in_progress" || task.status === "review";
   return (
-    <div className="flex flex-col gap-1 px-1.5 pb-1">
-      <Row
-        label="Target branch"
-        hint="The branch this task starts from, is reviewed against and opens its pull request into"
+    <>
+      <SettingRow
+        name="Target branch"
+        info="The branch this task starts from, is reviewed against and opens its pull request into"
+        // "Default branch" is the repository's: only a branch from elsewhere needs its source said.
+        detail={task.targetBranch || task.parent ? from : null}
       >
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
-          <TargetBranchPicker
-            projectId={task.projectId}
-            value={task.targetBranch ?? null}
-            inherit={followedTarget(task)}
-            ariaLabel={`Target branch: ${branch}, ${from}`}
-            className="w-auto max-w-56 min-w-28"
-            busy={isPending}
-            disabled={task.status === "done" || task.archivedAt !== null}
-            footer={
-              started ? "This task has started. Changing its target doesn't move its branch or its pull request." : null
-            }
-            onPick={(targetBranch) => updateTask({ id: task.id, targetBranch })}
-          >
-            <span className="flex min-w-0 items-center gap-1.5">
-              {isPending ? null : <GitBranchIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />}
-              <span className="truncate">{branch}</span>
-            </span>
-          </TargetBranchPicker>
-          <span className="text-xs text-muted-foreground">{from}</span>
-        </div>
-      </Row>
+        <TargetBranchPicker
+          projectId={task.projectId}
+          value={task.targetBranch ?? null}
+          inherit={followedTarget(task)}
+          ariaLabel={`Target branch: ${branch}, ${from}`}
+          className={cn(QUIET_CONTROL, valueInk(!!task.targetBranch))}
+          busy={isPending}
+          disabled={task.status === "done" || task.archivedAt !== null}
+          footer={
+            started ? "This task has started. Changing its target doesn't move its branch or its pull request." : null
+          }
+          onPick={(targetBranch) => updateTask({ id: task.id, targetBranch })}
+        >
+          <span className="flex min-w-0 items-center gap-1.5">
+            {isPending ? null : <GitBranchIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />}
+            <span className="truncate">{branch}</span>
+          </span>
+        </TargetBranchPicker>
+      </SettingRow>
       {gone ? (
-        <p className="ps-26 pb-0.5 text-xs wrap-anywhere text-warning-foreground">
+        <p className="ps-6 pb-1.5 text-xs wrap-anywhere text-warning-foreground">
           {gone} was deleted on GitHub. Pick another branch, or push it again.
         </p>
       ) : elsewhere ? (
-        <p className="ps-26 pb-0.5 text-xs wrap-anywhere text-warning-foreground">
+        <p className="ps-6 pb-1.5 text-xs wrap-anywhere text-warning-foreground">
           PR #{elsewhere.number} goes into {elsewhere.base}, not {elsewhere.target}. Sail won&apos;t merge it until its
           base is changed on GitHub.
         </p>
       ) : null}
-    </div>
+    </>
   );
 }

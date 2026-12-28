@@ -2114,3 +2114,38 @@ html[data-task-docking] [data-panel-contents] > * {
     scale: 0.9;
   }
 }
+
+/* The task's page has two sizes: 14px for what is read, 12px for what is about it (docs/reference/style.md). The 11 and
+   13px of the parts it shares with cards and windows move to those here. (The utilities have their size written in,
+   `@theme inline`, so setting `--text-2xs` here would do nothing.) */
+[data-task-page] .text-2xs {
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+[data-task-page] .text-\[13px\] {
+  font-size: 0.875rem;
+}
+[data-task-page] [data-slot="badge"] {
+  height: 1.25rem;
+  font-size: 0.75rem;
+}
+/* One family too: a number or a path is not code. Code in text and output blocks keep the mono font. */
+[data-task-page] .font-mono:not(pre, pre *, .markdown *) {
+  font-family: inherit;
+}
+
+/* A document inside the page: its headings are bold text in it, never larger than the section's own title. */
+[data-task-page] .markdown.markdown :is(h1, h2, h3, h4) {
+  margin: 1rem 0 0.375rem;
+  border: 0;
+  padding: 0;
+  font-size: 1em;
+  font-weight: 600;
+  line-height: 1.4;
+}
+[data-task-page] .markdown.markdown > :first-child {
+  margin-top: 0;
+}
+[data-task-page] .markdown.markdown > :last-child {
+  margin-bottom: 0;
+}

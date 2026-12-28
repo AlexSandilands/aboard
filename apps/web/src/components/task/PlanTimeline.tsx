@@ -23,7 +23,6 @@ import { useAdding } from "./useAdding";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { Input } from "~/components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
-import { cn } from "~/lib/utils";
 import {
   isPhaseOpenByDefault,
   moveStepInOrder,
@@ -87,7 +86,9 @@ export function PlanTimeline({
       }
     >
       {hasPhases ? (
-        <PlanPhases task={task} actions={actions} />
+        <div className="px-2 py-1.5">
+          <PlanPhases task={task} actions={actions} />
+        </div>
       ) : (
         <Empty size="compact">
           <EmptyHeader>
@@ -262,11 +263,9 @@ function AddPhaseRow({ taskId, onAdd }: { taskId: string; onAdd: (title: string)
       <button
         type="button"
         onClick={() => setAdding(true)}
-        className={cn(
-          "mt-1 flex h-8 w-full items-center gap-1.5 rounded-lg ps-1 text-left text-[13px] font-medium text-muted-foreground/70 outline-none hover:bg-black/[0.035] hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.04]",
-        )}
+        className="flex h-8 w-full items-center gap-2 rounded-lg ps-2 text-left text-sm text-muted-foreground outline-none hover:bg-black/[0.035] hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.04]"
       >
-        <PlusIcon className="size-3.5" />
+        <PlusIcon className="size-4" />
         Add phase
       </button>
     </>

@@ -24,6 +24,8 @@ import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { useAddNote } from "~/state/mutations";
+import { cn } from "~/lib/utils";
+import { IN_LINE, OneRow } from "~/components/shared/OneRow";
 import { describeEvent, type LogbookIcon } from "./logbook.logic";
 import { stepIndexLabels } from "./plan.logic";
 import { TaskSection } from "./TaskSection";
@@ -67,39 +69,41 @@ export function Logbook({ task, projects }: { task: TaskDetail; projects: Readon
   return (
     <TaskSection
       title="Logbook"
-      actions={<span className="text-2xs text-muted-foreground tabular-nums">{task.events.length}</span>}
+      actions={<span className="pe-1.5 text-xs text-muted-foreground tabular-nums">{task.events.length}</span>}
     >
-      <div className="px-1.5">
-        <EditingControls>
+      <EditingControls>
+        <div className={cn(IN_LINE, "pt-1 pb-1.5")}>
           <AddNoteInput taskId={task.id} draft={draft} onDraftChange={setDraft} />
-        </EditingControls>
-      </div>
-      <ol className="mt-2 flex flex-col px-1.5">
+        </div>
+      </EditingControls>
+      <ol>
         {lines.map(({ event, line }) => (
-          <li key={event.id} className="py-0.5">
-            <div className="flex min-h-6 min-w-0 items-center gap-1.5 text-[13px] leading-relaxed">
-              <span className="flex size-5 shrink-0 items-center justify-center">{ICONS[line.icon]}</span>
-              <span className="min-w-0 flex-1 truncate text-secondary-label">
-                <span className="font-medium text-foreground/80">{actorTitle(event.actor)}</span> {line.text}
-              </span>
-              <time
-                dateTime={event.at}
-                title={new Date(event.at).toLocaleString()}
-                className="shrink-0 text-2xs text-muted-foreground tabular-nums"
-              >
-                {formatElapsedDurationLabel(event.at)}
-              </time>
-            </div>
-            {line.quote ? (
-              <div className="mb-1 ms-6.5 border-l-2 border-border ps-2.5">
-                <Markdown size="xs" taskLinks={taskLinks}>
+          <li key={event.id}>
+            <OneRow
+              dense
+              icon={ICONS[line.icon]}
+              name={
+                <span className="text-muted-foreground">
+                  <span className="text-foreground/85">{actorTitle(event.actor)}</span> {line.text}
+                </span>
+              }
+              end={
+                <time dateTime={event.at} title={new Date(event.at).toLocaleString()} className="tabular-nums">
+                  {formatElapsedDurationLabel(event.at)}
+                </time>
+              }
+            >
+              {line.quote ? (
+                <Markdown size="sm" taskLinks={taskLinks}>
                   {line.quote}
                 </Markdown>
-              </div>
-            ) : null}
+              ) : null}
+            </OneRow>
           </li>
         ))}
-        {lines.length === 0 ? <li className="py-1 text-xs text-muted-foreground">No entries yet.</li> : null}
+        {lines.length === 0 ? (
+          <li className={cn(IN_LINE, "py-1 text-xs text-muted-foreground")}>No entries yet.</li>
+        ) : null}
       </ol>
     </TaskSection>
   );

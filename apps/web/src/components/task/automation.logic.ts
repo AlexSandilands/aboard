@@ -14,18 +14,18 @@ import {
  */
 export type MayFlag = "start" | "review" | "merge";
 
-/** The chips of the Sail section's "Sail may" row: Auto-review lives with Local review. */
+/** The switches of the Sail section: Auto-review lives with Local review. */
 export const MAY_FLAGS: ReadonlyArray<{ flag: Exclude<MayFlag, "review">; label: string; hint: string }> = [
-  { flag: "start", label: "start it", hint: "Start planned tasks may start this task once it is planned" },
+  { flag: "start", label: "Sail may start it", hint: "Start planned tasks may start this task once it is planned" },
   {
     flag: "merge",
-    label: "merge it",
+    label: "Sail may merge it",
     hint: "This task's pull request may merge into main without you: by Sail's Merge ready PRs (with Into main on) or an agent's merge_task_pr",
   },
 ];
 
 /**
- * Which chips are on. Start and merge are on only when the task says so: their Default never acts, so it reads as off.
+ * Which switches are on. Start and merge are on only when the task says so: their Default never acts, so it reads as off.
  * Review follows the board's Auto-review setting while the task doesn't say.
  */
 export function mayState(
@@ -70,7 +70,7 @@ function mayUpdate(flag: MayFlag, on: boolean, globalReview: boolean, task: Seen
 }
 
 /**
- * The task fields a change writes. The data keeps its Default / On / Off, but the chips show only on and off: turning
+ * The task fields a change writes. The data keeps its Default / On / Off, but the switches show only on and off: turning
  * one off goes back to Default (null), which acts the same as Off for start and merge and follows the board for
  * review. Review is stored as an explicit choice only when it differs from the board's setting.
  */

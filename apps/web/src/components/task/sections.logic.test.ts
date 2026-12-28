@@ -7,30 +7,19 @@ import {
   type TaskReviewSummary,
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import type { PlainLink } from "./links.logic";
 import {
-  collapsedByDefault,
   currentNavId,
   firstLine,
-  limitItems,
-  linkSummaryChips,
   movePosition,
-  moveSection,
-  moveSectionToColumn,
   navEntries,
-  normalizeSectionLayout,
-  relationChipGroups,
+  PR_ATTENTION,
   SECTION_ATTENTION,
   SECTION_IDS,
   sectionApplies,
   type SectionId,
   sectionAttention,
-  sectionColumn,
-  sectionsInColumn,
-  splitsIntoColumns,
   summarizeSection,
   type SectionTask,
-  withCollapseChoice,
 } from "./sections.logic";
 
 const NOW = Date.parse("2026-10-15T12:00:00Z");
@@ -39,6 +28,9 @@ function task(patch: Partial<SectionTask> = {}): SectionTask {
   return {
     kind: "task",
     labels: [],
+    suggestedModel: null,
+    dueDate: null,
+    gate: null,
     links: [],
     usage: null,
     blockedBy: [],
@@ -91,221 +83,6 @@ const withScreenshots = (count: number): SectionTask["phases"] => {
   return [{ steps: [{ title: "Screen capture", notes: notes.join(" ") }] }] as SectionTask["phases"];
 };
 
-describe("normalizeSectionLayout", () => {
-  it("defaults everything when nothing is stored", () => {
-    expect(normalizeSectionLayout({})).toEqual({ order: [...SECTION_IDS], hidden: [], collapsed: {}, columns: {} });
-  });
-
-  it("drops unknown and duplicate ids and appends missing sections", () => {
-    const layout = normalizeSectionLayout({ order: ["plan", "nope", "plan", 3, "logbook"] });
-    expect(layout.order).toEqual([
-      "plan",
-      "logbook",
-      "labels",
-      "screenshots",
-      "sessions",
-      "usage",
-      "links",
-      "review",
-      "sail",
-      "details",
-      "relations",
-    ]);
-  });
-
-  it("places Sessions and Usage before Links in a saved order that lacks them, but not in the default", () => {
-    expect(normalizeSectionLayout({ order: ["labels", "links", "plan"] }).order.slice(0, 5)).toEqual([
-      "labels",
-      "screenshots",
-      "sessions",
-      "usage",
-      "links",
-    ]);
-    expect(normalizeSectionLayout({}).order.slice(0, 4)).toEqual(["labels", "screenshots", "sessions", "links"]);
-  });
-
-  it("keeps known hidden ids in default order and only boolean collapsed choices", () => {
-    const layout = normalizeSectionLayout({
-      hidden: ["review", "bogus", "labels", "review"],
-      collapsed: { plan: true, links: false, bogus: true, logbook: "yes" },
-    });
-    expect(layout.hidden).toEqual(["labels", "review"]);
-    expect(layout.collapsed).toEqual({ plan: true, links: false });
-  });
-
-  it("places Sessions before Links in a layout saved without it, keeping the user's order", () => {
-    const saved = ["plan", "labels", "links", "relations", "review", "sail", "details", "logbook"];
-    expect(normalizeSectionLayout({ order: saved }).order).toEqual([
-      "plan",
-      "labels",
-      "screenshots",
-      "sessions",
-      "usage",
-      "links",
-      "relations",
-      "review",
-      "sail",
-      "details",
-      "logbook",
-    ]);
-  });
-
-  it("keeps Sessions where the user put it once it is saved", () => {
-    const order = [
-      "sessions",
-      "plan",
-      "labels",
-      "usage",
-      "links",
-      "relations",
-      "review",
-      "sail",
-      "details",
-      "logbook",
-      "screenshots",
-    ];
-    expect(normalizeSectionLayout({ order }).order).toEqual(order);
-  });
-
-  it("places Usage before Links in a layout saved without it", () => {
-    const saved = ["sessions", "plan", "labels", "links", "relations", "review", "sail", "details", "logbook"];
-    expect(normalizeSectionLayout({ order: saved }).order.slice(0, 6)).toEqual([
-      "sessions",
-      "plan",
-      "labels",
-      "screenshots",
-      "usage",
-      "links",
-    ]);
-  });
-
-  it("places Screenshots after Labels in a layout saved without it, wherever the user has Labels", () => {
-    const saved = ["plan", "details", "labels", "sessions", "usage", "links", "review", "sail", "relations", "logbook"];
-    const layout = normalizeSectionLayout({ order: saved, hidden: ["labels"], collapsed: { labels: true } });
-    expect(layout.order.slice(0, 5)).toEqual(["plan", "details", "labels", "screenshots", "sessions"]);
-    expect(layout.hidden).toEqual(["labels"]);
-    expect(layout.collapsed).toEqual({ labels: true });
-  });
-
-  it("drops the Automation section a saved layout still names: it is part of Sail now", () => {
-    const saved = ["automation", "review", "plan", "sessions", "labels", "links", "relations", "sail", "details"];
-    const layout = normalizeSectionLayout({ order: saved, hidden: ["automation"], collapsed: { automation: true } });
-    expect(layout.order).toEqual([
-      "review",
-      "plan",
-      "sessions",
-      "labels",
-      "screenshots",
-      "usage",
-      "links",
-      "relations",
-      "sail",
-      "details",
-      "logbook",
-    ]);
-    expect(layout.hidden).toEqual([]);
-    expect(layout.collapsed).toEqual({});
-  });
-
-  it("hides Sessions with Links in a layout saved before Sessions existed", () => {
-    const order = ["labels", "links", "relations", "review", "sail", "plan", "details", "logbook"];
-    expect(normalizeSectionLayout({ order, hidden: ["links", "review"] }).hidden).toEqual([
-      "sessions",
-      "links",
-      "review",
-    ]);
-    // Once saved with Sessions, showing it again sticks.
-    expect(normalizeSectionLayout({ order: ["sessions", ...order], hidden: ["links"] }).hidden).toEqual(["links"]);
-  });
-
-  it("collapses Sessions with Links in a layout saved before Sessions existed", () => {
-    const order = ["labels", "links", "relations", "review", "sail", "plan", "details", "logbook"];
-    expect(normalizeSectionLayout({ order, collapsed: { links: true } }).collapsed).toEqual({
-      links: true,
-      sessions: true,
-    });
-    expect(normalizeSectionLayout({ order, collapsed: { links: false } }).collapsed.sessions).toBe(false);
-    expect(normalizeSectionLayout({ order, collapsed: { plan: true } }).collapsed).toEqual({ plan: true });
-    // Once saved with Sessions, its own choice stays.
-    expect(normalizeSectionLayout({ order: ["sessions", ...order], collapsed: { links: true } }).collapsed).toEqual({
-      links: true,
-    });
-  });
-
-  it("survives garbage", () => {
-    expect(normalizeSectionLayout({ order: "plan", hidden: null, collapsed: 5 })).toEqual(normalizeSectionLayout({}));
-  });
-});
-
-describe("moveSection", () => {
-  it("moves a section to the target's slot in either direction", () => {
-    expect(moveSection(["labels", "links", "plan"], "plan", "labels")).toEqual(["plan", "labels", "links"]);
-    expect(moveSection(["labels", "links", "plan"], "labels", "plan")).toEqual(["links", "plan", "labels"]);
-  });
-});
-
-describe("collapsedByDefault", () => {
-  it("collapses empty sections and always the Logbook", () => {
-    const empty = task();
-    expect(SECTION_IDS.filter((id) => collapsedByDefault(id, empty))).toEqual([
-      "screenshots",
-      "sessions",
-      "links",
-      "review",
-      "details",
-      "usage",
-      "relations",
-      "logbook",
-    ]);
-  });
-
-  it("opens sections with content", () => {
-    const full = task({
-      links: [link],
-      blocks: [relation(2, "planned")],
-      reviews: [round([])],
-      planContext: "Why",
-      phases: withScreenshots(1),
-    });
-    expect(SECTION_IDS.filter((id) => collapsedByDefault(id, full))).toEqual(["sessions", "usage", "logbook"]);
-  });
-
-  it("opens Sessions and Links by their own kind of link", () => {
-    expect(collapsedByDefault("sessions", task({ links: [thread] }))).toBe(false);
-    expect(collapsedByDefault("links", task({ links: [thread, session] }))).toBe(true);
-    expect(collapsedByDefault("sessions", task({ links: [link] }))).toBe(true);
-    expect(collapsedByDefault("links", task({ links: [session, link] }))).toBe(false);
-  });
-
-  it("opens an epic's Sail only when a run needs attention: it has runs and no settings", () => {
-    const flagged = task({
-      kind: "epic",
-      attention: [
-        { kind: "sail", severity: "warning", message: "Merge epic PRs failed", key: "sail", fingerprint: "" },
-      ],
-    });
-    expect(collapsedByDefault("sail", task({ kind: "epic" }))).toBe(true);
-    expect(collapsedByDefault("sail", flagged)).toBe(false);
-    expect(summarizeSection("sail", task({ kind: "epic" }))).toBe("Runs on this epic");
-    expect(summarizeSection("sail", flagged)).toBe("Merge epic PRs failed");
-  });
-
-  it("treats whitespace-only text as empty", () => {
-    expect(collapsedByDefault("details", task({ description: "  \n" }))).toBe(true);
-  });
-});
-
-describe("withCollapseChoice", () => {
-  it("saves a choice that differs from the default", () => {
-    expect(withCollapseChoice({}, "links", false, true)).toEqual({ links: false });
-    expect(withCollapseChoice({ plan: true }, "links", true, false)).toEqual({ plan: true, links: true });
-  });
-
-  it("clears the choice when it matches the default", () => {
-    expect(withCollapseChoice({ links: false, plan: true }, "links", true, true)).toEqual({ plan: true });
-  });
-});
-
 describe("sectionApplies", () => {
   const applies = (id: SectionId, patch: Partial<SectionTask>, hasSailRuns = false) =>
     sectionApplies(id, task(patch), { hasSailRuns });
@@ -347,62 +124,45 @@ describe("sectionApplies", () => {
 });
 
 describe("navEntries", () => {
-  const layout = normalizeSectionLayout({});
-  const one = { exclude: [], twoColumns: false };
-  const ids = (...args: Parameters<typeof navEntries>) => navEntries(...args).map((e) => e.id);
+  const blocks = [
+    { column: "main", sections: ["description"] },
+    { column: "rail", sections: ["sessions", "links"] },
+    { column: "main", sections: ["plan"] },
+    { column: "rail", sections: ["sail"] },
+  ] as const;
 
-  it("lists Top, then the sections in the saved order", () => {
-    expect(ids(task(), layout, one)).toEqual(["top", ...SECTION_IDS]);
-    const moved = { ...layout, order: moveSection(layout.order, "logbook", "labels") };
-    expect(ids(task(), moved, one).slice(0, 3)).toEqual(["top", "logbook", "labels"]);
-  });
-
-  it("leaves out hidden sections and ones that don't apply to the task", () => {
-    const shown = ids(task(), { ...layout, hidden: ["usage"] }, { ...one, exclude: ["plan", "review"] });
-    expect(shown).not.toContain("usage");
-    expect(shown).not.toContain("plan");
-    expect(shown).not.toContain("review");
-    expect(shown).toContain("links");
+  it("lists Top, then the sections in the page's order", () => {
+    const entries = navEntries(task(), blocks, false);
+    expect(entries.map((e) => e.id)).toEqual(["top", "description", "sessions", "links", "plan", "sail"]);
+    expect(new Set(entries.map((e) => e.column))).toEqual(new Set(["main"]));
   });
 
   it("lists the main column before the side column, and says which one each scrolls", () => {
-    const entries = navEntries(task(), { ...layout, columns: { links: "main" } }, { exclude: [], twoColumns: true });
-    expect(entries.map((e) => [e.id, e.column])).toEqual([
+    expect(navEntries(task(), blocks, true).map((e) => [e.id, e.column])).toEqual([
       ["top", "main"],
-      ["screenshots", "main"],
-      ["links", "main"],
+      ["description", "main"],
       ["plan", "main"],
-      ["details", "main"],
-      ["logbook", "main"],
-      ["labels", "rail"],
       ["sessions", "rail"],
-      ["review", "rail"],
+      ["links", "rail"],
       ["sail", "rail"],
-      ["usage", "rail"],
-      ["relations", "rail"],
     ]);
-    expect(new Set(navEntries(task(), layout, one).map((e) => e.column))).toEqual(new Set(["main"]));
   });
 
   it("marks what needs a look and what is empty", () => {
-    const failing: AttentionReason = {
-      kind: "pr_checks_failing",
-      severity: "error",
-      message: "Checks failing",
-    } as AttentionReason;
-    const entries = navEntries(task({ labels: ["ui"], attention: [failing] }), layout, one);
+    const failed = { kind: "session_failed", severity: "error", message: "It failed" } as AttentionReason;
+    const entries = navEntries(task({ description: "What", links: [session], attention: [failed] }), blocks, false);
     const entry = (id: string) => entries.find((e) => e.id === id)!;
-    expect(entry("links").attention).toEqual(failing);
-    expect(entry("labels")).toMatchObject({ attention: null, empty: false });
+    expect(entry("sessions")).toMatchObject({ attention: failed, empty: false });
+    expect(entry("description")).toMatchObject({ attention: null, empty: false });
     expect(entry("plan").empty).toBe(true);
-    expect(entry("relations").empty).toBe(true);
+    expect(entry("links").empty).toBe(true);
     expect(entry("sail").empty).toBe(false);
     expect(entry("top").empty).toBe(false);
   });
 });
 
 describe("the side nav's marked entry", () => {
-  const start = { main: "top", rail: "labels", column: "main" } as const;
+  const start = { main: "top", rail: "review", column: "main" } as const;
 
   it("follows the column last scrolled, not one whose content changed size", () => {
     expect(currentNavId(movePosition(start, "rail", "links", false), true)).toBe("top");
@@ -427,6 +187,7 @@ describe("firstLine", () => {
     expect(firstLine("\n\n## **Goal**: ship it\nmore")).toBe("Goal: ship it");
     expect(firstLine("- [x] done thing")).toBe("done thing");
     expect(firstLine("> quoted `code`")).toBe("quoted code");
+    expect(firstLine("> [!WARNING]\n> Back up first.")).toBe("Back up first.");
     expect(firstLine("  \n ")).toBeNull();
     expect(firstLine(null)).toBeNull();
   });
@@ -443,7 +204,6 @@ describe("sectionAttention", () => {
   const EXPECTED = {
     sail: ["sail"],
     sessions: ["session_needs_input", "session_failed"],
-    links: ["pr_checks_failing", "pr_changes_requested", "pr_conflict"],
     plan: ["blocked_step"],
     review: ["review_stalled", "review_stuck", "review_failed", "review_unattended"],
   } as const;
@@ -458,29 +218,35 @@ describe("sectionAttention", () => {
     }
   });
 
-  it("leaves import_failed and agent_request to their own callouts", () => {
-    const attention = [reason("import_failed", "error"), reason("agent_request")];
+  it("leaves import_failed, agent_request and a pull request's to their own places", () => {
+    const attention = [
+      reason("import_failed", "error"),
+      reason("agent_request"),
+      ...PR_ATTENTION.map((k) => reason(k)),
+    ];
     for (const id of SECTION_IDS) expect(sectionAttention(id, task({ attention }))).toBeNull();
   });
 
   it("ignores reasons that belong to another section", () => {
-    const attention = [reason("pr_conflict", "error")];
+    const attention = [reason("blocked_step", "error")];
     expect(sectionAttention("sessions", task({ attention }))).toBeNull();
-    expect(sectionAttention("links", task({ attention }))?.kind).toBe("pr_conflict");
+    expect(sectionAttention("plan", task({ attention }))?.kind).toBe("blocked_step");
   });
 
   it("picks an error before a warning, else the first", () => {
-    const warning = reason("pr_changes_requested");
-    const error = reason("pr_checks_failing", "error");
-    expect(sectionAttention("links", task({ attention: [warning, error] }))).toEqual(error);
-    expect(sectionAttention("links", task({ attention: [warning, reason("pr_conflict")] }))).toEqual(warning);
+    const warning = reason("session_needs_input");
+    const error = reason("session_failed", "error");
+    expect(sectionAttention("sessions", task({ attention: [warning, error] }))).toEqual(error);
+    expect(sectionAttention("sessions", task({ attention: [warning, reason("session_failed")] }))).toEqual(warning);
   });
 });
 
 describe("summarizeSection", () => {
-  it("labels", () => {
-    expect(summarizeSection("labels", task())).toBe("None");
-    expect(summarizeSection("labels", task({ labels: ["bug", "ui"] }))).toBe("bug, ui");
+  it("properties", () => {
+    expect(summarizeSection("properties", task())).toBe("No model suggested");
+    const set = { suggestedModel: { tier: "deep", reason: null }, priority: true } as const;
+    expect(summarizeSection("properties", task(set))).toBe("Deep model · priority");
+    expect(summarizeSection("properties", task({ manual: true }))).toBe("No model suggested · for a person");
   });
 
   it("sessions, with a thread problem", () => {
@@ -493,15 +259,10 @@ describe("summarizeSection", () => {
     expect(summarizeSection("sessions", task({ links: [thread, link], attention }))).toBe("1 · Needs input");
   });
 
-  it("links, with the first link problem", () => {
-    expect(summarizeSection("links", task())).toBe("None");
-    expect(summarizeSection("links", task({ links: [thread] }))).toBe("None");
-    expect(summarizeSection("links", task({ links: [link, link, thread] }))).toBe("2");
-    const attention = [
-      { kind: "blocked_step", severity: "warning", message: "Step blocked" },
-      { kind: "pr_checks_failing", severity: "error", message: "PR #4 checks failing" },
-    ] as SectionTask["attention"];
-    expect(summarizeSection("links", task({ links: [link], attention }))).toBe("1 · PR #4 checks failing");
+  it("links, without the sessions and pull requests, which are elsewhere", () => {
+    const pr = { id: "p", kind: "pr" } as TaskLink;
+    expect(summarizeSection("links", task({ links: [thread, session, pr] }))).toBe("None");
+    expect(summarizeSection("links", task({ links: [thread, pr, link] }))).toBe("1");
   });
 
   it("relations, naming only the blockers still open", () => {
@@ -543,8 +304,6 @@ describe("summarizeSection", () => {
       ),
     ).toBe("May start · 2 models set");
     expect(summarizeSection("sail", task({ manual: true, autoReview: true }))).toBe("Runs on this task");
-    // A task for a person has no settings here either, so it opens only when a run needs a look.
-    expect(collapsedByDefault("sail", task({ manual: true }))).toBe(true);
   });
 
   it("review", () => {
@@ -576,10 +335,10 @@ describe("summarizeSection", () => {
     );
   });
 
-  it("details falls back from description to plan context", () => {
-    expect(summarizeSection("details", task())).toBe("Empty");
-    expect(summarizeSection("details", task({ planContext: "# Context" }))).toBe("Context");
-    expect(summarizeSection("details", task({ description: "What", planContext: "Why" }))).toBe("What");
+  it("description falls back from description to plan context", () => {
+    expect(summarizeSection("description", task())).toBe("Empty");
+    expect(summarizeSection("description", task({ planContext: "# Context" }))).toBe("Context");
+    expect(summarizeSection("description", task({ description: "What", planContext: "Why" }))).toBe("What");
   });
 
   it("logbook", () => {
@@ -589,153 +348,5 @@ describe("summarizeSection", () => {
     expect(
       summarizeSection("logbook", task({ events: [{ at: "2026-10-15T12:00:00Z" }] as SectionTask["events"] }), NOW),
     ).toBe("1 · last just now");
-  });
-});
-
-describe("limitItems", () => {
-  it("keeps the first items and counts the rest", () => {
-    expect(limitItems(["a", "b", "c", "d", "e"], 3)).toEqual({ shown: ["a", "b", "c"], hidden: 2 });
-  });
-});
-
-describe("relationChipGroups", () => {
-  it("colours blockers by whether they are done and lists open ones first", () => {
-    const [group] = relationChipGroups({ blockedBy: [relation(1, "done"), relation(2, "in_progress")], blocks: [] });
-    expect(group?.kind).toBe("blockedBy");
-    expect(group?.chips.map((c) => [c.number, c.tone])).toEqual([
-      [2, "blocking"],
-      [1, "done"],
-    ]);
-  });
-
-  it("lists what the task holds up as neutral, after the blockers", () => {
-    const groups = relationChipGroups({ blockedBy: [relation(1, "planned")], blocks: [relation(9, "backlog")] });
-    expect(groups.map((g) => g.kind)).toEqual(["blockedBy", "blocks"]);
-    expect(groups[1]?.chips).toEqual([{ id: "t9", number: 9, title: "Task 9", tone: "neutral" }]);
-  });
-});
-
-describe("linkSummaryChips", () => {
-  const pr = (id: string) => ({ id, kind: "pr" }) as PlainLink;
-  const jira = (id: string) => ({ id, kind: "ticket" }) as PlainLink;
-
-  it("shows PRs and counts every other link as the rest", () => {
-    expect(linkSummaryChips([pr("a"), jira("b"), jira("c")])).toEqual({ prs: [pr("a")], rest: 2 });
-  });
-
-  it("counts PRs past the cap as part of the rest", () => {
-    const { prs, rest } = linkSummaryChips([pr("a"), pr("b"), pr("c"), pr("d"), jira("e")]);
-    expect(prs.map((p) => p.id)).toEqual(["a", "b", "c"]);
-    expect(rest).toBe(2);
-  });
-});
-
-describe("section columns", () => {
-  it("keeps the saved order within each column, and every section without one", () => {
-    const order = ["logbook", "labels", "plan", "links", "details"] as const;
-    expect(sectionsInColumn(order, "main")).toEqual(["logbook", "plan", "details"]);
-    expect(sectionsInColumn(order, "rail")).toEqual(["labels", "links"]);
-    expect(sectionsInColumn(order, undefined)).toEqual([...order]);
-  });
-
-  it("reorders within a column when a drop moves a section over one of its own column", () => {
-    const order = normalizeSectionLayout({}).order;
-    const moved = moveSection(order, "logbook", "plan");
-    expect(sectionsInColumn(moved, "main")).toEqual(["screenshots", "logbook", "plan", "details"]);
-    expect(sectionsInColumn(moved, "rail")).toEqual(sectionsInColumn(order, "rail"));
-  });
-});
-
-describe("section columns", () => {
-  it("keeps a moved section's column and drops unknown ids, values and choices that match the default", () => {
-    const layout = normalizeSectionLayout({
-      columns: { plan: "rail", usage: "main", labels: "rail", nope: "main", links: "side", details: 3 },
-    });
-    expect(layout.columns).toEqual({ plan: "rail", usage: "main" });
-  });
-
-  it("loads a layout saved before columns existed with every section in its default column", () => {
-    expect(normalizeSectionLayout({ order: ["plan", "labels"] }).columns).toEqual({});
-    expect(normalizeSectionLayout({ columns: "rail" }).columns).toEqual({});
-  });
-
-  it("reads the saved column, falling back to the default", () => {
-    const columns = { plan: "rail", usage: "main" } as const;
-    expect(sectionColumn(columns, "plan")).toBe("rail");
-    expect(sectionColumn(columns, "details")).toBe("main");
-    expect(sectionsInColumn(SECTION_IDS, "main", columns)).toEqual(["screenshots", "details", "usage", "logbook"]);
-    expect(sectionsInColumn(SECTION_IDS, "rail", columns)).toEqual([
-      "labels",
-      "sessions",
-      "links",
-      "review",
-      "sail",
-      "plan",
-      "relations",
-    ]);
-  });
-
-  it("drops a section on a row of the other column at that row's place", () => {
-    const layout = normalizeSectionLayout({});
-    const moved = moveSectionToColumn(layout, "details", "rail", "links");
-    expect(moved.columns).toEqual({ details: "rail" });
-    expect(sectionsInColumn(moved.order, "rail", moved.columns)).toEqual([
-      "labels",
-      "sessions",
-      "details",
-      "links",
-      "review",
-      "sail",
-      "usage",
-      "relations",
-    ]);
-    expect(sectionsInColumn(moved.order, "main", moved.columns)).toEqual(["screenshots", "plan", "logbook"]);
-  });
-
-  it("puts a section moved without a drop target after the column's last section", () => {
-    const layout = normalizeSectionLayout({});
-    const moved = moveSectionToColumn(layout, "usage", "main");
-    expect(moved.columns).toEqual({ usage: "main" });
-    expect(sectionsInColumn(moved.order, "main", moved.columns)).toEqual([
-      "screenshots",
-      "plan",
-      "details",
-      "logbook",
-      "usage",
-    ]);
-  });
-
-  it("forgets the choice when a section goes back to its default column", () => {
-    const layout = normalizeSectionLayout({ columns: { usage: "main" } });
-    expect(moveSectionToColumn(layout, "usage", "rail").columns).toEqual({});
-  });
-
-  it("can empty a column and fill it again", () => {
-    const layout = normalizeSectionLayout({});
-    for (const id of ["screenshots", "plan", "details", "logbook"] as const) {
-      Object.assign(layout, moveSectionToColumn(layout, id, "rail"));
-    }
-    expect(sectionsInColumn(layout.order, "main", layout.columns)).toEqual([]);
-    const back = moveSectionToColumn(layout, "logbook", "main");
-    expect(sectionsInColumn(back.order, "main", back.columns)).toEqual(["logbook"]);
-    expect(back.order).toHaveLength(SECTION_IDS.length);
-  });
-
-  it("splits into two columns only while each has a shown section", () => {
-    const layout = normalizeSectionLayout({});
-    expect(splitsIntoColumns(layout)).toBe(true);
-    const railHidden = { ...layout, hidden: sectionsInColumn(layout.order, "rail") };
-    expect(splitsIntoColumns(railHidden)).toBe(false);
-    const allInRail = normalizeSectionLayout({ columns: { plan: "rail", details: "rail", logbook: "rail" } });
-    expect(splitsIntoColumns(allInRail)).toBe(true);
-    // Screenshots alone stays in the main column: without any on this task there is nothing to split for.
-    expect(splitsIntoColumns(allInRail, ["screenshots"])).toBe(false);
-    // An epic leaves Plan out: Plan alone in the rail leaves nothing to show there.
-    const planAlone = normalizeSectionLayout({
-      columns: Object.fromEntries(sectionsInColumn(SECTION_IDS, "rail").map((id) => [id, "main"])),
-    });
-    const withPlan = { ...planAlone, columns: { ...planAlone.columns, plan: "rail" as const } };
-    expect(splitsIntoColumns(withPlan)).toBe(true);
-    expect(splitsIntoColumns(withPlan, ["plan", "review"])).toBe(false);
   });
 });

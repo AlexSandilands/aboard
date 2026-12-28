@@ -27,7 +27,7 @@ import type { InsertChip } from "~/components/sail/insertChips.logic";
 import { ScriptEditor } from "~/components/sail/ScriptEditor";
 import { offeredHandoffTargets, shownProviders } from "../providers.logic";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
-import { useSortableSensors } from "~/components/task/ManagedSections";
+import { useSortableSensors } from "~/hooks/useSortableSensors";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,

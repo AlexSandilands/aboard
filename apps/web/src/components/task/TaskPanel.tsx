@@ -13,7 +13,6 @@ import {
 
 import { Button } from "~/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
-import { ScrollArea } from "~/components/ui/scroll-area";
 import { Skeleton } from "~/components/ui/skeleton";
 import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth, type ResizableWidthHandlers } from "~/hooks/useResizableWidth";
 import { taskGone } from "./taskGone.logic";
@@ -23,44 +22,26 @@ import { useReadOnly } from "~/state/connection";
 import { useBoardProjects, useSailRuns, useTaskDetail } from "~/state/queries";
 import { AttachmentSourceProvider } from "~/components/attachments/AttachmentSource";
 import { useTaskView } from "~/state/taskView";
-import { usePanel, useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
-import { cn } from "~/lib/utils";
+import { usePanel } from "~/state/ui";
 import { SailSection } from "~/components/sail/SailSection";
-import { LabelsSection } from "~/components/labels/LabelsSection";
 import { ReviewSection } from "~/components/review/ReviewSection";
-import { Logbook } from "./Logbook";
-import { AttentionFlags } from "./AttentionFlags";
-import { AttentionRequestCallout } from "./AttentionRequestCallout";
+import { DescriptionSection } from "./DescriptionSection";
 import { LinksSection } from "./LinksSection";
-import { DetailsSection } from "./DetailsSection";
-import { ImportCallout } from "./ImportCallout";
-import { ManagedSections } from "./ManagedSections";
+import { Logbook } from "./Logbook";
 import { PanelTaskLinksProvider } from "./PanelTaskLinks";
 import { PlanEditor, type PlanEditorMode } from "./PlanEditor";
 import { PlanTimeline } from "./PlanTimeline";
+import { PropertiesSection } from "./PropertiesSection";
 import { RelationsSection } from "./RelationsSection";
-import { ResolutionCallout } from "./ResolutionCallout";
 import { ScreenshotsSection } from "./ScreenshotsSection";
 import { SessionsSection } from "./SessionsSection";
 import { UsageSection } from "./UsageSection";
 import { TaskActions } from "./TaskActions";
+import { TaskPage } from "./TaskPage";
 import { ClosePanelButton, PANEL_TOP_BAR_CLASS, TaskPanelHeader, WINDOW_TOP_BAR_CLASS } from "./TaskPanelHeader";
-import { TaskSectionNav, TaskSectionNavSkeleton } from "./TaskSectionNav";
-import { TaskTitle } from "./TaskTitle";
+import { TaskSectionNavSkeleton } from "./TaskSectionNav";
 import { usePlanActions } from "./usePlanActions";
-import { WhereItsUpTo } from "./WhereItsUpTo";
-import { EpicChildren } from "./EpicChildren";
-import { useEpicFilter, useSetEpicFilter } from "~/components/board/boardNavigation";
-import {
-  NAV_ATTRIBUTE,
-  NAV_TOP,
-  SECTION_IDS,
-  sectionApplies,
-  splitsIntoColumns,
-  type SectionId,
-  type TaskPanelLayout,
-} from "./sections.logic";
-import { TaskLayoutContext } from "./taskLayout";
+import { SECTION_IDS, sectionApplies, type SectionId, type TaskPanelLayout } from "./sections.logic";
 import { MachineNeedCallout, MachineOfflineCallout, MovingLine, useRunOn } from "./RunOn";
 
 const MIN_WIDTH = 380;
@@ -335,7 +316,7 @@ export function TaskPanelContent({
   );
 }
 
-/** The details' width in the task window, beside the side nav, from which the sections split into two columns: about 56rem. */
+/** The details' width in the task window, beside the side nav, from which the page has a side column: about 56rem. */
 const TWO_COLUMNS_FROM = 896;
 
 /**
@@ -356,12 +337,6 @@ function useWiderThan(ref: RefObject<HTMLElement | null>, px: number, enabled: b
   return enabled && wide;
 }
 
-/**
- * Each column's scrollbar starts right at the header's bottom line, meeting the rail's border, instead of the usual
- * inset at the top.
- */
-const COLUMN_SCROLLBAR_CLASS = "[&>[data-slot=scroll-area-scrollbar][data-orientation=vertical]]:mt-0";
-
 function TaskPanelBody({
   task,
   layout,
@@ -376,117 +351,49 @@ function TaskPanelBody({
   titleActions: ReactNode;
 }) {
   const actions = usePlanActions(task.id);
-  const setEpicFilter = useSetEpicFilter();
-  const boardEpicFilter = useEpicFilter();
   const rootRef = useRef<HTMLDivElement>(null);
-  const inWindow = layout === "window";
-  // Layout A: the story in a main column and the properties in a rail beside it, each scrolling on its own so the rail
-  // is always in view. Narrower, one column in the panel's saved order, as the docked panel has it.
-  const wide = useWiderThan(rootRef, TWO_COLUMNS_FROM, inWindow);
+  const wide = useWiderThan(rootRef, TWO_COLUMNS_FROM, layout === "window");
   const hasSailRuns = (useSailRuns({ taskId: task.id }).data?.length ?? 0) > 0;
   const exclude = SECTION_IDS.filter((id) => !sectionApplies(id, task, { hasSailRuns }));
-  const showSideNav = useTaskPanelPrefs((s) => s.showSideNav);
-  const mainRef = useRef<HTMLDivElement>(null);
-  const railRef = useRef<HTMLDivElement>(null);
-  const sections = useSectionLayout();
-  // With every shown section in one column, one column rather than an empty strip beside it.
-  const twoColumns = wide && splitsIntoColumns(sections, exclude);
   const render = (id: SectionId) => {
     switch (id) {
-      case "labels":
-        return <LabelsSection task={task} />;
+      case "description":
+        return <DescriptionSection task={task} />;
+      case "plan":
+        return <PlanTimeline task={task} actions={actions} onOpenEditor={onOpenEditor} />;
+      case "review":
+        return <ReviewSection task={task} />;
       case "screenshots":
         return <ScreenshotsSection task={task} />;
       case "sessions":
         return <SessionsSection task={task} />;
-      case "usage":
-        return <UsageSection task={task} />;
       case "links":
         return <LinksSection task={task} />;
       case "relations":
         return <RelationsSection task={task} />;
-      case "review":
-        return <ReviewSection task={task} />;
+      case "properties":
+        return <PropertiesSection task={task} />;
       case "sail":
         return <SailSection task={task} />;
-      case "plan":
-        return <PlanTimeline task={task} actions={actions} onOpenEditor={onOpenEditor} />;
-      case "details":
-        return <DetailsSection task={task} />;
+      case "usage":
+        return <UsageSection task={task} />;
       case "logbook":
         return <Logbook task={task} projects={projects} />;
     }
   };
-  const top = (
-    <div {...{ [NAV_ATTRIBUTE]: NAV_TOP }}>
-      <div className={cn("px-4 pt-4 pb-3", inWindow && "sm:px-6 sm:pt-6")}>
-        <TaskTitle task={task} project={projects.find((p) => p.id === task.projectId)} actions={titleActions} />
-      </div>
-      <div className={cn("flex flex-col gap-2 px-3 pb-3", inWindow && "sm:px-5")}>
-        <AttentionRequestCallout task={task} />
-        <ImportCallout task={task} />
-        <AttentionFlags task={task} />
-        <ResolutionCallout task={task} />
-        {task.kind === "epic" ? (
-          <EpicChildren task={task} boardFilter={boardEpicFilter} onFilter={(epicId) => void setEpicFilter(epicId)} />
-        ) : // A task closed without a plan has nothing to be up to.
-        task.resolution && task.progress.total === 0 ? null : (
-          <WhereItsUpTo task={task} actions={actions} onWritePlan={() => onOpenEditor("outline")} />
-        )}
-      </div>
-    </div>
-  );
   return (
-    <TaskLayoutContext value={{ layout }}>
-      <div className="flex size-full">
-        {/* The container the rows' @ queries see, so they fit the room the side nav leaves them. */}
-        <div ref={rootRef} data-task-layout={layout} className="@container h-full min-w-0 flex-1">
-          {twoColumns ? (
-            <div className="grid size-full grid-cols-[minmax(0,1fr)_21rem] grid-rows-[minmax(0,1fr)]">
-              <ScrollArea scrollFade viewportRef={mainRef} className={COLUMN_SCROLLBAR_CLASS}>
-                <div className="flex min-w-0 flex-col px-2 pb-10">
-                  {top}
-                  <TaskLayoutContext value={{ layout, column: "main" }}>
-                    <ManagedSections task={task} column="main" exclude={exclude} render={render} />
-                  </TaskLayoutContext>
-                </div>
-              </ScrollArea>
-              {/* The border sits on the scroll area, outside its fade, so it runs unbroken from the header down. */}
-              <ScrollArea
-                scrollFade
-                viewportRef={railRef}
-                radius="none"
-                role="complementary"
-                aria-label="Properties"
-                className={cn("border-s border-border/65", COLUMN_SCROLLBAR_CLASS)}
-              >
-                {/* The header's bottom line already tops the rail, so what comes first (a section, or the hidden
-                    sections note when every rail section is hidden) drops its own hairline. */}
-                {/* A container of its own: the rows in it fit themselves to the rail's width, not the window's. */}
-                <div className="@container flex min-w-0 flex-col pb-10 [&>*:first-child]:border-t-0 [&>*:first-child>section]:border-t-0">
-                  <TaskLayoutContext value={{ layout, column: "rail" }}>
-                    <ManagedSections task={task} column="rail" exclude={exclude} render={render} />
-                  </TaskLayoutContext>
-                </div>
-              </ScrollArea>
-            </div>
-          ) : (
-            <ScrollArea scrollFade viewportRef={mainRef}>
-              <div className={cn("flex flex-col pb-10", inWindow && "sm:px-2")}>
-                {top}
-                {/* Wide, with every section in one column, it is the main column: side sections keep their width. */}
-                <TaskLayoutContext value={{ layout, column: wide ? "main" : undefined }}>
-                  <ManagedSections task={task} exclude={exclude} render={render} />
-                </TaskLayoutContext>
-              </div>
-            </ScrollArea>
-          )}
-        </div>
-        {showSideNav ? (
-          <TaskSectionNav task={task} exclude={exclude} twoColumns={twoColumns} mainRef={mainRef} railRef={railRef} />
-        ) : null}
-      </div>
-    </TaskLayoutContext>
+    <TaskPage
+      task={task}
+      layout={layout}
+      projects={projects}
+      exclude={exclude}
+      actions={actions}
+      rootRef={rootRef}
+      wide={wide}
+      onOpenEditor={onOpenEditor}
+      titleActions={titleActions}
+      render={render}
+    />
   );
 }
 

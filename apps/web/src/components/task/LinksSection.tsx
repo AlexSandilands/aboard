@@ -1,10 +1,7 @@
 import {
   BRAND,
-  checksWaitText,
   classifyLink,
-  prMergeAction,
   type AppSettings,
-  type PrSnapshot,
   type T3IntegrationStatus,
   type TaskDetail,
   type TaskLink,
@@ -12,76 +9,42 @@ import {
 } from "@repo/contracts";
 import { linkProps } from "~/lib/t3Links";
 import {
-  CircleCheckIcon,
-  CircleDashedIcon,
   CircleDotIcon,
-  ChevronDownIcon,
-  ClockIcon,
-  CircleXIcon,
   CopyIcon,
   EllipsisIcon,
-  GitMergeIcon,
   GitPullRequestArrowIcon,
-  EyeIcon,
   GlobeIcon,
-  MessageSquareWarningIcon,
   PlusIcon,
-  RefreshCwIcon,
   SquareTerminalIcon,
   TicketIcon,
   Trash2Icon,
-  TriangleAlertIcon,
-  UserRoundCheckIcon,
-  WrenchIcon,
 } from "lucide-react";
 import { useState, type FC, type ReactNode } from "react";
 
-import { FixInMenuItems, usePrSlot } from "~/components/handoff/FixPrMenu";
-import { PR_SAIL_LABEL, PR_SAIL_TITLE } from "~/components/handoff/fixPr.logic";
 import { copyTaskReference } from "~/components/handoff/HandoffActions";
 import { ClaudeAI } from "~/components/handoff/providerIcons";
 import { T3Icon } from "~/components/sessions/SessionParts";
-import { mergeButtonLabel } from "~/components/merge/merge.logic";
-import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { Input } from "~/components/ui/input";
-import {
-  Menu,
-  MenuItem,
-  MenuPopup,
-  MenuSeparator,
-  MenuSub,
-  MenuSubPopup,
-  MenuSubTrigger,
-  MenuTrigger,
-} from "~/components/ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { useChecksWait } from "~/hooks/useChecksWait";
-import { useNow } from "~/hooks/useNow";
 import { api } from "~/lib/api";
-import { cn } from "~/lib/utils";
-import { useAddLink, useMergePr, useRefreshLink, useTaskPartEdit } from "~/state/mutations";
+import { useAddLink, useTaskPartEdit } from "~/state/mutations";
 import { useSettings, useT3Status } from "~/state/queries";
-import { useDialogs } from "~/state/ui";
 import { copyToClipboard } from "./InlineInput";
 import {
-  checkedAgoLabel,
   CLAUDE_ARTIFACT_LABEL,
   describeLinkInput,
   hostnameOf,
   ISSUE_STATE,
   isClaudeArtifactUrl,
   groupLinks,
-  CHECKS_WAIT_WHY,
-  prReviewLine,
   unrecognisedLinkHint,
   ticketLinkHref,
   type PlainLink,
 } from "./links.logic";
-import { PANEL_ICON_CLASS, PanelControl, PanelSplitGroup, ROW_HOVER_ACTION_CLASS } from "./PanelControl";
-import { PanelLabel } from "./PanelLabel";
-import { LinksSummary } from "./SectionSummaries";
+import { ADD_ROW, OneRow } from "~/components/shared/OneRow";
 import { TaskSection } from "./TaskSection";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { useReadOnly } from "~/state/connection";
@@ -96,7 +59,7 @@ export const T3_UNDETECTED: T3IntegrationStatus = {
 };
 
 // PR state colours from T3 (pullRequest/pullRequestIcons.tsx).
-const PR_STATE: Record<"open" | "draft" | "closed" | "merged", { label: string; tone: string }> = {
+export const PR_STATE: Record<"open" | "draft" | "closed" | "merged", { label: string; tone: string }> = {
   open: { label: "Open", tone: "text-emerald-600 dark:text-emerald-300/90" },
   draft: { label: "Draft", tone: "text-zinc-500 dark:text-zinc-400/80" },
   closed: { label: "Closed", tone: "text-red-600 dark:text-red-300/90" },
@@ -127,31 +90,31 @@ export function useRemoveTaskLink(taskId: string) {
     });
 }
 
-/** PRs, issues, tickets and URLs. The task's threads and agent sessions are in the Sessions section. */
+/** Issues, tickets and URLs. Pull requests are in Now, and the task's threads and agent sessions in Sessions. */
 export function LinksSection({ task }: { task: TaskDetail }) {
   const settings = useSettings().data;
   const remove = useRemoveTaskLink(task.id);
   const t3 = useT3Status() ?? T3_UNDETECTED;
-  const { links } = groupLinks(task.links);
+  const links = groupLinks(task.links).links.filter((link) => link.kind !== "pr");
 
   return (
     <TaskSection
       title="Links"
-      summary={links.some((link) => link.kind === "pr") && <LinksSummary links={links} />}
       actions={
-        <PanelControl
-          part="meta"
+        <Button
+          size="xs"
+          variant="ghost-muted"
           title="Copy the task's title, board link and get_task call, to start a new session on it"
           onClick={() => copyTaskReference(task)}
         >
-          <CopyIcon className="size-3.5" />
+          <CopyIcon />
           Copy {BRAND.id} link
-        </PanelControl>
+        </Button>
       }
     >
-      <div className="flex flex-col gap-0.5">
+      <div>
         {links.map((link) => (
-          <LinkRow key={link.id} task={task} link={link} settings={settings} onRemove={() => remove(link.id)} />
+          <LinkRow key={link.id} link={link} settings={settings} onRemove={() => remove(link.id)} />
         ))}
         <EditingControls>
           <AddLinkPopover taskId={task.id} ticketSystems={settings?.ticketSystems ?? []} t3={t3} />
@@ -161,118 +124,81 @@ export function LinksSection({ task }: { task: TaskDetail }) {
   );
 }
 
+type OtherLink = Exclude<PlainLink, { kind: "pr" }>;
+
+/** A link: what it is called, and on the right what it belongs to, or an issue's state. */
 function LinkRow({
-  task,
   link,
   settings,
   onRemove,
 }: {
-  task: TaskDetail;
-  link: PlainLink;
+  link: OtherLink;
   settings: AppSettings | undefined;
   onRemove: () => void;
 }) {
+  const row = linkRow(link, settings);
+  return (
+    <OneRow
+      icon={row.icon}
+      title={row.title}
+      name={<span className="block truncate">{row.name}</span>}
+      {...(row.href ? { target: linkProps(row.href) } : {})}
+      end={row.end}
+      menu={
+        <Menu>
+          <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label="Link actions" />}>
+            <EllipsisIcon />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem
+              onClick={() =>
+                link.kind === "ticket" ? copyToClipboard(link.ref.key, "Ticket key") : copyToClipboard(link.url, "URL")
+              }
+            >
+              <CopyIcon />
+              {link.kind === "ticket" ? "Copy key" : "Copy URL"}
+            </MenuItem>
+            <RemoveItem onRemove={onRemove} />
+          </MenuPopup>
+        </Menu>
+      }
+    />
+  );
+}
+
+function linkRow(
+  link: OtherLink,
+  settings: AppSettings | undefined,
+): { icon: ReactNode; title: string; name: string; href: string | null; end: string | null } {
   switch (link.kind) {
-    case "pr":
-      return <PullRequestRow task={task} link={link} onRemove={onRemove} />;
-    case "issue":
-      return <IssueRow link={link} onRemove={onRemove} />;
     case "ticket": {
       const href = ticketLinkHref(link, settings?.ticketSystems);
       const system = settings?.ticketSystems.find((s) => s.id === link.ref.system)?.name ?? link.ref.system;
-      return (
-        <RowWithMenu
-          href={href}
-          title={href ? `${system}: ${href}` : `${system} ${link.ref.key}`}
-          menu={
-            <>
-              <MenuItem onClick={() => copyToClipboard(link.ref.key, "Ticket key")}>
-                <CopyIcon />
-                Copy key
-              </MenuItem>
-              <RemoveItem onRemove={onRemove} />
-            </>
-          }
-        >
-          <TicketIcon className={PANEL_ICON_CLASS} />
-          <span className="shrink-0 font-mono text-xs">{link.ref.key}</span>
-          {link.label ? null : <PanelLabel className="flex-1 font-normal text-muted-foreground">{system}</PanelLabel>}
-          {link.label ? (
-            <PanelLabel className="flex-1 font-normal text-muted-foreground">{link.label}</PanelLabel>
-          ) : null}
-        </RowWithMenu>
-      );
+      const name = [link.ref.key, link.label].filter(Boolean).join(" · ");
+      return { icon: <TicketIcon />, title: `${system}: ${href ?? link.ref.key}`, name, href, end: system };
+    }
+    case "issue": {
+      const state = link.snapshot ? ISSUE_STATE[link.snapshot.state] : null;
+      return {
+        icon: <CircleDotIcon className={state?.tone} />,
+        title: state ? `${state.label} issue · ${link.url}` : link.url,
+        name: `#${link.ref.number} · ${link.snapshot?.title ?? link.label ?? link.ref.repo}`,
+        href: link.url,
+        end: state?.label ?? null,
+      };
     }
     case "url": {
       const artifact = isClaudeArtifactUrl(link.url);
-      return (
-        <RowWithMenu
-          href={link.url}
-          title={link.url}
-          menu={
-            <>
-              <MenuItem onClick={() => copyToClipboard(link.url, "URL")}>
-                <CopyIcon />
-                Copy URL
-              </MenuItem>
-              <RemoveItem onRemove={onRemove} />
-            </>
-          }
-        >
-          <UrlIcon url={link.url} className={PANEL_ICON_CLASS} />
-          <PanelLabel className="flex-1">
-            {link.label ?? (artifact ? CLAUDE_ARTIFACT_LABEL : (hostnameOf(link.url) ?? link.url))}
-          </PanelLabel>
-          {/* Tells an artifact from a Claude Code session, which wears the same mark. */}
-          {artifact ? (
-            <Badge variant="secondary" size="sm" className="me-1 shrink-0 text-muted-foreground">
-              Artifact
-            </Badge>
-          ) : null}
-        </RowWithMenu>
-      );
+      return {
+        icon: <UrlIcon url={link.url} />,
+        title: link.url,
+        name: link.label ?? (artifact ? CLAUDE_ARTIFACT_LABEL : (hostnameOf(link.url) ?? link.url)),
+        href: link.url,
+        // Tells an artifact from a Claude Code session, which wears the same mark.
+        end: artifact ? "Artifact" : null,
+      };
     }
   }
-}
-
-/** A link row whose actions live in a menu revealed on hover. */
-function RowWithMenu({
-  href,
-  title,
-  menu,
-  action,
-  children,
-}: {
-  href: string | null;
-  title: string;
-  menu: ReactNode;
-  /** An always-visible action between the row and its menu. */
-  action?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <PanelSplitGroup>
-      {/* oxlint-disable-next-line jsx-a11y/anchor-has-content -- Base UI's render prop receives PanelControl's children */}
-      <PanelControl part="fill" title={title} render={href ? <a {...linkProps(href)} /> : <div />}>
-        {children}
-      </PanelControl>
-      {action}
-      <RowMenu>{menu}</RowMenu>
-    </PanelSplitGroup>
-  );
-}
-
-function RowMenu({ children }: { children: ReactNode }) {
-  return (
-    <Menu>
-      <MenuTrigger
-        render={<PanelControl part="icon" aria-label="Link actions" className={cn("me-1", ROW_HOVER_ACTION_CLASS)} />}
-      >
-        <EllipsisIcon className="size-3.5" />
-      </MenuTrigger>
-      <MenuPopup align="end">{children}</MenuPopup>
-    </Menu>
-  );
 }
 
 export function RemoveItem({ onRemove }: { onRemove: () => void }) {
@@ -288,289 +214,7 @@ export function RemoveItem({ onRemove }: { onRemove: () => void }) {
   );
 }
 
-/** The checks icon's tooltip, with the checks that aren't required to merge beside it. */
-function checksHintLabel(label: string, optional: PrSnapshot["optionalChecks"]): string {
-  const parts = [
-    optional?.pending ? `${optional.pending} optional running` : "",
-    optional?.failing ? `${optional.failing} optional failing` : "",
-  ].filter(Boolean);
-  return parts.length > 0 ? `${label} (${parts.join(", ")})` : label;
-}
-
-function PullRequestRow({
-  task,
-  link,
-  onRemove,
-}: {
-  task: TaskDetail;
-  link: Extract<TaskLink, { kind: "pr" }>;
-  onRemove: () => void;
-}) {
-  const { mutate: refresh, isPending: refreshing } = useRefreshLink();
-  const { mutate: mergePr, isPending: disabling } = useMergePr({ doing: "Turning auto-merge off…" });
-  const readOnly = useReadOnly();
-  const openMergePr = useDialogs((s) => s.openMergePr);
-  const snapshot = link.snapshot;
-  const mergeAction = prMergeAction(task.status, snapshot);
-  const slot = usePrSlot(task, link);
-  const checkedAgo = checkedAgoLabel(link.syncedAt, useNow(5_000).getTime());
-  const checksWait = useChecksWait(task, link);
-  const state = snapshot ? PR_STATE[snapshot.state] : null;
-  const title = snapshot?.title ?? link.label ?? (link.ref ? link.ref.repo : (hostnameOf(link.url) ?? link.url));
-  return (
-    <RowWithMenu
-      href={link.url}
-      title={state ? `${state.label} pull request · ${link.url}` : link.url}
-      action={
-        <EditingControls>
-          <PrSlotAction task={task} link={link} slot={slot} />
-          {link.ref ? (
-            <PanelControl
-              part="icon"
-              aria-label="Refresh pull request"
-              title={checkedAgo ? `Refresh now (${checkedAgo})` : "Refresh now"}
-              disabled={refreshing}
-              onClick={() => refresh(link.id)}
-            >
-              <RefreshCwIcon className={cn("size-3.5", refreshing && "animate-spin")} />
-            </PanelControl>
-          ) : null}
-        </EditingControls>
-      }
-      menu={
-        <>
-          {slot.menu.merge ? (
-            <MenuItem disabled={readOnly} onClick={() => openMergePr(task.id, link.id)}>
-              <GitMergeIcon />
-              {mergeButtonLabel(slot.menu.merge)}
-            </MenuItem>
-          ) : null}
-          {slot.menu.fix ? (
-            <MenuSub>
-              <MenuSubTrigger disabled={readOnly}>
-                <WrenchIcon />
-                Fix in
-              </MenuSubTrigger>
-              <MenuSubPopup>
-                <FixInMenuItems task={task} link={link} />
-              </MenuSubPopup>
-            </MenuSub>
-          ) : null}
-          {mergeAction === "armed" ? (
-            <MenuItem
-              disabled={disabling || readOnly}
-              onClick={() => mergePr({ linkId: link.id, action: "disable_auto" })}
-            >
-              <GitMergeIcon />
-              Disable auto-merge
-            </MenuItem>
-          ) : null}
-          <MenuItem onClick={() => copyToClipboard(link.url, "URL")}>
-            <CopyIcon />
-            Copy URL
-          </MenuItem>
-          <RemoveItem onRemove={onRemove} />
-        </>
-      }
-    >
-      <GitPullRequestArrowIcon className={cn("size-4 shrink-0", state?.tone ?? "text-muted-foreground")} />
-      {link.ref ? <span className="shrink-0 tabular-nums text-muted-foreground">#{link.ref.number}</span> : null}
-      <PanelLabel className="min-w-16 flex-1">{title}</PanelLabel>
-      {snapshot ? (
-        // Shrinks and clips rather than spilling under the action slot, refresh button and menu when even the
-        // icons don't fit.
-        <span className="flex min-w-0 shrink items-center gap-1.5 overflow-hidden text-xs font-normal">
-          {snapshot.state === "open" && snapshot.autoMerge ? (
-            <>
-              <Badge variant="info" size="sm" className={COMPACT_PANEL_HIDE}>
-                Auto-merge on
-              </Badge>
-              <Hint label="Auto-merge on" className={COMPACT_PANEL_SHOW}>
-                <GitMergeIcon className="size-3.5 text-info-foreground" />
-              </Hint>
-            </>
-          ) : null}
-          {snapshot.mergeable === "conflicting" ? (
-            <Hint label="Merge conflicts">
-              <TriangleAlertIcon className="size-3.5 text-warning" />
-            </Hint>
-          ) : null}
-          {snapshot.checks === "passing" ? (
-            <Hint label={checksHintLabel("Checks passing", snapshot.optionalChecks)}>
-              <CircleCheckIcon className="size-3.5 text-success" />
-            </Hint>
-          ) : snapshot.checks === "failing" ? (
-            <Hint label={checksHintLabel("Checks failing", snapshot.optionalChecks)}>
-              <CircleXIcon className="size-3.5 text-destructive-foreground" />
-            </Hint>
-          ) : snapshot.checks === "pending" ? (
-            <Hint label={checksHintLabel("Checks running", snapshot.optionalChecks)}>
-              <CircleDashedIcon className="size-3.5 text-warning" />
-            </Hint>
-          ) : checksWait !== null ? (
-            <ChecksWait until={checksWait} />
-          ) : null}
-          {/* The refresh button's tooltip repeats it, so it goes first when the panel is narrow. */}
-          {checkedAgo ? (
-            <span className={cn("text-muted-foreground/80 tabular-nums", NARROW_PANEL_HIDE)}>{checkedAgo}</span>
-          ) : null}
-          <ReviewStatus snapshot={snapshot} />
-        </span>
-      ) : null}
-    </RowWithMenu>
-  );
-}
-
-/*
- * The task panel (and the window's side column) is the `@container`. Below these widths the PR row drops its least useful text
- * first: "checked … ago", then the words of the checks wait and the review status, which become an icon with the
- * text in its tooltip.
- */
-const NARROW_PANEL_HIDE = "@max-[620px]:hidden";
-const COMPACT_PANEL_HIDE = "@max-[520px]:hidden";
-const COMPACT_PANEL_SHOW = "hidden @max-[520px]:flex";
-
-const REVIEW_STATUS = {
-  approved: { text: "Approved", tone: "text-success-foreground", Icon: UserRoundCheckIcon },
-  changes_requested: { text: "Changes requested", tone: "text-warning-foreground", Icon: MessageSquareWarningIcon },
-  review_required: { text: "Review required", tone: "text-muted-foreground", Icon: EyeIcon },
-} as const;
-
-/** The wait for checks on a PR that has none: a clock and when it ends, the clock alone in a narrow panel. */
-function ChecksWait({ until }: { until: number }) {
-  const text = checksWaitText(until);
-  // The time is what the user needs, so only the words before it give way when the row is short of room.
-  const timeAt = text.lastIndexOf(" ") + 1;
-  const label = (
-    <span className="flex max-w-72 flex-col gap-0.5">
-      <span>{text}</span>
-      <span className="text-muted-foreground">{CHECKS_WAIT_WHY}</span>
-    </span>
-  );
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            className="flex min-w-16 items-center gap-1 text-muted-foreground @max-[520px]:min-w-3.5"
-            aria-label={text}
-          />
-        }
-      >
-        <ClockIcon aria-hidden className="size-3.5 shrink-0" />
-        <span className={cn("truncate", COMPACT_PANEL_HIDE)}>{text.slice(0, timeAt)}</span>
-        <span className={cn("shrink-0 tabular-nums", COMPACT_PANEL_HIDE)}>{text.slice(timeAt)}</span>
-      </TooltipTrigger>
-      <TooltipPopup>{label}</TooltipPopup>
-    </Tooltip>
-  );
-}
-
-/** The PR's review decision: words in a wide panel, an icon with the words in its tooltip in a narrow one. */
-function ReviewStatus({ snapshot }: { snapshot: PrSnapshot }) {
-  const decision = snapshot.reviewDecision;
-  if (decision !== "approved" && decision !== "changes_requested" && decision !== "review_required") return null;
-  const { text, tone, Icon } = REVIEW_STATUS[decision];
-  const label = decision === "review_required" ? (prReviewLine(snapshot) ?? "Needs approval") : text;
-  return (
-    <>
-      <Hint label={label} className={cn("min-w-0", COMPACT_PANEL_HIDE)}>
-        <span className={cn("truncate", tone)}>{text}</span>
-      </Hint>
-      <Hint label={label} className={COMPACT_PANEL_SHOW}>
-        <Icon className={cn("size-3.5", tone)} />
-      </Hint>
-    </>
-  );
-}
-
-/** The PR row's one action slot: Merge, Fix in →, or what Sail's Fix PRs is doing (`prRowSlot`). */
-function PrSlotAction({
-  task,
-  link,
-  slot,
-}: {
-  task: TaskDetail;
-  link: Extract<TaskLink, { kind: "pr" }>;
-  slot: ReturnType<typeof usePrSlot>;
-}) {
-  const openMergePr = useDialogs((s) => s.openMergePr);
-  const { primary } = slot;
-  switch (primary?.kind) {
-    case "merge":
-      return (
-        <PanelControl part="meta" tone="primary" onClick={() => openMergePr(task.id, link.id)}>
-          <GitMergeIcon className="size-3.5" />
-          {mergeButtonLabel(primary.action)}
-        </PanelControl>
-      );
-    case "fix":
-      return (
-        <Menu>
-          <MenuTrigger
-            render={<PanelControl part="meta" tone="primary" title="Start a session to fix this pull request" />}
-          >
-            <WrenchIcon className="size-3.5" />
-            Fix in
-            <ChevronDownIcon className="size-3" />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            <FixInMenuItems task={task} link={link} />
-          </MenuPopup>
-        </Menu>
-      );
-    case "sail":
-      return (
-        <Badge
-          variant={primary.state === "fixing" ? "info" : "warning"}
-          size="sm"
-          className="me-1 shrink-0"
-          title={PR_SAIL_TITLE[primary.state]}
-        >
-          {PR_SAIL_LABEL[primary.state]}
-        </Badge>
-      );
-    default:
-      return null;
-  }
-}
-
-function IssueRow({ link, onRemove }: { link: Extract<TaskLink, { kind: "issue" }>; onRemove: () => void }) {
-  const snapshot = link.snapshot;
-  const state = snapshot ? ISSUE_STATE[snapshot.state] : null;
-  const title = snapshot?.title ?? link.label ?? link.ref.repo;
-  return (
-    <RowWithMenu
-      href={link.url}
-      title={state ? `${state.label} issue · ${link.url}` : link.url}
-      menu={
-        <>
-          <MenuItem onClick={() => copyToClipboard(link.url, "URL")}>
-            <CopyIcon />
-            Copy URL
-          </MenuItem>
-          <RemoveItem onRemove={onRemove} />
-        </>
-      }
-    >
-      <CircleDotIcon className={cn("size-4 shrink-0", state?.tone ?? "text-muted-foreground")} />
-      <span className="shrink-0 tabular-nums text-muted-foreground">#{link.ref.number}</span>
-      <PanelLabel className="flex-1">{title}</PanelLabel>
-      {state ? <span className={cn("shrink-0 text-xs font-normal", state.tone)}>{state.label}</span> : null}
-    </RowWithMenu>
-  );
-}
-
-function Hint({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<span className={cn("flex", className)} aria-label={label} />}>{children}</TooltipTrigger>
-      <TooltipPopup>{label}</TooltipPopup>
-    </Tooltip>
-  );
-}
-
-function AddLinkPopover({
+export function AddLinkPopover({
   taskId,
   ticketSystems,
   t3,
@@ -607,9 +251,9 @@ function AddLinkPopover({
         if (!next) setValue("");
       }}
     >
-      <PopoverTrigger render={<PanelControl part="row" tone="muted" />}>
-        <PlusIcon className={PANEL_ICON_CLASS} />
-        <PanelLabel>Add link</PanelLabel>
+      <PopoverTrigger className={ADD_ROW}>
+        <PlusIcon />
+        Add link
       </PopoverTrigger>
       <PopoverPopup align="start" width="md" padding="compact">
         <form

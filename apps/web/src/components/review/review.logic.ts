@@ -2,7 +2,6 @@ import {
   BUILTIN_REVIEW_SKILL_NAME,
   isGatingSeverity,
   reviewFixedAtLimit,
-  type FindingSeverity,
   type ReviewFinding,
   type ReviewSkillRef,
   type SkillInfo,
@@ -32,13 +31,6 @@ export function reviewBadgeVariant(summary: TaskReviewSummary): BadgeVariant {
       return "success";
   }
 }
-
-export const SEVERITY_VARIANT: Record<FindingSeverity, BadgeVariant> = {
-  blocking: "error",
-  major: "warning",
-  minor: "outline",
-  nit: "outline",
-};
 
 /** "src/a.ts:12", "src/a.ts", or null. */
 export function findingLocation(finding: Pick<ReviewFinding, "file" | "line">): string | null {
