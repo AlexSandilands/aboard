@@ -62,6 +62,8 @@ export interface HeadlessRunJob {
    * (Claude Code's `headlessArgs` and `importArgs`). Ignored when the driver implements `run(job)` itself.
    */
   args?: (input: AgentArgsInput, readDirs: readonly string[]) => string[];
+  /** That argv takes no run tools (a ticket import's `importArgs`), so the board mints none for the folder. */
+  noFolderTools?: boolean;
 }
 
 export interface HeadlessExecutorDeps {
@@ -321,7 +323,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
  */
 export function withServedTools(
   driver: Pick<HeadlessDriver, "serves">,
-  job: Pick<HeadlessRunJob, "cwd" | "input" | "runTools">,
+  job: Pick<HeadlessRunJob, "cwd" | "input" | "runTools" | "noFolderTools">,
   readDirs: readonly string[],
 ): RunToolScope | null {
   const scope: RunToolScope = job.input.access === "none" ? {} : { ...job.runTools?.scope };
@@ -329,6 +331,7 @@ export function withServedTools(
   const isolated = Boolean(job.input.isolated) && !untrusted;
   if (
     job.input.access === "read-only" &&
+    !job.noFolderTools &&
     (driver.serves?.workspace === "held-apart" ? isolated || untrusted : driver.serves?.workspace)
   )
     scope.workspace = { root: job.cwd, readDirs, ...(isolated ? { outerRepo: true } : {}) };
