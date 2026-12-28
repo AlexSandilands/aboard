@@ -29,10 +29,12 @@ manage Cortex sees it, and no agent can use it.
    A release that never answers is ended after a minute, with all it started, and so is one that is being tried when the
    owner cancels.
 2. **Wait.** This computer starts no new work, with a task or without one, and the update waits for what runs here and what is
-   on its way here. A short look (a folder's list, a skill's text) and settings it is sent still go there. Other machines go on. The page names
+   on its way here. Only a short look (a folder's list, a skill's text) still goes there. What would change something on it (a
+   skill sync, the board's entry in an agent app) is refused when the user asks for it, and otherwise sent once the update is
+   cancelled or over: cut off halfway, a write of the user's own settings can be lost. Other machines go on. The page names
    what it waits for, with **Cancel**. There is no "update anyway". The hold is in memory only, so a restart lets go of it.
 3. **Mark, stop, copy.** Refused while another process runs a runner on this computer's runner folder: its databases are in
-   the copy too. The mark is written, Cortex stops, and every database is copied: `server.sqlite`, each board
+   the copy too. The copy is made with both data folders [held](#whose-data-it-is). The mark is written, Cortex stops, and every database is copied: `server.sqlite`, each board
    (archived ones too) and this computer's runner's, which the new version changes as well. Stopping first is what makes the copy
    as late as it can be: nothing can be written after it that a way back would lose. Each copy is opened and checked.
 4. **Switch.** The mark says the new version is on trial, `current` is pointed at it, and the process exits for its
@@ -81,10 +83,26 @@ come back. The way back needs no room on the
 disk: a mark that can't be written is only logged, as the old release running while the new one is on trial says the same. An update that went back isn't
 tried again by itself.
 
-A release put in place by hand meanwhile is neither of the two: it clears the mark and leaves the copy where it is. So does
-the service when another server has taken up Cortex's data meanwhile (the desktop app): putting the copy back would lose what it
-wrote. A runner that somebody started on this computer's runner folder is waited for instead, and Cortex stays away until it has
-stopped: its folder is no reason to stay on a version that doesn't work, and nothing is put back under a server that runs.
+A release put in place by hand meanwhile is neither of the two: it clears the mark and leaves the copy where it is.
+
+### Whose data it is
+
+Another server may take up a data folder while the update is under way: the desktop app, or a runner somebody starts. Putting
+the copy back then would lose what it wrote, whether it still runs or not. Asking whether one answers isn't enough: one that is
+busy doesn't, and one that has stopped can't.
+
+- **A server holds its data folder** from before it opens a database until it has closed them all, with a lock the operating
+  system drops when the process ends (`dataFolder.ts`). The update holds both folders while it copies and while it puts the
+  data back, so neither ever happens beside a server.
+- **A server that takes up a folder with a copy in it says so** beside the copy, before it opens anything, and that stays when
+  it has stopped. Only the new version on trial doesn't.
+
+A folder that is held, or was taken up, is never written over. When it is Cortex's, the update ends there and the copy stays
+where it is. When it is only the runner's, Cortex goes back without it, at once: what that runner wrote is kept, with the copy
+beside it, and the page says so. That folder is no reason to stay on a version that doesn't work. If a newer version has changed
+it, the old Cortex starts without its runner and says why, as an old version would damage it.
+
+A server from before this lock is still noticed while it runs and answers, and not once it has stopped.
 
 ### Defaults
 
@@ -111,6 +129,7 @@ stopped: its folder is no reason to stay on a version that doesn't work, and not
 
 - The formats of the mark and of `trial` are read by another version than the one that wrote them. They are only ever added to.
 - Every release from this one on carries the check in its launcher. An update from an older version is the install command.
+- Two servers can't run on one data folder any more, whoever starts them: the second one doesn't start, and says why.
 - `current` changes only while no server of ours has a database open.
 - The owner is told of a failed update at each start until that was written down, and gets one notification of it.
 - A server that fails after it has begun to listen closes itself, so a failed try takes no changes that the way back would lose.
@@ -126,5 +145,6 @@ stopped: its folder is no reason to stay on a version that doesn't work, and not
 | Start the new version beside the old on a copy       | It would act twice: Sail, GitHub and the machines' connections can't tell a trial from the real one          |
 | Count the starts in systemd (`StartLimitBurst`)      | launchd has no such thing, and it stops the service instead of bringing the old version back                |
 | Copy without asking what space there is              | A disk that fills up halfway also stops the boards that run                                                 |
+| Compare the databases with the copy to see who wrote | It says that something changed, not whether a server still has it, and the trial changes them too |
 | Run Node under the launcher's shell, to see its exit code | The service's process would be the shell, where `service status` and joining go by its being the server |
 | Keep a Railway token and redeploy from here          | A credential that can delete the server, kept to save one click                                             |

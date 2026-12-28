@@ -12,6 +12,7 @@ import { createClosedApp, createFront } from "./boards/front.ts";
 import { openBoards, type BoardFetch } from "./boards/host.ts";
 import type { Boards } from "./boards/types.ts";
 import type { Config } from "./config.ts";
+import { dataIsNewer, takeDataFolder } from "./dataFolder.ts";
 import { sweepStaleAcpDirs } from "./integrations/acp/driver.ts";
 import { isPidAlive } from "./integrations/agents/agentSessions.ts";
 import type { IntegrationOverrides } from "./integrations/deps.ts";
@@ -29,6 +30,7 @@ import { publicOrigin } from "./signInConfig.ts";
 import { createLoadMeter } from "./fleet/runner/load.ts";
 import { freeSlotsOnMachine } from "./fleet/runner/share.ts";
 import { createRunnerStores } from "./fleet/runner/stores.ts";
+import { noteTakenUp } from "./updates/copy.ts";
 import type { ServiceUpdate } from "./updates/service.ts";
 
 export interface RunningServer {
@@ -68,6 +70,8 @@ export interface ServiceParts {
   update?: CortexUpdateHere | null;
   /** Asked once a Cortex has opened its boards and before any of them does anything; throwing keeps it from starting. */
   opened?: (boards: Boards) => void;
+  /** Whether the Cortex it starts now is a new version's on trial, whose data an update that goes back replaces. */
+  onTrial?: () => boolean;
   /**
    * Waited for once all of a Cortex has started and before it takes any call; one that fails keeps it from starting. What
    * a new version on trial was told would be lost with the way back (ADR 0057).
@@ -117,10 +121,28 @@ export async function startServer(
 ): Promise<RunningServer> {
   // Copied because the Origin guard reads the port per request and port 0 is only known after listen.
   const runtime: Config = { ...config };
-  const served =
-    runtime.role === "runner"
-      ? serveRunner(runtime, overrides, service, inside)
-      : serveBoards(runtime, overrides, service);
+  const letGo = takeDataFolder(runtime.homeDir);
+  let served: Served;
+  try {
+    if (!service?.onTrial?.()) noteTakenUp(runtime.homeDir);
+    const opened =
+      runtime.role === "runner"
+        ? serveRunner(runtime, overrides, service, inside)
+        : serveBoards(runtime, overrides, service);
+    served = {
+      ...opened,
+      close: () => {
+        try {
+          opened.close();
+        } finally {
+          letGo();
+        }
+      },
+    };
+  } catch (error) {
+    letGo();
+    throw error;
+  }
   if (served.boards && service?.opened) {
     try {
       service.opened(served.boards);
@@ -369,7 +391,15 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
             ?.services.devices.verify(token)?.kind === "runner",
         joinCodes: () => current().services.joinCodes,
         serverMoveWaiting: () => host.serverMoves?.receiver.waiting() ?? false,
-        start: (config) => startServer(config, overrides, undefined, { cortex: () => front }),
+        start: (config) => {
+          // After an update that went back without the runner's folder, which another runner had used on a newer version.
+          if (service && dataIsNewer(config)) {
+            throw new Error(
+              `its data in ${config.homeDir} was last used by a newer version, which this one could damage`,
+            );
+          }
+          return startServer(config, overrides, undefined, { cortex: () => front });
+        },
         otherRunner: async () => {
           const found = await runningServer(runnerHere.homeDir);
           return found?.health.role === "runner" ? found.url : null;

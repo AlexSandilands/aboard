@@ -6,7 +6,6 @@ import {
   readFileSync,
   readlinkSync,
   rmSync,
-  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -28,6 +27,7 @@ import {
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardDatabase, boardsOnDisk } from "../boards/onDisk.ts";
+import { takeDataFolder } from "../dataFolder.ts";
 import { releaseInstall } from "../releaseInstall.ts";
 import { startServer, type RunningServer } from "../server.ts";
 import { withoutProcesses } from "../test/harness.ts";
@@ -287,6 +287,10 @@ describe.skipIf(process.platform === "win32")("Update now", { timeout: PROCESS_T
     await waitFor(async () => (await read(cortex)).progress?.state === "waiting");
     expect((await read(cortex)).progress?.waitingFor).toEqual(["1 other short job"]);
     expect(held()).toBe(true);
+    const machineId = cortex.ctx.services.fleet.list()[0]!.id;
+    const { skillSyncs, boardAccess } = cortex.ctx.integrations;
+    await expect(skillSyncs.sync(machineId)).rejects.toThrow("starts nothing new until");
+    const resumed = [vi.spyOn(skillSyncs, "connected"), vi.spyOn(boardAccess, "connected")];
     // Let through just before the hold, and still on its way: the runner knows of nothing.
     runs = 0;
     const onItsWay = vi.spyOn(cortex.ctx.integrations.remoteWork, "tasklessNow").mockReturnValue(2);
@@ -295,6 +299,7 @@ describe.skipIf(process.platform === "win32")("Update now", { timeout: PROCESS_T
     onItsWay.mockRestore();
     await api(cortex, CORTEX_UPDATE_PATH, "DELETE");
     expect(held()).toBe(false);
+    for (const sent of resumed) expect(sent).toHaveBeenCalledExactlyOnceWith(machineId);
     expect(await read(cortex)).toMatchObject({ progress: null, outcome: null });
     runs = 0;
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -315,7 +320,7 @@ describe.skipIf(process.platform === "win32")("Update now", { timeout: PROCESS_T
     const second = s.boot();
     await second.supervisor.start();
     expect(existsSync(join(s.root, "update", "mark.json"))).toBe(false);
-    expect(s.lines.join("\n")).toContain("another server runs on the data");
+    expect(s.lines.join("\n")).toContain("another server has used the data");
     await app.close();
     await waitFor(() => second.supervisor.cortex());
   });
@@ -337,7 +342,23 @@ describe.skipIf(process.platform === "win32")("Update now", { timeout: PROCESS_T
     expect(existsSync(join(s.root, "update", "mark.json"))).toBe(false);
   });
 
-  it("goes back only once a runner that was started meanwhile has stopped, and loses none of the copy", async () => {
+  it("begins no update while a runner that doesn't answer has this computer's runner folder", async () => {
+    const s = installed();
+    const letGo = takeDataFolder(s.runner.homeDir);
+    cleanups.push(letGo);
+    const { supervisor } = s.boot();
+    const cortex = await up(supervisor);
+    await waitFor(() => cortex.localRunner?.status().state === "failed");
+    await offered(cortex);
+    await press(cortex);
+    const outcome = await waitFor(async () => (await read(cortex)).outcome);
+    expect(outcome).toMatchObject({ result: "failed", cameBack: false });
+    expect(outcome.why).toContain("another runner runs on this computer's runner folder");
+    expect(supervisor.cortex()).toBe(cortex);
+  });
+
+  /** An update that didn't work, up to where the old version is about to come back. */
+  const aboutToGoBack = async () => {
     const s = installed();
     const first = s.boot();
     const cortex = await up(first.supervisor);
@@ -346,23 +367,72 @@ describe.skipIf(process.platform === "win32")("Update now", { timeout: PROCESS_T
     await press(cortex);
     await first.restarted;
     await first.supervisor.close();
-    // The new version didn't work, and somebody started a runner by hand before the old one was back.
     s.install.pointAt(nameOf(OLD));
-    const data = join(s.runner.homeDir, "data.sqlite");
-    const own = await startServer(s.runner, withoutProcesses());
-    cleanups.push(() => own.close());
-    const { ino } = statSync(data);
+    const settings = () => {
+      const db = new DatabaseSync(join(s.runner.homeDir, "data.sqlite"), { readOnly: true });
+      try {
+        return JSON.stringify(db.prepare("SELECT * FROM settings").all());
+      } finally {
+        db.close();
+      }
+    };
+    /** What a runner somebody starts by hand writes there. */
+    const write = (own: RunningServer) => own.ctx.services.settings.update({ machineName: "written meanwhile" });
+    /** What there is once Cortex is back. */
+    const after = async (supervisor: Supervisor) => {
+      const { outcome } = await read(await waitFor(() => supervisor.cortex()));
+      return {
+        ...outcome,
+        runnerKept: settings().includes("written meanwhile"),
+        copies: [s.cortex, s.runner].map(({ homeDir }) => existsSync(join(homeDir, COPY_FOLDER, "data.sqlite"))),
+      };
+    };
+    const withoutRunner = {
+      result: "failed",
+      cameBack: true,
+      why: expect.stringContaining(`Another runner has used ${s.runner.homeDir} since`),
+      runnerKept: true,
+      copies: [false, true],
+    };
+    return { ...s, write, after, withoutRunner };
+  };
 
-    const second = s.boot();
-    await second.supervisor.start();
-    await waitFor(() => s.lines.some((line) => line.includes(`another runner runs at ${own.url}`)));
-    expect(second.supervisor.cortex()).toBeNull();
-    expect(statSync(data).ino).toBe(ino);
-    expect(existsSync(join(s.runner.homeDir, COPY_FOLDER, "data.sqlite"))).toBe(true);
+  it("goes back without the data of a runner that runs there, also when it is too busy to answer", async () => {
+    for (const answers of [true, false]) {
+      const s = await aboutToGoBack();
+      const own = await startServer(s.runner, withoutProcesses());
+      cleanups.push(() => own.close());
+      s.write(own);
+      // As it looks to a health request that isn't answered in time.
+      if (!answers) rmSync(join(s.runner.homeDir, "server.json"));
+      const { supervisor } = s.boot();
+      await supervisor.start();
+      expect(await s.after(supervisor)).toMatchObject(s.withoutRunner);
+      await supervisor.close();
+      await own.close();
+    }
+  });
+
+  it("goes back without the data of a runner that ran there during the trial and has stopped", async () => {
+    const s = await aboutToGoBack();
+    const own = await startServer(s.runner, withoutProcesses());
+    s.write(own);
     await own.close();
-    const back = await waitFor(() => second.supervisor.cortex());
-    expect((await read(back)).outcome).toMatchObject({ result: "failed", cameBack: true });
-    expect(statSync(data).ino).not.toBe(ino);
+    const { supervisor } = s.boot();
+    await supervisor.start();
+    expect(await s.after(supervisor)).toMatchObject(s.withoutRunner);
+  });
+
+  it("puts nothing back of a Cortex the desktop app ran meanwhile and has closed", async () => {
+    const s = await aboutToGoBack();
+    const app = await startServer(s.cortex, withoutProcesses());
+    await api(app, "/api/boards", "POST", { name: "Made meanwhile", color: 200 });
+    await app.close();
+    const { supervisor } = s.boot();
+    await supervisor.start();
+    const cortex = await waitFor(() => supervisor.cortex());
+    expect((await api<{ boards: unknown[] }>(cortex, "/api/boards")).boards).toHaveLength(2);
+    expect(existsSync(join(s.cortex.homeDir, COPY_FOLDER, "data.sqlite"))).toBe(true);
   });
 
   it("takes no call in a new version that can't put the way back out of use, and goes back from it", async () => {

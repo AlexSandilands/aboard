@@ -26,6 +26,9 @@ export const COPY_FOLDER = "update-copy";
 /** What a copy holds. Written last, so a copy without it isn't whole. */
 const LIST_FILE = "copy.json";
 
+/** Beside it, once a server that isn't the update's took up the folder: what it wrote since is only there. */
+const TAKEN_FILE = "taken-up.json";
+
 /** How many pages SQLite copies at a time: 40 MB, as nothing else needs the thread or the database meanwhile. */
 const PAGES_AT_ONCE = 10_000;
 
@@ -228,6 +231,18 @@ export function restoreCopy(homes: readonly string[]): string[] {
   }
   return [];
 }
+
+/**
+ * Says of a data folder with a copy that a server is taking it up, before that opens anything in it: an update that goes
+ * back leaves the folder to it (`takenUp`), also once that server has ended. Nothing where there is no copy.
+ */
+export function noteTakenUp(home: string): void {
+  const folder = join(home, COPY_FOLDER);
+  if (!existsSync(join(folder, LIST_FILE)) || takenUp(home)) return;
+  writeDurably(join(folder, TAKEN_FILE), `${JSON.stringify({ at: new Date().toISOString(), pid: process.pid })}\n`);
+}
+
+export const takenUp = (home: string): boolean => existsSync(join(home, COPY_FOLDER, TAKEN_FILE));
 
 export function dropCopy(homes: readonly string[]): void {
   for (const home of homes) rmSync(join(home, COPY_FOLDER), { recursive: true, force: true });

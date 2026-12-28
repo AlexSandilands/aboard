@@ -206,7 +206,7 @@ the user's, with no root needed.
   on. One switched off stops once its runs have ended; `--now` ends them. A file from before that names a `server` part
   has that switch dropped: the old board server's boards are read by this computer's Cortex ([board moves](board-moves.md)).
 - **A part that can't start** is tried again every 15 seconds and leaves the other alone. One never starts on a data dir
-  another server answers on (its `server.json`).
+  another server answers on (its `server.json`) or has locked (`in-use.lock`, `dataFolder.ts`), which one that is busy does too.
 - **Never an older server on newer data.** The app updates by itself and the service by its runner, so the app can leave
   the data migrated further than the service knows. Cortex then doesn't start until the service is updated, and its log
   says so (`unknownMigrations`).

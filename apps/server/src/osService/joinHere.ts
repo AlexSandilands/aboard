@@ -34,7 +34,7 @@ import {
 } from "./cli.ts";
 import { ofInstalledService } from "./installedService.ts";
 import { ownCortex } from "./setup.ts";
-import { dataIsNewer } from "./supervisor.ts";
+import { dataIsNewer } from "../dataFolder.ts";
 
 // `<id>-server join-here`: what `install-runner.sh --join` leaves to the release it has just downloaded
 // (docs/features/fleet.md#one-line-that-installs-and-joins). The line is pasted on a computer in any state, so `--check`

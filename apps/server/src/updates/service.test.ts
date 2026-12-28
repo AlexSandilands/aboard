@@ -17,7 +17,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BoardSummary } from "../boards/types.ts";
 import type * as durableFile from "../durableFile.ts";
 import { releaseInstall } from "../releaseInstall.ts";
-import { COPY_FOLDER } from "./copy.ts";
+import { takeDataFolder } from "../dataFolder.ts";
+import { COPY_FOLDER, noteTakenUp } from "./copy.ts";
 import { updateFiles, updateLine } from "./mark.ts";
 import { createServiceUpdate } from "./service.ts";
 import { TRIAL_FILE, TRIAL_START, TRIAL_STARTS } from "./trial.ts";
@@ -356,6 +357,61 @@ describe.skipIf(process.platform === "win32")("an update of Cortex, in its servi
     taken.as(NEW).leaveToOther();
     expect(taken.as(NEW).atStart()).toBe("none");
     expect(taken.data()[0]).toBe("the app");
+  });
+
+  it("copies nothing while another server has one of the folders", async () => {
+    for (const which of ["cortex", "runner"] as const) {
+      const s = installed();
+      const old = s.as(OLD);
+      old.begin(NEW, BOARDS);
+      const letGo = takeDataFolder(s.homes[which]);
+      await expect(old.copyAndSwitch(BOARDS)).rejects.toThrow(`another server is using ${s.homes[which]}`);
+      expect(s.current()).toBe(nameOf(OLD));
+      expect(existsSync(join(s.homes.cortex, COPY_FOLDER))).toBe(false);
+      letGo();
+      // Neither folder is still held by the one that failed.
+      await old.copyAndSwitch(BOARDS);
+    }
+  });
+
+  it("goes back without the runner's folder once another runner had it, and keeps what that wrote and the copy", async () => {
+    for (const still of [true, false]) {
+      const s = installed();
+      await upToRestart(s);
+      s.write("new");
+      // One that runs now, too busy to answer anything, or one that wrote and has ended.
+      const letGo = still ? takeDataFolder(s.homes.runner) : (noteTakenUp(s.homes.runner), () => {});
+      expect(boot(s, false)).toBe(OLD);
+      expect(s.data()).toEqual(["old", "old", "new", "old"]);
+      const outcome = s.as(OLD).outcome();
+      expect(outcome).toMatchObject({ result: "failed", cameBack: true });
+      expect(outcome?.dataLeft ?? false).toBe(false);
+      expect(outcome?.why).toContain(`Another runner has used ${s.homes.runner} since`);
+      expect(existsSync(join(s.homes.runner, COPY_FOLDER, "data.sqlite"))).toBe(true);
+      expect(existsSync(join(s.homes.cortex, COPY_FOLDER))).toBe(false);
+      letGo();
+      // The next update copies it afresh, and may put that back.
+      s.write("old");
+      mkdirSync(join(s.root, "releases", nameOf(NEW), "bin"), { recursive: true });
+      writeFileSync(join(s.root, "releases", nameOf(NEW), "bin", SERVER_LAUNCHER_NAME), "#!/bin/sh\n", { mode: 0o755 });
+      await upToRestart(s);
+      expect(boot(s, false)).toBe(OLD);
+      expect(s.data()).toEqual(["old", "old", "old", "old"]);
+    }
+  });
+
+  it("puts nothing back once another Cortex had the data, and tries nothing on it", async () => {
+    for (const version of [OLD, NEW]) {
+      const s = installed();
+      await upToRestart(s);
+      noteTakenUp(s.homes.cortex);
+      s.write("theirs");
+      if (version === OLD) s.install.pointAt(nameOf(OLD));
+      expect(s.as(version).atStart()).toBe("none");
+      expect(s.data()).toEqual(["theirs", "theirs", "theirs", "theirs"]);
+      expect(s.files.mark()).toBeNull();
+      expect(existsSync(join(s.homes.cortex, COPY_FOLDER, "data.sqlite"))).toBe(true);
+    }
   });
 
   it("asks for the room of the release and the copy, and for less once the release is here", () => {

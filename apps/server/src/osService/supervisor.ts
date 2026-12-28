@@ -8,14 +8,13 @@ import {
   type ServiceSwitches,
 } from "@repo/contracts";
 import { listeningOn, type Config } from "../config.ts";
-import { unknownMigrations } from "../db/database.ts";
-import { SERVER_DB_FILE } from "../boards/onDisk.ts";
 import type { BoardSummary } from "../boards/types.ts";
-import { serverDatabaseIsNewer } from "../db/serverDatabase.ts";
+import { DataFolderInUseError, dataFolderInUse, dataIsNewer } from "../dataFolder.ts";
 import { messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
 import type { RunningServer, ServiceParts } from "../server.ts";
 import { runningServer } from "../serverFile.ts";
+import { noteTakenUp } from "../updates/copy.ts";
 import type { ServiceUpdate } from "../updates/service.ts";
 import { readSwitches, writeSwitches } from "./switches.ts";
 
@@ -30,9 +29,6 @@ const RETRY_MS = 15_000;
 /** A new version on trial goes back after this many failed starts of Cortex: one may only have met a busy port. */
 const TRIAL_TRIES = 3;
 const TRIAL_RETRY_MS = 5_000;
-
-/** Another server is on the data dir, the desktop app's say: nobody's fault, and waited for. */
-class DataInUseError extends Error {}
 
 export interface SupervisorDeps {
   runner: Config;
@@ -71,10 +67,6 @@ const runsOf = ({ ctx, localRunner }: RunningServer): number =>
 const wanted = (switches: ServiceSwitches, part: ServicePart): boolean =>
   part === "runner" ? standaloneRunner(switches) : switches[part];
 
-/** Whether a newer version used the data in `homeDir` last. A board other than the first says so at its own address. */
-export const dataIsNewer = ({ dbPath, homeDir }: Pick<Config, "dbPath" | "homeDir">): boolean =>
-  unknownMigrations(dbPath).length > 0 || serverDatabaseIsNewer(join(homeDir, SERVER_DB_FILE));
-
 export function createSupervisor(deps: SupervisorDeps): Supervisor {
   const log = deps.log ?? console;
   const running: Record<ServicePart, RunningServer | null> = { runner: null, cortex: null };
@@ -105,6 +97,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     opened: (boards) => {
       if (updating === "trying") update!.checkBoards(boards.all());
     },
+    onTrial: () => updating === "trying",
     started: () => {
       if (updating === "trying") update!.succeeded();
     },
@@ -151,7 +144,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     // Two servers on one database would fight. The desktop app may be running its own here: this one takes over when
     // it ends.
     const other = await runningServer(config.homeDir);
-    if (other) throw new DataInUseError(`another one is running on its data dir, at ${other.url}`);
+    if (other) throw new DataFolderInUseError(`another one is running on its data dir, at ${other.url}`);
     // The app updates by itself and this service by its runner, so the app may have left the data at a newer version.
     if (part !== "runner" && dataIsNewer(config)) {
       throw new Error(
@@ -179,9 +172,9 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     try {
       const under = updating === "settling" ? update.underWay() : null;
       // Whatever the copy would replace, or the trial would run on, is another server's now.
-      if (under && (await runningServer(under.cortex))) update.leaveToOther();
-      // Its runner's folder is no reason to stay on a version that doesn't work, so that is waited for.
-      else if (under?.putsBack) await requireNoRunner(under.runner);
+      if (under && (dataFolderInUse(under.cortex) || (await runningServer(under.cortex)))) update.leaveToOther();
+      // One of a version that doesn't say so itself. What it writes there is its own, and Cortex goes back without it.
+      else if (under?.putsBack && (await runningServer(under.runner))) noteTakenUp(under.runner);
       if (updating === "settling") {
         const next = update.atStart();
         if (next === "leave") return leave();
@@ -198,7 +191,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     try {
       await openPart("cortex");
     } catch (error) {
-      if (error instanceof DataInUseError) {
+      if (error instanceof DataFolderInUseError) {
         update.leaveToOther();
         updating = "no";
         return true;
@@ -228,10 +221,12 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
 
   /** Throws, naming it, when a runner runs on this computer's runner folder that isn't in `cortex`. */
   const requireNoRunner = async (home: string, cortex: RunningServer | null = null): Promise<void> => {
+    const own = cortex?.localRunner?.server()?.url;
     const other = await runningServer(home);
-    if (!other || other.url === cortex?.localRunner?.server()?.url) return;
+    // One too busy to answer has the folder all the same.
+    if (other ? other.url === own : own || !dataFolderInUse(home)) return;
     throw new Error(
-      `another runner runs at ${other.url} on this computer's runner folder (${home}), whose data an update copies ` +
+      `another runner runs${other ? ` at ${other.url}` : ""} on this computer's runner folder (${home}), whose data an update copies ` +
         "and may have to put back. Stop that one first",
     );
   };
@@ -267,6 +262,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       updating = "leaving";
       try {
         await stopPart("cortex", true);
+        // Again, as one may have started since.
         await requireNoRunner(deps.runner.homeDir);
         await here.copyAndSwitch(boards);
         deps.onRestart();

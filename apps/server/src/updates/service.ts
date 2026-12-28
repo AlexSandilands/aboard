@@ -5,7 +5,17 @@ import { boardDatabase, boardsOnDisk } from "../boards/onDisk.ts";
 import type { BoardSummary } from "../boards/types.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import type { ReleaseInstall } from "../releaseInstall.ts";
-import { databasesOf, dropCopy, makeCopy, restoreCopy, shortOfRoom, type DiskRoom } from "./copy.ts";
+import { DataFolderInUseError, takeDataFolder } from "../dataFolder.ts";
+import {
+  databasesOf,
+  dropCopy,
+  makeCopy,
+  noteTakenUp,
+  restoreCopy,
+  shortOfRoom,
+  takenUp,
+  type DiskRoom,
+} from "./copy.ts";
 import { updateFiles, type KeptOutcome, type UpdateMark } from "./mark.ts";
 
 // The part of an update of Cortex that happens while no Cortex runs (ADR 0057): the copy, the switch to the new release,
@@ -33,7 +43,10 @@ export interface ServiceUpdate {
   told: () => void;
   /** Writes down that the data is about to be copied. Cortex still runs: throwing here stops nothing. */
   begin(version: string, boards: readonly BoardSummary[]): void;
-  /** Once Cortex has stopped: copies the data and points `current` at the new release. The process ends next. */
+  /**
+   * Once Cortex has stopped: copies the data and points `current` at the new release. The process ends next. Throws when
+   * another server has one of the data folders.
+   */
   copyAndSwitch(boards: readonly BoardSummary[]): Promise<void>;
   /** The copy or the switch didn't work: the old version goes on, on data nothing has changed. */
   abandon(why: string): void;
@@ -108,23 +121,61 @@ export function createServiceUpdate(deps: {
       (starts === 0
         ? "it was cut short before the new version had started"
         : `${mark.to} ended ${starts === 1 ? "once" : `${starts} times`} while it was starting`);
+    // Taken before anything is asked of them, so what is true of them stays true until the data is back.
+    const taken = mark.homes.map((home) => {
+      try {
+        return takeDataFolder(home);
+      } catch (error) {
+        if (!(error instanceof DataFolderInUseError)) throw error;
+        noteTakenUp(home);
+        return () => {};
+      }
+    });
+    try {
+      putBack(mark, why);
+    } finally {
+      for (const letGo of taken) letGo();
+    }
+  }
+
+  function putBack(mark: UpdateMark, why: string): void {
+    const [cortex] = mark.homes;
+    if (takenUp(cortex!)) {
+      leave(mark);
+      return;
+    }
+    // The runner's folder says nothing of the boards: one that another runner has used since keeps what that wrote.
+    const homes = mark.homes.filter((home) => !takenUp(home));
+    const others = mark.homes.filter((home) => takenUp(home));
+    const kept = others.map(
+      (home) => `. Another runner has used ${home} since, so that folder is as it left it, with the copy beside it`,
+    );
     // Said first, so a start after a power cut here goes on with this and says the same.
     if (mark.stage !== "back") sayBack(mark, why);
     // `current` before the data, so a power cut from here on can't start the new version on data that is half put back. On a
     // disk too full even for that, once the data has made room.
     const pointed = pointBack(mark);
-    const without = restoreCopy(mark.homes);
+    const without = restoreCopy(homes);
     if (!pointed) install.pointAt(mark.fromRelease);
     if (without.length === 0) {
       logInfo(log, "update", "the data from before the update is back");
-      failed(mark, { why, cameBack: true });
-      dropCopy(mark.homes);
+      failed(mark, { why: `${why}${kept.join("")}`, cameBack: true });
+      dropCopy(homes);
       return;
     }
     // What is left of the copy is all there is of the data from before, so it stays for its owner.
     const gone = `There is no whole copy in ${without.join(" and ")}, so the data is as ${mark.to} left it`;
-    failed(mark, { why: `${why}. ${gone}`, cameBack: true, dataLeft: true });
+    failed(mark, { why: `${why}. ${gone}${kept.join("")}`, cameBack: true, dataLeft: true });
   }
+
+  /** The update is over, and nothing of it is put back: Cortex's data is what another server made of it. */
+  const leave = (mark: UpdateMark) => {
+    log.warn(
+      `[update] another server has used the data since, so nothing of it is put back any more. The copy from before ` +
+        `the update stays in ${mark.homes.join(" and ")}`,
+    );
+    files.clear();
+  };
 
   /** Whether `current` is the old release now. */
   const pointBack = (mark: UpdateMark): boolean => {
@@ -184,10 +235,16 @@ export function createServiceUpdate(deps: {
         .map((board) => boardDatabase(homes.cortex, board));
       const databases = databasesOf(homes);
       logInfo(log, "update", `copying ${databases.length} database(s) before the update to ${mark.to}`);
-      await makeCopy(mark.homes, databases, new Set(unreadable));
-      files.setMark({ ...mark, stage: "trying" });
-      files.beginTrial(mark);
-      install.pointAt(mark.toRelease);
+      const letGo: Array<() => void> = [];
+      try {
+        for (const home of mark.homes) letGo.push(takeDataFolder(home));
+        await makeCopy(mark.homes, databases, new Set(unreadable));
+        files.setMark({ ...mark, stage: "trying" });
+        files.beginTrial(mark);
+        install.pointAt(mark.toRelease);
+      } finally {
+        for (const release of letGo) release();
+      }
       log.warn(`[update] ${mark.from} → ${mark.to}: the data is copied; restarting`);
     },
 
@@ -233,7 +290,12 @@ export function createServiceUpdate(deps: {
         } else comeBack(mark);
         return "none";
       }
-      if (running === mark.toRelease && mark.stage === "trying") return "try";
+      if (running === mark.toRelease && mark.stage === "trying") {
+        if (!takenUp(mark.homes[0]!)) return "try";
+        // Another server has gone on from it: a trial that failed would have nothing to go back to.
+        leave(mark);
+        return "none";
+      }
       if (running === mark.toRelease && mark.stage === "back") {
         install.pointAt(mark.fromRelease);
         return "leave";
@@ -289,12 +351,7 @@ export function createServiceUpdate(deps: {
 
     leaveToOther() {
       const mark = files.mark();
-      if (!mark) return;
-      log.warn(
-        `[update] another server runs on the data, so nothing of it is put back any more. The copy from before the ` +
-          `update stays in ${mark.homes.join(" and ")}`,
-      );
-      files.clear();
+      if (mark) leave(mark);
     },
   };
 }
