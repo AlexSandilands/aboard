@@ -512,7 +512,11 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
       const was = taskNum(p.fromNumber);
       const into = str(p.into);
       const notes = [
-        was !== null ? `It was #${was} on ${from}, a number taken here.` : null,
+        was === null
+          ? null
+          : p.back
+            ? `It was #${was} on ${from}, and has its old number here again.`
+            : `It was #${was} on ${from}, a number taken here.`,
         p.alone && p.sailOff ? "Its Sail flag was turned off." : null,
         p.machineCleared ? "It can't run on the machine it was set to here, so it follows the project's choice." : null,
       ].filter((note) => note !== null);

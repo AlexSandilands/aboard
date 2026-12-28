@@ -27,8 +27,9 @@ The owner wants to move one task, or several picked cards at once.
 - **It is one move, whatever is picked**: tasks of several projects go together, with a project there for each. Either all of
   them move or none does, and a refusal names the tasks in the way.
 - **A task takes everything a project move takes for it**: plan, notes, labels, links, images, reviews, Logbook,
-  notifications, runs, usage. An open review of a pull request goes along only when no task that stays links that pull
-  request.
+  notifications, runs, usage. What Review PRs knows of a pull request (`repo_pr_reviews`) is the project's, not a task's: it
+  stays, since the project does and goes on reviewing it. Taken along, a pull request that waits for the owner's approval
+  would show on neither board.
 - **Only the owner moves them**, from a task's menu or the menu of picked cards. No tool does it.
 
 ### What a task loses

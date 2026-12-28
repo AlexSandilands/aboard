@@ -246,7 +246,11 @@ export function loadInto(
       from: sides.from.name,
       to: sides.to.name,
       ...(renumbered
-        ? { fromNumber: taskNumberValue({ number: Number(task.number), numberPrefix: String(task.number_prefix) }) }
+        ? {
+            fromNumber: taskNumberValue({ number: Number(task.number), numberPrefix: String(task.number_prefix) }),
+            // Home again, to the number it had here.
+            ...(choice.movedFrom === null ? { back: true } : {}),
+          }
         : {}),
       ...(ownProject ? {} : { into: titles.get(projectOf.get(id)!) ?? "" }),
       ...(rows.whole ? {} : { alone: true, ...(task.sail === 1 ? { sailOff: true } : {}) }),

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import {
+  PROJECT_MOVES_PATH,
   SAIL_START_PLANNED,
   TASK_MOVES_PATH,
   type MovedAwayNow,
@@ -253,6 +254,107 @@ describe("moving tasks to another board", () => {
   );
 });
 
+describe("what the project keeps when its tasks move", () => {
+  it(
+    "leaves what Review PRs knows of a pull request, which waits for the owner's approval there still",
+    async () => {
+      const { s, main, personal, A, B, project } = await twoBoards();
+      const url = "https://github.com/acme/app/pull/9";
+      const card = A.services.tasks.create({
+        projectId: project.id,
+        title: "Review PR #9: Theirs",
+        manual: true,
+        links: [{ value: url }],
+      });
+      ageLinks(A.db);
+      A.services.repoPrReviews.reviewed({
+        closes: null,
+        handoff: null,
+        state: {
+          host: "github.com",
+          repo: "acme/app",
+          number: 9,
+          projectId: project.id,
+          url,
+          title: "Theirs",
+          author: "mara-k",
+          headOid: "4f1c2e9a0b7d3c5e8f6a1b2c3d4e5f6a7b8c9d0e",
+          round: 1,
+          outcome: "ready",
+          reason: "gate",
+          reasonDetail: "touches sensitive paths",
+          handoffCommentId: null,
+          handoffCommentUrl: null,
+          readySince: now(),
+          updatedAt: now(),
+        },
+      });
+      A.db.prepare("UPDATE repo_pr_reviews SET task_id = ?").run(card.id);
+
+      await moved(s, main, {
+        taskIds: [card.id],
+        board: personal,
+        into: { [project.id]: B.services.projects.general().id },
+      });
+      expect(has(B, card.id)).toBe(true);
+      expect(A.services.repoPrReviews.ready()).toMatchObject([{ number: 9, projectId: project.id, taskId: null }]);
+      expect(count(B.db, "SELECT count(*) AS n FROM repo_pr_reviews")).toBe(0);
+    },
+    TIMEOUT.timeout,
+  );
+});
+
+/** The titles of a project's Backlog in the board's order, and whether any two cards share a place. */
+const backlog = (db: Db, projectId: string) => {
+  const rows = db
+    .prepare("SELECT title, position FROM tasks WHERE project_id = ? AND status = 'backlog' ORDER BY position, title")
+    .all(projectId) as Array<{ title: string; position: string }>;
+  return { titles: rows.map((r) => r.title), shared: new Set(rows.map((r) => r.position)).size < rows.length };
+};
+
+describe("the places of tasks that go into a project already there", () => {
+  it(
+    "come after the cards there, in the order they had, when they move alone",
+    async () => {
+      const { s, main, personal, A, B, there } = await twoBoards();
+      const source = A.services.projects.create({ title: "Small" });
+      for (const title of ["One", "Two", "Three"]) A.services.tasks.create({ projectId: source.id, title });
+      for (const title of ["Theirs 1", "Theirs 2"]) B.services.tasks.create({ projectId: there.id, title });
+      const [one, two, three] = ["One", "Two", "Three"].map((title) =>
+        A.services.tasks.summaries({ projectId: source.id }).find((t) => t.title === title)!,
+      );
+      // Not the order they were made in, and places Personal's own cards have as well.
+      A.services.tasks.move(three!.id, { status: "backlog", beforeId: one!.id }, "user");
+      const before = backlog(A.db, source.id).titles;
+      expect(before.indexOf("Three")).toBeLessThan(before.indexOf("One"));
+      const theirs = backlog(B.db, there.id).titles;
+      const body = { board: personal, into: { [source.id]: there.id } };
+      await moved(s, main, { taskIds: [one!.id, two!.id, three!.id], ...body });
+      expect(backlog(B.db, there.id)).toEqual({ titles: [...theirs, ...before], shared: false });
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
+    "come after the cards there when their whole project goes into it",
+    async () => {
+      const { s, main, personal, A, B, there } = await twoBoards();
+      const source = A.services.projects.create({ title: "Small", repository: "github.com/acme/small" });
+      B.services.projects.update(there.id, { repository: "github.com/acme/small" });
+      for (const title of ["One", "Two"]) A.services.tasks.create({ projectId: source.id, title });
+      for (const title of ["Theirs 1", "Theirs 2"]) B.services.tasks.create({ projectId: there.id, title });
+      const [before, theirs] = [backlog(A.db, source.id).titles, backlog(B.db, there.id).titles];
+      const res = await s.request(`${pathOf(s, main)}${PROJECT_MOVES_PATH}`, {
+        method: "POST",
+        json: { projectId: source.id, to: { board: personal }, into: there.id },
+      });
+      expect(res.status).toBe(200);
+      expect(backlog(B.db, there.id)).toEqual({ titles: [...theirs, ...before], shared: false });
+    },
+    TIMEOUT.timeout,
+  );
+});
+
 describe("the links of tasks that move", () => {
   it(
     "stay between tasks that move together, and go with tasks that stay, in the same or another project",
@@ -394,6 +496,64 @@ describe("a task move the server stopped in", () => {
       const again = await boardsServer(s.config, quiet);
       expect([has(ctxOf(again, main), task.id), has(ctxOf(again, personal), task.id)]).toEqual([false, true]);
       expect(ctxOf(again, main).services.tasks.summary(other.id).title).toBe("Free");
+      expect(again.host.store.projectMoves.open()).toEqual([]);
+    },
+    TIMEOUT.timeout,
+  );
+
+  for (const all of [true, false]) {
+    it(
+      `is finished when ${all ? "all its tasks have" : "one of its tasks has"} moved on to a third board since`,
+      async () => {
+        const { s, main, personal, A, B, project, task } = await twoBoards();
+        const loose = A.services.tasks.create({ projectId: project.id, title: "Loose" });
+        const third = (await s.add("Third")).id;
+        const C = ctxOf(s, third);
+        const image = addImage(s, main, task.id);
+        // Personal has used the numbers they had, so they get others there.
+        for (let i = 0; i < 4; i++)
+          B.services.tasks.create({ projectId: B.services.projects.general().id, title: "Theirs" });
+        A.db.exec(
+          "CREATE TRIGGER stuck BEFORE DELETE ON tasks BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END",
+        );
+        const onMain = image.path(main);
+        expect((await move(s, main, { taskIds: [task.id, loose.id], board: personal })).status).toBe(500);
+        A.db.exec("DROP TRIGGER stuck");
+        ageLinks(B.db);
+        const on = all ? [task.id, loose.id] : [task.id];
+        const numberThere = B.services.tasks.summary(task.id).number;
+        await moved(s, personal, {
+          taskIds: on,
+          board: third,
+          into: { [B.services.tasks.summary(task.id).projectId]: C.services.projects.general().id },
+        });
+
+        const again = await s.restart(quiet);
+        const boards = [main, personal, third].map((id) => ctxOf(again, id));
+        expect(boards.map((b) => has(b, task.id))).toEqual([false, false, true]);
+        expect(boards.map((b) => has(b, loose.id))).toEqual([false, !all, all]);
+        expect(again.host.store.projectMoves.open()).toEqual([]);
+        expect(existsSync(onMain)).toBe(false);
+        // The number it had here leads through the board it went to first.
+        expect(again.host.projectMoves.whereIs(main, `#${task.number}`)).toMatchObject({
+          pointer: { board: { id: personal }, toNumber: numberThere },
+          now: { boardId: third },
+        });
+      },
+      TIMEOUT.timeout,
+    );
+  }
+
+  it(
+    "is undone when its tasks were deleted for good on the other board, which keeps them here",
+    async () => {
+      const { s, main, personal, B, task } = await twoBoards(crashing("loaded"));
+      expect((await move(s, main, { taskIds: [task.id], board: personal })).status).toBe(500);
+      B.services.tasks.delete([task.id], {}, "user");
+      B.services.tasks.purge([task.id], "user");
+      const again = await s.restart(quiet);
+      expect([has(ctxOf(again, main), task.id), has(ctxOf(again, personal), task.id)]).toEqual([true, false]);
+      expect(ctxOf(again, main).services.projects.taskLockedForMove(task.id)).toBeNull();
       expect(again.host.store.projectMoves.open()).toEqual([]);
     },
     TIMEOUT.timeout,
@@ -601,6 +761,7 @@ describe("the numbers of tasks that move", () => {
       await moved(s, personal, { taskIds: [task.id], board: main });
       expect(A.services.tasks.summary(task.id)).toMatchObject({ number: task.number, movedFrom: null });
       expect(A.services.tasks.resolveId(`#${task.number}`)).toBe(task.id);
+      expect(last(A.db, task.id, "project_moved")).toMatchObject({ fromNumber: expect.any(Number), back: true });
       expect(count(A.db, "SELECT count(*) AS n FROM moved_tasks WHERE task_id = ?", task.id)).toBe(0);
       expect(s.host.projectMoves.whereIs(personal, to)?.now).toMatchObject({ boardId: main, number: task.number });
       // And there once more, to the number it had there.

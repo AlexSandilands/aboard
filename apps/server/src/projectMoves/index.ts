@@ -36,6 +36,7 @@ import {
   planRefusals,
   taskTargets,
   type MovePlan,
+  type NumberChoice,
   type PlanOptions,
   type TaskTarget,
 } from "./plan.ts";
@@ -860,6 +861,35 @@ export function createProjectMoves(
     return results;
   };
 
+  /**
+   * The number each task of a stopped move got on the board it went to. A task that has moved on from there since arrived
+   * as well, and its pointer has the number; one that is nowhere was deleted there and has none.
+   */
+  const numbersThere = (
+    move: { fromBoard: string; toBoard: string },
+    to: Db,
+    taskIds: readonly string[],
+  ): Map<string, NumberChoice> => {
+    const numbers = new Map<string, NumberChoice>(
+      (
+        to.prepare(`SELECT id, number, number_prefix FROM tasks WHERE id ${IN}`).all(JSON.stringify(taskIds)) as Row[]
+      ).map((t) => [String(t.id), { prefix: String(t.number_prefix), number: Number(t.number), movedFrom: null }]),
+    );
+    for (const id of taskIds) {
+      if (numbers.has(id)) continue;
+      const wentOn = whereIs(move.toBoard, id);
+      if (!wentOn) continue;
+      // Not the copy this move is about, still on the board it leaves.
+      if (wentOn.now && wentOn.now.boardId !== move.fromBoard) {
+        const { numberPrefix: prefix, number } = wentOn.pointer;
+        numbers.set(id, { prefix, number, movedFrom: null });
+      } else if (wentOn.unreadable) {
+        throw new AppError("CONFLICT", "a board some of its tasks may have moved on to isn't open");
+      }
+    }
+    return numbers;
+  };
+
   const recover = () => {
     for (const move of host.store.projectMoves.open()) {
       const from = host.moving.contextOf(move.fromBoard);
@@ -919,12 +949,14 @@ export function createProjectMoves(
         // The owner deleted its copy where it went, to keep it here: as if it had never arrived. Put into a project of
         // the other board's, that copy is its tasks there, not the project, which has tasks of its own.
         const moved = tasksOn(from.db, move.projectId);
-        const there = picked
-          ? tasksOn(to.db, "").length > 0
-          : move.intoProjectId === null
-            ? to.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(move.projectId) !== undefined
-            : to.db.prepare(`SELECT 1 FROM tasks WHERE id ${IN}`).get(JSON.stringify(moved)) !== undefined;
-        const arrived = side(to.db, "in") && (left || there);
+        const came = side(to.db, "in");
+        const numbers = came && !left ? numbersThere(move, to.db, moved) : new Map<string, NumberChoice>();
+        const there =
+          numbers.size > 0 ||
+          (!picked &&
+            move.intoProjectId === null &&
+            to.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(move.projectId) !== undefined);
+        const arrived = came && (left || there);
         if (!arrived) {
           // It never committed there, or its copy there was deleted: the project is whole where it was.
           dropImages(to.db, host.moving.attachmentsDirOf(move.toBoard), moved);
@@ -936,25 +968,15 @@ export function createProjectMoves(
         }
         if (!left) {
           const rows = picked ? collectTasks(from.db, picked) : collectProject(from.db, move.projectId);
-          const came = to.db.prepare("SELECT tasks FROM project_moves WHERE id = ? AND side = 'in'").get(move.id) as
-            | { tasks: number }
-            | undefined;
-          if (rows.taskIds.size > (came?.tasks ?? 0)) {
+          const received = to.db
+            .prepare("SELECT tasks FROM project_moves WHERE id = ? AND side = 'in'")
+            .get(move.id) as { tasks: number } | undefined;
+          if (rows.taskIds.size > (received?.tasks ?? 0)) {
             throw new AppError(
               "CONFLICT",
               `"${move.projectTitle}" has tasks the other board didn't receive, so it is kept where it was, locked`,
             );
           }
-          const numbers = new Map(
-            (
-              to.db
-                .prepare(`SELECT id, number, number_prefix FROM tasks WHERE id ${IN}`)
-                .all(JSON.stringify([...rows.taskIds])) as Row[]
-            ).map((t) => [
-              String(t.id),
-              { prefix: String(t.number_prefix), number: Number(t.number), movedFrom: null },
-            ]),
-          );
           const plan = { into: move.intoProjectId, numbers };
           const fromName = recordOf(move.fromBoard)?.name ?? move.fromBoard;
           const sides = sidesOf(
@@ -969,7 +991,11 @@ export function createProjectMoves(
         }
         // Which epics the tasks left isn't known any more.
         if (picked) epicsFollow(from, recordOf(move.fromBoard)?.name ?? move.fromBoard);
-        settleDone(move.id, move.fromBoard, picked ?? tasksOn(to.db, move.intoProjectId ?? move.projectId));
+        settleDone(
+          move.id,
+          move.fromBoard,
+          picked ?? [...moved, ...tasksOn(to.db, move.intoProjectId ?? move.projectId)],
+        );
       } catch (error) {
         log.warn(`[project moves] couldn't settle the move of ${move.projectTitle}: ${messageOf(error)}`);
         if (host.store.projectMoves.open().some((m) => m.id === move.id)) hold();

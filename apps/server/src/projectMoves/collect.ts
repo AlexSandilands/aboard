@@ -114,7 +114,8 @@ export function collectProject(db: Db, projectId: string): MovingRows {
 
 /**
  * Reads the tasks `ids` of `db` that are there, the trash's too, and all that is theirs. What is their projects' stays:
- * recurring tasks, Sail switches, pauses and machines, and runs without a task.
+ * recurring tasks, Sail switches, pauses and machines, runs without a task, and what Review PRs knows of its pull
+ * requests, which it goes on reviewing there.
  */
 export function collectTasks(db: Db, ids: readonly string[]): MovingRows {
   const tasks = all(
@@ -123,11 +124,7 @@ export function collectTasks(db: Db, ids: readonly string[]): MovingRows {
     JSON.stringify([...new Set(ids)]),
   );
   const T = JSON.stringify(tasks.map((t) => String(t.id)));
-  const { rows, ...rest } = collectOf(
-    db,
-    tasks,
-    all(db, `SELECT * FROM sail_runs WHERE task_id ${IN} ORDER BY created_at, id`, T),
-  );
+  const own = collectOf(db, tasks, all(db, `SELECT * FROM sail_runs WHERE task_id ${IN} ORDER BY created_at, id`, T));
   const [only] = tasks;
   return {
     whole: false,
@@ -137,8 +134,7 @@ export function collectTasks(db: Db, ids: readonly string[]): MovingRows {
       JSON.stringify([...new Set(tasks.map((t) => String(t.project_id)))]),
     ),
     title: tasks.length === 1 ? named(only!) : `${tasks.length} tasks`,
-    ...rest,
-    rows: { ...rows, repo_pr_reviews: prReviewsOf(db, tasks) },
+    ...own,
   };
 }
 
@@ -236,35 +232,6 @@ function collectOf(
     ),
     crossLinks,
   };
-}
-
-/** What Review PRs keeps of the pull requests the tasks have, but not of one a task that stays has too. */
-function prReviewsOf(db: Db, tasks: readonly Row[]): Row[] {
-  const taskIds = new Set(tasks.map((t) => String(t.id)));
-  const reviews = all(
-    db,
-    `SELECT * FROM repo_pr_reviews WHERE project_id ${IN} ORDER BY host, repo, number`,
-    JSON.stringify([...new Set(tasks.map((t) => String(t.project_id)))]),
-  );
-  if (reviews.length === 0) return [];
-  const key = (host: unknown, repo: unknown, number: unknown) =>
-    `${String(host)}/${String(repo).toLowerCase()}#${Number(number)}`;
-  const mine = new Set<string>();
-  const theirs = new Set<string>();
-  const add = (taskId: unknown, pr: string) => (taskIds.has(String(taskId)) ? mine : theirs).add(pr);
-  for (const link of all(
-    db,
-    `SELECT task_id, json_extract(ref_json, '$.host') AS host, json_extract(ref_json, '$.repo') AS repo,
-            json_extract(ref_json, '$.number') AS number
-     FROM task_links WHERE kind = 'pr' AND ref_json IS NOT NULL`,
-  ))
-    add(link.task_id, key(link.host, link.repo, link.number));
-  // The manual task a hand-off made.
-  for (const r of reviews) if (r.task_id !== null) add(r.task_id, key(r.host, r.repo, r.number));
-  return reviews.filter((r) => {
-    const pr = key(r.host, r.repo, r.number);
-    return mine.has(pr) && !theirs.has(pr);
-  });
 }
 
 /**

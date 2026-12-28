@@ -71,7 +71,7 @@ What differs from a project's move:
 | Links           | Dropped with every task that stays, those of the same project too, and kept between tasks that move together                |
 | Sail            | The flag goes off on every one, and each needs [approval](cortex.md#approval) again                                        |
 | Machine choice  | Kept when that machine may run the project there, else cleared to the project's choice (`machinesCleared`)                 |
-| PR reviews      | `repo_pr_reviews` go along only for a pull request no staying task links                                                   |
+| PR reviews      | `repo_pr_reviews` stay with the project, which goes on reviewing those pull requests                                       |
 | Place           | The end of their columns, in the order they had                                                                            |
 | Refused as well | An epic (`epic`), and an archived task or one in the trash (`put-away`)                                                    |
 | Read-only       | Only the tasks (`services.projects.lockTasksForMove`), and Sail starts nothing on one. The rest of the project is usable; it only can't move itself, or change its repository, until they have |
@@ -164,7 +164,8 @@ again. When the tasks went into a project the new board already had, that projec
 only the tasks that came is what keeps the old copy. A move one of whose boards was deleted is settled at the next start, and the project stays on the board that has
 it. A move that is refused or undone as it runs
 deletes the new board it made, while nothing is on it, so trying again with the same name works. A task purged on
-the new board before a stopped move is finished gets no pointer on the old one: there is nothing left to lead to.
+the new board before a stopped move is finished gets no pointer on the old one: there is nothing left to lead to. One that
+moved on to a third board before then did arrive: it is taken off the old board, whose pointer leads through the new one.
 
 ### Machines
 
