@@ -1,12 +1,12 @@
 /**
- * Records the README's GIF again:
+ * Records the README's film again:
  *
- *   pnpm demo:record [--out <file.gif>] [--keep]
+ *   pnpm demo:record [--out <file.avif>] [--keep]
  *
  * It starts a sandbox of this checkout with the `showcase` board, uses the real app on it in headless Chromium and
  * photographs that frame by frame (take.ts), adds the camera, the pointer and the end card (stage.ts), encodes the
- * whole (gif.ts) and stops the sandbox. It needs ffmpeg, and about two minutes. --out writes somewhere else than
- * .github/assets/demo.gif, and --keep leaves the take and the film's frames behind, to look at.
+ * whole as an animated AVIF and stops the sandbox. It needs an ffmpeg with SVT-AV1, and about two minutes. --out writes
+ * somewhere else than .github/assets/demo.avif, and --keep leaves the take and the film's frames behind, to look at.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -16,22 +16,31 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { api, setUpBoard } from "./board.ts";
-import { encodeGif, type GifScene } from "./gif.ts";
-import { assemble, FRAME, shotsOf } from "./stage.ts";
+import { assemble } from "./stage.ts";
 import { FPS, record } from "./take.ts";
 
 const args = process.argv.slice(2);
 const outAt = args.indexOf("--out");
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const out = outAt >= 0 ? resolve(args[outAt + 1]!) : join(root, ".github/assets/demo.gif");
+const out = outAt >= 0 ? resolve(args[outAt + 1]!) : join(root, ".github/assets/demo.avif");
 const keep = args.includes("--keep");
 
-/** What the encoder may do to each kind of scene, found by trying: as far as it goes unseen. */
-const LOOKS: Record<ReturnType<typeof shotsOf>[number]["look"], Omit<GifScene, "first">> = {
-  app: { still: 10, loss: 14, colours: 127, grain: 0.7 },
-  space: { still: 14, loss: 20, colours: 63, grain: 0.5 },
-  move: { still: 22, loss: 40, colours: 63, grain: 0 },
-};
+const ENCODER = "libsvtav1";
+const LABELS = "colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1:range=tv";
+
+/** Encodes the numbered PNGs in `dir` as one AVIF that plays again and again. */
+function encode(dir: string) {
+  const { status } = spawnSync(
+    "ffmpeg",
+    ["-y", "-loglevel", "error", "-framerate", String(FPS), "-i", join(dir, "%05d.png")]
+      // The colours are converted as they are labelled, or a browser would guess and show them slightly off. Ten bits a
+      // channel keep the dark gradients from banding, and cost next to nothing.
+      .concat(["-vf", `scale=out_color_matrix=bt709:out_range=tv,format=yuv420p10le,setparams=${LABELS}`])
+      .concat(["-c:v", ENCODER, "-crf", "26", "-preset", "6", "-loop", "0", "-f", "avif", out]),
+    { stdio: ["ignore", "inherit", "inherit"] },
+  );
+  if (status !== 0) throw new Error(`ffmpeg ended with ${status}`);
+}
 
 const shell = process.platform === "win32";
 const pnpm = (...command: string[]) => spawnSync("pnpm", command, { cwd: root, encoding: "utf8", shell }).stdout;
@@ -56,7 +65,11 @@ async function startSandbox(): Promise<{ url: string; serverPort: number }> {
   throw new Error("the sandbox did not start");
 }
 
-if (spawnSync("ffmpeg", ["-version"]).status !== 0) throw new Error("ffmpeg is needed, and is not on the PATH");
+const encoders = spawnSync("ffmpeg", ["-hide_banner", "-encoders"], { encoding: "utf8" });
+if (encoders.status !== 0) throw new Error("ffmpeg is needed, and is not on the PATH");
+if (!encoders.stdout.includes(ENCODER)) {
+  throw new Error(`this ffmpeg can't write AV1: install one built with SVT-AV1 (${ENCODER})`);
+}
 const work = mkdtempSync(join(tmpdir(), "demo-"));
 const started = Date.now();
 const say = (what: string) => console.log(`[${((Date.now() - started) / 1000).toFixed(0)}s] ${what}`);
@@ -75,8 +88,7 @@ try {
   const film = join(work, "film");
   const frames = await assemble(browser, takeDir, take, film);
   say("encoding");
-  const scenes = shotsOf(take).map(({ first, look }) => ({ first, ...LOOKS[look] }));
-  await encodeGif(film, frames, out, { ...FRAME, fps: FPS, scenes });
+  encode(film);
   say(`${out}: ${frames / FPS} s, ${(statSync(out).size / 1e6).toFixed(1)} MB`);
 } finally {
   await browser.close();

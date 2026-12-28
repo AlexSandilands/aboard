@@ -48,16 +48,17 @@ accepts browser writes from its own port and the Vite port, and only from this c
 
 ### Screenshots
 
-The README GIF (`demo.gif`) and the task panel screenshot (`task-panel.png`) in `.github/assets/` were taken
+The README film (`demo.avif`) and the task panel screenshot (`task-panel.webp`) in `.github/assets/` were taken
 from `pnpm sandbox --seed showcase`, a busy example board, so they never show real work. Take new ones from it
 too.
 
-`pnpm demo:record` records the GIF again, in about two minutes. It needs ffmpeg, and Playwright's Chromium
-(`pnpm exec playwright install chromium`). It starts a sandbox of its own, uses the real app in a browser without a
+`pnpm demo:record` records the film again, in about two minutes. It needs an ffmpeg with SVT-AV1
+(`ffmpeg -encoders` lists `libsvtav1`), and Playwright's Chromium (`pnpm exec playwright install chromium`). It starts a sandbox of its own, uses the real app in a browser without a
 window, and photographs it frame by frame. The code is in `scripts/demo/`: what happens in the app, and where the camera
 goes, is in `take.ts`; the pointer, the change from one map to the next and the end card are drawn in `stage.ts`. What the
 example board has no data for (the machines, Sail at work, the checks of a pull request, the started session) is made up
-in the page only. Try a change with `--out /tmp/demo.gif`, and add `--keep` to look at the frames.
+in the page only. The film is an animated AVIF, and should stay under 3 MB so that the README loads quickly.
+Try a change with `--out /tmp/demo.avif`, and add `--keep` to look at the frames.
 
 ## Checks
 
