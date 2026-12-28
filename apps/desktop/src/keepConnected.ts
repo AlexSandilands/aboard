@@ -79,10 +79,10 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 export function keepConnectedQuestion(part: ServicePart): KeepConnectedQuestion {
   const stays =
     part === "cortex"
-      ? `A background service will run this computer's server from now on. It starts with the computer, so your boards ` +
-        `stay available to every device that uses them, and tasks go on, while the app is closed.`
-      : `A background service will connect this computer to your server from now on. It starts with the computer, so ` +
-        `tasks can start and go on here while the app is closed.`;
+      ? `A background service will run this computer's server from now on, also while the app is closed: your boards ` +
+        `stay available to every device that uses them, and tasks go on.`
+      : `A background service will connect this computer to your server from now on, also while the app is closed: ` +
+        `tasks start and go on here.`;
   return {
     message: "Keep this computer connected when the app is closed?",
     detail:
