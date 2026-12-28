@@ -88,6 +88,8 @@ about each task and project, and which queries they would have refetched, so hou
   shell, belongs in that list.
 - **Something that waits for an event to go on**, such as saving a folder once its clone is done, says so with
   `followWhileHidden`, or it only goes on when the page is shown.
+- **Something that goes by the board as it opens** and that a pop-up's click can ask for waits for `caughtUp()`: the click
+  can come before the page counts as shown. "Start these tasks?" ticks what waits at that moment.
 - **Clocks** (`useNow`) stop, and are right again as the page is shown. Use it for anything that ticks.
 
 The page isn't unloaded after a while: text not yet saved (a note, a half-filled form) is only in the page, and so

@@ -15,6 +15,22 @@ export function onPageVisibility(listener: () => void): () => void {
   return () => document.removeEventListener("visibilitychange", listener);
 }
 
+let catchUp: (() => Promise<void>) | null = null;
+
+/** What `caughtUp` does, while the page follows its board. Returns the cleanup. */
+export function catchUpWith(run: () => Promise<void>): () => void {
+  catchUp = run;
+  return () => {
+    if (catchUp === run) catchUp = null;
+  };
+}
+
+/**
+ * Resolves once the board has what a hidden page kept for later. For something that goes by the board as it opens and can
+ * be asked for before the page counts as shown, as by a click on a pop-up.
+ */
+export const caughtUp = (): Promise<void> => catchUp?.() ?? Promise.resolve();
+
 const followed = new Map<BoardEvent["type"], number>();
 
 /**

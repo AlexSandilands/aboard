@@ -77,7 +77,7 @@ import {
   refetchesOf,
   refetchesWhileHidden,
 } from "./liveSync.logic";
-import { followedWhileHidden, isFollowedWhileHidden, onPageVisibility, pageHidden } from "./hiddenPage";
+import { catchUpWith, followedWhileHidden, isFollowedWhileHidden, onPageVisibility, pageHidden } from "./hiddenPage";
 import { type Gap, MissedEvents } from "./missedEvents.logic";
 import { isOffline, useConnection } from "./connection";
 import { type ManageState, OFFLINE_GRACE_MS, SILENCE_MS, manageState, reconnectDelay } from "./connection.logic";
@@ -752,6 +752,9 @@ export function useMachineFsBrowse(machineId: string | null, path: string, enabl
   });
 }
 
+/** How long a click waits for a board read before it goes on without, as with a server that doesn't answer. */
+const CATCH_UP_MS = 5000;
+
 /**
  * Subscribes to /events and patches the query cache. Mount once at the app root.
  * On (re)connect the board is refetched, so missed events are never a problem. While the page is hidden, the events are
@@ -865,11 +868,20 @@ export function useBoardEvents() {
       apply([event], serverCopyOf<BoardSnapshot>(queryClient, queryKeys.board)?.sail ?? null);
     };
     // At once and without the cards sliding: the page is to open on the board as it is now.
-    const onVisibility = () => {
-      if (pageHidden()) return;
+    const applyMissed = () => {
       const { events, gap } = missed.take();
       if (events.length > 0) apply(events, null);
       if (gap) readMissed(gap);
+    };
+    const onVisibility = () => {
+      if (!pageHidden()) applyMissed();
+    };
+    const catchUp = async () => {
+      applyMissed();
+      // After a gap the board is being read, by this or since the page was shown.
+      if (queryClient.getQueryState(queryKeys.board)?.fetchStatus !== "fetching") return;
+      const read = queryClient.refetchQueries({ queryKey: queryKeys.board }, { cancelRefetch: false });
+      await Promise.race([read, new Promise((resolve) => setTimeout(resolve, CATCH_UP_MS))]);
     };
     // EventSource retries a dropped connection itself, but an error response (e.g. Vite's proxy while
     // the dev server restarts) closes it for good, leaving the board silently stale. Reopen it then.
@@ -917,6 +929,7 @@ export function useBoardEvents() {
 
     connect();
     const stopWatching = onPageVisibility(onVisibility);
+    const stopCatchingUp = catchUpWith(catchUp);
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
     return () => {
@@ -924,6 +937,7 @@ export function useBoardEvents() {
       boardReads.stop();
       deviceReads.stop();
       stopWatching();
+      stopCatchingUp();
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
       clearTimeout(retryTimer);

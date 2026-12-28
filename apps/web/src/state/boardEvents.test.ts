@@ -260,6 +260,65 @@ describe("a hidden page", () => {
     expect(movedTasks()).toBe(true);
   });
 
+  it("has what it kept on the board before a clicked pop-up acts, though it still counts as hidden", async () => {
+    const { source } = await openPage("/b/k3f9x2ab/");
+    const { caughtUp } = await import("./hiddenPage");
+    source().emit("ready");
+    fill();
+    setHidden(true);
+    source().send(upserted("c", "flagged meanwhile"));
+    await caughtUp();
+    expect(board().tasks.map((t) => t.id)).toContain("c");
+    // What comes after is kept again, until the page is shown.
+    source().send(upserted("a", "later"));
+    expect(board().tasks.find((t) => t.id === "a")!.title).toBe("one");
+    setHidden(false);
+    expect(board().tasks.find((t) => t.id === "a")!.title).toBe("later");
+  });
+
+  it.each([
+    ["before the page counts as shown", false],
+    ["just after", true],
+  ])("waits for the board's read after a lost stream when the click comes %s", async (_when, shownFirst) => {
+    const { source } = await openPage("/b/k3f9x2ab/");
+    const { caughtUp } = await import("./hiddenPage");
+    source().emit("ready");
+    fill();
+    const { QueryObserver } = await vi.importActual<typeof ReactQuery>("@tanstack/react-query");
+    let land!: (board: BoardSnapshot) => void;
+    const read = vi.fn<() => Promise<BoardSnapshot>>(() => new Promise((resolve) => (land = resolve)));
+    const observer = new QueryObserver(client, { queryKey: ["board"], queryFn: read, staleTime: Infinity });
+    cleanups.push(observer.subscribe(() => {}));
+
+    setHidden(true);
+    source().emit("ready");
+    if (shownFirst) setHidden(false);
+    let done = false;
+    const waiting = caughtUp().then(() => (done = true));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(done).toBe(false);
+    land({ ...board(), tasks: [task("c", "flagged in the gap")] });
+    await waiting;
+    expect(board().tasks.map((t) => t.id)).toEqual(["c"]);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes on with the board as it is when the server doesn't answer", async () => {
+    const { source } = await openPage("/b/k3f9x2ab/");
+    const { caughtUp } = await import("./hiddenPage");
+    source().emit("ready");
+    fill();
+    vi.useFakeTimers();
+    const { QueryObserver } = await vi.importActual<typeof ReactQuery>("@tanstack/react-query");
+    const queryFn = () => new Promise<BoardSnapshot>(() => {});
+    cleanups.push(new QueryObserver(client, { queryKey: ["board"], queryFn, staleTime: Infinity }).subscribe(() => {}));
+    setHidden(true);
+    source().emit("ready");
+    const waiting = caughtUp();
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(waiting).resolves.toBeUndefined();
+  });
+
   it("acts at once on an event something waits for", async () => {
     const { source } = await openPage("/b/k3f9x2ab/");
     const { followWhileHidden } = await import("./hiddenPage");
