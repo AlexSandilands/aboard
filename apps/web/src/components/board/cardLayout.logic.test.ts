@@ -223,6 +223,13 @@ describe("lineBoxes", () => {
     expect(order.map((b) => b.items[0])).toEqual(["progress", "due", "ticket", "time"]);
   });
 
+  it("shortens the current step before the labels beside it", () => {
+    const line = lineBoxes(standard, ["labels", "progress", "time"]);
+    const [labels, progress, chips] = line.map((box) => box.shrink!);
+    expect(progress! / labels!).toBeGreaterThanOrEqual(1e5);
+    expect(labels! / chips!).toBeGreaterThanOrEqual(1e5);
+  });
+
   it("keeps a small space with the chips beside it", () => {
     const { layout } = addSpace(standard, { area: "top", line: 0, before: "manual" });
     expect(lineBoxes(layout, ["ticket", "space-3", "manual"])).toHaveLength(1);
@@ -230,7 +237,10 @@ describe("lineBoxes", () => {
 
   it("stays within what a browser can add up", () => {
     const items = Array.from({ length: 9 }, (_, i): CardItem[] => [i % 2 ? "ticket" : "due", "number"]).flat();
-    const sum = lineBoxes(standard, items).reduce((total, b) => total + (b.shrink ?? 0) * 1000, 0);
+    const sum = lineBoxes(standard, ["progress", "labels", "machine", ...items]).reduce(
+      (total, b) => total + (b.shrink ?? 0) * 1000,
+      0,
+    );
     // The largest 32-bit float, which is what flex-shrink is kept in.
     expect(sum).toBeLessThan(3.4e38);
   });

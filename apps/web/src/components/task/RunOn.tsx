@@ -350,9 +350,10 @@ export function useMachineLineShows(
   const { data: waits = false } = useQuery({
     ...fleetQuery,
     select: ({ machines, providersInUse }) =>
-      machineNeed(task, project, machines, providersInUse) !== null ||
-      anyMachineNeed(task, project, machines, preview) !== null ||
-      cardListWords(placementOf(task, project, machines)) !== null,
+      wanted &&
+      (machineNeed(task, project, machines, providersInUse) !== null ||
+        anyMachineNeed(task, project, machines, preview) !== null ||
+        cardListWords(placementOf(task, project, machines)) !== null),
   });
   return wanted && (waits || movingText(task, now.getTime()) !== null);
 }

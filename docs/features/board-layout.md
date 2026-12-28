@@ -46,7 +46,7 @@ epics and the [list view](list-view.md) don't use it.
 - **Spaces.** A small one sets two parts apart and goes when the part before it isn't showing. A filling one (`wide`)
   takes the rest of its line, so what follows sits at the right edge, and stays when nothing is before it. The standard card
   has two: before the time, star and archive button, and before the hand-off button. There are no fixed slots on the right.
-- **A full line leaves parts off**, so a card keeps its height: text (labels, progress, the project) gets narrower first,
+- **A full line leaves parts off**, so a card keeps its height: text (the current step, then labels and the project) gets narrower first,
   then chips go whole, the last before the filling space first and those at the right edge last. Locked parts stay. It is
   CSS alone, a run of chips that wraps out of a one-line box (`lineBoxes`, `.card-line` and `.card-run` in `index.css`), so
   no card is measured. A line with the pull requests is the exception: it wraps, as every Merge has to be reachable.

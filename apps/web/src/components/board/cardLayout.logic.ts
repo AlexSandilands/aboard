@@ -321,7 +321,10 @@ export function lineBoxes(layout: CardLayout, items: readonly CardItem[]): LineB
   const lastToGo = [...runs.filter((b) => b.right), ...runs.filter((b) => !b.right)];
   return boxes.map((box) => {
     const { kind } = box;
-    if (kind === "text") return { kind, items: box.items, shrink: SHRINK_STEP ** (SHRINK_STEPS + 1) };
+    // The current step's words end in an ellipsis, where labels would be cut through a chip: they go first.
+    if (kind === "text") {
+      return { kind, items: box.items, shrink: SHRINK_STEP ** (SHRINK_STEPS + (box.items[0] === "progress" ? 2 : 1)) };
+    }
     if (kind !== "chip") return { kind, items: box.items, shrink: null };
     return { kind, items: box.items, shrink: SHRINK_STEP ** Math.min(lastToGo.indexOf(box), SHRINK_STEPS) };
   });
