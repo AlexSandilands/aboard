@@ -1,5 +1,6 @@
 import {
   builtinSkills,
+  heldForUpdateReason,
   skillHarnesses,
   SKILL_HARNESS_LABELS,
   SKILL_READ_OPERATION,
@@ -44,8 +45,8 @@ export interface SkillSyncs {
    */
   sync(machineId: string, opts?: { overwrite?: readonly string[] }): Promise<MachineSkillSync>;
   /**
-   * The machine is connected: synced unless it was in the last half hour, and what it should have is what that sync
-   * sent.
+   * The machine is connected, or takes work again after an update of Cortex was cancelled: synced unless it was in
+   * the last half hour, and what it should have is what that sync sent.
    */
   connected(machineId: string): void;
   /** Every connected machine is synced again, once changes stop for a moment. */
@@ -197,6 +198,9 @@ export function createSkillSyncs(deps: {
     return entry.running;
   };
 
+  /** One that starts nothing until Cortex has updated itself: `connected` is called for it once it is let go. */
+  const held = (machineId: string) => deps.services().fleet.heldForUpdate(machineId);
+
   /** Throws CONFLICT, with its name otherwise, for a machine that can't be asked now. */
   const reachable = (machineId: string): string => {
     const name = machineName(machineId);
@@ -208,7 +212,7 @@ export function createSkillSyncs(deps: {
   };
 
   const syncable = (machineId: string): boolean =>
-    deps.fleet.can(machineId, "skills") === true && connectedIds().includes(machineId);
+    deps.fleet.can(machineId, "skills") === true && connectedIds().includes(machineId) && !held(machineId);
 
   const machineName = (machineId: string) => deps.services().fleet.get(machineId).name;
 
@@ -219,6 +223,7 @@ export function createSkillSyncs(deps: {
 
     async sync(machineId, { overwrite = [] } = {}) {
       const name = reachable(machineId);
+      if (held(machineId)) throw new AppError("CONFLICT", heldForUpdateReason(name));
       const entry = entryOf(machineId);
       for (const skill of overwrite) entry.overwrite.add(skill);
       await run(machineId);

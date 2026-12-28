@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { BRAND, FLEET_SETTINGS_PATH, type AgentHarness, type ProviderId } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { BRAND, FLEET_SETTINGS_PATH, heldForUpdateReason, type AgentHarness, type ProviderId } from "@repo/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { IntegrationOverrides } from "../../integrations/deps.ts";
 import { codexMcpEntries, mcpConfigPath, mcpEntriesOf, type McpEntry } from "../../integrations/agents/providers.ts";
 import { autoAfter } from "../../services/access/boardAccess.ts";
@@ -203,6 +203,41 @@ describe("board access", () => {
     t.access.connected(t.machine.id);
     await t.access.idle();
     expect(t.engine.entries("codex")).toEqual([]);
+  });
+
+  it("changes nothing on a machine that waits for Cortex to update, and does it once it is let go", async () => {
+    const t = await pair();
+    t.on("claude-code");
+    await t.settle();
+    const ran = t.engine.state.ran.length;
+    const held = vi.spyOn(t.board.services.fleet, "heldForUpdate").mockReturnValue(true);
+    const refused = { code: "CONFLICT", message: heldForUpdateReason("engine") };
+    await expect(t.access.connect(t.machine.id, "claude-code")).rejects.toMatchObject(refused);
+    t.on("codex");
+    await t.settle();
+    t.access.connected(t.machine.id);
+    await t.access.idle();
+    expect(t.engine.state.ran).toHaveLength(ran);
+    expect(t.stateOf("codex")).toMatchObject({ state: "not-connected", error: null });
+    held.mockReturnValue(false);
+    t.access.connected(t.machine.id);
+    await t.access.idle();
+    expect(names(t.engine.entries("codex"))).toEqual(["cortex"]);
+    expect(t.engine.entries("claude-code")).toEqual([]);
+  });
+
+  it("keeps nothing of a change that the hold came before", async () => {
+    const t = await pair();
+    // Held between the look and the send.
+    const held = vi.spyOn(t.board.services.fleet, "heldForUpdate").mockReturnValueOnce(false).mockReturnValue(true);
+    t.on("codex");
+    await t.settle();
+    expect(t.engine.state.ran).toEqual([]);
+    expect(t.stateOf("codex")).toMatchObject({ state: "not-connected", error: null });
+    held.mockReturnValue(false);
+    t.access.connected(t.machine.id);
+    await t.access.idle();
+    expect(t.stateOf("codex").state).toBe("connected");
   });
 
   it("connects a machine that joins later, and a CLI installed later", async () => {

@@ -107,6 +107,8 @@ export interface SharedMachines {
 
 export interface SharedMachinesDeps {
   store: ServerStore;
+  /** Whether the server sends its machines anything by itself. */
+  pollers: boolean;
   /** The boards that run now. */
   running: () => MachineBoard[];
   /** Every board, whatever state it is in, for telling which one an agent's call is for. */
@@ -494,6 +496,12 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       held = machineId;
       // Sail looks again too, for what waited.
       for (const id of [before, machineId]) if (id) limitsChanged(id);
+      if (!before || !deps.pollers) return;
+      // What wasn't sent to it meanwhile, as when it connects.
+      for (const { ctx } of deps.running()) {
+        ctx.integrations.skillSyncs.connected(before);
+        ctx.integrations.boardAccess.connected(before);
+      }
     },
 
     limitsOf(machineId) {

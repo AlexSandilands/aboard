@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { BRAND, SKILLS_SYNC_OPERATION } from "@repo/contracts";
+import { BRAND, heldForUpdateReason, SKILLS_SYNC_OPERATION } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { activeJobs } from "../../integrations/loopMonitor.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
@@ -248,6 +248,30 @@ describe("the board's skills on its machines", () => {
     await syncs.idle();
     expect(asked()).toBe(0);
     expect(syncs.get(machine.id).state).toBe("unsupported");
+  });
+
+  it("sends nothing to a machine that waits for Cortex to update, and what changed once it is let go", async () => {
+    const { board, machine, syncs, asked, read, put } = await pair();
+    board.services.skills.add({ body: SKILL });
+    await syncs.sync(machine.id);
+    put("triage", "---\nname: triage\n---\nMy own way.");
+    const before = asked();
+    const held = vi.spyOn(board.services.fleet, "heldForUpdate").mockReturnValue(true);
+    const refused = { code: "CONFLICT", message: heldForUpdateReason("engine") };
+    await expect(syncs.sync(machine.id, { overwrite: ["triage"] })).rejects.toMatchObject(refused);
+    board.services.skills.add({ body: SKILL.replace("triage", "sort") });
+    syncs.changed();
+    await syncs.idle();
+    syncs.connected(machine.id);
+    await syncs.idle();
+    expect([asked(), read("sort")]).toEqual([before, null]);
+    expect(syncs.get(machine.id)).toMatchObject({ state: "synced", error: null });
+    held.mockReturnValue(false);
+    syncs.connected(machine.id);
+    await syncs.idle();
+    expect(read("sort")).toContain("Look at each defect.");
+    // The Overwrite that was refused is asked for again, not remembered.
+    expect(read("triage")).toContain("My own way.");
   });
 
   it("keeps the error of a sync that failed", async () => {

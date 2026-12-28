@@ -17,7 +17,6 @@ export type BoardMcpEntry = z.infer<typeof BoardMcpEntry>;
  */
 export const BOARD_ACCESS_OPERATION = defineMachineOperation({
   id: "board.access",
-  whileUpdating: true,
   scopes: ["machine"],
   args: z.discriminatedUnion("action", [
     z.object({

@@ -331,6 +331,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   const machineBoards = (): MachineBoard[] => running().map(({ record, ctx }) => ({ id: record.id, ctx }));
   const machines = createSharedMachines({
+    pollers: config.pollers,
     store,
     running: machineBoards,
     boards: () => host,

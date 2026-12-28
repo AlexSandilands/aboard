@@ -80,7 +80,6 @@ export type SyncedSkill = z.infer<typeof SyncedSkill>;
  */
 export const SKILLS_SYNC_OPERATION = defineMachineOperation({
   id: "skills.sync",
-  whileUpdating: true,
   scopes: ["machine"],
   args: z.object({
     skills: z.array(SyncedSkill).max(SKILLS_SYNC_MAX),

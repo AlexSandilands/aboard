@@ -647,7 +647,8 @@ sync.
 (those of the providers switched on, `skillHarnesses`), as the task-less job `skills.sync` (behind the machine
 capability `skills`, [fleet.md](fleet.md)). It does so when the machine connects (not again within half an hour,
 unless the last sync failed or what the machine should have changed since: Cortex keeps a hash of what each machine was
-last sent), half a second after a skill, its switch or the providers change, and from **Sync now**. The machine
+last sent), half a second after a skill, its switch or the providers change, and from **Sync now**. While Cortex waits
+[to update itself](cortex.md#cortex-updating-itself), its own computer is sent nothing until that is cancelled or over. The machine
 (`services/skillSync.ts`) installs each skill as `<harness folder>/skills/<name>/SKILL.md` (and the files beside it),
 and answers per agent app what is installed, what **differs** and what it took away, with the skills it has that the
 board didn't put there. It reads without holding up the runner, one board's sync at a time, and hashes a file again only
