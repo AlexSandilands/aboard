@@ -43,15 +43,15 @@ import {
 import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 import { Segments } from "./GuideWindow";
-import { goneBoards, lanesOf } from "./boards";
+import { goneBoards, lanesOf, repositoryOf } from "./boards";
 import {
   disconnect,
   type Mock,
   missing,
-  NAMES,
   openGuide,
   openStep,
   PAGE_OF,
+  PATH_NAMES,
   type PageId,
   setAutos,
   setMock,
@@ -200,7 +200,7 @@ export function Settings({ page }: { page: PageId }) {
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto bg-background surface-grain bg-local">
             <div className="mx-auto w-full max-w-4xl space-y-8 px-4 pt-4 pb-24 sm:px-6">
-              {step ? <NotSetUp id={step} /> : null}
+              {step ? <NotSetUp id={step} mock={mock} /> : null}
               <Page page={page} mock={mock} />
             </div>
           </div>
@@ -253,14 +253,14 @@ function PagePicker({
 }
 
 /** What a page lacks, at its top, with the guide's one step for it. */
-function NotSetUp({ id }: { id: StepId }) {
+function NotSetUp({ id, mock }: { id: StepId; mock: Mock }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-warning/32 bg-warning/6 px-3 py-2.5 sm:px-4">
       <p className="flex min-w-0 flex-1 basis-64 items-baseline gap-2 text-sm">
         <StatusDot tone="warning" label="" className="translate-y-px" />
         <span>
           <span className="font-medium">Not set up yet.</span>{" "}
-          <span className="text-muted-foreground">{STEPS[id].without}</span>
+          <span className="text-muted-foreground">{STEPS[id].without(mock)}</span>
         </span>
       </p>
       <span className="flex gap-1.5">
@@ -280,7 +280,7 @@ function NotSetUp({ id }: { id: StepId }) {
 }
 
 function GuideRow({ mock }: { mock: Mock }) {
-  const { path, names, marks } = mock;
+  const { path, marks } = mock;
   const steps = stepsOf(mock);
   const left = steps.filter((id) => marks[id] !== "done");
   const started = path !== null;
@@ -290,7 +290,7 @@ function GuideRow({ mock }: { mock: Mock }) {
         title="Setup guide"
         description={
           !started
-            ? "A few short steps to connect your agents and back up your boards."
+            ? "A few short steps, from connecting your agents to backing up your boards."
             : left.length === 0
               ? "Everything is set up. Open it to change how you use the board."
               : `Still to do: ${left.map((id) => STEPS[id].name).join(", ")}.`
@@ -311,7 +311,7 @@ function GuideRow({ mock }: { mock: Mock }) {
       />
       {started ? (
         <SettingsRow
-          title={path === "sail" ? NAMES[names].sailIs : NAMES[names].meIs}
+          title={PATH_NAMES[path]}
           description="How you use the board. Changing it asks only for what is missing."
           control={
             <Button size="sm" variant="ghost-muted" className="max-sm:-ms-2.5" onClick={() => openGuide("choose")}>
@@ -425,7 +425,7 @@ function Page({ page, mock }: { page: PageId; mock: Mock }): ReactNode {
               <SettingsRow
                 key={name}
                 title={name}
-                description={`${name === "General" ? "Work that isn't code" : `github.com/acme/${name}`} · ${tasks} tasks`}
+                description={`${name === "General" ? "Work that isn't code" : (repositoryOf(name) ?? "No git repository")} · ${tasks} tasks`}
               />
             );
           })}

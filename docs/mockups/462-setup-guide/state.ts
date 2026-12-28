@@ -1,5 +1,6 @@
 // The mockup's made-up computer and what has been set up on it. Nothing here is real, and a reload starts over.
 import { create } from "zustand";
+import { projectsFor } from "./boards";
 
 export type Path = "me" | "sail";
 export type StepId = "agents" | "github" | "project" | "sail" | "backup";
@@ -32,20 +33,15 @@ export interface Facts {
 }
 
 export interface Mock {
-  version: "window" | "board";
-  names: 0 | 1 | 2;
   facts: Facts;
   path: Path | null;
   marks: Partial<Record<StepId, "done" | "skipped">>;
   /** Steps the user said not to be reminded of. */
   quiet: Partial<Record<StepId, true>>;
-  /** The window: version 1's guide, and in both versions the one step Settings opens. */
+  /** The guide's window, or the one step Settings opens in it. */
   guide: { at: Place } | null;
   /** Where a step opened on its own goes back to, the last one first to return to. */
   back: Array<"settings" | Place>;
-  /** Version 2's list on the board: which item is open, and whether the list is there. */
-  item: Place;
-  list: boolean;
   settings: PageId | null;
   /** Agents ticked, and those that are connected: a tick writes nothing by itself. */
   picked: Record<AgentId, boolean>;
@@ -67,16 +63,12 @@ export interface Mock {
 }
 
 const FIRST: Mock = {
-  version: "window",
-  names: 0,
   facts: { agents: true, t3: true, gh: false, oldBoards: false },
   path: null,
   marks: {},
   quiet: {},
   guide: { at: "choose" },
   back: [],
-  item: "choose",
-  list: false,
   settings: null,
   picked: { "claude-code": true, codex: true, antigravity: false },
   connected: { "claude-code": false, codex: false, antigravity: false },
@@ -97,8 +89,8 @@ const { getState: get, setState: set } = useMock;
 
 /** The steps a path has here, in order. GitHub drops out where `gh` was signed in before the guide got there. */
 export function stepsOf({ path, facts, marks }: Pick<Mock, "path" | "facts" | "marks">): StepId[] {
-  if (path !== "sail") return ["agents", "backup"];
-  return ["agents", ...(facts.gh && !marks.github ? [] : (["github"] as const)), "project", "sail", "backup"];
+  const github = facts.gh && !marks.github ? [] : (["github"] as const);
+  return ["agents", ...github, "project", ...(path === "sail" ? (["sail"] as const) : []), "backup"];
 }
 
 /** What Settings marks: the chosen path's steps that aren't done, less the ones the user silenced. */
@@ -114,25 +106,28 @@ export const PAGE_OF: Record<StepId, PageId> = {
 
 /** Starts over, keeping what the bar chose. */
 export function restart(over: Partial<Mock> = {}) {
-  const { version, names, facts } = { ...get(), ...over };
-  const onBoard = version === "board";
-  set({ ...FIRST, guide: onBoard ? null : FIRST.guide, list: onBoard, ...over, version, names, facts });
+  set({ ...FIRST, facts: get().facts, ...over });
+}
+
+/** The marks as they are on a path: a project without a repository will do for you, but not for Sail. */
+export function marksOn(m: Mock, path: Path): Mock["marks"] {
+  const { project, ...rest } = m.marks;
+  if (projectsFor({ ...m, path }).length > 0) return { ...rest, project: "done" };
+  return project === "skipped" ? m.marks : rest;
 }
 
 export function choose(path: Path) {
   const m = get();
-  const next = stepsOf({ ...m, path }).find((id) => m.marks[id] !== "done") ?? "end";
-  set({ path, back: [], ...show(m, next) });
+  const marks = marksOn(m, path);
+  const next = stepsOf({ ...m, path, marks }).find((id) => marks[id] !== "done") ?? "end";
+  set({ path, marks, back: [], guide: { at: next } });
 }
-
-/** Shows a screen where the guide is now: in the window, or in the list. */
-const show = (m: Mock, place: Place): Partial<Mock> => (m.guide ? { guide: { at: place } } : { item: place });
 
 /** Back to where the step was opened from; null when it is part of the guide's own row of steps. */
 function comeBack(m: Mock): Partial<Mock> | null {
   const from = m.back.at(-1);
   if (from === undefined) return null;
-  return { back: m.back.slice(0, -1), ...(from === "settings" ? { guide: null } : show(m, from)) };
+  return { back: m.back.slice(0, -1), guide: from === "settings" ? null : { at: from } };
 }
 
 /** On from a step, done or skipped: back where it was opened, else the next one that isn't done, or the end. */
@@ -142,7 +137,7 @@ export function goOn(id: StepId, mark: "done" | "skipped") {
   const marks = mark === "skipped" && (m.back.length > 0 || m.marks[id] === "done") ? m.marks : { ...m.marks, [id]: mark };
   const steps = stepsOf({ ...m, marks });
   const next = steps.slice(steps.indexOf(id) + 1).find((step) => marks[step] !== "done") ?? "end";
-  set({ marks, ...(comeBack(m) ?? show(m, next)) });
+  set({ marks, ...(comeBack(m) ?? { guide: { at: next } }) });
 }
 
 /** Marks a step done and stays on it, to show what came of it. */
@@ -151,22 +146,19 @@ export const settle = (id: StepId, over: Partial<Mock> = {}) => set({ marks: { .
 export function goBack(id: StepId) {
   const m = get();
   const steps = stepsOf(m);
-  set(comeBack(m) ?? show(m, steps[steps.indexOf(id) - 1] ?? "choose"));
+  set(comeBack(m) ?? { guide: { at: steps[steps.indexOf(id) - 1] ?? "choose" } });
 }
 
 /** Opens one step on its own, which goes back to where it was opened. */
 export function openStep(id: StepId, from: "settings" | Place) {
-  const m = get();
-  if (from === "settings") set({ guide: { at: id }, back: ["settings"] });
-  else set({ back: [...m.back, from], ...show(m, id) });
+  set({ guide: { at: id }, back: from === "settings" ? ["settings"] : [...get().back, from] });
 }
 
 /** The guide again, from Settings: at what is left, or at the first question. */
 export function openGuide(at?: Place) {
   const m = get();
   const place = at ?? (m.path === null ? "choose" : (stepsOf(m).find((id) => m.marks[id] !== "done") ?? "choose"));
-  if (m.version === "board") set({ settings: null, list: true, item: place, back: [] });
-  else set({ guide: { at: place }, back: [] });
+  set({ guide: { at: place }, back: [] });
 }
 
 /** Connects the ticked agents, or takes one out again: its address and skills go. */
@@ -200,26 +192,5 @@ export function bringBack(boards: string[], autos: string[]) {
 }
 
 export const setMock = set;
-export const NAMES = [
-  {
-    question: "Who starts your agents?",
-    me: "I do",
-    sail: "Sail does",
-    meIs: "You start your agents",
-    sailIs: "Sail starts your agents",
-  },
-  {
-    question: "What do you want the board to do?",
-    me: "Keep track",
-    sail: "Get work done",
-    meIs: "Keep track",
-    sailIs: "Get work done",
-  },
-  {
-    question: "How do you want to start?",
-    me: "Keep a log",
-    sail: "Set sail",
-    meIs: "Keep a log",
-    sailIs: "Set sail",
-  },
-] as const;
+/** The path, as Settings names it. */
+export const PATH_NAMES: Record<Path, string> = { me: "You start your agents", sail: "Sail starts your agents" };

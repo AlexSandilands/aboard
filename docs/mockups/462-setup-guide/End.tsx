@@ -1,10 +1,9 @@
 // The end: the first thing to do, and what was skipped.
 import { ArrowRightIcon } from "lucide-react";
-import { type ReactNode, use, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { CommandSnippet, SettingsGroup, SettingsRow, StatusDot } from "~/components/settings/shell/settingsLayout";
 import { Button } from "~/components/ui/button";
-import { cn } from "~/lib/utils";
-import { InWindow } from "./Frame";
+import { projectsFor } from "./boards";
 import { missing, type Mock, openStep, setMock, stepsOf, useMock } from "./state";
 import { AGENTS, STEPS } from "./steps";
 
@@ -20,22 +19,22 @@ export const firstPrompt = (mock: Mock) =>
 
 export function End() {
   const mock = useMock();
-  const { path, marks, connected: agents, atOnce, version, projects, paused, boards, autos } = mock;
-  const project = projects[0];
-  const inWindow = use(InWindow);
+  const { path, marks, connected: agents, atOnce, paused, boards, autos } = mock;
+  const project = projectsFor(mock)[0];
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   const skipped = stepsOf(mock).filter((id) => marks[id] !== "done");
   const connected = marks.agents === "done";
   const agent = AGENTS.find(({ id }) => agents[id])?.name ?? "your agent";
-  const close = () => setMock(version === "board" ? { list: false, back: [] } : { guide: null, settings: null, back: [] });
+  const close = () => setMock({ guide: null, settings: null, back: [] });
   return (
     <>
-      <div className={cn("min-h-0 flex-1 overflow-y-auto", inWindow ? "px-5 pt-6 pb-6 sm:px-8 sm:pt-7" : "px-4 py-5")}>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-6 pb-6 sm:px-8 sm:pt-7">
         <h2
           ref={heading}
           tabIndex={-1}
-          className={cn("font-semibold text-foreground outline-none", inWindow ? "text-xl" : "text-base")}>
+          className="text-xl font-semibold text-foreground outline-none"
+        >
           {skipped.length === 0 ? "You're ready" : connected ? "That's enough to start" : "Connect an agent first"}
         </h2>
         <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground">
@@ -43,7 +42,7 @@ export function End() {
             ? `${boards.length > 0 ? "None can see the board yet." : "The board stays empty until one can see it."} Once it can, paste this to it:`
             : path === "sail"
             ? `Now start your first task. Paste this to ${agent}${project ? ` in ${project}` : ""}:`
-            : `Now give the board its first task. Paste this to ${agent} in any project:`}
+            : `Now give the board its first task. Paste this to ${agent} in ${project ?? "any project"}:`}
         </p>
         <div className="mt-4 space-y-5">
           <CommandSnippet command={firstPrompt(mock)} wrap />
@@ -83,7 +82,7 @@ export function End() {
               </>
             ) : (
               <>
-                <Next>The task appears on the board by itself, in a lane for that project.</Next>
+                <Next>The task appears on the board by itself, in {project ? `${project}'s lane` : "a lane for that project"}.</Next>
                 <Next>Its steps tick off as the agent works.</Next>
               </>
             )}
@@ -101,7 +100,7 @@ export function End() {
                         {STEPS[id].name}
                       </span>
                     }
-                    description={STEPS[id].without}
+                    description={STEPS[id].without(mock)}
                     control={
                       <Button size="sm" variant="outline" onClick={() => openStep(id, "end")}>
                         Set up
@@ -116,15 +115,12 @@ export function End() {
         </div>
       </div>
       <footer
-        className={cn(
-          "flex shrink-0 items-center justify-between gap-3 border-t border-border/60",
-          inWindow ? "px-5 py-3.5 sm:px-8" : "px-4 py-3",
-        )}
+        className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-5 py-3.5 sm:px-8"
       >
         <span className="min-w-0 text-xs text-muted-foreground">
           {missing(mock).length === 0 ? "This guide is in Settings if you need it again." : ""}
         </span>
-        <Button onClick={close}>{version === "board" ? "Close the list" : "Go to the board"}</Button>
+        <Button onClick={close}>Go to the board</Button>
       </footer>
     </>
   );

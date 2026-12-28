@@ -31,7 +31,6 @@ import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } fro
 import { useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
 import { lanesOf, OLD_BOARDS, STARTER } from "./boards";
-import { Checklist } from "./Checklist";
 import { firstPrompt } from "./End";
 import { missing, type Mock, openGuide, setMock, useMock } from "./state";
 
@@ -124,11 +123,6 @@ export function Board() {
           </Button>
         </header>
         <div className="min-h-0 flex-1 overflow-auto bg-background surface-grain bg-local">
-          {mock.list ? (
-            <div className="sticky left-0 border-b border-border/65">
-              <Checklist />
-            </div>
-          ) : null}
           <div className="min-w-min">
             <div className={cn(BOARD_GRID_CLASS_NAME, "h-9 items-center border-b border-border/65")}>
               {TASK_STATUSES.map(({ value, label }, column) => (
@@ -184,7 +178,7 @@ export function Board() {
               </section>
             ))}
           </div>
-          {mock.list || mock.guide || lanes.some(({ cards }) => cards.length > 0) ? null : <Empty />}
+          {mock.guide || lanes.some(({ cards }) => cards.length > 0) ? null : <Empty />}
         </div>
       </main>
     </div>

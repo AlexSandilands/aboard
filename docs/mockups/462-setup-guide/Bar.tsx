@@ -1,8 +1,8 @@
-// The mockup's own bar: which version, which names, and what is on the made-up computer. Not part of the design.
+// The mockup's own bar: the theme, some places to go to, and what is on the made-up computer. Not part of the design.
 import { type ReactNode, useState } from "react";
 import { useTheme } from "~/hooks/useTheme";
 import { autosOf } from "./steps";
-import { type Facts, type Mock, NAMES, restart, setMock, useMock } from "./state";
+import { type Facts, type Mock, restart, setMock, useMock } from "./state";
 
 const BOTH = { "claude-code": true, codex: true, antigravity: false };
 // The skipped states need a computer they can happen on, and the bar then shows that.
@@ -29,29 +29,28 @@ const JUMPS: Record<string, { label: string; to: () => Partial<Mock> }> = {
     }),
   },
   end: {
-    label: "The end, some skipped",
+    label: "The end, Sail does, some skipped",
     to: () => ({
       ...someSkipped(),
-      item: "end",
-      ...(useMock.getState().version === "window" ? { guide: { at: "end" } } : {}),
+      guide: { at: "end" },
     }),
   },
   me: {
-    label: "The end, first path",
+    label: "The end, I do",
     to: () => ({
       path: "me",
       connected: BOTH,
       facts: { ...useMock.getState().facts, agents: true },
-      marks: { agents: "done", backup: "done" },
+      projects: ["storefront"],
+      marks: { agents: "done", github: "done", project: "done", backup: "done" },
       repository: "github.com/robin-hale/board-backup",
-      item: "end",
-      ...(useMock.getState().version === "window" ? { guide: { at: "end" } } : {}),
+      guide: { at: "end" },
     }),
   },
 };
 
 export function Bar() {
-  const { version, names, facts } = useMock();
+  const facts = useMock((m) => m.facts);
   const { resolvedTheme, setTheme } = useTheme();
   const [more, setMore] = useState(false);
   const fact = (key: keyof Facts, label: string, yes: string, no: string) => (
@@ -68,26 +67,11 @@ export function Bar() {
   return (
     <div role="region" aria-label="Mockup controls" className="mock-bar relative z-50 shrink-0 px-3 py-2">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <strong className="max-sm:hidden">MOCKUP #462</strong>
-        <Set
-          label="Version"
-          value={version}
-          options={[
-            ["window", "1 One at a time"],
-            ["board", "2 List on the board"],
-          ]}
-          onPick={(next) => restart({ version: next })}
-        />
+        <strong>MOCKUP #462</strong>
         <button type="button" className="mock-one sm:hidden" aria-expanded={more} onClick={() => setMore(!more)}>
           {more ? "Less" : "More"}
         </button>
         <div className={more ? "contents" : "contents max-sm:hidden"}>
-          <Set
-            label="Names"
-            value={names}
-            options={NAMES.map(({ me, sail }, index) => [index as 0 | 1 | 2, `${me} / ${sail}`])}
-            onPick={(next) => setMock({ names: next })}
-          />
           <Set
             label="Theme"
             value={resolvedTheme}
@@ -144,7 +128,7 @@ function Set<T extends string | number | boolean>({
 }) {
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      <span className={label === "Version" ? "max-sm:hidden" : undefined}>{label}</span>
+      <span>{label}</span>
       <span role="group" aria-label={label} className="mock-set">
         {options.map(([option, name]) => (
           <button key={String(option)} type="button" aria-pressed={option === value} onClick={() => onPick(option)}>

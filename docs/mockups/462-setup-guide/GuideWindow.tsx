@@ -1,11 +1,10 @@
-// Version 1: the guide as a window over the board, one screen at a time.
+// The guide:  a window over the board, one screen at a time.
 import { XIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 import { Choose } from "./Choose";
 import { End } from "./End";
-import { InWindow } from "./Frame";
 import { type Mock, setMock, type StepId, stepsOf, useMock } from "./state";
 import { STEPS } from "./steps";
 
@@ -53,11 +52,9 @@ export function GuideWindow({ at }: { at: "choose" | StepId | "end" }) {
             <XIcon />
           </Button>
         </header>
-        <InWindow value={true}>
-          <div key={at} className="flex min-h-0 flex-1 flex-col">
-            <Step />
-          </div>
-        </InWindow>
+        <div key={at} className="flex min-h-0 flex-1 flex-col">
+          <Step />
+        </div>
       </div>
     </div>
   );

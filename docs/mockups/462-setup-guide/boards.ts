@@ -50,6 +50,20 @@ export const OLD_BOARDS: Array<{ name: string; color: number; tasks: number; lan
 
 const empty = (name: string): Lane => ({ name, counts: [0, 0, 0, 0, 0], cards: [] });
 
+/** What the project step finds on this computer. */
+export const FOLDERS = [
+  { name: "storefront", repository: "github.com/acme/storefront" },
+  { name: "billing-api", repository: "github.com/acme/billing-api" },
+  { name: "trail-map", repository: "github.com/acme/trail-map" },
+  { name: "recipes", repository: null },
+];
+
+export const repositoryOf = (project: string) => FOLDERS.find(({ name }) => name === project)?.repository ?? null;
+
+/** The projects added that the path can use: Sail needs a repository. */
+export const projectsFor = ({ path, projects }: Pick<Mock, "path" | "projects">) =>
+  path === "sail" ? projects.filter(repositoryOf) : projects;
+
 /** Boards in the backup that aren't here, so they can still come back. */
 export const goneBoards = ({ facts, boards }: Pick<Mock, "facts" | "boards">) =>
   facts.oldBoards ? OLD_BOARDS.filter(({ name }) => !boards.includes(name)) : [];

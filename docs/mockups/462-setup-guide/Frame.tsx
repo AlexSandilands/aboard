@@ -1,11 +1,7 @@
-// One screen of the guide: a title, one line, the part, and its buttons at the foot. The window and the list on the
-// board both use it, so a step is written once.
-import { createContext, type ReactNode, use, useEffect, useRef } from "react";
+// One screen of the guide: a title, one line, the part, and its buttons at the foot.
+import { type ReactNode, useEffect, useRef } from "react";
 import { Button } from "~/components/ui/button";
-import { cn } from "~/lib/utils";
 import { goBack, goOn, type StepId, useMock } from "./state";
-
-export const InWindow = createContext(false);
 
 export interface Action {
   label: string;
@@ -39,7 +35,6 @@ export function Frame({
   /** Where what came before can't be undone. */
   noBack?: boolean;
 }) {
-  const inWindow = use(InWindow);
   const { back: from, marks } = useMock();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), [title]);
@@ -47,11 +42,11 @@ export function Frame({
   const fromSettings = from.at(-1) === "settings";
   return (
     <>
-      <div className={cn("min-h-0 flex-1 overflow-y-auto", inWindow ? "px-5 pt-6 pb-6 sm:px-8 sm:pt-7" : "px-4 py-5")}>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-6 pb-6 sm:px-8 sm:pt-7">
         <h2
           ref={heading}
           tabIndex={-1}
-          className={cn("font-semibold text-foreground outline-none", inWindow ? "text-xl" : "text-base")}
+          className="text-xl font-semibold text-foreground outline-none"
         >
           {title}
         </h2>
@@ -59,12 +54,9 @@ export function Frame({
         <div className="mt-5 space-y-4">{children}</div>
       </div>
       <footer
-        className={cn(
-          "flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60",
-          inWindow ? "px-5 py-3.5 sm:px-8" : "px-4 py-3",
-        )}
+        className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-5 py-3.5 sm:px-8"
       >
-        {!noBack && (back || (alone ? !fromSettings : inWindow)) ? (
+        {!noBack && (back || !fromSettings) ? (
           <Button variant="ghost" className="-ms-3" onClick={back ?? (() => goBack(id))}>
             Back
           </Button>

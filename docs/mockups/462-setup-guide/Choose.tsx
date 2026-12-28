@@ -1,30 +1,28 @@
 // The first question: which of the two ways to use the board. A card is the answer: a click goes straight on.
 import { CheckIcon, ChevronRightIcon, GitMergeIcon, ListChecksIcon, UserIcon } from "lucide-react";
-import { type ReactNode, use } from "react";
+import type { ReactNode } from "react";
 import { SailIcon } from "~/components/sail/SailIcon";
 import { ProviderIcon } from "~/components/settings/agents/ProviderIcon";
 import { cn } from "~/lib/utils";
-import { InWindow } from "./Frame";
 import { Button } from "~/components/ui/button";
 import { goneBoards } from "./boards";
-import { choose, makesWay, NAMES, openStep, type Path, stepsOf, useMock } from "./state";
+import { choose, makesWay, marksOn, openStep, type Path, stepsOf, useMock } from "./state";
 
 export function Choose() {
   const mock = useMock();
-  const inWindow = use(InWindow);
-  const names = NAMES[mock.names];
   const count = (path: Path) => {
-    const left = stepsOf({ ...mock, path }).filter((id) => mock.marks[id] !== "done").length;
+    const marks = marksOn(mock, path);
+    const left = stepsOf({ ...mock, path, marks }).filter((id) => marks[id] !== "done").length;
     return left === 0 ? "All set up" : `${left} short ${left === 1 ? "step" : "steps"}`;
   };
   return (
-    <div className={cn("min-h-0 flex-1 overflow-y-auto", inWindow ? "px-5 pt-6 pb-7 sm:px-8 sm:pt-7" : "px-4 py-5")}>
-      <h2 className={cn("font-semibold text-foreground", inWindow ? "text-xl" : "text-base")}>{names.question}</h2>
+    <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-6 pb-7 sm:px-8 sm:pt-7">
+      <h2 className="text-xl font-semibold text-foreground">Who starts your agents?</h2>
       <p className="mt-1.5 text-sm text-muted-foreground">You can switch at any time, in Settings.</p>
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
         <Card
           path="me"
-          name={names.me}
+          name="I do"
           count={count("me")}
           picture={
             <Flow
@@ -38,7 +36,7 @@ export function Choose() {
         </Card>
         <Card
           path="sail"
-          name={names.sail}
+          name="Sail does"
           count={count("sail")}
           picture={
             <Flow
