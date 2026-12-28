@@ -184,7 +184,10 @@ export function cloudPlacement(
    */
   const waitsForUpdate = (candidate: Candidate, automation: Automation): boolean => {
     // Made by Cortex itself, a merge say, for a task of any machine: the stop would cut it off, or wait for one after another.
-    if ((candidate.startsNoAgent || runsWithoutComputer(automation)) && deps.selfHeld?.()) return true;
+    // A start says `startsNoAgent` too, but its agent runs on the task's machine: other machines go on, and a start for this
+    // one waits below, or in `canTake`.
+    const madeHere = !HANDS_OVER.has(automation.key) && (candidate.startsNoAgent || runsWithoutComputer(automation));
+    if (madeHere && deps.selfHeld?.()) return true;
     const s = deps.services();
     const starts =
       HANDS_OVER.has(automation.key) ||

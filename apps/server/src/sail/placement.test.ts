@@ -5,6 +5,8 @@ import { machineWorkWait } from "../fleet/cortex/workWait.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { mergeEpicPrs } from "./automations/mergeEpicPrs.ts";
 import { reviewPrs } from "./automations/reviewPrs.ts";
+import { startPlanned } from "./automations/startPlanned.ts";
+import { taskSessions } from "./automations/taskSessions.ts";
 import { cloudPlacement } from "./placement.ts";
 import type { Candidate } from "./types.ts";
 
@@ -135,5 +137,37 @@ describe("a task on a machine that Cortex's update holds back", () => {
     expect(owned()).toEqual([false, false, true]);
     selfHeld = false;
     expect(owned()).toEqual([true, true, true]);
+  });
+
+  it("still starts tasks on the other machines while Cortex's own computer is held", () => {
+    const h = createTestHarness();
+    const s = h.services;
+    const project = s.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const [own, other] = ["own", "other"].map((name) =>
+      s.fleet.add({ instanceId: `${name}-1`, name, routes: [{ kind: "socket", deviceId: name }] }),
+    );
+    const heldBy = (machineId: string) => {
+      const task = s.tasks.create({ projectId: project.id, title: "Ship it" });
+      createRepos(h.db).holds.insert({ taskId: task.id, machineId, heldAt: new Date().toISOString() });
+      return task.id;
+    };
+    const onOwn = heldBy(own!.id);
+    const onOther = heldBy(other!.id);
+    // Not handed over yet: `canTake` says whether its machine can take it, which the held one can't.
+    const setToOwn = s.tasks.create({ projectId: project.id, title: "Next" }).id;
+    const setToOther = s.tasks.create({ projectId: project.id, title: "Next" }).id;
+    vi.spyOn(s.fleet, "heldForUpdate").mockImplementation((id) => id === own!.id);
+    const placement = cloudPlacement((taskId) => taskId === setToOther, {
+      services: () => s,
+      workMachine: () => ({ machine: ENGINE, wait: null }),
+      taskWorkMachine: () => ({ machine: ENGINE, wait: null }),
+      selfHeld: () => true,
+    });
+    for (const automation of [startPlanned, taskSessions]) {
+      const owned = [onOther, setToOther, onOwn, setToOwn].map((taskId) =>
+        placement.owns({ dedupeKey: taskId, summary: "start", taskId, startsNoAgent: true }, automation),
+      );
+      expect({ [automation.key]: owned }).toEqual({ [automation.key]: [true, true, false, false] });
+    }
   });
 });

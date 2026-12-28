@@ -50,7 +50,7 @@ and the order makes sure it is never fought over.
 
 - **Nothing that runs is stopped.** The runner is asked to hold new work, says so to its Cortex, and the app waits until
   nothing runs there, with the number on the page and **Cancel**. The hold is the runner's, so it is the same whether Cortex
-  is here or elsewhere; where Cortex is here, it starts nothing of its own meanwhile either, such as a merge. It is in memory, and lapses within half a minute when the app no longer renews it: an app that dies
+  is here or elsewhere; where Cortex is here, it does nothing of its own meanwhile either, such as a merge, and still starts tasks on other machines. It is in memory, and lapses within half a minute when the app no longer renews it: an app that dies
   leaves nothing held. The owner's Takes new work setting isn't touched. A Cortex from before this doesn't know the hold and
   may send more work; the app then waits for that too. Where Cortex is here, the app asks Cortex as well, and waits for what it
   runs by itself and while it brings boards in. While the server moves to another host, which can take its owner a week, or an update

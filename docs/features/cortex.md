@@ -1291,7 +1291,7 @@ update with nothing changed. The [service](fleet.md#the-service) does the rest (
 itself (skills, the board's entry in an agent app) goes once the update is cancelled, or when the machine connects to the new
 version (`holdForUpdate` in `boards/boardMachines.ts`). A project's checks wait for their next turn. A run that is going may
 finish, its follow-up commands included. What Cortex's own Sail does without an agent (merges, archiving, handing over reviews) waits
-too, for a task of any machine (`selfHeld` in `sail/placement.ts`). Agents on other machines go on.
+too, for a task of any machine (`selfHeld` in `sail/placement.ts`). Other machines go on, and still get new tasks.
 
 **The trial** ends in `ServiceParts.started`, which `startServer` waits for once all of Cortex has started: until then every
 call is answered 503, so nothing is taken that a way back would lose.
