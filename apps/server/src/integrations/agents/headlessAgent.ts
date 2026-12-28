@@ -183,8 +183,9 @@ export interface AgentArgsInput {
   ephemeral?: boolean;
   /**
    * The agent reads text anyone can write, so a prompt injection could try to steal or misuse what it can reach: it
-   * gets no shell, no MCP servers but its run tools (not the board's own), no settings from the checkout, and file tools
-   * that reach only its own worktree. Read-only agents only.
+   * gets no MCP servers but its run tools (not the board's own), no settings from the checkout, and on Claude Code and
+   * Antigravity no shell and file tools that reach only its own worktree. Codex keeps a shell in its read-only sandbox,
+   * which reads any file (its `untrusted` grade is relaxed). Read-only agents only.
    */
   untrusted?: boolean;
   /**

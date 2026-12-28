@@ -1554,7 +1554,7 @@ picked for each look), which keeps its own limits ([Cortex](cortex.md#work-witho
   [board-layout.md](board-layout.md#sail-on-the-board)).
 - **The run.** Task-less and headless (`startDetached`: an empty temporary folder, `repo` for the default branch's
   push guard), with `access: "read-only"` and `untrustedInput`, since it reads PR and CI text anyone can write: file
-  tools only in its own folder, no settings from a checkout, no network, no `gh`, no board token, and no MCP server
+  tools only in its own folder (Codex can't confine its reads, see [Lockdown notes](#lockdown-notes)), no settings from a checkout, no network, no `gh`, no board token, and no MCP server
   but its [run tools](#run-tools), which hold it on any provider that serves them, Claude Code and Codex alike. It gets
   two slices: its **board slice** (`ORCHESTRATE_BOARD_TOOLS`: the board reads, `add_note`, `request_attention`,
   `message_task_thread`, `retry_sail_run`, its own `start_task_session` ([Task sessions](#task-sessions)) and
@@ -2106,7 +2106,7 @@ schedule takes one for now (`checkCustomDefinition`); task triggers would need a
   check is their memory.
 - **Untrusted items** (`untrustedItems`, on by default): items usually carry text anyone can write, such as PR titles
   and comments. Their agents run read-only with `untrustedInput`, like Orchestrate: file tools only in their empty
-  folder and no MCP server but their [run tools](#run-tools), a board slice of `CHECK_ITEM_BOARD_TOOLS` (the board
+  folder (reads aren't confined on Codex, see [Lockdown notes](#lockdown-notes)) and no MCP server but their [run tools](#run-tools), a board slice of `CHECK_ITEM_BOARD_TOOLS` (the board
   reads, `add_note` and `request_attention`, under Sail's name, bound to the item's project when it has one). So
   they need no tool rules and run on any provider with run tools, Codex included. Allowed tools and slots can't be used with it, so the definition check refuses
   them; off, the agents get a scheduled agent's access and the action's tools.
@@ -2300,8 +2300,11 @@ with that error.
   (a custom automation's own tools), and **`outputSchema`** for a structured answer, returned as `output`. A T3 thread
   can't be held to these, so a request with any of them runs headless under Auto, and fails under T3 only.
   Also headless only: **`isolated`** for a read-only agent held apart from the user's setup that may read any file and all of git's history (a PR
-  review), **`untrustedInput`** for a read-only agent that reads text anyone can write (no MCP servers or
-  checkout settings, no shell, file tools limited to the worktree), **`runTools`**, the board-served
+  review), **`untrustedInput`** for a read-only agent that reads text anyone can write: it asks for the untrusted lockdown, whose
+  strength depends on the provider (the `untrusted` row under [Headless drivers](#headless-drivers)). On every one the agent
+  gets none of the checkout's settings, and no MCP server but its run tools.
+  Claude Code and Antigravity also give it no shell and file reads only in its folder; Codex keeps a shell in its
+  read-only sandbox and can read files outside the folder ([Lockdown notes](#lockdown-notes)). **`runTools`**, the board-served
   tools the run reads its target through ([Run tools](#run-tools)), and **`expectHead`**, the commit the worktree must be at, checked before the
   agent starts (`WorktreeHeadError`, with `moved` when the branch is ahead of it).
 
