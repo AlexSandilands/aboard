@@ -7,7 +7,17 @@ import { mkdirSync, rmSync } from "node:fs";
 import { hostname } from "node:os";
 import type { Browser, Locator, Page } from "playwright";
 import { BRAND } from "../../packages/contracts/src/brand.ts";
-import { type Board, dressPage, fakeSessions, type Fleet, showChecks, showSail, tell } from "./board.ts";
+import {
+  type Board,
+  dressPage,
+  fakeSessions,
+  type Fleet,
+  giveAgents,
+  remind,
+  showChecks,
+  showSail,
+  tell,
+} from "./board.ts";
 import { type Box, type Clip, startClip } from "./clock.ts";
 import { FEW, many } from "./fleet.ts";
 
@@ -41,6 +51,8 @@ export interface Take {
   cuts: { at: number; frames: number; from: View; to: View }[];
   /** The first frame of each scene. */
   scenes: { at: number; look: "app" | "space" }[];
+  /** What the film says is happening, each line until the next. */
+  lines: { at: number; text: string }[];
 }
 
 const WHOLE: View = { x: APP.width / 2, y: APP.height / 2, width: APP.width };
@@ -79,6 +91,7 @@ class Hand {
     keys: [],
     cuts: [],
     scenes: [{ at: 0, look: "app" }],
+    lines: [],
   };
   #pointer = START;
   #view: View = WHOLE;
@@ -114,6 +127,11 @@ class Hand {
 
   async wait(ms: number) {
     for (let i = 0; i < Math.round((ms * FPS) / 1000); i++) await this.#frame();
+  }
+
+  /** What is happening from now on, in words. */
+  say(text: string) {
+    this.take.lines.push({ at: this.now, text });
   }
 
   /** Lets the server's answer arrive. */
@@ -229,10 +247,11 @@ async function openBoard(browser: Browser, url: string, board: Board, fleet: Fle
 /** Records the take into `dir`, a picture a frame. */
 export async function record(browser: Browser, url: string, board: Board, dir: string): Promise<Take> {
   const fleet: Fleet = { machines: FEW };
+  const blocker = board.task("Inline payment form");
+  giveAgents(board, blocker.id);
   const page = await openBoard(browser, url, board, fleet);
   const card = (id: string) => page.locator(`[data-task-card="${id}"]`).first();
   const button = (name: string | RegExp) => page.getByRole("button", { name }).first();
-  const blocker = board.task("Inline payment form");
   const freed = ["Save cards for next time", "Express checkout buttons"].map((t) => board.task(t));
   const merging = board.task("Merge shipping and billing steps");
 
@@ -241,23 +260,41 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
   const hand = new Hand(page, await startClip(page, dir, FPS, { x: 0, y: 0, ...APP }));
   await page.mouse.move(START.x, START.y);
 
-  // A task opens in a window over the board, and its plan ticks off as its agent works.
+  // A task opens beside the board, and its plan ticks off as its agent works.
+  hand.say("The agent checks off each step as it finishes.");
   await hand.wait(500);
   await hand.glide(await hand.at(card(blocker.id), 0.5, 0.4), 750);
-  await page.keyboard.down("Alt");
   await hand.click(await hand.at(card(blocker.id), 0.5, 0.4), 50);
-  await page.keyboard.up("Alt");
   await hand.answer(1300);
   const left = (await board.stepsOf(blocker.title)).filter((s) => s.status !== "done");
   for (const [i, step] of left.entries()) {
     await board.call("PATCH", `/api/steps/${step.id}`, { status: "done" });
     if (left[i + 1]) await board.call("PATCH", `/api/steps/${left[i + 1]!.id}`, { status: "in_progress" });
+    await hand.settle();
+    await remind(page, board, blocker.id);
     await hand.answer(900);
   }
-  await hand.press("Escape", "Esc");
+
+  // Then in the large window, where the agents at work on it are.
+  hand.say("Agents on different machines are working on this task.");
+  await hand.click(await hand.at(button("Open in window")), 700);
+  await hand.answer(800);
+  await hand.click(
+    await hand.at(page.getByRole("region", { name: "Sessions", exact: true }).getByRole("heading")),
+    700,
+  );
+  await hand.answer(500);
+  await hand.click(await hand.at(button(/^Show \d+ more$/), 0.2), 500);
+  // Near enough to read which machine each is on, and the pointer out of the way.
+  hand.look(around({ x: 1060, y: 400 }, 1080), 800);
+  await hand.glide({ x: 860, y: 660 }, 800);
+  await hand.wait(2200);
+  hand.look(WHOLE, 700);
+  await hand.click(await hand.at(button("Close task")), 700);
   await hand.wait(900);
 
   // It was in the way of two others: lines show which. Once it is done, Sail starts them.
+  hand.say("Sail starts agents on the two tasks that were waiting.");
   const grip = await hand.at(card(blocker.id), 0.5, 0.35);
   await hand.glide({ x: grip.x + 8, y: grip.y + 6 }, 250);
   await hand.wait(1000);
@@ -273,6 +310,7 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
   await showSail(page, "start_planned", []);
 
   // The checks of a pull request fail, and Sail sees to that too.
+  hand.say("Sail starts an agent to fix the failing checks.");
   const pr = card(merging.id).getByText("#91");
   const at = await hand.at(pr);
   hand.look(around({ x: at.x, y: at.y + 20 }, 1080), 800);
@@ -289,6 +327,7 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
   await hand.glide({ x: 860, y: 780 }, 700);
 
   // A new task, and an agent for it on another machine.
+  hand.say("A session for the new task starts on a cloud VM.");
   await hand.press("n", "N");
   await hand.answer(400);
   await hand.type("store");
@@ -333,6 +372,7 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
   });
   await hand.settle();
   hand.take.scenes.push({ at: hand.now, look: "space" });
+  hand.say("Cortex holds the board, and the agents run on these four machines.");
   await hand.wait(1400);
   const orb = page.locator('button[aria-label^="Cortex,"]').first();
   const circle = async (): Promise<View> => {
@@ -369,6 +409,7 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
   }
   if (crowded.y === large.y) throw new Error("the machines did not join the map");
   hand.cut(large, crowded);
+  hand.say(`Here ${MANY} machines are connected to one Cortex server.`);
   // The window's bar is taller now that it has a search in it.
   hand.look(await allAround(crowded), 1400);
   await hand.wait(3700);

@@ -54,9 +54,10 @@ too.
 
 `pnpm demo:record` records the film again, in about two minutes. It needs an ffmpeg with SVT-AV1
 (`ffmpeg -encoders` lists `libsvtav1`), and Playwright's Chromium (`pnpm exec playwright install chromium`). It starts a sandbox of its own, uses the real app in a browser without a
-window, and photographs it frame by frame. The code is in `scripts/demo/`: what happens in the app, and where the camera
-goes, is in `take.ts`; the pointer, the change from one map to the next and the end card are drawn in `stage.ts`. What the
-example board has no data for (the machines, Sail at work, the checks of a pull request, the started session) is made up
+window, and photographs it frame by frame. The code is in `scripts/demo/`: what happens in the app, where the camera
+goes and the line of text for each scene are in `take.ts`; the background and frame, the pointer, the change from one map
+to the next and the end card are drawn in `stage.ts`. What the
+example board has no data for (the machines, Sail at work, the checks of a pull request, the agents' sessions) is made up
 in the page only. The film is an animated AVIF, and should stay under 3 MB so that the README loads quickly.
 Try a change with `--out /tmp/demo.avif`, and add `--keep` to look at the frames.
 

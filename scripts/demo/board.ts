@@ -2,6 +2,7 @@
 /** The example board the take is made of: the showcase seed, rearranged over REST, and what the page is told besides. */
 import { hostname } from "node:os";
 import type {
+  AgentHarness,
   BoardEvent,
   BoardSnapshot,
   FleetResponse,
@@ -11,11 +12,12 @@ import type {
   SailActiveRun,
   SailScopeEntry,
   SessionLaunchOptions,
+  SetupGuide,
   StartSessionResult,
   TaskLink,
   TaskSummary,
 } from "../../packages/contracts/src/index.ts";
-import { agentSessionUrl } from "../../packages/contracts/src/index.ts";
+import { agentSessionUrl, SetupItem } from "../../packages/contracts/src/index.ts";
 import type { Page, Route } from "playwright";
 import { FEW, fleetOf, type Sketch } from "./fleet.ts";
 
@@ -170,7 +172,14 @@ export async function dressPage(
   await page.route("**/api/settings", async (route) => {
     if (route.request().method() !== "GET") return route.continue();
     const settings = JSON.parse(renamed(await (await route.fetch()).text())) as Record<string, unknown>;
-    await route.fulfill({ json: { ...settings, timeZone: "UTC" } });
+    // What this sandbox has not set up would show as dots, and as a button in the top bar.
+    const setupGuide: SetupGuide = {
+      path: "me",
+      quiet: Object.fromEntries(SetupItem.options.map((item) => [item, true])),
+      buttonDismissed: true,
+      opened: true,
+    };
+    await route.fulfill({ json: { ...settings, timeZone: "UTC", setupGuide } });
   });
   await page.route("**/api/fleet", async (route) => {
     await route.fulfill({ json: fleetOf(fleet.machines, (await (await route.fetch()).json()) as FleetResponse) });
@@ -206,6 +215,13 @@ export async function dressPage(
       })
       .toSorted((a, b) => (a.position < b.position ? -1 : 1));
     await route.fulfill({ json: { ...board, projects, tasks } });
+  });
+  // An open task is read on its own.
+  await page.route(/\/api\/tasks\/[^/?]+$/, async (route) => {
+    const known = told.get(new URL(route.request().url()).pathname.split("/").at(-1)!);
+    if (!known || route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...((await response.json()) as TaskSummary), ...known } });
   });
   // Renamed in the page, as it reads them: a request sent again from here is no longer the owner's page asking, and the
   // server rightly answers that with less.
@@ -267,6 +283,46 @@ export async function showSail(
   await tell(page, { type: "sail.changed", sail: { paused: false, active } });
 }
 
+/** An agent's session on one of the machines, by its place in `FEW`, as the task's link to it. */
+function sessionOn(
+  place: number,
+  taskId: string,
+  { harness, label = null, n = 0 }: { harness: AgentHarness; label?: string | null; n?: number },
+): Extract<TaskLink, { kind: "agent_session" }> {
+  const at = new Date().toISOString();
+  const ref = {
+    harness,
+    sessionId: `3f0c1d52-8a4e-4b7b-9c55-0d6f2a7e9b1${n}`,
+    cwd: "/srv/storefront",
+    machine: { id: `demo-${place}`, name: FEW[place]!.name },
+  };
+  return {
+    id: `demo-session-${n}`,
+    taskId,
+    kind: "agent_session",
+    url: agentSessionUrl(ref),
+    label,
+    syncedAt: at,
+    createdAt: at,
+    ref,
+    snapshot: { status: "busy", inApp: false },
+  };
+}
+
+/** Has several agents work on a task, on all of the machines. Before the page opens, as it is only told then. */
+export function giveAgents({ told }: Board, taskId: string): void {
+  const agents = [
+    { place: 1, harness: "claude-code", label: "Payment form" },
+    { place: 3, harness: "codex", label: "3-D Secure review" },
+    { place: 2, harness: "claude-code", label: "Browser tests" },
+    { place: 0, harness: "antigravity", label: "Safari check" },
+    { place: 3, harness: "claude-code", label: "Declined cards" },
+  ] as const;
+  told.set(taskId, {
+    links: agents.map(({ place, ...agent }, i) => sessionOn(place, taskId, { ...agent, n: i + 1 })),
+  });
+}
+
 /** Tells the page something about a task that the server doesn't know, and will not have it forget. */
 async function tellOfTask(
   page: Page,
@@ -280,6 +336,9 @@ async function tellOfTask(
   await tell(page, { type: "task.upserted", task: now });
   return now;
 }
+
+/** Has the page show again what it is told of a task, after a change on the server, which knows nothing of that. */
+export const remind = (page: Page, board: Board, taskId: string) => tellOfTask(page, board, taskId, () => ({}));
 
 /** Shows the pull request's checks in another state, as the server would once it has read them from GitHub. */
 export const showChecks = (page: Page, board: Board, taskId: string, checks: "pending" | "passing") =>
@@ -313,28 +372,11 @@ export async function fakeSessions(page: Page, board: Board): Promise<void> {
   });
   await page.route("**/api/tasks/*/sessions", async (route) => {
     const id = taskOf(route);
-    const at = new Date().toISOString();
-    const machine = { id: "demo-3", name: FEW[3]!.name };
-    const ref = {
-      harness: "claude-code",
-      sessionId: "3f0c1d52-8a4e-4b7b-9c55-0d6f2a7e9b10",
-      cwd: "/srv/storefront",
-    } as const;
-    const link: TaskLink = {
-      id: "demo-session",
-      taskId: id,
-      kind: "agent_session",
-      url: agentSessionUrl(ref),
-      label: null,
-      syncedAt: at,
-      createdAt: at,
-      ref: { ...ref, machine },
-      snapshot: { status: "busy", inApp: false },
-    };
-    const result = { command: "claude", cwd: ref.cwd, branch: "apple-pay", linkId: link.id };
+    const link = sessionOn(3, id, { harness: "claude-code" });
+    const result = { command: "claude", cwd: link.ref.cwd, branch: "apple-pay", linkId: link.id };
     await route.fulfill({
       status: 201,
-      json: { ...result, detached: { machine: machine.name, tmux: "apple-pay" } } satisfies StartSessionResult,
+      json: { ...result, detached: { machine: FEW[3]!.name, tmux: "apple-pay" } } satisfies StartSessionResult,
     });
     await tellOfTask(page, board, id, () => ({ links: [link] }));
   });
