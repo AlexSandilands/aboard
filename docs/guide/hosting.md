@@ -445,7 +445,7 @@ for all of them; the app stays on GitHub until you delete it there.
   What your machines do shows as their own GitHub login, as before. A branch rule that only lets certain people merge
   needs the app added to it.
 - **A stuck pull request**, one that conflicts or fails its checks, is flagged. The server can merge but can't fix code,
-  so the flag offers **Hand to laptop**: one of your machines then works on it. It never does that by itself.
+  so its row under **Now** in the task panel offers **Hand to laptop**: one of your machines then works on it. It never does that by itself.
 
 ## Sail on your machines
 
@@ -553,7 +553,7 @@ Each machine in **Settings → Cortex** has a setting for the **Tasks its agents
   flagged for Sail, or start it yourself; no agent can move it there, the machine's own or another's, unless you
   [said yes to it in a chat](#saying-yes-in-a-chat), and nothing starts
   on it before then even if an agent moves it on to In progress or Review. Its pull request isn't merged by the board either:
-  turn on **start it** for the task to allow that.
+  turn on **Sail may start it** for the task to allow that.
 - **Can start by themselves**: they are approved and land where they would. Sail starts one once it is flagged, which an agent does only
   when you told it to. You are asked before you give a machine this.
 

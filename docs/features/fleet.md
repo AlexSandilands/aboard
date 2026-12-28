@@ -1359,15 +1359,15 @@ Cortex has no computer of its own, so every task of its board needs a machine: i
 project's. No machine owns a task before it starts; the pick only says where it will run
 ([ADR 0029](../decisions/0029-a-cloud-boards-pick-only-says-where.md)).
 
-- **No machine and no default** (`needsMachine`): the card says "Choose a machine" and the panel's Run on chip is
+- **No machine and no default** (`needsMachine`): the card and the panel's Now say "Choose a machine", also with no machine connected, and the panel's Run on chip is
   unset; Start planned leaves the task in Planned. With Sail on for the task (its effective flag), the task
   [approved](cortex.md#approval), a repository on the project and a real choice to make (no machine, or more than one),
   it is also in Needs attention (`choose_machine`, computed in `services/summaries.ts`). With Sail off, or with one
   machine on the board, it isn't: the card says it once. A task whose [list](#several-machines) allows none of the board's
   machines is in it however many there are. The first and second machines to join (or come in from the
   server's list) publish the board's planned cards and their detail (`task.upserted`, `task.detail_changed`), an
-  archived lane's left out, so open pages and panels follow, as removing one does. Its sidebar row is the badge alone, and the panel's flags
-  strip leaves it to the Run on chip (`stripFlags`).
+  archived lane's left out, so open pages and panels follow, as removing one does. Its sidebar row is the badge alone, and in the panel
+  it is a row of [Now](board-layout.md#now) that says why there is none (`machineNote`), with the flag's **×** while it stands.
 - **The only machine needs no choosing.** With one machine connected, it is the choice of every project with a repository that has none, or whose
   machine has left (`followOnlyMachine` in `services/projects.ts`). It is saved as the project's own `runOn`, when the machine joins, when a project is made,
   when a project comes back with a task restored from a backup, and when a board opens or is restored (`placeProjects` in `boards/boardMachines.ts`), and the owner's approvals go with it. So a second machine moves nothing: projects stay on the
@@ -1609,8 +1609,8 @@ a check of its link. It looks every 15 seconds.
   when a look comes over a minute late: Cortex's own computer slept, not the machines.
 - **What follows** (`services/machines/disconnects.ts`, one write): `fleet.disconnected_at` is set, and each unfinished task the
   machine holds gets a `machine_disconnected` attention reason ("devbox is disconnected", dismissed for as long as that
-  disconnect lasts), Sail turned off for it, and a `machine_disconnected` Logbook entry. The panel's callout adds what
-  the user can do, and that Sail is off while it is.
+  disconnect lasts), Sail turned off for it, and a `machine_disconnected` Logbook entry. The row in the
+  panel's [Now](board-layout.md#now) that says the machine can't be reached adds what the user can do, and that Sail is off while it is.
 - **The task stays the machine's.** Nothing starts on it elsewhere, and nothing takes it over. The user waits,
   [reassigns it](#reassigning-a-task) or [takes it back](#taking-a-task-back), also one picked for it on Any machine,
   which was sent its start with the pick.
@@ -3088,7 +3088,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/services/machines/machinePicks.ts`, `db/repos/machinePicks.ts`                      | The picks made, and one that no longer stands                                                                                                      |
 | `apps/server/src/fleet/runner/load.ts`                                                            | A runner's processor and memory reading, sent with its heartbeat                                                                                   |
 | `apps/server/src/db/repos/machineUptime.ts`                                                 | How long each machine was online each day, for always on                                                                                           |
-| `apps/web/src/components/task/RunOn.tsx`, `runOn.logic.ts`                                  | The panel's chip, the hand-off window's control, the card's number, the offline callout, the waiting marks                                         |
+| `apps/web/src/components/task/RunOn.tsx`, `runOn.logic.ts`                                  | The panel's chip, the hand-off window's control, the card's number, the offline note, the waiting marks                                         |
 | `apps/web/src/components/task/SeveralMachinesDialog.tsx` | The chooser of several machines, for every Runs on menu |
 | `apps/web/src/components/settings/projects/ProjectRunOnRow.tsx`                                      | Project settings › Runs on                                                                                                                         |
 | `apps/web/src/components/settings/cortex/` | [The Cortex page](#the-cortex-page): the map (`CortexMap.tsx`, `mapLayout.logic.ts`, `useMapCamera.ts`, `useMapSky.ts`) and the large one (`LargeMapWindow.tsx`, `largeMap.logic.ts`), the list, search and filters, Cortex's settings and a machine's, and what each machine says (`machines.logic.ts`) |

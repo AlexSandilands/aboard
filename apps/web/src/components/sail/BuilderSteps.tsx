@@ -33,7 +33,8 @@ import { useRef, useState, type ReactNode } from "react";
 import { inheritDetail, mcpContext } from "~/components/models/choicePicker.logic";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
 import { WEEKDAYS } from "~/components/recurring/recurring.logic";
-import { SettingsGroup, SettingsRow } from "~/components/settings/shell/settingsLayout";
+import { CardGroup } from "~/components/shared/CardGroup";
+import { SettingsRow } from "~/components/settings/shell/settingsLayout";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
@@ -114,7 +115,7 @@ export function StepCard({ title, aside, children }: { title: string; aside?: Re
         <h2 className="text-base font-medium">{title}</h2>
         {aside}
       </div>
-      <SettingsGroup>{children}</SettingsGroup>
+      <CardGroup>{children}</CardGroup>
     </section>
   );
 }
@@ -1172,7 +1173,7 @@ export function ScriptConfirm({
   onCheckedChange: (checked: boolean) => void;
 }) {
   return (
-    <SettingsGroup>
+    <CardGroup>
       <Block>
         <ScriptWarning>
           <p>Someone else wrote this script. Read it on Details before you save it.</p>
@@ -1186,7 +1187,7 @@ export function ScriptConfirm({
           />
         </div>
       </Block>
-    </SettingsGroup>
+    </CardGroup>
   );
 }
 

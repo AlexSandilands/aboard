@@ -14,14 +14,14 @@ import { useSkillSync } from "~/state/skills";
 import { useSettingsNav } from "~/state/ui";
 import { cliPathRowId, patchProvider, providerNotes, withProvider } from "../providers.logic";
 import { BlurInput } from "../shell/BlurInput";
+import { CardHeading } from "~/components/shared/CardGroup";
+import { InfoHover } from "~/components/shared/InfoHover";
 import {
   CommandSnippet,
-  InfoHover,
   SETTINGS_TEXT_WIDTH,
   SettingsLink,
   SettingsNote,
   SettingsRow,
-  SettingsSectionHeader,
   StatusDot,
 } from "../shell/settingsLayout";
 import { isProviderItem, isProviderMachineRow, providerOfTarget } from "../shell/settingsNav.logic";
@@ -95,7 +95,7 @@ export function ProvidersSection({ settings }: { settings: ProvidersSettings }) 
     update.mutate((current) => patchProvider(withProvider(current, id), id, { enabled }));
   return (
     <section id="agents.providers" className="scroll-mt-4 space-y-2.5">
-      <SettingsSectionHeader
+      <CardHeading
         title="Providers"
         headerAction={
           <EditingControls>

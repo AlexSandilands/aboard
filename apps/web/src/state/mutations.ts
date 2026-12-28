@@ -1,4 +1,4 @@
-import { ATTENTION_SAIL_KEY, type WhereTarget, type WhereWrite } from "@repo/contracts";
+import type { WhereTarget, WhereWrite } from "@repo/contracts";
 import type {
   DeleteTasksResult,
   AddLinkResult,
@@ -693,23 +693,15 @@ export const useSetSailPaused = () =>
 export const useRetrySailRun = () =>
   useApiMutation((id: string) => api<SailRun>(`/api/sail/runs/${enc(id)}/retry`, { method: "POST" }));
 
-/** Dismisses a run's needs-attention flag without redoing its work, on `taskId`'s card too when it is known. */
-export const useDismissSailRun = (taskId?: string) =>
-  useAtOnce<string, SailRun>("Couldn't dismiss the run", (client) => ({
+/** Dismisses a run's needs-attention flag without redoing its work. */
+export const useDismissSailRun = () =>
+  useAtOnce<string, SailRun>("Couldn't dismiss the run", () => ({
     save: (id) => api(`/api/sail/runs/${enc(id)}/dismiss`, { method: "POST" }),
     shows: (id) => [
       shownIn<SailOverview>(queryKeys.sail, (overview) => ({
         ...overview,
         needsYou: overview.needsYou.filter((need) => need.kind !== "failed_run" || need.run.id !== id),
       })),
-      ...(taskId === undefined
-        ? []
-        : shownInTasks(
-            new Map([
-              [taskId, (task) => ({ ...task, attention: task.attention.filter((f) => f.key !== ATTENTION_SAIL_KEY) })],
-            ]),
-            knownTask(client),
-          )),
     ],
     order: (id) => `sail-run:${id}`,
   }));

@@ -36,7 +36,7 @@ function howToApprove(task: { sail?: boolean | null; status?: TaskStatus }, list
   if (task.status === "planned") {
     return `${wait}. It is in Planned, but that didn't approve it: someone else moved it there, or it changed since you did. Turn Sail on for it, or start a thread from the hand-off menu.`;
   }
-  if (past) return `${wait}: turn on “start it” below, or start a thread from the hand-off menu.`;
+  if (past) return `${wait}: turn on “Sail may start it”, or start a thread from the hand-off menu.`;
   return `${wait}: turn Sail on for it, move it to Planned, or start a thread from the hand-off menu.`;
 }
 
@@ -45,7 +45,7 @@ function howToGo(task: { sail?: boolean | null; status?: TaskStatus }): string {
   if (!pastPlanned(task.status)) {
     return "Nothing starts on it until you move it to Planned or start a thread from the hand-off menu.";
   }
-  const how = task.sail === true ? "turn “start it” off and on again" : "turn on “start it” below";
+  const how = task.sail === true ? "turn “Sail may start it” off and on again" : "turn on “Sail may start it”";
   return `Nothing starts on it, and Sail doesn't merge it, until you ${how} or start a thread from the hand-off menu.`;
 }
 

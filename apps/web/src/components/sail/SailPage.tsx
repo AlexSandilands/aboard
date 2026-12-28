@@ -21,13 +21,8 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
-import {
-  SettingsGroup,
-  SettingsNote,
-  SettingsRow,
-  SettingsSubsection,
-  StatusDot,
-} from "~/components/settings/shell/settingsLayout";
+import { CardGroup } from "~/components/shared/CardGroup";
+import { SettingsNote, SettingsRow, SettingsSubsection, StatusDot } from "~/components/settings/shell/settingsLayout";
 import { FROM_SETTINGS_LIST } from "~/components/settings/shell/settingsNavigation";
 import { ManageNotice } from "~/components/settings/shell/ManageNotice";
 import { Button } from "~/components/ui/button";
@@ -98,9 +93,9 @@ export function SailAutomations() {
           </section>
         </>
       ) : (
-        <SettingsGroup>
+        <CardGroup>
           <SettingsNote>{message ?? (overview.error ? overview.error.message : "Loading Sail...")}</SettingsNote>
-        </SettingsGroup>
+        </CardGroup>
       )}
     </SettingsSubsection>
   );
@@ -128,7 +123,7 @@ function StatusStrip({ overview, anyOn }: { overview: SailOverview; anyOn: boole
   const delivery = pauseDeliveryText(useSailMachines().data ?? [], paused);
   const state = paused ? "Paused: no new runs start" : anyOn ? "Running" : "Nothing is on";
   return (
-    <SettingsGroup className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4">
+    <CardGroup className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4">
       <StatusDot tone={paused ? "warning" : anyOn ? "success" : "muted"} label={state} />
       <span className="text-sm font-medium text-foreground">{state}</span>
       <span className="min-w-0 text-xs text-muted-foreground">
@@ -155,7 +150,7 @@ function StatusStrip({ overview, anyOn }: { overview: SailOverview; anyOn: boole
         </Button>
       </span>
       {delivery ? <span className="basis-full text-xs text-warning-foreground">{delivery}</span> : null}
-    </SettingsGroup>
+    </CardGroup>
   );
 }
 

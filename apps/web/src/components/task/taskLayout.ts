@@ -13,7 +13,7 @@ export const useTaskLayout = (): TaskLayout => useContext(TaskLayoutContext);
 
 /**
  * Whether a part reads at document size: document-size Markdown, inline images, wider step notes and editors. In the
- * task window, except its 21rem side column, which is narrower than the docked panel and reads at panel size.
+ * task window, except its 23rem side column, which is narrower than the docked panel and reads at panel size.
  */
 export function useReadsLarge(): boolean {
   const { layout, column } = useTaskLayout();

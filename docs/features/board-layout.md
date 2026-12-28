@@ -4,8 +4,8 @@ Board tasks: #54 (columns), #56 (panel sections), #58 (thread links on cards), #
 The filters and saved views are in [saved-views.md](saved-views.md).
 
 A board with many projects and a long Done column gets tall, and the task panel gets crowded. This doc
-covers how the board and the panel decide what to show: collapsible columns, collapsible and reorderable
-panel sections, column sorts, and which links a card shows. These are browser-only preferences: nothing here is stored
+covers how the board and the panel decide what to show: collapsible columns, the task's page and its
+sections, column sorts, and which links a card shows. These are browser-only preferences: nothing here is stored
 on the server (saved views, which are, are in [saved-views.md](saved-views.md)). It also covers Settings, a floating window over the board.
 
 ## How it works
@@ -22,7 +22,7 @@ machine's prefix in its card's number, `D182`, on the full card and the compact 
 `components/task/RunOn.tsx`), instead of a badge: the top row is full on busy epic cards. Outlined: it will start there;
 tinted: it runs there; greyed and struck through: the machine can't be reached; a softer violet letter with no fill: it
 ran there and is back. Its title says it in words. In the panel the chip beside Status (`RunOnChip`) picks the machine
-before the task starts and shows the hold after; under the header a callout says when the machine can't be reached.
+before the task starts and shows the hold after; a row in [Now](#now) says when the machine can't be reached.
 The panel sits above the board's sticky column headers, which it covers when the window is narrower than the panel's
 minimum width: its `<aside>` carries `z-20`. It is on the aside, not the contents, because the aside's always-on
 `view-transition-name` makes it a stacking context, so a z-index on the contents only counts inside it.
@@ -54,7 +54,7 @@ stand-in `PRIORITY_PROJECT` and whose row id is `PRIORITY_ROW_ID`, "priority"). 
 - **Cards** name their project in a small chip. Order is by project (the board's order), then position.
   The cells count in the column headers like any lane's.
 - **Setting it.** The star on a card (shown on hover, filled while set), **Mark as priority** in the panel's More menu,
-  the Priority switch in the panel's Details section, and `priority` on `create_task`, `add_to_backlog` and `update_task` (and REST). Agents set it only when asked.
+  the Priority switch in the panel's Properties section, and `priority` on `create_task`, `add_to_backlog` and `update_task` (and REST). Agents set it only when asked.
 - **Dragging** (`computeDrop`, `canDropIn` in `dnd.logic.ts`). A card in the lane moves between its columns, which
   changes its status. It takes no place in the column: positions only mean something inside one project's lane, and
   the server refuses a neighbour from another project. Dropped on its own project's lane (or its epic's band) it is
@@ -223,163 +223,166 @@ card with no previous place fades in. It is a board-level FLIP:
 - A rejected move calls `snapshotCardRects(taskId)`: that card's rect is the drop overlay's (it may still be
   landing), and the overlay hides so the card isn't shown twice.
 
-### Task panel sections
+### The task's page
 
-Above the sections, under the title, the panel shows the callouts (an agent's request, an import, a resolution) and
-the task's attention flags with their Dismiss ([dismissing flags](task-lifecycle.md#dismissing-flags)). They aren't
-sections: they can't be collapsed, moved or hidden, so a flag stays reachable whatever the sections' layout.
+A task's details are one scrolling page, in the docked panel and in [the task window](#the-task-window) alike
+(`TaskPage`). There are no tabs. From the top:
 
-The panel's sections, in default order, are Labels, Screenshots, Sessions, Links, Local review, Sail, Plan, Details (description and plan context
-together), Usage, Relations and Logbook. Each can be collapsed, reordered by dragging its handle, and hidden. A collapsed
-section shows a one-line summary in its header (`summarizeSection`): the label names, the number of screenshots, the number of threads and sessions (folded ones included) and any thread that needs you, the cost, tokens and cache share, the link count and
-any link problem, the blockers and what the task blocks, the automation settings that aren't at their default, open findings, the Sail run that needs attention, plan progress and the current step, the first line of the description (or of the
-plan context), or the event count and how long ago the last one was.
+1. The title and the actions.
+2. **Now**: what needs you, then where the task is. An epic's tasks come after it.
+3. **Description** and **Plan**, each a card of its own.
+4. Everything else as folded rows, in three groups: **Work** (Local review, Screenshots, Sessions, Links, Relations),
+   **Settings** (Properties, Sail) and **History** (Usage, Logbook).
 
-That text is the fallback and what screen readers read. Where there is something to show, the section passes
-`TaskSection` a rich `summary` instead (`SectionSummaries.tsx`), drawn beside the toggle rather than inside it so its
-controls work on their own (clicking one never toggles or drags the section; the empty part of the header still
-toggles):
+How its rows look is in the [style guide](../reference/style.md#6-the-task-panel). Mockups of the alternatives are
+linked from the task (#526).
 
-| Section          | Rich summary                                                                                                                                                                      |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Labels           | Coloured label chips, 3 then `+N`                                                                                                                                                 |
-| Sessions         | The card's chips: T3 thread buttons and harness-icon buttons with a status dot and their menu, one per expanded row (sessions folded into a thread stay in its menu), 4 then `+N` |
-| Usage            | The cost in a blue pill (the tokens when nothing had a price), then tokens and the cache share as text. "Not tracked" and "None" stay text                                        |
-| Links            | PR chips coloured by state with a checks dot, 3 then `+N` for the rest. Without a PR the text stays                                                                               |
-| Relations        | `#N` chips, red for an open blocker, green once Done, outlined for what the task blocks; each opens its task                                                                      |
-| Automation       | Text only                                                                                                                                                                         |
-| Local review     | The review badge                                                                                                                                                                  |
-| Sail             | A **Needs attention** pill (warning or error colour) while a run still has a Dismiss in the open section (`summaryRun`), else the latest run's status                             |
-| Plan             | The step bar (grey to-do, blue current, green done) with done/total and the current step                                                                                          |
-| Screenshots, Details, Logbook | Text only                                                                                                                                                                         |
+#### Now
 
-**The attention icon.** A collapsed section that holds one of the task's attention reasons draws an `AttentionIcon`
-(its severity's colour) right after the title, whether its summary is plain or rich, so a warning the rich summary
-hides (a flagged Sail run reads "Done", PR and session chips carry no message) still shows. The message is the
-toggle's tooltip and part of its accessible name. `SECTION_ATTENTION` in `sections.logic.ts` is the one rule for which
-reasons belong where: Sail takes `sail`; Sessions `session_needs_input` and `session_failed`; Links
-`pr_checks_failing`, `pr_changes_requested` and `pr_conflict`; Plan `blocked_step`; Local review `review_stalled`,
-`review_stuck`, `review_failed` and `review_unattended`. `import_failed` and `agent_request` belong to no section: the
-callouts at the top of the panel show them. `sectionAttention` picks the reason to show, an error before a warning, and
-`summarizeSection` uses it too. An open section shows no icon (its content says it), and a collapse the user saved still
-wins: the icon makes the warning visible, it never forces the section open.
+`NowCard` shows only the rows this task has, and nothing at all when it has none:
 
-Until the user chooses, sections collapse by content (`collapsedByDefault`):
+| Row | When |
+| --- | --- |
+| An agent's or the board's question | [An attention request](task-lifecycle.md#dismissing-flags) stands. Who asked and when, then the message, and **×** |
+| Needs approval | The task waits for approval; it links to the list of waiting tasks |
+| A flag | Each standing flag (`flagText` splits it in a name and a message), with **Retry** for a Sail run, **Show findings** or **Show review** for a local review, and **×** |
+| What the task is in | Closed (as what, by which task), its machine can't be reached, moving, waiting for a machine or needing one chosen (yellow, with **×**, while Sail's flag for it stands), importing or an import that failed (`useTaskStates`) |
+| The step | The current step with its phase, the step bar and **Start** or **Mark done**, "All steps complete", or "No plan yet" with **Write plan** and **Paste plan** |
+| A pull request | One for each: its state, conflicts, checks and review in words, with **Merge** or **Fix in** beside it, why Sail isn't merging unless a flag there says it already, **Hand to <machine>** under the first stuck one, and the rest in its menu ([the pull request's row](github-prs.md#the-pull-requests-row)) |
+| Last handover | The latest note, two lines of it until it is opened |
+| "N dismissed" | Flags were dismissed; opened, each can be restored |
 
-| Section      | Starts collapsed when                                                                    |
-| ------------ | ---------------------------------------------------------------------------------------- |
-| Labels, Plan | Never: one row either way, and an empty plan is the prompt to write one                  |
-| Screenshots  | There are none (a `ui` task in Review; otherwise the section is left out)                |
-| Sessions     | The task has no T3 threads or agent sessions                                             |
-| Links        | The task has no PRs, issues, tickets or URLs                                             |
-| Relations    | The task blocks nothing and is blocked by nothing ([relations](relations.md))            |
-| Local review | No review rounds                                                                         |
-| Sail         | A task: never, the settings are its content. An epic (runs only): no run needs attention |
-| Details      | No description and no plan context                                                       |
-| Logbook      | Always: it's a log, not a summary                                                        |
+A flag about a pull request is told by that pull request's row, in colour, and dismissed from its menu, so it has no row
+of its own. **Dismiss all** shows from two flags. Now can't be folded, moved or hidden, so what needs you is always in reach.
 
-A collapse choice is stored only when it differs from that default, so picking the default again lets
-the smart default apply. **Collapse all** and **Expand all** store a choice for every section, which pins
-them until **Reset**. The **Customize sections** popover in the panel's top bar reorders, shows and
-hides sections, collapses or expands them all, and resets to the defaults. Stored layouts are
-re-validated on read (`normalizeSectionLayout`): unknown ids are dropped and sections added later are
-appended, except Screenshots, which goes after Labels, and Sessions, which goes before Links in a layout saved without it (and takes its hidden and collapsed state from Links when that layout
-had them, since it used to be part of Links). There was once a separate Automation section; it is part of Sail now,
-so a saved layout that names it loses that id (its hidden and collapsed choice with it), and Sail keeps its own.
-The default order changed in #3 (it was Labels, Sessions, Usage, Links, Relations, Sail, Local review, Plan, Details, Logbook): the task-panel store's migration (`migrateTaskPanelPrefs`) writes that old order (`LEGACY_SECTION_ORDER`) into any stored layout without an order of its own, so a layout saved before #3 keeps the old order. Version 3 of the store renamed the `autopilot` and `activity` sections `sail` and `logbook` wherever a layout names them. A browser that never saved a layout (a first-time install, or an older one whose panel prefs were never changed) has no stored key to migrate and gets the new one. A saved order is kept as it is, and **Reset** goes to the new default for everyone.
+#### Task panel sections
+
+A section's title folds it. The two cards start open and every row starts folded, on every task alike, so the page
+always has the same shape (`foldedByDefault`). What the user opens or folds is kept for every task.
+
+A folded section says how it stands on the right edge (`summarizeSection`):
+
+| Section | Folded, it says |
+| --- | --- |
+| Description | Its first line, or the plan context's |
+| Plan | The step bar with done/total and the current step |
+| Local review | The open findings or how the latest round went, else "Not reviewed yet · Auto-review on"; then "Reviewer deep" when the task sets one |
+| Screenshots, Links | How many |
+| Sessions | The card's chips: T3 thread buttons and harness-icon buttons with a status dot and their menu, one per open row (sessions folded into a thread stay in its menu), 4 then `+N` |
+| Relations | "blocked by #12 · blocks #14", "Unblocked" once every blocker is Done |
+| Properties | "Deep model · due 12 Jan · priority" |
+| Sail | "May start, merge · 2 models set", "Not automated", "Needs approval"; "Runs on this epic" or "Runs on this task" where there are only runs |
+| Usage | The cost, or the tokens when nothing had a price |
+| Logbook | How many entries, and how long ago the last one was |
+
+Sessions and Plan pass a rich `summary` (`SectionSummaries.tsx`) with controls that work on their own: pressing one doesn't
+open the section.
+
+**The attention icon.** A folded section that holds one of the task's flags says so in the flag's colour, with an
+`AttentionIcon`; the message is its title's tooltip. `SECTION_ATTENTION` in `sections.logic.ts` is the one rule for which
+flags belong where: Sail takes `sail`; Sessions `session_needs_input` and `session_failed`; Plan `blocked_step`; Local review
+`review_stalled`, `review_stuck`, `review_failed` and `review_unattended`. The pull request's, `import_failed` and
+`agent_request` belong to none, as [Now](#now) has them. `sectionAttention` picks the one to show, an error before a
+warning. A flag never opens a section by itself.
+
+An open section keeps its title in view while it is read (sticky, tinted). A section this task has no use for is left out,
+whatever the layout says (`sectionApplies`): Screenshots with [none to show](attachments.md#the-screenshots-section),
+an epic's Plan and Local review, Local review on a closed task or one for a person that was never reviewed, Sail on an epic
+or a task for a person that it never ran on. So is Plan while Now offers to write one.
+
+**Customize sections** (`SectionsMenu`, `SectionsList`), in the panel's top bar, lays the page out. The cards and whole
+groups are dragged among each other, and sections within their group or into another one; Escape puts the layout back as
+it was before the drag. Each has a switch that hides it. The menu also folds or opens everything, and resets. The page
+then ends with how many are hidden, and **Show**.
+`pageLayout.logic.ts` holds the layout and every move in it. A stored one is checked again when it is read
+(`normalizeSectionLayout`): unknown ids are dropped, and a section or group it lacks is put where it is by default.
 
 #### The side nav
 
-A 32px strip of section icons (`TaskSectionNav`) runs down the right edge of the docked panel and the task window,
-for jumping between sections. Pointing at it opens a named list over the details; the icons stay where they are and the
-names appear to their left.
+A 32px strip of section icons (`TaskSectionNav`) down the right edge of the docked panel and the task window, for jumping
+between sections. It is off until **Show side nav** in **Customize sections** turns it on (`showSideNav`). Pointing at it
+opens a named list over the page; the icons stay where they are and the names appear to their left.
 
-- **What it lists.** `navEntries` in `sections.logic.ts`: **Top**, then the shown sections in the saved order; in the
-  window's two columns, the main column's, a line, then the side column's. Hidden sections are left out, and so are the
-  ones this task has no use for (`sectionApplies`: Screenshots with [none to show](attachments.md#the-screenshots-section), an epic's Plan, Local review on a closed task or one for a person that was never reviewed), by the same rule that renders them. A dot marks a section with something to look at (`sectionAttention`); an empty one
-  (`sectionIsEmpty`) is dimmed.
+- **What it lists.** `navEntries` in `sections.logic.ts`: **Top**, then the sections shown, in the page's order; in the
+  window's two columns, the main column's, a line, then the side column's. A dot marks a section with something to look
+  at (`sectionAttention`); an empty one (`sectionIsEmpty`) is dimmed.
 - **Opening.** CSS only: `:hover` (after 150 ms, so passing over it does nothing) or `:focus-visible` inside it. Not any
   focus: a clicked entry keeps focus, and the list must still close when the pointer leaves. Touch has no hover, so a tap on
-  an icon just jumps. 
-- **Jumping.** A jump opens a collapsed section first, then scrolls its own column to it and tints it for a moment
+  an icon just jumps.
+- **Jumping.** A jump opens a folded section first, then scrolls its own column to it and tints it for a moment
   (`.section-flash`); under reduced motion it neither glides nor tints. The section is open for this visit only
-  (`openedForVisit` in the task-panel store, not persisted), since saved collapse choices apply to every task. It
-  lasts until another task opens (`endVisit` in `AppLayout`; docking and the window keep it). Collapsing such a section from its header, **Collapse all**,
-  **Expand all** and **Reset** end it sooner.
+  (`openedForVisit` in the task-panel store, not persisted), since what the user folds applies to every task. It
+  lasts until another task opens (`endVisit` in `AppLayout`; docking and the window keep it). Folding such a section,
+  **Collapse all**, **Expand all** and **Reset** end it sooner. **Show findings** in Now jumps the same way.
 - **The marked entry.** Each column has its own scroll-spy (`useScrollSpyJump` in `apps/web/src/hooks/useScrollSpy.ts`,
   shared with the Stats rail, see [stats.md](stats.md#the-rail)): on scroll and resize it reads the tops of the sections,
   and `activeSectionId` (`scrollSpy.logic.ts`) picks the last whose top has passed a line near the top (the last one when
   scrolled to the bottom). The column last scrolled or jumped in has the marked entry (`movePosition`, `currentNavId`). The spy's line is 40px down rather
-  than the usual distance, because a collapsed section is only a header tall.
-- **Room.** The panel keeps its width, so the details are 32px narrower. They, not the panel, are the query container
-  and what `TWO_COLUMNS_FROM` measures. The loading skeleton leaves the same room. **Show side nav** in **Customize
-  sections** (`showSideNav`, on by default) removes the strip and gives the room back.
+  than the usual distance, because a folded section is only one row tall.
+- **Room.** The panel keeps its width, so the page is 32px narrower. The page, not the panel, is the query container
+  and what `TWO_COLUMNS_FROM` measures. The loading skeleton leaves the same room.
+
+#### The Properties section
+
+What is set on the task itself (`PropertiesSection`): the suggested model, the due date, **Priority**, **For a person** and
+the [target branch](github-prs.md#target-branches). An epic has the model and the branch only, and Priority can't be
+changed on an archived task. Each is a `SettingRow`, whose info button says what it does. The values are quiet, as text with a chevron. The
+planner's reason for the model isn't shown; the model its tier is mapped to is, and the label that picks another one.
+Labels are under the title (`TaskLabels`).
 
 #### The Sail section
 
-The Sail section (`SailSection`) is where a task's Sail settings and runs are. Its first part is
-`SailFlags`, the task's automation settings (the old Automation section, #168, merged in by #125): **Sail
-may** with two chips, **start it** (`sail`: whether Start planned tasks may start it) and **merge it**
-(`autoMerge`: whether its PR may merge into its target branch without the user: by `merge_task_pr`, or by
-Sail's Merge ready PRs, which needs Into main on too for the default branch), and under them why its open PR isn't merging, with a link to the setting
-when a switch is off ([why](sail.md#why-merge-it-isnt-merging)); **PR reviewers** (`PrReviewersControl`, [several
-reviewers](sail.md#several-reviewers)); **Start task**, **Fix PR** and **Automations**, the task's own model and
-place for each run Sail starts on it (`TaskOperationPicker`, [per-task models](sail.md#per-task-models)).
-**Priority** and **For a person** (the old Manual task switch) are properties of the task rather than of what Sail
-may do, so they are switches in Details (`TaskSwitches`, after Due date; epics get neither, Priority is disabled on an
-archived task). A chip is on or off: the data keeps Default
-/ On / Off, but off saves Default (null), which acts as Off (`automationUpdate`, `mayState`); an explicit Off already
-stored reads as off. Each change saves through `useUpdateTask` at once. The actions menu's "Mark as priority" and the
-card's star stay as shortcuts to the same field. Each control's hint is a tooltip and also its group's description,
-so screen readers read it; the rows carry no helper or warning lines of their own.
+`SailSection` is where a task's Sail settings and runs are. Its header says when the task was approved ("Approved 1d
+ago"), with who did it in the tooltip; a task that still waits says so in its first row.
 
-Below the settings and the flag notice come the task's runs, newest first, under a **Runs · N** toggle (`RunList`,
-#61). Open, only the latest 3 show (`RUN_LIST_CAP`), with **Show N older** / **Show fewer** below; that choice isn't
-saved and starts closed on each task. Folded, the heading adds how many runs it hides. The fold is one choice for every
-task, `runsFolded` in the task-panel prefs (stored, default open). Runs that need you show either way, capped or
-folded, in their place: queued and running runs, and the one behind the Needs attention flag (`dismissableRun`).
-`visibleRuns` in `sail.logic.ts` decides what shows.
+`SailFlags` has two switches: **Sail may start it** (`sail`: whether Start planned tasks may start it) and **Sail may
+merge it** (`autoMerge`: whether its PR may merge into its target branch without the user: by `merge_task_pr`, or by
+Sail's Merge ready PRs, which needs Into main on too for the default branch). Under the second a warning line says why its
+open PR isn't merging, "Not merging yet: …", with a link to the setting when a switch is off
+([why](sail.md#why-merge-it-isnt-merging)). The pull request's row in Now says the same, unless a flag on it
+already says that. A switch is on or off while the data keeps Default / On / Off:
+off saves Default (null), which acts as Off (`automationUpdate`, `mayState`), and a stored explicit Off reads as off.
+The actions menu's "Mark as priority" and the card's star are shortcuts to Properties' **Priority**.
 
-Auto-review and the reviewer model are Local review's (#55 moved them there, out of the chips and a Reviewer row):
-the section's body opens with an **Auto-review** switch (`autoReview`: whether moving to Review opens a local review
-round; it follows the board's setting until it differs, and only then saves an explicit On or Off) and a **Reviewer**
-picker (the task's [reviewer model](local-review.md#the-reviewer-model): Inherit, which names what the project's or
-board's comes down to, a tier, a custom model or a provider's model, with a warning mark when the board reviewer can't
-run on it), both from `SailFlags`' `Row`, for any task that isn't closed or for a person, before its first round
-too. Collapsed, Local review reads "Not reviewed yet · Auto-review on" (then "· Reviewer deep" when the task sets one),
-and Sail "May start, merge · 2 models set" (`summarizeSection`).
+**Reviewers and models** is folded and says "Inherited", as nearly every task takes them from Sail. It says "2 set here" and
+starts open when the task sets its own. In it are **PR reviewers** (`PrReviewersControl`, [several
+reviewers](sail.md#several-reviewers)) and **Start task**, **Fix PR** and **Automations**, the task's own model and place
+for each run Sail starts on it (`TaskOperationPicker`, [per-task models](sail.md#per-task-models)).
 
-An epic has no flags (no plan to start, no PR, no priority), and neither does a task for a person, so their panels
-show the section only once Sail has run on them, with the runs alone (collapsed unless a run needs a look).
+Then the task's runs, newest first, under **Runs** (`RunList`, #61): the automation, what it did and how long ago, with
+the state as its icon. A row opens for its status, runner, cost, session, thread and output. A run that can be tried again has
+**Retry** as an icon. Only the latest 3 show (`RUN_LIST_CAP`), with **Show N older** / **Show fewer** below; that
+choice isn't saved. Folding the heading is one choice for every task (`runsFolded` in the task-panel prefs), and then it
+says how many are folded away. Runs that need you show either way, in their place: queued and running ones, and the one
+behind the task's flag (`dismissableRun`). `visibleRuns` in `sail.logic.ts` decides what shows. The flag itself is dismissed in Now.
 
-Under the settings come the run notice and the task's Sail runs (status, automation and age with **Retry** on the
-same line; what it did; runner, the thread and session as links, cost; and the error), or nothing when Sail hasn't run on it. The collapsed header reads what it may do
-("May start, review", "Not automated"; "Runs on this epic" for an epic, "Runs on this task" for a task for a person), from the same chips
-(`mayState`, so a task that follows the board's Auto-review counts review when the board has it on), or the attention
-message when a run needs a look.
+An epic has no switches (no plan to start, no PR, no priority), and neither does a task for a person, so their panels
+show the section only once Sail has run on them, with the runs alone.
+
+Auto-review and the reviewer model are in [Local review](local-review.md#in-the-panel).
 
 #### The due date
 
 A task has an optional `tasks.due_date` (`YYYY-MM-DD` text, NULL for none; #84): a plain calendar date with no time or
 timezone, validated by `DueDate` in contracts (a real date), and refused on epics. "Today" and "overdue" are the
 **viewer's local date** (`localToday`, `dueState` from contracts compares the two), so nothing is stored per timezone and
-there are no reminders, notifications, sort, filters or columns. The panel's Details section has a **Due date** row
-(`DueDateField`: native date input, clear button, saved through `useUpdateTask`; an emptied input is ignored, the button
-clears). The card shows a small chip in its meta row only when a date is set and the task isn't Done: muted, amber due
+there are no reminders, notifications, sort, filters or columns. The panel's Properties section has a **Due date** row
+(`DueDateField`: the date in words, which a native date input replaces while you pick, and a clear button; saved through
+`useUpdateTask`; an emptied input is ignored). The card shows a small chip in its meta row only when a date is set and the task isn't Done: muted, amber due
 today, red overdue. A change logs `updated` with `fields: ["dueDate"]`. Agents set it with `update_task` (`dueDate`,
 `null` clears) only when the user gives a date, and see it in `get_task` and `list_tasks` only when set.
 
 #### The Sessions section
 
 Sessions is a section of its own, above Links by default (`SessionsSection`). It holds what used to sit in a
-Sessions group of the Links section (#111, split out by #118). A task with none shows "No coding sessions yet" and
-starts collapsed.
+Sessions group of the Links section (#111, split out by #118). A task with none says "No coding sessions yet".
 
 - **Rows** (`groupLinks` in `links.logic.ts`): the task's T3 threads, needing attention first (`orderLinks`), then its
-  agent sessions, newest first. When there are more than three rows (`SESSION_PREVIEW_COUNT`) the first three show,
+  agent sessions, newest first. A row is one thing to press: its name over what it is and where it ran, with its icon, state
+  and menu centred beside both lines. When there are more than three rows (`SESSION_PREVIEW_COUNT`) the first three show,
   and **Show N more** expands the rest inline (**Show fewer** folds them again; the state is per panel visit, not
   stored).
-- **Folded sessions.** A Claude Code session leaves the rows and sits in a thread's ⌄ menu, one submenu each (open,
+- **Folded sessions.** A Claude Code session leaves the rows and sits in a thread's … menu, one submenu each (open,
   fork, copy the resume command, copy the id, remove), as the thread runs a Claude session underneath. Sessions don't
   say which thread they belong to, but an agent links its thread and its session together, so a session goes to the
   newest thread linked at or before it (by link creation time). A session linked before every thread goes to the
@@ -389,26 +392,17 @@ starts collapsed.
 
 #### The Links section
 
-PRs, then issues, tickets and other URLs, each kind in link order (`groupLinks`). Its header has **Copy link**
-and the list ends with **Add link**; pasting a T3 thread there still works, and the thread lands in Sessions.
+Issues, tickets and other URLs, each kind in link order (`groupLinks`). The task's pull requests aren't here but in
+[Now](#now), so they aren't counted either. Its header has **Copy link** and the list ends with **Add link**; pasting a
+T3 thread there still works, and the thread lands in Sessions, as a pull request does in Now.
 
 A URL that is a published Claude artifact (`https://claude.ai/artifact/<id>`, `/code/artifact/<id>` or a
 public share link, `/public/artifacts/<id>`; `isClaudeArtifactUrl`) shows the Claude mark and a muted **Artifact** tag instead of the globe, so it isn't mistaken for
 a Claude Code session; with no label it reads "Claude artifact" rather than the hostname. It is still a plain `url`
 link. Every other URL keeps the globe.
 
-A PR row's status (merge conflicts, checks, "checked … ago", review decision) gives up text as the panel narrows, using
-the width of the panel, or of the task window's side column (each is a `@container`): below 620px "checked … ago" goes (the refresh button's tooltip still
-says it), below 520px the checks wait, the review decision and the "Auto-merge on" badge become icons with their words in a tooltip. The title keeps a minimum width
-and the status clips instead of spilling under the Merge / Fix in slot, refresh button and menu (the panel's narrowest
-width is 380px).
-
-Row labels in Links and Sessions, and the session name and model in Usage rows (`PanelLabel`), are one line with an ellipsis. They clip on x (`overflow-x-clip`) instead of using `truncate`, whose `overflow: hidden` would turn the `overflow-y-visible` that keeps trimmed text from being cut into a scroll container. While a truncated label is hovered it pans to show its end, pauses, and jumps back (`label-pan` in `index.css`, distance from `labelPan` in `labelPan.logic.ts`); it stays still under `prefers-reduced-motion`.
-
-An open PR with no checks on a task in Review that the board may merge (flagged **Auto-merge**, or in an epic with an
-integration branch) shows a clock and "No checks yet, passes at 16:02" where the checks icon goes, until a check reports
-or the time passes (`useChecksWait`, over `shownChecksWait` in contracts). Its tooltip says why
-[the merge waits](sail.md#automations).
+A link's name is one line, cut with "…". What it belongs to (the ticket system, "Artifact") or an issue's state is on the
+right edge, and its menu shows when you point at the row. In Usage, a session's name and model (`PanelLabel`) are one line with an ellipsis. They clip on x (`overflow-x-clip`) instead of using `truncate`, whose `overflow: hidden` would turn the `overflow-y-visible` that keeps trimmed text from being cut into a scroll container. While a truncated label is hovered it pans to show its end, pauses, and jumps back (`label-pan` in `index.css`, distance from `labelPan` in `labelPan.logic.ts`); it stays still under `prefers-reduced-motion`.
 
 ### The task window
 
@@ -454,34 +448,22 @@ task drops it (`withClosedTask`).
   (and so saved) even when the window goes without closing, as on the browser's Back. Behind the
   Settings or Stats window the task window steps aside (one window at a time) and its contents go back to the aside
   until that window closes.
-- **Layout.** From 56rem of room beside the [side nav](#the-side-nav) (`TWO_COLUMNS_FROM` in `TaskPanel.tsx`, measured with a ResizeObserver) the
-  body is two columns: the title, callouts and where-it's-up-to (or an epic's tasks) then the main sections, and a
-  21rem properties rail. `SECTION_COLUMNS` in `sections.logic.ts` is each section's default column (Screenshots, Plan, Details and
-  Logbook in the main column, the rest in the rail); the user can move any section to the other column, saved in the
-  section layout's `columns`, which holds only the sections off their default (`sectionColumn`,
-  `moveSectionToColumn`; unknown ids and values, and choices equal to the default, are dropped on read, and Reset
-  clears them). The saved order, hidden and collapsed choices apply within each column, and each column is its own
-  drag list in the window. The **Customize sections** popover lists the two columns as one drag area: a row dragged
-  into the other list moves there as it crosses (at the row under the pointer, or into an empty list, which shows
-  "Drag a section here"), and each row's **Move to side column / Move to main column** button sends it to the end of
-  the other one, for the keyboard. With no shown section in one of the columns (every section moved, or the rest
-  hidden), the window is one column instead of leaving an empty strip.
-  The two columns are side-by-side scroll areas, so the rail's top is always in view and a tall rail scrolls on its
-  own under the pointer, like the main column. The rail's border sits on its scroll area, outside the scroll fade, and
-  both columns' scrollbars start at the header's bottom line (`COLUMN_SCROLLBAR_CLASS`), so nothing leaves a gap
-  there; the rail's first section drops its own top hairline, which the header's line replaces. A section header whose
-  actions are wider than the rail (Local review's) puts them on a line of their own, wrapped (`TaskSection`). Narrower, it is one column in the panel's saved order, one scroll area, and full screen on phones.
-- **Either column.** The layout context (`useTaskLayout()` in `task/taskLayout.ts`) also says which column a part is
-  in. A section in the rail reads at panel size (`useReadsLarge()` is false there): small Markdown, thumbnails. A
-  section whose default is the rail stops at 34rem in the main column (`SectionFrame.capped`), so a row's ends (a
-  session's status, the Add buttons) don't drift across the window; one column on a wide window counts as the main
-  column.
-- **Reading size.** Parts that read larger ask `useReadsLarge()`: in the window, outside the rail. The description and plan
+- **Layout.** From 56rem of room (`TWO_COLUMNS_FROM` in `TaskPanel.tsx`, measured with a ResizeObserver) the
+  page is two columns: the title, Now (and an epic's tasks), Description and Plan, and beside them a 23rem side column
+  with Work, Settings and History, folded as in the panel. The user can move any card or group to the other column, saved in
+  the layout's `columns`; the order applies within each. **Customize sections** then lists both columns as one drag
+  area: a card or group dragged into the other list moves there as it crosses, and its **Move to side column / Move to
+  main column** button does the same for the keyboard. With nothing left in the side column the window is one column
+  instead of an empty strip.
+  The two columns are side-by-side scroll areas, so the top of the side column is always in view and a tall one scrolls on
+  its own under the pointer. Its border sits on its scroll area, outside the scroll fade, and both columns' scrollbars
+  start at the header's bottom line (`COLUMN_SCROLLBAR_CLASS`), so nothing leaves a gap there. Narrower, it is one
+  column and one scroll area, and full screen on phones.
+- **Reading size.** The layout context (`useTaskLayout()` in `task/taskLayout.ts`) says which column a part is in, and
+  parts that read larger ask `useReadsLarge()`: in the window, outside the side column. The description and plan
   context render `Markdown size="md"` (15px, a real heading scale, roomier code and tables: `.markdown-md` in
-  `index.css`). The whole document stops at 56rem, the main column's width beside the rail, so its text, headings,
-  code and tables share one right edge with the plan below, and lines don't run the whole window when it shows one
-  column. They render with pasted images in place ([attachments](attachments.md)), and their editors open
-  taller (`MarkdownInput tall`). Step notes are body size at an 80ch measure, with larger screenshot thumbnails.
+  `index.css`), with pasted images in place ([attachments](attachments.md)), and their editors open
+  taller (`MarkdownInput tall`). Step notes stop at an 80ch measure, with larger screenshot thumbnails.
 
 Fenced code blocks are syntax-highlighted wherever `Markdown` renders them, the docked panel included (`CodeBlock`):
 `codeBlock.logic.ts` maps the fence's language to a parser, and `codeHighlight.ts`, loaded on first use, parses with
@@ -1007,9 +989,10 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
   (the priority lane and the Sail countdown, which are on for everyone).
 - `appearance` holds the sidebar banner, `scrollToTask`, and the contrast, glass, panel animation and font prefs
   ([appearance.md](appearance.md); the theme itself has its own keys there).
-- `task-panel` holds pinned actions and the section layout. Read the layout through `useSectionLayout`,
-  which validates it and keeps it referentially stable. It is at version 1: `migrateTaskPanelPrefs` pins `jump` for
-  saves from before it existed. New browsers start with `["jump"]` (`DEFAULT_PINS`); unpinning it sticks.
+- `task-panel` holds the pinned actions, the page's layout, whether runs are folded and the side nav's switch. Read the
+  layout through `useSectionLayout`, which validates it and keeps it referentially stable. It is at version 4:
+  `migrateTaskPanelPrefs` keeps the pinned actions and drops an older layout and side nav choice once, as they described
+  another page, and pins `jump` for saves from before it existed. New browsers start with `["jump"]` (`DEFAULT_PINS`); unpinning it sticks.
 - `project-scope` holds the last project scope (a list of project ids) so a restart can put it back
   ([saved-views.md](saved-views.md#the-project-scope)). The URL's `?project=` stays the source of truth while the app runs.
 
@@ -1018,8 +1001,13 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 - **Column default plus project overrides.** One click handles the common case (collapse Done
   everywhere), and a busy project can still be opened on its own. Pruning overrides keeps "mixed"
   meaningful.
-- **Smart defaults, explicit choices win.** Empty sections start collapsed, but once the user picks, the
-  choice sticks across tasks.
+- **One page, the same shape on every task** (#526). The panel before it opened and folded sections by what was in
+  them, with settings, warnings and history all at the same weight, so no two tasks looked alike and what mattered moved
+  about. Now what needs you is first, always in the same place, and the rest is one line each until you open it.
+  Tabs were turned down, as they hide which tab has the thing you need. There is no switch back to the old panel: two
+  panels would both need every later change.
+- **Layouts started fresh once** (#526). An order, folding and columns saved for the old panel's sections say nothing about
+  the groups, so they were dropped rather than guessed at. Pinned actions mean the same thing, so they were kept.
 - **Browser preferences, not server settings.** Layout is per device and per person; storing it on the
   server would push one window's layout to every other.
 - **Only active threads on cards.** Cards have little room, and finished threads are history, which the
@@ -1046,10 +1034,15 @@ Both live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 | `apps/web/src/components/sail/activity.logic.ts`                                                                                                                     | What Sail is doing in words, the main activity, its minimum time on the pill (tested)                                                                                                                |
 | `apps/web/src/components/sail/SailPill.tsx`, `SailEpicButton.tsx`, `ScopePopover.tsx`, `WorkingOnNow.tsx`, `PauseSailButton.tsx`, `SailBadge.tsx`, `SailSection.tsx` | The lane pill, the epic button, their shared popover, header pause, card badge, panel section                                                                                                        |
 | `apps/web/src/components/markdown/taskRefs.logic.ts`                                                                                                                 | Linking `#N` task numbers in rendered Markdown (tested)                                                                                                                                              |
-| `apps/web/src/components/task/sections.logic.ts`                                                                                                                     | Section ids, defaults, summaries, layout validation (tested)                                                                                                                                         |
-| `apps/web/src/components/task/links.logic.ts`, `LinksSection.tsx`, `SessionsSection.tsx`                                                                             | Which links are sessions, the two sections' rows, folding and "Show N more" (`groupLinks` and `previewRows` are tested)                                                                              |
-| `apps/web/src/components/task/ManagedSections.tsx`, `SectionsMenu.tsx`, `TaskSection.tsx`                                                                            | Rendering, drag reorder, the customize popover                                                                                                                                                       |
-| `apps/web/src/components/task/TaskSectionNav.tsx`                                                                                                                    | The side nav                                                                                                                                                                                         |
+| `apps/web/src/components/task/TaskPage.tsx`, `pageLayout.logic.ts` | The task's page: its order, columns and groups; the layout, its moves and its validation (tested) |
+| `apps/web/src/components/task/NowCard.tsx`, `NowRow.tsx`, `PullRequestRow.tsx`, `useTaskStates.tsx` | Now and its rows |
+| `apps/web/src/components/task/sections.logic.ts` | Section ids, which apply, what each says folded, which flags are whose, the side nav's entries (tested) |
+| `apps/web/src/components/task/TaskSection.tsx`, `SectionSummaries.tsx` | A section's frame, as a card or a row, and the rich folded summaries |
+| `apps/web/src/components/shared/OneRow.tsx`, `CardGroup.tsx`, `InfoHover.tsx` | The rows and cards it is made of ([style guide](../reference/style.md#shared-parts)) |
+| `apps/web/src/components/task/DescriptionSection.tsx`, `PropertiesSection.tsx`, `SailFlags.tsx` | The description with the plan context, the task's own settings, what Sail may do |
+| `apps/web/src/components/task/links.logic.ts`, `LinksSection.tsx`, `SessionsSection.tsx` | Which links are sessions, the two sections' rows, folding and "Show N more" (`groupLinks` and `previewRows` are tested) |
+| `apps/web/src/components/task/SectionsMenu.tsx`, `SectionsList.tsx` | Customize sections, and its drag lists |
+| `apps/web/src/components/task/TaskSectionNav.tsx` | The side nav |
 | `apps/web/src/state/boardView.logic.ts`                                                                                                                              | Board view defaults and the version 0 and 1 migrations (tested)                                                                                                                                      |
 | `apps/web/src/state/ui.ts`                                                                                                                                           | The persisted stores, and `useSettingsNav` (scroll requests, `boardReturn`)                                                                                                              |
 | `apps/web/src/components/layout/AppShell.tsx`, `AppFrame.tsx`                                                                                                        | The frame every page shares (one layout route), which keeps the board mounted behind a window; the app-wide shortcuts                                                                                |

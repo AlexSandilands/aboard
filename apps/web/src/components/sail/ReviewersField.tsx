@@ -7,7 +7,8 @@ import { GripVerticalIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { inheritDetail } from "~/components/models/choicePicker.logic";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
-import { useSortableSensors } from "~/components/task/ManagedSections";
+import { useSortableSensors } from "~/hooks/useSortableSensors";
+import { DragKeys } from "~/components/shared/DragKeys";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
@@ -75,6 +76,7 @@ export function ReviewersField({
           modifiers={dragModifiers}
           onDragEnd={onDragEnd}
         >
+          <DragKeys />
           <table className="w-full border-separate border-spacing-0 text-sm">
             <thead>
               <tr>

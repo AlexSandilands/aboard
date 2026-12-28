@@ -30,7 +30,8 @@ import {
   withOverride,
   withoutOverride,
 } from "./keybindings.logic";
-import { InfoHover, SettingsRow, SettingsSection, SettingsSubsection } from "./shell/settingsLayout";
+import { InfoHover } from "~/components/shared/InfoHover";
+import { SettingsRow, SettingsSection, SettingsSubsection } from "./shell/settingsLayout";
 
 /**
  * The Keybindings page: a sub-section per group of the keybinding registry with a row per
