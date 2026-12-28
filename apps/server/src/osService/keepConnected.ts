@@ -76,6 +76,13 @@ const same = (a: string, b: string): boolean => relative(a, b) === "";
 
 const UPDATING = "Cortex is being updated. Try again once that is done.";
 
+/** The folder of the installed service that isn't the app's: there it is another machine, or another Cortex. */
+function otherFolder({ app, installed }: KeepConnectedDeps, withCortex: boolean): string | null {
+  if (!installed) return null;
+  if (!same(installed.runner, app.runner)) return installed.runner;
+  return withCortex && !same(installed.cortex, app.cortex) ? installed.cortex : null;
+}
+
 /** Why the service can't take over from the app, or null. */
 function whyNotOn(deps: KeepConnectedDeps, part: ServicePart): string | null {
   const { service, app, installed } = deps;
@@ -89,11 +96,7 @@ function whyNotOn(deps: KeepConnectedDeps, part: ServicePart): string | null {
     return `The background service can't use this computer's folder (${app.runner}): it isn't clear that it is a runner's.`;
   }
   if (!installed) return null;
-  const other = !same(installed.runner, app.runner)
-    ? installed.runner
-    : part === "cortex" && !same(installed.cortex, app.cortex)
-      ? installed.cortex
-      : null;
+  const other = otherFolder(deps, part === "cortex");
   if (other) {
     return (
       `This computer has a background service already, for another folder (${other}), so it would be another machine. ` +
@@ -119,6 +122,13 @@ function whyNotOff(deps: KeepConnectedDeps): string | null {
   // Its switches would change nothing: it would still be there to start at the next login.
   if (unit !== null && !unit.includes(SERVICE_FLAG)) {
     return "The background service is from an earlier version. Update this computer first, on this page.";
+  }
+  const other = otherFolder(deps, service.switches().cortex);
+  if (other) {
+    return (
+      `The background service uses another folder (${other}) than the app would, so this computer would be another machine ` +
+      `without it. To end it all the same, run: ${SERVER_LAUNCHER_NAME} service uninstall`
+    );
   }
   const { runner, cortex } = installed ?? deps.app;
   if (deps.newer(runner) || deps.newer(cortex)) {

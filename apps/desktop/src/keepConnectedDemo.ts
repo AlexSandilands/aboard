@@ -1,12 +1,12 @@
-import type { KeepConnectedReply } from "@repo/contracts";
+import { SERVER_LAUNCHER_NAME, type KeepConnectedReply } from "@repo/contracts";
 import type { KeepConnectedDeps, KeepConnectedQuestion } from "./keepConnected.ts";
 
-type Trouble = "busy" | "fails" | "until-logout" | "refused" | "elsewhere" | "asks";
+type Trouble = "busy" | "bringing" | "fails" | "until-logout" | "refused" | "elsewhere" | "asks";
 
 /**
  * The switch in a sandbox shell, which has no service and may not touch this computer's: the real switch over a computer
  * that is made up, so its page can be tried (docs/features/desktop.md#when-the-app-is-closed). `asked` lists what goes
- * otherwise than well: `busy` never finishes its two tasks, `asks` shows the app's dialog, which it otherwise takes as read.
+ * otherwise than well: `busy` never finishes its two tasks, `bringing` never the boards it brings in, `asks` shows the app's dialog, which it otherwise takes as read.
  */
 export function keepConnectedDemo(
   asked: string,
@@ -20,7 +20,12 @@ export function keepConnectedDemo(
   const reply = async (args: string[], signal?: AbortSignal): Promise<KeepConnectedReply> => {
     const [command] = args;
     if (command === "can-on" && has("refused")) {
-      return { ok: false, why: "This computer has a background service already, for another folder (/srv/runner)." };
+      return {
+        ok: false,
+        why:
+          "This computer has a background service already, for another folder (/srv/agents/runner), so it would be another " +
+          `machine. To use the switch, remove it first: ${SERVER_LAUNCHER_NAME} service uninstall`,
+      };
     }
     if (command === "fetch") {
       await Promise.race([sleep(3000), new Promise((resolve) => signal?.addEventListener("abort", resolve))]);
@@ -44,6 +49,7 @@ export function keepConnectedDemo(
     ask: (question) => (has("asks") ? ask(question) : Promise.resolve(true)),
     command: async (_part, args, signal) => ({ output: JSON.stringify(await reply(args, signal)) }),
     hold: async () => (has("busy") || looks++ < 2 ? { work: 2, agents: 2 } : { work: 0, agents: 0 }),
+    cortexBusy: async () => (has("bringing") ? "Boards are being brought in. Wait until that has finished." : null),
     release: async () => {},
     exclusively: (work) => work(),
     stop: async () => {},

@@ -198,7 +198,7 @@ export function createSkillSyncs(deps: {
     return entry.running;
   };
 
-  /** One that starts nothing until Cortex has updated itself: `connected` is called for it once it is let go. */
+  /** One that starts nothing until its server has restarted: `connected` is called for it once it is let go. */
   const held = (machineId: string) => deps.services().fleet.heldForUpdate(machineId);
 
   /** Throws CONFLICT, with its name otherwise, for a machine that can't be asked now. */

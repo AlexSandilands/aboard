@@ -321,7 +321,7 @@ ${leftOutLine(sent.leftOut)}`
     if (task.status !== "review" || task.archivedAt || task.manual) return;
     // No agent is started on it, or sent back to it, before the owner has approved it: the round waits for that.
     if (isUnapproved(task)) return;
-    // Its machine starts nothing until Cortex has updated itself (ADR 0057).
+    // Its machine starts nothing until its server has restarted (ADRs 0057, 0058).
     if (task.hold && s.fleet.heldForUpdate(task.hold.machineId)) return;
     // Issued for another branch than the task goes into now, and its reviewer may be at work: a new round takes its
     // place, whose own id also starts a machine's review anew instead of joining the old one.

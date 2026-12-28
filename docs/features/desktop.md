@@ -390,23 +390,25 @@ the stage (`DesktopKeepConnected.change`):
 | `waiting`     | Holds new work off this computer's runner and waits until nothing runs, with how much and **Cancel** | The same                                               |
 | `switching`   | Stops the app's server, starts the service with that part and attaches to it                        | Stops the service and, once it is gone, starts the app's |
 
-- **Waiting** asks the runner every 2 seconds with [`PUT /api/hold`](fleet.md#holding-new-work), and goes on after two answers in a
-  row of no work. Another choice of where the server runs, an update of the app and a quit cancel it too; once servers are being
-  stopped, a quit waits for the end.
+- **Waiting** asks the runner every 2 seconds with [`PUT /api/hold`](fleet.md#holding-new-work), and, where Cortex is here, Cortex
+  itself with `GET /api/cortex-busy`: bringing or importing boards and a server move aren't the runner's work, and an update of
+  Cortex refuses to cut them off too (`CortexUpdater.busy`). It goes on after two looks in a row that find nothing, and looks once
+  more when it has its turn, right before anything stops (`keepConnected.ts`). Another choice of where the server runs, an update
+  of the app and a quit cancel it too; once servers are being stopped, a quit waits for the end.
 - **A failure puts back what was.** The app's own server starts again, or the service does, and the page says why (`failed`)
   until the next try. A pop-up says it when the window is hidden, or when it was the first run's choice, which nobody is watching.
 - **A refusal** (`refusal`) switches the switch off to clicks, with the reason: a service for another folder, which is another
-  machine; one that runs another part; an update of Cortex under way; data that a newer version used, as the service updates itself
+  machine, or another Cortex, whichever way it is switched; one that runs another part; an update of Cortex under way; data that a newer version used, as the service updates itself
   and may be ahead of the app; or a server on the port that neither the app nor the service started.
 - **The app's own server refuses newer data** too (`refuseNewerData`), for an app opened after the service was removed by hand.
 - **Logging out.** systemd ends a user's services when they log out unless linger is on. The service turns it on where that needs
   no password. Else the switch works, and the page says it stays connected until you log out, with the command to run
   (`lingerCommand`).
 - **Switched off outside the app**, with `<id>-server service … off` say: the app, attached to it, looks every 5 seconds
-  (`replaceSwitchedOffService`) and starts its own server once the service's no longer answers.
+  (`createServiceWatch`) and starts its own server once the service's no longer answers.
 - **The first run's box** is off by default. What was ticked waits in `prefs.json` (`keepConnectedNext`) until this computer is one
-  of the machines, so that it is listed under one name, and is then carried out without the dialog (`carryOutFirstRun`). An app that
-  was quit before then does it at its next start. The box isn't shown while the service already runs this computer's server.
+  of the machines, so that it is listed under one name, and is then carried out without the dialog (`createFirstRunChoice`). It is
+  kept until it was done, failed or taken back by the user: after a quit or an update of the app it goes on at the next start. The box isn't shown while the service already runs this computer's server.
 
 What is done to the service, and how it is undone, is the bundle's `keep-connected` command
 ([fleet.md](fleet.md#the-apps-switch)); the app only says when. The page reaches the app through three optional methods of the bridge,
@@ -416,7 +418,7 @@ something changes and every 3 seconds otherwise.
 **Trying the page.** A sandbox has no service and may not touch this computer's, so its shell shows no switch unless
 `brandEnv("KEEP_CONNECTED_DEMO")` is set: then it is the real switch over a made-up computer (`keepConnectedDemo.ts`), as in
 `<PREFIX>_KEEP_CONNECTED_DEMO=1 pnpm sandbox --desktop`. Instead of `1`, a comma-separated list says what goes otherwise: `busy`
-(the two tasks never finish), `fails`, `refused`, `until-logout`, `elsewhere` (Cortex isn't here) and `asks` (shows the dialog).
+(the two tasks never finish), `bringing` (nor does Cortex bringing boards in), `fails`, `refused`, `until-logout`, `elsewhere` (Cortex isn't here) and `asks` (shows the dialog).
 
 ### Updates
 
@@ -632,7 +634,7 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | `apps/web/src/components/desktop/ReleaseNotesDialog.tsx`                      | The release notes dialog; `ReleaseNotesHost` opens it after an update                                                                                                          |
 | `apps/desktop/src/icon.ts`                                                    | Window, tray and menu icon images                                                                                                                                              |
 | `apps/desktop/src/server.ts`                                                  | `connectServer`: probe, attach, spawn, stop                                                                                                                                    |
-| `apps/desktop/src/keepConnected.ts`, `keepConnectedDemo.ts` | Keep this computer connected when the app is closed: its stages, cancel and rollback (tested); the made-up computer of a sandbox |
+| `apps/desktop/src/keepConnected.ts`, `keepConnected.logic.ts`, `keepConnectedDemo.ts` | Keep this computer connected when the app is closed: its stages, cancel and rollback; what still runs, the first run's choice and a service switched off elsewhere (tested); the made-up computer of a sandbox |
 | `apps/web/src/components/settings/cortex/KeepConnectedSection.tsx`, `keepConnected.logic.ts` | Its section on this computer's page, and the words for each state |
 | `apps/desktop/src/service.ts`                                                 | Whether the machine's background service runs this computer's Cortex or runner, and starting it                                                                                |
 | `apps/desktop/src/shell.logic.ts`                                             | Pure helpers (tested): health check, navigation, log tail, update mode and state                                                                                               |

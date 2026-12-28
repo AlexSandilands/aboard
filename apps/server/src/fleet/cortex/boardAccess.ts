@@ -94,7 +94,7 @@ export function createBoardAccesses(deps: {
       .filter((m) => m.replacedAt === null);
   const isConnected = (machineId: string) =>
     deps.fleet.list().machines.some((m) => m.id === machineId && m.connection === "connected");
-  /** One that starts nothing until Cortex has updated itself: `connected` is called for it once it is let go. */
+  /** One that starts nothing until its server has restarted: `connected` is called for it once it is let go. */
   const held = (machineId: string) => deps.services().fleet.heldForUpdate(machineId);
   const canAsk = (machineId: string) =>
     deps.fleet.can(machineId, "boardAccess") === true && isConnected(machineId) && !held(machineId);

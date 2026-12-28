@@ -10,7 +10,7 @@ import { isNamedTarget, type TaskTarget } from "../delivery.ts";
 /**
  * `not-taking-work`: Takes new work is No for it. `offline`: not connected. `update`: too old. `not-set-up`: no folder for the project. `signed-out`: no agent works
  * there. `t3`: T3 Code, the only provider in use, can't start threads there. `no-provider`: the board uses none, so no
- * machine can start anything. `updating`: Cortex is about to update itself, and the machine is in its process.
+ * machine can start anything. `updating`: its server waits to restart, for an update of Cortex or to be handed over (ADRs 0057, 0058).
  */
 export type MachineWaitReason =
   | "not-taking-work"

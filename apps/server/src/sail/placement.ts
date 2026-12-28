@@ -177,8 +177,8 @@ export function cloudPlacement(
       .machine;
   };
   /**
-   * Whether the run would start something on a machine that holds its task and starts nothing new now, as Cortex waits to
-   * update itself (ADR 0057). Every other run's machine is asked where it is chosen (`waitFor`).
+   * Whether the run would start something on a machine that holds its task and starts nothing new now, as its server
+   * waits to restart (ADRs 0057, 0058). Every other run's machine is asked where it is chosen (`waitFor`).
    */
   const waitsForUpdate = (candidate: Candidate, automation: Automation): boolean => {
     const s = deps.services();

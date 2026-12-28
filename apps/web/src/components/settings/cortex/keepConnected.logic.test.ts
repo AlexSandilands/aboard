@@ -12,12 +12,12 @@ const state = (over: Partial<DesktopKeepConnected> = {}): DesktopKeepConnected =
   ...over,
 });
 const waiting = (work: number, agents: number, to = true) =>
-  keepConnectedView(state({ on: !to, change: { to, stage: "waiting", work, agents } })).progress;
+  keepConnectedView(state({ on: !to, change: { to, stage: "waiting", work, agents, busy: null } })).progress;
 
 describe("keepConnectedView", () => {
   it("shows a switch being made as it was asked for, and takes no other meanwhile", () => {
     expect(keepConnectedView(state())).toMatchObject({ checked: false, disabled: false, progress: null });
-    const change = { stage: "downloading", work: 0, agents: 0 } as const;
+    const change = { stage: "downloading", work: 0, agents: 0, busy: null } as const;
     expect(keepConnectedView(state({ change: { to: true, ...change } }))).toMatchObject({
       checked: true,
       disabled: true,
@@ -31,11 +31,18 @@ describe("keepConnectedView", () => {
     // An operation that is no agent's.
     expect(waiting(3, 2)?.title).toBe("Changes when what is running here finishes");
     expect(waiting(0, 0)?.title).toBe("Checking what is running here");
+    const busy = "Boards are being brought in. Wait until that has finished.";
+    const change = { to: true, stage: "waiting", work: 1, agents: 1, busy } as const;
+    expect(keepConnectedView(state({ cortexHere: true, change })).progress).toMatchObject({
+      title: "Changes when Cortex has finished",
+      text: busy,
+      canCancel: true,
+    });
   });
 
   it("can be taken back until servers stop and start", () => {
     const canCancel = (stage: "downloading" | "waiting" | "switching") =>
-      keepConnectedView(state({ change: { to: true, stage, work: 0, agents: 0 } })).progress?.canCancel;
+      keepConnectedView(state({ change: { to: true, stage, work: 0, agents: 0, busy: null } })).progress?.canCancel;
     expect([canCancel("downloading"), canCancel("waiting"), canCancel("switching")]).toEqual([true, true, false]);
   });
 

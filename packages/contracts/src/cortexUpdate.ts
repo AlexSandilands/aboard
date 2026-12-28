@@ -31,6 +31,17 @@ export type CortexRelease = z.infer<typeof CortexRelease>;
 
 /** `GET /api/cortex-update`: `?insiders=1` counts pre-releases too, for a desktop app that takes them. */
 export const CORTEX_UPDATE_PATH = "/api/cortex-update";
+/**
+ * `GET`: what Cortex itself is in the middle of that a restart would cut off, for the desktop app that is about to hand it over
+ * (ADR 0058). What runs on this computer's machine is `RUNNER_HOLD_PATH`'s to say.
+ */
+export const CORTEX_BUSY_PATH = "/api/cortex-busy";
+export const CortexBusy = z.object({
+  /** In a sentence; null when it can stop. */
+  why: z.string().nullable(),
+});
+export type CortexBusy = z.infer<typeof CortexBusy>;
+
 /** Query strings are text; anything but `1` is not asked for. */
 export const CortexUpdateQuery = z.object({ insiders: z.string().optional() });
 /** How far an update of Cortex by itself is (ADR 0057). Once it restarts, only the page can say so: the server is away. */

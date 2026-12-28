@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { BRAND, SERVER_CHECKSUMS, SERVER_LAUNCHER_NAME, brandEnv, serverReleaseName } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { releaseInstall } from "./releaseInstall.ts";
+import { installedVersion, releaseInstall, releasesIn } from "./releaseInstall.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -60,7 +60,15 @@ function installed(script: string, probeMs?: number) {
       return false;
     }
   };
-  return { install, publish, started, alive, here: () => existsSync(join(root, "releases", nameOf(NEW))) };
+  return {
+    dir,
+    published,
+    install,
+    publish,
+    started,
+    alive,
+    here: () => existsSync(join(root, "releases", nameOf(NEW))),
+  };
 }
 
 /** One that says nothing, with a program of its own that would go on after it. */
@@ -71,6 +79,20 @@ describe.skipIf(process.platform === "win32")("putting a release in place", () =
     const { install, here } = installed(`echo ${NEW}`);
     await install.fetch(NEW);
     expect(here()).toBe(true);
+  });
+
+  it("makes the folder on a computer that has none, and says which version it put there", async () => {
+    const { dir, published } = installed(`echo ${NEW}`);
+    const root = join(dir, "new", "share");
+    const env = { [brandEnv("RELEASE_URL")]: pathToFileURL(published).href };
+    const first = releasesIn(root, { env, platform: "linux", arch: "x64", log: { warn() {} } })!;
+    expect(await installedVersion(root)).toBeNull();
+    await first.fetch(NEW);
+    // Nothing runs it before it is pointed at.
+    expect(await installedVersion(root)).toBeNull();
+    first.pointAt(first.nameOf(NEW));
+    expect(await installedVersion(root)).toBe(NEW);
+    expect(releasesIn(root, { env, platform: "linux", arch: "riscv64" })).toBeNull();
   });
 
   it("gives up on a release that never says its version, ends all it started and removes it", async () => {

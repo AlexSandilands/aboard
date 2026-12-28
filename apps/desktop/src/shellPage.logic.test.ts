@@ -9,6 +9,7 @@ import {
   shellPageContent,
   shellPageUrl,
   type ShellPage,
+  waitsForServer,
 } from "./shellPage.logic.ts";
 
 const cortexUrl = "https://cortex.example.com";
@@ -332,4 +333,17 @@ describe("the first run", () => {
       "open-logs",
     ]);
   });
+});
+
+it("is over once a server runs only for the pages that say none does", () => {
+  const pages: ShellPage[] = [
+    { kind: "cortex-starting" },
+    { kind: "cortex-stopped", error: null, canRestart: true, canChoose: true },
+    { kind: "unreachable", cortexUrl, error: null, canChoose: true },
+    // The user is choosing, or typing.
+    { kind: "first-run", oldBoard: null, platform: "linux" },
+    { kind: "cortex-address", cloud: false, address: "cor", error: null, checking: false },
+    { kind: "sign-in", cortexUrl, status: "idle", error: null, canChoose: true },
+  ];
+  expect(pages.map(waitsForServer)).toEqual([true, true, true, false, false, false]);
 });

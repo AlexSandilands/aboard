@@ -47,8 +47,8 @@ function progressOf({ change, cortexHere }: DesktopKeepConnected): KeepConnected
       };
     case "waiting":
       return {
-        title: waitingFor(change.work, change.agents),
-        text: "Nothing new starts on this computer until then.",
+        title: change.busy ? "Changes when Cortex has finished" : waitingFor(change.work, change.agents),
+        text: change.busy ?? "Nothing new starts on this computer until then.",
         canCancel: true,
       };
     case "switching":

@@ -735,7 +735,7 @@ export function createRemoteWork(deps: {
   const jobId = (kind: MachineJobKind | MachineProjectJobKind | typeof MACHINE_OPERATION_KIND) =>
     `${kind}-${crypto.randomUUID()}`;
 
-  /** What starts there now would be cut off halfway: this computer starts nothing until Cortex has updated (ADR 0057). */
+  /** What starts there now would be cut off halfway: it starts nothing until its server has restarted (ADRs 0057, 0058). */
   const notUpdating = (machine: { id: string; name: string }): void => {
     if (services().fleet.heldForUpdate(machine.id)) throw new AppError("CONFLICT", heldForUpdateReason(machine.name));
   };

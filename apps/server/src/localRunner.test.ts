@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { BRAND, FLEET_DESCRIPTOR_PATH, type Machine, type MachineDescriptor } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "./config.ts";
@@ -226,6 +227,25 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
     expect(cortex.localRunner!.status().error).not.toContain(" connect ");
     expect(cortex.localRunner!.server()).toBeNull();
   });
+});
+
+it("leaves a runner's folder that a newer version used alone, in the desktop app", { timeout: 30_000 }, async () => {
+  const homes = dirs();
+  const config = localCortexConfig(
+    { homeDir: homes.cortex, dbPath: join(homes.cortex, "data.sqlite"), startedBy: "desktop" },
+    { runnerHome: homes.runner },
+  );
+  const first = await start(config);
+  await connected(first);
+  await first.close();
+  const data = new DatabaseSync(join(homes.runner, "data.sqlite"));
+  data.prepare("INSERT INTO migrations (name, applied_at) VALUES (?, ?)").run("9999_newer.sql", "2099-01-01");
+  data.close();
+  // Cortex itself goes on: its own data is this version's.
+  const second = await start(config);
+  await until(() => expect(second.localRunner!.status()).toMatchObject({ state: "failed" }));
+  expect(second.localRunner!.status().error).toContain("newer version");
+  expect(dataFolderInUse(homes.runner)).toBe(false);
 });
 
 describe("this computer's runner when joining Cortex fails", () => {

@@ -93,7 +93,7 @@ export interface FleetService {
   sharesSessions(id: string): boolean;
   /** Takes new work: what Cortex sends the machine that is new, for any board. */
   takesWork(id: string): TakesWork;
-  /** Whether it starts nothing new now, as Cortex waits for its work to end to update itself (ADR 0057). */
+  /** Whether it starts nothing new now, as its server waits for its work to end to restart (ADRs 0057, 0058). */
   heldForUpdate(id: string): boolean;
   /** Its colour, as a hue, for every board; null for one that isn't on the server's list. */
   color(id: string): number | null;
@@ -116,7 +116,7 @@ export interface MachineSwitches {
   set<K extends keyof MachineSettings>(machineId: string, key: K, value: MachineSettings[K]): void;
   /** Whether `set` will take the machine once its row is written, so an update can refuse before it writes anything. */
   settable(machineId: string): boolean;
-  /** The machine Cortex's update holds. Unset with no server around the board, which updates nothing. */
+  /** Whether it is held for a restart of its server. Unset with no server around the board, which knows of none. */
   heldForUpdate?(machineId: string): boolean;
   color(machineId: string): number | null;
   /** Throws CONFLICT as `set` does. */

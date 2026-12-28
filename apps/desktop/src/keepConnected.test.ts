@@ -1,11 +1,7 @@
 import type { KeepConnectedReply, ServicePart } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import {
-  createKeepConnected,
-  keepConnectedQuestion,
-  type HoldAnswer,
-  type KeepConnectedDeps,
-} from "./keepConnected.ts";
+import type { HoldAnswer } from "./keepConnected.logic.ts";
+import { createKeepConnected, keepConnectedQuestion, type KeepConnectedDeps } from "./keepConnected.ts";
 
 const LAUNCHER = "/opt/release/bin/server";
 
@@ -20,6 +16,7 @@ function computer(over: Partial<KeepConnectedDeps> = {}, part: ServicePart = "co
     app: "own" as "own" | "attached" | null,
     held: false,
     work: [] as HoldAnswer[],
+    busy: [] as (string | null)[],
     fails: {} as Record<string, string>,
     startFails: [] as (string | null)[],
     failures: [] as { to: boolean; why: string; asked: boolean }[],
@@ -60,6 +57,7 @@ function computer(over: Partial<KeepConnectedDeps> = {}, part: ServicePart = "co
       now.held = true;
       return now.work.shift() ?? { work: 0, agents: 0 };
     },
+    cortexBusy: async () => now.busy.shift() ?? null,
     async release() {
       now.held = false;
     },
@@ -138,12 +136,47 @@ describe("turning it on", () => {
     ];
     await keep.set(true);
     expect(seen.slice(0, 4)).toEqual([
-      { to: true, stage: "waiting", work: 2, agents: 2, held: true, runs: "app" },
-      { to: true, stage: "waiting", work: 1, agents: 0, held: true, runs: "app" },
-      { to: true, stage: "waiting", work: 0, agents: 0, held: true, runs: "app" },
-      { to: true, stage: "waiting", work: 1, agents: 1, held: true, runs: "app" },
+      { to: true, stage: "waiting", work: 2, agents: 2, busy: null, held: true, runs: "app" },
+      { to: true, stage: "waiting", work: 1, agents: 0, busy: null, held: true, runs: "app" },
+      { to: true, stage: "waiting", work: 0, agents: 0, busy: null, held: true, runs: "app" },
+      { to: true, stage: "waiting", work: 1, agents: 1, busy: null, held: true, runs: "app" },
     ]);
     expect(now).toMatchObject({ runs: "service", held: false });
+  });
+
+  it("waits for what Cortex itself is in the middle of, where it is here", async () => {
+    const seen: unknown[] = [];
+    const { now, keep } = computer({
+      sleep: async () => void seen.push([keep.read()!.change?.busy, now.runs]),
+    });
+    now.busy = ["Boards are being brought in.", null, "The server is moving."];
+    await keep.set(true);
+    expect(seen.slice(0, 3)).toEqual([
+      ["Boards are being brought in.", "app"],
+      [null, "app"],
+      ["The server is moving.", "app"],
+    ]);
+    expect(now.runs).toBe("service");
+
+    // Where Cortex is elsewhere, this isn't the computer to ask.
+    const elsewhere = computer({ cortexBusy: async () => Promise.reject(new Error("asked")) }, "runner");
+    await elsewhere.keep.set(true);
+    expect(elsewhere.now.runs).toBe("service");
+  });
+
+  it("looks once more before anything stops, and waits again for what has begun since", async () => {
+    let turns = 0;
+    const { now, keep } = computer({
+      exclusively: async (work) => {
+        // A bring that began while it waited its turn.
+        if (++turns === 1) now.busy = ["Boards are being brought in."];
+        await work();
+        expect(now.runs).toBe(turns === 1 ? "app" : "service");
+      },
+    });
+    await keep.set(true);
+    expect(turns).toBe(2);
+    expect(now.log.filter((line) => line === "stop")).toHaveLength(1);
   });
 
   it("goes back to the app's server when the service doesn't start", async () => {
@@ -257,14 +290,14 @@ describe("taking it back", () => {
     const downloading = download.keep.set(true);
     await settled();
     expect(download.keep.read()?.change?.stage).toBe("downloading");
-    download.keep.cancel();
+    download.keep.cancel("user");
     await downloading;
     expect(download.keep.read()).toMatchObject({ on: false, change: null, failed: null });
 
     const wait = computer({ hold: async () => ({ work: 1, agents: 1 }) });
     const waiting = wait.keep.set(true);
     await settled();
-    wait.keep.cancel();
+    wait.keep.cancel("app");
     await waiting;
     expect(wait.now).toMatchObject({ runs: "app", app: "own", held: false, failures: [] });
     expect(wait.now.log).not.toContain("stop");
@@ -275,7 +308,7 @@ describe("taking it back", () => {
     const made = computer({
       stop: async () => {
         expect(keep.read()?.change?.stage).toBe("switching");
-        keep.cancel();
+        keep.cancel("user");
         Object.assign(made.now, { runs: null, app: null });
       },
     });
@@ -300,17 +333,30 @@ describe("taking it back", () => {
 describe("the first run's choice", () => {
   it("is carried out without asking again, and its failure is told as nobody watches", async () => {
     const { now, keep } = computer();
-    expect(await keep.turnOn()).toBe(true);
+    expect(await keep.turnOn()).toBe("on");
     expect(now.log).not.toContain("ask");
     const failing = computer();
     failing.now.fails.fetch = "No network.";
-    expect(await failing.keep.turnOn()).toBe(false);
+    expect(await failing.keep.turnOn()).toBe("failed");
     expect(failing.now.failures).toEqual([{ to: true, why: "No network.", asked: false }]);
+  });
+
+  it("tells the user's own cancel from the app's", async () => {
+    for (const [by, outcome] of [
+      ["user", "cancelled"],
+      ["app", "interrupted"],
+    ] as const) {
+      const { keep } = computer({ hold: async () => ({ work: 1, agents: 1 }) });
+      const turning = keep.turnOn();
+      await settled();
+      keep.cancel(by);
+      expect(await turning).toBe(outcome);
+    }
   });
 
   it("is done already where the service runs it", async () => {
     const { now, keep } = connected();
-    expect(await keep.turnOn()).toBe(true);
+    expect(await keep.turnOn()).toBe("on");
     expect(now.log).toEqual([]);
   });
 });
@@ -342,7 +388,7 @@ describe("what the page is told", () => {
     const { now, keep } = computer({ unavailable: () => "The app is being updated." });
     expect(keep.read()?.refusal).toBe("The app is being updated.");
     await keep.set(true);
-    expect(await keep.turnOn()).toBe(false);
+    expect(await keep.turnOn()).toBe("interrupted");
     expect(now.log).toEqual([]);
   });
 

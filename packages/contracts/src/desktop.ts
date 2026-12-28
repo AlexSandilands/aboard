@@ -245,6 +245,8 @@ export const DesktopKeepConnected = z.object({
       /** While waiting: everything that has to finish first, and the agents among it. */
       work: z.number(),
       agents: z.number(),
+      /** While waiting: what Cortex itself is in the middle of, in a sentence, where it is here. */
+      busy: z.string().nullable(),
     })
     .nullable(),
   /** Why it can't be switched now, in a sentence. */

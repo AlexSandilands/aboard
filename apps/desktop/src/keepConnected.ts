@@ -1,10 +1,5 @@
-import {
-  BRAND,
-  KeepConnectedReply,
-  type DesktopKeepConnected,
-  type RunnerHoldReply,
-  type ServicePart,
-} from "@repo/contracts";
+import { BRAND, KeepConnectedReply, type DesktopKeepConnected, type ServicePart } from "@repo/contracts";
+import type { HoldAnswer } from "./keepConnected.logic.ts";
 
 // Keep this computer connected when the app is closed (docs/features/desktop.md#when-the-app-is-closed, ADR 0058): hands this
 // computer's server over to the background service, and back. Both run it on the same folders, so it stays the same
@@ -19,8 +14,11 @@ export interface KeepConnectedQuestion {
   confirm: string;
 }
 
-/** `gone`: no runner answers, so none has work. `tooOld`: a service from before it could be asked. */
-export type HoldAnswer = RunnerHoldReply | "gone" | "tooOld";
+/**
+ * How the first run's choice ended. `cancelled`: the user took it back. `interrupted`: the app did, or something else was
+ * in the way, so it is still to be done.
+ */
+export type TurnedOn = "on" | "failed" | "cancelled" | "interrupted";
 
 export interface KeepConnectedDeps {
   /** Whether this computer and this build of the app can have it at all. */
@@ -40,6 +38,8 @@ export interface KeepConnectedDeps {
   command: (part: ServicePart, args: string[], signal?: AbortSignal) => Promise<{ output: string }>;
   /** Holds new work off this computer's runner for a while, and says what still runs. */
   hold: () => Promise<HoldAnswer>;
+  /** What this computer's Cortex is in the middle of that a stop would cut off, in a sentence. Asked only where it is here. */
+  cortexBusy: () => Promise<string | null>;
   release: () => Promise<void>;
   /** Runs `work` with nothing else starting, stopping or switching this computer's server; a quit waits for it. */
   exclusively: (work: () => Promise<void>) => Promise<void>;
@@ -58,10 +58,10 @@ export interface KeepConnected {
   read: () => DesktopKeepConnected | null;
   /** Switches it, asking the user before it is turned on. Resolves once that is done, taken back or has failed. */
   set: (on: boolean) => Promise<void>;
-  /** Turns it on without asking, as the first run's choice was the answer. Resolves to whether it is on. */
-  turnOn: () => Promise<boolean>;
-  /** Takes back a switch that hasn't begun to stop servers. */
-  cancel: () => void;
+  /** Turns it on without asking, as the first run's choice was the answer. */
+  turnOn: () => Promise<TurnedOn>;
+  /** Takes back a switch that hasn't begun to stop servers, for the user or for something the app does. */
+  cancel: (by: "user" | "app") => void;
 }
 
 /** How often the runner is asked what still runs, well within the time a hold lasts. */
@@ -104,6 +104,8 @@ function replyOf(output: string): KeepConnectedReply {
 
 /** Taken back by the user, or by something that changes where this computer's server runs. */
 class Cancelled extends Error {}
+
+const NOTHING = { work: 0, agents: 0, busy: null };
 
 export function createKeepConnected(deps: KeepConnectedDeps): KeepConnected {
   let change: DesktopKeepConnected["change"] = null;
@@ -153,12 +155,19 @@ export function createKeepConnected(deps: KeepConnectedDeps): KeepConnected {
     };
   }
 
-  /** Holds new work off and waits until nothing runs. */
-  async function untilQuiet(to: boolean, signal: AbortSignal): Promise<void> {
+  /** Holds new work off, and says what a stop would cut off now. */
+  async function look(part: ServicePart): Promise<{ work: number; agents: number; busy: string | null } | "tooOld"> {
+    const [answer, busy] = await Promise.all([deps.hold(), part === "cortex" ? deps.cortexBusy() : null]);
+    if (answer === "tooOld") return answer;
+    return { ...(answer === "gone" ? { work: 0, agents: 0 } : { work: answer.work, agents: answer.agents }), busy };
+  }
+
+  /** Waits until nothing runs, with new work held off. */
+  async function untilQuiet(part: ServicePart, to: boolean, signal: AbortSignal): Promise<void> {
     for (let quiet = 0, failures = 0; ;) {
-      let answer: HoldAnswer | null = null;
+      let answer: Awaited<ReturnType<typeof look>> | null = null;
       try {
-        answer = await deps.hold();
+        answer = await look(part);
         failures = 0;
       } catch (error) {
         if (++failures >= FAILED_LOOKS) {
@@ -172,9 +181,8 @@ export function createKeepConnected(deps: KeepConnectedDeps): KeepConnected {
         throw new Error("The background service is from an earlier version. Update this computer first, on this page.");
       }
       if (answer) {
-        const { work, agents } = answer === "gone" ? { work: 0, agents: 0 } : answer;
-        change = { to, stage: "waiting", work, agents };
-        quiet = work === 0 ? quiet + 1 : 0;
+        change = { to, stage: "waiting", ...answer };
+        quiet = answer.work === 0 && answer.busy === null ? quiet + 1 : 0;
         if (quiet >= QUIET_LOOKS) return;
       }
       await deps.sleep(LOOK_MS);
@@ -220,13 +228,12 @@ export function createKeepConnected(deps: KeepConnectedDeps): KeepConnected {
     if (why !== null) throw new Error(why);
   }
 
-  /** Resolves to whether it is switched to `to`. */
-  async function switchTo(part: ServicePart, to: boolean, asked: boolean): Promise<boolean> {
+  async function switchTo(part: ServicePart, to: boolean, asked: boolean): Promise<TurnedOn> {
     const cancel = new AbortController();
     const { signal } = cancel;
     cancelling = cancel;
     failed = null;
-    change = { to, stage: to ? "downloading" : "waiting", work: 0, agents: 0 };
+    change = { to, stage: to ? "downloading" : "waiting", ...NOTHING };
     let held = false;
     try {
       let launcher: string | undefined;
@@ -244,30 +251,39 @@ export function createKeepConnected(deps: KeepConnectedDeps): KeepConnected {
         await run(part, ["can-off"]);
       }
       if (signal.aborted) throw new Cancelled();
-      change = { to, stage: "waiting", work: 0, agents: 0 };
+      change = { to, stage: "waiting", ...NOTHING };
       held = true;
-      await untilQuiet(to, signal);
       let problem: unknown = null;
-      await deps.exclusively(async () => {
-        // It may have waited for something that changed what there is to switch.
-        if (signal.aborted) throw new Cancelled();
-        if (deps.part() !== part || deps.serviceOn(part) === to) throw new Cancelled();
-        cancelling = null;
-        change = { to, stage: "switching", work: 0, agents: 0 };
-        try {
-          await (to ? handToService(part, launcher!) : takeFromService(part));
-        } catch (error) {
-          problem = error;
-        }
-      });
+      /** Whether it came to it: false when something has begun since the wait. */
+      const attempt = async (): Promise<boolean> => {
+        let switched = false;
+        await deps.exclusively(async () => {
+          // It may have waited for something that changed what there is to switch, or that has begun since: boards the user
+          // brings into Cortex aren't held off as new work is.
+          const now = await look(part).catch(() => null);
+          if (signal.aborted) throw new Cancelled();
+          if (deps.part() !== part || deps.serviceOn(part) === to) throw new Cancelled();
+          if (now === null || now === "tooOld" || now.work > 0 || now.busy !== null) return;
+          switched = true;
+          cancelling = null;
+          change = { to, stage: "switching", ...NOTHING };
+          try {
+            await (to ? handToService(part, launcher!) : takeFromService(part));
+          } catch (error) {
+            problem = error;
+          }
+        });
+        return switched;
+      };
+      do await untilQuiet(part, to, signal);
+      while (!(await attempt()));
       if (problem !== null) throw problem;
-      return true;
+      return "on";
     } catch (error) {
-      if (!(error instanceof Cancelled)) {
-        failed = { to, why: messageOf(error) };
-        deps.onFailed(failed, asked);
-      }
-      return false;
+      if (error instanceof Cancelled) return signal.reason === "user" ? "cancelled" : "interrupted";
+      failed = { to, why: messageOf(error) };
+      deps.onFailed(failed, asked);
+      return "failed";
     } finally {
       if (held) await deps.release().catch(() => {});
       cancelling = null;
@@ -292,11 +308,12 @@ export function createKeepConnected(deps: KeepConnectedDeps): KeepConnected {
     await switchTo(part, on, true);
   }
 
-  async function turnOn(): Promise<boolean> {
-    const part = deps.offered ? deps.part() : null;
-    if (!part || change || asking || deps.unavailable() !== null) return false;
-    return deps.serviceOn(part) || switchTo(part, true, false);
+  async function turnOn(): Promise<TurnedOn> {
+    if (!deps.offered) return "failed";
+    const part = deps.part();
+    if (!part || change || asking || deps.unavailable() !== null) return "interrupted";
+    return deps.serviceOn(part) ? "on" : switchTo(part, true, false);
   }
 
-  return { read, set, turnOn, cancel: () => cancelling?.abort() };
+  return { read, set, turnOn, cancel: (by) => cancelling?.abort(by) };
 }

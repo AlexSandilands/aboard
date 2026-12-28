@@ -1,8 +1,11 @@
-import { SERVER_LAUNCHER_NAME, SYSTEMD_UNIT, ServiceSwitches, brandEnv } from "@repo/contracts";
+import { lstatSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BRAND, SERVER_LAUNCHER_NAME, SYSTEMD_UNIT, ServiceSwitches, brandEnv } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReleaseInstall } from "../releaseInstall.ts";
 import type { ServiceDeps } from "./cli.ts";
-import { keepConnected, type KeepConnectedDeps } from "./keepConnected.ts";
+import { defaultDeps, keepConnected, type KeepConnectedDeps } from "./keepConnected.ts";
 
 const HOME = "/home/u/runner";
 const CORTEX = "/home/u/cortex";
@@ -225,6 +228,9 @@ describe("switching the service off", () => {
       [computer(running(ON), { deps: { newer: (dir) => dir === HOME } }), "Update the app first"],
       [computer(running(ON), { deps: { updating: () => true } }), "being updated"],
       [computer({ ...running(ON), unit: 'ExecStart=x "--runner"' }), "earlier version"],
+      // Without the service, the app would start another machine, or a Cortex without these boards.
+      [computer(running(ON), { installed: { runner: "/srv/other" } }), "/srv/other"],
+      [computer(running(CORTEX_ON), { installed: { cortex: "/srv/cortex" } }), "/srv/cortex"],
     ];
     for (const [at, why] of cases) {
       const before = { ...at.now };
@@ -232,6 +238,12 @@ describe("switching the service off", () => {
       expect(await at.run("off")).toEqual({ ok: false, why: expect.stringContaining(why) });
       expect(at.now).toEqual(before);
     }
+  });
+
+  it("doesn't mind where the Cortex folder is that a runner alone never opens", async () => {
+    const { run, now } = computer(running(ON), { installed: { cortex: "/srv/cortex" } });
+    expect(await run("off")).toEqual({ ok: true });
+    expect(now.active).toBe(false);
   });
 
   it("goes on as it was when it can't be stopped, holds on to its data, or began to update itself", async () => {
@@ -255,5 +267,68 @@ describe("switching the service off", () => {
     await run("off");
     expect(await run("resume", "cortex")).toEqual({ ok: true });
     expect(now).toMatchObject({ active: true, enabled: true, switches: { cortex: true, now: [] } });
+  });
+});
+
+describe.skipIf(process.platform !== "linux")("what is compared on a real computer", () => {
+  let home: string;
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), `${BRAND.id}-keep-`));
+    // Every folder it works out is under this one.
+    vi.stubEnv("HOME", home);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  });
+  /** An installed service with these settings. */
+  const install = (settings: Record<string, string>) => {
+    const folder = join(home, ".config/systemd/user");
+    mkdirSync(folder, { recursive: true });
+    const lines = Object.entries(settings).map(([name, value]) => `Environment="${brandEnv(name)}=${value}"`);
+    writeFileSync(join(folder, SYSTEMD_UNIT), ["[Service]", ...lines, 'ExecStart="x" "--service"', ""].join("\n"));
+  };
+  /** As the app asks: with its own runner's folder, and Cortex's where it was given one. */
+  const asked = (over: NodeJS.ProcessEnv = {}) =>
+    defaultDeps({ PATH: "/usr/bin", [brandEnv("HOME")]: join(home, `.${BRAND.id}-runner`), ...over });
+
+  it("is the app's folders and the installed service's own", () => {
+    const usual = { runner: join(home, `.${BRAND.id}-runner`), cortex: join(home, `.${BRAND.id}-cortex`) };
+    expect(asked()).toMatchObject({ app: usual, installed: null });
+    install({});
+    expect(asked()).toMatchObject({ app: usual, installed: usual });
+    const moved = join(home, "data/cortex");
+    install({ CORTEX_HOME: moved });
+    expect(asked()).toMatchObject({ app: usual, installed: { ...usual, cortex: moved } });
+    // An app that was given a folder isn't taken for the service.
+    expect(asked({ [brandEnv("CORTEX_HOME")]: "/srv/app" })).toMatchObject({
+      app: { cortex: "/srv/app" },
+      installed: { cortex: moved },
+    });
+  });
+
+  it("leaves the libraries of an AppImage out of what the service and systemctl get", () => {
+    vi.stubEnv("LD_LIBRARY_PATH", "/tmp/.mount/usr/lib");
+    vi.stubEnv("PATH", process.env.PATH);
+    const { service } = asked({
+      APPDIR: "/tmp/.mount",
+      LD_LIBRARY_PATH: "/tmp/.mount/usr/lib",
+      PATH: "/tmp/.mount/usr/bin:/tmp/.mounted/bin:/usr/bin",
+    });
+    expect(service.env.PATH).toBe("/tmp/.mounted/bin:/usr/bin");
+    expect([service.env.LD_LIBRARY_PATH, process.env.LD_LIBRARY_PATH]).toEqual([undefined, undefined]);
+    expect(process.env.PATH).toBe("/tmp/.mounted/bin:/usr/bin");
+  });
+
+  it("links the user's command to the release, unless a program of theirs has the name", () => {
+    const command = join(home, ".local/bin", SERVER_LAUNCHER_NAME);
+    const { linkCommand } = asked();
+    linkCommand();
+    linkCommand();
+    expect(readlinkSync(command)).toContain(join("current", "bin", SERVER_LAUNCHER_NAME));
+    rmSync(command);
+    writeFileSync(command, "mine");
+    linkCommand();
+    expect(lstatSync(command).isFile()).toBe(true);
   });
 });
