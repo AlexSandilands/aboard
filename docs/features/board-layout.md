@@ -594,7 +594,7 @@ One icon left of the hand-off button says whether Sail starts the task and wheth
 | Sail starts it | Merges by itself | Icon |
 | --- | --- | --- |
 | no | no | Faint grey, only on a card that is pointed at or focused, like the priority star. Always there without a hover (touch) |
-| yes | no | The theme's accent (`text-primary`), blue in the standard theme |
+| yes | no | The theme's accent (`text-primary`), blue in the default theme |
 | yes | yes | The accent, with the booster lit orange where the tail was (`SailLitIcon`) |
 | no | yes | Faint grey, always there |
 

@@ -207,7 +207,7 @@ request. It offers **With the epic** and **Mockup first** instead.
 The spaceship beside a card's hand-off button shows both settings:
 
 - **Nothing**, until you point at the card: neither. It is then faint grey.
-- **In your theme's accent colour** (blue in the standard theme): Sail starts the task, and you merge it.
+- **In your theme's accent colour** (blue in the default theme): Sail starts the task, and you merge it.
 - **With its booster lit** in orange too: Sail starts it, and it merges without you.
 - **Faint grey**, without pointing at the card: it merges without you, but Sail doesn't start it.
 
