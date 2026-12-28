@@ -7,6 +7,7 @@ import { attentionDot, flattenGroups, groupsCount, isFolded, type ListGroups, ty
 import { ListEmpty } from "./ListEmpty";
 import { StatusTabs } from "./StatusTabs";
 import { LABELS_CELL, LIST_COLUMNS, TaskRow, WIDE_CELL } from "./TaskRow";
+import { useKeepFocus } from "./useKeepFocus";
 import { useListReveal } from "./useListReveal";
 
 /** The column header's height, which the sections' bars stick under, and a bar's. */
@@ -39,6 +40,7 @@ export function TaskTable({
   const setFolded = useListView((s) => s.setFolded);
   const compact = useListView((s) => s.compact);
   const scroller = useRef<HTMLDivElement>(null);
+  useKeepFocus(scroller);
   const tabs = useMemo(
     () => [
       { id: "all" as const, label: "All", count: groupsCount(groups), dot: attentionDot(flattenGroups(groups)) },
@@ -91,9 +93,7 @@ export function TaskTable({
           narrowed ? (
             <ListEmpty />
           ) : (
-            <p className="p-10 text-center text-sm text-muted-foreground">
-              Nothing in {TASK_STATUSES.find((s) => s.value === tab)?.label}
-            </p>
+            <p className="p-10 text-center text-sm text-muted-foreground">Nothing here</p>
           )
         ) : null}
         {empty && others.length === 0 ? null : (

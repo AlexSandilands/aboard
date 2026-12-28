@@ -1,4 +1,4 @@
-import { STATUS_LABELS, type Machine, type TaskSummary } from "@repo/contracts";
+import { STATUS_LABELS, taskLabel, type Machine, type TaskSummary } from "@repo/contracts";
 import { EllipsisIcon, GroupIcon, LockIcon } from "lucide-react";
 import { memo } from "react";
 import { ATTENTION_TONE, AttentionIcon } from "~/components/board/attention";
@@ -120,6 +120,7 @@ export const PhoneCard = memo(function PhoneCard({ task, showProject, showStatus
         </div>
         <button
           type="button"
+          data-row-title
           className="cursor-pointer rounded-sm text-start text-[17px]/snug font-medium outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Highlighted text={task.title} search={search} />
@@ -137,7 +138,7 @@ export const PhoneCard = memo(function PhoneCard({ task, showProject, showStatus
             ) : null}
           </div>
         ) : null}
-        {action ? <NeedButton action={action} /> : null}
+        {action ? <NeedButton task={task} action={action} /> : null}
         <More task={task} className="absolute top-0 right-0" />
       </div>
     </CardContextMenu>
@@ -170,6 +171,7 @@ export const PhoneRow = memo(function PhoneRow({ task, showProject, showStatus, 
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-2">
           <button
             type="button"
+            data-row-title
             className="min-w-0 cursor-pointer truncate rounded-sm text-start text-base font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Highlighted text={task.title} search={search} />
@@ -269,9 +271,14 @@ const ACTION_LABELS: Record<NeedAction["kind"], string> = {
 };
 
 /** The one thing to do about it, where the app has it. */
-function NeedButton({ action }: { action: NeedAction }) {
+function NeedButton({ task, action }: { task: TaskSummary; action: NeedAction }) {
   const label = ACTION_LABELS[action.kind];
-  const shape = { variant: "outline", size: "default", className: "mt-1.5 h-9.5 w-fit text-sm" } as const;
+  const shape = {
+    variant: "outline",
+    size: "default",
+    className: "mt-1.5 h-9.5 w-fit text-sm",
+    "aria-label": `${label}: ${taskLabel(task)}`,
+  } as const;
   if (action.kind === "pr")
     return (
       <Button

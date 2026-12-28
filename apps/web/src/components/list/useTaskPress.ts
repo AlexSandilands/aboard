@@ -1,4 +1,4 @@
-import type { MouseEvent, PointerEvent } from "react";
+import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import { useBoardContext } from "~/components/board/BoardContext";
 import { isPickClick, isWindowPress } from "~/components/board/boardSelection.logic";
 import { usePrefetchTaskDetail } from "~/state/queries";
@@ -22,6 +22,13 @@ export function useTaskPress(taskId: string) {
       useBoardPick.getState().clearPicked();
       // A key's click counts no presses.
       openTask(taskId, event.detail === 0 ? undefined : event);
+    },
+    // Browsers make no click of Ctrl+Enter.
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      if (event.key !== "Enter" || !isPickClick(event) || !(event.target as Element).closest("[data-row-title]"))
+        return;
+      event.preventDefault();
+      useBoardPick.getState().togglePicked(taskId);
     },
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
       if (!isPickClick(event)) prefetchDetail(taskId);

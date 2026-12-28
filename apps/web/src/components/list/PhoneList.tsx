@@ -7,6 +7,7 @@ import { attentionDot, flattenGroups, pageAt, type ListGroups } from "./list.log
 import { ListEmpty } from "./ListEmpty";
 import { PhoneCard, PhoneRow } from "./PhoneCard";
 import { StatusTabs } from "./StatusTabs";
+import { useKeepFocus } from "./useKeepFocus";
 import { useListReveal } from "./useListReveal";
 
 /** How long the pages must have kept still for a swipe to be over. Safari has no `scrollend` to say so. */
@@ -41,6 +42,7 @@ function Pages({ groups, others, narrowed, showProject, search }: PhoneListProps
   // The page that shows first, then the rest.
   const drawAll = useDeferredValue(true, false);
   const pages = useRef<HTMLDivElement>(null);
+  useKeepFocus(pages);
   /** Where a tap on a tab is scrolling to, so the pages it passes don't take the tab. */
   const heading = useRef<TaskStatus | null>(null);
   const width = useRef(0);
@@ -131,7 +133,7 @@ function Pages({ groups, others, narrowed, showProject, search }: PhoneListProps
         }}
         className="flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain bg-background surface-grain [scrollbar-width:none]"
       >
-        {TASK_STATUSES.map(({ value, label }) => (
+        {TASK_STATUSES.map(({ value }) => (
           <div
             key={value}
             id={panelId(value)}
@@ -143,9 +145,9 @@ function Pages({ groups, others, narrowed, showProject, search }: PhoneListProps
             {!drawAll && value !== page ? null : groups[value].length > 0 ? (
               <Tasks tasks={groups[value]} showProject={showProject} showStatus={false} search={search} />
             ) : narrowed ? (
-              <ListEmptyPage label={label} anywhere={STATUS_ORDER.some((status) => groups[status].length > 0)} />
+              <ListEmptyPage anywhere={STATUS_ORDER.some((status) => groups[status].length > 0)} />
             ) : (
-              <p className="p-10 text-center text-muted-foreground">Nothing in {label}</p>
+              <p className="p-10 text-center text-muted-foreground">Nothing here</p>
             )}
           </div>
         ))}
@@ -155,13 +157,14 @@ function Pages({ groups, others, narrowed, showProject, search }: PhoneListProps
 }
 
 /** An empty page of a narrowed list: the filters' doing only where no page has anything. */
-function ListEmptyPage({ label, anywhere }: { label: string; anywhere: boolean }) {
-  return anywhere ? <p className="p-10 text-center text-muted-foreground">Nothing in {label}</p> : <ListEmpty />;
+function ListEmptyPage({ anywhere }: { anywhere: boolean }) {
+  return anywhere ? <p className="p-10 text-center text-muted-foreground">Nothing here</p> : <ListEmpty />;
 }
 
 /** What a search finds, of every status in one list: it would be a guess which page to look on. */
 function Results({ groups, others, showProject, search }: PhoneListProps) {
   const box = useRef<HTMLDivElement>(null);
+  useKeepFocus(box);
   const found = useMemo(() => flattenGroups(groups), [groups]);
   useListReveal({
     groups,

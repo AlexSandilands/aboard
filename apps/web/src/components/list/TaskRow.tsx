@@ -179,7 +179,12 @@ export const TaskRow = memo(function TaskRow({
         </div>
         <div role="cell" className={cn("flex min-w-0 items-center gap-2 pe-3 text-xs", WIDE_CELL)}>
           {now ? <NowMark now={now} /> : null}
-          {now?.kind !== "attention" && task.status === "done" ? <ResolutionChip task={task} /> : null}
+          {now?.kind !== "attention" && task.status === "done" ? (
+            // As a button, for the task that resolved it, it has padding that would set it off from the column.
+            <span className={cn("flex min-w-0", task.resolvedBy && "-ms-1")}>
+              <ResolutionChip task={task} />
+            </span>
+          ) : null}
           {task.dueDate && task.status !== "done" ? <DueChip dueDate={task.dueDate} /> : null}
         </div>
         <div role="cell" className={cn("flex min-w-0 items-center gap-1 overflow-hidden pe-2", LABELS_CELL)}>
