@@ -4,8 +4,11 @@ import type { AttentionReason, Project, TaskSummary } from "@repo/contracts";
 import { memo, useMemo, useState } from "react";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-header";
-import { SidebarGroup } from "~/components/ui/sidebar";
+import { SailIcon } from "~/components/sail/SailIcon";
+import { tasksToStart, waitingTitle } from "~/components/sail/startTasks.logic";
+import { SidebarGroup, useSidebar } from "~/components/ui/sidebar";
 import { cn } from "~/lib/utils";
+import { useDialogs } from "~/state/ui";
 import { AttentionIcon, ATTENTION_TONE } from "~/components/board/attention";
 import {
   attentionDetail,
@@ -18,7 +21,8 @@ import { useOpenTask, useSelectedTaskId } from "~/components/board/boardNavigati
 
 /**
  * "Needs attention": every task with an attention reason, errors first, with tasks sharing a waiting or failed T3
- * thread (a bulk planning session) collapsed into one row. Hidden when empty.
+ * thread (a bulk planning session) collapsed into one row. The tasks that wait for a yes to start are one row above them.
+ * Hidden when empty.
  */
 export function AttentionSection({
   tasks,
@@ -29,22 +33,24 @@ export function AttentionSection({
 }) {
   const [expanded, setExpanded] = useState(true);
   const items = useMemo(() => attentionItems(tasks), [tasks]);
+  const waiting = useMemo(() => tasksToStart(tasks).length, [tasks]);
   const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   const selectedTaskId = useSelectedTaskId();
   const openTask = useOpenTask();
-  if (items.length === 0) return null;
+  if (items.length === 0 && waiting === 0) return null;
 
   return (
     <SidebarGroup>
       <CollapsibleSectionHeader
         expanded={expanded}
         onClick={() => setExpanded((value) => !value)}
-        accessory={<span className="shrink-0 text-2xs tabular-nums">{items.length}</span>}
+        accessory={<span className="shrink-0 text-2xs tabular-nums">{items.length + (waiting > 0 ? 1 : 0)}</span>}
       >
         Needs attention
       </CollapsibleSectionHeader>
       {expanded ? (
         <ul className="flex flex-col">
+          {waiting > 0 ? <StartTasksRow waiting={waiting} /> : null}
           {items.map((item) =>
             item.type === "thread" ? (
               <ThreadAttentionRow
@@ -68,6 +74,34 @@ export function AttentionSection({
         </ul>
       ) : null}
     </SidebarGroup>
+  );
+}
+
+/** The tasks Sail is on for that wait for the owner's yes: one row however many, which opens "Start these tasks?". */
+function StartTasksRow({ waiting }: { waiting: number }) {
+  const { setOpenMobile } = useSidebar();
+  return (
+    <li className="list-none py-0.5">
+      <button
+        type="button"
+        className="w-full cursor-pointer rounded-md px-(--sidebar-row-content-inset) py-(--sidebar-content-inset) text-left outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        onClick={() => {
+          // On a narrow window the sidebar is a sheet, which would cover a task opened from the window.
+          setOpenMobile(false);
+          useDialogs.getState().openStartTasks();
+        }}
+      >
+        <span className="flex h-5 min-w-0 items-center gap-1.5 text-xs font-medium">
+          <SailIcon className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate text-secondary-label">Sail</span>
+          <span className={cn("inline-flex shrink-0 items-center gap-1", ATTENTION_TONE.warning)}>
+            <AttentionIcon severity="warning" className="size-4" />
+            Needs approval
+          </span>
+        </span>
+        <span className="mt-1 block text-sm text-secondary-label/90">{waitingTitle(waiting)}</span>
+      </button>
+    </li>
   );
 }
 

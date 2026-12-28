@@ -152,6 +152,7 @@ files under each app.
 - [0050 The boards of a server share one set of settings](decisions/0050-the-boards-of-a-server-share-one-set-of-settings.md)
 - [0051 One permission says which of the owner's devices manage Cortex](decisions/0051-one-permission-says-which-devices-manage-cortex.md)
 - [0052 Cortex has one backup for all its boards](decisions/0052-cortex-has-one-backup-for-all-its-boards.md)
+- [0053 One yes on the board starts all the tasks an agent flagged](decisions/0053-one-yes-starts-the-tasks-an-agent-flagged.md)
 
 ### Reference
 

@@ -8,6 +8,8 @@ import {
   popupsView,
   groupsPresent,
   newAsks,
+  notificationTarget,
+  poppedUp,
   reduceTabs,
   withCreated,
   type DeliveryContext,
@@ -41,6 +43,28 @@ describe("the cached inbox", () => {
     expect(next.items).toHaveLength(100);
     expect(next.items[0]!.id).toBe("new");
     expect(next.unread).toBe(101);
+  });
+});
+
+describe("opening one", () => {
+  it("leads to its task, else to what it is about", () => {
+    const target = (kind: InboxNotification["kind"], taskId: string | null = null) =>
+      notificationTarget({ kind, taskId });
+    expect(target("sail_failed", "t1")).toEqual({ open: "task", taskId: "t1" });
+    expect(target("start_request")).toEqual({ open: "start_tasks" });
+    expect(target("automation_draft")).toEqual({ open: "settings", target: "sail.automations.needs-you" });
+    expect(target("backup_notice")).toEqual({ open: "settings", target: "backups" });
+    expect(target("sail_failed")).toBeNull();
+  });
+
+  it("from its pop-up works for one the cached inbox doesn't hold, by the answer to marking it read", async () => {
+    const asked = note("old", { kind: "start_request", taskId: null });
+    const others = Array.from({ length: 100 }, (_, i) => note(`n${i}`));
+    expect(await poppedUp("old", undefined, Promise.resolve(asked))).toBe(asked);
+    expect(await poppedUp("old", others, Promise.resolve(asked))).toBe(asked);
+    const offline = () => Promise.reject(new Error("offline"));
+    expect(await poppedUp("old", [asked], offline())).toBe(asked);
+    expect(await poppedUp("old", others, offline())).toBeNull();
   });
 });
 

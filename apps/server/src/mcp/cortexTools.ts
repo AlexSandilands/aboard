@@ -21,10 +21,11 @@ export const CORTEX_INSTRUCTIONS =
   "is one made through the runner inside the board on their own computer. The user sets what becomes of " +
   "each other machine's tasks under \"Tasks its agents create\", in its settings on Settings' Cortex page: on Wait for " +
   'me, the default, they say "Approval: needed" until the user turns Sail on for one, moves ' +
-  "it to Planned or starts a thread on it from its hand-off menu on the board, or tells their connector yes; on Go to " +
+  "it to Planned or starts a thread on it from its hand-off menu on the board, or tells their connector yes, or says " +
+  "yes on the board to the planned ones you flagged for Sail, all at once from the top of Needs attention; on Go to " +
   "Backlog they are approved and land in Backlog, but nothing starts on one until the user moves it to Planned or " +
   "starts it, which only they can do; on Can start by themselves they are " +
-  "approved and land where they would. Never turn Sail on for a task unless the user told you to. Creating a " +
+  "approved and land where they would. Never turn Sail on for a task unless the user told you to; that approves nothing by itself. Creating a " +
   'task needs no approval; pass cameFrom: "email" for one made from an email. Until an approved task starts, a change to its ' +
   "title, description, plan, project, target branch or machine by anyone but the user (or the machine whose trust approved it) " +
   "cancels the approval, so don't make one they haven't asked for. What answers NEEDS_APPROVAL waits for the user: tell them, and don't start the work another way.\n" +

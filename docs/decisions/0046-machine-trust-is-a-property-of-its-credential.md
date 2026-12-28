@@ -9,6 +9,8 @@ Status: Accepted. Amended by #421 and recorded by #425:
   owner's browser does. The MCP tools `update_task` and `move_task` send no such version, so an agent's flag or move
   approves nothing on any sign-in; the owner's own browser is what approves this way.
 
+[0053](0053-one-yes-starts-the-tasks-an-agent-flagged.md) adds one window where the owner says yes to every flagged task that waits.
+
 Amends [0030](0030-the-owner-approves-what-others-add.md): its rejected "approve a source once" now holds for a machine the owner
 picks, and turning Sail on or moving a task to Planned approves it as a start does. Corrects
 [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md), which said every caller on this computer is

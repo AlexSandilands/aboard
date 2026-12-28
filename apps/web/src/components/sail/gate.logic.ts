@@ -1,12 +1,20 @@
-import { approvalText, awaitsGo, originText, type TaskGate, type TaskStatus, type TaskSummary } from "@repo/contracts";
+import {
+  approvalText,
+  awaitsGo,
+  originText,
+  waitsToStart,
+  type TaskGate,
+  type TaskStatus,
+  type TaskSummary,
+} from "@repo/contracts";
 
 /**
  * Where a task stands at the approval gate (docs/features/cortex.md#approval), for its Sail
  * section. `at` is when it was approved, and `go` what an approved task still waits for.
  */
 export type GateNotice =
-  | { needed: true; text: string }
-  | { needed: false; text: string; at: string; go: string | null };
+  /** `listed`: it is one of the tasks "Start these tasks?" lists, which its section links to. */
+  { needed: true; text: string; listed: boolean } | { needed: false; text: string; at: string; go: string | null };
 
 const pastPlanned = (status: TaskStatus | undefined): boolean => status === "in_progress" || status === "review";
 
@@ -14,11 +22,14 @@ const pastPlanned = (status: TaskStatus | undefined): boolean => status === "in_
  * How the owner approves it. There is no Approve button: turning Sail on, moving it to Planned and starting it approve
  * the task as it is then. One already flagged or in Planned was flagged or moved by someone else, or changed since.
  */
-function howToApprove(task: { sail?: boolean | null; status?: TaskStatus }): string {
+function howToApprove(task: { sail?: boolean | null; status?: TaskStatus }, listed: boolean): string {
   const past = pastPlanned(task.status);
   const wait = past
     ? "Nothing starts on it, and Sail doesn't merge it, until you approve it"
     : "Nothing starts on it until you approve it";
+  if (listed) {
+    return `${wait}. Sail is on for it, but that didn't approve it: someone else turned it on, or it changed since you did. Say yes to it with the others that wait, or start a thread from the hand-off menu.`;
+  }
   if (task.sail === true) {
     return `${wait}. Sail is on for it, but that didn't approve it: someone else turned it on, or it changed since you did. Turn Sail off and on again, or start a thread from the hand-off menu.`;
   }
@@ -51,11 +62,15 @@ function addedBy({ origin, approval }: TaskGate): string {
 
 /** What the Sail section says about the gate: nothing on a board without one, or for a task it doesn't hold. */
 export function gateNotice(
-  task: Pick<TaskSummary, "kind" | "manual" | "gate"> & Partial<Pick<TaskSummary, "sail" | "status">>,
+  task: Pick<TaskSummary, "kind" | "manual" | "gate"> & Partial<Pick<TaskSummary, "sail" | "status" | "archivedAt">>,
 ): GateNotice | null {
   const gate = task.gate;
   if (!gate || task.kind === "epic" || task.manual) return null;
-  if (gate.needed) return { needed: true, text: `${addedBy(gate)} ${howToApprove(task)}` };
+  if (gate.needed) {
+    const { sail = null, status = "backlog", archivedAt = null } = task;
+    const listed = waitsToStart({ ...task, sail, status, archivedAt });
+    return { needed: true, text: `${addedBy(gate)} ${howToApprove(task, listed)}`, listed };
+  }
   if (!gate.approval) return null;
   // A task approved as the owner made it says where it came from in the approval itself.
   const added = gate.origin && gate.approval.how !== "own" ? `Added by ${originText(gate.origin)}. ` : "";

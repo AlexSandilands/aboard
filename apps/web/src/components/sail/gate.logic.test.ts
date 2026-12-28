@@ -27,6 +27,7 @@ describe("gateNotice", () => {
     expect(notice({ origin: origin(), approval: null, needed: true, version: "v1" })).toEqual({
       needed: true,
       text: "Added by the agent or app laptop. Nothing starts on it until you approve it: turn Sail on for it, move it to Planned, or start a thread from the hand-off menu.",
+      listed: false,
     });
     const text = (from: TaskGate["origin"]) =>
       notice({ origin: from, approval: null, needed: true, version: "v1" })?.text;
@@ -42,9 +43,18 @@ describe("gateNotice", () => {
 
   it("says a flag or a move that didn't approve it, and what does", () => {
     const waiting = { origin: origin(), approval: null, needed: true, version: "v1" };
-    const flagged = notice(waiting, { sail: true, status: "planned" })?.text;
-    expect(flagged).toContain("Sail is on for it, but that didn't approve it");
-    expect(flagged).toContain("Turn Sail off and on again");
+    // It is in the list the owner says yes to, which its section links to.
+    const flagged = notice(waiting, { sail: true, status: "planned" });
+    expect(flagged).toMatchObject({ needed: true, listed: true });
+    expect(flagged?.text).toContain("Sail is on for it, but that didn't approve it");
+    expect(flagged?.text).toContain("Say yes to it with the others that wait");
+    expect(flagged?.text).not.toContain("off and on again");
+    // Before it is planned, or once an agent took it further, it isn't.
+    for (const status of ["backlog", "in_progress"] as const) {
+      const elsewhere = notice(waiting, { sail: true, status });
+      expect(elsewhere).toMatchObject({ listed: false });
+      expect(elsewhere?.text).toContain("Turn Sail off and on again");
+    }
     const planned = notice(waiting, { sail: null, status: "planned" })?.text;
     expect(planned).toContain("It is in Planned, but that didn't approve it");
     expect(planned).toContain("Turn Sail on for it");

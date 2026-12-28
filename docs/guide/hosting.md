@@ -485,14 +485,30 @@ you [trust the machine](#trusting-a-machine).
   **New T3 Code thread** in its hand-off menu, which approves and starts it in one go. There is no separate Approve button.
 - What you approve is the task as you see it. If an agent changes it while you have it open, a start is refused, so you
   can read the change first; Sail turns on or the card moves all the same, and the task keeps waiting, which its Sail
-  section says. Turn Sail off and on again to approve what it says now.
-- Sail turned on by an agent approves nothing, and neither does a move an agent made.
+  section says.
+- Sail turned on by an agent approves nothing, and neither does a move an agent made. It asks you: see
+  [several at once](#saying-yes-to-several-at-once).
 - Only you start a thread on a task. An agent with a credential can't, even on a task you approved.
 - Only you change the board's settings, Sail, the machines and a project's settings. An agent can read them.
 - If an agent changes the title, description, plan, project, target branch or machine before the task starts, it needs your approval again.
   Your own changes keep it, and once work has started nothing takes it back.
 
 Tasks that were on the server before it had approvals count as approved.
+
+### Saying yes to several at once
+
+Tell your agent in chat which tasks Sail may start. It turns Sail on for them, and the board asks you once for all of
+them: a notification, and one row at the top of **Needs attention**, on your computer or your phone. Both open **Start these tasks?**.
+
+- Each task is ticked, with where it came from, the machine it runs on, and whether Sail may merge it or you do. Click a title to read the
+  task first.
+- **Start 19 tasks** says yes to the ticked ones as you see them there. Sail then starts them as it has room, if
+  [Start planned tasks](sail.md#start-planned-tasks) is on for them.
+- A task that changes while the window is open is marked **Changed** and loses its tick, so read it again before you tick it.
+- What you untick stays in the list. **Don't start these** turns Sail off for the ticked ones.
+
+Only tasks in **Planned** are listed. The list also has tasks you said yes to that an agent changed since. An agent can't say yes for you, whatever
+it tells the board.
 
 ### Trusting a machine
 
