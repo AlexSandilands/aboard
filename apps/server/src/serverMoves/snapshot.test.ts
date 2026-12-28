@@ -8,6 +8,7 @@ import { migrationNames } from "../db/database.ts";
 import { SERVER_SCHEMA_VERSION } from "../db/serverDatabase.ts";
 import { boardsServer, stopServers } from "../test/boards.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
+import { DISK_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { assemble, makeSnapshot, readPart, sourceOf, stillMissing, writePart } from "./snapshot.ts";
 import { checkStaged } from "./staged.ts";
 
@@ -62,7 +63,7 @@ async function snapshotOfTwoBoards() {
   return { s, manifest, send };
 }
 
-describe("a server move's copy", () => {
+describe("a server move's copy", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("names every database, instance id and image of both boards, with their counts", async () => {
     const { manifest } = await snapshotOfTwoBoards();
     const paths = manifest.files.map((f) => f.path);

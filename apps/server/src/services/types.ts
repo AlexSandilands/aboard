@@ -211,7 +211,17 @@ export interface ProjectsService {
    * lets them through again. The move writes past it.
    */
   lockForMove(id: string, why: string | null): void;
+  /** Why it, or a task of it, is on its way to another board; null when neither is. */
   lockedForMove(id: string): string | null;
+  /** Whether the whole project is on its way, so nothing can be put into it: it can when only tasks of it are. */
+  movingAway(id: string): boolean;
+  /**
+   * While single tasks move to another board (ADR 0059), every change to them is refused with `why`, their trash, purge
+   * and move to another project too; null, for the same move, lets them through again. The move writes past it.
+   */
+  lockTasksForMove(moveId: string, taskIds: Iterable<string>, why: string | null): void;
+  /** Why the task is on its way to another board, with its project or without; null when it isn't. */
+  taskLockedForMove(id: string): string | null;
   /**
    * Finds a project by id, workspace path or repository. With autoCreate, an unknown path creates a project (title =
    * folder name) and a match on an archived project unarchives it. On Cortex the id, the repository, or a path with the
@@ -325,6 +335,11 @@ export interface TasksService {
   lastActivityAt(id: string, exceptActors: string | readonly string[]): string | null;
   /** Accepts a uuid, "#42" or "42", and a machine-numbered task's "#E7" or "E7" in any case. */
   resolveId(ref: string): string;
+  /**
+   * Brings the epics up to date with the tasks they have, after tasks of theirs left the board outside a write of the
+   * services (a move to another board); every epic when `ids` is left out.
+   */
+  syncEpics(actor: string, ids?: readonly string[]): void;
   /**
    * Lands in "planned" when `plan` is given (with ≥1 step), else "backlog". Appends to the end of the column.
    * With `sourceUrl` (a ticket key or URL, or a GitHub issue or milestone URL) the task is titled and linked after the issue and

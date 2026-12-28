@@ -13,6 +13,7 @@ import {
   bulkMove,
   bulkPriority,
   bulkSummary,
+  bulkToBoard,
   bulkWontDo,
   isBulkMenu,
   pickedTasks,
@@ -95,6 +96,12 @@ describe("bulk priority, close and archive", () => {
   it("changes only open tasks whose priority differs", () => {
     expect(bulkPriority(tasks, true).map((t) => t.number)).toEqual([2]);
     expect(bulkPriority(tasks, false).map((t) => t.number)).toEqual([1]);
+  });
+
+  it("moves tasks to another board, and counts the epics and archived cards that stay", () => {
+    expect(bulkToBoard(tasks).tasks.map((t) => t.number)).toEqual([1, 2]);
+    expect(bulkToBoard(tasks).skipped).toBe(2);
+    expect(bulkToBoard([tasks[2]!])).toEqual({ tasks: [], skipped: 1 });
   });
 
   it("closes tasks, never epics, and leaves Won't do ones alone", () => {

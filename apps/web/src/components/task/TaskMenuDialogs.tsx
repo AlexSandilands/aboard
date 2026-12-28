@@ -1,8 +1,9 @@
 import { taskLabel } from "@repo/contracts";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { Switch } from "~/components/ui/switch";
 import { toastManager } from "~/components/ui/toast";
+import { useBoards } from "~/state/boards";
 import { useDeleteTasks, useResolveTask, useRestoreTasks } from "~/state/mutations";
 import { useSettings, useTaskDetail } from "~/state/queries";
 import { useDialogs, type DeletableTask } from "~/state/ui";
@@ -10,6 +11,9 @@ import { CloseTaskDialog } from "./CloseTaskDialog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { closeEpicConfirmText } from "./resolution.logic";
 import { deleteConfirmText, deletedToastTitle, epicTasksLabel } from "./deleteTasks.logic";
+
+// Opened rarely, and never on a server with one board.
+const MoveTasksDialog = lazy(() => import("./MoveTasksDialog").then((module) => ({ default: module.MoveTasksDialog })));
 
 /**
  * The dialogs a task's menu opens: the panel's More menu and the card context menu both close when an item is
@@ -33,7 +37,20 @@ export function TaskMenuDialogs() {
       />
       <CloseEpicDialog />
       <DeleteTasksDialog open={deleting !== null} tasks={shown?.tasks ?? []} onDeleted={shown?.onDeleted} />
+      <MoveTasks />
     </>
+  );
+}
+
+/** Kept here, not in the panel or the menu, so it still says where the tasks went once they have left the board. */
+function MoveTasks() {
+  const moving = useDialogs((s) => s.moveTasks);
+  const list = useBoards().data;
+  if (!moving || !list) return null;
+  return (
+    <Suspense fallback={null}>
+      <MoveTasksDialog moving={moving} list={list} onClose={() => useDialogs.getState().closeMoveTasks()} />
+    </Suspense>
   );
 }
 

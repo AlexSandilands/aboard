@@ -29,7 +29,8 @@ The first board's database keeps a copy of the devices and the settings of `SERV
 (`boards/mirror.ts`). The copy also notes what it held, so the next start can tell what an older version changed.
 
 A project moves from one board to another whole, with its tasks, and the board it leaves keeps a pointer per task
-([Moving a project](project-moves.md), ADR 0040). It is the one thing that writes to two boards.
+([Moving a project](project-moves.md), ADR 0040). Tasks can move without their project too, into one the other board has
+([Moving single tasks](project-moves.md#moving-single-tasks), ADR 0059). These moves are the one thing that writes to two boards.
 
 ### What the boards share
 

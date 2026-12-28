@@ -194,6 +194,20 @@ describe("scopes", () => {
     expect(runs("noop")).toHaveLength(1);
     expect(s.tasks.summary(task.id).labels).toEqual(["mine"]);
   });
+
+  it("leaves a task on its way to another board alone, for whichever board has it afterwards", async () => {
+    const { s, engine, project, task, runs } = setup();
+    const stays = s.tasks.create({ projectId: project.id, title: "Stays", plan });
+    s.sail.setScope("board", null, "noop", { mode: "on" });
+    s.projects.lockTasksForMove("move", [task.id], "It is moving");
+    await settle(engine);
+    expect(runs("noop").map((r) => r.taskId)).toEqual([stays.id]);
+
+    // Nothing was recorded, so it is still acted on when the move didn't happen.
+    s.projects.lockTasksForMove("move", [task.id], null);
+    await settle(engine);
+    expect(runs("noop").map((r) => r.taskId)).toContain(task.id);
+  });
 });
 
 describe("auto-pause", () => {

@@ -37,8 +37,8 @@ skills.json          the skills, the user's and those automations brought (optio
 suggestions.json     suggested changes to prompts and skills, open and decided (optional: absent before them)
 transfers.json       tasks this board moved in from other machines, while that could be done (optional)
 applied-transfers.json  other boards' moves of this board's tasks that it has acted on (optional, likewise)
-project-moves.json   this board's side of each project that moved to or from it (optional: absent before project moves)
-moved-tasks.json     a pointer for each task that moved away with its project (optional, likewise)
+project-moves.json   this board's side of each project, or set of tasks, that moved to or from it (optional: absent before project moves)
+moved-tasks.json     a pointer for each task that moved away (optional, likewise)
 tasks/2026-10/task-42.json   one task with its phases, steps, links, attachment rows, labels, reviews, findings and dismissed flags
 attachments/<task id>/<id>.png   the task's pasted images (see attachments.md)
 events/2026-10.json          the Logbook for the month the events happened
@@ -435,7 +435,7 @@ Settings → Backups (`BackupsPage.tsx`) is the same on every board, and works o
 
 ### Moving a project to another board
 
-A project that moved to another board of the server ([Moving a project](project-moves.md)) leaves a pointer per task on
+A project, or a task by itself, that moved to another board of the server ([Moving a project](project-moves.md)) leaves a pointer per task on
 the board it left (`moved_tasks`). The pointers and each board's record of its moves (`project_moves`) are in the dump
 and come back with a restore of the board, so old numbers still lead to the tasks.
 
@@ -457,8 +457,8 @@ A backup from before the move still holds the project's tasks:
 
 Until this version, a board could take tasks over from another machine's backup in a shared repository, and that machine then
 archived its copies. That is gone: a machine has no board of its own
-([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)), and a project moves between boards
-[whole](project-moves.md). What it left is kept: a card's "Moved to desktop #57" (`moved_to_json`), and the records
+([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)), and a project or its tasks move between boards
+[at once](project-moves.md). What it left is kept: a card's "Moved to desktop #57" (`moved_to_json`), and the records
 (`task_transfers`, `applied_transfers`), which stay in the dump so that older backups load and compare as before.
 
 ### The copy an update makes

@@ -1,9 +1,11 @@
+import { taskLabel, type LostLink } from "@repo/contracts";
 import type { SQLInputValue } from "node:sqlite";
 import type { Db } from "../db/database.ts";
 import { AppError } from "../errors.ts";
 
-// Reads everything of one project that a move takes along (ADR 0040), as the database has it. What the other board does
-// with it (numbers, a project already there, switches off) is decided by `plan.ts`.
+// Reads everything a move takes along, as the database has it: one project with its tasks (ADR 0040), or a set of tasks
+// without their projects (ADR 0059). What the other board does with it (numbers, a project already there, switches off)
+// is decided by `plan.ts`.
 
 /** A row as SQLite gives it: the tables a move reads hold no blobs. */
 export type Row = Record<string, string | number | null>;
@@ -41,16 +43,21 @@ export const MOVED_TABLES = [
 ] as const;
 export type MovedTable = (typeof MOVED_TABLES)[number];
 
-/** A blocks or closed-by link between a task that moves and one that stays. */
+/** A link between a task that moves and one that stays: blocks, closed by, or the epic it is in. */
 export interface CrossLink {
-  kind: "blocks" | "blocked-by" | "closed-by" | "closes";
+  kind: LostLink["kind"];
   /** The task that moves, and the one that stays. */
   taskId: string;
   otherId: string;
 }
 
-export interface ProjectRows {
-  project: Row;
+export interface MovingRows {
+  /** Whether a project moves with all of its tasks; else single tasks do, and their projects stay. */
+  whole: boolean;
+  /** The project that moves, or those the tasks come from. */
+  projects: Row[];
+  /** What moves, as messages and records name it: the project's title, `#12 Title`, or `3 tasks`. */
+  title: string;
   taskIds: ReadonlySet<string>;
   rows: Record<MovedTable, Row[]>;
   /** Label colours of its tasks' labels. */
@@ -64,10 +71,83 @@ const all = (db: Db, sql: string, ...params: SQLInputValue[]): Row[] => db.prepa
 const IN = "IN (SELECT value FROM json_each(?))";
 
 /** Reads the project `projectId` of `db` and all that is its, in one read. Throws NOT_FOUND for no such project. */
-export function collectProject(db: Db, projectId: string): ProjectRows {
+export function collectProject(db: Db, projectId: string): MovingRows {
   const project = db.prepare("SELECT * FROM projects WHERE id = ?").get(projectId) as Row | undefined;
   if (!project) throw new AppError("NOT_FOUND", `There's no project ${projectId} on this board`);
   const tasks = all(db, "SELECT * FROM tasks WHERE project_id = ? ORDER BY number_prefix, number", projectId);
+  const T = JSON.stringify(tasks.map((t) => String(t.id)));
+  const own = (table: string, order: string) =>
+    all(db, `SELECT * FROM ${table} WHERE project_id = ? ORDER BY ${order}`, projectId);
+  const { rows, ...rest } = collectOf(
+    db,
+    tasks,
+    all(
+      db,
+      `SELECT * FROM sail_runs WHERE task_id ${IN} OR (task_id IS NULL AND project_id = ?) ORDER BY created_at, id`,
+      T,
+      projectId,
+    ),
+  );
+  return {
+    whole: true,
+    projects: [project],
+    title: String(project.title),
+    ...rest,
+    rows: {
+      ...rows,
+      projects: [project],
+      sail_recurring: own("sail_recurring", "created_at, id"),
+      sail_settings: all(
+        db,
+        `SELECT * FROM sail_settings WHERE (scope_kind = 'project' AND scope_id = ?) OR (scope_kind = 'epic' AND scope_id ${IN})
+         ORDER BY scope_kind, scope_id, automation`,
+        projectId,
+        T,
+      ),
+      sail_auto_pauses: own("sail_auto_pauses", "automation"),
+      sail_machines: own("sail_machines", "automation"),
+      sail_work: own("sail_work", "automation"),
+      repo_pr_reviews: own("repo_pr_reviews", "host, repo, number"),
+    },
+  };
+}
+
+/**
+ * Reads the tasks `ids` of `db` that are there, the trash's too, and all that is theirs. What is their projects' stays:
+ * recurring tasks, Sail switches, pauses and machines, runs without a task, and what Review PRs knows of its pull
+ * requests, which it goes on reviewing there.
+ */
+export function collectTasks(db: Db, ids: readonly string[]): MovingRows {
+  const tasks = all(
+    db,
+    `SELECT * FROM tasks WHERE id ${IN} ORDER BY number_prefix, number`,
+    JSON.stringify([...new Set(ids)]),
+  );
+  const T = JSON.stringify(tasks.map((t) => String(t.id)));
+  const own = collectOf(db, tasks, all(db, `SELECT * FROM sail_runs WHERE task_id ${IN} ORDER BY created_at, id`, T));
+  const [only] = tasks;
+  return {
+    whole: false,
+    projects: all(
+      db,
+      `SELECT * FROM projects WHERE id ${IN} ORDER BY position, id`,
+      JSON.stringify([...new Set(tasks.map((t) => String(t.project_id)))]),
+    ),
+    title: tasks.length === 1 ? named(only!) : `${tasks.length} tasks`,
+    ...own,
+  };
+}
+
+/** `#12 Title`. */
+export const named = (row: Row): string =>
+  `${taskLabel({ number: Number(row.number), numberPrefix: String(row.number_prefix ?? "") })} ${String(row.title)}`;
+
+/** What is the tasks' own, whatever moves with them: a table no task has rows in is empty. */
+function collectOf(
+  db: Db,
+  tasks: Row[],
+  runs: Row[],
+): Pick<MovingRows, "taskIds" | "rows" | "labelColors" | "crossLinks"> {
   const ids = tasks.map((t) => String(t.id));
   const taskIds = new Set(ids);
   const T = JSON.stringify(ids);
@@ -81,6 +161,11 @@ export function collectProject(db: Db, projectId: string): ProjectRows {
     T,
   );
   const crossLinks: CrossLink[] = [];
+  for (const t of tasks) {
+    const epic = t.parent_id;
+    if (typeof epic === "string" && !taskIds.has(epic))
+      crossLinks.push({ kind: "epic", taskId: String(t.id), otherId: epic });
+  }
   for (const r of relations) {
     const blocker = String(r.blocker_id);
     const blocked = String(r.blocked_id);
@@ -95,37 +180,23 @@ export function collectProject(db: Db, projectId: string): ProjectRows {
     if (typeof by === "string" && !taskIds.has(by))
       crossLinks.push({ kind: "closed-by", taskId: String(t.id), otherId: by });
   }
+  // Every task that stays, one of the same project too when that stays.
   for (const other of all(
     db,
-    `SELECT id, resolved_by_task_id FROM tasks WHERE resolved_by_task_id ${IN} AND project_id <> ?`,
+    `SELECT id, resolved_by_task_id FROM tasks WHERE resolved_by_task_id ${IN} AND id NOT ${IN} ORDER BY number_prefix, number`,
     T,
-    projectId,
+    T,
   )) {
     crossLinks.push({ kind: "closes", taskId: String(other.resolved_by_task_id), otherId: String(other.id) });
   }
 
-  const runs = all(
-    db,
-    `SELECT * FROM sail_runs WHERE task_id ${IN} OR (task_id IS NULL AND project_id = ?) ORDER BY created_at, id`,
-    T,
-    projectId,
-  );
   const usage = usageOf(db, taskIds, runs);
-  const recurring = all(db, "SELECT * FROM sail_recurring WHERE project_id = ? ORDER BY created_at, id", projectId);
-  const switches = all(
-    db,
-    `SELECT * FROM sail_settings WHERE (scope_kind = 'project' AND scope_id = ?) OR (scope_kind = 'epic' AND scope_id ${IN})
-     ORDER BY scope_kind, scope_id, automation`,
-    projectId,
-    T,
-  );
   const labels = byTask("task_labels", "task_id, label");
 
   return {
-    project,
     taskIds,
     rows: {
-      projects: [project],
+      projects: [],
       tasks,
       task_relations: relations.filter((r) => taskIds.has(String(r.blocker_id)) && taskIds.has(String(r.blocked_id))),
       plan_phases: byTask("plan_phases", "task_id, position, id"),
@@ -140,17 +211,13 @@ export function collectProject(db: Db, projectId: string): ProjectRows {
       notifications: byTask("notifications", "created_at, id"),
       task_imports: byTask("task_imports", "task_id"),
       task_session_requests: byTask("task_session_requests", "created_at, id"),
-      sail_recurring: recurring,
-      sail_settings: switches,
+      sail_recurring: [],
+      sail_settings: [],
       sail_runs: runs,
-      sail_auto_pauses: all(db, "SELECT * FROM sail_auto_pauses WHERE project_id = ? ORDER BY automation", projectId),
-      sail_machines: all(db, "SELECT * FROM sail_machines WHERE project_id = ? ORDER BY automation", projectId),
-      sail_work: all(db, "SELECT * FROM sail_work WHERE project_id = ? ORDER BY automation", projectId),
-      repo_pr_reviews: all(
-        db,
-        "SELECT * FROM repo_pr_reviews WHERE project_id = ? ORDER BY host, repo, number",
-        projectId,
-      ),
+      sail_auto_pauses: [],
+      sail_machines: [],
+      sail_work: [],
+      repo_pr_reviews: [],
       lost_holds: byTask("lost_holds", "task_id, machine_id"),
       task_fences: byTask("task_fences", "task_id"),
       start_grants: byTask("start_grants", "task_id, machine_id"),
@@ -168,7 +235,7 @@ export function collectProject(db: Db, projectId: string): ProjectRows {
 }
 
 /**
- * The usage of the sessions and threads the project's tasks link and its runs had, and not those a task that stays links
+ * The usage of the sessions and threads the moving tasks link and their runs had, and not those a task that stays links
  * too: a board's totals count each session once, so a shared one stays with the board.
  */
 function usageOf(

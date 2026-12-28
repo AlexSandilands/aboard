@@ -430,8 +430,26 @@ export function createProjectsService(
   // Their tasks as they were when locked too, the trash's included: a task taken out of the project, deleted or purged
   // has a project other than the locked one by the time the write ends, or none.
   const locked = new Map<string, { why: string; tasks: ReadonlySet<string> }>();
+  // Tasks being moved without their projects (ADR 0059), by the move: only they are kept from changing.
+  const lockedTasks = new Map<string, { why: string; tasks: ReadonlySet<string> }>();
+  const taskLock = (id: string): string | null => {
+    for (const lock of [...locked.values(), ...lockedTasks.values()]) if (lock.tasks.has(id)) return lock.why;
+    return null;
+  };
+  /**
+   * Why the project can't move, be keyed anew or change its machine by itself: it is being moved, or tasks of it are. The
+   * rest of the project is as usable as ever.
+   */
+  const lockOn = (projectId: string): string | null => {
+    const own = locked.get(projectId);
+    if (own) return own.why;
+    for (const lock of lockedTasks.values()) {
+      if (repos.tasks.idsForProject(projectId).some((id) => lock.tasks.has(id))) return lock.why;
+    }
+    return null;
+  };
   core.beforeCommit((marks) => {
-    if (locked.size === 0) return;
+    if (locked.size === 0 && lockedTasks.size === 0) return;
     const projects = new Set(marks.projects);
     for (const id of marks.tasks) {
       const task = repos.tasks.getAny(id);
@@ -441,7 +459,7 @@ export function createProjectsService(
       const lock = locked.get(id);
       if (lock) throw new AppError("CONFLICT", lock.why);
     }
-    for (const lock of locked.values()) {
+    for (const lock of [...locked.values(), ...lockedTasks.values()]) {
       if ([...marks.tasks, ...marks.deletedTasks].some((id) => lock.tasks.has(id))) {
         throw new AppError("CONFLICT", lock.why);
       }
@@ -747,7 +765,7 @@ export function createProjectsService(
     // An origin that names no repository says nothing by itself: a call's may be rewritten (`insteadOf`) to a path.
     if (origin !== null && address === null) return;
     const project = ownFolderOn(machineId, path);
-    if (!project?.onMachine || (project.onMachine.remote ?? null) === address || locked.has(project.id)) return;
+    if (!project?.onMachine || (project.onMachine.remote ?? null) === address || lockOn(project.id)) return;
     const onMachine = { ...project.onMachine, remote: address };
     try {
       core.write((fx) => {
@@ -789,7 +807,13 @@ export function createProjectsService(
       if (why === null) locked.delete(id);
       else locked.set(id, { why, tasks: new Set(repos.tasks.idsForProject(id)) });
     },
-    lockedForMove: (id) => locked.get(id)?.why ?? null,
+    lockedForMove: lockOn,
+    movingAway: (id) => locked.has(id),
+    lockTasksForMove(moveId, taskIds, why) {
+      if (why === null) lockedTasks.delete(moveId);
+      else lockedTasks.set(moveId, { why, tasks: new Set(taskIds) });
+    },
+    taskLockedForMove: taskLock,
 
     general() {
       return core.write(() => {
@@ -945,7 +969,7 @@ export function createProjectsService(
       const placed = repos.projects
         .list(true)
         // One on its way to another board is that board's to place.
-        .filter((project) => !locked.has(project.id))
+        .filter((project) => lockOn(project.id) === null)
         .map((project) => ({ project, runOn: runOnOf(project) }))
         .filter(({ project, runOn }) => runOn !== (project.runOn ?? null));
       if (placed.length === 0) return;
@@ -1081,7 +1105,7 @@ export function createProjectsService(
       return core.write(() => {
         const current = repos.projects.get(id);
         const key = current?.onMachine;
-        if (!key?.remote || current?.archivedAt || locked.has(id)) return null;
+        if (!key?.remote || current?.archivedAt || lockOn(id)) return null;
         if (key.machineId !== noticed.machineId || key.folder !== noticed.folder || key.remote !== noticed.remote) {
           return null;
         }

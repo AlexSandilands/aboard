@@ -540,7 +540,10 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     shut(runtimes.get(id), { later: true });
     const runtime = open(store.boards.get(id) ?? recordOf(id));
     runtimes.set(id, runtime);
-    if (runtime.ctx) beforeStart?.(runtime.ctx);
+    if (runtime.ctx) {
+      host.projectMoves.holdUnfinished(id);
+      beforeStart?.(runtime.ctx);
+    }
     start(runtime);
     return runtime;
   };

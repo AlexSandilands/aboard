@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -15,46 +15,36 @@ import {
   type ProjectMoveResult,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AppContext } from "../app.ts";
 import type { Db } from "../db/database.ts";
 import { openDatabase } from "../db/database.ts";
 import { createRepos } from "../db/repos/index.ts";
-import { dumpBoard } from "../services/backup/dump.ts";
 import { readDumpDir, writeDumpDir } from "../services/backup/files.ts";
 import { loadDump } from "../services/backup/restore.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
-import { onFreePort } from "../test/moves.ts";
 import { TEST_SIGN_IN } from "../test/harness.ts";
 import { MOVED_TABLES } from "./collect.ts";
 import { SimulatedCrash, type MovePoint } from "./index.ts";
 import { pointerOf } from "./pointers.ts";
 import { TABLE_RULES } from "./tables.ts";
-import { ownFetch } from "../test/ownFetch.ts";
-
-const TIMEOUT = { timeout: 60_000 };
-const quiet = { log: { warn: () => {}, info: () => {} } };
-
-type Ctx = AppContext & { db: Db };
+import {
+  addImage,
+  ageLinks,
+  cortexHere,
+  count,
+  crashing,
+  ctxOf,
+  now,
+  numbers,
+  pathOf,
+  quiet,
+  seed,
+  snapshot,
+  TIMEOUT,
+  tool,
+  type Ctx,
+} from "../test/projectMoves.ts";
 
 afterEach(stopServers);
-
-/**
- * A Cortex on this computer (ADR 0041), on a free port: with `local` sign-in a request from here is the owner's, so the
- * test's requests need no credential.
- */
-async function cortexHere(overrides: Parameters<typeof boardsServer>[1] = {}): Promise<BoardsServer> {
-  return onFreePort((port) => boardsServer({ port, signIn: LOCAL_SIGN_IN, localRunner: null }, overrides));
-}
-const LOCAL_SIGN_IN = {
-  provider: { kind: "local" },
-  ownerEmail: "",
-  origin: null,
-  cookieSecret: "a cookie secret that only tests use",
-} as const;
-
-const ctxOf = (s: BoardsServer, id: string): Ctx => s.host.moving.contextOf(id)!;
-const pathOf = (s: BoardsServer, id: string) => (id === s.host.defaultId() ? "" : `/b/${id}`);
-const now = () => new Date().toISOString();
 
 const preview = (s: BoardsServer, from: string, body: Record<string, unknown>) =>
   s.json<ProjectMovePreview>(`${pathOf(s, from)}${PROJECT_MOVES_PATH}/preview`, {
@@ -70,118 +60,6 @@ const moved = async (s: BoardsServer, from: string, body: Record<string, unknown
   const res = await move(s, from, body);
   if (!res.ok) throw new Error(`The move answered ${res.status}: ${await res.text()}`);
   return (await res.json()) as ProjectMoveResult;
-};
-
-const count = (db: Db, sql: string, ...params: Array<string | number>) =>
-  (db.prepare(sql).get(...params) as { n: number }).n;
-const numbers = (db: Db, projectId: string) =>
-  (
-    db
-      .prepare("SELECT number_prefix || number AS n FROM tasks WHERE project_id = ? ORDER BY number")
-      .all(projectId) as Array<{ n: string }>
-  ).map((r) => r.n);
-
-/** A project with what a project has: an epic and its tasks, a plan, labels, a review, an image, a run, usage. */
-function seed(ctx: Ctx, title = "App") {
-  const { services, db } = ctx;
-  const project = services.projects.create({ title });
-  const epic = services.tasks.create({
-    projectId: project.id,
-    title: "Epic",
-    kind: "epic",
-  });
-  const task = services.tasks.create({
-    projectId: project.id,
-    title: "Build it",
-    epicId: epic.id,
-    labels: ["ui"],
-    plan: {
-      phases: [{ title: "Do", steps: [{ title: "Step one" }, { title: "Step two" }] }],
-    },
-    links: [
-      {
-        agentSession: {
-          harness: "claude-code",
-          sessionId: "AAAA-1111",
-          cwd: "/tmp",
-        },
-      },
-    ],
-  });
-  const other = services.tasks.create({
-    projectId: project.id,
-    title: "Second",
-    blockedBy: [task.id],
-  });
-  db.prepare("UPDATE tasks SET status = 'done' WHERE id = ?").run(task.id);
-  const at = now();
-  db.prepare("INSERT OR REPLACE INTO label_colors (label, hue) VALUES ('ui', 120)").run();
-  const review = randomUUID();
-  db.prepare(
-    `INSERT INTO task_reviews (id, task_id, round, cycle, status, trigger, opened_by, created_at, updated_at)
-     VALUES (?, ?, 1, 1, 'submitted', 'manual', 'user', ?, ?)`,
-  ).run(review, task.id, at, at);
-  db.prepare(
-    `INSERT INTO review_findings (id, review_id, task_id, position, severity, title, status, created_at)
-     VALUES (?, ?, ?, 1, 'minor', 'A finding', 'open', ?)`,
-  ).run(randomUUID(), review, task.id, at);
-  db.prepare(
-    `INSERT INTO sail_runs (id, automation, task_id, project_id, dedupe_key, status, summary, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 'succeeded', 'started it', ?, ?)`,
-  ).run(randomUUID(), SAIL_START_PLANNED, task.id, project.id, `start:${task.id}`, at, at);
-  db.prepare(
-    `INSERT INTO sail_settings (scope_kind, scope_id, automation, mode, config_json, updated_at)
-     VALUES ('project', ?, ?, 'on', '{}', ?)`,
-  ).run(project.id, SAIL_START_PLANNED, at);
-  db.prepare(
-    `INSERT INTO sail_auto_pauses (automation, project_id, paused_at, reason, resume_at)
-     VALUES (?, ?, ?, 'Failed 3 times in a row.', '2026-12-01T10:30:00.000Z')`,
-  ).run(SAIL_START_PLANNED, project.id, at);
-  for (const [session, tokens] of [
-    ["aaaa-1111", 100],
-    ["shared-2222", 50],
-  ] as const) {
-    db.prepare(
-      `INSERT INTO session_usage (harness, session_id, source_file, day, model, source, input, output)
-       VALUES ('claude-code', ?, ?, '2026-12-01', 'm', 'transcript', ?, 0)`,
-    ).run(session, `${session}.jsonl`, tokens);
-    db.prepare(
-      `INSERT INTO session_usage_cursor (harness, session_id, source_file, offset, size) VALUES ('claude-code', ?, ?, 10, 10)`,
-    ).run(session, `${session}.jsonl`);
-  }
-  ageLinks(db);
-  return { project, epic, task, other };
-}
-
-/** Links made long ago: one just made reads as an agent starting, which stands in the way of a move. */
-const ageLinks = (db: Db) => db.prepare("UPDATE task_links SET created_at = '2026-01-01T00:00:00.000Z'").run();
-
-/** An image on the task, as a paste leaves it: its row, and its file in the board's folder. */
-function addImage(s: BoardsServer, boardId: string, taskId: string, { file = true } = {}) {
-  const id = randomUUID();
-  ctxOf(s, boardId)
-    .db.prepare(
-      "INSERT INTO task_attachments (id, task_id, filename, mime, size, created_at) VALUES (?, ?, 'a.png', 'image/png', 3, ?)",
-    )
-    .run(id, taskId, now());
-  const path = join(s.host.moving.attachmentsDirOf(boardId), taskId, `${id}.png`);
-  if (file) {
-    mkdirSync(join(path, ".."), { recursive: true });
-    writeFileSync(path, "png");
-  }
-  return {
-    id,
-    path: (board: string) => join(s.host.moving.attachmentsDirOf(board), taskId, `${id}.png`),
-  };
-}
-
-/** What a board holds, for telling that a refused move changed nothing. */
-const snapshot = (db: Db) => {
-  const dump = dumpBoard(db);
-  return JSON.stringify({
-    ...dump,
-    manifest: { ...dump.manifest, appVersion: "" },
-  });
 };
 
 describe("the tables a move sorts", () => {
@@ -848,7 +726,7 @@ describe("a moved task a machine is still to be told it lost", () => {
 });
 
 describe("a moved task's fence counts", () => {
-  const counts = (ctx: AppContext, taskId: string) => [
+  const counts = (ctx: Ctx, taskId: string) => [
     ctx.services.holds.fence(taskId),
     ctx.services.holds.stoppedFence(taskId),
   ];
@@ -1335,6 +1213,40 @@ describe("a moved project and the backup", () => {
     TIMEOUT.timeout,
   );
   it(
+    "names a task that moved twice by the number it has where it is now",
+    async () => {
+      const s = await cortexHere(quiet);
+      const main = s.host.defaultId();
+      const [b, c] = [(await s.add("B")).id, (await s.add("C")).id];
+      const A = ctxOf(s, main);
+      const { project, task } = seed(A);
+      const before = A.services.backup.dump();
+      // Each board has used more numbers than the one before it.
+      for (const [board, used] of [
+        [b, 5],
+        [c, 20],
+      ] as const) {
+        const { services } = ctxOf(s, board);
+        const general = services.projects.general().id;
+        for (let i = 0; i < used; i++) services.tasks.create({ projectId: general, title: "Mine" });
+      }
+      await moved(s, main, { projectId: project.id, to: { board: b } });
+      const onB = ctxOf(s, b).services.tasks.summary(task.id).number;
+      await moved(s, b, { projectId: project.id, to: { board: c } });
+      const onC = ctxOf(s, c).services.tasks.summary(task.id).number;
+      expect(onC).not.toBe(onB);
+      expect(A.services.backup.diff(before).tasks.find((t) => t.taskId === task.id)?.movedAway).toMatchObject({
+        board: { id: c, name: "C" },
+        toNumber: onC,
+        toNumberPrefix: "",
+      });
+      expect(() => A.services.backup.restoreTask(before, task.number, { actor: "user" })).toThrow(
+        `to the board "C", as #${onC}`,
+      );
+    },
+    TIMEOUT.timeout,
+  );
+  it(
     "doesn't restore a moved task while the board it went to can't be read: it may be there",
     async () => {
       const s = await cortexHere(quiet);
@@ -1359,27 +1271,6 @@ describe("a moved project and the backup", () => {
     TIMEOUT.timeout,
   );
 });
-
-/** A tool's answer over the server's `/mcp`; a refusal starts with "! ". */
-async function tool(s: BoardsServer, name: string, args: Record<string, unknown>): Promise<string> {
-  const res = await ownFetch(`${s.server.url}/mcp`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name, arguments: args },
-    }),
-  });
-  const { result } = (await res.json()) as {
-    result: { isError?: boolean; content: Array<{ text: string }> };
-  };
-  return `${result.isError ? "! " : ""}${result.content.map((part) => part.text).join("\n")}`;
-}
 
 describe("finding a task that moved", () => {
   it(
@@ -1632,13 +1523,6 @@ describe("what stands in the way", () => {
 });
 
 describe("a move the server stopped in", () => {
-  const crashing = (point: MovePoint) => ({
-    ...quiet,
-    projectMoveCrash: (at: MovePoint) => {
-      if (at === point) throw new SimulatedCrash(at);
-    },
-  });
-
   for (const [point, ends] of [
     ["started", "undone"],
     ["images", "undone"],
@@ -1713,6 +1597,55 @@ describe("a move the server stopped in", () => {
       expect(count(A, "SELECT count(*) AS n FROM moved_tasks")).toBe(2);
       expect(count(A, "SELECT count(*) AS n FROM moved_tasks WHERE task_id = ?", task.id)).toBe(0);
       expect(again.host.store.projectMoves.open()).toEqual([]);
+    },
+    TIMEOUT.timeout,
+  );
+
+  for (const titles of [[], ["One", "Two"]]) {
+    it(
+      `finishes a stopped move whose project, with ${titles.length} tasks, has moved on to a third board since`,
+      async () => {
+        const s = await cortexHere(quiet);
+        const main = s.host.defaultId();
+        const [personal, third] = [(await s.add("Personal")).id, (await s.add("Third")).id];
+        const A = ctxOf(s, main);
+        const project = A.services.projects.create({ title: "App" });
+        for (const title of titles) A.services.tasks.create({ projectId: project.id, title });
+        A.db.exec("CREATE TRIGGER stuck BEFORE DELETE ON projects BEGIN SELECT RAISE(ABORT, 'disk is full'); END");
+        expect((await move(s, main, { projectId: project.id, to: { board: personal } })).status).toBe(500);
+        A.db.exec("DROP TRIGGER stuck");
+        await moved(s, personal, { projectId: project.id, to: { board: third } });
+
+        const again = await s.restart(quiet);
+        const on = (sql: string) => [main, personal, third].map((id) => count(ctxOf(again, id).db, sql, project.id));
+        expect(on("SELECT count(*) AS n FROM projects WHERE id = ?")).toEqual([0, 0, 1]);
+        expect(on("SELECT count(*) AS n FROM tasks WHERE project_id = ?")).toEqual([0, 0, titles.length]);
+        expect(again.host.store.projectMoves.open()).toEqual([]);
+      },
+      TIMEOUT.timeout,
+    );
+  }
+
+  it(
+    "keeps the project locked when its board is archived and restored before the move ends",
+    async () => {
+      const s = await cortexHere(quiet);
+      const main = s.host.defaultId();
+      const personal = (await s.add("Personal")).id;
+      const A = ctxOf(s, main);
+      const { project, task } = seed(A);
+      A.db.exec("CREATE TRIGGER stuck BEFORE DELETE ON projects BEGIN SELECT RAISE(ABORT, 'disk is full'); END");
+      expect((await move(s, main, { projectId: project.id, to: { board: personal } })).status).toBe(500);
+      A.db.exec("DROP TRIGGER stuck");
+      await s.host.archive(main);
+      await s.host.restore(main);
+      const { services } = ctxOf(s, main);
+      expect(() => services.tasks.update(task.id, { title: "Lost?" }, "user")).toThrow(/being moved to "Personal"/);
+      expect(() => services.tasks.create({ projectId: project.id, title: "Lost?" })).toThrow(/being moved/);
+
+      const again = await s.restart(quiet);
+      expect(count(ctxOf(again, main).db, "SELECT count(*) AS n FROM projects WHERE id = ?", project.id)).toBe(0);
+      expect(ctxOf(again, personal).services.tasks.summary(task.id).title).toBe("Build it");
     },
     TIMEOUT.timeout,
   );

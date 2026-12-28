@@ -100,7 +100,7 @@ export function createBackupService(
     approvals: Pick<ApprovalsService, "restored" | "recheckTrust">;
     projects: Pick<ProjectsService, "followOnlyMachine">;
     /**
-     * Where a task that moved away with its project is now, followed across the server's boards; unset, this board's
+     * Where a task that moved to another board is now, followed across the server's boards; unset, this board's
      * own pointer is taken to be right.
      */
     whereIs?: (ref: string) => MovedAwayNow | null;
@@ -119,12 +119,16 @@ export function createBackupService(
     if (!pointer || !deps.whereIs) return pointer;
     const found = deps.whereIs(taskId);
     // Named by the board that has it: one it went on to from a board restored since, which kept no pointer, too.
-    if (found?.now) return { ...pointer, board: { id: found.now.boardId, name: found.now.boardName } };
+    // With its number there, which it may have been given on the way.
+    if (found?.now) {
+      const { boardId, boardName, number, numberPrefix } = found.now;
+      return { ...pointer, board: { id: boardId, name: boardName }, toNumber: number, toNumberPrefix: numberPrefix };
+    }
     // A board on the list that can't be read may have it: only a look at every board says it is on none.
     return found?.unreadable ? pointer : null;
   };
   /**
-   * The project of a task restored without it: one that moved away with its project, whose board was since restored from
+   * The project of a task restored without it: one that moved to another board, whose board was since restored from
    * before the move, so the project is on no board, nor the task. It comes back from the backup, as it was there.
    */
   /** Of a project the backup has and the board doesn't, the project here that has its repository, which keeps it out. */

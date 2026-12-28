@@ -4,7 +4,8 @@ import type { MovedFrom } from "../schemas.ts";
 import { taskLabel, type NumberedTask } from "../taskNumbers.ts";
 
 // Moving a project to another board of the same server (ADR 0040, docs/features/project-moves.md). The project goes with
-// every task and what they have; the board it leaves keeps a pointer for each task, and nothing else.
+// every task and what they have; the board it leaves keeps a pointer for each task, and nothing else. What single tasks
+// move with is in taskMoves.ts; the refusals, lost links, new numbers and pointers here are both kinds'.
 
 /** The owner's: `POST …/preview` and `POST` (the move itself), on the board the project is on. */
 export const PROJECT_MOVES_PATH = "/api/project-moves";
@@ -13,7 +14,7 @@ export const PROJECT_MOVES_PATH = "/api/project-moves";
  * by a folder whose folder has gained that remote can be moved to the board that has it. The owner's.
  */
 export const REPOSITORY_ELSEWHERE_PATH = `${PROJECT_MOVES_PATH}/repository`;
-/** `GET`: the tasks that moved away from this board with their projects, and where each is now (MovedAwayNow[]). */
+/** `GET`: the tasks that moved away from this board, and where each is now (MovedAwayNow[]). */
 export const MOVED_TASKS_PATH = "/api/moved-tasks";
 
 export const ProjectMoveRefusalKind = z.enum([
@@ -25,6 +26,9 @@ export const ProjectMoveRefusalKind = z.enum([
   "tasks-there",
   "into",
   "moving",
+  // Only for single tasks: an epic, and a task that is archived or in the trash.
+  "epic",
+  "put-away",
 ]);
 export type ProjectMoveRefusalKind = z.infer<typeof ProjectMoveRefusalKind>;
 
@@ -62,13 +66,25 @@ export type SameProjectWhy = z.infer<typeof SameProjectWhy>;
 
 /** A link between a task that moves and one that stays, which the move drops. */
 export const LostLink = z.object({
-  kind: z.enum(["blocks", "blocked-by", "closed-by", "closes"]),
-  /** `#12 Title` of the task that moves, and of the one that stays with its project. */
+  /** `epic`: the task's epic, which a task leaves when it moves without it. */
+  kind: z.enum(["blocks", "blocked-by", "closed-by", "closes", "epic"]),
+  /** `#12 Title` of the task that moves, and of the one that stays. */
   task: z.string(),
   other: z.string(),
   otherProject: z.string(),
 });
 export type LostLink = z.infer<typeof LostLink>;
+
+/** A task whose number is taken on the other board, with the one it gets there. */
+export const RenumberedTask = z.object({
+  taskId: z.string(),
+  title: z.string(),
+  from: z.string(),
+  to: z.string(),
+  /** It was on that board before, and gets the number it had there. */
+  back: z.boolean(),
+});
+export type RenumberedTask = z.infer<typeof RenumberedTask>;
 
 export const ProjectMovePreview = z.object({
   project: z.object({ id: z.string(), title: z.string() }),
@@ -91,7 +107,7 @@ export const ProjectMovePreview = z.object({
   /** Tasks that lose a blocker that isn't done, and so their Sail flag. */
   sailFlagsOff: z.array(z.string()),
   /** Tasks whose number is taken there, with the one each gets. */
-  renumbered: z.array(z.object({ taskId: z.string(), title: z.string(), from: z.string(), to: z.string() })),
+  renumbered: z.array(RenumberedTask),
   /** A project there that may be this one. `required`: the tasks can only go into it. */
   existing: z.object({ id: z.string(), title: z.string(), why: SameProjectWhy, required: z.boolean() }).nullable(),
   /** What the other board is given because it lacks it: label colours. */
@@ -119,7 +135,7 @@ export const ProjectMoveResult = z.object({
 });
 export type ProjectMoveResult = z.infer<typeof ProjectMoveResult>;
 
-/** What a board keeps of a task that moved away with its project: where to find it now. */
+/** What a board keeps of a task that moved away: where to find it now. */
 export const MovedAway = z.object({
   taskId: z.string(),
   number: z.number().int(),
@@ -129,6 +145,8 @@ export const MovedAway = z.object({
   toNumber: z.number().int(),
   toNumberPrefix: z.string(),
   at: z.string(),
+  /** It moved without its project, which stayed (ADR 0059). */
+  alone: z.boolean().optional(),
 });
 export type MovedAway = z.infer<typeof MovedAway>;
 
@@ -157,21 +175,24 @@ export type MovedAwayNow = z.infer<typeof MovedAwayNow>;
 /** What a NOT_FOUND for a task that moved away carries in its details, for the web app to lead on. */
 export const MovedAwayDetails = z.object({ movedAway: MovedAwayNow });
 
+const moved = ({ alone }: { alone?: boolean | undefined }): string => (alone ? "moved" : "moved with its project");
+
 /**
  * Why a number or link names no task here: where the task went, by where it is now when that board can be read.
- * "#12 moved with its project to the board "Personal", where it is #57."
+ * "#12 moved with its project to the board "Personal", where it is #57.", or "#12 moved to the board …" for one that
+ * moved alone.
  */
 export function movedAwayMessage({ pointer, now }: MovedAwayNow): string {
   const was = taskLabel(pointer);
   if (!now) return movedAwayText(pointer);
-  return `${was} moved with its project to the board "${now.boardName}", where it is ${taskLabel(now)}.`;
+  return `${was} ${moved(pointer)} to the board "${now.boardName}", where it is ${taskLabel(now)}.`;
 }
 
-/** "#12 moved to Personal as #57 on 2026-12-15." */
-export function movedAwayText(moved: MovedAway): string {
-  const was = taskLabel(moved);
-  const now: NumberedTask = { number: moved.toNumber, numberPrefix: moved.toNumberPrefix };
-  return `${was} moved with its project to the board "${moved.board.name}", as ${taskLabel(now)}, on ${moved.at.slice(0, 10)}.`;
+/** "#12 moved with its project to the board "Personal", as #57, on 2026-12-15." */
+export function movedAwayText(pointer: MovedAway): string {
+  const was = taskLabel(pointer);
+  const now: NumberedTask = { number: pointer.toNumber, numberPrefix: pointer.toNumberPrefix };
+  return `${was} ${moved(pointer)} to the board "${pointer.board.name}", as ${taskLabel(now)}, on ${pointer.at.slice(0, 10)}.`;
 }
 
 /** A renumbered task's old number, short: "was #12 on Main", or "was #E7" for one a migration renumbered. */
@@ -182,7 +203,7 @@ export const movedFromText = (from: MovedFrom): string =>
 export const movedFromLine = (from: MovedFrom): string =>
   from.sameBoard
     ? `Was ${taskLabel(from)}, a machine's number on the board "${from.board}", until the board moved into Cortex on ${from.at.slice(0, 10)}; ${taskLabel(from)} still finds it.`
-    : `Was ${taskLabel(from)} on the board "${from.board}" until it moved here with its project on ${from.at.slice(0, 10)}.`;
+    : `Was ${taskLabel(from)} on the board "${from.board}" until it moved here${from.alone ? "" : " with its project"} on ${from.at.slice(0, 10)}.`;
 
 /** A project of a repository on another board of the server. */
 export const RepositoryElsewhere = z.object({

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BRAND } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { DISK_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { COPY_FOLDER, copyBytes, databasesOf, dropCopy, makeCopy, restoreCopy, shortOfRoom } from "./copy.ts";
 
 let dir: string;
@@ -54,7 +55,7 @@ function server() {
 const homes = () => ({ cortex, runner });
 const both = () => [cortex, runner];
 
-describe("the copy an update makes", () => {
+describe("the copy an update makes", { timeout: DISK_TEST_TIMEOUT }, () => {
   it("holds every database of Cortex and its runner, archived boards' too, and puts them all back", async () => {
     const paths = server();
     const databases = databasesOf(homes());

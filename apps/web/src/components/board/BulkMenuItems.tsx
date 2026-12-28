@@ -2,6 +2,7 @@ import { normalizeLabel, TASK_STATUSES, type TaskSummary } from "@repo/contracts
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  ArrowRightLeftIcon,
   CircleCheckBigIcon,
   ClipboardCopyIcon,
   ListTodoIcon,
@@ -30,6 +31,8 @@ import {
   MenuSubPopup,
   MenuSubTrigger,
 } from "~/components/ui/menu";
+import { canMoveTasks } from "~/components/task/moveTasks.logic";
+import { useBoards } from "~/state/boards";
 import { useBoard } from "~/state/queries";
 import { useBoardPick, useDialogs } from "~/state/ui";
 import { AutomationMenuItems } from "./AutomationMenuItems";
@@ -42,6 +45,7 @@ import {
   bulkLabelChoices,
   bulkMove,
   bulkPriority,
+  bulkToBoard,
   bulkWontDo,
   taskCount,
 } from "./bulkMenu.logic";
@@ -63,6 +67,7 @@ export function BulkMenuItems({ tasks }: { tasks: readonly TaskSummary[] }) {
   const mark = bulkPriority(tasks, true);
   const unmark = bulkPriority(tasks, false);
   const wontDo = bulkWontDo(tasks);
+  const boardMove = canMoveTasks(useBoards().data) ? bulkToBoard(tasks) : null;
   const moves = TASK_STATUSES.map((status) => ({ status, plan: bulkMove(tasks, status.value) }));
 
   return (
@@ -96,6 +101,19 @@ export function BulkMenuItems({ tasks }: { tasks: readonly TaskSummary[] }) {
             })}
           </MenuSubPopup>
         </MenuSub>
+      ) : null}
+      {boardMove?.tasks.length ? (
+        <MenuItem
+          onClick={() =>
+            useDialogs.getState().openMoveTasks({ ...boardMove, onMoved: () => useBoardPick.getState().clearPicked() })
+          }
+        >
+          <ArrowRightLeftIcon />
+          <MenuItemLabel>Move to board…</MenuItemLabel>
+          {boardMove.skipped ? (
+            <span className="ms-auto ps-3 text-xs text-muted-foreground">{boardMove.skipped} skipped</span>
+          ) : null}
+        </MenuItem>
       ) : null}
       {mark.length ? (
         <MenuItem onClick={() => void actions.setPriority(mark, true)}>

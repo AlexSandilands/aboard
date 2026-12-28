@@ -13,6 +13,7 @@ export function FoldedList({
   about,
   explanation,
   groups,
+  defaultOpen = false,
 }: {
   /** The line, with the count in it. */
   label: string;
@@ -21,9 +22,11 @@ export function FoldedList({
   /** Said once for every row, folded or not. */
   explanation?: ReactNode;
   groups: readonly FoldedGroup[];
+  /** For a list that must be read, such as what stands in the way. */
+  defaultOpen?: boolean;
 }) {
   return (
-    <Collapsible className="flex min-w-0 flex-col text-xs text-foreground">
+    <Collapsible defaultOpen={defaultOpen} className="flex min-w-0 flex-col text-xs text-foreground">
       <CollapsibleTrigger className="group flex max-w-full items-start gap-1 self-start rounded-sm text-start outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
         <ChevronRightIcon
           aria-hidden

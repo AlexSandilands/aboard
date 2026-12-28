@@ -195,7 +195,7 @@ export interface HoldsService {
  * When each start grant this process gave was given on the monotonic clock, by task, machine and when on the wall
  * clock. A grant holds until it has run out on both clocks, so the wall clock jumping forward doesn't end one early
  * while the machine's own clocks still count it young. Kept for the whole server, not one board: a grant that went to
- * another board with its project (projectMoves) keeps its reading there. One from before a restart has only the wall
+ * another board (projectMoves) keeps its reading there. One from before a restart has only the wall
  * clock to go by.
  */
 const issuedGrants = new Map<string, number>();

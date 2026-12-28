@@ -1,14 +1,15 @@
 import { CUSTOM_AUTOMATION_PREFIX, taskNumberValue } from "@repo/contracts";
+import { generateNKeysBetween } from "fractional-indexing";
 import type { SQLInputValue } from "node:sqlite";
 import type { Db } from "../db/database.ts";
 import { AppError } from "../errors.ts";
-import type { CrossLink, MovedTable, ProjectRows, Row } from "./collect.ts";
+import type { CrossLink, MovedTable, MovingRows, Row } from "./collect.ts";
 import { MOVED_TABLES } from "./collect.ts";
-import type { MovePlan } from "./plan.ts";
+import { movedFromOf, type MovePlan } from "./plan.ts";
 
-// The two writes of a move (ADR 0040), each one transaction the caller opens: the project onto the other board with its
-// record of the move, then off the board it leaves with the pointers. Rows go in as the database has them, with only
-// what the other board needs changed.
+// The two writes of a move (ADRs 0040, 0059), each one transaction the caller opens: the project, or the single tasks, onto
+// the other board with its record of the move, then off the board they leave with the pointers. Rows go in as the
+// database has them, with only what the other board needs changed.
 
 export interface MoveSides {
   moveId: string;
@@ -55,7 +56,7 @@ function arriving(row: Row): Row {
 }
 
 /** How many of the project's own switches the move turns off or to Preview. */
-export const switchesTurned = (rows: ProjectRows, into: string | null): number =>
+export const switchesTurned = (rows: MovingRows, into: string | null): number =>
   rows.rows.sail_settings.filter(
     (s) => !(into !== null && s.scope_kind === "project") && isWorking(s.mode) && arriving(s).mode !== s.mode,
   ).length;
@@ -71,25 +72,64 @@ const crossPayload = (link: CrossLink, numberOf: (id: string) => Row | undefined
 };
 
 /**
- * Writes the project onto the other board and its record of the move. Inside a transaction of `db` with foreign keys
- * deferred: it throws, rolling back, when a reference is broken or a row didn't go in.
+ * Where each task that goes into a project already there goes in its column: at the end, in the order they had, as a task
+ * put into another project does. Their old places say nothing among that project's cards, and one may be taken.
+ */
+function placesAtEnd(db: Db, rows: MovingRows, plan: MovePlan): Map<string, string> {
+  const columns = new Map<string, Row[]>();
+  for (const task of rows.rows.tasks) {
+    const key = JSON.stringify([plan.targets.get(String(task.project_id)), task.status]);
+    columns.set(key, [...(columns.get(key) ?? []), task]);
+  }
+  const places = new Map<string, string>();
+  for (const [key, tasks] of columns) {
+    const [projectId, status] = JSON.parse(key) as [string, string];
+    const last = all(
+      db,
+      `SELECT position FROM tasks WHERE project_id = ? AND status = ? AND archived_at IS NULL AND deleted_at IS NULL
+       ORDER BY position DESC LIMIT 1`,
+      projectId,
+      status,
+    )[0];
+    const inOrder = tasks.toSorted((a, b) => (String(a.position) < String(b.position) ? -1 : 1));
+    const keys = generateNKeysBetween(last ? String(last.position) : null, null, inOrder.length);
+    for (const [i, task] of inOrder.entries()) places.set(String(task.id), keys[i]!);
+  }
+  return places;
+}
+
+/**
+ * Writes the project, or the tasks, onto the other board and its record of the move. Inside a transaction of `db` with
+ * foreign keys deferred: it throws, rolling back, when a reference is broken or a row didn't go in.
  */
 export function loadInto(
   db: Db,
-  rows: ProjectRows,
+  rows: MovingRows,
   plan: MovePlan,
   sides: MoveSides,
   { flagsOff, numberOf }: { flagsOff: ReadonlySet<string>; numberOf: (id: string) => Row | undefined },
 ): void {
   db.exec("PRAGMA defer_foreign_keys = ON");
-  const { at, moveId } = sides;
-  const projectId = plan.into ?? String(rows.project.id);
-  const ownProject = plan.into === null;
+  const { at } = sides;
+  // Whether the project comes with its tasks; else they go into one that is there.
+  const ownProject = rows.whole && plan.into === null;
   const taskIds = rows.taskIds;
+  const projectOf = new Map(rows.rows.tasks.map((t) => [String(t.id), plan.targets.get(String(t.project_id))]));
+  if ([...projectOf.values()].some((id) => id === undefined)) {
+    throw new AppError("INTERNAL", `Some tasks have no project to go into on "${sides.to.name}"`);
+  }
+  const places = ownProject ? null : placesAtEnd(db, rows, plan);
   const fleet = new Set(all(db, "SELECT id FROM fleet").map((r) => String(r.id)));
   const inTasks = (id: unknown) => (typeof id === "string" && taskIds.has(id) ? id : null);
-  const toProject = (row: Row): Row =>
-    "project_id" in row && row.project_id !== null ? { ...row, project_id: projectId } : row;
+  // A task's row goes where the task goes: a run of it may name a project the task was in before.
+  const toProject = (row: Row): Row => {
+    if (!("project_id" in row) || row.project_id === null) return row;
+    const project =
+      (typeof row.task_id === "string" ? projectOf.get(row.task_id) : undefined) ??
+      plan.targets.get(String(row.project_id)) ??
+      plan.into;
+    return { ...row, project_id: project };
+  };
 
   const shaped: Record<MovedTable, Row[]> = {
     ...rows.rows,
@@ -98,7 +138,10 @@ export function loadInto(
       const choice = plan.numbers.get(String(task.id))!;
       return {
         ...task,
-        project_id: projectId,
+        project_id: projectOf.get(String(task.id))!,
+        position: places?.get(String(task.id)) ?? task.position!,
+        target_branch: plan.branchesCleared.has(String(task.id)) ? null : (task.target_branch ?? null),
+        run_on: plan.machinesCleared.has(String(task.id)) ? null : (task.run_on ?? null),
         number: choice.number,
         number_prefix: choice.prefix,
         moved_from_json: choice.movedFrom ? JSON.stringify(choice.movedFrom) : null,
@@ -175,7 +218,7 @@ export function loadInto(
        FROM projects p JOIN fleet f ON f.id = p.machine_id
        WHERE p.id = ? AND p.machine_folder IS NOT NULL
        ON CONFLICT (project_id, machine_id) DO NOTHING`,
-    ).run(projectId);
+    ).run(String(rows.projects[0]!.id));
   }
 
   const kept = [...plan.numbers.values()];
@@ -187,22 +230,14 @@ export function loadInto(
   }
   // Home again: the number its pointer kept is its own.
   db.prepare(`DELETE FROM moved_tasks WHERE task_id ${IN}`).run(JSON.stringify([...taskIds]));
-  db.prepare(
-    `INSERT INTO project_moves (id, side, project_id, into_project_id, project_title, other_board_id, other_board_name, tasks, at)
-     VALUES (?, 'in', ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    moveId,
-    String(rows.project.id),
-    plan.into,
-    String(rows.project.title),
-    sides.from.id,
-    sides.from.name,
-    taskIds.size,
-    at,
-  );
+  recordMove(db, "in", rows, plan, { ...sides, other: sides.from });
 
-  const intoTitle =
-    plan.into === null ? null : String(all(db, "SELECT title FROM projects WHERE id = ?", plan.into)[0]?.title ?? "");
+  const titles = new Map(
+    all(db, `SELECT id, title FROM projects WHERE id ${IN}`, JSON.stringify([...plan.targets.values()])).map((p) => [
+      String(p.id),
+      String(p.title),
+    ]),
+  );
   for (const task of rows.rows.tasks) {
     const id = String(task.id);
     const choice = plan.numbers.get(id)!;
@@ -211,15 +246,26 @@ export function loadInto(
       from: sides.from.name,
       to: sides.to.name,
       ...(renumbered
-        ? { fromNumber: taskNumberValue({ number: Number(task.number), numberPrefix: String(task.number_prefix) }) }
+        ? {
+            fromNumber: taskNumberValue({ number: Number(task.number), numberPrefix: String(task.number_prefix) }),
+            // Home again, to the number it had here.
+            ...(choice.back ? { back: true } : {}),
+          }
         : {}),
-      ...(intoTitle ? { into: intoTitle } : {}),
+      ...(ownProject ? {} : { into: titles.get(projectOf.get(id)!) ?? "" }),
+      ...(rows.whole ? {} : { alone: true, ...(task.sail === 1 ? { sailOff: true } : {}) }),
+      ...(plan.machinesCleared.has(id) ? { machineCleared: true } : {}),
     });
+    if (plan.branchesCleared.has(id)) {
+      log(db, id, at, sides.actor, "target_changed", { from: task.target_branch, to: null });
+    }
   }
+  // Its own flag is off for the move itself when it came alone, which its entry above says.
+  const blockerGone = (id: string) => rows.whole && flagsOff.has(id);
   for (const link of rows.crossLinks) {
     log(db, link.taskId, at, sides.actor, "link_dropped", {
       ...crossPayload(link, numberOf, { board: sides.from.name }),
-      ...(flagsOff.has(link.taskId) ? { sailOff: true } : {}),
+      ...(blockerGone(link.taskId) ? { sailOff: true } : {}),
     });
   }
 
@@ -232,34 +278,61 @@ export function loadInto(
     );
   }
   const arrived = db
-    .prepare(`SELECT count(*) AS n FROM tasks WHERE project_id = ? AND id ${IN}`)
-    .get(projectId, JSON.stringify([...taskIds])) as { n: number };
+    .prepare(`SELECT count(*) AS n FROM tasks WHERE project_id ${IN} AND id ${IN}`)
+    .get(JSON.stringify([...plan.targets.values()]), JSON.stringify([...taskIds])) as { n: number };
   if (arrived.n !== taskIds.size || kept.length !== taskIds.size) {
     throw new AppError("INTERNAL", `Only ${arrived.n} of ${taskIds.size} tasks arrived on "${sides.to.name}"`);
   }
 }
 
+/** A board's own record of a move, in the transaction that made it: what a start after a crash goes by. */
+function recordMove(
+  db: Db,
+  side: "in" | "out",
+  rows: MovingRows,
+  { into }: Pick<MovePlan, "into">,
+  { moveId, at, other }: Pick<MoveSides, "moveId" | "at"> & { other: { id: string; name: string } },
+): void {
+  db.prepare(
+    `INSERT INTO project_moves (id, side, project_id, into_project_id, project_title, other_board_id, other_board_name, tasks, at, task_ids_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    moveId,
+    side,
+    // None for a stopped move of tasks that are gone from here by the time it is finished.
+    String(rows.projects[0]?.id ?? ""),
+    into,
+    rows.title,
+    other.id,
+    other.name,
+    rows.taskIds.size,
+    at,
+    rows.whole ? null : JSON.stringify([...rows.taskIds]),
+  );
+}
+
 /** The other side of a link, as it is logged on the task that stays. */
-const mirrored: Record<CrossLink["kind"], CrossLink["kind"]> = {
+const mirrored: Record<CrossLink["kind"], CrossLink["kind"] | "epic-task"> = {
   blocks: "blocked-by",
   "blocked-by": "blocks",
   "closed-by": "closes",
   closes: "closed-by",
+  epic: "epic-task",
 };
 
 /**
- * Takes the project off the board it leaves, keeping a pointer for each of its tasks and its record of the move. Inside
- * a transaction of `db`; the database's own cascades remove what hangs off the project and its tasks.
+ * Takes the project, or the tasks, off the board they leave, keeping a pointer for each task and its record of the move.
+ * A project whose tasks moved alone stays, with all that is its own. Inside a transaction of `db`; the database's own
+ * cascades remove what hangs off the project and its tasks.
  */
 export function removeFrom(
   db: Db,
-  rows: ProjectRows,
-  plan: MovePlan,
+  rows: MovingRows,
+  plan: Pick<MovePlan, "into" | "numbers">,
   sides: MoveSides,
   { flagsOff }: { flagsOff: ReadonlySet<string> },
 ): void {
   const { at, moveId } = sides;
-  const projectId = String(rows.project.id);
   const ids = JSON.stringify([...rows.taskIds]);
   const byId = new Map(rows.rows.tasks.map((t) => [String(t.id), t]));
 
@@ -277,14 +350,14 @@ export function removeFrom(
   }
   const staying = [...flagsOff].filter((id) => !rows.taskIds.has(id));
   db.prepare(`UPDATE tasks SET sail = 0 WHERE id ${IN}`).run(JSON.stringify(staying));
-  db.prepare(`UPDATE tasks SET resolved_by_task_id = NULL WHERE resolved_by_task_id ${IN} AND project_id <> ?`).run(
+  db.prepare(`UPDATE tasks SET resolved_by_task_id = NULL WHERE resolved_by_task_id ${IN} AND id NOT ${IN}`).run(
     ids,
-    projectId,
+    ids,
   );
 
   const pointer = db.prepare(
-    `INSERT INTO moved_tasks (task_id, number, number_prefix, title, move_id, to_board_id, to_board_name, to_number, to_number_prefix, moved_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO moved_tasks (task_id, number, number_prefix, title, move_id, to_board_id, to_board_name, to_number, to_number_prefix, moved_at, alone, alias_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   for (const task of rows.rows.tasks) {
     const choice = plan.numbers.get(String(task.id));
@@ -306,6 +379,9 @@ export function removeFrom(
       choice.number,
       choice.prefix,
       at,
+      rows.whole ? 0 : 1,
+      // The number a machine gave it before a migration into Cortex, which names it on this board only.
+      movedFromOf(task.moved_from_json)?.sameBoard ? task.moved_from_json! : null,
     );
   }
 
@@ -328,16 +404,15 @@ export function removeFrom(
   const thread = db.prepare("DELETE FROM session_usage_thread WHERE thread_id = ? AND harness = ? AND session_id = ?");
   for (const t of rows.rows.session_usage_thread)
     thread.run(t.thread_id as string, t.harness as string, t.session_id as string);
+  const review = db.prepare("DELETE FROM repo_pr_reviews WHERE host = ? AND repo = ? AND number = ?");
+  for (const r of rows.rows.repo_pr_reviews) review.run(r.host as string, r.repo as string, r.number as number);
   db.prepare(`DELETE FROM task_relations WHERE blocker_id ${IN} OR blocked_id ${IN}`).run(ids, ids);
   // Its tasks' start grants went with them: the board they went to answers for their machines now.
   db.prepare(`DELETE FROM start_grants WHERE task_id ${IN}`).run(ids);
   db.prepare(`DELETE FROM tasks WHERE id ${IN}`).run(ids);
-  db.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
+  if (rows.whole) db.prepare("DELETE FROM projects WHERE id = ?").run(String(rows.projects[0]!.id));
 
-  db.prepare(
-    `INSERT INTO project_moves (id, side, project_id, into_project_id, project_title, other_board_id, other_board_name, tasks, at)
-     VALUES (?, 'out', ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(moveId, projectId, plan.into, String(rows.project.title), sides.to.id, sides.to.name, rows.taskIds.size, at);
+  recordMove(db, "out", rows, plan, { ...sides, other: sides.to });
   const left = db.prepare(`SELECT count(*) AS n FROM tasks WHERE id ${IN}`).get(ids) as { n: number };
-  if (left.n !== 0) throw new AppError("INTERNAL", `${left.n} of its tasks are still on "${sides.from.name}"`);
+  if (left.n !== 0) throw new AppError("INTERNAL", `${left.n} of the tasks are still on "${sides.from.name}"`);
 }

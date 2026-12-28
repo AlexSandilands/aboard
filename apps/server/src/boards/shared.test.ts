@@ -140,6 +140,8 @@ describe("the devices of a cloud server", TIMEOUT, () => {
         // Moving a project can make a board for it.
         ["POST", "/api/project-moves/preview"],
         ["POST", "/api/project-moves"],
+        ["POST", "/api/task-moves/preview"],
+        ["POST", "/api/task-moves"],
         ["GET", "/api/old-boards"],
         ["POST", "/api/old-boards/bring"],
         ["GET", "/api/server-moves"],
@@ -217,9 +219,9 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     const routes = createApp(s.host.moving.contextOf(s.host.defaultId())!).routes.filter(
       ({ method, path }) =>
         !["ALL", "GET"].includes(method) &&
-        /^\/api\/(?:boards|project-moves|server-moves|old-boards|board-files)(?:\/|$)/.test(path),
+        /^\/api\/(?:boards|project-moves|task-moves|server-moves|old-boards|board-files)(?:\/|$)/.test(path),
     );
-    for (const family of ["boards", "project-moves", "server-moves", "old-boards", "board-files"]) {
+    for (const family of ["boards", "project-moves", "task-moves", "server-moves", "old-boards", "board-files"]) {
       expect([family, routes.some(({ path }) => path.startsWith(`/api/${family}`))]).toEqual([family, true]);
     }
     const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };

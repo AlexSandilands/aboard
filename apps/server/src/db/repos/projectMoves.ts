@@ -1,13 +1,17 @@
 import type { Sql } from "./sql.ts";
 
-/** The server's journal of a move of a project between two of its boards (ADR 0040). */
+/** The server's journal of a move between two of its boards: of a project (ADR 0040), or of single tasks (ADR 0059). */
 export interface ProjectMoveRecord {
   id: string;
+  /** The project that moves, or the first of those the tasks come from. */
   projectId: string;
+  /** What moves, as a message names it: the project's title, a task's number and title, or how many tasks. */
   projectTitle: string;
   fromBoard: string;
   toBoard: string;
   intoProjectId: string | null;
+  /** The tasks that move without their project; null when a whole project does. */
+  taskIds: string[] | null;
   state: "started" | "done" | "undone";
   error: string | null;
   createdAt: string;
@@ -21,6 +25,7 @@ interface Row {
   from_board: string;
   to_board: string;
   into_project_id: string | null;
+  task_ids_json: string | null;
   state: ProjectMoveRecord["state"];
   error: string | null;
   created_at: string;
@@ -34,6 +39,7 @@ const recordOf = (r: Row): ProjectMoveRecord => ({
   fromBoard: r.from_board,
   toBoard: r.to_board,
   intoProjectId: r.into_project_id,
+  taskIds: r.task_ids_json === null ? null : (JSON.parse(r.task_ids_json) as string[]),
   state: r.state,
   error: r.error,
   createdAt: r.created_at,
@@ -58,14 +64,15 @@ export function createProjectMovesRepo(sql: Sql) {
     },
     add(move: Omit<ProjectMoveRecord, "state" | "error" | "updatedAt">): void {
       sql.run(
-        `INSERT INTO project_moves (id, project_id, project_title, from_board, to_board, into_project_id, state, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'started', ?, ?)`,
+        `INSERT INTO project_moves (id, project_id, project_title, from_board, to_board, into_project_id, task_ids_json, state, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'started', ?, ?)`,
         move.id,
         move.projectId,
         move.projectTitle,
         move.fromBoard,
         move.toBoard,
         move.intoProjectId,
+        move.taskIds === null ? null : JSON.stringify(move.taskIds),
         move.createdAt,
         move.createdAt,
       );

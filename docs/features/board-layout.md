@@ -696,8 +696,8 @@ the button on its header), then the panel's More menu without **Jump to card** (
 with **Open in window** ([the task window](#the-task-window)). The two share their items (`TaskMenuItems` in `components/task`),
 which take a `TaskSummary`, since a card has no more. Pin toggles are the panel's only. `CardContextMenu` wraps the card in a `ContextMenu`
 (`components/ui/context-menu.tsx`, Base UI) whose trigger draws no box (`display: contents`) and whose items mount only
-while the menu is open. The close-as and delete dialogs are app-level (`TaskMenuDialogs`, driven by
-`useDialogs.closeTaskAs` and `deleteTask`), because the menu is gone by the time they show. **Delete…** is the last item,
+while the menu is open. The close-as, delete and move-to-board dialogs are app-level (`TaskMenuDialogs`, driven by
+`useDialogs.closeTaskAs`, `deleteTask` and `moveTasks`), because the menu is gone by the time they show. **Delete…** is the last item,
 set apart, on every task; the bulk menu ends with **Delete N tasks…** ([task-lifecycle](task-lifecycle.md#deleting)). A right-click starts no drag
 (dnd-kit's `PointerSensor` takes the primary button only), opens no panel and leaves the pick alone.
 
@@ -712,6 +712,9 @@ offers both **Mark as priority** and **Remove priority** while a uniform one off
 
 - **Move to**: skips epics, archived cards and cards already there, and refuses planless cards outside Backlog like the
   server does (shown as "N without a plan" beside the status, and counted as skipped in the toast).
+- **Move to board…** (`bulkToBoard`): opens the [move dialog](project-moves.md#moving-single-tasks) for the picked tasks, with the
+  epics and archived cards it leaves out counted beside it. It is a move of its own, not one mutation per card, and clears the pick once
+  the tasks have gone.
 - **Mark as priority / Remove priority**, **Archive / Unarchive**.
 - **Turn Sail / auto-review on / off** (`AutomationMenuItems`, the same component the single-card
   menu uses with one card): skips epics, manual and archived cards, like the panel's Sail section. Sail

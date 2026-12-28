@@ -50,6 +50,28 @@ describe("describeEvent", () => {
     });
   });
 
+  it("describes a task's own move to another board, and the epic it left", () => {
+    const moved = { from: "Main", to: "Personal", into: "shop", alone: true };
+    expect(describeEvent(event("project_moved", moved), ctx)).toEqual({
+      icon: "project",
+      text: "moved this from the board Main to Personal, into project shop",
+      quote: null,
+    });
+    expect(
+      describeEvent(event("project_moved", { ...moved, fromNumber: 12, sailOff: true, machineCleared: true }), ctx)
+        .quote,
+    ).toBe(
+      "It was #12 on Main, a number taken here. Its Sail flag was turned off. It can't run on the machine it was set to here, so it follows the project's choice.",
+    );
+    expect(describeEvent(event("project_moved", { ...moved, fromNumber: 57, back: true }), ctx).quote).toBe(
+      "It was #57 on Main, and has its old number here again.",
+    );
+    const left = (kind: string, board: string) =>
+      describeEvent(event("link_dropped", { kind, task: 4, title: "Checkout", board }), ctx).text;
+    expect(left("epic", "Main")).toBe("took this out of its epic #4 Checkout, which stayed on the board Main");
+    expect(left("epic-task", "Personal")).toBe("took #4 Checkout out of this epic, as it moved to the board Personal");
+  });
+
   it("describes label changes", () => {
     const text = (payload: Record<string, unknown>) => describeEvent(event("labels_changed", payload), ctx).text;
     expect(text({ added: ["ui", "bug"], removed: ["server"] })).toBe("added 2 labels ui, bug; removed server");

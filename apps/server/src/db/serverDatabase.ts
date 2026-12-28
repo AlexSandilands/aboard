@@ -402,6 +402,11 @@ const MIGRATIONS: readonly string[] = [
     WHERE m.created_at < machines.created_at OR (m.created_at = machines.created_at AND m.rowid < machines.rowid)
   ) || ']');
   `,
+  // The tasks of a move of single tasks (ADR 0059), a JSON list of ids, so a start after a crash touches no other task;
+  // NULL for a whole project's move.
+  `
+  ALTER TABLE project_moves ADD COLUMN task_ids_json TEXT;
+  `,
 ];
 
 /** The schema this version writes: a copy from a newer one can't be read (a server move, ADR 0043). */

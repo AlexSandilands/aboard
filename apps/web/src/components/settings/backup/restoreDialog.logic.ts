@@ -89,7 +89,7 @@ export const taskHeldBack = ({ movedAway, projectOnBoard, projectName }: BackupD
 /** "Moved with its project to Personal as #57." under a task the restore can't bring back here. */
 export function movedAwayNote(moved: MovedAway): string {
   const now = taskLabel({ number: moved.toNumber, numberPrefix: moved.toNumberPrefix });
-  return `Moved with its project to ${moved.board.name} as ${now}, so it is restored there, not here.`;
+  return `Moved ${moved.alone ? "" : "with its project "}to ${moved.board.name} as ${now}, so it is restored there, not here.`;
 }
 
 /** What restoring a whole board does. What the boards share only goes back with the only one (ADR 0050). */
@@ -124,5 +124,5 @@ export function movedAwayWarning(boards: ReadonlyArray<{ name: string; tasks: nu
   const total = boards.reduce((n, b) => n + b.tasks, 0);
   const where = boards.map((b) => `${b.name} (${b.tasks})`).join(", ");
   const these = total === 1 ? "1 task in this backup has" : `${total} tasks in this backup have`;
-  return `${these} moved with their project to another board since: ${where}. Restoring the board brings back a second copy of them here, beside the one on that board.`;
+  return `${these} moved to another board since: ${where}. Restoring the board brings back a second copy of them here, beside the one on that board.`;
 }

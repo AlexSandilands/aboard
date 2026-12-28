@@ -433,7 +433,7 @@ function PanelSkeleton({ layout, onClose }: { layout: TaskPanelLayout; onClose: 
   );
 }
 
-/** An old link or number of a task whose project moved to another board: where it is now, and the way there. */
+/** An old link or number of a task that moved to another board: where it is now, and the way there. */
 function MovedAwayNotice({ moved, onClose }: { moved: MovedAwayNow; onClose: () => void }) {
   const { now } = moved;
   return (

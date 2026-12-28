@@ -3,6 +3,7 @@ import { boardUrl } from "~/lib/boardAddress";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  ArrowRightLeftIcon,
   BellOffIcon,
   CheckIcon,
   CircleCheckBigIcon,
@@ -41,10 +42,12 @@ import {
   MenuSubTrigger,
 } from "~/components/ui/menu";
 import { cn } from "~/lib/utils";
+import { useBoards } from "~/state/boards";
 import { useDismissAttention, useReopenEpic, useResolveTask, useUpdateTask } from "~/state/mutations";
 import { useBoard } from "~/state/queries";
 import { useDialogs, usePalette } from "~/state/ui";
 import { epicOptions } from "./epic.logic";
+import { canMoveTasks, movesToBoard } from "./moveTasks.logic";
 import { epicOpenTasks } from "./resolution.logic";
 import { copyToClipboard } from "./InlineInput";
 import { menuActions, type PinnableAction } from "./taskActions.logic";
@@ -134,6 +137,7 @@ export function TaskMenuItems({
   const deleteShortcut = useShortcutLabel("task.delete");
   const board = useBoard().data;
   const epics = epicOptions(board?.tasks ?? [], task);
+  const moveToBoard = canMoveTasks(useBoards().data);
   const archived = task.archivedAt !== null;
   const isEpic = task.kind === "epic";
   const menu = menuActions(task);
@@ -187,6 +191,12 @@ export function TaskMenuItems({
             ))}
         </MenuSubPopup>
       </MenuSub>
+      {moveToBoard && movesToBoard(task) ? (
+        <MenuItem onClick={() => useDialogs.getState().openMoveTasks({ tasks: [task], skipped: 0 })}>
+          <ArrowRightLeftIcon />
+          Move to board…
+        </MenuItem>
+      ) : null}
       {isEpic ? null : (
         <MenuSub>
           <MenuSubTrigger>

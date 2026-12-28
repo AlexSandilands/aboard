@@ -11,8 +11,8 @@ const CLOSED =
 
 /** Closed to a request that changes something. */
 const CLOSED_WRITES = [
-  // Moving a project to another board is changing boards, and can make one.
-  /^\/api\/(?:boards|project-moves|sail|recurring|fleet)(?:\/|$)/,
+  // Moving a project, or tasks, to another board is changing boards, and can make one.
+  /^\/api\/(?:boards|project-moves|task-moves|sail|recurring|fleet)(?:\/|$)/,
   // A rule makes tasks by itself, which Sail may start.
   /^\/api\/projects\/[^/]+\/recurring$/,
 ];

@@ -545,7 +545,8 @@ for `task.sail === true` on top of its scope being on. The flag does nothing by 
   the list the owner says yes to at once ([Start these tasks?](cortex.md#approval)). Nothing turns the
   flag on for a task a [trusted machine](cortex.md#machine-trust) made.
 - A task that [moves with its project](project-moves.md) to another board keeps its flag, unless the move drops a blocker of
-  it that isn't done: then the flag is turned off, so it can't start early.
+  it that isn't done: then the flag is turned off, so it can't start early. One that moves
+  [without its project](project-moves.md#moving-single-tasks) always loses it.
 - The flag isn't enough: the owner has to [approve](cortex.md#approval) the task too, and the Sail
   section says whether they have. Start planned, task sessions, Review PRs, Fix PRs, the board's reviewer and
   custom agents leave an unapproved task alone until then.
