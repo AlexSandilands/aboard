@@ -46,7 +46,9 @@ the board and once on each machine, with rules for which one owns what.
 - **While Cortex can't be reached, every call is refused** with `UNAVAILABLE`, naming Cortex's address and since when
   it is out of reach. Work already going on the machine keeps going; what it writes meanwhile is refused too, and
   nothing is queued. A call Cortex got but whose answer was lost (the socket dropped, the time ran out) says it may
-  have been made, so the agent reads again before it repeats it. Working offline is #400.
+  have been made, so the agent reads again before it repeats it. (Amended by #400: a call first waits up to 45 seconds
+  for Cortex to come back, so a restart refuses none; one that was sent is still never repeated, but for reads and
+  `link`. Working offline was decided against: see [a short outage](../features/fleet.md#a-short-outage).)
 
 ### The machine asks over its connection
 

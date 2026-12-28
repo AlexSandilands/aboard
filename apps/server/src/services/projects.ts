@@ -26,13 +26,14 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { nowIso } from "../db/database.ts";
 import { AppError, needsRunner, notFound } from "../errors.ts";
+import type { RunGit } from "../integrations/backup/backup.ts";
 import { GIT_LOCATION_VARS } from "../integrations/childEnv.ts";
 import { canonicalPath } from "../sail/worktrees.ts";
 import { approveDefaultMachine } from "./approvals.ts";
 import type { Core, Effects } from "./core.ts";
 import { isOwner } from "./requester.ts";
 import { assertTargetBranch } from "./targets.ts";
-import type { ProjectRef, ProjectsService } from "./types.ts";
+import type { GitTop, ProjectRef, ProjectsService } from "./types.ts";
 
 /** The board itself, in the Logbook. */
 const BOARD_ACTOR = "board";
@@ -57,18 +58,15 @@ function gitTopLevel(path: string): string | null | undefined {
   // middle of a checkout spelled through would hide the checkout's `.git` from it.
   const folder = canonicalPath(path);
   try {
-    const top = execFileSync("git", ["rev-parse", "--show-toplevel"], {
+    const stdout = execFileSync("git", TOP_LEVEL_ARGS, {
       cwd: folder,
       env,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       timeout: GIT_TOP_LEVEL_TIMEOUT_MS,
       windowsHide: true,
-    })
-      // Only git's line ending: a space, or even a carriage return, ending a folder's name is part of it off Windows.
-      .replace(process.platform === "win32" ? /\r?\n$/ : /\n$/, "");
-    // Git for Windows answers with forward slashes.
-    return top ? resolve(top) : undefined;
+    });
+    return topIn(stdout);
   } catch (error) {
     // No git here at all: the `.git` folders and files git would look for are all there is to go by.
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return dotGitAbove(folder);
@@ -76,6 +74,40 @@ function gitTopLevel(path: string): string | null | undefined {
     // is gone (a broken linked worktree): a checkout git can't read, not a plain folder.
     const stderr = (error as { stderr?: string }).stderr ?? "";
     return GIT_FOUND_NONE.test(stderr) ? null : undefined;
+  }
+}
+
+const TOP_LEVEL_ARGS = ["rev-parse", "--show-toplevel"];
+
+/** The folder git printed. */
+function topIn(stdout: string): string | undefined {
+  // Only git's line ending: a space, or even a carriage return, ending a folder's name is part of it off Windows.
+  const top = stdout.replace(process.platform === "win32" ? /\r?\n$/ : /\n$/, "");
+  // Git for Windows answers with forward slashes.
+  return top ? resolve(top) : undefined;
+}
+
+/**
+ * What `gitTopLevel` says, asked without holding the thread meanwhile, for `checkoutRootOf` and `ProjectRef.gitTop`.
+ * Once `signal` aborts, git is stopped and this rejects as `runGit` does.
+ */
+export async function askGitTop(path: string, runGit: RunGit, signal?: AbortSignal): Promise<GitTop> {
+  // Not there: nothing to ask, as nothing that takes the answer looks at it.
+  if (!existsSync(path)) return { top: undefined };
+  const folder = canonicalPath(path);
+  // A variable set to undefined is left out of a process's environment.
+  const unset = Object.fromEntries(GIT_LOCATION_VARS.map((key) => [key, undefined])) as unknown as Record<
+    string,
+    string
+  >;
+  try {
+    const { code, stdout, stderr } = await runGit(TOP_LEVEL_ARGS, folder, { ...unset, LC_ALL: "C" }, signal);
+    if (code === 0) return { top: topIn(stdout) };
+    return { top: GIT_FOUND_NONE.test(stderr) ? null : undefined };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    const cause = error instanceof Error ? (error.cause as NodeJS.ErrnoException | undefined) : undefined;
+    return { top: cause?.code === "ENOENT" ? dotGitAbove(folder) : undefined };
   }
 }
 
@@ -101,8 +133,8 @@ const GIT_TOP_LEVEL_TIMEOUT_MS = 10_000;
  * `/mnt/data/code`) keeps the key it was given. The nearest folder above `path` that leads to git's answer is it; when
  * none does (a link into the middle of a checkout), git's own path. Null or undefined as `gitTopLevel` says.
  */
-function checkoutOf(path: string): string | null | undefined {
-  const top = gitTopLevel(path);
+function checkoutOf(path: string, found?: GitTop): string | null | undefined {
+  const { top } = found ?? { top: gitTopLevel(path) };
   if (!top) return top;
   const real = canonicalPath(top);
   // Windows paths ignore case (`c:\users` is `C:\Users`).
@@ -173,21 +205,22 @@ export interface WorktreeLocation {
  * When `path` lies inside a linked git worktree (`git worktree add`, T3 Code, Claude Code), where it is and the
  * same relative path in the repository's main checkout; otherwise null. Git finds the checkout; its files say whether
  * that is a linked worktree. Submodules (no `commondir`), worktrees of bare repositories and anything unreadable are
- * not mapped.
+ * not mapped. `found` is git's answer for the path, when it was asked already.
  */
-export function mainCheckoutOf(path: string): WorktreeLocation | null {
+export function mainCheckoutOf(path: string, found?: GitTop): WorktreeLocation | null {
   if (!existsSync(path)) return null;
-  const root = checkoutOf(path);
+  const root = checkoutOf(path, found);
   return root ? worktreeAt(path, root) : null;
 }
 
 /**
  * The folder a path's project is keyed by: a linked worktree's main checkout, else the checkout git finds, else the
- * path itself (see `mainCheckoutOf`, `repositoryRootOf`). One git call where those two would make two.
+ * path itself (see `mainCheckoutOf`, `repositoryRootOf`). One git call where those two would make two,
+ * and none with `found`, git's answer for the path.
  */
-export function checkoutRootOf(path: string): string {
+export function checkoutRootOf(path: string, found?: GitTop): string {
   if (!existsSync(path)) return path;
-  const root = checkoutOf(path);
+  const root = checkoutOf(path, found);
   if (!root) return plainFolderAt(path);
   return worktreeAt(path, root)?.main ?? root;
 }
@@ -664,7 +697,7 @@ export function createProjectsService(
     // In the cloud, a folder that has a git remote by now is still the project it was keyed as, until that project is
     // keyed by the remote: never a second project for the same folder.
     const match =
-      (path && !hooks.byRepository ? matchPath(path) : null) ??
+      (path && !hooks.byRepository ? matchPath(path, ref.gitTop) : null) ??
       (repository ? matchRepository(addressOf(repository)) : null) ??
       (hooks.byRepository && path && ref.machineId ? ownFolderOn(ref.machineId, path) : null);
     if (match) {
@@ -734,12 +767,12 @@ export function createProjectsService(
    * (`holderHere`): the key's looser reading (`repo ` as `repo`, `a\b` as `a/b` off Windows) would hand it a
    * lookalike's project, and bring that back from the archive.
    */
-  function matchPath(named: string): Project | undefined {
+  function matchPath(named: string, gitTop?: GitTop): Project | undefined {
     // `.` and `..` are taken out where that names the same folder, else the path is matched where it leads:
     // `<worktree>/./apps` is the worktree's, and `<link>/./apps` its link's project.
     const path = withoutDotSegments(named);
     const literal = holderHere(path);
-    const location = mainCheckoutOf(path);
+    const location = mainCheckoutOf(path, gitTop);
     const boundToWorktree =
       literal && location && isWithinWorkspace(literal.workspaceKey!, normalizeWorkspaceKey(location.worktree));
     const found = location && !boundToWorktree ? (holderHere(location.path) ?? literal) : literal;

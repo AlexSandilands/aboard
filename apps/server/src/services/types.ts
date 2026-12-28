@@ -175,6 +175,14 @@ export interface Services {
   approvals: ApprovalsService;
 }
 
+/**
+ * The checkout git finds from a folder, by its real path: null where it is in none, undefined where git can't say
+ * (`askGitTop`).
+ */
+export interface GitTop {
+  top: string | null | undefined;
+}
+
 export interface ProjectRef {
   projectId?: string;
   /** Absolute workspace path; matched by normalized workspace key. */
@@ -191,6 +199,8 @@ export interface ProjectRef {
    * the folder's project, to offer keying it by the repository.
    */
   origin?: string;
+  /** Git's answer for `workspacePath`, when it was asked already: left out, git is asked while everything else waits. */
+  gitTop?: GitTop;
 }
 
 export interface ProjectsService {

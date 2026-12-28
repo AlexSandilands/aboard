@@ -53,7 +53,7 @@ async function joined(cloud: BoardsServer) {
   });
   const runner = await boardsServer(
     { role: "runner" },
-    { runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } } },
+    { runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100, hold: { callMs: 2_000 } } } },
   );
   createConnectionFile(runner.config.homeDir).write({
     url: cloud.server.url,
