@@ -13,11 +13,11 @@ import { run, textResult } from "./shared.ts";
 import type { WorkspaceSlice } from "./runTokens.ts";
 
 // The workspace slice (docs/features/sail.md#folder-tools): a run's own folder served as tools, for a run that gets
-// no shell (Antigravity over ACP, an isolated Claude Code one): listing and searching files, and git history. Each
-// takes structured arguments and never a command line: `git diff`, `show` and `log` take any path and `--output=`, so
-// a raw command could read or write any file. Every path is resolved (symlinks and `..`) and must stay inside the
-// run's folder or one of its extra folders; git runs only in the run's folder, with its paths literal and no refs
-// that read as options.
+// no shell (Antigravity over ACP, an isolated or untrusted Claude Code one): listing and searching files, and git
+// history. Each takes structured arguments and never a command line: `git diff`, `show` and `log` take any path and
+// `--output=`, so a raw command could read or write any file. Every path is resolved (symlinks and `..`) and must stay
+// inside the run's folder or one of its extra folders; git runs only in the run's folder, with its paths literal and no
+// refs that read as options.
 
 /** Files a listing walks at most, so a huge folder can't hold the run up. */
 const MAX_FILES = 20_000;
@@ -235,7 +235,16 @@ export function registerWorkspaceTools(server: McpServer, slice: WorkspaceSlice)
     roots: [root, ...slice.readDirs.map(resolvePath)],
   };
   const extra = folders.roots.slice(1);
-  const history = (args: readonly string[]) => git(root, args, [], { outer: slice.outerRepo ?? false });
+  const history = async (args: readonly string[]) => {
+    const opts = { outer: slice.outerRepo ?? false };
+    // Checked first, not left to the command to fail: outside a repository `git diff <a> <b>` compares any two files
+    // on the machine (--no-index is implied), which a base or head could name.
+    await git(root, ["rev-parse", "--git-dir"], [], opts).catch((error: unknown) => {
+      const why = error instanceof Error ? ` (${error.message})` : "";
+      throw new AppError("VALIDATION", `The folder you work on has no git repository of its own to read${why}`);
+    });
+    return git(root, args, [], opts);
+  };
   const extraLine = extra.length > 0 ? ` You may also read these folders by absolute path: ${extra.join(", ")}.` : "";
 
   server.registerTool(

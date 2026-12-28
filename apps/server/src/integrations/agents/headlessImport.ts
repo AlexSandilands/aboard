@@ -264,7 +264,7 @@ export async function runImportAgent(
       ...(ticket ? { tools: run.importTools, deniedTools: run.denyTools } : {}),
       ...(ticket && !claude && run.mcpServers ? { otherMcpServers: run.mcpServers } : {}),
       ...(env ? { env } : {}),
-      ...(claude ? { args: () => importArgs({ ...run, settingsPath }) } : {}),
+      ...(claude ? { args: () => importArgs({ ...run, settingsPath }), noFolderTools: true } : {}),
       ...(run.signal ? { signal: run.signal } : {}),
     });
   } finally {
