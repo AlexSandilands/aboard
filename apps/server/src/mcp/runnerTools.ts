@@ -3,9 +3,9 @@ import type { CarriedFile, T3ThreadRef } from "@repo/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { ZodRawShape } from "zod";
-import { CortexUnreachableError, LONG_ASK_WITHIN_MS, unanswered, type CortexLink } from "../fleet/runner/cortexLink.ts";
+import { CortexUnreachableError, beforeTheCall, unanswered, type CortexLink } from "../fleet/runner/cortexLink.ts";
 import type { AgentBoards } from "../fleet/runner/agentBoards.ts";
-import { askHeld } from "../fleet/runner/heldAsk.ts";
+import { askHeld, askInTime } from "../fleet/runner/heldAsk.ts";
 import { namedFolder } from "../fleet/runner/namedFolder.ts";
 import { messageOf } from "../integrations/util.ts";
 import { readImageFile } from "../services/attachments.ts";
@@ -59,9 +59,6 @@ export const PASS_ON_YES_INSTRUCTIONS =
   "with nobody in the conversation. The user is notified each time.";
 
 type Args = Record<string, unknown>;
-
-/** Tools that may take a while on Cortex itself: a merge, or a task made from a ticket or an issue it reads first. */
-const LONG_TOOLS: ReadonlySet<string> = new Set(["merge_task_pr", "create_task", "add_to_backlog"]);
 
 /** Whether a second call changes nothing the first didn't, so one whose answer was lost may be made again unasked. */
 export const isRepeatable = (tool: string): boolean => READ_TOOLS.has(tool) || tool === "link";
@@ -149,7 +146,7 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink,
       .then((reply) => FoundTaskReply.parse(reply))
       .catch((error: unknown) => {
         // Not a link without its terminal: Cortex may be back by the time the link itself is sent.
-        if (error instanceof CortexUnreachableError) throw new CortexUnreachableError(error.message);
+        if (error instanceof CortexUnreachableError) throw beforeTheCall(error);
         return null;
       });
     if (!found) return null;
@@ -238,7 +235,7 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink,
     const paths = new Map<string, string>();
     for (const id of ids) {
       try {
-        const image = AttachmentReply.parse(await cortex.ask("attachment", { id }));
+        const image = AttachmentReply.parse(await askInTime(cortex, "attachment", { id }));
         // Beside this machine's own images, in its data dir, not in a temp folder other users can read.
         paths.set(id, services.attachments.keepFetched(id, image.mime, Buffer.from(image.data, "base64")));
       } catch {
@@ -273,7 +270,7 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink,
             ...(client ? { client } : {}),
             ...(tc.approves ? { offersApproval: true } : {}),
           },
-          { repeat: isRepeatable(name), ...(LONG_TOOLS.has(name) ? { timeoutMs: LONG_ASK_WITHIN_MS } : {}) },
+          { repeat: isRepeatable(name), inTurn: true },
         ),
       );
       if (!reply.isError) prepared.terminal?.take();

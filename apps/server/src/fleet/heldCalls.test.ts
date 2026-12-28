@@ -85,10 +85,15 @@ async function working(hold: Partial<HoldTimes> = {}) {
   const project = ctx().services.projects.create({ title: "App", repository: "github.com/acme/app" });
   const task = asOwner(() => ctx().services.tasks.create({ projectId: project.id, title: "At the side" }));
   const wire = await line(cloud.config.port);
-  const { token } = await cloud.json<AddDeviceResult>(DEVICES_PATH, {
-    method: "POST",
-    json: { kind: "runner", name: "engine" },
-  });
+  /** What the connection file of a machine that joins this Cortex says. */
+  const join = async () => {
+    const { token } = await cloud.json<AddDeviceResult>(DEVICES_PATH, {
+      method: "POST",
+      json: { kind: "runner", name: "engine" },
+    });
+    return { url: wire.url, token, board: { instanceId: cloud.server.ctx.instanceId, name: "board" } };
+  };
+  const joined = await join();
   /** After how many failures each wait before a try was asked for. */
   const failures: number[] = [];
   const retryDelay = (count: number) => {
@@ -100,11 +105,7 @@ async function working(hold: Partial<HoldTimes> = {}) {
     { runnerHost: { outward: { fileCheckMs: 50, retryDelay, hold: { retryMs: 50, ...hold } } } },
   );
   const connection = createConnectionFile(runner.config.homeDir);
-  connection.write({
-    url: wire.url,
-    token,
-    board: { instanceId: cloud.server.ctx.instanceId, name: "board" },
-  });
+  connection.write(joined);
   const outward = runner.server.ctx.outward!;
   await until(() => expect(outward.status().state).toBe("connected"));
   await until(() => expect(runner.server.contexts()).toHaveLength(2));
@@ -143,6 +144,18 @@ async function working(hold: Partial<HoldTimes> = {}) {
       .services.tasks.detail(task.id)
       .events.filter((e) => e.type === "note")
       .map((e) => e.payload.text);
+  /** Has each of the runner's asks answered only after `later`, and lists the methods and tools asked. */
+  const slowed = (later: (method: string) => Promise<unknown> | undefined) => {
+    const asked: string[] = [];
+    const ask = outward.ask.bind(outward);
+    vi.spyOn(outward, "ask").mockImplementation(async (...args: Parameters<typeof ask>) => {
+      asked.push(args[1] === "callTool" ? (args[2] as { name: string }).name : args[1]);
+      const answer = await ask(...args);
+      await later(args[1]);
+      return answer;
+    });
+    return asked;
+  };
   const cut = async () => {
     wire.cut();
     await until(() => expect(outward.epoch()).toBeNull());
@@ -150,8 +163,9 @@ async function working(hold: Partial<HoldTimes> = {}) {
   return {
     runner: runner.server.ctx,
     connection,
+    join,
     failures,
-    revoke: () => cloud.server.ctx.services.devices.revoke(token.split(".")[0]!),
+    revoke: () => cloud.server.ctx.services.devices.revoke(joined.token.split(".")[0]!),
     wire,
     outward,
     project,
@@ -160,6 +174,7 @@ async function working(hold: Partial<HoldTimes> = {}) {
     call,
     note,
     notes,
+    slowed,
     cut,
     restart: async (whileDown: () => Promise<void>) => {
       await cloud.stop();
@@ -388,5 +403,116 @@ describe("an agent's calls while Cortex is away", { timeout: PROCESS_TEST_TIMEOU
     wire.mend();
     expect((await read).text).toContain("At the side");
     expect(ask.mock.calls.map(([, method]) => method)).not.toContain("chooseBoard");
+  });
+
+  it("never follow this machine to another Cortex", async () => {
+    const [here, there] = [await working(), await working()];
+    // The task has the same number on both.
+    const args = { task: "#1", text: "for the first" };
+    const asked = here.slowed(() => undefined);
+    await here.cut();
+    const held = here.call("add_note", args);
+    await pause(200);
+    here.connection.write(await there.join());
+    expect(await held).toMatchObject({ isError: true, text: expect.stringMatching(/another board.*wasn't sent/) });
+    await until(() => expect(here.outward.cortex()?.url).toBe(there.wire.url));
+    await until(() => expect(here.outward.status().state).toBe("connected"));
+    expect(asked).not.toContain("chooseBoard");
+    expect(asked).not.toContain("add_note");
+    expect(there.notes()).toEqual([]);
+  });
+
+  it("aren't sent to another Cortex that this machine was connected to while they were got ready", async () => {
+    const [here, there] = [await working(), await working()];
+    const next = await there.join();
+    const asked = here.slowed(async (method) => {
+      if (method !== "chooseBoard") return;
+      here.connection.write(next);
+      await until(() => expect(here.outward.cortex()?.url).toBe(there.wire.url));
+    });
+    expect(await here.note("for the first")).toMatchObject({
+      isError: true,
+      text: expect.stringMatching(/another board.*wasn't sent/),
+    });
+    expect(asked).toContain("chooseBoard");
+    expect(asked).not.toContain("add_note");
+  });
+
+  it("go out in the order they came, however long each takes to get ready", async () => {
+    const { wire, call, task, note, notes, cut, slowed } = await working();
+    const tools = (asked: string[]) => asked.filter((name) => ["link", "add_note"].includes(name));
+    // Looked up first: which task it is, for the terminal the board opened.
+    const session = (sessionId: string) =>
+      call("link", {
+        task: task.id,
+        agentSession: { harness: "codex", sessionId, cwd: "/work", launch: "a-launch-token" },
+      });
+    const asked = slowed((method) => (method === "findTask" ? pause(500) : undefined));
+    await cut();
+    const slow = session("11111111-1111-4111-8111-111111111111");
+    await pause(100);
+    const quick = note("after the link");
+    await pause(100);
+    wire.mend();
+    expect((await quick).isError).toBe(false);
+    await slow;
+    expect(tools(asked)).toEqual(["link", "add_note"]);
+
+    // One that is cancelled while it is got ready holds up nobody.
+    vi.restoreAllMocks();
+    let done = () => {};
+    const stuck = new Promise<void>((resolve) => (done = resolve));
+    const again = slowed((method) => (method === "findTask" ? stuck : undefined));
+    await cut();
+    const cancelled = session("22222222-2222-4222-8222-222222222222");
+    await pause(100);
+    const next = note("after the cancelled one");
+    await pause(100);
+    wire.mend();
+    await until(() => expect(again).toContain("findTask"));
+    await pause(200);
+    expect(tools(again)).toEqual([]);
+    await cancelled.cancel();
+    expect((await next).isError).toBe(false);
+    done();
+    expect((await cancelled).isError).toBe(true);
+    expect(tools(again)).toEqual(["add_note"]);
+    expect(notes()).toEqual(["after the link", "after the cancelled one"]);
+  });
+
+  it("aren't sent when their answer could come too late, and one that is lost is said to be in time", async () => {
+    const { wire, call, project, note, notes, slowed } = await working({ answerMs: 3_000, leastAskMs: 1_000 });
+    let wait = 2_300;
+    const asked = slowed((method) => {
+      if (method === "chooseBoard") return pause(wait);
+      return undefined;
+    });
+    expect(await note("late")).toMatchObject({
+      isError: true,
+      text: expect.stringMatching(/^UNAVAILABLE: .*wasn't sent/),
+    });
+    expect(asked).not.toContain("add_note");
+    expect(notes()).toEqual([]);
+
+    // A task made from a ticket may take Cortex long, and the agent's own limit is the same.
+    vi.restoreAllMocks();
+    wait = 1_000;
+    slowed((method) => {
+      if (method !== "chooseBoard") return undefined;
+      return pause(wait).then(() => void (wire.state.deaf = true));
+    });
+    const startedAt = Date.now();
+    const lost = await call("create_task", { projectId: project.id, title: "Slow", markdown: "## Do\n- [ ] It" });
+    expect(lost).toMatchObject({ isError: true, text: expect.stringMatching(/may have been made/) });
+    expect(Date.now() - startedAt).toBeGreaterThan(2_500);
+    // The limit of 3 seconds, and what a busy computer adds.
+    expect(Date.now() - startedAt).toBeLessThan(6_000);
+  });
+
+  it("are sent while Cortex is there, though getting them ready took longer than they would be held", async () => {
+    const { note, notes, slowed } = await working({ callMs: 200 });
+    slowed((method) => (method === "chooseBoard" ? pause(500) : undefined));
+    expect((await note("slow")).isError).toBe(false);
+    expect(notes()).toEqual(["slow"]);
   });
 });

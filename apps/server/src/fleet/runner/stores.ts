@@ -28,7 +28,7 @@ import { track } from "../../integrations/loopMonitor.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import { withLogPrefix } from "../../logging.ts";
 import type { MachinePairing } from "./outward.ts";
-import { ASK_WITHIN_MS, CortexUnreachableError, unavailable, type CortexLink } from "./cortexLink.ts";
+import { ASK_WITHIN_MS, CortexUnreachableError, beforeTheCall, unanswered, type CortexLink } from "./cortexLink.ts";
 import { asAgentCall, askHeld, untilReady } from "./heldAsk.ts";
 import { severalBoards } from "./agentBoards.ts";
 import { namedFolder } from "./namedFolder.ts";
@@ -237,6 +237,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         ask: (method, params, timeoutMs = ASK_WITHIN_MS) =>
           outward.ask(boardId, method, params, timeoutMs, outward.choosesBoard() !== false),
         ready: (startedAt, signal) => outward.ready(startedAt, signal),
+        connection: () => outward.connection(),
         choosesBoard: () => outward.choosesBoard(),
         epoch: () => outward.epoch(),
       };
@@ -483,7 +484,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       // Never a guess instead: the call may be for a board the first store isn't.
       const message =
         error instanceof CortexUnreachableError
-          ? unavailable(cortex, machine)
+          ? unanswered(cortex, machine, beforeTheCall(error))
           : `CONFLICT: ${cortex.board.name} refused the call from ${machine}: ${messageOf(error)}`;
       return { to: "refused", message };
     }
@@ -492,6 +493,17 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   /** `text` as the refusal of the tool call `id`. */
   const refusedCall = (id: unknown, text: string): Response =>
     Response.json({ jsonrpc: "2.0", id: id ?? null, result: { content: [{ type: "text", text }], isError: true } });
+
+  /** Holds a call until Cortex can be asked; what its agent is told when that didn't come, else null. */
+  async function stillAway(cortex: CortexLink): Promise<string | null> {
+    try {
+      await untilReady(cortex);
+      return null;
+    } catch (error) {
+      if (!(error instanceof CortexUnreachableError)) throw error;
+      return unanswered(cortex, first.services.settings.get().machineName, error);
+    }
+  }
 
   /**
    * The refusal of a call at one board's own address that names another as `board`, which must not end up here, as
@@ -503,7 +515,8 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     const wanted = call && boardNamedBy(call);
     const cortex = first.runner?.cortex() ?? null;
     if (!wanted || wanted.toLowerCase() === boardId || !cortex) return null;
-    await untilReady(cortex);
+    const away = await stillAway(cortex);
+    if (away !== null) return refusedCall(call.id, away);
     if (cortex.choosesBoard() === false) return refusedCall(call.id, cantTakeBoard(cortex.board.name));
     const route = await chosenByCortex(cortex, call, callNames(call.args));
     if (route.to !== "store") return refusedCall(call.id, route.message);
@@ -538,8 +551,9 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       if (boards !== null) severalBoards.set(request, { names: boards });
       return null;
     }
-    // Known once it is back, if it is away for a short time; null while it stays down, which the ask then says.
-    if (cortex) await untilReady(cortex);
+    // Known once it is back, if it is away for a short time.
+    const away = cortex && (await stillAway(cortex));
+    if (away !== null) return call === "batch" ? refusedBatch() : refusedCall(call.id, away);
     const chooses = cortex !== null && cortex.choosesBoard() !== false;
     // What the stores have says nothing of a board's name, and the call would lose it on the way.
     if (cortex && !chooses) {
@@ -648,9 +662,11 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     async fetch(request, env, pairing) {
       const isCall = request.method === "POST" && /^\/mcp(\/|$)/.test(pathOf(request).path);
       if (pairing || !isCall) return answered(request, env, pairing);
+      // As it arrives: what this machine connects to may change before the call is sent.
+      const terms = first.outward?.callTerms() ?? null;
       // Before it is read, as it may cancel another agent's call.
       const refused = await refusedAtDoor(request, env);
-      return refused ?? asAgentCall(request, () => answered(request, env, undefined));
+      return refused ?? asAgentCall(request, terms, () => answered(request, env, undefined));
     },
 
     start() {

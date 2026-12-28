@@ -35,7 +35,7 @@ export function createBridgeChannel(deps: {
   };
   return {
     request: async (method, params, timeoutMs) => connected().ask(method, params, timeoutMs ?? ASK_WITHIN_MS),
-    requestHeld: async (method, params, opts) => askHeld(connected(), method, params, opts),
+    requestHeld: async (method, params, opts) => askHeld(connected(), method, params, { ...opts, inTurn: true }),
 
     wait(ms) {
       return new Promise((resolve) => {

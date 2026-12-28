@@ -18,10 +18,15 @@ export class CortexUnreachableError extends Error {
   }
 }
 
-/** How long an ask waits by default: a tool call that reads or changes the board. */
+/** An agent's call this machine didn't send though Cortex may be there: `message` tells the agent why, and what to do. */
+export class CallNotSentError extends CortexUnreachableError {}
+
+/** `error` for a question asked before the call itself: whatever became of the question, the call wasn't sent. */
+export const beforeTheCall = (error: CortexUnreachableError): CortexUnreachableError =>
+  error.sent ? new CortexUnreachableError(error.message) : error;
+
+/** How long an ask waits by default. */
 export const ASK_WITHIN_MS = 60_000;
-/** For what may take a while on Cortex itself: a merge, or a task made from a ticket or an issue it reads first. */
-export const LONG_ASK_WITHIN_MS = 10 * 60_000;
 
 export interface CortexLink {
   /** Cortex's address, as the user gave it to `connect`. */
@@ -41,6 +46,8 @@ export interface CortexLink {
    * connection went down, `signal` aborted, or a refusal that waiting doesn't change. For agents' calls (`askHeld`).
    */
   ready(startedAt: number, signal?: AbortSignal): Promise<boolean>;
+  /** Counts the Cortexes this machine was connected to: an agent's call made under one is never sent under another. */
+  connection(): number;
   /** Whether Cortex answers which board a call is for (`chooseBoard`): not one of before it. Null while it is down. */
   choosesBoard(): boolean | null;
   /**
@@ -65,7 +72,7 @@ function answerLost(link: Pick<CortexLink, "url" | "board">, error: CortexUnreac
  * What an agent is told while Cortex can't be reached: the call wasn't sent, nothing is queued, and what to do.
  * `machine` is this machine's name.
  */
-export function unavailable(link: Pick<CortexLink, "url" | "board" | "downSince">, machine: string): string {
+function unavailable(link: Pick<CortexLink, "url" | "board" | "downSince">, machine: string): string {
   const since = link.downSince();
   const when = since ? ` since ${since.toISOString().replace(/\.\d+Z$/, "Z")}` : "";
   return (
@@ -81,6 +88,7 @@ export function unanswered(
   machine: string,
   error: CortexUnreachableError,
 ): string {
+  if (error instanceof CallNotSentError) return `UNAVAILABLE: ${error.message}`;
   // Sent and not answered: it may have been made, so the agent looks before it makes it again.
   return error.sent ? answerLost(link, error) : unavailable(link, machine);
 }

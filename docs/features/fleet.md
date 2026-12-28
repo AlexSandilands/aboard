@@ -2753,13 +2753,20 @@ An agent's call waits while Cortex restarts or updates, and is made once Cortex 
 the tools of a run Cortex sent.
 
 - **Not sent yet:** the call is held, and the runner tries to reconnect every 1.5 seconds instead of at its usual, ever
-  longer intervals. All held calls share those tries, and go out in the order they came.
+  longer intervals. All held calls share those tries, and go out in the order they came: one that
+  takes longer to get ready (which board, which folder, which terminal) is waited for by the held calls after it, until
+  it is sent, refused or cancelled (`inTurn`).
+- **For the Cortex it was made for:** a call belongs to the connection the machine had when the call arrived. If the
+  user connects the machine to another Cortex meanwhile, or to none, the call is refused, never sent to the new one,
+  where `#12` is another task (`connection` in `outward.ts`).
 - **Sent, and the answer lost:** never sent again, as a note or a task would be made twice. Only the reads (`READ_TOOLS`)
   and `link`, which change nothing the second time, are asked once more.
 - **At most 45 seconds**, counted from when the agent made the call, whatever it asks on the way. Codex gives a tool
   call 60 seconds unless the user sets more, Claude Code gives an HTTP server 60 to begin its answer, and Antigravity
-  gives 180. The answer itself is waited for until 55 seconds, so an agent hears that it was lost before it gives up;
-  the tools that may take minutes on Cortex (`LONG_TOOLS`) keep their own limit.
+  gives 180. The answer is waited for until 55 seconds after the call, whichever tool it is and whatever was asked
+  before it, so an agent hears that it was lost before it gives up. A server can't tell whether the user gave the agent
+  more time, so a merge or a task made from a ticket has the same limit: it goes on on Cortex, and the agent is told to
+  look. With under 5 seconds left, a call is refused instead of sent.
 - **Only while Cortex has been away for under two minutes.** Later a call waits for one try, 3 seconds at most, and calls
   within 10 seconds of that try are refused at once.
 - **Not once the agent has stopped waiting:** it hung up, or sent `notifications/cancelled`. The server has no sessions,

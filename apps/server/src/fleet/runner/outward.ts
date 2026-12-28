@@ -20,6 +20,7 @@ import { track } from "../../integrations/loopMonitor.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import { credentialId, type ConnectionFile, type StoredConnection } from "./connectionFile.ts";
 import { CortexUnreachableError } from "./cortexLink.ts";
+import type { CallTerms } from "./heldAsk.ts";
 import { retryDelayMs } from "../shared/retry.ts";
 import { PING_EVERY_MS, bytesOf, decodeFrame, encodeFrame, keepAlive } from "../shared/socket.ts";
 
@@ -58,6 +59,10 @@ export interface HoldTimes {
   /** In a longer outage, how long a call waits for the one try it starts, and how long until a call starts another. */
   lateMs: number;
   lateEveryMs: number;
+  /** When a call is answered at the latest, from when the agent made it: still under those 60 seconds. */
+  answerMs: number;
+  /** The least time an ask is given: with less left before `answerMs`, the call is refused instead of sent. */
+  leastAskMs: number;
 }
 const HOLD: HoldTimes = {
   callMs: 45_000,
@@ -65,6 +70,8 @@ const HOLD: HoldTimes = {
   retryMs: 1_500,
   lateMs: 3_000,
   lateEveryMs: 10_000,
+  answerMs: 55_000,
+  leastAskMs: 5_000,
 };
 
 export interface Outward {
@@ -85,6 +92,10 @@ export interface Outward {
   ask(board: string | null, method: string, params: unknown, timeoutMs: number, chosen?: boolean): Promise<unknown>;
   /** Holds an agent's call while the server is away for a short time: `CortexLink.ready`. */
   ready(startedAt: number, signal?: AbortSignal): Promise<boolean>;
+  /** Which connection file it follows, counted: another one after `connect` or `connect stop`, not after a drop. */
+  connection(): number;
+  /** What holds for a call an agent makes now (`asAgentCall`). */
+  callTerms(): CallTerms;
   /** Whether the server connected now answers which board a call is for (`chooseBoard`); null while none takes asks. */
   choosesBoard(): boolean | null;
   /**
@@ -158,6 +169,7 @@ export function createOutward(deps: OutwardDeps): Outward {
   let closed = false;
   /** Raised with every change of what to connect to, so a try for an earlier one knows it is over. */
   let generation = 0;
+  let connections = 0;
   let forgotten = false;
   let saidError: string | null = null;
   /** Since when no connection has been open: this runner's start, until its first one. */
@@ -438,6 +450,7 @@ export function createOutward(deps: OutwardDeps): Outward {
     target = next;
     forgotten = false;
     generation += 1;
+    connections += 1;
     // What is held was for the server it no longer connects to.
     letGo(false);
     failed = null;
@@ -503,8 +516,9 @@ export function createOutward(deps: OutwardDeps): Outward {
     ready(startedAt, signal) {
       const now = Date.now();
       const until = startedAt + hold.callMs;
-      if (closed || !target || signal?.aborted || until <= now) return Promise.resolve(false);
+      if (closed || !target || signal?.aborted) return Promise.resolve(false);
       if (asker?.ws.readyState === WebSocket.OPEN) return Promise.resolve(true);
+      if (until <= now) return Promise.resolve(false);
       // Connected to a server that takes no asks, or turned down by it: waiting changes neither.
       if (live?.ws.readyState === WebSocket.OPEN || failed?.refused) return Promise.resolve(false);
       const late = downSince !== null && now - downSince.getTime() >= hold.outageMs;
@@ -531,6 +545,8 @@ export function createOutward(deps: OutwardDeps): Outward {
         if (state === "waiting" && retryAt !== null && next < retryAt) retryIn(next - now);
       });
     },
+    connection: () => connections,
+    callTerms: () => ({ connection: connections, answerMs: hold.answerMs, leastAskMs: hold.leastAskMs }),
     choosesBoard: () => asker?.choosesBoard ?? null,
     epoch: () => (live && live.ws.readyState === live.ws.OPEN && live.ws === socket ? live.epoch : null),
     forget() {
