@@ -282,7 +282,8 @@ describe.skipIf(process.platform === "win32")("Update now", { timeout: PROCESS_T
     let runs = 1;
     runner.ctx.integrations.runnerHost.machineWorkInFlight = () => runs;
     const held = () => cortex.ctx.integrations.fleet.list().machines.some((machine) => machine.heldForUpdate);
-    await waitFor(() => cortex.ctx.services.fleet.list().length > 0);
+    // Connected, as that sends it the same things as a cancelled update does.
+    await waitFor(() => cortex.ctx.integrations.fleet.list().machines[0]?.connection === "connected");
     await press(cortex);
     await waitFor(async () => (await read(cortex)).progress?.state === "waiting");
     expect((await read(cortex)).progress?.waitingFor).toEqual(["1 other short job"]);
@@ -290,13 +291,13 @@ describe.skipIf(process.platform === "win32")("Update now", { timeout: PROCESS_T
     const machineId = cortex.ctx.services.fleet.list()[0]!.id;
     const { skillSyncs, boardAccess } = cortex.ctx.integrations;
     await expect(skillSyncs.sync(machineId)).rejects.toThrow("starts nothing new until");
-    const resumed = [vi.spyOn(skillSyncs, "connected"), vi.spyOn(boardAccess, "connected")];
     // Let through just before the hold, and still on its way: the runner knows of nothing.
     runs = 0;
     const onItsWay = vi.spyOn(cortex.ctx.integrations.remoteWork, "tasklessNow").mockReturnValue(2);
     expect((await read(cortex)).progress?.waitingFor).toEqual(["2 other short jobs"]);
     runs = 1;
     onItsWay.mockRestore();
+    const resumed = [vi.spyOn(skillSyncs, "connected"), vi.spyOn(boardAccess, "connected")];
     await api(cortex, CORTEX_UPDATE_PATH, "DELETE");
     expect(held()).toBe(false);
     for (const sent of resumed) expect(sent).toHaveBeenCalledExactlyOnceWith(machineId);
@@ -421,6 +422,22 @@ describe.skipIf(process.platform === "win32")("Update now", { timeout: PROCESS_T
     const { supervisor } = s.boot();
     await supervisor.start();
     expect(await s.after(supervisor)).toMatchObject(s.withoutRunner);
+  });
+
+  it("tries again in the same process when the runner's folder can't be opened, and then goes back whole", async () => {
+    const s = await aboutToGoBack();
+    const lock = join(s.runner.homeDir, "in-use.lock");
+    rmSync(lock);
+    mkdirSync(lock);
+    const { supervisor } = s.boot();
+    await supervisor.start();
+    await waitFor(() => s.lines.some((line) => line.includes("can't start until its update is undone")));
+    // More than one try, each as able to go back as the first.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(supervisor.cortex()).toBeNull();
+    expect(existsSync(join(s.root, "update", "mark.json"))).toBe(true);
+    rmSync(lock, { recursive: true });
+    expect(await s.after(supervisor)).toMatchObject({ result: "failed", cameBack: true, copies: [false, false] });
   });
 
   it("puts nothing back of a Cortex the desktop app ran meanwhile and has closed", async () => {

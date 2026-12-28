@@ -122,18 +122,19 @@ export function createServiceUpdate(deps: {
         ? "it was cut short before the new version had started"
         : `${mark.to} ended ${starts === 1 ? "once" : `${starts} times`} while it was starting`);
     // Taken before anything is asked of them, so what is true of them stays true until the data is back.
-    const taken = mark.homes.map((home) => {
-      try {
-        return takeDataFolder(home);
-      } catch (error) {
-        if (!(error instanceof DataFolderInUseError)) throw error;
-        noteTakenUp(home);
-        return () => {};
-      }
-    });
+    const taken: Array<() => void> = [];
     try {
+      for (const home of mark.homes) {
+        try {
+          taken.push(takeDataFolder(home));
+        } catch (error) {
+          if (!(error instanceof DataFolderInUseError)) throw error;
+          noteTakenUp(home);
+        }
+      }
       putBack(mark, why);
     } finally {
+      // Also when the second couldn't be had: the next try would take the first for another server's.
       for (const letGo of taken) letGo();
     }
   }

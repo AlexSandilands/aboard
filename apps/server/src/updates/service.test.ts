@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BoardSummary } from "../boards/types.ts";
 import type * as durableFile from "../durableFile.ts";
 import { releaseInstall } from "../releaseInstall.ts";
-import { takeDataFolder } from "../dataFolder.ts";
+import { dataFolderInUse, takeDataFolder } from "../dataFolder.ts";
 import { COPY_FOLDER, noteTakenUp } from "./copy.ts";
 import { updateFiles, updateLine } from "./mark.ts";
 import { createServiceUpdate } from "./service.ts";
@@ -398,6 +398,25 @@ describe.skipIf(process.platform === "win32")("an update of Cortex, in its servi
       expect(boot(s, false)).toBe(OLD);
       expect(s.data()).toEqual(["old", "old", "old", "old"]);
     }
+  });
+
+  it("lets go of Cortex's folder when the runner's can't be had, and puts both back once it can", async () => {
+    const s = installed();
+    await upToRestart(s);
+    s.write("new");
+    s.install.pointAt(nameOf(OLD));
+    // Not in use: it can't be opened at all, as on a disk that isn't there for a moment.
+    const lock = join(s.homes.runner, "in-use.lock");
+    rmSync(lock);
+    mkdirSync(lock);
+    const old = s.as(OLD);
+    expect(() => old.atStart()).toThrow("unable to open database file");
+    expect(dataFolderInUse(s.homes.cortex)).toBe(false);
+    expect(s.files.mark()).toMatchObject({ stage: "trying" });
+    rmSync(lock, { recursive: true });
+    expect(old.atStart()).toBe("none");
+    expect(s.data()).toEqual(["old", "old", "old", "old"]);
+    expect(old.outcome()).toMatchObject({ result: "failed", cameBack: true });
   });
 
   it("puts nothing back once another Cortex had the data, and tries nothing on it", async () => {
