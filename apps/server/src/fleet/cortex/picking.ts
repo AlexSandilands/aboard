@@ -8,16 +8,18 @@ import {
 } from "@repo/contracts";
 import { machineRoomOf } from "../../sail/capacity.ts";
 import type { Services } from "../../services/types.ts";
+import { taskRunsOn } from "../../services/machines/runOn.ts";
 import type { FleetIntegration } from "./index.ts";
+import { leftOut, machinesFor, noneFor, type PickedFor } from "./pickAmong.ts";
 
 // Which machine a cloud board gives a task on Any machine (docs/features/fleet.md#any-machine, ADR 0039): every machine
-// it has, as contracts' pickMachine sees them, picked from with the latest word of each. Asked as Start planned looks
+// it has, or those the task's list leaves (pickAmong.ts), as contracts' pickMachine sees them, picked from with the latest word of each. Asked as Start planned looks
 // for what to start, again right before the hand-over, and for the panel's preview.
 
 export type PickFleet = Pick<FleetIntegration, "waitFor" | "can" | "checkouts" | "clonesProjects" | "reading">;
 
 /**
- * Each machine the board has, as a candidate for the task. `roomOf` is how many more tasks the board may give a machine
+ * Each machine the task may go to, as a candidate for it. `roomOf` is how many more tasks the board may give a machine
  * now: its room (machineRoom) unless the caller has already counted some of it out for other tasks this pass.
  */
 export function pickCandidates(
@@ -26,12 +28,13 @@ export function pickCandidates(
   taskId: string,
   now: Date,
   roomOf?: (machineId: string) => number,
+  chosen: PickedFor = taskRunsOn(services, taskId),
 ): PickCandidate[] {
   const task = services.tasks.summary(taskId);
   const project = services.projects.get(task.projectId);
   const target = taskTarget(task);
   const lettingGo = new Set(services.holds.stillToTell(taskId));
-  return services.fleet.list().map((machine) => {
+  return machinesFor(services, chosen).map((machine) => {
     const { id, name } = machine;
     const load = fleet.reading(id);
     const base = machineRoomOf(services, id, now);
@@ -39,7 +42,7 @@ export function pickCandidates(
     return {
       id,
       name,
-      wait: waitOf(fleet, id, name, project, target, lettingGo),
+      wait: leftOut(services, machine, chosen) ?? waitOf(fleet, id, name, project, target, lettingGo),
       freeSlots: Math.max(0, Math.min(room, saidFree(load, base.pending + Math.max(0, base.room - room)))),
       load,
       alwaysOn: services.fleet.alwaysOn(id, now),
@@ -88,5 +91,6 @@ export function pickFor(
   now: Date,
   roomOf?: (machineId: string) => number,
 ): MachinePick {
-  return pickMachine(pickCandidates(services, fleet, taskId, now, roomOf));
+  const chosen = taskRunsOn(services, taskId);
+  return pickMachine(pickCandidates(services, fleet, taskId, now, roomOf, chosen), noneFor(chosen));
 }

@@ -677,7 +677,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
   draft(
     "project.general.run-on",
     "Runs on",
-    "With more than one machine connected: where this project's tasks run unless a task picks another. Tasks that have started stay where they are.",
+    "Where this project's tasks run unless a task picks another: one machine, any, or several. Tasks that have started stay where they are.",
     ["machine", "remote", "runner", "default machine", "where it runs"],
   ),
   draft(
@@ -731,7 +731,16 @@ const WRITTEN: ReadonlyArray<Draft> = [
 
 /** What people call the things each switch covers. */
 const NOTIFICATION_WORDS: Record<NotificationSwitch, ReadonlyArray<string>> = {
-  needs_you: ["notification", "thread waiting", "session waiting", "review needs you", "suggested changes", "request"],
+  needs_you: [
+    "notification",
+    "thread waiting",
+    "session waiting",
+    "review needs you",
+    "suggested changes",
+    "request",
+    "tasks waiting to start",
+    "approval",
+  ],
   pull_requests: ["notification", "pr", "checks failing", "changes requested", "ready for approval", "ci"],
   sail_trouble: ["notification", "sail failed", "failed run", "gave up"],
   quiet: ["notification", "stale", "stuck", "24 h", "reminder", "in progress"],

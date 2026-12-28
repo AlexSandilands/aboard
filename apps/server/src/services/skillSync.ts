@@ -7,9 +7,11 @@ import {
   type SkillsSyncResult,
   type SyncedSkill,
 } from "@repo/contracts";
-import { mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { discoverSkills, readInstalledSkill } from "../skills.ts";
+import { createTurns, type Turns } from "../integrations/sharing.ts";
+import { createFileMemo, discoverSkills, readInstalledSkill, type FileMemo } from "../skills.ts";
+import { track } from "../integrations/loopMonitor.ts";
 import type { Core } from "./core.ts";
 import { promptHash } from "./suggestions.ts";
 
@@ -17,6 +19,7 @@ import { promptHash } from "./suggestions.ts";
 // machine should have (`skills.sync`), and a run the skill its automation names; this writes them into each agent
 // app's global skill folder. Only a copy that is still as the board last wrote it is ever rewritten or taken away, so
 // one the user changed on the machine stays theirs until Cortex says to write over it, and the app's other skills are never touched.
+// It all waits on the disk rather than block on it: a runner may share its event loop with Cortex or the desktop app.
 
 /**
  * In the board's own settings here: what the board installed where. Each board of the server keeps its own, so one
@@ -84,53 +87,69 @@ export interface SkillSyncService {
    * `skills.sync`: makes each harness listed have exactly `skills` of the board's, and takes the board's away from the
    * others. A copy changed here by hand is left as it is, unless its skill is in `overwrite`.
    */
-  sync(args: { skills: SyncedSkill[]; harnesses: SkillSyncHarness[]; overwrite: string[] }): SkillsSyncResult;
+  sync(args: { skills: SyncedSkill[]; harnesses: SkillSyncHarness[]; overwrite: string[] }): Promise<SkillsSyncResult>;
   /** Before a run: installs the skills it uses, as `sync` would, and takes nothing away. Never throws. */
-  install(args: { skills: SyncedSkill[]; harnesses: SkillSyncHarness[] }): void;
+  install(args: { skills: SyncedSkill[]; harnesses: SkillSyncHarness[] }): Promise<void>;
   /**
    * `skill.read`: one of this machine's own skills, by name, or the copy one agent app has; null when there is none, or
    * one too long to send.
    */
-  read(name: string, harness?: SkillSyncHarness): { name: string; body: string } | null;
+  read(name: string, harness?: SkillSyncHarness): Promise<{ name: string; body: string } | null>;
 }
+
+/** The machine's skill folders, which every board's store on it writes to. */
+export interface SkillFolders {
+  /** What was hashed or read of the skills there, until their files change. */
+  files: FileMemo;
+  /** One sync or install at a time: two boards may send the same skill. */
+  turns: Turns;
+}
+
+export const createSkillFolders = (): SkillFolders => ({ files: createFileMemo(), turns: createTurns() });
 
 export function createSkillSyncService(
   core: Core,
-  opts: { userHome: string; harnessHomes?: Partial<HarnessHomes> },
+  opts: {
+    userHome: string;
+    harnessHomes?: Partial<HarnessHomes>;
+    /** Shared with the machine's other stores, on a runner; this one's own unless set. */
+    folders?: SkillFolders;
+  },
 ): SkillSyncService {
   const settings = core.repos.settings;
   const load = (): Installs => (settings.get(SKILL_INSTALLS_KEY) as Installs | undefined) ?? {};
-  const save = (installs: Installs) => core.write(() => settings.set(SKILL_INSTALLS_KEY, installs));
+  const save = (installs: Installs) => {
+    if (JSON.stringify(installs) === JSON.stringify(load())) return;
+    core.write(() => settings.set(SKILL_INSTALLS_KEY, installs));
+  };
+  const { files: memo, turns } = opts.folders ?? createSkillFolders();
 
   const homes = { ...defaultHarnessHomes(opts.userHome), ...opts.harnessHomes };
   const skillsDir = (harness: SkillSyncHarness) => join(homes[harness], "skills");
   const folderOf = (harness: SkillSyncHarness, name: string) => join(skillsDir(harness), name);
-  const readText = (path: string): string | null => {
-    try {
-      return readFileSync(path, "utf8");
-    } catch {
-      return null;
-    }
-  };
-
   /** The skill's copy here, hashed over the files named; null when it has no SKILL.md. */
-  const diskHash = (harness: SkillSyncHarness, name: string, files: readonly string[]): string | null => {
+  const diskHash = (harness: SkillSyncHarness, name: string, files: readonly string[]): Promise<string | null> => {
     const folder = folderOf(harness, name);
-    const body = readText(join(folder, "SKILL.md"));
-    if (body === null) return null;
-    return hashOf(body, Object.fromEntries(files.map((path) => [path, readText(join(folder, path))])));
+    const paths = ["SKILL.md", ...files].map((path) => join(folder, path));
+    return memo.of("hash", paths, ([body, ...texts]) =>
+      body == null ? null : hashOf(body, Object.fromEntries(files.map((path, i) => [path, texts[i] ?? null]))),
+    );
   };
 
-  const write = (harness: SkillSyncHarness, skill: SyncedSkill, before: Installed | undefined): Installed => {
+  const write = async (
+    harness: SkillSyncHarness,
+    skill: SyncedSkill,
+    before: Installed | undefined,
+  ): Promise<Installed> => {
     const folder = folderOf(harness, skill.name);
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, "SKILL.md"), skill.body);
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "SKILL.md"), skill.body);
     for (const [path, text] of Object.entries(skill.files)) {
-      mkdirSync(dirname(join(folder, path)), { recursive: true });
-      writeFileSync(join(folder, path), text);
+      await mkdir(dirname(join(folder, path)), { recursive: true });
+      await writeFile(join(folder, path), text);
     }
     // A file the board wrote before and this version no longer has.
-    for (const path of before?.files ?? []) if (!(path in skill.files)) removeFile(folder, path);
+    for (const path of before?.files ?? []) if (!(path in skill.files)) await removeFile(folder, path);
     return { hash: hashOf(skill.body, skill.files), files: Object.keys(skill.files), ...adoptedOf(before) };
   };
 
@@ -139,11 +158,11 @@ export function createSkillSyncService(
     before?.adopted ? { adopted: true } : {};
 
   /** Deletes a file and the folders it leaves empty, up to the skill's own; anything else the user put there stays. */
-  const removeFile = (folder: string, path: string) => {
-    rmSync(join(folder, path), { force: true });
+  const removeFile = async (folder: string, path: string): Promise<void> => {
+    await rm(join(folder, path), { force: true });
     for (let dir = dirname(join(folder, path)); dir.startsWith(folder); dir = dirname(dir)) {
       try {
-        rmdirSync(dir);
+        await rmdir(dir);
       } catch {
         // Not empty, or already gone.
         return;
@@ -153,17 +172,20 @@ export function createSkillSyncService(
   };
 
   /** Puts one skill in place unless its copy here was changed by hand. Says what it found. */
-  const place = (
+  const place = async (
     harness: SkillSyncHarness,
     skill: SyncedSkill,
     record: Record<string, Installed>,
     overwrite: boolean,
-  ): "installed" | "differs" => {
+  ): Promise<"installed" | "differs"> => {
     const wanted = hashOf(skill.body, skill.files);
     const files = Object.keys(skill.files);
     const before = record[skill.name];
-    const now = diskHash(harness, skill.name, files);
-    const ours = now === null || (before !== undefined && diskHash(harness, skill.name, before.files) === before.hash);
+    const now = await diskHash(harness, skill.name, files);
+    const sameFiles = before !== undefined && [...before.files].sort().join("\0") === [...files].sort().join("\0");
+    const ours =
+      now === null ||
+      (before !== undefined && (sameFiles ? now : await diskHash(harness, skill.name, before.files)) === before.hash);
     // A folder that was there before the board's first copy is the user's: the board keeps it up to date, and never
     // deletes it.
     const found = before === undefined && now !== null;
@@ -171,13 +193,14 @@ export function createSkillSyncService(
     // the board wrote and this version dropped go.
     if (now === wanted) {
       if (ours && before) {
-        for (const path of before.files) if (!(path in skill.files)) removeFile(folderOf(harness, skill.name), path);
+        for (const path of before.files)
+          if (!(path in skill.files)) await removeFile(folderOf(harness, skill.name), path);
       }
       record[skill.name] = { hash: wanted, files, ...(found ? { adopted: true } : adoptedOf(before)) };
       return "installed";
     }
     if (!ours && !overwrite) return "differs";
-    const written = write(harness, skill, before);
+    const written = await write(harness, skill, before);
     record[skill.name] = found ? { ...written, adopted: true } : written;
     return "installed";
   };
@@ -186,19 +209,23 @@ export function createSkillSyncService(
    * Takes the board's copy of a skill away, unless it was changed here since the board wrote it, or the folder was the
    * user's before the board adopted it (`gone`: only forgotten).
    */
-  const takeAway = (harness: SkillSyncHarness, name: string, installed: Installed): "removed" | "kept" | "gone" => {
-    const now = diskHash(harness, name, installed.files);
+  const takeAway = async (
+    harness: SkillSyncHarness,
+    name: string,
+    installed: Installed,
+  ): Promise<"removed" | "kept" | "gone"> => {
+    const now = await diskHash(harness, name, installed.files);
     if (now === null || installed.adopted) return "gone";
     if (now !== installed.hash) return "kept";
     const folder = folderOf(harness, name);
-    removeFile(folder, "SKILL.md");
-    for (const path of installed.files) removeFile(folder, path);
+    await removeFile(folder, "SKILL.md");
+    for (const path of installed.files) await removeFile(folder, path);
     return "removed";
   };
 
-  const others = (sent: ReadonlySet<string>): ReportedSkill[] => {
+  const others = async (sent: ReadonlySet<string>): Promise<ReportedSkill[]> => {
     const seen = new Set<string>();
-    return discoverSkills({ homeDir: opts.userHome }).flatMap((s) => {
+    return (await discoverSkills({ homeDir: opts.userHome }, memo)).flatMap((s) => {
       const key = s.name.toLowerCase();
       if (sent.has(key) || seen.has(key)) return [];
       seen.add(key);
@@ -206,73 +233,81 @@ export function createSkillSyncService(
     });
   };
 
-  return {
-    sync({ skills, harnesses, overwrite }) {
-      const installs = load();
-      const forced = new Set(overwrite.map((n) => n.toLowerCase()));
-      const results: SkillSyncHarnessResult[] = [];
-      for (const harness of SkillSyncHarness.options) {
-        const listed = harnesses.includes(harness);
-        const record = { ...installs[harness] };
-        const result: SkillSyncHarnessResult = {
-          harness,
-          path: skillsDir(harness),
-          installed: [],
-          differs: [],
-          removed: [],
-          kept: [],
-        };
-        const wanted = listed ? skills : [];
-        const names = new Set(wanted.map((s) => s.name));
-        // Taken away before anything is placed: on a Mac's or Windows' disk `Deploy/` and `deploy/` are one folder, so
-        // a skill renamed by case alone would otherwise be placed and then deleted as the old name.
-        for (const [name, installed] of Object.entries(record)) {
-          if (names.has(name)) continue;
-          const outcome = takeAway(harness, name, installed);
-          if (outcome !== "gone") result[outcome].push(name);
-          // Either way the board gives it up: one kept is the user's now.
-          delete record[name];
-        }
-        for (const skill of wanted) {
-          try {
-            result[place(harness, skill, record, forced.has(skill.name.toLowerCase()))].push(skill.name);
-          } catch (error) {
-            console.warn(`[skills] couldn't install ${skill.name} for ${harness}: ${(error as Error).message}`);
-            result.differs.push(skill.name);
-          }
-        }
-        installs[harness] = record;
-        if (listed || result.removed.length > 0 || result.kept.length > 0) results.push(result);
-      }
-      save(installs);
-      return {
-        harnesses: results,
-        others: others(new Set(skills.map((s) => s.name.toLowerCase()))),
+  const syncNow = async ({
+    skills,
+    harnesses,
+    overwrite,
+  }: Parameters<SkillSyncService["sync"]>[0]): Promise<SkillsSyncResult> => {
+    const installs = load();
+    const forced = new Set(overwrite.map((n) => n.toLowerCase()));
+    const results: SkillSyncHarnessResult[] = [];
+    for (const harness of SkillSyncHarness.options) {
+      const listed = harnesses.includes(harness);
+      const record = { ...installs[harness] };
+      const result: SkillSyncHarnessResult = {
+        harness,
+        path: skillsDir(harness),
+        installed: [],
+        differs: [],
+        removed: [],
+        kept: [],
       };
-    },
-
-    install({ skills, harnesses }) {
-      const installs = load();
-      for (const harness of harnesses) {
-        const record = { ...installs[harness] };
-        for (const skill of skills) {
-          try {
-            if (place(harness, skill, record, false) === "differs") {
-              console.warn(`[skills] ${skill.name} for ${harness} was changed on this machine, so it is used as it is`);
-            }
-          } catch (error) {
-            console.warn(`[skills] couldn't install ${skill.name} for ${harness}: ${(error as Error).message}`);
-          }
-        }
-        installs[harness] = record;
+      const wanted = listed ? skills : [];
+      const names = new Set(wanted.map((s) => s.name));
+      // Taken away before anything is placed: on a Mac's or Windows' disk `Deploy/` and `deploy/` are one folder, so
+      // a skill renamed by case alone would otherwise be placed and then deleted as the old name.
+      for (const [name, installed] of Object.entries(record)) {
+        if (names.has(name)) continue;
+        const outcome = await takeAway(harness, name, installed);
+        if (outcome !== "gone") result[outcome].push(name);
+        // Either way the board gives it up: one kept is the user's now.
+        delete record[name];
       }
-      save(installs);
-    },
+      for (const skill of wanted) {
+        try {
+          const outcome = await place(harness, skill, record, forced.has(skill.name.toLowerCase()));
+          result[outcome].push(skill.name);
+        } catch (error) {
+          console.warn(`[skills] couldn't install ${skill.name} for ${harness}: ${(error as Error).message}`);
+          result.differs.push(skill.name);
+        }
+      }
+      installs[harness] = record;
+      if (listed || result.removed.length > 0 || result.kept.length > 0) results.push(result);
+    }
+    save(installs);
+    return {
+      harnesses: results,
+      others: await others(new Set(skills.map((s) => s.name.toLowerCase()))),
+    };
+  };
 
-    read(name, harness) {
+  const installNow = async ({ skills, harnesses }: Parameters<SkillSyncService["install"]>[0]): Promise<void> => {
+    const installs = load();
+    for (const harness of harnesses) {
+      const record = { ...installs[harness] };
+      for (const skill of skills) {
+        try {
+          if ((await place(harness, skill, record, false)) === "differs") {
+            console.warn(`[skills] ${skill.name} for ${harness} was changed on this machine, so it is used as it is`);
+          }
+        } catch (error) {
+          console.warn(`[skills] couldn't install ${skill.name} for ${harness}: ${(error as Error).message}`);
+        }
+      }
+      installs[harness] = record;
+    }
+    save(installs);
+  };
+
+  return {
+    sync: (args) => turns(() => syncNow(args)),
+    install: (args) => turns(() => track("skills install", () => installNow(args))),
+
+    async read(name, harness) {
       const body = harness
-        ? readText(join(folderOf(harness, name), "SKILL.md"))
-        : readInstalledSkill(opts.userHome, name);
+        ? await readFile(join(folderOf(harness, name), "SKILL.md"), "utf8").catch(() => null)
+        : await readInstalledSkill(opts.userHome, name, memo);
       if (body === null || body.length > SKILL_BODY_MAX || !body.trim()) return null;
       return { name, body };
     },

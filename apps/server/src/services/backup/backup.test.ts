@@ -255,7 +255,7 @@ describe("dump", () => {
     expect(taskFile).not.toContain("snapshot_json");
     expect(taskFile.endsWith("}\n")).toBe(true);
 
-    expect(writeDumpDir(dir, s.backup.dump())).toEqual({ written: [], removed: [] });
+    expect(writeDumpDir(dir, s.backup.dump())).toEqual({ written: [], removed: [], missing: 0 });
     expect(readTree(dir)).toEqual(first);
   });
 

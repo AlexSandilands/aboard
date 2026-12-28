@@ -29,4 +29,17 @@ describe("where work without a task runs", () => {
     expect(resolveWorkPlace(null, "any", known)).toEqual({ machineId: null, any: true, source: "project" });
     expect(resolveWorkPlace("laptop", "any", known)).toEqual({ machineId: "laptop", any: false, source: "automation" });
   });
+
+  it("keeps to the automation's list over the project's choice, and to it once its machines are gone", () => {
+    const place = { machineId: null, any: true, source: "automation" };
+    const except = { mode: "except", ids: ["engine"] };
+    expect(resolveWorkPlace("except:engine", "engine", known)).toEqual({ ...place, list: except });
+    expect(resolveWorkPlace("only:gone", "engine", known)).toEqual({ ...place, list: { mode: "only", ids: ["gone"] } });
+  });
+
+  it("keeps to the project's list, and to it once its machines are gone", () => {
+    const list = { mode: "only", ids: ["gone"] };
+    expect(resolveWorkPlace(null, "only:gone", known)).toEqual({ machineId: null, any: true, source: "project", list });
+    expect(resolveWorkPlace("engine", "only:gone", known).list).toBeUndefined();
+  });
 });

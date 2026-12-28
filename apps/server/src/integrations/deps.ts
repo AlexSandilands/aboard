@@ -31,6 +31,7 @@ import type { RunScript } from "./scriptRunner.ts";
 import type { RunShell } from "./shellCommand.ts";
 import type { SignInProvider } from "./signIn/types.ts";
 import type { BoardAccessDeps } from "./agents/boardAccess.ts";
+import type { MachineReads } from "./machineReads.ts";
 import type { FetchFn } from "./t3/t3.ts";
 import type { OpenSocket } from "./t3/t3Rpc.ts";
 import type { SpawnTerminal, TerminalHost } from "./terminal.ts";
@@ -85,6 +86,8 @@ export interface IntegrationDeps {
     Partial<Pick<BoardScope, "gitLogins" | "machines" | "projectMoves">>;
   /** A store's view of the runner it is in (fleet/runner/stores.ts); none for a board. */
   runner?: RunnerScope;
+  /** What is read of this computer, shared by a runner's stores; this one's own unless set. */
+  reads?: MachineReads;
 }
 
 /** Test seams: replace process spawning and network access. */

@@ -35,7 +35,9 @@ call from: through the runner of the computer Cortex runs on, with nobody signin
 through another machine, on what the user set for the tasks its agents create; and a task made from an email always waits. Go by what
 `get_task` says (**Approval: needed** while it waits; a task from a machine whose tasks go to Backlog is approved but also waits there, for
 the user to move or start it). `NEEDS_APPROVAL` means the task waits for the user: tell them, and don't start the work
-another way. Don't turn Sail on for a task (`sail: "on"`) unless the user told you to. Until an approved task starts, a change to its title, description, plan,
+another way. Don't turn Sail on for a task (`sail: "on"`) unless the user told you to. When they name tasks Sail may start,
+flag each one and tell them to open **Needs attention** on the board: your flag approves nothing, but its first row lists every
+planned task that is flagged and still needs approval, and one click there says yes to all of them. Until an approved task starts, a change to its title, description, plan,
 project, target branch or machine can take the approval back, so make only the changes the user asked for; step progress, notes,
 labels and the Sail flag don't. Pass `cameFrom: "email"` for a task made from an email.
 
@@ -49,7 +51,8 @@ Cortex runs nothing itself: every task runs on one of the user's machines, and t
 agent there reads and changes any task. `get_task` says `Machine: <name>` before the task goes there and `Held by:
 <name>` once it has. Set `machine` on `create_task` / `add_to_backlog` / `update_task` only when the user names one
 (`null` follows the epic, then the project; `"any"`, Any machine, lets the board pick as the task starts, only when they
-say so); never pick one yourself. A task with no machine stays in Planned: ask the user which one. Moving a task
+say so). When they name several, pass `machines: ["engine", "bridge"]` (only these) or `exceptMachines: ["shuttle"]` (any
+but these) instead: the board picks among them as the task starts. Never pick a machine yourself. A task with no machine stays in Planned: ask the user which one. Moving a task
 no machine holds to `in_progress` or `review` through a machine's runner puts it on that machine, so do it only for work
 done there; if the user set the task to run on another machine, the move is refused: start it there with `start_task_thread`, or
 ask the user. Only the user moves a started task to another machine. A finished task's machine removes its worktrees that hold nothing unpushed, so push

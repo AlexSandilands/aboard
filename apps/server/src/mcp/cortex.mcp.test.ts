@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CallToolReply, type CarriedFile } from "@repo/contracts";
 import { asRequester } from "../services/requester.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { asOwner } from "../test/signIn.ts";
 
 describe("MCP on a cloud server", () => {
   let client: Client;
@@ -284,6 +285,116 @@ describe("MCP on a cloud server", () => {
       await call("create_task", { repository, title: "First", phases });
       await call("move_task", { task: "#1", status: "in_progress" });
       expect((await call("update_task", { task: "#1", machine: "bridge" })).text).toContain("CONFLICT");
+    });
+
+    it("keeps the machines named for a new task when its project isn't set up on them, never where the project runs", async () => {
+      const [bridge, engine, shuttle] = [addMachine("bridge"), addMachine("engine"), addMachine("shuttle")];
+      await call("add_to_backlog", { repository, title: "First" });
+      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: shuttle.id });
+      vi.spyOn(h.integrations.machineProjects, "state").mockImplementation((id) =>
+        id === bridge.id || id === engine.id ? "not-set-up" : "ready",
+      );
+      const only = `only:${[bridge.id, engine.id].sort().join(",")}`;
+      const named = { repository, title: "Named", machines: ["engine", "bridge"] };
+      for (const [tool, extra, ref] of [
+        ["create_task", { phases }, "#2"],
+        ["add_to_backlog", {}, "#3"],
+      ] as const) {
+        h.events.length = 0;
+        const { text, isError } = await call(tool, { ...named, ...extra });
+        expect(isError).toBe(false);
+        expect(text).toContain(
+          "isn't set up on bridge or engine: set it up on one of them first. The task waits for that",
+        );
+        expect(runOnOf(ref)).toBe(only);
+        // Made in one write: nothing ever saw it follow the project to shuttle.
+        const seen = h.events.flatMap((e) => (e.type === "task.upserted" ? [e.task.runOn] : []));
+        expect(new Set(seen)).toEqual(new Set([only]));
+      }
+      // One machine alone as well.
+      const alone = await call("create_task", { repository, title: "Alone", phases, machine: "engine" });
+      expect(alone.text).toContain("isn't set up on engine: set it up first. The task waits for that");
+      expect(runOnOf("#4")).toBe(engine.id);
+      // Changing the choice of a task is refused, as the one it has stays.
+      expect((await call("update_task", { task: "#4", machine: "bridge" })).text).toContain("CONFLICT");
+      expect(runOnOf("#4")).toBe(engine.id);
+    });
+
+    it("refuses a new task for other machines than the one its project's folder is on, making nothing", async () => {
+      const [engine] = [addMachine("engine"), addMachine("bridge"), addMachine("shuttle")];
+      const onMachine = { machineId: engine.id, folder: "/srv/site" };
+      const project = asOwner(() => h.services.projects.create({ title: "Site", onMachine }));
+      h.events.length = 0;
+      for (const [tool, extra] of [
+        ["create_task", { phases }],
+        ["add_to_backlog", {}],
+      ] as const) {
+        for (const choice of [
+          { machine: "bridge" },
+          { machine: "any" },
+          { machines: ["bridge", "shuttle"] },
+          { machines: ["engine", "bridge"] },
+          { exceptMachines: ["engine"] },
+        ]) {
+          const { text, isError } = await call(tool, {
+            projectId: project.id,
+            title: "Elsewhere",
+            ...extra,
+            ...choice,
+          });
+          expect(isError).toBe(true);
+          expect(text).toContain("CONFLICT");
+          expect(text).toContain("Site is the folder /srv/site on engine, so its tasks run there only");
+        }
+      }
+      expect(h.services.tasks.summaries()).toEqual([]);
+      expect(h.events).toEqual([]);
+      // Its own machine is fine to name.
+      const made = await call("create_task", { projectId: project.id, title: "There", phases, machine: "engine" });
+      expect(made.isError).toBe(false);
+      expect(runOnOf("#1")).toBe(engine.id);
+    });
+
+    it("sets several machines, or any but some, when the user named them", async () => {
+      const [bridge, engine, shuttle] = [addMachine("bridge"), addMachine("engine"), addMachine("shuttle")];
+      const only = `only:${[bridge.id, engine.id].sort().join(",")}`;
+      const created = await call("create_task", { repository, title: "First", phases, machines: ["Engine", "bridge"] });
+      expect(runOnOf("#1")).toBe(only);
+      expect(created.text).not.toContain("No machine");
+      const got = (await call("get_task", { task: "#1" })).text;
+      expect(got).toContain("Machine: bridge or engine (the user's choice; the board picks a ready machine with room");
+      expect(got).toContain("It waits, as no machine can take it now: ");
+
+      await call("update_task", { task: "#1", exceptMachines: ["shuttle"] });
+      expect(runOnOf("#1")).toBe(`except:${shuttle.id}`);
+      expect((await call("get_task", { task: "#1" })).text).toContain("Machine: any machine but shuttle (");
+      // One machine is that machine.
+      await call("add_to_backlog", { repository, title: "Second", machines: ["engine"] });
+      expect(runOnOf("#2")).toBe(engine.id);
+
+      h.services.projects.update(h.services.projects.list()[0]!.id, { runOn: only });
+      h.services.fleet.update(shuttle.id, { takesWork: "picked" });
+      const { text } = await call("list_machines", { repository });
+      expect(text).toContain("The project's tasks run on bridge or engine: the board picks a ready one with room");
+      expect(text).toContain("shuttle (only takes tasks the user picks it for): ");
+    });
+
+    it("refuses machines said two ways, unknown ones and a manual task's, making nothing", async () => {
+      addMachine("bridge");
+      for (const extra of [
+        { machine: "bridge", machines: ["bridge"] },
+        { machines: ["bridge"], exceptMachines: ["bridge"] },
+        { machines: ["bridge", "devbox"] },
+        { exceptMachines: ["any"] },
+        { machines: [] },
+        { exceptMachines: ["bridge"], manual: true },
+      ]) {
+        expect((await call("create_task", { repository, title: "First", phases, ...extra })).isError).toBe(true);
+      }
+      expect(h.services.projects.list().filter((p) => p.repository)).toEqual([]);
+      await call("create_task", { repository, title: "First", phases, machine: "bridge" });
+      const refused = await call("update_task", { task: "#1", machine: null, machines: ["bridge"] });
+      expect(refused.text).toContain("Pass one of machine, machines and exceptMachines");
     });
 
     it("lists the machines with whether each is online and ready", async () => {

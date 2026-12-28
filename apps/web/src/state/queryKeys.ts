@@ -48,8 +48,11 @@ export const queryKeys = {
   /** The full detection; also the prefix of the CLI-only one, so invalidating it refreshes both. */
   agentModels: ["agentModels"] as const,
   sessionLaunchOptions: (taskId: string) => ["sessionLaunchOptions", taskId] as const,
-  /** Where a task on Any machine would go if it started now (`["machinePick", taskId]`). */
-  machinePick: (taskId: string) => ["machinePick", taskId] as const,
+  /** Every pick preview, for invalidation. */
+  machinePickAll: ["machinePick"] as const,
+  /** Where a task the board picks a machine for would go if it started now; without `runOn`, for any choice it had. */
+  machinePick: (taskId: string, runOn?: string) =>
+    runOn === undefined ? (["machinePick", taskId] as const) : (["machinePick", taskId, runOn] as const),
   prFix: (linkId: string, harness: string | null) => ["prFix", linkId, harness] as const,
   mergeWarning: (linkId: string) => ["mergeWarning", linkId] as const,
   /** Prefix of every project's recurring rules query. */

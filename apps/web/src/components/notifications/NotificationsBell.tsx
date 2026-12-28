@@ -1,9 +1,7 @@
 import { NOTIFICATION_GROUP_LABELS, type InboxNotification, type NotificationGroup } from "@repo/contracts";
 import { BellIcon } from "lucide-react";
 import { useMemo, useState } from "react";
-import { useOpenTask } from "~/components/board/boardNavigation";
 import { ManageAskRow } from "~/components/settings/devices/ManageAskRow";
-import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { ScrollArea } from "~/components/ui/scroll-area";
@@ -13,6 +11,7 @@ import { cn } from "~/lib/utils";
 import { useMarkAllNotificationsRead, useMarkNotificationRead } from "~/state/mutations";
 import { useManageAsks, useNotifications } from "~/state/queries";
 import { bellText, filterByGroup, groupsPresent, unreadDescription } from "./notifications.logic";
+import { useShowNotification } from "./useShowNotification";
 
 /** The header's bell: the unread count, and the attention inbox it opens. */
 export function NotificationsBell() {
@@ -69,8 +68,7 @@ function Inbox({ onClose }: { onClose: () => void }) {
   const [group, setGroup] = useState<NotificationGroup | null>(null);
   const markRead = useMarkNotificationRead();
   const markAll = useMarkAllNotificationsRead();
-  const openTask = useOpenTask();
-  const openSettings = useOpenSettings();
+  const show = useShowNotification();
   const asks = useManageAsks();
   const items = inbox.data?.items;
   const unread = inbox.data?.unread ?? 0;
@@ -81,11 +79,7 @@ function Inbox({ onClose }: { onClose: () => void }) {
 
   const open = (n: InboxNotification) => {
     if (!n.readAt) markRead.mutate(n.id);
-    if (n.taskId) void openTask(n.taskId);
-    else if (n.kind === "suggestion") openSettings("tasks.suggestions");
-    // The section lists the drafts waiting, each with a link to its import page.
-    else if (n.kind === "automation_draft" || n.kind === "pr_ready") openSettings("sail.automations.needs-you");
-    else if (n.kind === "backup_notice") openSettings("backups");
+    show(n);
     onClose();
   };
 

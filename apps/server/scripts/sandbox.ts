@@ -11,7 +11,9 @@
  *   pnpm sandbox --desktop                  also opens the Electron shell on the sandbox
  *   pnpm sandbox --boards                   three more boards: one to switch to, an archived one and one that can't be opened
  *   pnpm sandbox --pollers                  leaves the background work on: Sail's engine, the review watchdog, session status
+ *   pnpm sandbox --inspect                  opens the Cortex's inspector on a free port, for `pnpm sandbox:measure` and DevTools
  *   pnpm sandbox --prod                     serves a production build instead of Vite's dev server (no hot reload)
+ *   pnpm sandbox --bundle                   runs the server's bundle, as the published builds do, not its source
  *   pnpm sandbox --live                     Vite only, on the user's real Cortex (writes are refused)
  *   pnpm sandbox status                     prints the running sandbox's ready line
  *   pnpm sandbox stop                       stops it and deletes its data dir
@@ -37,6 +39,7 @@ import {
   JOIN_CODES_PATH,
   NewJoinCode,
   OutwardStatus,
+  SERVER_NODE_FLAGS,
   brandEnv,
   desktopSandboxEnv,
   type ServerRole,
@@ -76,8 +79,12 @@ interface SandboxState {
   localRunner?: { port: number; home: string };
   /** Serving a production build of the web app (`--prod`) rather than Vite's dev server. */
   prod?: boolean;
+  /** Running the server's bundle (`--bundle`) rather than its source. */
+  bundle?: boolean;
   /** Started with `--boards`, so with several of them. */
   boards?: boolean;
+  /** The port of the Cortex's inspector, with `--inspect` (scripts/measure.ts). */
+  inspectPort?: number;
   /** The Electron shell `--desktop` opened on this sandbox; stopping the sandbox closes it. */
   desktop?: { pid: number; startedAt: number };
   /** The second runner `--runner` started and joined to the Cortex, with a data dir of its own. */
@@ -391,7 +398,18 @@ async function openDesktop(state: SandboxState): Promise<void> {
   console.log(`[sandbox] desktop shell open (log ${logPath}); \`pnpm sandbox stop\` closes it`);
 }
 
-const FLAGS = ["--live", "--desktop", "--prod", "--runner", "--stand-in", "--boards", "--pollers", "--seed"];
+const FLAGS = [
+  "--live",
+  "--desktop",
+  "--prod",
+  "--runner",
+  "--stand-in",
+  "--boards",
+  "--pollers",
+  "--inspect",
+  "--bundle",
+  "--seed",
+];
 const USAGE = `stop, status, or flags: ${FLAGS.join(", ")} <name>`;
 
 function parseArgs(argv: string[], scenarios: readonly string[]) {
@@ -402,6 +420,8 @@ function parseArgs(argv: string[], scenarios: readonly string[]) {
   const standIn = argv.includes("--stand-in");
   const boards = argv.includes("--boards");
   const pollers = argv.includes("--pollers");
+  const inspect = argv.includes("--inspect");
+  const bundle = argv.includes("--bundle");
   const seedIndex = argv.indexOf("--seed");
   const seed = seedIndex >= 0 ? argv[seedIndex + 1] : "basic";
   if (argv.includes("--cortex")) {
@@ -427,8 +447,10 @@ function parseArgs(argv: string[], scenarios: readonly string[]) {
   }
   if (live && seedIndex >= 0) fail("--seed has no effect with --live, which shows the real Cortex");
   if (live && boards) fail("--boards has no effect with --live, which shows the real boards");
+  if (live && inspect) fail("--inspect has no effect with --live: the real server is never measured");
   if (live && pollers) fail("--pollers has no effect with --live: the real server runs its own");
-  return { live, seed, desktop, prod, runner, standIn, boards, pollers };
+  if (live && bundle) fail("--bundle has no effect with --live, which starts no server");
+  return { live, seed, desktop, prod, runner, standIn, boards, pollers, inspect, bundle };
 }
 
 /** Runs a command of this checkout's server to its end, with its output prefixed like the children's. */
@@ -442,7 +464,10 @@ function runToEnd(name: string, args: string[], env: NodeJS.ProcessEnv): Promise
 async function start(argv: string[]): Promise<void> {
   // Loaded here so `status` and `stop` don't open SQLite (and print its experimental warning).
   const { SCENARIOS, isScenarioName, seedDatabase } = await import("../src/dev/seeds.ts");
-  const { live, seed, desktop, prod, runner, standIn, boards, pollers } = parseArgs(argv, Object.keys(SCENARIOS));
+  const { live, seed, desktop, prod, runner, standIn, boards, pollers, inspect, bundle } = parseArgs(
+    argv,
+    Object.keys(SCENARIOS),
+  );
   const existing = readState();
   if (existing && ownedPids(existing).includes(existing.pid)) {
     // Same checkout: hand back the running one instead of a port clash. A dev sandbox hot-reloads its edits; a
@@ -463,6 +488,12 @@ async function start(argv: string[]): Promise<void> {
     }
     if (boards && !existing.boards)
       fail("the running sandbox has one board; run `pnpm sandbox stop` first, then --boards");
+    if (bundle !== Boolean(existing.bundle))
+      fail(
+        `the running sandbox runs the server's ${existing.bundle ? "bundle" : "source"}; stop it first for the other`,
+      );
+    if (inspect && !existing.inspectPort)
+      fail("the running sandbox has no inspector; run `pnpm sandbox stop` first, then --inspect");
     console.log(
       `[sandbox] already running (${existing.mode}${existing.prod ? ", production build" : ""}` +
         `${existing.seed ? `, seed ${existing.seed}` : ""}${existing.signIn === "stand-in" ? ", stand-in sign-in" : ""}` +
@@ -489,6 +520,7 @@ async function start(argv: string[]): Promise<void> {
   const webPort = standIn ? null : await nextPort();
   const localRunnerPort = live || standIn ? null : await nextPort();
   const runnerPort = runner ? await nextPort() : null;
+  const inspectPort = inspect ? await nextPort() : null;
   const serverUrl = `http://127.0.0.1:${serverPort}`;
   const url = `http://127.0.0.1:${webPort ?? serverPort}/`;
   const localRunnerHome = join(home, "local-runner");
@@ -574,7 +606,12 @@ async function start(argv: string[]): Promise<void> {
     "cli.mjs",
   );
   // Absolute paths put this checkout in each child's command line, which `ownedPids` checks.
-  const serverMain = join(serverDir, "src", "main.ts");
+  const serverMain = bundle ? join(serverDir, "dist", "server.mjs") : join(serverDir, "src", "main.ts");
+  const watching = bundle ? SERVER_NODE_FLAGS : [tsxBin, "watch", "--clear-screen=false"];
+  if (bundle) {
+    const { bundleServer } = await import("./bundleServer.ts");
+    await bundleServer({ server: join(serverDir, "src", "main.ts") }, dirname(serverMain));
+  }
   let runnerEnv: NodeJS.ProcessEnv | null = null;
 
   if (live) {
@@ -607,7 +644,7 @@ async function start(argv: string[]): Promise<void> {
     }
     if (boards) {
       const { seedBoards } = await import("../src/dev/seedBoards.ts");
-      seedBoards(dataDir, here);
+      seedBoards(dataDir, { ...here, large: seed === "large" });
     }
     // `--pollers` leaves the background work on (Sail's engine, the review watchdog, session status), for trying
     // what only they do; it all stays in the sandbox's own data dirs.
@@ -642,7 +679,8 @@ async function start(argv: string[]): Promise<void> {
             [brandEnv("WEB_DIST")]: join(home, "no-web-dist"),
           }),
     };
-    children.push(run("server", [tsxBin, "watch", "--clear-screen=false", serverMain], serverDir, cortexEnv));
+    const inspectArgs = inspectPort === null ? [] : [`--inspect=127.0.0.1:${inspectPort}`];
+    children.push(run("server", [...watching, ...inspectArgs, serverMain], serverDir, cortexEnv));
     if (runnerPort !== null) {
       // A machine of the Cortex's, as a remote one would be: the runner role, sharing nothing with the Cortex above.
       runnerEnv = {
@@ -654,9 +692,7 @@ async function start(argv: string[]): Promise<void> {
         [brandEnv("DEMO")]: "1",
       };
       delete runnerEnv[brandEnv("WEB_PORT")];
-      children.push(
-        run("runner", [tsxBin, "watch", "--clear-screen=false", serverMain, "--runner"], serverDir, runnerEnv),
-      );
+      children.push(run("runner", [...watching, serverMain, "--runner"], serverDir, runnerEnv));
     }
   }
 
@@ -684,7 +720,9 @@ async function start(argv: string[]): Promise<void> {
     startedAt: Date.now(),
     seed: live ? null : seed,
     ...(prod ? { prod } : {}),
+    ...(bundle ? { bundle } : {}),
     ...(boards ? { boards } : {}),
+    ...(inspectPort !== null ? { inspectPort } : {}),
     ...(live ? {} : { signIn: standIn ? ("stand-in" as const) : ("local" as const) }),
     ...(localRunnerPort !== null ? { localRunner: { port: localRunnerPort, home: localRunnerHome } } : {}),
     ...(runnerPort !== null

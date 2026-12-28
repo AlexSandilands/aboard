@@ -14,12 +14,12 @@ export function skillOperations(skills: () => SkillSyncService): MachineOperatio
   return [
     defineOperation({
       spec: SKILLS_SYNC_OPERATION,
-      run: async ({ args }): Promise<SkillsSyncResult> => skills().sync(args),
+      run: ({ args }): Promise<SkillsSyncResult> => skills().sync(args),
     }),
     defineOperation({
       spec: SKILL_READ_OPERATION,
       run: async ({ args }): Promise<SkillReadResult> => ({
-        skill: skills().read(args.name, args.harness),
+        skill: await skills().read(args.name, args.harness),
         ...(args.harness ? { harness: args.harness } : {}),
       }),
     }),

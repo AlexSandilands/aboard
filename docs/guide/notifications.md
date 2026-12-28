@@ -17,6 +17,8 @@ The board tells you when something needs you, so you don't have to keep it open.
 - An **agent asks you to look at a task** (it is blocked, unsure, or has something ready to review). You decide when
   your agents do this, in your prompts or custom instructions, e.g. "after writing the plans, ask me to review them".
   The task also shows under **Needs attention** with what they asked, and a **Dismiss** button in its panel.
+- **Tasks wait for your yes to start**: an agent turned Sail on for them, and they need [your approval](hosting.md#approving-tasks). You get
+  one for all of them, half a minute after the last, and it opens the list where you say yes.
 - An agent **suggests a change** to one of your prompts or skills ([suggested changes](settings.md#suggested-changes)).
 - An agent **writes an automation**, or a change to one, for you to say yes to ([custom automations](custom-automations.md#asking-an-agent-for-one)).
 
@@ -38,8 +40,8 @@ have something in show), or use **Mark all read**.
 Notifications clear themselves when what they told you about is over. They are marked read when the thread stops
 waiting, the checks pass or the pull request is merged or closed, the reviewer's decision changes, the agent's
 request is dismissed, or the task is Done or archived. A notice that a thread has waited is read when the thread stops
-waiting; one that a task is quiet, when anyone but Sail touches the task; and one that a last blocker finished, when
-the task is Done or archived. Read ones stay, dimmed, for 7 days after you read them, and unread ones for 30.
+waiting; one that a task is quiet, when anyone but Sail touches the task; one that a last blocker finished, when
+the task is Done or archived; and one that tasks wait for your yes, when none waits any more. Read ones stay, dimmed, for 7 days after you read them, and unread ones for 30.
 
 ## Pop-ups
 
@@ -56,8 +58,8 @@ browser asks. If the browser blocks them, the row says how to allow them. Pop-up
 
 - **Pop-ups in this browser** (**Pop-ups on this computer** in the desktop app) is for this device only. Off, it only stops the pop-ups here; the bell still lists
   everything.
-- **An agent needs you**: a thread or session waits for you, an agent asks you to look, a review needs you, or an agent suggests a change
-  or an automation.
+- **An agent needs you**: a thread or session waits for you, an agent asks you to look, a review needs you, an agent suggests a change
+  or an automation, or tasks wait for your yes to start.
 - **Pull requests**: checks fail, changes are requested, or one is ready for your approval.
 - **Sail ran into trouble**: a run failed or gave up.
 - **Work has gone quiet**: an In Progress task had no activity for 24 hours.

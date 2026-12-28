@@ -401,7 +401,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       return boardMachineName(ownName ?? CLOUD_MACHINE_NAME, record);
     },
     db: store.db,
-    changes: () => store.changes(),
+    changes: store.changes,
     devices: store.devices,
     connectors: store.connectors,
     passkeys: store.passkeys,
@@ -452,7 +452,8 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       const now = Date.now();
       if (now - (usedAt.get(id) ?? 0) < USED_EVERY_MS || store.boards.get(id)?.archivedAt !== null) return;
       usedAt.set(id, now);
-      store.boards.touch(id, new Date(now).toISOString());
+      // Quietly: no board shows it on a task, and it would have every board read its tasks again.
+      store.changes.quietly(() => store.boards.touch(id, new Date(now).toISOString()));
     },
   });
 

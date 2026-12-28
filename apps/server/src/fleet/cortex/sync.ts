@@ -2,6 +2,9 @@ import type { RunCaller } from "../../mcp/sentRunTools.ts";
 import {
   SAIL_ACTIVE_STATUSES,
   RUN_HERE,
+  listAllows,
+  machineListOf,
+  machineListPhrase,
   CleanedTask,
   fleetTaskCleanPath,
   type CarriedTask,
@@ -91,10 +94,10 @@ class HandBackSuperseded extends AppError {
   }
 }
 
-/** Why a finished task comes back by itself, or null for one that isn't finished. */
 /** Per task a machine held when its links were read: the hold's generation then, and the ids of its links there. */
 type ReadLinks = Map<string, { generation: number; links: Set<string> }>;
 
+/** Why a finished task comes back by itself, or null for one that isn't finished. */
 function handBackReason(task: TaskSummary): HandBackReason | null {
   if (task.archivedAt !== null) return "archived";
   if (task.status !== "done") return null;
@@ -566,6 +569,17 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           "machine yourself.",
       );
     }
+    // The same for a machine its own list leaves out. An epic's or a project's choice is only where its tasks go by
+    // themselves, so it doesn't stop a session the user started somewhere else.
+    const list = machineListOf(task.runOn);
+    if (list && !listAllows(list, machineId)) {
+      throw new AppError(
+        "CONFLICT",
+        `${taskLabel(task)} is set to run on ${machineListPhrase(list, s.fleet.list())}, not on ` +
+          `${s.fleet.get(machineId).name}, so it wasn't moved. Start it with start_task_thread, which picks one of the ` +
+          "machines it may run on, or ask the user to change where it runs; don't change its machines yourself.",
+      );
+    }
     const done = s.holds.inOneWrite(() => {
       let refused: string | null = null;
       try {
@@ -592,11 +606,11 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
   ): TaskDetail {
     const machine = services().fleet.get(machineId);
     const listed = deps.fleet.list().machines.find((m) => m.id === machineId);
-    // Switched off, it takes nothing new and finishes what it holds.
-    if (listed?.takesWork === false) {
+    // Set to No, it takes nothing new and finishes what it holds.
+    if (listed?.takesWork === "no") {
       throw new AppError(
         "CONFLICT",
-        `${machine.name} doesn't take new work. Switch Takes new work on for it in Settings → Cortex to give it tasks.`,
+        `${machine.name} doesn't take new work. Change Takes new work for it in Settings → Cortex to give it tasks.`,
       );
     }
     // What the user must do comes first: approving the task, as a hand-over says (holds.place checks it again).

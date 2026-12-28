@@ -13,6 +13,7 @@ import {
 } from "./providers/agentSessions.ts";
 import { ApprovingVersion, CameFrom, TaskGate } from "./access/approvals.ts";
 import { MAX_BRANCH_NAME } from "./delivery.ts";
+import { RunOn } from "./fleet/runOn.ts";
 import { MachineName } from "./backup.ts";
 import { ModelChoice } from "./providers/modelProfiles.ts";
 import { TaskUsage } from "./usage.ts";
@@ -123,7 +124,7 @@ export const ProjectIcon = z.discriminatedUnion("kind", [
       .trim()
       .min(1)
       .max(32)
-      .regex(/^[\p{L}\p{N}][\p{L}\p{N}\p{M}‌‍]*$/u),
+      .regex(/^[\p{L}\p{N}][\p{L}\p{N}\p{M}\u200c\u200d]*$/u),
     color: ProjectIconColor,
   }),
   // Inline so icons travel with the project row over REST/SSE with no file route or cleanup. The
@@ -192,7 +193,7 @@ export const Project = z.object({
   reviewModel: ModelChoice.nullable(),
   /** Overrides the global planning skill for this project's bulk-planning sessions; null inherits it. */
   planSkill: PlanSkillRef.nullable(),
-  /** Where its tasks run unless a task says otherwise: a connected machine's id; null or `here` for this machine. */
+  /** Where its tasks run unless a task says otherwise: a connected machine's id, `any` or a list (runOn.ts); null for none. */
   runOn: z.string().nullable().optional(),
   /**
    * The branch its tasks start from and go into unless a task or its epic says otherwise (taskTarget); null (or absent)
@@ -760,8 +761,8 @@ export const TaskSummary = z.object({
   /** Moved from a machine that may still start it, until it answers or its leave runs out; null or absent otherwise. */
   moving: TaskMoving.nullable().optional(),
   /**
-   * Where the task is to run: a connected machine's id, `here`, or `any` (Any machine, a cloud board's); null follows its
-   * epic's, then its project's default (runOn.ts). On a cloud board's epic, the choice for its tasks.
+   * Where the task is to run: a connected machine's id, `here`, `any` (Any machine, a cloud board's) or a list of machines;
+   * null follows its epic's, then its project's default (runOn.ts). On a cloud board's epic, the choice for its tasks.
    */
   runOn: z.string().nullable().optional(),
   /** A cloud board's task in an epic: the epic's `runOn`, which the task follows when it has none of its own. */
@@ -966,8 +967,12 @@ export const BoardEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("time_zone.changed"), timeZone: TimeZone }),
   /** The whole board was replaced (restored from a backup); clients refetch everything. */
   z.object({ type: z.literal("board.reset") }),
-  /** A connected machine was added, changed or removed, or its connection changed; Settings refetches the list. */
-  z.object({ type: z.literal("fleet.changed") }),
+  /**
+   * A connected machine was added, changed or removed, or its connection changed; Settings refetches the list.
+   * `onlyShown` when an automation can't go by what changed, as when a machine was last heard from: Sail doesn't look
+   * at the board for it.
+   */
+  z.object({ type: z.literal("fleet.changed"), onlyShown: z.literal(true).optional() }),
   /** One of the server's boards was made, changed, archived, restored or deleted; sent to every board's pages. */
   z.object({ type: z.literal("boards.changed") }),
   /**
@@ -1064,10 +1069,10 @@ export const UpdateProjectInput = z.object({
   reviewModel: ModelChoice.nullable().optional(),
   planSkill: PlanSkillRef.nullable().optional(),
   /**
-   * Where the project's tasks run unless a task or its epic says otherwise: a connected machine's id, or `any` (Any
-   * machine, a cloud board's); null for this machine.
+   * Where the project's tasks run unless a task or its epic says otherwise: a connected machine's id, `any` (Any
+   * machine, a cloud board's) or a list of machines (`machineListValue`); null for this machine.
    */
-  runOn: z.string().trim().min(1).max(200).nullable().optional(),
+  runOn: RunOn.nullable().optional(),
   /** The default target branch of its tasks, one that exists on its git host; null for the repository's default branch. */
   targetBranch: TargetBranchName.nullable().optional(),
 });

@@ -1,4 +1,5 @@
-import { customAutomationKey, type AppSettings, type BoardEvent } from "@repo/contracts";
+import { customAutomationKey, machineListValue, type AppSettings, type BoardEvent } from "@repo/contracts";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AppContext } from "../app.ts";
@@ -284,6 +285,38 @@ describe("Sail on a server with several boards", TIMEOUT, () => {
     await s.host.restore(shelved);
     expect(left(shelved)).toEqual([customAutomationKey(kept.id)]);
   });
+
+  // Only one of them names it each time: the write to the server's table is skipped when nothing does.
+  it.each(["a list", "a change that waits for a yes"])(
+    "names a replaced machine's new install in %s",
+    async (where) => {
+      const { s, main, side } = await twoBoards();
+      const [home, other] = [contextOf(s, main), contextOf(s, side)];
+      const add = (name: string) =>
+        home.services.fleet.add({ instanceId: randomUUID(), name, routes: [{ kind: "socket", deviceId: name }] });
+      const [old, fresh, laptop] = [add("engine"), add("engine 2"), add("laptop")];
+      const nightly = {
+        name: "Nightly",
+        ...SCRIPT,
+        trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 24 } },
+      };
+      const { id } = asOwner(() => other.services.customAutomations.create(nightly as never));
+      const listed = machineListValue("except", [fresh.id, laptop.id]);
+      if (where === "a list") asOwner(() => other.services.customAutomations.setMachine(id, listed));
+      else {
+        const request = { automation: { ...nightly, name: "Nightly 2" } as never, note: "", replaces: id };
+        other.services.automationRequests.propose(request, { machineId: listed });
+      }
+      const named = (on: AppContext) => {
+        const custom = on.services.customAutomations.get(id);
+        return where === "a list" ? custom.machineId : custom.proposal?.machineId;
+      };
+      expect(named(home)).toBe(listed);
+      home.services.disconnects.disconnected(old.id);
+      home.integrations.fleet.replace(old.id, { id: fresh.id, instanceId: fresh.instanceId }, "user");
+      for (const on of [home, other]) expect(named(on)).toBe(machineListValue("except", [old.id, laptop.id]));
+    },
+  );
 
   it("starts a board afresh that was archived when something was switched on", async () => {
     const { s, main, side } = await twoBoards();

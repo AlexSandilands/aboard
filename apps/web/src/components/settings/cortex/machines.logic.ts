@@ -14,6 +14,7 @@ import {
   type MachineReadinessView,
   type ProviderId,
   type ReadinessRow,
+  type TakesWork,
 } from "@repo/contracts";
 import { fixFor } from "../fleet/fixes.logic";
 import { asSentence, listWords, plural, t3Line } from "../fleet/fleet.logic";
@@ -266,6 +267,17 @@ export function machineView(
 export const countProblems = (machine: Machine, problems: readonly MachineProblem[]): number =>
   machine.connection === "connected" ? problems.length + (machine.update?.state === "failed" ? 1 : 0) : 0;
 
+/** What a machine's Takes new work can be, as its setting offers it (fleet.md#a-machine-for-several-boards). */
+export const TAKES_WORK: ReadonlyArray<{ value: TakesWork; label: string; line: string }> = [
+  { value: "yes", label: "Yes", line: "Any machine can pick it." },
+  {
+    value: "picked",
+    label: "Only tasks I pick it for",
+    line: "Any machine leaves it out. Choosing it by name, or under Only these, still works.",
+  },
+  { value: "no", label: "No", line: "It finishes what it has, then rests." },
+];
+
 /** A machine's state, with the line under its name. */
 export function standing(machine: Machine, problems: readonly MachineProblem[]): Pick<MachineView, "state" | "line"> {
   switch (machine.connection) {
@@ -287,7 +299,8 @@ export function standing(machine: Machine, problems: readonly MachineProblem[]):
   const running = machine.agentsAtWork ?? 0;
   if (running > 0) return { state: "working", line: `${agents(running)} running` };
   if (isUpdating(machine)) return { state: "ready", line: "Updating…" };
-  return machine.takesWork ? { state: "ready", line: "Ready" } : { state: "resting", line: "No new work" };
+  if (machine.takesWork === "no") return { state: "resting", line: "No new work" };
+  return { state: "ready", line: machine.takesWork === "picked" ? "Only picked tasks" : "Ready" };
 }
 
 const PLATFORMS: ReadonlyArray<[start: string, name: string]> = [
@@ -367,19 +380,24 @@ export function statusSummary(
   if (isUnread(machine)) return { title: "Checking…", line: "It is saying what it has set up.", action: "none" };
   if (isUpdating(machine)) return updating(version);
   const running = machine.agentsAtWork ?? 0;
-  if (!machine.takesWork) {
+  if (machine.takesWork === "no") {
     return {
       title: "Not taking new work",
       line: running
         ? `${agents(running)} still running. It finishes what it has.`
-        : "Turn on Takes new work, below, to use it again.",
+        : "Change Takes new work, below, to use it again.",
       action: "checks",
     };
   }
   if (!providersOn)
     return { title: "Nothing to run yet", line: "No provider is on, so no agent starts here.", action: "checks" };
   return {
-    title: running > 0 ? `${agents(running)} running` : "Ready for work",
+    title:
+      running > 0
+        ? `${agents(running)} running`
+        : machine.takesWork === "picked"
+          ? "Ready for tasks you pick it for"
+          : "Ready for work",
     line:
       failingChecks > 0
         ? `${plural(failingChecks, "project check")} ${failingChecks === 1 ? "fails" : "fail"} here: see Projects, below.`

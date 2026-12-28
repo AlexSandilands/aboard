@@ -153,7 +153,7 @@ line when it is set.
 `update_task` takes `operationModels`: `{taskRun?, prFix?, customTask?}`, the model Sail runs Start task, Fix PR
 and custom automations on for this task (each a tier, a custom model's id or `provider:model`; `null` for one follows
 the automation's and then the board's setting, `null` for the whole field clears them all; an unknown operation is
-refused). Operations left out stay as they are ([sail.md](sail.md#per-task-models)). Agents set it only when
+refused). A `provider:model` always runs headless on that CLI. Operations left out stay as they are ([sail.md](sail.md#per-task-models)). Agents set it only when
 the user asks; `get_task` shows a "Sail models:" line when any is set.
 
 `update_task` takes `reviewModel`: a tier name (`light`, `standard`, `deep`) or a model id for the model that reviews the
@@ -198,16 +198,21 @@ machine the user named, and never picks one.
 - `add_to_backlog`, `create_task` and `update_task` take `machine`: a machine's name (any case) or id, or `"any"`
   ([Any machine](fleet.md#any-machine)). `"here"` is refused: the board runs nothing itself. `update_task` takes `null` to follow the epic's choice, then the project's default; on an epic it
   sets where the epic's tasks run. It
-  is checked before anything is saved, so a name the board doesn't know creates no task. It only saves the choice:
+  is checked before anything is saved, so a name the board doesn't know creates no task. A new task keeps
+  machines its project isn't set up on, and the result says it waits for that (`newTaskMachineNote`): dropping them would let
+  its epic's or project's machine, or an agent on any other, have it. `update_task` refuses them. It only saves the choice:
   unlike a pick in the task panel, it never hands the task over, and a started task refuses it. An agent on a machine
   can't set it.
+- They also take `machines` (["engine", "bridge"]: only these) and `exceptMachines` (["shuttle"]: any but these), for
+  [several machines](fleet.md#several-machines), under the same rules: only when the user named them, and one of the three
+  arguments at a time (`machineArgs`). `draft_automation` takes the same three for a schedule.
 - `move_task` to In Progress or Review through a machine gives a task no machine holds to that machine
   ([Placing it](fleet.md#held-tasks)). The result says "engine has it now", or in one line why engine can't take it, with
-  the task moved all the same. A task the user set to run on another machine isn't moved: the refusal names that machine
-  and says to start it there or ask the user, never to change the machine.
+  the task moved all the same. A task the user set to run on another machine, or whose own list leaves this one out, isn't
+  moved: the refusal names where it runs and says to start it there or ask the user, never to change the machine.
 - `list_machines` lists each machine with online or offline, ready or why not, how many agents are at work there
   ([however they run](fleet.md#the-cortex-page); unknown while it is offline), the board's tasks it holds, the user's note, and, given a
-  project, its default machine. Ready is the board's own check ([Waiting for a machine](fleet.md#waiting-for-a-machine))
+  project, its default machine or list, and which ones only take tasks the user picks them for. Ready is the board's own check ([Waiting for a machine](fleet.md#waiting-for-a-machine))
   and says nothing of free slots.
 - `add_to_backlog`, `create_task`, `update_task`, `set_plan` and `get_task` say when a task that hasn't
   started has no machine and no default (which takes no machine connected, or several, as [the only one](fleet.md#choosing-a-machine-on-cortex)
@@ -234,7 +239,10 @@ Nothing starts on a task until the user has approved it
   origin and only ever asks for care: such a task needs approval whoever creates it.
 - A start that isn't approved answers `NEEDS_APPROVAL`, with whom to ask. The texts name the three ways the user approves
   on the board: turning Sail on for the task, moving it to Planned, or starting it from the hand-off menu, never "Start":
-  that button in the panel only marks a plan step.
+  that button in the panel only marks a plan step. For a task that is flagged and in Planned, the `Approval:` line of every result
+  (`update_task`, `create_task`, `get_task`) says instead that it waits in the list at the top of Needs attention, where one click says yes to
+  all of them ([ADR 0053](../decisions/0053-one-yes-starts-the-tasks-an-agent-flagged.md)), and that the flag approved nothing.
+  One flagged in Backlog says it joins that list once planned.
 - An agent on a machine the user trusts ([machine trust](cortex.md#machine-trust)) reads how: on Trusted, that its task
   waits in Backlog for the user to move it to Planned, and `move_task` or `update_task` to Planned is refused; on Full
   trust, that Sail starts it only once it is flagged, which it does only when told to. The skill and `CORTEX_INSTRUCTIONS`
@@ -634,7 +642,8 @@ unless the last sync failed or what the machine should have changed since: Corte
 last sent), half a second after a skill, its switch or the providers change, and from **Sync now**. The machine
 (`services/skillSync.ts`) installs each skill as `<harness folder>/skills/<name>/SKILL.md` (and the files beside it),
 and answers per agent app what is installed, what **differs** and what it took away, with the skills it has that the
-board didn't put there. Cortex keeps the last answer per machine in memory (`GET /api/skill-sync`), which the Fleet
+board didn't put there. It reads without holding up the runner, one board's sync at a time, and hashes a file again only
+when its size or times changed. Cortex keeps the last answer per machine in memory (`GET /api/skill-sync`), which the Fleet
 card ("Skills: up to date", "Skills: 2 differ") and Settings show.
 
 - The machine records, per board and agent app, the hash of what it wrote (line endings ignored, kept in that board's
@@ -702,7 +711,7 @@ The sandbox sets `brandEnv("USER_HOME")` to a folder of its own, so trying this 
 | `apps/server/src/mcp/boardRouting.ts` | Which board a call is for, `list_boards` and the `board` argument     |
 | `apps/server/src/mcp/cortexTools.ts`  | `CORTEX_INSTRUCTIONS` and the tools Cortex refuses                   |
 | `apps/server/src/mcp/runnerTools.ts`  | A runner's tools: `PASS_THROUGH_INSTRUCTIONS`, every call passed on to Cortex |
-| `apps/server/src/mcp/machineNames.ts`     | The `machine` field and what agents are told of where a task runs    |
+| `apps/server/src/mcp/machineNames.ts`     | The `machine`, `machines` and `exceptMachines` fields and what agents are told of where a task runs |
 | `apps/server/src/mcp/connectorTools.ts` | The connector's tools, instructions, hints and board line          |
 | `apps/server/src/mcp/runTools.ts`, `runTokens.ts` | The run tools' server at `/mcp/run`, its tool sets and its tokens |
 | `apps/server/src/mcp/workspaceTools.ts`, `resultTool.ts` | The workspace and result slices of the run tools |

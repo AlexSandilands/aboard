@@ -27,14 +27,29 @@ export interface HeldFreshness {
   settled(machineId: string): boolean;
 }
 
-export function createHeldFreshness(now: () => Date = () => new Date()): HeldFreshness {
+/** `onSettled` is told when a round makes a machine's held tasks ones to judge, so what waited for that needn't look. */
+export function createHeldFreshness(
+  now: () => Date = () => new Date(),
+  onSettled: () => void = () => {},
+): HeldFreshness {
   // Booting counts as waking: the board has slept for as long as it was off.
   let wokeAt = now().getTime();
   /** Per machine, the round that began last, and when the run of failed rounds it ends began. */
   const latest = new Map<string, { startedAt: number; outcome: RoundOutcome; failingSince: number | null }>();
+  const settled = (machineId: string): boolean => {
+    const last = latest.get(machineId);
+    // A round that began before the wake may have read the log before the machine's night's work.
+    if (!last || last.startedAt < wokeAt || last.outcome === "behind") return false;
+    if (last.outcome === "caught_up") return true;
+    // Failures from before the wake say nothing about now: the wait starts again at the wake.
+    return now().getTime() - Math.max(last.failingSince ?? last.startedAt, wokeAt) >= OFFLINE_AFTER_MS;
+  };
+  /** The machines `onSettled` was told of since they last had to wait. */
+  const told = new Set<string>();
   return {
     woke(at) {
       wokeAt = Math.max(wokeAt, at.getTime());
+      told.clear();
     },
     round(machineId, startedAt, outcome) {
       const at = startedAt.getTime();
@@ -43,15 +58,13 @@ export function createHeldFreshness(now: () => Date = () => new Date()): HeldFre
       if ((previous?.startedAt ?? -Infinity) > at) return;
       const failingSince = outcome !== "unreachable" ? null : (previous?.failingSince ?? at);
       latest.set(machineId, { startedAt: at, outcome, failingSince });
+      if (!settled(machineId)) told.delete(machineId);
+      else if (!told.has(machineId)) {
+        told.add(machineId);
+        onSettled();
+      }
     },
-    settled(machineId) {
-      const last = latest.get(machineId);
-      // A round that began before the wake may have read the log before the machine's night's work.
-      if (!last || last.startedAt < wokeAt || last.outcome === "behind") return false;
-      if (last.outcome === "caught_up") return true;
-      // Failures from before the wake say nothing about now: the wait starts again at the wake.
-      return now().getTime() - Math.max(last.failingSince ?? last.startedAt, wokeAt) >= OFFLINE_AFTER_MS;
-    },
+    settled,
   };
 }
 

@@ -1,6 +1,6 @@
-import { SAIL_FIX_PRS, SAIL_ORCHESTRATE, SAIL_REVIEW_PRS, type SailPlace } from "@repo/contracts";
+import { folderLeftOut, SAIL_FIX_PRS, SAIL_ORCHESTRATE, SAIL_REVIEW_PRS, type SailPlace } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { placeLine, placesInfo, placesOf } from "./places.logic";
+import { CHOOSE_SEVERAL, machineChoices, placeLine, placesInfo, placesOf, PROJECTS_MACHINE } from "./places.logic";
 
 const place = (over: Partial<SailPlace> = {}): SailPlace => ({
   automation: SAIL_ORCHESTRATE,
@@ -56,6 +56,15 @@ describe("placeLine", () => {
     );
   });
 
+  it("names the project's list of machines", () => {
+    expect(placeLine(place({ any: true, list: "engine or bridge" })).text).toBe(
+      "engine or bridge, the project's choice: each run picks one, now engine.",
+    );
+    expect(placeLine(place({ any: true, list: "Any but shuttle", source: "automation" })).text).toBe(
+      "Any but shuttle: each run picks one, now engine.",
+    );
+  });
+
   it("says on Any machine why none can take it now", () => {
     const wait = { reason: "none-free" as const, detail: "engine has no free slot" };
     expect(placeLine(place({ any: true, machineId: null, machineName: null, wait }))).toEqual({
@@ -69,6 +78,14 @@ describe("placeLine", () => {
     expect(placeLine(place({ machineId: null, machineName: null, wait }))).toEqual({
       tone: "info",
       text: "No repository, so no machine can work on it.",
+    });
+  });
+
+  it("says that its list leaves out the folder's machine", () => {
+    const wait = { reason: "left-out" as const, detail: folderLeftOut("engine") };
+    expect(placeLine(place({ wait }))).toEqual({
+      tone: "warning",
+      text: "Its folder is on engine, which this automation isn't allowed to run on: nothing runs until you let it.",
     });
   });
 
@@ -100,6 +117,44 @@ describe("placeLine", () => {
   });
 });
 
+describe("machineChoices", () => {
+  const engine = { id: "e", name: "engine" };
+  const machines = [engine, { id: "b", name: "bridge" }, { id: "s", name: "shuttle" }, { id: "a", name: "atlas" }];
+  const labels = (value: string | null, of = machines) => machineChoices(value, of, "Project's machine");
+
+  it("offers a list beside the machines, and names the one chosen", () => {
+    expect(labels(null).current).toBe(PROJECTS_MACHINE);
+    expect(labels(null).options.map((o) => o.label)).toEqual([
+      "Project's machine",
+      "Any machine",
+      "Several machines…",
+      "engine",
+      "bridge",
+      "shuttle",
+      "atlas",
+    ]);
+    const { current, options } = labels("only:a,b,e,s");
+    expect(current).toBe("only:a,b,e,s");
+    // Beside Several machines…, which opens the chooser again.
+    expect(options.slice(2, 4)).toEqual([
+      { value: current, label: "engine, bridge or 2 more", title: "engine, bridge, shuttle or atlas" },
+      { value: CHOOSE_SEVERAL, label: "Several machines…" },
+    ]);
+    expect(labels("except:s").options[2]!.label).toBe("Any but shuttle");
+  });
+
+  it("keeps a list whose machines were removed, but not a machine that was", () => {
+    expect(labels("only:gone")).toMatchObject({ current: "only:gone" });
+    expect(labels("only:gone").options[2]!.label).toBe("No machine left");
+    expect(labels("gone").current).toBe(PROJECTS_MACHINE);
+  });
+
+  it("offers no list with one machine, unless one was saved before", () => {
+    const has = (value: string | null) => labels(value, [engine]).options.some((o) => o.value === CHOOSE_SEVERAL);
+    expect([has(null), has("any"), has("except:e")]).toEqual([false, false, true]);
+  });
+});
+
 describe("placesOf", () => {
   it("lists the projects it is on in, in the order given", () => {
     const places = [place(), place({ projectId: "q" }), place({ projectId: "off", on: false })];
@@ -115,6 +170,10 @@ describe("placesOf", () => {
       ["p", true],
       ["notes", false],
     ]);
+    // But a list that leaves that machine out can be changed.
+    const wait = { reason: "left-out" as const, detail: folderLeftOut("engine") };
+    const out = placesOf([place({ projectId: "notes", wait })], SAIL_ORCHESTRATE, projects, new Set(["notes"]));
+    expect(out.map((r) => r.pickable)).toEqual([true]);
   });
 });
 

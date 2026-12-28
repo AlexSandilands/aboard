@@ -37,7 +37,8 @@ data dir and the REST actor header (`ACTOR_HEADER`) are all derived from it.
   edits but not on a file merely being read, unlike `node --watch` on NTFS. Its data is in `~/.<id>-cortex` and
   `~/.<id>-runner`, the user's real ones, so it is for the main checkout only. Vite proxies `/api`, `/mcp` and `/events`
   to the Cortex.
-- `pnpm start`: builds the web app and runs `main.ts --cortex`, which serves `apps/web/dist` on 4319 after its API, SSE
+- `pnpm start`: builds the web app and the server's bundle, and runs that with `--cortex`, as the releases do
+  ([why](#memory)). It serves `apps/web/dist` on 4319 after its API, SSE
   and MCP routes, with an `index.html` fallback for client routes. Vite's hashed `/assets/*` are sent with
   `Cache-Control: public, max-age=31536000, immutable`; everything else it serves from there (`index.html`, the
   fallback, favicons) with `no-cache`, so a browser asks again on each load and an update's new page is never
@@ -87,7 +88,7 @@ brand id and adds the key (`brandEnv("PORT")` is `<ID>_PORT`).
 
 | Variable                  | Default                     | Meaning                                                            |
 | ------------------------- | --------------------------- | ------------------------------------------------------------------ |
-| `brandEnv("HOME")`        | `~/.<id>-cortex` for Cortex, `~/.<id>-runner` for a runner | Data dir (`--cortex` takes it from `brandEnv("CORTEX_HOME")` instead). Holds `data.sqlite` (plus its WAL files), `server.json` while a server runs, `instance-id` (this data dir's id, see features/backup.md), `model-prices.json` (the last LiteLLM price list fetched, not backed up; features/token-usage.md), `cortex-releases.json` (Cortex's: the last list of releases fetched, not backed up; features/cortex.md#new-versions) and `worktrees/` for headless runs. Cortex's also holds `server.sqlite` and `boards/` ([boards](features/boards.md#files)), and with Tailscale sign-in `serve/tailscale.sock` ([Tailscale](features/cortex.md#tailscale)). A runner's holds `connection.json` (mode 0600: its Cortex's address and this machine's credential), for the service `service.json` (which of its parts are on; both features/fleet.md), and `repos/`, its clones of the board's projects (features/fleet.md#projects-on-a-machine) |
+| `brandEnv("HOME")`        | `~/.<id>-cortex` for Cortex, `~/.<id>-runner` for a runner | Data dir (`--cortex` takes it from `brandEnv("CORTEX_HOME")` instead). Holds `data.sqlite` (plus its WAL files), `server.json` while a server runs, `instance-id` (this data dir's id, see features/backup.md), `model-prices.json` (Cortex's: the last LiteLLM price list fetched, not backed up; features/token-usage.md), `cortex-releases.json` (Cortex's: the last list of releases fetched, not backed up; features/cortex.md#new-versions) and `worktrees/` for headless runs. Cortex's also holds `server.sqlite` and `boards/` ([boards](features/boards.md#files)), and with Tailscale sign-in `serve/tailscale.sock` ([Tailscale](features/cortex.md#tailscale)). A runner's holds `connection.json` (mode 0600: its Cortex's address and this machine's credential), for the service `service.json` (which of its parts are on; both features/fleet.md), and `repos/`, its clones of the board's projects (features/fleet.md#projects-on-a-machine) |
 | `brandEnv("PORT")`        | `4319` for Cortex, `4318` for a runner | Listen port. `--cortex` takes it from `brandEnv("CORTEX_PORT")` instead |
 | `brandEnv("WEB_PORT")`    | `5317`                      | Vite's port. A Cortex with `local` sign-in allows it as a Host and an Origin                     |
 | `brandEnv("TOKEN")`       | none                        | A runner only: an optional bearer token for `/api/*`, `/mcp` and `/events`. Cortex refuses it: each device has its own |
@@ -98,7 +99,7 @@ brand id and adds the key (`brandEnv("PORT")` is `<ID>_PORT`).
 | `brandEnv("BIND")`        | `loopback`                  | `--cortex` takes it from `brandEnv("CORTEX_BIND")` instead. `private` listens on every interface. A runner then answers its descriptor to peers on this machine, a LAN or the tailnet (features/fleet.md#listening-beyond-loopback); Cortex lets in callers from a private network, only with a credential under `local` sign-in ([local sign-in](features/cortex.md#local-sign-in)). `public`, Cortex only, listens on every interface behind `brandEnv("PROXY")` |
 | `brandEnv("CORTEX_HOME")`, `brandEnv("CORTEX_PORT")`, `brandEnv("CORTEX_BIND")` | `~/.<id>-cortex`, `4319`, `loopback` | This computer's Cortex (`--cortex`, `pnpm dev`, the service and the desktop app): its `HOME`, `PORT` and `BIND`, since the plain names are a runner's (`localCortexEnv` in contracts, features/fleet.md#the-service) |
 | `brandEnv("BOARD_HOME")`  | `~/.<id>`; with `--cortex`, the plain `brandEnv("HOME")` when set | Cortex: the old board server's data dir, read only to bring its boards in ([board moves](features/board-moves.md)) |
-| `brandEnv("RUNNER_HOME")` | `~/.<id>-runner` | This computer's runner's data dir: where `--cortex` and the desktop app start it, and where the desktop app looks for the service's. The service's own runner goes by the plain `HOME` it kept, or a folder of its own when that names the old board server's (`serviceRunnerHome` in `config.ts`; features/fleet.md#the-service). `connect` and `share-sessions` use it, and `brandEnv("RUNNER_PORT")`, when the plain `HOME` or `PORT` isn't set (`runnerCommandConfig`) |
+| `brandEnv("RUNNER_HOME")` | `~/.<id>-runner` | This computer's runner's data dir: where `--cortex` and the desktop app start it, and where the desktop app looks for the service's. The service's own runner goes by the plain `HOME` it kept, or a folder of its own when that names the old board server's (`serviceRunnerHome` in `config.ts`; features/fleet.md#the-service). `connect` and `share-sessions` use it, and `brandEnv("RUNNER_PORT")`, when the plain `HOME` or `PORT` isn't set, and the installed service's when neither is (`runnerCommandConfig`) |
 | `brandEnv("LOCAL_RUNNER")` | `on` with `local` sign-in, else `off` | Cortex only: whether it starts this computer's runner (features/cortex.md#this-computers-runner) |
 | `brandEnv("PROXY")`       | none                        | Cortex only: `railway`, `caddy` or `tailscale`, the proxy whose forwarding headers it believes (features/cortex.md#behind-a-proxy) |
 | `brandEnv("BUCKET")`, `brandEnv("BUCKET_…")` | none | Cortex only: the S3 bucket and its `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `ENDPOINT`, `REGION`, `PATH` and `PATH_STYLE` (`bucketConfig.ts`). Litestream copies the database to it, and the server the pasted images ([the image](features/cortex.md#the-image)) |
@@ -344,11 +345,12 @@ runner: Cortex hands it to the task's machine or answers `NEEDS_RUNNER`
   headless runs read goes through the same `GitHost`, served to the run as its
   [run tools](features/sail.md#run-tools). Nothing outside `integrations/git/github*.ts` imports `gh.ts`,
   `githubApi.ts` or the GraphQL code.
-- **T3 Code:** on a runner, discovery every 60 seconds from `~/.t3/userdata/server-runtime.json`, live thread status
-  every 20 seconds while a token is set (a runner polls whether or not a browser is open; Cortex asks the machines for
-  the status of the threads linked to its tasks), project import, and thread launches
+- **T3 Code:** on a runner, discovery every 60 seconds from `~/.t3/userdata/server-runtime.json`; live thread status
+  every 20 seconds while a token is set and it has a thread to follow, else every 10 minutes to see that the token still
+  works (a runner polls whether or not a browser is open; Cortex asks the machines for
+  the status of the threads linked to its tasks); project import; and thread launches
   over T3's WebSocket RPC. See [agent-handoff.md](features/agent-handoff.md).
-- **Model prices:** an hourly check fetches LiteLLM's model price list from GitHub once it is a day old; the last good copy is kept in the data dir. The only
+- **Model prices:** on Cortex, an hourly check fetches LiteLLM's model price list from GitHub once it is a day old; the last good copy is kept in the data dir. The only
   outbound call that isn't to a git host or T3 Code. See [token-usage.md](features/token-usage.md#litellms-price-list).
 - **Issue import:** not a timer. A task created with a `sourceUrl` starts a background job: Cortex reads a GitHub issue
   through its git host and makes the task from it. Only the optional summary needs a machine: a connected one runs it on
@@ -379,23 +381,80 @@ how long it took:
 ```
 
 Jobs name themselves with `track(label, fn)`: everything on a timer (the usage sweep, the agent-session, T3 and PR polls,
-the watchdogs, clean-ups, copies and backups), each of Sail's automations in a pass, the work on a machine's log and on
-what a machine asks, and every `/api`, `/mcp` and `/machine` request (with ids folded, by a middleware in `app.ts`). Name
-a new one too. Track the work, not a long wait for an answer: a job that waits is "running" in every stall meanwhile. A
+the watchdogs, clean-ups, copies and backups), each of Sail's automations in a pass and what comes before them, the work on
+a machine's log, its connection, its status and what it asks, settings sent to a machine, and every `/api`,
+`/mcp`, `/machine` and `/fleet` request (with ids folded, by a middleware in `app.ts`), but for the long polls of a machine's
+log and of a job there. What listens to the board's events and the sending of skills to a machine are named too, once they took 10 ms (`trackSlow`). Name a new one too. Track the work, not a long wait for an answer: a job that waits is "running" in every stall meanwhile. A
 job that has already finished by the timer's next tick is still named; one that goes on past it has only the time up to
 its first wait. Work on a big input (files, folders, many rows) should yield: read with `fs/promises` and give the loop a
-turn between slices, as the usage sweep does ([token-usage.md](features/token-usage.md#the-sweep)).
+turn between slices, as the usage sweep does ([token-usage.md](features/token-usage.md#the-sweep)). For work that is all
+computing, `pieces.ts` has the turns: write it as a generator that yields between small pieces, and `inPieces` gives the
+thread back every 10 ms while `allAtOnce` runs it straight through; `takingTurns` does it for a loop that awaits anyway.
+Whatever such work read before a turn may have changed after it. The backup of a board
+([backup.md](features/backup.md#the-backup-to-github)) and a pass Sail starts itself
+([sail.md](features/sail.md#a-pass)) are done this way.
+
+A runner has a store for each board, and what they read of the computer is read once for them all: the timers, reads and
+checks are shared ([fleet.md](features/fleet.md#one-machine-many-boards)), and `fleet/runner/idle.test.ts` holds an idle
+runner to a number of them.
+
+**The bundle is small and plain ASCII** (`apps/server/scripts/bundleServer.ts`), as every process keeps its own source in
+memory: whitespace and comments are taken out, with the licences written beside it, and one character outside Latin-1
+would make V8 keep the whole source at two bytes a character. Names stay, for stack traces. esbuild escapes strings but
+not regular expressions or `String.raw`, so write a character there as `\u…`; `bundleServer.test.ts` fails otherwise.
 
 What the server does by itself must not grow faster than the board. On a board of 420 tasks each pass of Sail once took
 1.7 s, because every automation, and Auto-archive for every Done epic, assembled every task's summary again:
 
-- `assembleSummaries` (`services/summaries.ts`) keeps what it assembled until the database changes. `repos.changes()`
-  (`db/repos/changes.ts`) is a stamp that every write moves, of this connection or another, and of the server's own
-  database too where a board has one; inside a transaction there is none and nothing is kept. So a summary may depend only
-  on the database, never on the time or on something in memory, and nobody may change one they were given.
+- `assembleSummaries` and `listTasks` (`services/summaries.ts`) keep what they read until something it shows is written, so
+  a summary may depend only on the database, never on the time or on something in memory, and nobody may change one they
+  were given. Inside a transaction nothing is kept.
+- What was written comes from `db/repos/changes.ts`. `repos.changes()` is a stamp that every write moves, of this
+  connection or another, and of the server's own database too where a board has one. `repos.changes.mark()` also knows
+  _whose_ rows were written: every table has temporary triggers, which name the task on tables with a `task_id` and on
+  `tasks` and `task_relations`, and only count the row on the others. They belong to the connection and are never in the
+  file. A task's write drops its own summary and those that show it (its epic, its epic's tasks, what it blocks or was
+  resolved by); a write to any other table, or by another connection, drops them all. So a new table is safe without doing anything, and one written often that no summary
+  shows can go in `NOT_IN_SUMMARIES`.
+- **A check that found nothing new writes nothing**, or writes it quietly: `changes.quietly` for a write nothing kept
+  under the stamp shows (when a machine, a board or a device was last heard of), `changes.quietlyFor(taskId)` for one only
+  that task's summary does (when its link was last checked). Quiet writes are left out of the backup's stamp too, so never
+  use them for something a backup has.
+- **An event says when it is only for the pages.** `fleet.changed` with `onlyShown` starts no pass of Sail
+  ([live-sync.md](features/live-sync.md)).
 - A check reads its project once and filters, rather than asking again per task or epic.
-- `sail/idlePass.test.ts` counts the queries and rows of a pass on two sizes of board. To measure by hand, seed the
-  `large` board (`dev/largeSeed.ts`, `pnpm sandbox --seed large`).
+- `sail/idlePass.test.ts` counts the queries and rows of a pass on two sizes of board, `services/summaries.test.ts` holds
+  the kept summaries against a fresh read after random changes, and `cortexBackup/noStall.test.ts` fails when a backup
+  holds the thread for 200 ms.
+
+### Measuring
+
+Never on a live server. `pnpm sandbox:measure` prints a running sandbox's memory, heap, processor time, file reads and
+longest waits over two minutes as a table, and can write a CPU profile or a heap snapshot:
+
+```sh
+pnpm sandbox --prod --pollers --boards --runner --inspect --seed large --bundle
+pnpm sandbox:measure --seconds 180          # at rest
+pnpm sandbox:measure --busy                 # with five agents working
+pnpm sandbox:measure --profile idle.cpuprofile --heap idle.heapsnapshot
+```
+
+`--seed large` with `--boards` makes two boards the size of ones in use for months (`dev/largeSeed.ts`), and `--bundle`
+runs what the releases run. Processor time and waits depend on what else the computer does: compare two checkouts at the
+same time, never with a number from another day.
+
+## Memory
+
+Node with the server's code loaded takes about 130 MB before it has any data, so what can be saved is what comes on top:
+
+- **Run the bundle.** From source, `tsx` keeps every module's TypeScript, JavaScript and source map, which is half the heap.
+  `pnpm start` therefore builds the bundle first; `pnpm dev` runs from source.
+- **`SERVER_NODE_FLAGS`** (`packages/contracts/src/fleet/machineService.ts`) holds V8's space for new objects to 12 MB
+  instead of 48, which a server at rest never fills but keeps: about 45 MB less for a tenth more processor time. The release's
+  launcher, the image's entrypoint and `pnpm start` pass it on the command line. In `NODE_OPTIONS`, the agents the server
+  starts would inherit it.
+- **SQLite's cache** is 4 MB a connection (`configure` in `db/database.ts`). Twice SQLite's own, it reads a third as much
+  from the files at rest.
 
 ## Testing
 
@@ -413,7 +472,9 @@ What the server does by itself must not grow faster than the board. On a board o
   which saves importing the server again for each file. So module state outlives a file. A helper that keeps state
   between files resets it from a setup file (`src/test/afterFile.ts` runs per file; a module-level `afterAll` runs for
   the first file only), and a test stops what it started (monitors, timers, fake clocks, held requests) in its own
-  `afterEach`. A test that only fails after another file in the same worker is usually one of these.
+  `afterEach`. A file that mocks one of our modules (`vi.mock`) starts with `vi.hoisted(() => vi.resetModules())`, or it
+  gets modules an earlier file loaded with the real one or a mock of its own. A test that only fails after another file in
+  the same worker is usually one of these; `--sequence.shuffle.files` with a low `--maxWorkers` finds them.
 - Web: logic only (`*.logic.ts`, the board reducer) in a node environment, no DOM rendering.
 - Contracts: the pure helpers.
 - Under load (Windows, a busy CI runner, several agents on one machine) a test's time goes to starting processes, not

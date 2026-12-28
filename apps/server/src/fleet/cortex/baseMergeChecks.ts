@@ -28,6 +28,7 @@ export function createBaseMergeChecks(deps: {
     const task = services.tasks.summary(request.taskId);
     const machine = operationMachine(services, deps.fleet(), {
       projectId: request.projectId,
+      taskId: request.taskId,
       prefer: task.hold?.machineId ?? null,
       capability: "baseMergeChecks",
     });

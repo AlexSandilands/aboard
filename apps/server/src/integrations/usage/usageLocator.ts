@@ -16,13 +16,15 @@ export const MISSING_TTL_MS = 60 * 60_000;
 export interface UsageLocator {
   /**
    * A session's usage files, [] when it has none here. `fresh` searches again even for a session lately not found:
-   * for a link just made, or a run that just ended.
+   * for a link just made, or a run that just ended. `eager` searches again sooner than MISSING_TTL_MS, each time once as
+   * long has passed as the session was already missing for: at once after the first miss, and hourly for one that is
+   * long gone.
    */
   files(
     harness: AgentHarness,
     sessionId: string,
     cwd: string | null | undefined,
-    options?: { fresh?: boolean },
+    options?: { fresh?: boolean; eager?: boolean },
   ): Promise<UsageFile[]>;
 }
 
@@ -50,7 +52,7 @@ export function createUsageLocator(
   };
   // Keyed by harness:sessionId. Both grow only with the sessions linked to tasks.
   const found = new Map<string, string>();
-  const missing = new Map<string, number>();
+  const missing = new Map<string, { since: number; at: number }>();
 
   return {
     async files(harness, sessionId, cwd, options = {}) {
@@ -65,12 +67,13 @@ export function createUsageLocator(
       }
       path ??= await finder.find(sessionId, cwd, false);
       if (!path) {
-        const missedAt = missing.get(key);
-        if (!options.fresh && missedAt !== undefined && now() - missedAt < MISSING_TTL_MS) return [];
+        const missed = missing.get(key);
+        const wait = missed && options.eager ? Math.min(missed.at - missed.since, MISSING_TTL_MS) : MISSING_TTL_MS;
+        if (!options.fresh && missed && now() - missed.at < wait) return [];
         path = await finder.find(sessionId, cwd, true);
       }
       if (!path) {
-        missing.set(key, now());
+        missing.set(key, { since: missing.get(key)?.since ?? now(), at: now() });
         return [];
       }
       missing.delete(key);

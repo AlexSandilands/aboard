@@ -176,7 +176,7 @@ export const AUTOMATIC = "automatic";
 export function mcpProviderSelect(
   settings: Pick<AppSettings, "providers">,
   picked: AgentHarness | null,
-  { servers, lists, pinned, any }: PlacedUserMcp,
+  { servers, lists, pinned, any, listed }: PlacedUserMcp,
 ): { items: { value: string; label: string }[]; warning: string | null } {
   const on = mcpProviderItems(settings);
   const items: { value: string; label: string }[] = [{ value: AUTOMATIC, label: "Automatic" }, ...on];
@@ -184,24 +184,24 @@ export function mcpProviderSelect(
     items.push({ value: picked, label: `${PROVIDERS[picked].label} (off)` });
   }
   const looked = picked ? [picked] : on.map((item) => item.value);
-  const places = [...pinned, ...(any ? [{ machine: null, lists }] : [])];
+  const places = [...pinned, ...(any ? [{ machine: null, lists, listed }] : [])];
   const warnings = places.flatMap((place) => mcpWarning(servers, looked, picked, place) ?? []);
   return { items, warning: warnings[0] ?? null };
 }
 
-/** `machine` null: it can run on any, and `lists` has what the best of them has. */
+/** `machine` null: it can run on any, or any it may go to (`listed`), and `lists` has what the best of them has. */
 function mcpWarning(
   servers: readonly string[],
   looked: readonly AgentHarness[],
   picked: AgentHarness | null,
-  { machine, lists }: { machine: string | null; lists: UserMcp["lists"] },
+  { machine, lists, listed }: { machine: string | null; lists: UserMcp["lists"]; listed?: boolean | undefined },
 ): string | null {
   if (servers.length === 0 || looked.length === 0) return null;
   if (looked.some((id) => mcpServersIn(lists[id], servers) !== "lacks")) return null;
   const named = (list: readonly string[]) => list.map((s) => `"${s}"`).join(", ");
   // Several servers may each be on some machine, but a run needs them on the one it goes to.
   const together = machine === null && servers.length > 1;
-  const where = machine ? ` on ${machine}` : together ? " on one machine" : "";
+  const where = machine ? ` on ${machine}` : listed ? " on a machine it can run on" : together ? " on one machine" : "";
   if (picked) {
     const { label } = PROVIDERS[picked];
     if (together) {

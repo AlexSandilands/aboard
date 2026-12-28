@@ -96,3 +96,24 @@ export function launchdPlist(spec: ServiceSpec, userHome: string): ServiceFile {
   ].join("\n");
   return { path: join(userHome, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`), contents };
 }
+
+/**
+ * The variables a service file written here gives its service, read back: installing again over it from a shell that
+ * doesn't have them would move the runner to another folder or port.
+ */
+export function serviceEnvironment(contents: string): Record<string, string> {
+  const environment: Record<string, string> = {};
+  for (const [, word] of contents.matchAll(/^Environment="(.*)"$/gm)) {
+    const pair = word!.replaceAll("%%", "%").replaceAll(/\\(["\\])/g, "$1");
+    const at = pair.indexOf("=");
+    if (at > 0) environment[pair.slice(0, at)] = pair.slice(at + 1);
+  }
+  const plist = /<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/.exec(contents)?.[1] ?? "";
+  for (const [, key, value] of plist.matchAll(/<key>(.*?)<\/key>\s*<string>([\s\S]*?)<\/string>/g)) {
+    environment[unxml(key!)] = unxml(value!);
+  }
+  return environment;
+}
+
+const unxml = (value: string) =>
+  value.replaceAll("&quot;", '"').replaceAll("&gt;", ">").replaceAll("&lt;", "<").replaceAll("&amp;", "&");

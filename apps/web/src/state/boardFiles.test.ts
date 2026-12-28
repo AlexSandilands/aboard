@@ -5,6 +5,8 @@ import { oldBoardsState, pausesSail } from "~/components/settings/boards/boardFi
 import { EVENT_REFETCHES } from "./liveSync.logic";
 import { bringingSailQuery, bringOldBoards, oldBoardsQuery, readNow, sailNow } from "./boardFiles";
 
+// The worker's files share their modules: one loaded before would keep the real module, or that file's mock of it.
+vi.hoisted(() => vi.resetModules());
 const api = vi.hoisted(() => vi.fn<(path: string, options?: { method?: string }) => Promise<unknown>>());
 vi.mock("~/lib/api", async (original) => ({ ...(await original<object>()), api }));
 

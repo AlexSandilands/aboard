@@ -35,8 +35,8 @@ data dir, seeded from code. One command does all of it; don't rebuild it by hand
   `"role":"runner"`, and the Cortex lists it under Machines beside this computer. Not added to a running sandbox: stop
   it first.
 - **Several boards:** add `--boards`. Three more boards beside the seeded one: Personal to switch to, Old work
-  (archived) and Side projects (its file is missing, so it can't be opened). Not added to a running sandbox
-  ([Boards](../../../docs/features/boards.md)).
+  (archived) and Side projects (its file is missing, so it can't be opened). With `--seed large`, Personal is as large
+  as the first. Not added to a running sandbox ([Boards](../../../docs/features/boards.md)).
 - **Background work on:** add `--pollers`. The sandbox runs with its pollers off, so Sail's engine, the review
   watchdog and session status never act. With this they do, on the Cortex and its runners, in the sandbox's own data
   dirs: for trying a Sail run or a board review end to end. Nothing is enabled until you switch an automation on, and
@@ -44,6 +44,13 @@ data dir, seeded from code. One command does all of it; don't rebuild it by hand
 - **Production build:** add `--prod` to any mode. Builds the web app and serves it with `vite preview` instead of
   the dev server, so no hot reload (restart to pick up edits). Use it to judge performance: React's development
   build renders several times slower, which shows up as dropped frames the real app doesn't have.
+- **The releases' server:** add `--bundle`. Runs the Cortex and its runners from the server's bundle, started as a release
+  starts it, not from source: no restart on server edits, and about half the memory.
+- **Measuring:** add `--inspect` (a debugger port on this computer, `inspectPort` in the ready line), then
+  `pnpm sandbox:measure [--seconds 120] [--busy] [--profile <file>] [--heap <file>]` prints the Cortex's memory, processor
+  time, file reads and longest waits as a table, `--busy` with five agents working
+  ([Measuring](../../../docs/architecture.md#measuring)). For numbers that mean something:
+  `pnpm sandbox --prod --pollers --boards --runner --inspect --seed large --bundle`.
 - **Live:** `pnpm sandbox --live`. This checkout's Vite on the user's real Cortex (`DEFAULT_CORTEX_PORT`, 4319) and
   real data. The real Cortex refuses writes from the sandbox's port (403), so it's for _looking_ at a web-only change
   against real data. Needs the real Cortex running. Not combinable with any other flag but `--prod`.
@@ -106,6 +113,9 @@ runner, on a made-up machine "Workstation" that never connects.
 - `merging`: pull requests ready to merge in each way the server's Merge treats them: a plain one, one with an agent at
   work (the merge dialog warns), and one stuck on a conflict and a failing check (the Cortex offers to hand it to a
   machine). And tasks flagged **merge it**, for why each isn't merging (under the chip in its Sail section).
+- `starting`: the showcase board with 19 planned tasks an agent flagged for Sail, waiting for the owner's yes in "Start
+  these tasks?" (Needs attention): one changed after an earlier yes, two Sail may merge by itself, some on a made-up
+  machine. Add `--pollers` for its notification, 30 seconds after the start.
 - `personal`: two small projects of things at home; `--boards` uses it for the Personal board.
 - `none`: an empty board.
 
@@ -130,6 +140,8 @@ runner, on a made-up machine "Workstation" that never connects.
      "runner": { "url": "http://127.0.0.1:45467", "port": 45467, "home": "…/runner" }, // with --runner
      "prod": true, // with --prod
      "boards": true, // with --boards
+     "bundle": true, // with --bundle
+     "inspectPort": 43767, // with --inspect
      "pid": 1868424,
      "childPids": [1868513, 1868514],
      "startedAt": 1797424061124,

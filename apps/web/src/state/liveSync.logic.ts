@@ -49,7 +49,12 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
   "suggestions.changed": [queryKeys.suggestions],
   // A machine was added, changed or removed, or its connection or install moved on: what a task on Any machine would
   // pick, what Sail settings say of it, and whether its provider report is live.
-  "fleet.changed": [queryKeys.fleet, ["machinePick"], [...queryKeys.sail, "fleet"], queryKeys.machineProviders],
+  "fleet.changed": [
+    queryKeys.fleet,
+    queryKeys.machinePickAll,
+    [...queryKeys.sail, "fleet"],
+    queryKeys.machineProviders,
+  ],
   // Each provider's board access is read out of the same report.
   "machineProviders.changed": [queryKeys.machineProviders, [...queryKeys.fleet, "board-access"], queryKeys.agentModels],
   "skills.changed": [queryKeys.skillLibrary, [...queryKeys.fleet, "skills"], ["skills"]],

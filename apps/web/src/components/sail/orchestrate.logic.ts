@@ -77,8 +77,8 @@ function machineHold({ machineName, wait }: Pick<OrchestrateState, "machineName"
   // On Any machine: none has room now, and the next look picks again.
   if (wait?.reason === "none-free") return `No machine can take it now: ${wait.detail}`;
   if (!machineName) return `${CHOOSE_A_MACHINE}: no checks until you do`;
-  // Letting go names the machine it waits for, which isn't this one.
-  if (wait?.reason === "letting-go") return wait.detail;
+  // Letting go names the machine it waits for, which isn't this one, and left out the one it may not use.
+  if (wait?.reason === "letting-go" || wait?.reason === "left-out") return wait.detail;
   return wait ? `Waiting for ${machineName}: ${wait.detail}` : `Waiting for ${machineName}`;
 }
 

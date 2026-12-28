@@ -15,7 +15,7 @@ import {
 import { messageOf, logInfo, type Logger } from "../../integrations/util.ts";
 import { PING_EVERY_MS, bytesOf, decodeFrame, encodeFrame, keepAlive } from "../shared/socket.ts";
 import type { RouteHandle } from "./tunnel.ts";
-import { track } from "../../integrations/loopMonitor.ts";
+import { track, trackSlow } from "../../integrations/loopMonitor.ts";
 
 // The connections machines opened to this board (docs/features/fleet.md#a-machine-that-connects-by-itself, ADR 0027).
 // Each is a route like any other: the fleet client's requests go out over it by its address, `connection://<device id>`.
@@ -338,7 +338,9 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
       const connection = createConnection(
         socket,
         (load) => {
-          if (connected.get(device.id) === connection && deps.active(device.id)) deps.heartbeat?.(device.id, load);
+          trackSlow("a machine's heartbeat", () => {
+            if (connected.get(device.id) === connection && deps.active(device.id)) deps.heartbeat?.(device.id, load);
+          });
         },
         (head, body) => void answerAsk(head, body),
       );
@@ -392,7 +394,7 @@ export function createMachineConnections(deps: ConnectionsDeps): MachineConnecti
         logInfo(log, "fleet", `${descriptor.name} disconnected`);
       })();
       logInfo(log, "fleet", `${descriptor.name} connected`);
-      deps.joined(device, descriptor);
+      track("a machine connecting", () => deps.joined(device, descriptor));
       void tellLosses(device, descriptor, connection, socket, () => {
         revoked = true;
       });

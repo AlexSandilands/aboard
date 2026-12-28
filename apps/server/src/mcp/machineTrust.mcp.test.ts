@@ -77,6 +77,43 @@ describe("an agent on a machine the owner trusts", () => {
     expect(read.text).toContain("Approval: approved by the user, turning Sail on");
   });
 
+  it("on Ask: its flag, its move and a flag again approve nothing, even with the version passed along", async () => {
+    const { h, machine } = setup();
+    const engine = machine(null);
+    const added = await engine.call("add_to_backlog", { repository, title: "Work", sail: "on" });
+    expect(added.text).toContain("once it is planned, tell them to say yes in the list");
+    const id = h.services.tasks.resolveId("#1");
+    const needed = () => h.services.tasks.summary(id).gate!.needed;
+    await engine.call("set_plan", { task: "#1", phases });
+    const approving = h.services.tasks.summary(id).gate!.version;
+    for (const [tool, args] of [
+      ["move_task", { status: "planned", approving }],
+      ["update_task", { sail: "on", approving }],
+      ["update_task", { sail: "off" }],
+      ["update_task", { sail: "on", approving }],
+    ] as const) {
+      await engine.call(tool, { task: "#1", ...args });
+      expect([tool, needed()]).toEqual([tool, true]);
+    }
+    expect(h.services.tasks.summary(id)).toMatchObject({ status: "planned", sail: true });
+  });
+
+  it("on Ask: flagging a planned task points the user at the list where they say yes to all of them", async () => {
+    const { h, machine } = setup();
+    const engine = machine(null);
+    const list = 'It is in the list "Start these tasks?" with every other task that waits like it';
+    const made = await engine.call("create_task", { repository, title: "Work", phases, sail: "on" });
+    expect(made.text).toContain(list);
+    expect(made.text).toContain("from the top of Needs attention");
+    await engine.call("create_task", { repository, title: "More work", phases });
+    const flagged = await engine.call("update_task", { task: "#2", sail: "on" });
+    expect(flagged.text).toContain(list);
+    const id = h.services.tasks.resolveId("#2");
+    const seen = h.services.tasks.summary(id).gate!.version!;
+    asOwner(() => h.services.tasks.update(id, { sail: true, approving: seen }, "user"));
+    expect((await engine.call("get_task", { task: "#2" })).text).not.toContain(list);
+  });
+
   it("on Trusted: its task is approved in Backlog, and it can't move it to Planned", async () => {
     const { machine } = setup();
     const engine = machine("trusted");

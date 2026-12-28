@@ -50,8 +50,8 @@ export async function joinBoard(
 const ask = (origin: string, init: RequestInit = {}) =>
   fetch(`${origin}${FLEET_JOIN_PATH}`, { ...init, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
 
-/** Which board answers at `url`, and at which of its addresses. */
-async function findBoard(url: string): Promise<{ origin: string; info: JoinInfo }> {
+/** Which board answers at `url`, and at which of its addresses. Uses no code. */
+export async function findBoard(url: string): Promise<{ origin: string; info: JoinInfo }> {
   for (const origin of await safeBoardAddresses(url)) {
     const res = await ask(origin).catch(() => null);
     if (!res) continue;

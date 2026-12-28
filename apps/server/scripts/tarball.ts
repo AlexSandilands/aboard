@@ -12,6 +12,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { BRAND, brandEnv } from "../../../packages/contracts/src/brand.ts";
+import { SERVER_NODE_FLAGS } from "../../../packages/contracts/src/fleet/machineService.ts";
 import {
   RUNNER_INSTALL_SCRIPT,
   SERVER_CHECKSUMS,
@@ -20,6 +21,9 @@ import {
   serverReleaseName,
   type ServerPlatform,
 } from "../../../packages/contracts/src/fleet/runnerInstall.ts";
+
+/** The licences of the packages in the bundle, which esbuild puts beside it. */
+const LEGAL_FILE = "server.mjs.LEGAL.txt";
 
 /** The Node release every tarball carries. Bump it with the checksums below, from its SHASUMS256.txt. */
 export const NODE_VERSION = "24.22.3";
@@ -59,7 +63,7 @@ export ${launcherEnv}
 # node:sqlite prints an experimental warning on every start.
 NODE_NO_WARNINGS="\${NODE_NO_WARNINGS:-1}"
 export NODE_NO_WARNINGS
-exec "$lib/node" "$lib/server.mjs" "$@"
+exec "$lib/node" ${SERVER_NODE_FLAGS.join(" ")} "$lib/server.mjs" "$@"
 `;
 }
 
@@ -126,6 +130,7 @@ export async function buildServerTarballs(options: {
       mkdirSync(join(root, "bin"), { recursive: true });
       mkdirSync(join(root, "lib"));
       cpSync(join(distDir, "server.mjs"), join(root, "lib", "server.mjs"));
+      cpSync(join(distDir, LEGAL_FILE), join(root, "lib", LEGAL_FILE));
       cpSync(join(distDir, "migrations"), join(root, "lib", "migrations"), { recursive: true });
       // Beside server.mjs, where config.ts looks for it.
       cpSync(webDir, join(root, "lib", "web"), { recursive: true });

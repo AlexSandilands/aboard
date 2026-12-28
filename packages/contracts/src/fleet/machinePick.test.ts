@@ -33,6 +33,11 @@ const picked = (candidates: PickCandidate[]) => {
 };
 
 describe("pickMachine: who can't be picked", () => {
+  it("says why there are none to pick from, in the caller's words when it has some", () => {
+    expect(pickMachine([])).toMatchObject({ machineId: null, reason: "no machine works for this board yet" });
+    expect(pickMachine([], "none is left")).toMatchObject({ machineId: null, reason: "none is left" });
+  });
+
   it("skips a machine that can't take a task now, with its reason", () => {
     const pick = pickMachine([machine("devbox", { wait: { detail: "devbox is offline" } }), machine("laptop")]);
     expect(pick.machineId).toBe("id-laptop");

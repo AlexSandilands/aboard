@@ -1,4 +1,4 @@
-import { OwnSailLimits } from "@repo/contracts";
+import { OwnSailLimits, type TakesWork } from "@repo/contracts";
 import { parseJson } from "../database.ts";
 import { routesOf, type MachineRecord } from "./fleet.ts";
 import type { Sql } from "./sql.ts";
@@ -58,10 +58,32 @@ const rowOf = (m: ServerMachineRecord): Row => ({
   created_at: m.createdAt,
 });
 
-/** A machine's own switches (Share session history, Takes new work), each on until the owner switches it off. */
-export type MachineSwitch = "shareSessions" | "takesWork";
+/** What the owner sets for a machine, for every board: Share session history (on until switched off) and Takes new work. */
+export interface MachineSettings {
+  shareSessions: boolean;
+  takesWork: TakesWork;
+}
 
-const SWITCH_COLUMNS: Record<MachineSwitch, string> = { shareSessions: "share_sessions", takesWork: "takes_work" };
+/** Each setting's column, and its value there. 0 is off in both, and 1 what a new machine has. */
+const SETTINGS: {
+  [K in keyof MachineSettings]: { column: string; values: ReadonlyArray<readonly [MachineSettings[K], number]> };
+} = {
+  shareSessions: {
+    column: "share_sessions",
+    values: [
+      [true, 1],
+      [false, 0],
+    ],
+  },
+  takesWork: {
+    column: "takes_work",
+    values: [
+      ["yes", 1],
+      ["no", 0],
+      ["picked", 2],
+    ],
+  },
+};
 
 /** The server's machines, in `server.sqlite`. */
 export function createServerMachinesRepo(sql: Sql) {
@@ -98,13 +120,16 @@ export function createServerMachinesRepo(sql: Sql) {
       sql.run("DELETE FROM machines WHERE id = ?", id);
     },
 
-    /** One of its switches; on for a machine that isn't on the list. */
-    isOn(machineId: string, key: MachineSwitch): boolean {
-      const row = sql.get<{ v: number }>(`SELECT ${SWITCH_COLUMNS[key]} AS v FROM machines WHERE id = ?`, machineId);
-      return row ? row.v === 1 : true;
+    /** One of its settings; what a new machine has for one that isn't on the list. */
+    setting<K extends keyof MachineSettings>(machineId: string, key: K): MachineSettings[K] {
+      const { column, values } = SETTINGS[key];
+      const row = sql.get<{ v: number }>(`SELECT ${column} AS v FROM machines WHERE id = ?`, machineId);
+      const kept = row?.v ?? 1;
+      return (values.find(([, v]) => v === kept) ?? values.find(([, v]) => v === 0)!)[0];
     },
-    setSwitch(machineId: string, key: MachineSwitch, on: boolean): void {
-      sql.run(`UPDATE machines SET ${SWITCH_COLUMNS[key]} = ? WHERE id = ?`, on ? 1 : 0, machineId);
+    set<K extends keyof MachineSettings>(machineId: string, key: K, value: MachineSettings[K]): void {
+      const { column, values } = SETTINGS[key];
+      sql.run(`UPDATE machines SET ${column} = ? WHERE id = ?`, values.find(([of]) => of === value)![1], machineId);
     },
 
     /** The limits set for the machine, for all boards together; null while it has none of its own. */

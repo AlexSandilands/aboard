@@ -59,7 +59,7 @@ import {
   taskTarget,
 } from "@repo/contracts";
 import type { z } from "zod";
-import { effectiveRunner, readRunnerOptions } from "../../sail/runnerOptions.ts";
+import { effectiveRunner, notingHeadless, readRunnerOptions } from "../../sail/runnerOptions.ts";
 import {
   MachineWaitError,
   RunAbandonedError,
@@ -1172,7 +1172,9 @@ export function createRemoteWork(deps: {
     // The server's own defaults resolved here, as for a held task's run. A run with its task picks T3 Code or headless
     // as the task does, its agent reading the task from here (ADR 0042); one without has no thread to show it on.
     const configured = readRunnerOptions(request.options, s.sail.engine().agentDefaults);
-    const runner = task ? effectiveRunner(configured.runner, task, request.operation) : "headless";
+    const { runner, note } = task
+      ? effectiveRunner(request, configured, task, s.settings.get())
+      : { runner: "headless" as const, note: null };
     const options = { ...configured, runner };
     const job = await projectJob(machine, run.projectId, {
       id: run.id,
@@ -1180,6 +1182,7 @@ export function createRemoteWork(deps: {
       request: {
         ...sent,
         options: { ...request.options, ...options },
+        ...(note ? { headlessNote: note } : {}),
         ...(task ? { carriedTask: task } : {}),
         ...carriedSkills(machine.id, request.skill),
         ...(userMcpServers(request.tools ?? [], BRAND.id).length > 0
@@ -1218,13 +1221,14 @@ export function createRemoteWork(deps: {
         if (patch.model) model = patch.model;
         update(patch);
       };
-      const result = (await runJob(
-        machine,
-        job,
-        RUN_GRACE_MS,
-        linkingSession(run.id, recording),
-        gate,
-      )) as RunnerResult;
+      // The machine says why itself, from the request (headlessNote); this is for one too old to.
+      const result = await notingHeadless(
+        note,
+        request,
+        recording,
+        async (noted) =>
+          (await runJob(machine, job, RUN_GRACE_MS, linkingSession(run.id, noted), gate)) as RunnerResult,
+      );
       return await keepUsage(run.id, result, model);
     } catch (error) {
       if (error instanceof MachineUnreachableError) markUnreachable(run.id, machine.id);

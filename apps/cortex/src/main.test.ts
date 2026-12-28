@@ -22,17 +22,21 @@ afterAll(async () => {
 
 it("starts the server in the cortex role, whatever role the environment names", { timeout: 120_000 }, async () => {
   const kept = Object.entries(process.env).filter(([key]) => !key.startsWith(brandEnv("")));
-  child = spawn(process.execPath, ["--import", "tsx", fileURLToPath(new URL("./main.ts", import.meta.url))], {
-    env: {
-      ...Object.fromEntries(kept),
-      [brandEnv("ROLE")]: "runner",
-      [brandEnv("HOME")]: join(home, "data"),
-      [brandEnv("PORT")]: "0",
-      [brandEnv("POLLERS")]: "0",
-      [brandEnv("SIGN_IN")]: "stand-in",
+  child = spawn(
+    process.execPath,
+    ["--import", import.meta.resolve("tsx"), fileURLToPath(new URL("./main.ts", import.meta.url))],
+    {
+      env: {
+        ...Object.fromEntries(kept),
+        [brandEnv("ROLE")]: "runner",
+        [brandEnv("HOME")]: join(home, "data"),
+        [brandEnv("PORT")]: "0",
+        [brandEnv("POLLERS")]: "0",
+        [brandEnv("SIGN_IN")]: "stand-in",
+      },
+      stdio: "pipe",
     },
-    stdio: "pipe",
-  });
+  );
   const url = await new Promise<string>((resolve, reject) => {
     let out = "";
     const read = (chunk: Buffer) => {

@@ -1,6 +1,7 @@
-import { MachineKind, OwnSailLimits, MachineLogin, MachineRoute } from "@repo/contracts";
+import { MachineKind, OwnSailLimits, MachineLogin, MachineRoute, withMachineReplaced } from "@repo/contracts";
 import { z } from "zod";
 import { parseJson } from "../database.ts";
+import { createSailCustomRepo } from "./sailCustom.ts";
 import type { Sql } from "./sql.ts";
 
 /** A connected machine as stored: who it is, how to reach it, and what it last said of itself. */
@@ -57,7 +58,6 @@ const NAMES_A_MACHINE = [
   ["projects", "run_on"],
   ["tasks", "run_on"],
   ["tasks", "ran_on_machine_id"],
-  ["sail_custom", "machine_id"],
   ["sail_runs", "machine_id"],
   ["sail_runs", "unreachable_machine_id"],
   ["sail_runs", "sent_to_id"],
@@ -128,6 +128,21 @@ const rowOf = (m: MachineRecord): MachineRow => ({
 
 /** Typed access to the machines a board is connected to. */
 export function createFleetRepo(sql: Sql) {
+  const custom = createSailCustomRepo(sql);
+
+  /** Puts `to` in the place of `from` in the lists of machines a column holds, and returns the rows it changed. */
+  const giveInLists = (table: string, column: string, from: string, to: string): number[] =>
+    sql
+      .all<{ rowid: number; runOn: string }>(
+        `SELECT rowid, ${column} AS runOn FROM ${table} WHERE ${column} LIKE 'only:%' OR ${column} LIKE 'except:%'`,
+      )
+      .flatMap(({ rowid, runOn }) => {
+        const now = withMachineReplaced(runOn, from, to);
+        if (now === runOn) return [];
+        sql.run(`UPDATE ${table} SET ${column} = ? WHERE rowid = ?`, now, rowid);
+        return [rowid];
+      });
+
   return {
     all(): MachineRecord[] {
       return sql.all<MachineRow>("SELECT * FROM fleet ORDER BY created_at, rowid").map(recordOf);
@@ -187,9 +202,15 @@ export function createFleetRepo(sql: Sql) {
     },
     /**
      * Gives everything that names the machine `from` to `to`, whose own place in a log goes: `from` is what `to` is from
-     * now on. `from` itself is left for the caller to delete.
+     * now on. `from` itself is left for the caller to delete. Returns the projects and tasks set to run on it, alone or
+     * in a list, which now say `to`.
      */
-    give(from: string, to: string): void {
+    give(from: string, to: string): { projects: string[]; tasks: string[] } {
+      const changed = { projects: [] as string[], tasks: [] as string[] };
+      for (const table of ["projects", "tasks"] as const) {
+        const own = sql.all<{ id: string }>(`SELECT id FROM ${table} WHERE run_on = ?`, from);
+        changed[table].push(...own.map((row) => row.id));
+      }
       for (const [table, column] of NAMES_A_MACHINE) {
         // A folder `to` already has a project for keeps the one it has: the old machine's stays, saying so.
         const or = (table === "projects" && column === "machine_id") || table === "project_folders" ? "OR IGNORE " : "";
@@ -202,8 +223,17 @@ export function createFleetRepo(sql: Sql) {
           ...(stayed ? [from] : []),
         );
       }
+      // And in the lists of machines a task, a project or an automation may run on (ADR 0054).
+      for (const table of ["projects", "tasks"] as const) {
+        for (const rowid of giveInLists(table, "run_on", from, to)) {
+          changed[table].push(sql.get<{ id: string }>(`SELECT id FROM ${table} WHERE rowid = ?`, rowid)!.id);
+        }
+      }
+      giveInLists("sail_machines", "machine_id", from, to);
+      custom.giveMachine(from, to);
       sql.run("DELETE FROM fleet_sync WHERE machine_id = ?", to);
       sql.run("UPDATE fleet_sync SET machine_id = ? WHERE machine_id = ?", to, from);
+      return changed;
     },
     /** How many rows went. */
     delete(id: string): number {

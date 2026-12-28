@@ -367,8 +367,8 @@ The computer that runs the desktop app joins by itself once the app signs in to 
 ([In the desktop app](#in-the-desktop-app)). On any other:
 
 1. Open the server's address, sign in, and click **Add machine** in **Settings → Cortex**.
-2. On the machine, run the two commands it shows. The first installs the runner, the second connects it with a code that
-   works once, for ten minutes. [More about it](fleet.md#a-machine-that-connects-by-itself), and what to do with
+2. Paste the line it shows in a terminal on the machine, or over SSH. It installs the runner and connects it, with a code
+   that works once, for ten minutes. [More about it](fleet.md#a-machine-that-connects-by-itself), and what to do with
    [a machine you wiped](fleet.md#a-machine-you-wiped-or-reinstalled).
 3. In **Settings → Providers**, switch on the agents your machines should use, such as Claude Code. Until one is
    on, Sail starts nothing.
@@ -382,13 +382,22 @@ With several boards on the server, a machine you connect once works for all of t
 
 Every task on the server needs one of your machines. Pick it under **Run on** in the task, for all of an epic's tasks
 under **Run on** in the epic, or for a whole project under **Settings → Projects → Runs on**. The
-task's own choice wins, then its epic's, then its project's. An agent can set it too, when you tell it which machine.
+task's own choice wins, then its epic's, then its project's. An agent can set it too, when you tell it which machine or machines.
 
 Choose **Any machine** when you don't mind which one runs it. As the task starts, the server picks a machine that is
 ready and has room. It prefers one that is always on to a laptop that is often asleep, then the one with the most free
 slots, then the least busy one. It skips a machine whose processor or memory is nearly full. Until then the chip says
 **Any machine**, and the hand-off window shows which machine it would go to now. Once it goes, the chip says
 **Going to devbox** and why, and the task's Logbook keeps each pick. Once it has started, the task stays where it is.
+
+Choose **Several machines…** to say which ones it may pick, for a task, an epic or a project:
+
+- **Only these**: the machines you tick, and no other. The card says "engine or bridge".
+- **Any except these**: every machine but the ones you tick, one you connect later included. The card says "Any but laptop".
+
+When none of them can take the task, it waits and says why for each. It never goes to a machine you left out, but you can
+move it there yourself. To keep a laptop out of **Any machine** everywhere, set its **Takes new work** to
+[Only tasks I pick it for](fleet.md#its-settings) instead.
 
 - With one machine connected there is nothing to choose: projects run there, and stay there when you connect a second one.
 - **Choose a machine** on a task means it has none and its project has no default, because none is connected or there are several. It stays in
@@ -446,12 +455,14 @@ The server runs no agent, command or script itself. [Sail](sail.md) works on you
 - **Orchestrate, your custom automations and the review of other people's pull requests** run on the project's machine, the
   one under **Runs on** in its settings. Each automation's page has a **Runs on** section with the machine for each project. You can pick
   another there for Orchestrate in a project, and for a custom automation that runs on a schedule.
-- **Any machine** works here too, for the project or on the automation's page: each run goes to whichever machine has room
-  then, and the page shows which one that would be now. Each run in the history names the machine it ran on.
+- **Any machine** and **Several machines…** work here too, for the project or on the automation's page: each run goes to
+  whichever machine you allow has room then, and the page shows which one that would be now. Each run in the history names the machine it ran on.
 - **Choose a machine** means the project has none, and nothing runs until you pick one. With one machine connected, that one is used. A project without a repository,
   such as General, can't have one.
 - **Waiting for laptop** means the machine is off or can't take the work. It is done once when the machine is back, however many
-  times it was missed, and no other machine does it meanwhile. On Any machine, it waits only until any machine can take it.
+  times it was missed, and no other machine does it meanwhile. On Any machine or several, it waits only until one of them can take it.
+- **Its folder is on laptop, which this automation isn't allowed to run on** means the project is a folder on a machine you left
+  out under **Several machines…**. Nothing runs there until you allow that machine, or switch the automation off for the project.
 - **Schedules go by the board's time zone**, whichever machine runs them.
 - **Other people's pull requests** are read and answered by the server's GitHub App, so it has to be installed on the
   repository. The review itself runs on the machine. The ones that need you show under **Needs you** on the server.
@@ -485,14 +496,30 @@ you [trust the machine](#trusting-a-machine).
   **New T3 Code thread** in its hand-off menu, which approves and starts it in one go. There is no separate Approve button.
 - What you approve is the task as you see it. If an agent changes it while you have it open, a start is refused, so you
   can read the change first; Sail turns on or the card moves all the same, and the task keeps waiting, which its Sail
-  section says. Turn Sail off and on again to approve what it says now.
-- Sail turned on by an agent approves nothing, and neither does a move an agent made.
+  section says.
+- Sail turned on by an agent approves nothing, and neither does a move an agent made. It asks you: see
+  [several at once](#saying-yes-to-several-at-once).
 - Only you start a thread on a task. An agent with a credential can't, even on a task you approved.
 - Only you change the board's settings, Sail, the machines and a project's settings. An agent can read them.
 - If an agent changes the title, description, plan, project, target branch or machine before the task starts, it needs your approval again.
   Your own changes keep it, and once work has started nothing takes it back.
 
 Tasks that were on the server before it had approvals count as approved.
+
+### Saying yes to several at once
+
+Tell your agent in chat which tasks Sail may start. It turns Sail on for them, and the board asks you once for all of
+them: a notification, and one row at the top of **Needs attention**, on your computer or your phone. Both open **Start these tasks?**.
+
+- Each task is ticked, with where it came from, the machine it runs on, and whether Sail may merge it or you do. Click a title to read the
+  task first.
+- **Start 19 tasks** says yes to the ticked ones as you see them there. Sail then starts them as it has room, if
+  [Start planned tasks](sail.md#start-planned-tasks) is on for them.
+- A task that changes while the window is open is marked **Changed** and loses its tick, so read it again before you tick it.
+- What you untick stays in the list. **Don't start these** turns Sail off for the ticked ones.
+
+Only tasks in **Planned** are listed. The list also has tasks you said yes to that an agent changed since. An agent can't say yes for you, whatever
+it tells the board.
 
 ### Trusting a machine
 

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FLEET_STATUS_PATH, SAIL_START_PLANNED } from "@repo/contracts";
+import { FLEET_STATUS_PATH, READING_STALE_AFTER_MS, SAIL_START_PLANNED } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../errors.ts";
 import { canonicalPath } from "../sail/worktrees.ts";
@@ -17,6 +17,7 @@ import { codeStateRefusal, taskCodeState } from "../integrations/git/codeState.t
 const stops: Array<() => void> = [];
 const dirs: string[] = [];
 afterEach(() => {
+  vi.useRealTimers();
   for (const stop of stops.splice(0)) stop();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -80,7 +81,7 @@ describe("what kind of computer a machine is", () => {
       await board.integrations.fleet.check(machine.id);
       return shown();
     };
-    expect(await saying()).toMatchObject({ connection: "connected", takesWork: true, kind: null });
+    expect(await saying()).toMatchObject({ connection: "connected", takesWork: "yes", kind: null });
     expect((await saying("laptop")).kind).toBe("laptop");
     // An answer that doesn't say, or says one this version doesn't know, changes nothing.
     expect((await saying()).kind).toBe("laptop");
@@ -280,5 +281,82 @@ describe("what git couldn't read", () => {
         }),
     });
     expect(state.unreadUnpushed).toEqual(["feature"]);
+  });
+});
+
+describe("a machine that answers with nothing new", () => {
+  const LOAD = { cpuBusy: 0.1, cpus: 4, memoryFree: 8e9, memoryTotal: 16e9 };
+
+  it("is told to the pages only, until something Sail can go by changed, its free slots too", async () => {
+    const pair = await createBoardAndRunner({ boardRole: "cortex" });
+    stops.push(pair.stop);
+    const { board, machine, net } = pair;
+    const { fleet } = board.integrations;
+    const route = board.services.fleet.get(machine.id).routes[0]!;
+    const deviceId = route.kind === "socket" ? route.deviceId : "";
+    const answers = async () => {
+      board.events.length = 0;
+      await fleet.check(machine.id);
+      return board.events.filter((e) => e.type === "fleet.changed").map((e) => e.onlyShown ?? false);
+    };
+    fleet.heartbeat(deviceId, { ...LOAD, freeSlots: 0 });
+    await answers();
+    // Told every time, as the pages show when it was last heard from.
+    expect(await answers()).toEqual([true]);
+    // Busier or not, it can take as much as before.
+    fleet.heartbeat(deviceId, { ...LOAD, cpuBusy: 0.9, memoryFree: 2e9, freeSlots: 0 });
+    expect(await answers()).toEqual([true]);
+    fleet.heartbeat(deviceId, { ...LOAD, freeSlots: 1 });
+    expect(await answers()).toEqual([false]);
+    expect(await answers()).toEqual([true]);
+
+    net.rewrite = async (path, res) =>
+      path === FLEET_STATUS_PATH ? Response.json({ ...((await res.json()) as object), kind: "laptop" }) : res;
+    expect(await answers()).toEqual([false]);
+    expect(await answers()).toEqual([true]);
+  });
+
+  it("is told to Sail when it becomes too loaded to be picked, and when it no longer is", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const pair = await createBoardAndRunner({ boardRole: "cortex" });
+    stops.push(pair.stop);
+    const { board, machine } = pair;
+    const { fleet } = board.integrations;
+    const route = board.services.fleet.get(machine.id).routes[0]!;
+    const deviceId = route.kind === "socket" ? route.deviceId : "";
+    const toldSail = async (load?: Partial<typeof LOAD>) => {
+      if (load) fleet.heartbeat(deviceId, { ...LOAD, ...load, freeSlots: 1 });
+      board.events.length = 0;
+      await fleet.check(machine.id);
+      return board.events.some((e) => e.type === "fleet.changed" && !e.onlyShown);
+    };
+    await toldSail({});
+    expect(await toldSail({ cpuBusy: 0.94 })).toBe(false);
+    expect(await toldSail({ cpuBusy: 0.95 })).toBe(true);
+    expect(await toldSail({ cpuBusy: 0.99 })).toBe(false);
+    expect(await toldSail({ cpuBusy: 0.5 })).toBe(true);
+    expect(await toldSail({ memoryFree: 0.05 * LOAD.memoryTotal })).toBe(true);
+    expect(await toldSail({ memoryFree: 0.01 * LOAD.memoryTotal })).toBe(false);
+    // Too old to go by, which holds nothing back.
+    vi.setSystemTime(Date.now() + READING_STALE_AFTER_MS + 1);
+    expect(await toldSail()).toBe(true);
+    expect(await toldSail()).toBe(false);
+  });
+
+  it("leaves what the board keeps of its tasks as it is, but for when it was last heard from", async () => {
+    const pair = await createBoardAndRunner({ boardRole: "cortex" });
+    stops.push(pair.stop);
+    const { board, machine } = pair;
+    const { fleet, holds } = board.services;
+    await board.integrations.fleet.check(machine.id);
+    const log = { epoch: "one", head: 0, entries: [] };
+    holds.apply(machine.id, log);
+    const stamp = board.services.backup.changes();
+    const { lastSeenAt } = fleet.get(machine.id);
+    pair.clock.now = new Date(pair.clock.now.getTime() + 30_000);
+    await board.integrations.fleet.check(machine.id);
+    holds.apply(machine.id, log);
+    expect(fleet.get(machine.id).lastSeenAt! > lastSeenAt!).toBe(true);
+    expect(board.services.backup.changes()).toBe(stamp);
   });
 });

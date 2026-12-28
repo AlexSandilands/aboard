@@ -1,4 +1,4 @@
-import { taskLabel, LABELS_PER_TASK_MAX, type TaskStatus, type TaskSummary } from "@repo/contracts";
+import { needsApproval, taskLabel, LABELS_PER_TASK_MAX, type TaskStatus, type TaskSummary } from "@repo/contracts";
 
 // What the card menu's bulk actions do with several picked cards: which of them each action applies to, so items that
 // apply to none are disabled and the summary toast can say how many were skipped.
@@ -50,9 +50,12 @@ export const bulkPriority = (tasks: readonly TaskSummary[], on: boolean): TaskSu
  */
 export const automationEligible = (t: TaskSummary): boolean => isOpenTask(t) && !t.manual;
 
-/** Tasks whose Sail flag isn't `on`. Off clears to Default, which reads the same, so only On is a set value. */
+/**
+ * Tasks whose Sail flag isn't `on`. Off clears to Default, which reads the same, so only On is a set value. Turning it on
+ * also approves, so it takes the ones already flagged that still need that (an agent's flag approves nothing).
+ */
 export const bulkSail = (tasks: readonly TaskSummary[], on: boolean): TaskSummary[] =>
-  tasks.filter((t) => automationEligible(t) && (t.sail === true) !== on);
+  tasks.filter((t) => automationEligible(t) && ((t.sail === true) !== on || (on && needsApproval(t))));
 
 /** Tasks whose auto-merge flag isn't `on` (Default and Off both don't merge). */
 export const bulkAutoMerge = (tasks: readonly TaskSummary[], on: boolean): TaskSummary[] =>
@@ -101,16 +104,18 @@ export const taskCount = (n: number): string => `${n} task${n === 1 ? "" : "s"}`
 
 /**
  * The toast after a bulk action, e.g. "Moved 3 tasks to Review, 1 skipped (no plan), 1 failed". `done` words what was
- * done to the count; `skipped` are tasks the action didn't apply to (a plan gate refusal), `failed` ones the server
- * rejected.
+ * done to the count; `skipped` are tasks the action didn't apply to (a plan gate refusal), `unapproved` those of
+ * the done that changed just before, so turning Sail on didn't approve them, and `failed` ones the server rejected.
  */
 export function bulkSummary(
   done: (count: string) => string,
-  counts: { ok: number; skipped?: number; failed?: number },
+  counts: { ok: number; skipped?: number; unapproved?: number; failed?: number },
   skippedWhy = "",
 ): string {
   const parts = [done(taskCount(counts.ok))];
   if (counts.skipped) parts.push(`${counts.skipped} skipped${skippedWhy ? ` (${skippedWhy})` : ""}`);
+  if (counts.unapproved)
+    parts.push(`${counts.unapproved} of them changed and still ${counts.unapproved === 1 ? "needs" : "need"} your yes`);
   if (counts.failed) parts.push(`${counts.failed} failed`);
   return parts.join(", ");
 }

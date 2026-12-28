@@ -1,5 +1,5 @@
 import {
-  ANY_MACHINE,
+  isPickedByBoard,
   SAIL_ACTIVE_STATUSES,
   RUN_HERE,
   type TaskCodeState,
@@ -444,7 +444,7 @@ export function createLaunchHandOver(deps: {
       const task = deps.services().tasks.summary(taskId);
       // Never placed on the status alone: a pick made before an agent started the task is no yes to start it.
       if (!place || !goesAtPick(task)) return deps.services().tasks.setRunOn(taskId, runOn, actor);
-      if (runOn === null || runOn === RUN_HERE || runOn === ANY_MACHINE) {
+      if (runOn === null || runOn === RUN_HERE || isPickedByBoard(runOn)) {
         throw new AppError("VALIDATION", `${taskLabel(task)} has started, so it goes to a machine now: name one`);
       }
       return deps.sync().handOver(taskId, runOn, actor, { picked: { approving: place.approving } });

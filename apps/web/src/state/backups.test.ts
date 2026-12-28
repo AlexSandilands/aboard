@@ -5,6 +5,8 @@ import { canRestore } from "~/components/settings/backup/restoreDialog.logic";
 import { backupDiffQuery, backupHistoryQuery } from "./backups";
 import { readNow } from "./boardFiles";
 
+// The worker's files share their modules: one loaded before would keep the real module, or that file's mock of it.
+vi.hoisted(() => vi.resetModules());
 const api = vi.hoisted(() => vi.fn<(path: string) => Promise<unknown>>());
 vi.mock("~/lib/api", async (original) => ({ ...(await original<object>()), api }));
 

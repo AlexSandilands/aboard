@@ -486,3 +486,22 @@ describe("the agents of a computer", TIMEOUT, () => {
     expect(agentsFull(main!, { ...main!.sail.engine(), maxConcurrent: 1 }, at)).toBe(false);
   });
 });
+
+describe("when a board was last used", TIMEOUT, () => {
+  afterEach(stopServers);
+
+  it("is noted without any board reading its tasks again", async () => {
+    const s = await boardsServer(ON_THIS_COMPUTER);
+    const { id } = await s.add("Personal");
+    const { tasks, projects } = s.host.contexts()[0]!.services;
+    const task = tasks.create({ projectId: projects.list()[0]!.id, title: "Shelves" });
+    const lastUsed = async () => (await s.list()).map((b) => b.lastUsedAt);
+    const before = await lastUsed();
+    const kept = tasks.summary(task.id);
+    const main = s.host.defaultId();
+    await s.json(`/b/${main}/api/board`);
+    await s.json(`/b/${id}/api/board`);
+    expect(await lastUsed()).not.toEqual(before);
+    expect(tasks.summary(task.id)).toBe(kept);
+  });
+});

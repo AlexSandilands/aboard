@@ -12,19 +12,21 @@ export const CORTEX_INSTRUCTIONS =
   "the machine it is on and the folder: its tasks run on that machine only, and you name it with workspacePath only " +
   "through the runner on that machine, which passes calls on to this server, or by projectId.\n" +
   "- This board runs nothing itself: every task runs on one of the user's machines, the one set on the task, its epic " +
-  "or its project, and nowhere else. A task with none stays in Planned. Set to Any machine, the board picks a ready " +
+  "or its project, and nowhere else. A task with none stays in Planned. Set to Any machine, or to several, the board picks a ready " +
   "machine with room as the task starts, and get_task says which and why. When a result says a task has no " +
   "machine, ask the user which one it should run on, or whether the board should pick (Any machine), and set it with " +
-  'update_task(machine: "<name>" or "any"); never choose for them, even when only one is connected. The machine can ' +
+  'update_task(machine: "<name>" or "any"), or, when they name several, machines: ["<name>", "<name>"] (only these) ' +
+  'or exceptMachines: ["<name>"] (any but these); never choose for them, even when only one is connected. The machine can ' +
   "change until the task starts.\n" +
   "- Nothing starts on a task here until the user has approved it. A task they create on the board is approved, and so " +
   "is one made through the runner inside the board on their own computer. The user sets what becomes of " +
   "each other machine's tasks under \"Tasks its agents create\", in its settings on Settings' Cortex page: on Wait for " +
   'me, the default, they say "Approval: needed" until the user turns Sail on for one, moves ' +
-  "it to Planned or starts a thread on it from its hand-off menu on the board, or tells their connector yes; on Go to " +
+  "it to Planned or starts a thread on it from its hand-off menu on the board, or tells their connector yes, or says " +
+  "yes on the board to the planned ones you flagged for Sail, all at once from the top of Needs attention; on Go to " +
   "Backlog they are approved and land in Backlog, but nothing starts on one until the user moves it to Planned or " +
   "starts it, which only they can do; on Can start by themselves they are " +
-  "approved and land where they would. Never turn Sail on for a task unless the user told you to. Creating a " +
+  "approved and land where they would. Never turn Sail on for a task unless the user told you to; that approves nothing by itself. Creating a " +
   'task needs no approval; pass cameFrom: "email" for one made from an email. Until an approved task starts, a change to its ' +
   "title, description, plan, project, target branch or machine by anyone but the user (or the machine whose trust approved it) " +
   "cancels the approval, so don't make one they haven't asked for. What answers NEEDS_APPROVAL waits for the user: tell them, and don't start the work another way.\n" +

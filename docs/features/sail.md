@@ -212,7 +212,17 @@ the pause, so a restore never lifts it.
 
 The engine (`apps/server/src/sail/engine.ts`) runs a pass a second after a burst of board events, every
 60 seconds, and when Sail settings change. PR and T3 thread snapshots reach it as `task.upserted` events,
-so they need no hook of their own. Events published while the engine itself writes start no pass.
+so they need no hook of their own. Events published while the engine itself writes start no pass, and neither does a
+`fleet.changed` with `onlyShown`: a machine answers every half minute, mostly with nothing Sail goes by. Its status,
+its record, its connection, its free slots and whether it is too loaded to be picked (`overloadOf` in contracts) still
+start one.
+
+A pass the engine starts itself doesn't hold up the server on a large board: it reads the tasks first, a few at a time
+(`tasks.readAhead`), and gives others a turn between two automations, and between two of one automation's candidates, once
+it has run for 10 ms. After a turn it asks again whether Sail is paused, for the limits and which automations there are,
+and ends there when the engine was stopped. When anything was written during a turn between candidates, the rest of them
+are left for a new pass, which checks again: hundreds of tasks may be due for Auto-archive at once, and one of them may
+just have been reopened.
 
 A wait whose end is known gets a pass right then, so the 60 seconds are only a safety net. A `check` that holds
 something back until a time says so with `CheckContext.wakeAt`: the two minutes Review PRs leaves a PR after a push and its
@@ -533,7 +543,8 @@ for `task.sail === true` on top of its scope being on. The flag does nothing by 
   the column restores with every task at Default.
 - Agents can flag tasks but still can't change any Sail setting.
 - On a Cortex the flag isn't an approval ([approval](cortex.md#approval)), except when the owner turns it on in the
-  board: that approves the task as they saw it (`approving`). An agent's flag approves nothing, and nothing turns the
+  board: that approves the task as they saw it (`approving`). An agent's flag approves nothing: it puts a planned task in
+  the list the owner says yes to at once ([Start these tasks?](cortex.md#approval)). Nothing turns the
   flag on for a task a [trusted machine](cortex.md#machine-trust) made.
 - A task that [moves with its project](project-moves.md) to another board keeps its flag, unless the move drops a blocker of
   it that isn't done: then the flag is turned off, so it can't start early.
@@ -562,7 +573,7 @@ switches nothing on either: what it saves stays off until the owner says yes ([d
 | `POST /api/sail/pause`, `/resume`                                                                         | Pause Sail, and back                                                                                                                                                                                                                            |
 | `GET /api/sail/fleet`                                                                                     | Each connected machine that runs Sail: its limits, whether it has the latest settings and Pause Sail, its runs today                                                                                                                            |
 | `PUT /api/sail/fleet/:id/limits`                                                                          | A machine's own limits, partially; `{"maxConcurrent": null}` puts that number back on the board's, `{"reset": true}` all of them                                                                                                                                                                   |
-| `PUT /api/sail/custom/:id/machine`                                                                        | Pins a scheduled custom automation to a machine (`{"machineId": null}`: each project's machine, and `"any"`: Any machine)                                                                                                                       |
+| `PUT /api/sail/custom/:id/machine`                                                                        | Pins a scheduled custom automation to a machine (`{"machineId": null}`: each project's machine, `"any"`: Any machine, and `"only:<id>,<id>"` or `"except:<id>,<id>"`: [several](fleet.md#several-machines))                                                                                                                       |
 | `GET /api/sail/modes`                                                                                     | Every switch that is set (not Inherit) at any scope, as `{ scopeKind, scopeId, automation, mode }`: the one read the Where it runs widget needs for its exceptions, instead of a scope per project and epic                                     |
 | `GET /api/sail/board`, `/projects/:id`, `/projects/:id/epics/:epicId`                                     | Each automation at that scope: its own mode and config, and what it resolves to (an epic's through its project and the board)                                                                                                                   |
 | `PUT /api/sail/board/:automation`, `/projects/:id/:automation`, `/projects/:id/epics/:epicId/:automation` | Sets mode and/or config; Inherit with no config removes the row                                                                                                                                                                                 |
@@ -1988,7 +1999,7 @@ user may want a server in one provider only so it doesn't add to the others' con
   automation's agent run (the runner checks once it has the provider, listing from the run's own worktree, where Claude
   Code also loads the project's `.mcp.json`); Antigravity's driver refuses the same way; the ticket system and
   automation editors warn (`mcpProviderSelect`), for the machine picked for the ticket system or the ones a schedule is
-  on in, by name, and for any machine where one of them runs there (`userMcpOver`, `automationPlaces`), from lists taken outside any project, so a project's own servers aren't in them. A list that can't be read refuses nothing, though Codex's driver refuses a
+  on in, by name, and, where each run picks its machine, for those it may go to (`SailPlace.among`: its list, without machines that take no such work) (`userMcpOver`, `automationPlaces`), from lists taken outside any project, so a project's own servers aren't in them. A list that can't be read refuses nothing, though Codex's driver refuses a
   read-only run it couldn't switch the other servers off for.
 - **Built-in tools.** A rule like `WebFetch` is Claude Code's. An edit run elsewhere has its CLI's own tools anyway, so
   it asks nothing; a ticket import elsewhere reads without it, and the log says so.
@@ -3163,18 +3174,30 @@ operations set; one left out follows the automation, then the board. Each is a `
 where the run happens as well as its model:
 
 - `{ model, runs? }`: a `ModelChoice`, and for a provider's model `runs: "headless"` (a stored `terminal` runs
-  headless too). With no `runs` (a tier or custom model) the automation's runner applies. The model sits above the automation's Model
-  field (`taskChoiceModel`, read by `runContext` in `sail/actions.ts`), so a task can run on a model its
+  headless too). With no `runs`, a provider's model (as an agent sets it) still runs headless, and a tier or custom
+  model runs where the automation's runner says. The model sits above the automation's Model
+  field (`taskChoiceModel`, read by `runContext` in `sail/runnerOptions.ts`), so a task can run on a model its
   automation doesn't.
 - `{ t3: { selection, label } }` (`T3ModelBinding`): a T3 Code model. The run is a T3 thread on that model:
   `startT3` passes the selection as `AutoLaunchChoice.modelSelection`, which wins over the tier's suggestion; a T3
   provider that isn't ready falls back to T3's default and the launch says so (`unavailable`). The run records
   provider `t3-code` and the label, with source `task`.
 
-**Where it runs** comes from `effectiveRunner(runner, task, op)` (`sail/runnerOptions.ts`): the pick's runner
-(`taskChoiceRunner`: `t3`, or its `runs`) over the automation's. The runner applies it after the needs-headless check,
-so a run held to read-only or given tools stays headless on the automation's model (`runContext` leaves the task's
-pick out for it). The server, sending a task's run to its machine, applies it too. A machine's runnerWork sends the run to its local runner with `runnerDecided`, so the pick
+**Where it runs** comes from `effectiveRunner(request, options, task, settings)` (`sail/runnerOptions.ts`), the first
+that says:
+
+1. The task's pick (`taskChoiceRunner`: `t3`, or its `runs`).
+2. The model that applies (`resolveOperationChoice`): one typed for a CLI provider, whether on the task, the automation,
+   its action or in Settings, runs headless on that CLI, even with the runner on T3 Code only. T3 Code can't be asked
+   for it, and its default never runs in its place. A CLI that isn't signed in fails the run with the CLI's reason. The
+   run's detail starts with why ("Ran headless, not in T3 Code: …", `notingHeadless`), unless the runner is Auto and
+   T3 Code isn't one of the user's providers. The Model fields say it too (`PROVIDER_MODEL_HEADLESS`).
+3. The automation's runner.
+
+The runner applies it after the needs-headless check, so a run held to read-only or given tools stays headless on the automation's model (`runContext` leaves the task's
+pick out for it). The server, sending a task's run to its machine, applies it first and
+sends that line along (`headlessNote`), so a restart of Cortex doesn't lose it; for an older machine it adds the line to
+what the machine reports. A machine's runnerWork sends the run to its local runner with `runnerDecided`, so the pick
 isn't applied a second time over a headless fallback it chose because its T3 Code can't take the run. Fix PRs' live-thread
 nudge and Review PRs' hand-off ignore the task's `prFix` pick and go by the automation's runner alone: the pick says
 how a session of Fix PRs' own runs, and a nudge into the task's live T3 thread keeps that thread and its model.
@@ -3234,8 +3257,8 @@ Every fallback (another provider, no model for it, a deleted custom model) goes 
 `SailRun.model` (`sail_runs.model_json`: `{provider, model, effort, source}`). A **T3** launch passes the
 tier or custom model the run's operation resolved to on to `launchTaskThread` (`modelChoice`), whatever picked it, so
 the default for new sessions (`launch`) never replaces it; there it is checked against T3's providers
-(`resolveSuggestion`). A model typed for a CLI provider, or the light fallback, has no T3 model: the launch gets
-`defaultModel` and T3's default runs. The run records `{provider: "t3-code", model}` with the T3 model it asked for
+(`resolveSuggestion`). A model typed for a CLI provider never gets there ([it runs headless](#per-task-models)). The
+light fallback has no T3 model: the launch gets `defaultModel` and T3's default runs. The run records `{provider: "t3-code", model}` with the T3 model it asked for
 (null when T3 couldn't use it, or there was none).
 
 041_operation_models moved what was saved before into this shape: see [ADR 0012](../decisions/0012-provider-neutral-operation-models.md).

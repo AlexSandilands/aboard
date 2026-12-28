@@ -2097,6 +2097,76 @@ const moving: Scenario = (s) => {
 };
 
 /**
+ * The showcase board with 19 planned tasks an agent flagged for Sail, which wait for the owner's yes in "Start these
+ * tasks?" (ADR 0053): one changed after an earlier yes, one from an email, two Sail may merge by itself, and some on a
+ * made-up machine. One more is flagged in Backlog, so it isn't in the list yet. With `--pollers` the notification
+ * follows 30 seconds after the start.
+ */
+const starting: Scenario = (s, opts) => {
+  showcase(s, opts);
+  const buildServer = s.fleet.add({
+    instanceId: "00000000-0000-4000-8000-00000000e004",
+    name: "Build server",
+    routes: [{ kind: "socket", deviceId: "seed-build-server" }],
+  });
+  const asAgent = <T>(fn: () => T): T => asRequester({ kind: "client", id: null, name: AGENT }, fn);
+  const wanted: Record<string, string[]> = {
+    storefront: [
+      "Remember the chosen delivery slot",
+      "Show the voucher's end date in the cart",
+      "Let guests track an order without an account, from the link in the confirmation email",
+      "Stop the search box losing focus on Safari",
+      "Lazy-load the review photos",
+      "Sort sizes by size, not by name",
+    ],
+    "payments-api": [
+      "Return the decline reason to the shop",
+      "Rotate the webhook signing key",
+      "Retry payouts the bank timed out on",
+      "Reject amounts with more than two decimals",
+      "Log the idempotency key with each charge",
+    ],
+    "mobile-app": [
+      "Open order links in the app",
+      "Keep the basket when the app restarts",
+      "Ask for notifications after the first order",
+      "Fix the cut-off title on small screens",
+    ],
+    "docs-site": [
+      "Document the refund webhook",
+      "Add a copy button to the code blocks",
+      "Redirect the old API pages",
+      "Fix the broken links in the changelog",
+    ],
+  };
+  const flagged = s.projects.list().flatMap((project) =>
+    (wanted[project.title] ?? []).map((title) =>
+      asAgent(() => {
+        const { id } = s.tasks.create({
+          projectId: project.id,
+          title,
+          plan: steps("Do it", ["Implement", "Test"]),
+          ...(title.startsWith("Document") ? { cameFrom: "email" as const } : {}),
+          actor: AGENT,
+        });
+        s.tasks.update(id, { sail: true }, AGENT);
+        return id;
+      }),
+    ),
+  );
+  const [changed, ...others] = flagged;
+  for (const id of others.slice(4, 9)) s.tasks.setRunOn(id, buildServer.id, "user");
+  for (const id of others.slice(0, 2)) s.tasks.update(id, { autoMerge: true }, "user");
+  // The owner said yes to this one, and then an agent rewrote it.
+  s.tasks.update(changed!, { sail: true, approving: s.tasks.summary(changed!).gate!.version! }, "user");
+  asAgent(() => s.tasks.update(changed!, { description: "Keep it for a week, and for guests too." }, AGENT));
+  asAgent(() => {
+    const id = addTask(s, s.projects.list()[0]!.id, { title: "Compare two products side by side", status: "backlog" });
+    s.tasks.update(id, { sail: true }, AGENT);
+  });
+};
+
+/**
  * Pull requests ready to merge in each way the server's Merge treats them (ADR 0034): a plain one, one an agent is at
  * work on (the dialog warns), and one stuck on a conflict and a failing check, which a cloud board offers to hand to a
  * machine. And tasks flagged "merge it", for the reason beside the chip: Into main is off in one project and on in
@@ -2339,6 +2409,7 @@ export const SCENARIOS = {
   handback,
   moving,
   merging,
+  starting,
   machine,
   branches,
   basic,

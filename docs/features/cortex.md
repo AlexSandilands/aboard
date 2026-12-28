@@ -711,7 +711,8 @@ nothing works on the task there Cortex has the machine clean its worktrees.
 ### Machines
 
 Cortex never reaches out to a machine, which may be behind a home router, so a machine connects by itself: the owner clicks **Add machine** in the Fleet,
-which gives them a code, and the machine runs
+which gives them one line to paste on the machine. It [installs the runner and joins](fleet.md#one-line-that-installs-and-joins)
+with the code in it, as this does where the runner is installed already:
 
 ```sh
 aboard-server connect https://<address> <code>
@@ -724,7 +725,8 @@ one, and has no other way to add one. The
 
 A task, an epic or a project can also be set to **Any machine**, and then the server picks a ready machine with room
 as each task starts, preferring ones that are always on and less loaded, and sends the start with the pick
-([Any machine](fleet.md#any-machine)).
+([Any machine](fleet.md#any-machine)). A list keeps the pick to some machines, or to any but some
+([Several machines](fleet.md#several-machines)).
 
 A machine that goes quiet for five minutes is [disconnected](fleet.md#disconnected-machines), and its tasks wait for the
 owner, those it was picked for too. A deploy isn't that: the server starts counting again when it starts.
@@ -860,8 +862,8 @@ Every page comes from a Cortex, so the web app has no role to tell apart:
   board sends them the list with its other settings, and each machine keeps its own CLI paths and logins. With none on,
   no task starts and each says so ([Fleet](fleet.md#waiting-for-a-machine)).
 - **Settings** replaces what sets up the user's computer (the terminal) with a note, shows a
-  project's repository or its folder on a machine, and **Add machine** gives a join code and the command a machine
-  joins with.
+  project's repository or its folder on a machine, and **Add machine** gives the line a machine
+  installs the runner and joins with.
 - **Add project** in the command palette lists its Sources, after T3 Code's: **New project** (a name), **Local
   folder**, **Git URL** (any repository address) and **GitHub repository** (`owner/repo`, saved as
   `github.com/owner/repo`). Nothing is cloned: the project is known by its address
@@ -956,7 +958,11 @@ again (`review` in `services/approvals.ts`), so no service has to remember to:
   [reassigns](fleet.md#reassigning-a-task) it (`assertMayReassign`), which is then the machine they approved. The same
   goes for an epic's machine, for its tasks that follow it (`approveEpicMachine`).
 - [Any machine](fleet.md#any-machine) is approved as a machine is: the machine the board then picks, or picks again after
-  one dropped out, changes nothing that was approved.
+  one dropped out, changes nothing that was approved. So is a [list of machines](fleet.md#several-machines), and another list is
+  another place, which needs approving again.
+- The place is the choice the task follows when it starts (`chosenRunOn`), so a machine that was removed doesn't count:
+  a change of the epic's or project's choice the task then follows needs approving again. Removing the machine takes no
+  approval back by itself (`approveThroughMachines`).
 
 **On a machine.** A machine keeps no copy of a task ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md)):
 the task comes with the work Cortex sends, its approval with it, and a machine told the board has a gate checks it too
@@ -970,8 +976,25 @@ dump says came from an email still says so. A task with rows that belong to anot
 
 **On the board**, the task panel's Sail section says "Needs approval", where the task came from and the three ways to
 approve it, or how and when it was approved (`gate.logic.ts`). A waiting task that is flagged or in Planned says that
-didn't approve it: someone else did it, or it changed since. The board has a [Needs approval filter](saved-views.md#filters-are-url-params). There is no badge on the card and no
+didn't approve it: someone else did it, or it changed since. One that is flagged and in Planned links to the window below. The board has a [Needs approval filter](saved-views.md#filters-are-url-params). There is no badge on the card and no
 attention flag. Agents are told in `get_task` and the lists ([MCP](mcp.md#approval)).
+
+**One yes for all that wait** ([ADR 0053](../decisions/0053-one-yes-starts-the-tasks-an-agent-flagged.md)). An agent's flag is
+its request. Every task in Planned with Sail on that needs approval (`waitsToStart` in contracts; not archived, manual or an
+epic, and one that changed after a yes included) is listed in **Start these tasks?** (`sail/StartTasksDialog.tsx`, rules in
+`startTasks.logic.ts`). It opens from the one row at the top of the sidebar's Needs attention, from the `start_request`
+[notification](notifications.md#what-produces-a-notification) and from the task's Sail section.
+
+- Each row is ticked and shows the number, title, project, where it came from, its machine (each one, for a [list](fleet.md#several-machines)) and whether Sail may merge it.
+  The title opens the task; the window keeps what it showed, so opened again it still says what changed, and what came in meanwhile is unticked.
+  So is one that was answered or left the list and was flagged again.
+- **Start N tasks** sends each ticked task's `sail: true` with the version its row showed as it was ticked. The server answers with the
+  task, and the window goes by its gate: "Approved 14 of 16", with the ones that changed or couldn't be saved still listed. One that left the list meanwhile
+  (archived, deleted, answered elsewhere) is named too, also when no row remains.
+- A task whose version changed, or that Sail may now merge or no longer may, is marked **Changed** and unticked. One that came in while the
+  window was open is **New** and unticked. **Select all** leaves out the changed ones. One that started or left Planned goes.
+- **Don't start these** turns Sail off for the ticked ones. Unticked ones stay for later.
+- The bulk menu's **Turn Sail on** also takes flagged cards that need approval (`bulkSail`), each with its version.
 
 The connector is an app the owner [connects by signing in](#connecting-an-app). A `connector` made with `POST /api/devices`
 from the signed-in browser's console works the same way, over `/mcp` alone, with the same [10 minutes](#devices) to be used.
@@ -1036,15 +1059,19 @@ requests belong to no task, so no machine holds them. The server decides every r
 | ------------------------------------- | ----------------------------------------------------------------- |
 | Orchestrate in a project              | The machine picked for it there, else the project's **Runs on**   |
 | A custom automation on a schedule     | The machine picked for the automation, else the project's         |
-| A custom automation set off by a task | The task's Run on, else the machine it ran on, else the project's |
+| A custom automation set off by a task | The task's Run on, else the machine it ran on (unless the epic's or project's choice leaves that one out), else the epic's or project's |
 | Other people's pull requests          | The project's                                                     |
 
-Any of those choices can be **Any machine**. `services/machines/workPlaces.ts` says what was chosen; `fleet/cortex/workWait.ts`
+Any of those choices can be **Any machine** or a [list of machines](fleet.md#several-machines), which its work keeps to: an
+automation's own machine as much as a project's, an epic's or a task's. `services/machines/workPlaces.ts` says what was chosen; `fleet/cortex/workWait.ts`
 (`workMachine`, `taskWorkMachine`) says where a run goes now. The only connected machine is every project's choice by itself
 ([Fleet](fleet.md#choosing-a-machine-on-cortex)); between several nothing picks one for the owner: without a choice nothing runs, no
 run is recorded and the Automations page says **Choose a machine**. A project with neither a repository address nor
 [a folder on a machine](#projects-by-machine-and-folder), such as General, has none to choose, as no machine can clone it; a
-folder project's work, a task's included, goes to the folder's machine whatever was chosen, Any machine too.
+folder project's work, a task's included, goes to the folder's machine whichever machine was chosen, Any machine too. A list
+of the automation's own that leaves that machine out is kept to, and so is the one a task or its epic brought along when it was
+moved there: nothing runs there (`left-out`). For an automation's own, the Automations page and
+the [request for a yes](#automations-agents-write) say why.
 
 **Any machine picks per run**, as the run is recorded, with the [same pick](fleet.md#any-machine) as a task's (`pickForWork`,
 `pickMachine`): a machine that can do project work there now, with room by its limit, not nearly full; then always on first, the most
@@ -1085,7 +1112,7 @@ reaches. Its GitHub tools use the machine's `gh` there. What it asks for on a ta
 **On the Automations page**, `PlacesSection.tsx` lists the projects an automation is on in, with the machine (on Any machine, the one a run
 would pick now), what it waits for and the next run in the board's time (`GET /api/sail/places`). Orchestrate's machine is picked there
 per project (`PUT /api/sail/orchestrate/:id/machine`), a schedule's for the whole automation (`PUT /api/sail/custom/:id/machine`); both
-take `any`. The script **Test** button runs on the machine a run would go to now, for the signed-in owner only.
+take `any` and a [list](fleet.md#several-machines), which **Several machines…** in the menu there sets. The script **Test** button runs on the machine a run would go to now, for the signed-in owner only.
 
 Limits:
 
@@ -1266,7 +1293,7 @@ so its Folder row and placement read it as they read any project's folder there.
 - **Its work runs on its machine only.** Its **Runs on** is that machine and can't be changed (`folderOnMachine`), a task
   can't be set to another or to Any machine (`machineChoice`), and `machineWait` says every other machine
   `not-set-up` ("… is a folder on another machine") while its own needs no folder chosen. Work without a task goes to
-  that machine whatever was picked (`workPlaces.placeOf`). The folder is sent only to that machine (`folderFor`), which
+  that machine whichever one was picked, or waits when the automation's own list leaves it out (`workPlaces.placeOf`). The folder is sent only to that machine (`folderFor`), which
   adopts it as its project there (`workingCopies.folderProject`) rather than cloning: a project of its own at exactly
   that folder, even inside another project's folder (`/notes/drafts` beside `/notes`). The folder is kept as Cortex
   spells it and known by one key (`folderKey`: the real path the file system gives the spelling as typed, so `..` after

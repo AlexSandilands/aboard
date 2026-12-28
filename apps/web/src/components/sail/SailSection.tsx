@@ -11,7 +11,7 @@ import { cn } from "~/lib/utils";
 import { formatElapsedDurationLabel, formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useDismissSailRun, useRetrySailRun } from "~/state/mutations";
 import { useSailOverview, useSailRuns } from "~/state/queries";
-import { useTaskPanelPrefs } from "~/state/ui";
+import { useDialogs, useTaskPanelPrefs } from "~/state/ui";
 import { FlagRetryButton } from "./FlagRetryButton";
 import { gateNotice } from "./gate.logic";
 import { pausedForRun } from "./health.logic";
@@ -87,8 +87,9 @@ export function SailSection({ task }: { task: TaskDetail }) {
 }
 
 /**
- * That the task needs approval and where it came from, or how it was approved. There is no
- * button for it: turning Sail on, moving it to Planned or starting it is what approves it.
+ * That the task needs approval and where it came from, or how it was approved. There is no button for it: turning Sail
+ * on, moving it to Planned or starting it is what approves it. One Sail is already on for links to the window that lists
+ * it with the others that wait (ADR 0053).
  */
 function Approval({ task }: { task: TaskDetail }) {
   const notice = gateNotice(task);
@@ -110,6 +111,11 @@ function Approval({ task }: { task: TaskDetail }) {
         Needs approval
       </Badge>
       <p className="text-muted-foreground [overflow-wrap:anywhere]">{notice.text}</p>
+      {notice.listed ? (
+        <Button size="xs" variant="outline" onClick={() => useDialogs.getState().openStartTasks()}>
+          Show tasks waiting to start
+        </Button>
+      ) : null}
     </div>
   );
 }

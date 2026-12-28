@@ -17,7 +17,7 @@ import type { Services } from "../../services/types.ts";
 import { messageOf, type Logger } from "../../integrations/util.ts";
 import type { FleetIntegration } from "./index.ts";
 import type { RemoteWork } from "./remoteWork.ts";
-import { track } from "../../integrations/loopMonitor.ts";
+import { trackSlow } from "../../integrations/loopMonitor.ts";
 
 // Cortex's side of the board's skills (docs/features/mcp.md#the-boards-skills): it sends each connected machine the
 // whole list it should have (services/skills.ts toInstall) as the task-less `skills.sync` job, when the machine
@@ -162,13 +162,19 @@ export function createSkillSyncs(deps: {
       const overwrite = [...entry.overwrite];
       try {
         machineName = deps.services().fleet.get(machineId).name;
-        const { list, hash } = listNow();
-        const raw = await deps.work.taskless(machineId, { scope: "machine" }, SKILLS_SYNC_OPERATION, {
-          ...list,
-          // A built-in is the app's to change, so one changed on the machine is put right.
-          overwrite: [...builtinSkills().map((s) => s.name), ...overwrite],
+        // Only the sending: a machine can take long to answer, and would be named in every stall until then.
+        const { hash, answer } = trackSlow("skills to a machine", () => {
+          const sending = listNow();
+          return {
+            hash: sending.hash,
+            answer: deps.work.taskless(machineId, { scope: "machine" }, SKILLS_SYNC_OPERATION, {
+              ...sending.list,
+              // A built-in is the app's to change, so one changed on the machine is put right.
+              overwrite: [...builtinSkills().map((s) => s.name), ...overwrite],
+            }),
+          };
         });
-        entry.result = SkillsSyncResult.parse(raw);
+        entry.result = SkillsSyncResult.parse(await answer);
         entry.syncedAt = new Date(now()).toISOString();
         entry.error = null;
         entry.sent = hash;
@@ -234,7 +240,7 @@ export function createSkillSyncs(deps: {
       if (settle) clearTimeout(settle);
       settle = setTimeout(() => {
         settle = null;
-        for (const id of connectedIds()) if (syncable(id)) void track("skills to a machine", () => run(id));
+        for (const id of connectedIds()) if (syncable(id)) void run(id);
       }, CHANGES_SETTLE_MS);
       settle.unref?.();
     },

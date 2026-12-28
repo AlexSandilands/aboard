@@ -1,4 +1,5 @@
-import { customAutomationKey, isOnMode, type SailSetting } from "@repo/contracts";
+import { customAutomationKey, isOnMode, withMachineReplaced, type SailSetting } from "@repo/contracts";
+import type { Changes } from "../db/repos/changes.ts";
 import type { Repos } from "../db/repos/index.ts";
 import type { SailCustomRepo } from "../db/repos/sailCustom.ts";
 import type { SailSettingsRepo } from "../db/repos/sailSettings.ts";
@@ -21,7 +22,7 @@ import { isServersSetting, isUsersSetting } from "./settingOwners.ts";
 /** The repos of the server's database that hold what every board shares. */
 export interface SharedRepos {
   /** Moves with every change to that database (db/repos/changes.ts). */
-  changes: () => string | null;
+  changes: Changes;
   settings: SettingsRepo;
   /** Its rows are Sail's switches for every project; a project's or an epic's own are its board's. */
   sailSettings: SailSettingsRepo;
@@ -176,7 +177,11 @@ export function withShared(own: Repos, server: SharedRepos, changing: () => Shar
       own.sailSettings.deleteAll(customAutomationKey(id));
     },
     giveMachine(from, to) {
-      if (server.sailCustom.all().some((custom) => custom.machineId === from)) automations().giveMachine(from, to);
+      // Counted as a change only when something names it: a pin, or one an agent asked for, alone or in a list.
+      const names = (runOn: string | null | undefined) => !!runOn && withMachineReplaced(runOn, from, to) !== runOn;
+      if (server.sailCustom.all().some((custom) => names(custom.machineId) || names(custom.proposal?.machineId))) {
+        automations().giveMachine(from, to);
+      }
     },
   };
 
@@ -196,10 +201,21 @@ export function withShared(own: Repos, server: SharedRepos, changing: () => Shar
 
   return {
     ...own,
-    changes() {
-      const [board, shared] = [own.changes(), server.changes()];
-      return board === null || shared === null ? null : `${board}/${shared}`;
-    },
+    changes: Object.assign(
+      () => {
+        const [board, shared] = [own.changes(), server.changes()];
+        return board === null || shared === null ? null : `${board}/${shared}`;
+      },
+      {
+        quietly: own.changes.quietly,
+        quietlyFor: own.changes.quietlyFor,
+        mark: () => {
+          const [board, shared] = [own.changes.mark(), server.changes()];
+          return board === null || shared === null ? null : { ...board, rest: `${board.rest}/${shared}` };
+        },
+        tasksSince: own.changes.tasksSince,
+      },
+    ),
     settings,
     sailSettings,
     sailCustom,
@@ -207,9 +223,10 @@ export function withShared(own: Repos, server: SharedRepos, changing: () => Shar
     fleet: {
       ...own.fleet,
       give(from, to) {
-        own.fleet.give(from, to);
+        const changed = own.fleet.give(from, to);
         // Every board gives what is its own; the first of them, what they share.
         sailCustom.giveMachine(from, to);
+        return changed;
       },
     },
   };

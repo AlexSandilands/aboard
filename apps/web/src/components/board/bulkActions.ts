@@ -1,4 +1,4 @@
-import type { CloseTaskInput, TaskStatus, TaskSummary } from "@repo/contracts";
+import { needsApproval, type CloseTaskInput, type TaskStatus, type TaskSummary } from "@repo/contracts";
 
 import type { PickResolution } from "~/components/task/CloseTaskDialog";
 import { copyToClipboard } from "~/components/task/InlineInput";
@@ -14,8 +14,8 @@ async function runAll<T>(tasks: readonly T[], fn: (task: T) => Promise<unknown>)
   return { ok: results.length - failed, failed };
 }
 
-function toast(title: string, counts: { ok: number; skipped?: number; failed?: number }) {
-  const problem = (counts.failed ?? 0) > 0 || counts.ok === 0;
+function toast(title: string, counts: { ok: number; skipped?: number; unapproved?: number; failed?: number }) {
+  const problem = (counts.failed ?? 0) > 0 || (counts.unapproved ?? 0) > 0 || counts.ok === 0;
   toastManager.add({ type: problem ? "warning" : "success", title });
   return counts;
 }
@@ -52,10 +52,16 @@ export function useBulkActions() {
 
   // Off clears Sail and auto-merge to Default, which behaves the same and keeps the panel reading "Default".
   const setSail = async (tasks: readonly TaskSummary[], on: boolean) => {
-    const { ok, failed } = await runAll(tasks, (t) => updateTask({ id: t.id, ...sailUpdate(t, on) }));
+    let unapproved = 0;
+    const { ok, failed } = await runAll(tasks, async (t) => {
+      const reply = await updateTask({ id: t.id, ...sailUpdate(t, on) });
+      // On is a yes to the version the card had: one that changed just before keeps the flag and still waits.
+      if (on && needsApproval(reply)) unapproved += 1;
+    });
+    const counts = { ok, unapproved, failed };
     toast(
-      bulkSummary((n) => `Turned Sail ${on ? "on" : "off"} for ${n}`, { ok, failed }),
-      { ok, failed },
+      bulkSummary((n) => `Turned Sail ${on ? "on" : "off"} for ${n}`, counts),
+      counts,
     );
   };
 

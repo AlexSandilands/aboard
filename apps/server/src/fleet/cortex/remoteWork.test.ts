@@ -227,7 +227,7 @@ describe("a run for a task a machine holds", () => {
       const { patches, start } = await setup();
       const out = await start({
         prompt: "Fix the PR",
-        options: { modelChoice: { provider: "claude-code", model: "haiku" }, runner: "t3" },
+        options: { modelChoice: { tier: "deep" }, runner: "t3" },
         workspace: { branch: "feature" },
       });
       // The automation's T3-only runner doesn't stop it: with no T3 Code there, the machine runs it headless.
@@ -236,6 +236,25 @@ describe("a run for a task a machine holds", () => {
       const details = patches.flatMap((p) => (p.detail ? [p.detail] : []));
       expect(details.length).toBeGreaterThan(1);
       expect(details.every((d) => d.startsWith("Ran headless on engine: T3 Code isn't running there."))).toBe(true);
+    },
+    PROCESS_TEST_TIMEOUT,
+  );
+
+  it(
+    "tells the machine to run a model picked for a CLI headless, and says why itself",
+    async () => {
+      const { board, jobs, patches, start } = await setup();
+      board.services.settings.update({
+        operationModels: { taskRun: { provider: "claude-code", model: "haiku" } },
+      });
+      const out = await start({ options: { runner: "t3" } });
+      expect(out.runner).toBe("headless");
+      expect(jobs[0]!.args.join(" ")).toContain("--model haiku");
+      // Once: the machine was sent a headless run, so it has nothing to add of its T3 Code.
+      const details = patches.flatMap((p) => (p.detail ? [p.detail] : []));
+      const why = "Ran headless, not in T3 Code: its model, haiku, is set to run on Claude Code.";
+      expect(details).toContain(`${why}\nModel: haiku on Claude Code`);
+      expect(details.every((d) => d.split("Ran headless").length === 2 && d.startsWith(why))).toBe(true);
     },
     PROCESS_TEST_TIMEOUT,
   );

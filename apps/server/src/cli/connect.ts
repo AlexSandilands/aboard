@@ -4,13 +4,17 @@ import { createInterface } from "node:readline/promises";
 import {
   BRAND,
   CONNECTION_PATH,
+  DEFAULT_RUNNER_PORT,
   FLEET_CONNECT_PATH,
+  FLEET_DESCRIPTOR_PATH,
   FleetConnectInfo,
   MACHINE_PROTOCOL_VERSION,
+  MachineDescriptor,
   OutwardStatus,
   SERVER_LAUNCHER_NAME,
   brandEnv,
   machineProtocolCompatible,
+  shellWord,
   type PairedBoard,
 } from "@repo/contracts";
 import { runnerCommandConfig, runnerCommandHome, serviceRunnerHome, type Config } from "../config.ts";
@@ -20,6 +24,8 @@ import { createConnectionFile, credentialId } from "../fleet/runner/connectionFi
 import { JoinError, joinBoard } from "../fleet/runner/join.ts";
 import { boardAddress, FleetClientError, safeBoardAddresses } from "../fleet/shared/addresses.ts";
 import { messageOf } from "../integrations/util.ts";
+import { ofInstalledService } from "../osService/installedService.ts";
+import { keptEnv } from "../osService/keptEnv.ts";
 import { runningServer } from "../serverFile.ts";
 import { looksLikeJoinCode } from "../services/access/oneTimeCode.ts";
 
@@ -53,14 +59,29 @@ export function connectCommand(args: string, homeDir: string, env: NodeJS.Proces
 
 /** How to start the runner in the config's folder, which the background service may not run. */
 function howToStart({ homeDir, port }: Config): string {
-  return relative(serviceRunnerHome(), homeDir) === ""
-    ? `It does so once the runner runs here: \`${SERVER_LAUNCHER_NAME} service install\` starts it.`
-    : `It does so once the runner in ${homeDir} runs, which isn't the background service's. Start it with ` +
-        `\`${SERVER_LAUNCHER_NAME} --runner\`, with ${brandEnv("HOME")} set to ${homeDir} and ${brandEnv("PORT")} to ${port}.`;
+  const service = ofInstalledService();
+  const home = brandEnv("HOME");
+  if (relative(serviceRunnerHome(service), homeDir) !== "") {
+    return (
+      `It does so once the runner in ${homeDir} runs, which isn't the background service's. Start it with ` +
+      `\`${SERVER_LAUNCHER_NAME} --runner\`, with ${home} set to ${homeDir} and ${brandEnv("PORT")} to ${port}.`
+    );
+  }
+  // An install gives the service the settings of the shell it runs in, so the command brings those that shell lacks.
+  // Where the shell names another runner, that includes the defaults the service was left on.
+  const defaults = { [home]: homeDir, [brandEnv("PORT")]: `${DEFAULT_RUNNER_PORT}`, [brandEnv("BIND")]: "loopback" };
+  const settings = {
+    ...Object.fromEntries(Object.entries(defaults).filter(([key]) => process.env[key]?.trim())),
+    ...keptEnv(service),
+  };
+  const missing = Object.entries(settings).filter(([key, value]) => process.env[key] !== value);
+  const given = missing.map(([key, value]) => `${key}=${shellWord(value)} `).join("");
+  return `It does so once the runner runs here: \`${given}${SERVER_LAUNCHER_NAME} service install\` starts it.`;
 }
 
 /** A refusal to say to the user, as it stands. */
 class ConnectError extends Error {}
+class CredentialRefused extends ConnectError {}
 
 async function boardAt(url: string, token: string): Promise<FleetConnectInfo> {
   let last: unknown;
@@ -78,7 +99,7 @@ async function boardAt(url: string, token: string): Promise<FleetConnectInfo> {
       continue;
     }
     if (res.status === 401)
-      throw new ConnectError(
+      throw new CredentialRefused(
         "The board doesn't accept that credential. Was it copied whole, revoked, or left unused for 10 minutes?",
       );
     if (res.status === 403)
@@ -94,8 +115,34 @@ async function boardAt(url: string, token: string): Promise<FleetConnectInfo> {
   throw new ConnectError(`Nothing answers at ${url}${last ? ` (${messageOf(last)})` : ""}.`);
 }
 
-/** What this machine calls itself, from the runner's database. */
-function thisMachine(config: Config): { name: string } {
+/** Whether the board a machine connects to still takes its credential, asked where it is saved for; null when it can't say. */
+export async function credentialWorks({ url, token }: { url: string; token: string }): Promise<boolean | null> {
+  try {
+    await boardAt(url, token);
+    return true;
+  } catch (error) {
+    if (error instanceof CredentialRefused) return false;
+    if (error instanceof ConnectError || error instanceof FleetClientError) return null;
+    throw error;
+  }
+}
+
+/**
+ * What this machine calls itself: asked of the runner that runs here, or read from its database. Never both: the
+ * desktop app's runner may be of another version, whose database this one would migrate under it.
+ */
+async function thisMachine(config: Config): Promise<{ name: string }> {
+  const running = await runningServer(config.homeDir);
+  if (running?.health.role === "runner") {
+    const res = await fetch(`${running.url}${FLEET_DESCRIPTOR_PATH}`, { signal: AbortSignal.timeout(5_000) }).catch(
+      () => null,
+    );
+    const descriptor = res?.ok ? MachineDescriptor.safeParse(await res.json().catch(() => null)) : null;
+    if (descriptor?.success) return { name: descriptor.data.name };
+    if (running.health.version !== BRAND.version) {
+      throw new ConnectError(`The runner at ${running.url} doesn't say what this machine is called. Try again.`);
+    }
+  }
   const ctx = createContext({ ...config, pollers: false });
   try {
     return { name: ctx.services.settings.get().machineName };
@@ -154,7 +201,7 @@ async function connect(url: string, given: string | undefined, deps: ConnectDeps
   }
   // Only now: `status` and `stop` never make the folder, nor does a call that ends before this.
   mkdirSync(config.homeDir, { recursive: true });
-  const { name } = thisMachine(config);
+  const { name } = await thisMachine(config);
   const requireSameBoard = (instanceId: string): void => {
     const other = file.read()?.board;
     if (!other || other.instanceId === instanceId) return;

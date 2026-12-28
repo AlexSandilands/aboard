@@ -1,9 +1,9 @@
-import { resolveRunOn, type ResolvedRunOn } from "@repo/contracts";
+import { listAllows, resolveRunOn, type ResolvedRunOn } from "@repo/contracts";
 import type { Services } from "../types.ts";
 
 // Where a task runs, read in one place on the server (docs/features/fleet.md#choosing-the-machine): the
 // task's own choice, then its epic's, then its project's default, then this machine. contracts' resolveRunOn is the
-// rule; this reads the task, its epic, its project and the board's machines for it. A task on Any machine runs on the
+// rule; this reads the task, its epic, its project and the board's machines for it. A task on Any machine, or a list, runs on the
 // machine the board picked for it while that pick stands (services/machines/machinePicks.ts), and on none before.
 
 export interface TaskRunsOn extends ResolvedRunOn {
@@ -25,7 +25,8 @@ export function taskRunsOn(
   const epicRunOn = task.epicRunOn ?? null;
   const resolved = resolveRunOn(task.runOn, project.runOn, (id) => machines.has(id), epicRunOn);
   const pick = resolved.any ? services.machinePicks.standing(taskId) : null;
-  if (pick && machines.has(pick.machineId)) {
+  // A pick made before the choice became a list that leaves its machine out no longer says where the task goes.
+  if (pick && machines.has(pick.machineId) && listAllows(resolved.list, pick.machineId)) {
     return {
       ...resolved,
       machineId: pick.machineId,

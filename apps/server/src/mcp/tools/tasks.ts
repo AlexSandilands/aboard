@@ -15,7 +15,15 @@ import type { AppContext } from "../../app.ts";
 import { cameFromField, needsApprovalNote } from "./approvals.ts";
 import { AppError } from "../../errors.ts";
 import { missingScreenshotsWarning, resolutionText, socialBreakHint, statusLabel } from "../format.ts";
-import { machineField, machineHint, machineRef, setNewTaskMachine } from "../machineNames.ts";
+import {
+  exceptMachinesField,
+  machineArgs,
+  machineField,
+  machineHint,
+  machinesField,
+  newTaskMachineNote,
+  type MachineArgs,
+} from "../machineNames.ts";
 import { openRoundInstructions } from "./reviews.ts";
 import {
   actorField,
@@ -122,10 +130,12 @@ async function linkInputs(
 }
 
 /** The machine to set on a new task, checked before anything is made; null for none named. */
-function newTaskMachine(ctx: AppContext, args: { machine?: string | undefined; manual?: boolean | undefined }) {
-  if (!args.machine) return null;
-  if (args.manual) throw new AppError("VALIDATION", "A manual task is a person's to do, so no machine runs it.");
-  return machineRef(ctx, args.machine, { any: true });
+function newTaskMachine(ctx: AppContext, args: MachineArgs & { manual?: boolean | undefined }): string | null {
+  const runOn = machineArgs(ctx, args);
+  if (runOn && args.manual) {
+    throw new AppError("VALIDATION", "A manual task is a person's to do, so no machine runs it.");
+  }
+  return runOn ?? null;
 }
 
 function assertDeliveryBranch(args: { delivery?: string | undefined; deliveryBranch?: string | undefined }): void {
@@ -161,7 +171,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         (direct ? ". " : ", and, if you are filing work you will do in T3 Code, your thread id in links. ") +
         "Set sail only if the user has said whether Sail may start it, autoMerge " +
         "only if the user has said its PR may be merged without them, priority only if the user has asked for it, and machine " +
-        "only if the user has named the machine it should run on. Pass " +
+        "(or machines, exceptMachines) only if the user has named the machines it should run on. Pass " +
         "manual: true for a to-do a person does rather than code (agents and Sail leave it alone).",
       inputSchema: {
         title: z.string().min(1).describe("Short imperative title."),
@@ -181,6 +191,8 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         targetBranch: targetBranchField.optional(),
         manual: manualField.optional(),
         machine: machineField.optional(),
+        machines: machinesField.optional(),
+        exceptMachines: exceptMachinesField.optional(),
         t3Thread: (direct ? t3ThreadFieldOnCortex : t3ThreadField).optional(),
         cameFrom: cameFromField(),
         actor: actorField,
@@ -193,27 +205,30 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         const { project, created } = writingProject(services, args, passedOn);
         if (args.targetBranch) await ctx.integrations.checkTargetBranch(project.id, args.targetBranch);
         const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
-        const task = services.tasks.create({
-          projectId: project.id,
-          title: args.title,
-          ...(args.description ? { description: args.description } : {}),
-          ...(args.epic ? { epicId: args.epic } : {}),
-          ...(args.blockedBy?.length ? { blockedBy: args.blockedBy } : {}),
-          ...(links.length ? { links } : {}),
-          ...(args.labels?.length ? { labels: args.labels } : {}),
-          ...(args.sail ? { sail: sailValue(args.sail) } : {}),
-          ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
-          ...(args.priority ? { priority: true } : {}),
-          ...(args.targetBranch ? { targetBranch: args.targetBranch } : {}),
-          ...(args.manual ? { manual: true } : {}),
-          ...(args.cameFrom ? { cameFrom: args.cameFrom } : {}),
-          actor: actor(args.actor),
-        });
-        const refused = setNewTaskMachine(ctx, task.id, runOn, actor(args.actor));
+        const waits = newTaskMachineNote(ctx, project.id, runOn);
+        const task = services.tasks.create(
+          {
+            projectId: project.id,
+            title: args.title,
+            ...(args.description ? { description: args.description } : {}),
+            ...(args.epic ? { epicId: args.epic } : {}),
+            ...(args.blockedBy?.length ? { blockedBy: args.blockedBy } : {}),
+            ...(links.length ? { links } : {}),
+            ...(args.labels?.length ? { labels: args.labels } : {}),
+            ...(args.sail ? { sail: sailValue(args.sail) } : {}),
+            ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
+            ...(args.priority ? { priority: true } : {}),
+            ...(args.targetBranch ? { targetBranch: args.targetBranch } : {}),
+            ...(args.manual ? { manual: true } : {}),
+            ...(args.cameFrom ? { cameFrom: args.cameFrom } : {}),
+            actor: actor(args.actor),
+          },
+          { runOn },
+        );
         const hint = machineHint(ctx, services.tasks.summary(task.id));
         const where = task.parent ? ` in epic ${taskLabel(task.parent)}` : "";
         return textResult(
-          `${newProjectNotice(project, created, "this task")}Added ${taskLabel(task)} "${task.title}" to Backlog in ${project.title}${where}.${needsApprovalNote(task)}${note}${refused}${hint ? `\n\n${hint}` : ""}`,
+          `${newProjectNotice(project, created, "this task")}Added ${taskLabel(task)} "${task.title}" to Backlog in ${project.title}${where}.${needsApprovalNote(task)}${note}${waits}${hint ? `\n\n${hint}` : ""}`,
         );
       }),
   );
@@ -234,8 +249,8 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         "suggestedModel to the tier its implementation needs, epic when it is part of a larger feature, and " +
         "blockedBy when other tasks must be Done first. For work that belongs to no code project, pass general: true " +
         "instead of workspacePath. When the result asks about the Sail flag, ask the user " +
-        "before setting sail; set autoMerge and priority only if the user has asked for them, and machine only if they have " +
-        "named the one it should run on (ask when the result says the task has none). A manual task (manual: true, a " +
+        "before setting sail; set autoMerge and priority only if the user has asked for them, and machine (or machines, exceptMachines) only " +
+        "if they have named the ones it should run on (ask when the result says the task has none). A manual task (manual: true, a " +
         "to-do for a person rather than code) needs no plan. " +
         "For something you are not doing now, use add_to_backlog instead.",
       inputSchema: {
@@ -254,6 +269,8 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         targetBranch: targetBranchField.optional(),
         manual: manualField.optional(),
         machine: machineField.optional(),
+        machines: machinesField.optional(),
+        exceptMachines: exceptMachinesField.optional(),
         t3Thread: (direct ? t3ThreadFieldOnCortex : t3ThreadField).optional(),
         cameFrom: cameFromField(),
         actor: actorField,
@@ -274,29 +291,32 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         const { project, created } = writingProject(services, args, passedOn);
         if (args.targetBranch) await ctx.integrations.checkTargetBranch(project.id, args.targetBranch);
         const { links, note } = await linkInputs({ services, ctx, passedOn }, args);
-        const task = services.tasks.create({
-          projectId: project.id,
-          title: args.title,
-          ...(args.description ? { description: args.description } : {}),
-          ...(args.epic ? { epicId: args.epic } : {}),
-          ...(args.manual ? { status: "planned" as const } : {}),
-          ...(args.blockedBy?.length ? { blockedBy: args.blockedBy } : {}),
-          ...(plan ? { plan } : {}),
-          ...(links.length ? { links } : {}),
-          ...(args.labels?.length ? { labels: args.labels } : {}),
-          ...(args.sail ? { sail: sailValue(args.sail) } : {}),
-          ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
-          ...(args.priority ? { priority: true } : {}),
-          ...(args.targetBranch ? { targetBranch: args.targetBranch } : {}),
-          ...(args.manual ? { manual: true } : {}),
-          ...(args.cameFrom ? { cameFrom: args.cameFrom } : {}),
-          actor: actor(args.actor),
-        });
-        const refused = setNewTaskMachine(ctx, task.id, runOn, actor(args.actor));
+        const waits = newTaskMachineNote(ctx, project.id, runOn);
+        const task = services.tasks.create(
+          {
+            projectId: project.id,
+            title: args.title,
+            ...(args.description ? { description: args.description } : {}),
+            ...(args.epic ? { epicId: args.epic } : {}),
+            ...(args.manual ? { status: "planned" as const } : {}),
+            ...(args.blockedBy?.length ? { blockedBy: args.blockedBy } : {}),
+            ...(plan ? { plan } : {}),
+            ...(links.length ? { links } : {}),
+            ...(args.labels?.length ? { labels: args.labels } : {}),
+            ...(args.sail ? { sail: sailValue(args.sail) } : {}),
+            ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
+            ...(args.priority ? { priority: true } : {}),
+            ...(args.targetBranch ? { targetBranch: args.targetBranch } : {}),
+            ...(args.manual ? { manual: true } : {}),
+            ...(args.cameFrom ? { cameFrom: args.cameFrom } : {}),
+            actor: actor(args.actor),
+          },
+          { runOn },
+        );
         return taskResult(
           ctx,
           task.id,
-          `${newProjectNotice(project, created, "this task")}Created task ${taskLabel(task)} in ${project.title}.${note}${refused}`,
+          `${newProjectNotice(project, created, "this task")}Created task ${taskLabel(task)} in ${project.title}.${note}${waits}`,
           { planningHints: true, passedOn },
         );
       }),
@@ -536,7 +556,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         "Edit a task's title, description, plan context, labels, suggested model, reviewer model, Sail or auto-merge flag, target branch, due date, manual flag, the machine it runs on, or archive/unarchive it. " +
         "The Sail flag lets the board start the task by itself, and the auto-merge flag lets merge_task_pr or " +
         "Sail's Merge ready PRs merge its PR into its target branch (the default branch only where the user has " +
-        "switched on Into main, for Sail), so set either only after the user has said so, dueDate (YYYY-MM-DD, null clears it) only when the user gives a date, and machine only when the user names one. To move the task to a different " +
+        "switched on Into main, for Sail), so set either only after the user has said so, dueDate (YYYY-MM-DD, null clears it) only when the user gives a date, and machine, machines or exceptMachines only when the user names them. To move the task to a different " +
         "project pass moveToProjectId, moveToWorkspacePath or moveToRepository (the target project must already exist); that takes " +
         "it out of its epic unless you also pass an epic there. Pass epic to put the task in an epic (or move it " +
         "to another), or epic: null to take it out. Pass addBlockedBy / removeBlockedBy to set or clear the tasks " +
@@ -599,6 +619,8 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
           .describe(
             `${machineField.description} null follows the epic's choice, then the project's default. Only until the task starts.`,
           ),
+        machines: machinesField.optional(),
+        exceptMachines: exceptMachinesField.optional(),
         dueDate: dueDateField.nullable().optional(),
         epic: epicField.nullable().optional().describe('The epic to put it in ("#12"); null takes it out.'),
         addBlockedBy: blockedByField.optional().describe("Tasks to add as blockers of this one."),
@@ -615,7 +637,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
           throw new AppError("VALIDATION", "delivery is set on an epic, not on a task: pass the epic.");
         }
         assertDeliveryBranch(args);
-        const runOn = args.machine == null ? args.machine : machineRef(ctx, args.machine, { any: true });
+        const runOn = machineArgs(ctx, args);
         const moveRef = {
           projectId: args.moveToProjectId,
           workspacePath: args.moveToWorkspacePath,

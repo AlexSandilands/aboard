@@ -19,12 +19,14 @@ import {
   MachineStatus,
   MachineUpdateState,
   compareReleaseVersions,
+  runnerInstallCommand,
   countAgents,
   machineProtocolCompatible,
   machineWait,
-  runnerInstallCommand,
   type MachineLoad,
   FIRST_STORE,
+  overloadOf,
+  READING_STALE_AFTER_MS,
   splitBoardPath,
   serverReleaseBaseUrl,
   type Device,
@@ -48,6 +50,7 @@ import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { FleetClient, MachineTarget } from "./fleetClient.ts";
 import { FleetClientError } from "../shared/addresses.ts";
+import { track } from "../../integrations/loopMonitor.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import type { MachineConnections } from "./connections.ts";
 import { createBoardAgents, type BoardAgents } from "./agentsAtWork.ts";
@@ -295,6 +298,30 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       : null;
   };
   const changed = () => deps.bus.publish({ type: "fleet.changed" });
+  /** What an automation can go by of each machine, as it was when the machine last answered. */
+  const toldOf = new Map<string, string>();
+  /**
+   * After a machine answered, every half minute. The pages always read it again, for when it was last heard from; Sail
+   * only looks at the whole board when there is something else to tell: what a pick goes by of its load included, but not
+   * the load itself, which is another one each time.
+   */
+  const heardFrom = (entry: Live, { lastSeenAt: _shown, ...record }: MachineRecord) => {
+    const last = readings.get(record.id);
+    // An old reading holds nothing back, as in contracts' pickMachine.
+    const fresh = last && clock() - last.at <= READING_STALE_AFTER_MS ? last.reading : null;
+    const now = JSON.stringify([
+      record,
+      entry.status,
+      entry.capabilities,
+      entry.updatesWithApp,
+      entry.update,
+      entry.link.state().connection,
+      fresh && [fresh.freeSlots, overloadOf(fresh)],
+    ]);
+    const same = toldOf.get(record.id) === now;
+    toldOf.set(record.id, now);
+    deps.bus.publish({ type: "fleet.changed", ...(same ? { onlyShown: true } : {}) });
+  };
   const targetOf = (machine: MachineRecord, url: string): MachineTarget => ({ instanceId: machine.instanceId, url });
 
   /** Runs the machine itself says are going count too: the board may not have heard of one yet. */
@@ -533,7 +560,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
         `${machine.name} runs ${descriptor.version}${machine.version ? ` (was ${machine.version})` : ""}`,
       );
     }
-    fleet().observe(id, {
+    const observed = fleet().observe(id, {
       version: descriptor.version,
       protocolVersion: descriptor.protocolVersion,
       platform: status?.platform ?? null,
@@ -559,7 +586,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     ) {
       await sendUpdate(machine, url, false);
     }
-    changed();
+    if (observed) heardFrom(entry, observed);
+    else changed();
     if (status && descriptor.capabilities.includes("folderRemotes")) await noticeRemotes(machine, url);
   }
 
@@ -585,7 +613,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
         open: deps.open,
         probe: (url) => probe(machine, url),
         onChange: () => changed(),
-        onReached: (found, url) => reached(machine.id, found, url),
+        onReached: (found, url) => track("a machine's status", () => reached(machine.id, found, url)),
         name: machine.name,
         log,
       }),
@@ -763,6 +791,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     // And its runs going as the board last heard: nothing will end them now.
     deps.services().sail.endMachineRuns(id, `${machine.name} was removed before this run finished`);
     fleet().remove(id);
+    toldOf.delete(id);
     changed();
   }
 
@@ -794,7 +823,9 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
         machines: fleet()
           .list()
           .map((machine) => compose(machine, agents)),
+        version: BRAND.version,
         installCommand: runnerInstallCommand(BRAND.version, { baseUrl: deps.releaseUrl }),
+        releaseUrl: deps.releaseUrl,
         releaseAvailable,
         providersInUse: providersInUse(deps.services()),
         joinAddress: deps.joinAddress(),

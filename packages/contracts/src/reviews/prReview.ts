@@ -83,7 +83,7 @@ export function parseSailReply(
     text
       .slice(marker.length)
       .split(/\r?\n/)
-      .map((line) => line.replace(/^[\s·:—-]+/, ""))
+      .map((line) => line.replace(/^[\s\u00b7:\u2014-]+/, ""))
       .find((line) => line.trim() !== "") ?? "";
   if (/^declined\b/i.test(first)) return { kind: "declined" };
   const fixed = /^fixed in\s+`?([0-9a-f]{7,40})\b/i.exec(first);

@@ -240,6 +240,15 @@ describe("the providers a machine checks", () => {
     const run = (runner: "auto" | "headless" | "t3") => ({ operation: "taskRun" as const, choice: null, runner });
     expect(configuredProviders(t3, [run("headless")])).toEqual(["claude-code"]);
     expect(configuredProviders(t3, [run("auto")])).toEqual(["t3-code", "claude-code"]);
+    // T3 Code only starts no CLI, except on a model picked for one.
+    const noMenus = { ...t3, handoffMenus: { ...menusOff, "claude-code": false } };
+    expect(configuredProviders(noMenus, [run("t3")])).toEqual(["t3-code"]);
+    const typed = { ...run("t3"), choice: { provider: "claude-code" as const, model: "opus" } };
+    expect(configuredProviders(noMenus, [typed])).toEqual(["t3-code", "claude-code"]);
+    // A custom automation's own model counts when the custom model set over it was deleted, not when a tier is.
+    const over = (choice: AutomationInUse["choice"]) => ({ ...run("t3"), choice, actionModel: typed.choice });
+    expect(configuredProviders(noMenus, [over({ profile: "deleted" })])).toEqual(["t3-code", "claude-code"]);
+    expect(configuredProviders(noMenus, [over({ tier: "deep" })])).toEqual(["t3-code"]);
     expect(configuredProviders({ ...t3, handoffMenus: { ...menusOff, "t3-code": true } }, [])).toEqual([
       "t3-code",
       "claude-code",

@@ -1,6 +1,13 @@
-import { INHERIT, type T3ModelCatalog } from "@repo/contracts";
+import { EMPTY_MODEL_TIERS, INHERIT, type T3ModelCatalog } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { choiceForModel, inheritText, pickerValue, runsSuffix, t3Choice } from "./taskOperationPicker.logic";
+import {
+  choiceForModel,
+  inheritRunner,
+  inheritText,
+  pickerValue,
+  runsSuffix,
+  t3Choice,
+} from "./taskOperationPicker.logic";
 
 const opus = { provider: "claude-code" as const, model: "opus", effort: "high" as const };
 const neon = { instanceId: "antigravity", model: "neon", options: [] };
@@ -56,6 +63,19 @@ describe("a task's operation pick", () => {
     } as unknown as T3ModelCatalog;
     const picked = { ...neon, options: [{ id: "reasoning", value: "high" }] };
     expect(t3Choice(catalog, picked)).toEqual({ t3: { selection: picked, label: "Neon, High" } });
+  });
+
+  it("runs inherit headless when it comes down to a provider's model, else where the automation says", () => {
+    const settings = {
+      providers: [{ id: "claude-code" as const, enabled: true }],
+      modelTiers: EMPTY_MODEL_TIERS,
+      modelProfiles: [],
+      operationModels: { taskRun: opus },
+    };
+    expect(inheritRunner("taskRun", {}, settings, "t3")).toBe("headless");
+    expect(inheritRunner("taskRun", { automation: [{ tier: "deep" }] }, settings, "t3")).toBe("t3");
+    expect(inheritRunner("prFix", {}, settings, "auto")).toBe("auto");
+    expect(inheritRunner("taskRun", {}, settings, null)).toBeNull();
   });
 
   it("says where inherit runs when one automation applies", () => {

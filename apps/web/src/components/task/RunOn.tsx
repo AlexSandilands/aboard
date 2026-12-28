@@ -1,5 +1,6 @@
 import {
   ANY_MACHINE,
+  isPickedByBoard,
   machineWait,
   RUN_HERE,
   taskLabel,
@@ -41,14 +42,18 @@ import {
   canChooseRunOn,
   canMoveForSession,
   canPlaceNow,
+  cardListWords,
+  choiceName,
   codeValueOf,
   moveOptions,
   heldLabel,
   heldSinceText,
+  isChosen,
   machineNeed,
   machineUsable,
   movingText,
   stuckPrHandOver,
+  boardPicksBy,
   placementOf,
   placeNowTitle,
   placeOptions,
@@ -71,6 +76,7 @@ import {
   type RunOnOption,
 } from "./runOn.logic";
 import { useRunOnSetUp } from "./RunOnSetUp";
+import { useSeveralMachines } from "./SeveralMachinesDialog";
 import { useNow } from "~/hooks/useNow";
 
 // Where a task runs (docs/features/fleet.md#choosing-the-machine): the chip in the task panel's header,
@@ -127,7 +133,7 @@ function OptionIcon({ option, selected }: { option: RunOnOption; selected: boole
   const Icon =
     option.value === null
       ? MACHINE_ICON.project
-      : option.value === ANY_MACHINE
+      : option.value === ANY_MACHINE || option.several
         ? MACHINE_ICON.any
         : option.machine
           ? MACHINE_ICON.machine
@@ -137,7 +143,8 @@ function OptionIcon({ option, selected }: { option: RunOnOption; selected: boole
 
 /**
  * The menu's items: the project default and this machine, then the machines under Ready, Needs setting up and Can't
- * be reached, the current one ticked. A machine under Needs setting up opens Set up (`onPick` gets the whole option).
+ * be reached, the current one ticked. A machine under Needs setting up opens Set up, and Several machines… its chooser
+ * (`onPick` gets the whole option).
  */
 export function RunOnItems({
   options,
@@ -162,11 +169,11 @@ export function RunOnItems({
             return (
               <MenuItem
                 key={option.value ?? "default"}
-                disabled={option.disabled && option.value !== value}
+                disabled={option.disabled && !isChosen(option, value)}
                 onClick={() => onPick(option)}
                 className="items-start"
               >
-                <OptionIcon option={option} selected={option.value === value} />
+                <OptionIcon option={option} selected={isChosen(option, value)} />
                 <span className="flex min-w-0 flex-col">
                   <span className="flex items-center gap-1.5">
                     {option.label}
@@ -238,8 +245,10 @@ export function useMachineNeed(task: RunOnTask) {
   const fleet = useFleet().data;
   const project = useBoardProject(task.projectId);
   const placement = fleet ? placementOf(task, project, fleet.machines) : null;
-  const onAny = task.status === "planned" && placement?.state === "any";
-  const preview = useMachinePickPreview(task.id, onAny);
+  const preview = useMachinePickPreview(
+    task.id,
+    task.status === "planned" && placement ? boardPicksBy(placement) : null,
+  );
   if (!fleet) return null;
   return (
     machineNeed(task, project, fleet.machines, fleet.providersInUse) ??
@@ -326,9 +335,25 @@ export function MovingLine({ task, className }: { task: Pick<TaskSummary, "hold"
   );
 }
 
-/** A card's line for the same: "Choose a machine", or "Waiting for engine". */
+/**
+ * A card's line for the same: "Choose a machine", or "Waiting for engine". Else the machines it is set to run on, when
+ * they are a list: "Engine or Bridge".
+ */
 export function MachineNeedLine({ task }: { task: RunOnTask }) {
   const need = useMachineNeed(task);
+  const { placement } = useRunOn(task);
+  const list = need ? null : cardListWords(placement);
+  if (list) {
+    return (
+      <p
+        title={placementTitle(placement) ?? undefined}
+        className="flex min-w-0 items-center gap-1 text-2xs text-muted-foreground"
+      >
+        <ServerCogIcon aria-hidden className="size-3 shrink-0" />
+        <span className="truncate">{list.short}</span>
+      </p>
+    );
+  }
   if (!need) return null;
   const Icon = need.kind === "choose" ? ServerIcon : ClockIcon;
   return (
@@ -364,10 +389,14 @@ function useTaskRunOnMenu(
   const waitOf = useMachineWaits(task.projectId);
   const options = placing
     ? placeOptions(project, machines, checkoutOf, loading, waitOf)
-    : runOnOptions(project, machines, checkoutOf, loading, waitOf, { epicRunOn: task.epicRunOn, task: true });
+    : runOnOptions(project, machines, checkoutOf, loading, waitOf, {
+        epicRunOn: task.epicRunOn,
+        task: true,
+        value: task.runOn ?? null,
+      });
   // It is on no machine, whatever was picked for it before it started, so none is ticked.
   const value = placing ? null : (task.runOn ?? null);
-  const current = options.find((o) => o.value === value)?.label ?? "Project default";
+  const current = choiceName(value, machines) ?? options.find((o) => o.value === value)?.label ?? "Project default";
   const setUp = useRunOnSetUp({
     projectId: task.projectId,
     target: { kind: "task", taskId: task.id, label },
@@ -375,7 +404,18 @@ function useTaskRunOnMenu(
     // Set up is only offered before the task starts, so its choice is only saved.
     apply: (machineId) => setRunOn.mutate({ runOn: machineId }),
   });
+  const several = useSeveralMachines({
+    options,
+    value,
+    machines,
+    what: label,
+    // Said to Set up too, as a clone still under way for this task must not undo it.
+    onSave: (runOn) => {
+      if (setUp.pick({ value: runOn, needsSetUp: false }, value) === "save") setRunOn.mutate({ runOn });
+    },
+  });
   const onPick = (option: RunOnOption) => {
+    if (option.several) return several.open();
     if (setUp.pick(option, value) === "set-up") return;
     setRunOn.mutate(runOnPick(opened, option.value, task.gate?.version));
   };
@@ -385,7 +425,12 @@ function useTaskRunOnMenu(
     value,
     placing,
     onPick,
-    dialog: setUp.dialog,
+    dialog: (
+      <>
+        {setUp.dialog}
+        {several.dialog}
+      </>
+    ),
     // A pick that only sets where it runs shows at once; one that sends the task there is known once it went.
     pending: setRunOn.isPending && setRunOn.variables.handOver === true,
     triggerProps: { onPointerEnter: warmUp, onFocus: warmUp },
@@ -666,7 +711,7 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
   const { machines, project, placement, choosable } = useRunOn(task);
   const menu = useTaskRunOnMenu(task, project, machines, choosable);
   // On Any machine, the machine a session started now would go to: the launch picks again as it starts.
-  const preview = useMachinePickPreview(task.id, placement.state === "any").data;
+  const preview = useMachinePickPreview(task.id, boardPicksBy(placement)).data;
   const chip = cn(
     "border-border bg-background/60 text-foreground/85",
     tone === "warning" && "border-warning/45 text-warning-foreground hover:text-warning-foreground",
@@ -699,7 +744,7 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
               aria-label="Run on"
               className={chip}
               title={
-                (placement.state === "any" ? anyPreviewText(preview).title : null) ??
+                (placement.state === "any" ? anyPreviewText(preview, placement.list).title : null) ??
                 placementTitle(placement) ??
                 undefined
               }
@@ -707,11 +752,13 @@ export function RunOnStripControl({ task, tone }: { task: RunOnTask; tone?: "war
           }
         >
           {menu.pending ? <Spinner size="xs" /> : <Icon />}
-          {placement.state === "will"
-            ? placement.machine.name
-            : placement.state === "any"
-              ? anyPreviewText(preview).label
-              : "Run on"}
+          <span className="max-w-56 truncate">
+            {placement.state === "will"
+              ? placement.machine.name
+              : placement.state === "any"
+                ? anyPreviewText(preview, placement.list).label
+                : "Run on"}
+          </span>
           <ChevronDownIcon aria-hidden className="-me-1 size-3.5 opacity-60" />
         </MenuTrigger>
         <MenuPopup align="start" className="max-w-80 min-w-64">
@@ -731,14 +778,30 @@ export function EpicRunOnChip({ task }: { task: RunOnTask }) {
   const { machines, project } = useRunOn(task);
   const waitOf = useMachineWaits(task.projectId);
   const setRunOn = useSetRunOn(task.id, { errorTitle: `${taskLabel(task)}'s machine wasn't changed` });
-  if (task.archivedAt || machines.length === 0) return null;
-  const options = runOnOptions(project, machines, undefined, undefined, waitOf, { epic: true });
   const value = task.runOn ?? null;
+  // Read as the menu is reached for, like a task's: the chooser refuses machines known not to have the project.
+  const [warm, setWarm] = useState(false);
+  const { checkoutOf, loading } = useProjectCheckouts(
+    task.projectId,
+    machines.filter(machineUsable).map((m) => m.id),
+    warm,
+  );
+  const options = runOnOptions(project, machines, checkoutOf, loading, waitOf, { epic: true, value });
+  const several = useSeveralMachines({
+    options,
+    value,
+    machines,
+    what: "one of its tasks",
+    onSave: (runOn) => setRunOn.mutate({ runOn }),
+  });
+  if (task.archivedAt || machines.length === 0) return null;
   const chip = epicRunOnChipText(value, project, machines);
-  const Icon = value === ANY_MACHINE ? ServerCogIcon : value ? ServerIcon : SparklesIcon;
-  return (
-    <Menu>
+  const Icon = isPickedByBoard(value) ? ServerCogIcon : value ? ServerIcon : SparklesIcon;
+  const menu = (
+    <Menu onOpenChange={(open) => open && setWarm(true)}>
       <MenuTrigger
+        onPointerEnter={() => setWarm(true)}
+        onFocus={() => setWarm(true)}
         render={
           <button
             type="button"
@@ -756,9 +819,19 @@ export function EpicRunOnChip({ task }: { task: RunOnTask }) {
         <ChevronDownIcon aria-hidden className="opacity-60" />
       </MenuTrigger>
       <MenuPopup align="start" className="max-w-80 min-w-64">
-        <RunOnItems options={options} value={value} onPick={(option) => setRunOn.mutate({ runOn: option.value })} />
+        <RunOnItems
+          options={options}
+          value={value}
+          onPick={(option) => (option.several ? several.open() : setRunOn.mutate({ runOn: option.value }))}
+        />
       </MenuPopup>
     </Menu>
+  );
+  return (
+    <>
+      {menu}
+      {several.dialog}
+    </>
   );
 }
 

@@ -66,6 +66,7 @@ import {
   notStartedYet,
   originText,
   taskTarget,
+  waitsToStart,
 } from "@repo/contracts";
 
 /** A model choice as an agent writes it back: a tier, a custom model's id, or provider:model. */
@@ -1105,10 +1106,13 @@ export function renderTaskDetail(
   }
   const operationModels = Object.entries(task.operationModels ?? {}) as Array<[TaskOperationId, TaskOperationChoice]>;
   if (operationModels.length) {
+    // A provider's model runs headless with no `runs` too (effectiveRunner).
+    const headless = ({ model, runs }: { model: ModelChoice; runs?: unknown }) =>
+      Boolean(runs) || (model !== INHERIT && "provider" in model);
     const how = (choice: TaskOperationChoice) =>
       "t3" in choice
         ? `${choice.t3.label} in T3 Code`
-        : `${modelChoiceText(choice.model)}${choice.runs ? " (headless)" : ""}`;
+        : `${modelChoiceText(choice.model)}${headless(choice) ? " (headless)" : ""}`;
     const which = operationModels.map(([op, choice]) => `${TASK_OPERATION_LABELS[op]} on ${how(choice)}`);
     lines.push(`Sail models: ${which.join(", ")} (set on this task)`);
   }
@@ -1250,6 +1254,24 @@ export function renderTaskDetail(
   return lines.join("\n");
 }
 
+/** Where the user says yes to a task that needs it. One Sail is on for waits in a list, for one yes to all of them (ADR 0053). */
+function whereToApprove(task: TaskSummary): string {
+  if (waitsToStart(task)) {
+    return (
+      'Sail is on for it, which asks them but approves nothing. It is in the list "Start these tasks?" with every other ' +
+      "task that waits like it: tell them to open it from the top of Needs attention on the board, on a computer or " +
+      "phone, where one click says yes to all of them"
+    );
+  }
+  const how =
+    "They do that on the board, by turning Sail on for it, moving it to Planned or starting it, or by telling their connector";
+  if (task.sail !== true || task.status !== "backlog") return how;
+  return (
+    `${how}. Sail is on for it, so once it is planned it joins the list "Start these tasks?" at the top of Needs attention, ` +
+    "where one click says yes to all that wait"
+  );
+}
+
 /**
  * Whether the user has approved a task of a cloud board, and where it came from; null on a board without the gate and
  * for what the gate doesn't hold. `canApprove` is the connector, which passes on the user's yes.
@@ -1267,7 +1289,7 @@ export function approvalLine(task: TaskSummary, canApprove: boolean): string | n
       `Approval: needed. ${from ? `${from}. ` : ""}${before}Nothing starts on it, and nothing merges its pull request, until the user approves it. ` +
       (canApprove
         ? `Tell them what it is and where it came from, and record their yes with approve_task(version: "${gate.version}"), which approves it as it is here`
-        : "They do that on the board, by turning Sail on for it, moving it to Planned or starting it, or by telling their connector; there is no tool for you to do it, so don't start it another way")
+        : `${whereToApprove(task)}; there is no tool for you to do it, so don't start it another way`)
     );
   }
   if (!gate.approval) return null;

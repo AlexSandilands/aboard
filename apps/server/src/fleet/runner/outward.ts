@@ -1,6 +1,5 @@
 import { WebSocket } from "ws";
 import {
-  SERVER_LAUNCHER_NAME,
   BoardFrame,
   FLEET_CONNECT_PATH,
   FLEET_DESCRIPTOR_PATH,
@@ -17,6 +16,7 @@ import {
   type PairedBoard,
 } from "@repo/contracts";
 import { safeBoardAddresses } from "../shared/addresses.ts";
+import { track } from "../../integrations/loopMonitor.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import { credentialId, type ConnectionFile, type StoredConnection } from "./connectionFile.ts";
 import { CortexUnreachableError } from "./cortexLink.ts";
@@ -224,7 +224,7 @@ export function createOutward(deps: OutwardDeps): Outward {
         failure =
           statusCode === 401
             ? new RefusedError(
-                `The board doesn't accept this machine's credential any more. Choose Add machine there and run the ${SERVER_LAUNCHER_NAME} connect command it shows.`,
+                `The board doesn't accept this machine's credential any more. Choose Add machine there and paste the line it shows on this machine.`,
               )
             : new Error(`${origin} answered ${statusCode ?? "nothing"} instead of opening a connection`);
         // Listening for it leaves ending the request to us; `ws` then reports the socket closed.
@@ -300,8 +300,9 @@ export function createOutward(deps: OutwardDeps): Outward {
       const load = deps.load?.() ?? null;
       ws.send(encodeFrame({ type: "heartbeat", status: "ready", ...(load ? { load } : {}) } satisfies MachineFrame));
     };
-    say();
-    const timer = setInterval(say, deps.heartbeatEveryMs ?? HEARTBEAT_EVERY_MS).unref();
+    const tracked = () => track("heartbeat", say);
+    tracked();
+    const timer = setInterval(tracked, deps.heartbeatEveryMs ?? HEARTBEAT_EVERY_MS).unref();
     ws.once("close", () => clearInterval(timer));
   }
 
@@ -455,7 +456,10 @@ export function createOutward(deps: OutwardDeps): Outward {
     },
     start() {
       checkFile();
-      fileTimer = setInterval(checkFile, deps.fileCheckMs ?? FILE_CHECK_MS).unref();
+      fileTimer = setInterval(
+        () => track("connection file check", checkFile),
+        deps.fileCheckMs ?? FILE_CHECK_MS,
+      ).unref();
     },
     close() {
       closed = true;

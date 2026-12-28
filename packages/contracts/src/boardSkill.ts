@@ -39,7 +39,9 @@ call from: through the runner of the computer Cortex runs on, with nobody signin
 through another machine, on what the user set for the tasks its agents create; and a task made from an email always waits. Go by what
 \`get_task\` says (**Approval: needed** while it waits; a task from a machine whose tasks go to Backlog is approved but also waits there, for
 the user to move or start it). \`NEEDS_APPROVAL\` means the task waits for the user: tell them, and don't start the work
-another way. Don't turn Sail on for a task (\`sail: "on"\`) unless the user told you to. Until an approved task starts, a change to its title, description, plan,
+another way. Don't turn Sail on for a task (\`sail: "on"\`) unless the user told you to. When they name tasks Sail may start,
+flag each one and tell them to open **Needs attention** on the board: your flag approves nothing, but its first row lists every
+planned task that is flagged and still needs approval, and one click there says yes to all of them. Until an approved task starts, a change to its title, description, plan,
 project, target branch or machine can take the approval back, so make only the changes the user asked for; step progress, notes,
 labels and the Sail flag don't. Pass \`cameFrom: "email"\` for a task made from an email.
 
@@ -53,7 +55,8 @@ Cortex runs nothing itself: every task runs on one of the user's machines, and t
 agent there reads and changes any task. \`get_task\` says \`Machine: <name>\` before the task goes there and \`Held by:
 <name>\` once it has. Set \`machine\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` only when the user names one
 (\`null\` follows the epic, then the project; \`"any"\`, Any machine, lets the board pick as the task starts, only when they
-say so); never pick one yourself. A task with no machine stays in Planned: ask the user which one. Moving a task
+say so). When they name several, pass \`machines: ["engine", "bridge"]\` (only these) or \`exceptMachines: ["shuttle"]\` (any
+but these) instead: the board picks among them as the task starts. Never pick a machine yourself. A task with no machine stays in Planned: ask the user which one. Moving a task
 no machine holds to \`in_progress\` or \`review\` through a machine's runner puts it on that machine, so do it only for work
 done there; if the user set the task to run on another machine, the move is refused: start it there with \`start_task_thread\`, or
 ask the user. Only the user moves a started task to another machine. A finished task's machine removes its worktrees that hold nothing unpushed, so push
@@ -508,7 +511,8 @@ Three things to know when you write one:
 - Pass what the user would otherwise have nowhere to give: \`projects\`, \`inputs\`, and the tools for each slot in
   \`slots\`, all as the user said. It can't be switched on with an empty slot.
 - It runs on one of the user's machines: the project's, or for a schedule the one named in \`machine\`, or \`"any"\` for
-  whichever has room at each run. Pass that only when the user says so. A schedule goes by the board's time zone.
+  whichever has room at each run. For several, pass \`machines: ["engine", "bridge"]\` (only these) or \`exceptMachines:
+  ["shuttle"]\` (any but these). Pass any of them only when the user says so. A schedule goes by the board's time zone.
 - It can bring a skill of its own (\`skill\`, named by its agent action's \`skill\`): the user reads it with the
   automation on its page on the board, and their yes there (not to their connector) keeps it in the board's skills,
   which go to each of their machines.
@@ -999,7 +1003,7 @@ Track work on the user's task board (Backlog → Planned → In Progress → Rev
 - **Showing a plan:** print the draft plan in full as its own message first, then ask your questions (never only inside a question dialog). Once saved, end the turn restating what was saved: some apps collapse all but a turn's last message.
 - **Planning several tasks:** the prompt the user copies from a lane's **Plan tasks** plans each task it lists with the user; \`get_handoff_prompt(tasks: ["#3", "#4"])\` gives the same prompt. Approve simple tasks as a set, complex ones one at a time; \`set_plan\` each, then \`move_task\` → \`planned\`.
 - **Labels:** tag tasks with the kind of work (\`labels: ["ui"]\`, \`["backend", "bug"]\`) on \`create_task\` / \`add_to_backlog\` or \`update_task\` (replaces the list). Reuse the labels \`board_overview\` lists. If a task you plan has none (**Missing labels** in the result), suggest 1–3 to the user and apply them once they agree.
-- **Sail** (the board's own automation): when a planning result says **Sail flag not set**, ask the user whether to flag the task, then \`update_task(sail: "on" | "off")\`; never set it unasked. You can flag tasks but never change Sail's own settings. When \`get_task\` or \`board_overview\` says an automation paused itself in the project, a retry only waits: tell the user, who alone can resume it, unless it says when it lifts by itself.
+- **Sail** (the board's own automation): when a planning result says **Sail flag not set**, ask the user whether to flag the task, then \`update_task(sail: "on" | "off")\`; never set it unasked. The flag approves nothing: tell the user to say yes to the flagged tasks that need approval, all at once, at the top of **Needs attention**. You can flag tasks but never change Sail's own settings. When \`get_task\` or \`board_overview\` says an automation paused itself in the project, a retry only waits: tell the user, who alone can resume it, unless it says when it lifts by itself.
 - **Custom automations:** when the user asks for an automation of their own ("every morning, ...", "when a PR merges, ..."), \`draft_automation(automation, note)\` saves it switched off and returns a link to its page. Only the user can switch it on, there or by telling their connector yes: give them the link and never say it is set up. To change one of their custom automations, pass \`replaces\` (its id or name) with the whole new version; they apply it from a diff. A refused draft lists every problem; fix them all and call again. Where the \`${BRAND.id}-automations\` skill is installed, read it first: it covers triggers, inputs, tool slots, the script contract and testing.
 - **Manual tasks:** \`manual: true\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` makes a to-do for a person (an access request, a sign-off). It needs no plan, and agents and Sail leave it alone: never work on a task marked manual. Block your own task on one with \`blockedBy\` when your work waits on a person.
 - **Due date:** \`update_task(dueDate: "YYYY-MM-DD" | null)\`. Set it only when the user gives a date.

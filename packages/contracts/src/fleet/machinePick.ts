@@ -78,17 +78,24 @@ const spareOf = (load: MachineLoad): number => 1 - load.cpuBusy + memoryFreeShar
 const freshOf = (c: PickCandidate): MachineLoad | null =>
   c.load && c.load.ageMs <= READING_STALE_AFTER_MS ? c.load.reading : null;
 
+/** Why a machine with this fresh reading is skipped, or null when it isn't. */
+export function overloadOf(load: MachineLoad): "busy" | "memory" | null {
+  if (load.cpuBusy >= PICK_MAX_CPU_BUSY) return "busy";
+  return memoryFreeShare(load) <= PICK_MIN_MEMORY_FREE ? "memory" : null;
+}
+
 /** Why `c` can't be picked, or null when it can. */
 function skipOf(c: PickCandidate): { skip: PickSkip; detail: string } | null {
   if (c.wait) return { skip: "wait", detail: c.wait.detail };
   if (c.freeSlots <= 0) return { skip: "full", detail: `${c.name} has no free slot` };
   // Only a fresh reading skips: an old one may no longer hold, and a machine shouldn't be left out for it.
   const load = freshOf(c);
-  if (load && load.cpuBusy >= PICK_MAX_CPU_BUSY) {
-    return { skip: "busy", detail: `${c.name}'s processor is ${percent(load.cpuBusy)} busy` };
+  const skip = load && overloadOf(load);
+  if (load && skip === "busy") {
+    return { skip, detail: `${c.name}'s processor is ${percent(load.cpuBusy)} busy` };
   }
-  if (load && memoryFreeShare(load) <= PICK_MIN_MEMORY_FREE) {
-    return { skip: "memory", detail: `${c.name} has ${percent(memoryFreeShare(load))} of its memory free` };
+  if (load && skip === "memory") {
+    return { skip, detail: `${c.name} has ${percent(memoryFreeShare(load))} of its memory free` };
   }
   return null;
 }
@@ -130,8 +137,8 @@ function reasonOf(winner: PickCandidate, next: PickCandidate | undefined): strin
  * Why none of `skipped` can take the task, in a sentence: each reason once, with the machines it holds for named after it
  * where it doesn't name them itself ("No provider is switched on in Settings → Providers (engine, devbox)").
  */
-function noneReason(skipped: Array<{ name: string; detail: string }>): string {
-  if (skipped.length === 0) return "no machine works for this board yet";
+function noneReason(skipped: Array<{ name: string; detail: string }>, none: string): string {
+  if (skipped.length === 0) return none;
   const byDetail = new Map<string, string[]>();
   for (const { name, detail } of skipped) byDetail.set(detail, [...(byDetail.get(detail) ?? []), name]);
   return [...byDetail]
@@ -142,9 +149,13 @@ function noneReason(skipped: Array<{ name: string; detail: string }>): string {
 /**
  * Picks the machine for a task on Any machine. Skips one that can't take a task now (`wait`), has no free slot, or whose fresh reading says its processor is 95% busy or more or 5% of its memory or less
  * is free. Of the rest: always on first, then the most free slots, then a fresh reading before a stale or missing one,
- * then the most spare processor and memory, then the name.
+ * then the most spare processor and memory, then the name. A list of machines (ADR 0054) is fewer candidates, and `none`
+ * says why there are none at all.
  */
-export function pickMachine(candidates: readonly PickCandidate[]): MachinePick {
+export function pickMachine(
+  candidates: readonly PickCandidate[],
+  none = "no machine works for this board yet",
+): MachinePick {
   const able: PickCandidate[] = [];
   const skipped: Array<{ id: string; name: string; skip: PickSkip; detail: string }> = [];
   for (const c of candidates) {
@@ -154,7 +165,7 @@ export function pickMachine(candidates: readonly PickCandidate[]): MachinePick {
   }
   const ordered = [...able].sort(compare);
   const [winner, next] = ordered;
-  if (!winner) return { machineId: null, reason: noneReason(skipped), skipped };
+  if (!winner) return { machineId: null, reason: noneReason(skipped, none), skipped };
   return {
     machineId: winner.id,
     name: winner.name,
