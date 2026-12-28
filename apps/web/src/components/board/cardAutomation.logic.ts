@@ -1,5 +1,6 @@
 import { checkChoice, isUnapproved, mergesUnasked, type TaskSummary } from "@repo/contracts";
 import { gateNotice } from "~/components/sail/gate.logic";
+import { cn } from "~/lib/utils";
 import { automationEligible } from "./bulkMenu.logic";
 
 // What the Sail icon on a task card says (CardAutomation.tsx): whether Sail starts the task, and whether its pull request
@@ -21,6 +22,26 @@ export const cardAutomation = (task: Fields): CardAutomationState => ({
   starts: task.sail === true,
   merges: mergesUnasked(task) !== null,
 });
+
+/** The last of the icon's steps, after grey and blue: Sail starts the task and it merges by itself. */
+export const boosterLit = ({ starts, merges }: CardAutomationState): boolean => starts && merges;
+
+/** Fades the drawing as a whole: a see-through colour would show where its lines cross. */
+const FAINT = "[&>svg]:opacity-60 hover:[&>svg]:opacity-100 data-popup-open:[&>svg]:opacity-100";
+
+/** Blue once Sail starts the task, with orange fire when the booster is lit. Else faint, and with neither setting only
+ * there on a card you point at. */
+export function automationTone(state: CardAutomationState): string {
+  if (state.starts) {
+    return cn("text-primary hover:text-primary", boosterLit(state) && "[--sail-fire:var(--color-orange-500)]");
+  }
+  if (state.merges) return FAINT;
+  return cn(
+    FAINT,
+    "opacity-0 group-hover/card:opacity-100 group-focus-visible/card:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100",
+    "[@media(hover:none)]:opacity-100",
+  );
+}
 
 /** Whether the card has the icon: not once the task is over, nor where neither setting applies. */
 export const showsCardAutomation = (task: TaskSummary): boolean => automationEligible(task) && task.status !== "done";

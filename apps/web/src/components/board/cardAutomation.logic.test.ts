@@ -1,6 +1,13 @@
 import type { TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { approvalHint, cardAutomation, cardAutomationText, showsCardAutomation } from "./cardAutomation.logic";
+import {
+  approvalHint,
+  automationTone,
+  boosterLit,
+  cardAutomation,
+  cardAutomationText,
+  showsCardAutomation,
+} from "./cardAutomation.logic";
 
 const task = (over: Partial<TaskSummary> = {}) =>
   ({
@@ -33,6 +40,30 @@ describe("cardAutomation", () => {
     expect(cardAutomation(task({ ...inEpic, mockupFirst: true })).merges).toBe(true);
     expect(cardAutomation(task({ mockupFirst: true })).merges).toBe(false);
     expect(cardAutomation(task({ ...inEpic, targetBranch: "develop" })).merges).toBe(false);
+  });
+});
+
+describe("the icon's look", () => {
+  const look = (starts: boolean, merges: boolean) => {
+    const classes = automationTone({ starts, merges }).split(" ");
+    return {
+      lit: boosterLit({ starts, merges }),
+      blue: classes.includes("text-primary"),
+      orangeFire: classes.includes("[--sail-fire:var(--color-orange-500)]"),
+      faint: classes.includes("[&>svg]:opacity-60"),
+      hidden: classes.includes("opacity-0"),
+    };
+  };
+  const plain = { lit: false, blue: false, orangeFire: false, faint: false, hidden: false };
+
+  it("builds up from faint grey to blue to the lit booster", () => {
+    expect(look(false, false)).toEqual({ ...plain, faint: true, hidden: true });
+    expect(look(true, false)).toEqual({ ...plain, blue: true });
+    expect(look(true, true)).toEqual({ ...plain, blue: true, lit: true, orangeFire: true });
+  });
+
+  it("keeps the booster out, and the icon in sight, when a task merges by itself but Sail doesn't start it", () => {
+    expect(look(false, true)).toEqual({ ...plain, faint: true });
   });
 });
 

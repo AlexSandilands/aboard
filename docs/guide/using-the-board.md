@@ -206,10 +206,10 @@ request. It offers **With the epic** and **Mockup first** instead.
 
 The spaceship beside a card's hand-off button shows both settings:
 
-- **Grey**: Sail starts the task, and you merge it.
-- **In colour with its fire lit**: Sail starts it, and it merges without you.
-- **Faint with a grey fire**: it merges without you, but Sail doesn't start it.
-- **Nothing**, until you point at the card: neither.
+- **Nothing**, until you point at the card: neither. It is then faint grey.
+- **Blue**: Sail starts the task, and you merge it.
+- **Blue with its booster lit** in orange: Sail starts it, and it merges without you.
+- **Faint grey**, without pointing at the card: it merges without you, but Sail doesn't start it.
 
 Point at it to read the same in words. Click it to change **Sail may start it** and **Check with me** there. Turning Sail on
 approves the task as it is; until you approve a task, it doesn't merge by itself either. You can move the icon or take it off under

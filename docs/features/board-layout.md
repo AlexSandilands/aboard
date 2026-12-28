@@ -593,17 +593,21 @@ One icon left of the hand-off button says whether Sail starts the task and wheth
 
 | Sail starts it | Merges by itself | Icon |
 | --- | --- | --- |
-| no | no | Faint, only on a card that is pointed at or focused, like the priority star. Always there without a hover (touch) |
-| yes | no | Grey, no fire (`SailUnlitIcon`) |
-| yes | yes | In colour, with the booster fire lit (`SailLitIcon`) |
-| no | yes | Faint, with a grey fire |
+| no | no | Faint grey, only on a card that is pointed at or focused, like the priority star. Always there without a hover (touch) |
+| yes | no | Blue (`text-primary`) |
+| yes | yes | Blue, with the booster lit orange where the tail was (`SailLitIcon`) |
+| no | yes | Faint grey, always there |
+
+The states build up: grey, then blue, then the booster. Every one but the last is `SailIcon` with its tail, so the booster
+needs both settings (`boosterLit`): a task that would merge by itself but that Sail doesn't start is only told apart from
+one with neither by staying visible without a hover, and in words.
 
 - **Merges by itself** is `mergesUnasked`: **Never** in Check with me, and any task that goes into its epic's own branch.
 - **In words too.** The tooltip and the button's name say both ("Sail starts it · Merges by itself"), so colour is never the
   only sign. A task Sail is on for that still needs approval says "Sail waits for your approval"; with Sail off, one that
-  merges by itself says "Merges by itself once you approve it", as the merge waits for the approval too. The fire shows the
-  setting either way, and the popover says how to approve (`approvalHint`). The fire stands still, as movement means that Sail is
-  at work.
+  merges by itself says "Merges by itself once you approve it", as the merge waits for the approval too. The icon shows the
+  settings either way, and the popover says how to approve (`approvalHint`). The fire stands still, as movement means that
+  Sail is at work.
 - **A click** opens a popover with **Sail may start it** and **Check with me**, the panel's controls. Turning Sail on approves
   the task as it is shown (`sailUpdate`). Its contents mount only while it is open, and nothing in it reaches the card: no
   click, drag, key, right-click or long press.

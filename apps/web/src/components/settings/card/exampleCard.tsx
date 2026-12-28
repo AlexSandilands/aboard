@@ -15,8 +15,8 @@ import {
 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { AttentionIcon } from "~/components/board/attention";
-import { AutomationIcon, automationTone } from "~/components/board/CardAutomation";
-import type { CardAutomationState } from "~/components/board/cardAutomation.logic";
+import { AutomationIcon } from "~/components/board/CardAutomation";
+import { automationTone, type CardAutomationState } from "~/components/board/cardAutomation.logic";
 import { type CardLayout, type CardPart, isOff } from "~/components/board/cardLayout.logic";
 import { CardLines, type CardPartNodes } from "~/components/board/CardLines";
 import { chipClassName, PrGroup } from "~/components/board/CardLinks";
