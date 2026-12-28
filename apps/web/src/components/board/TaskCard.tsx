@@ -238,7 +238,7 @@ function ScreenshotsMark({ task }: { task: TaskSummary }) {
 }
 
 /** The due date, only when one is set: muted until it is due today (amber) or overdue (red). Never on Done cards. */
-function DueChip({ dueDate }: { dueDate: string }) {
+export function DueChip({ dueDate }: { dueDate: string }) {
   const state = dueStateOf(dueDate);
   return (
     <span
@@ -341,7 +341,7 @@ export function ArchiveButton({ task }: { task: TaskSummary }) {
 }
 
 /** Muted "Done by #4" / "Duplicate of #4" / "Won't do" on closed cards; the number opens the delivering task. */
-function ResolutionChip({ task }: { task: TaskSummary }) {
+export function ResolutionChip({ task }: { task: TaskSummary }) {
   const { revealTask } = useBoardContext();
   const label = resolutionLabel(task);
   if (!label) return null;

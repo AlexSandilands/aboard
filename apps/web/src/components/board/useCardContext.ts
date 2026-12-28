@@ -1,5 +1,6 @@
 import type { BoardSnapshot } from "@repo/contracts";
 import { useEffect, useEffectEvent, useMemo, useRef, type RefObject } from "react";
+import type { TasksView } from "~/components/list/list.logic";
 import { taskPanelOpen } from "~/lib/windowZoom";
 import { useSettings } from "~/state/queries";
 import { usePanel } from "~/state/ui";
@@ -46,7 +47,7 @@ function useDoubleClickOutsideCards(
 }
 
 /** What the cards of the board, and the rows of the list, need from the view they are in (`BoardContext`). */
-export function useCardContext(board: BoardSnapshot): BoardContextValue {
+export function useCardContext(board: BoardSnapshot, view: TasksView): BoardContextValue {
   const openTask = useOpenTask();
   const settings = useSettings().data;
   // The task the last plain click opened, which the second click of a double-click expands.
@@ -58,6 +59,7 @@ export function useCardContext(board: BoardSnapshot): BoardContextValue {
   const suppressClickRef = useRef(false);
   return useMemo<BoardContextValue>(
     () => ({
+      view,
       openTask: (id, click) => {
         switch (cardClickOpens(click)) {
           case "open":
@@ -85,6 +87,6 @@ export function useCardContext(board: BoardSnapshot): BoardContextValue {
       projects: board.projects,
       labelColors: board.labelColors,
     }),
-    [openTask, board.integrations.t3, settings, board.projects, board.labelColors],
+    [view, openTask, board.integrations.t3, settings, board.projects, board.labelColors],
   );
 }

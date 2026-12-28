@@ -1,7 +1,7 @@
 // Layout adapted from T3 Code (SidebarThreadHeader.tsx), MIT — see NOTICE.
 import type { Project } from "@repo/contracts";
 import { FolderPlusIcon, ListFilterIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useRef, type RefObject } from "react";
 import { ProjectScopeCombobox } from "~/components/project/ProjectScopeCombobox";
 import { useApplyProjectOrder } from "~/components/project/useApplyProjectOrder";
 import { EditingControls } from "~/components/layout/OfflineBanner";
@@ -9,12 +9,8 @@ import { Button } from "~/components/ui/button";
 import { SidebarInput } from "~/components/ui/sidebar";
 import { usePalette } from "~/state/ui";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
-import {
-  useBoardFilters,
-  useProjectFilter,
-  useSetBoardFilters,
-  useSetProjectScope,
-} from "~/components/board/boardNavigation";
+import { useProjectFilter, useSetProjectScope } from "~/components/board/boardNavigation";
+import { useSearchText } from "~/components/board/useSearchText";
 import { SidebarHeaderIconButton } from "./SidebarHeaderIconButton";
 
 /** Search field plus the segmented project-filter / add-project / new-task buttons. */
@@ -94,35 +90,6 @@ export function SidebarSearchHeader({ projects }: { projects: ReadonlyArray<Proj
       </div>
     </div>
   );
-}
-
-/**
- * The board's `?q=` as a text field's value. The field keeps its own text so typing never waits for the URL, and
- * takes the URL's only when it changes for some other reason (a saved view, a reset, Back).
- */
-function useSearchText(): [string, (value: string) => void] {
-  const text = useBoardFilters().text;
-  const setFilters = useSetBoardFilters();
-  const [draft, setDraft] = useState(text);
-  // What this field has put in the URL and the URL hasn't shown yet, oldest first.
-  const sent = useRef<string[]>([]);
-  useEffect(() => {
-    const at = sent.current.indexOf(text);
-    if (at >= 0) {
-      sent.current = sent.current.slice(at + 1);
-      return;
-    }
-    sent.current = [];
-    setDraft(text);
-  }, [text]);
-  return [
-    draft,
-    (value) => {
-      setDraft(value);
-      sent.current.push(value.trim());
-      void setFilters({ text: value.trim() }, { replace: true });
-    },
-  ];
 }
 
 /** The board's project filter: an icon button whose popup lines up under the search field, scoping `?project=`. */

@@ -44,6 +44,13 @@ import {
   togglePin,
   type PinnableAction,
 } from "~/components/task/taskActions.logic";
+import {
+  readListView,
+  withFolded,
+  type ListTab,
+  type SavedListView,
+  type TasksView,
+} from "~/components/list/list.logic";
 import { DEFAULT_APPEARANCE_PREFS, normalizeAppearancePrefs, type AppearancePrefs } from "~/theme/appearance.logic";
 
 /** Persisted board view preferences. The filters are not here: they are the board's URL params. */
@@ -631,6 +638,42 @@ export const useCortexPage = create<CortexPageState>()(
         mode: (persisted as Partial<CortexPageState> | undefined)?.mode === "list" ? "list" : "map",
       }),
       partialize: ({ mode }) => ({ mode }),
+    },
+  ),
+);
+
+/** The view and the list's look, per device and the same for every board (see list.logic). */
+interface ListViewState extends SavedListView {
+  /** The tab a computer's list is on. Not persisted: the list opens on every status. */
+  tab: ListTab;
+  /** The status a phone's list is on. Not persisted: it opens on what is being worked on. */
+  page: TaskStatus;
+  setView: (view: TasksView) => void;
+  /** `narrowed`: whether a search or filters leave tasks out, which changes what is folded by default. */
+  setFolded: (status: TaskStatus, folded: boolean, narrowed: boolean) => void;
+  setCompact: (compact: boolean) => void;
+  setTab: (tab: ListTab) => void;
+  setPage: (page: TaskStatus) => void;
+}
+
+export const useListView = create<ListViewState>()(
+  persist(
+    (set) => ({
+      view: null,
+      folded: {},
+      compact: false,
+      tab: "all",
+      page: "in_progress",
+      setView: (view) => set({ view }),
+      setFolded: (status, value, narrowed) => set((s) => ({ folded: withFolded(s.folded, status, value, narrowed) })),
+      setCompact: (compact) => set({ compact }),
+      setTab: (tab) => set({ tab }),
+      setPage: (page) => set((s) => (s.page === page ? s : { page })),
+    }),
+    {
+      name: storageKey("list-view"),
+      merge: (persisted, current) => ({ ...current, ...readListView(persisted) }),
+      partialize: ({ view, folded, compact }) => ({ view, folded, compact }),
     },
   ),
 );

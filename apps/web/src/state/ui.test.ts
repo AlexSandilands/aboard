@@ -1,6 +1,6 @@
 import { storageKey } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useAppearance, useReveal, useTaskPanelPrefs } from "./ui";
+import { useAppearance, useListView, useReveal, useTaskPanelPrefs } from "./ui";
 
 afterEach(() => {
   useReveal.setState({ request: null });
@@ -110,5 +110,16 @@ describe("the saved task panel prefs", () => {
     store.getState().openForVisit("links");
     expect(stored()).not.toHaveProperty("openedForVisit");
     expect(stored().sections).toEqual({ collapsed: { links: true } });
+  });
+});
+
+describe("the list's sections", () => {
+  it("folds one and puts it back to its default", () => {
+    const list = () => useListView.getState();
+    expect(list().view).toBeNull();
+    list().setFolded("done", false, false);
+    expect(list().folded).toEqual({ done: false });
+    list().setFolded("done", true, false);
+    expect(list().folded).toEqual({});
   });
 });

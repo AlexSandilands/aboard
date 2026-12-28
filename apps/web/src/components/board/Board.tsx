@@ -30,7 +30,9 @@ import {
 } from "@repo/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDownUpIcon, ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { ListSkeleton } from "~/components/list/ListSkeleton";
+import { useTasksView } from "~/components/list/useTasksView";
 import { Button } from "~/components/ui/button";
 import {
   Menu,
@@ -44,6 +46,7 @@ import {
 import { Skeleton } from "~/components/ui/skeleton";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { useIsMobile } from "~/hooks/useMediaQuery";
 import { afterSlides, finishSlides } from "~/lib/slide";
 import { cn } from "~/lib/utils";
 import { isReadOnly } from "~/state/connection";
@@ -66,6 +69,7 @@ import { BoardContext } from "./BoardContext";
 import { BoardLoadError, NoProjects } from "./BoardEmpty";
 import { BoardHeader } from "./BoardHeader";
 import { BOARD_GRID_CLASS_NAME, BoardLane } from "./BoardLane";
+import { PhoneHeader } from "./PhoneHeader";
 import { PriorityLane } from "./PriorityLane";
 import { useBoardFilters, useProjectFilter, useSelectedTaskId } from "./boardNavigation";
 import { dropAnimation, snapshotCardRects, useBoardFlip } from "./cardMotion";
@@ -167,8 +171,21 @@ const KEYBOARD_OPTIONS = {
   keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space"] },
 };
 
-/** The main board: header, sticky column headers and one swimlane per project. */
+/** The list is a script of its own, which a computer that never opens it doesn't run. */
+const loadListView = () => import("~/components/list/ListView");
+const ListView = lazy(loadListView);
+
+/**
+ * The main page: its header, then the tasks as a board (sticky column headers and one swimlane per project) or as a list
+ * (`components/list`). Filters, the project scope and the open task are in the URL, so they stay when the view changes.
+ */
 export function Board() {
+  const view = useTasksView();
+  const isMobile = useIsMobile();
+  // Fetched beside the board's tasks rather than after them, which is when it is first drawn.
+  useEffect(() => {
+    if (view === "list") void loadListView();
+  }, [view]);
   const boardQuery = useBoard();
   const projectFilter = useProjectFilter();
   const boardTasks = boardQuery.data?.tasks;
@@ -201,11 +218,19 @@ export function Board() {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <BoardHeader scopedProjects={scopedProjects} />
+      {isMobile ? <PhoneHeader scopedProjects={scopedProjects} /> : <BoardHeader scopedProjects={scopedProjects} />}
       {boardQuery.data ? (
-        <BoardContent board={boardQuery.data} projectFilter={scopedIds} />
+        view === "list" ? (
+          <Suspense fallback={<ListSkeleton />}>
+            <ListView board={boardQuery.data} projectFilter={scopedIds} />
+          </Suspense>
+        ) : (
+          <BoardContent board={boardQuery.data} projectFilter={scopedIds} />
+        )
       ) : boardQuery.isError ? (
         <BoardLoadError message={boardQuery.error.message} onRetry={() => void boardQuery.refetch()} />
+      ) : view === "list" ? (
+        <ListSkeleton />
       ) : (
         <BoardSkeleton />
       )}
@@ -358,7 +383,7 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
   // State rather than a ref: the relation lines inside it run their layout effects before React attaches a parent's
   // ref, so on the first render a ref would still be empty and they'd never measure.
   const [content, setContent] = useState<HTMLDivElement | null>(null);
-  const context = useCardContext(board);
+  const context = useCardContext(board, "board");
   const { suppressClickRef, openPlanEditor } = context;
 
   const sensors = useSensors(useSensor(PointerSensor, POINTER_OPTIONS), useSensor(KeyboardSensor, KEYBOARD_OPTIONS));
@@ -660,7 +685,7 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
           // Consumed first, so a board that remounts within the window doesn't scroll again.
           useReveal.getState().consumeReveal(reveal.nonce);
           const card = scrollRef.current?.querySelector(cardSelector);
-          if (card) revealCard(scrollRef.current!, columnHeaderRef.current, card);
+          if (card) revealCard(scrollRef.current!, columnHeaderRef.current?.offsetHeight ?? 0, card);
         });
     }
   }, [reveal, lanes, collapsedEpics, selectedTaskId, handleToggleCollapsed, tasksById]);

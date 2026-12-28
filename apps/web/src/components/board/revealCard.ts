@@ -9,11 +9,11 @@ const USER_INPUT = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 let endInstantReveal: (() => void) | null = null;
 
 /**
- * Scrolls the board's scroll box to a card (smoothly, or at once under reduced motion), then flashes a ring round it.
- * `header` is the sticky column header, which hides the top of the box; so does the stuck priority lane (found in the
- * box by its `data-stuck`) for a card that isn't in it.
+ * Scrolls the board's or the list's scroll box to a card (smoothly, or at once under reduced motion), then flashes a
+ * ring round it. `covered` is the height of the sticky headers, which hide the top of the box; so does the stuck
+ * priority lane (found in the box by its `data-stuck`) for a card that isn't in it.
  */
-export function revealCard(scroller: HTMLElement, header: HTMLElement | null, card: Element): void {
+export function revealCard(scroller: HTMLElement, covered: number, card: Element): void {
   endInstantReveal?.();
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const align = (behavior: ScrollBehavior, el: Element): boolean => {
@@ -21,11 +21,7 @@ export function revealCard(scroller: HTMLElement, header: HTMLElement | null, ca
     // Only a stuck lane covers the board: a pinned one still in its place shrinks to its cap when it sticks.
     const lane = scroller.querySelector<HTMLElement>("[data-stuck]");
     const view = {
-      top: visibleFrom(
-        box.top,
-        header?.offsetHeight ?? 0,
-        lane && !lane.contains(el) ? lane.getBoundingClientRect().bottom : null,
-      ),
+      top: visibleFrom(box.top, covered, lane && !lane.contains(el) ? lane.getBoundingClientRect().bottom : null),
       left: box.left,
       bottom: box.top + scroller.clientHeight,
       right: box.left + scroller.clientWidth,
