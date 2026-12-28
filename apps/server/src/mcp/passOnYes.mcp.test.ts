@@ -3,6 +3,8 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardMcpUrl, forRun } from "../config.ts";
+import { CarriedTask, isUnapproved, TaskApproval, TaskGate, TaskSummary } from "@repo/contracts";
+import { z } from "zod";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { managingBrowser } from "../test/signIn.ts";
 import { createMachineToolCaller } from "./server.ts";
@@ -121,7 +123,9 @@ describe("a yes passed on by an agent on a machine", () => {
       {
         taskId: id,
         title: "#1 approved with your yes",
-        body: "Passed on by Claude Code on engine. If you didn't say so, turn Sail off for it. #1 Work",
+        body:
+          "Passed on by Claude Code on engine. If you didn't say so, turn Sail off for it, or stop its thread or session if " +
+          "it has started, and turn auto-merge off. #1 Work",
       },
     ]);
   });
@@ -157,6 +161,10 @@ describe("a yes passed on by an agent on a machine", () => {
         taskId: null,
         title: "2 tasks approved with your yes",
         body: expect.stringContaining("#1 One, #3 Three"),
+        tasks: [
+          { id: s.task("#1").id, label: "#1", title: "One" },
+          { id: s.task("#3").id, label: "#3", title: "Three" },
+        ],
       },
     ]);
 
@@ -166,6 +174,63 @@ describe("a yes passed on by an agent on a machine", () => {
     expect((await agent.call("approve_task", { tasks: [tasks[1], { task: "#99", version: "x" }] })).isError).toBe(true);
     expect(s.told()).toHaveLength(1);
     expect((await agent.call("approve_task", { task: "#2" })).text).toContain("Pass either tasks");
+  });
+
+  it("refuses the one of several that was allowed to merge by itself after it was read", async () => {
+    const s = await setup();
+    await s.letPassOn(true);
+    const agent = await s.connect();
+    for (const title of ["One", "Two"]) await s.make(title);
+    const read = async (task: string) => versionIn((await agent.call("get_task", { task })).text);
+    const tasks = [
+      { task: "#1", version: await read("#1") },
+      { task: "#2", version: await read("#2") },
+    ];
+    // Sail's flag is no part of what is approved.
+    await s.agent.call("update_task", { task: "#1", sail: "on" });
+    await s.agent.call("update_task", { task: "#2", autoMerge: "on" });
+    const done = await agent.call("approve_task", { tasks });
+    expect(done.text).toContain("1 of 2 tasks is approved.");
+    expect(done.text).toMatch(/- #2 is NOT approved\. CONFLICT: .*changed since/);
+    expect(["#1", "#2"].map((ref) => s.task(ref).gate!.needed)).toEqual([false, true]);
+    const again = await agent.call("approve_task", { task: "#2", version: await read("#2") });
+    expect(again.isError).toBe(false);
+  });
+
+  it("says nothing of Sail for a task already in Review, whose pull request is what may go on", async () => {
+    const s = await setup();
+    await s.letPassOn(true);
+    s.board.services.machineTrust.set(s.machine.id, "trusted");
+    const agent = await s.connect();
+    await s.make("Work", { autoMerge: "on" });
+    s.board.services.tasks.move(s.task("#1").id, { status: "review" }, "user");
+    const approved = await agent.call("approve_task", { task: "#1", version: s.task("#1").gate!.version! });
+    expect(approved.isError).toBe(false);
+    expect(approved.text).not.toContain("isn't flagged for Sail");
+    expect(s.told()[0]!.body).toContain("If you didn't say so, turn auto-merge off for it");
+    expect(s.told()[0]!.body).not.toContain("Sail");
+  });
+
+  it("goes with the task to a runner from before it, which would refuse a way of approving it doesn't know", async () => {
+    const s = await setup();
+    await s.letPassOn(true);
+    const agent = await s.connect();
+    await s.make("Work");
+    const version = s.task("#1").gate!.version!;
+    expect((await agent.call("approve_task", { task: "#1", version })).isError).toBe(false);
+    // The schema of a runner from before `passed_on`, which reads every carried start, stop and hand-over with it.
+    const OldHow = z.enum(["own", "start", "spoken", "before_gate", "moved", "trusted", "sail", "planned"]);
+    const OldApproval = TaskApproval.omit({ agent: true }).extend({ how: OldHow });
+    const OldGate = TaskGate.extend({ approval: OldApproval.nullable() });
+    const OldCarried = CarriedTask.extend({ task: TaskSummary.extend({ gate: OldGate.nullable().optional() }) });
+    expect(OldCarried.shape.task.safeParse(s.task("#1")).success).toBe(false);
+    const sent = JSON.parse(
+      JSON.stringify(await s.board.integrations.remoteWork.carried(s.task("#1").id, s.machine.id)),
+    );
+    const { task } = OldCarried.parse(sent);
+    expect(task.gate).toMatchObject({ needed: false, approval: { how: "spoken", by: { name: "engine" } } });
+    expect(isUnapproved(task)).toBe(false);
+    expect(s.task("#1").gate!.approval!.how).toBe("passed_on");
   });
 
   it("is refused from the moment the switch goes off, and keeps what was approved", async () => {
@@ -192,6 +257,8 @@ describe("a yes passed on by an agent on a machine", () => {
     await s.letPassOn(true);
     s.board.services.machineTrust.set(s.machine.id, "trusted");
     const agent = await s.connect();
+    // Told of this order, as the usual one, moving before approving, is refused here.
+    expect(agent.client.getInstructions()).toContain("goes the other way round");
     await s.make("Work");
     expect(s.task("#1")).toMatchObject({ status: "backlog", gate: { needed: false, approval: { how: "trusted" } } });
     expect((await agent.call("move_task", { task: "#1", status: "planned" })).isError).toBe(true);

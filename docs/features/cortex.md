@@ -912,8 +912,8 @@ one part the maker says for itself, and it only ever makes a task wait.
 Choosing a machine before the task starts approves nothing, and neither does marking a plan step as started, as they start no agent. (The panel's
 **Up next** has no Start button while a task needs approval, so it isn't taken for one.)
 
-**A yes is for what was read.** `gate.version` names the task as it is: its text, its plan with the steps' notes and its project,
-then, after a dot, its machine. It is there only while there is something to approve. It comes back with the yes: as `approving` with
+**A yes is for what was read.** `gate.version` names the task as it is: its text, its plan with the steps' notes, its project and
+whether auto-merge is on, then, after a dot, its machine. It is there only while there is something to approve. It comes back with the yes: as `approving` with
 the board's starts, Sail-ons and moves to Planned, and as `version` in `approve_task`. If the task has changed since, a
 start or `approve_task` is refused with `CONFLICT`. A Sail-on or a move still happens, and the task keeps waiting: the
 panel says the flag or the move didn't approve it (`approvals.ownerFlagged`). Each card of a bulk action or a drag sends
@@ -1018,9 +1018,14 @@ computer's too, whatever its trust.
   yes at all. The switch's hint says so.
 - **Several at once.** `approveAll` takes up to `APPROVE_AT_ONCE_MAX` tasks, each with the version the agent read, and answers for each: one that
   changed is refused and the rest go through.
-- **It is the go** for a Trusted machine's task too, which the agent may then move to Planned (`yesPassedOn`). That holds for the connector as well.
+- **It is the go** for a Trusted machine's task too, which the agent may then move to Planned (`yesPassedOn`), and not before: this is the one
+  task to approve first and move after. That holds for the connector as well.
+- **Machines are sent it as `spoken`** (`asCarried`): a runner from before `passed_on` would refuse a task that has it, and with
+  it every start, stop and hand-over of the task.
 - **The owner hears of it**: the Logbook and the task panel name the agent and its machine, and each call that approved something sends one
-  `yes_passed_on` [notification](notifications.md#what-produces-a-notification), which no switch turns off. The connector's sends none.
+  `yes_passed_on` [notification](notifications.md#what-produces-a-notification), which no switch turns off. The connector's sends none. It says how to stop the task where it is now (`howToStop`): Sail off keeps
+  it from starting and stops neither an agent at work nor a merge. One for several tasks opens a window that lists them all
+  (`ApprovedTasksDialog`), each with that.
 - **Switching it off** stops new ones only. What was approved stays, also when the credential is revoked or the trust lowered: it was
   the owner's yes.
 

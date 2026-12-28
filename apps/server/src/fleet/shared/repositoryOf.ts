@@ -1,4 +1,11 @@
-import { remoteRepo, type CarriedTask, type CopiedProject, type Project, type TaskSummary } from "@repo/contracts";
+import {
+  asCarried,
+  remoteRepo,
+  type CarriedTask,
+  type CopiedProject,
+  type Project,
+  type TaskSummary,
+} from "@repo/contracts";
 import type { RunGit } from "../../integrations/backup/backup.ts";
 
 /** `host/owner/repo`, lower case: what makes two checkouts the same project. Null for a URL that names none. */
@@ -82,5 +89,5 @@ export async function carriedTask(
   machineId: string,
   runGit: RunGit,
 ): Promise<CarriedTask> {
-  return { task, project: await copiedProject(project, machineId, runGit) };
+  return { task: asCarried(task), project: await copiedProject(project, machineId, runGit) };
 }

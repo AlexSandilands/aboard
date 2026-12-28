@@ -63,6 +63,7 @@ import {
   awaitsGo,
   passedOnBy,
   isGated,
+  mergesUnasked,
   needsApproval,
   notStartedYet,
   originText,
@@ -1261,9 +1262,9 @@ export function renderTaskDetail(
  * epic's branch a task merges with no flag (whyNotMerging).
  */
 function mergesItself(task: TaskSummary, before = "and"): string {
-  if (taskTarget(task).source === "epic")
-    return `, ${before} that its pull request may merge into its epic's branch without them`;
-  return task.autoMerge === true ? `, ${before} that its pull request may merge without them (auto-merge is on)` : "";
+  const merges = mergesUnasked(task);
+  if (merges === "epic") return `, ${before} that its pull request may merge into its epic's branch without them`;
+  return merges ? `, ${before} that its pull request may merge without them (auto-merge is on)` : "";
 }
 
 /** For an app that read its tools before the owner let its machine pass on a yes: it learns of a new one as it connects. */

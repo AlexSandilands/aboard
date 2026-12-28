@@ -3,6 +3,7 @@ import {
   isPickedByBoard,
   awaitsGo,
   chosenRunOn,
+  howToStop,
   isGated,
   notStartedYet,
   passedOnBy,
@@ -154,7 +155,9 @@ const isHeldBack = (task: TaskRecord): boolean => isUncovered(task) || awaitsGo(
 
 /**
  * `TaskGate.version`: what a yes to the task would approve now. The steps' notes are in it too. They are where progress
- * is written, so a change to them cancels no approval, but nobody should say yes to notes they haven't seen.
+ * is written, so a change to them cancels no approval, but nobody should say yes to notes they haven't seen. Auto-merge
+ * too, as who says yes is told whether its pull request may merge without them; an epic's branch, where it merges with no
+ * flag, is in `branchPart`.
  */
 export function versionOf(
   repos: Repos,
@@ -171,6 +174,7 @@ export function versionOf(
     plan,
     task.projectId,
     ...branchPart(repos, task),
+    ...(task.autoMerge === true ? ["auto-merge"] : []),
   ];
   // Apart, so that picking a machine while reading a task doesn't take over a text changed meanwhile (approvingFrom).
   return `${fingerprint(text).slice(0, TEXT_LENGTH)}.${fingerprint(machineFor(repos, task)).slice(0, MACHINE_LENGTH)}`;
@@ -487,19 +491,24 @@ export function createApprovalsService(
     return true;
   };
 
-  /** Tells the owner what was approved in their name: every task by its number, the first few by title too. */
+  /**
+   * Tells the owner what was approved in their name, and how to stop it. One task's opens the task. Several have a window
+   * of their own, which lists every one with how to stop it as it is by then; the text names the first few by title.
+   */
   const tellOfYes = (tasks: readonly TaskDetail[], passedOn: YesPassedOn | undefined): void => {
     const [first] = tasks;
     if (!first) return;
     const who = passedOnBy(passedOn?.agent, currentRequester()?.name);
     const names = tasks.map((task, i) => (i < TITLES_TOLD ? `${taskLabel(task)} ${task.title}` : taskLabel(task)));
     const one = tasks.length === 1;
+    const stop = one ? howToStop(first) : "open this for how to stop each of them";
     deps.notify?.({
       kind: "yes_passed_on",
       taskId: one ? first.id : null,
+      ...(one ? {} : { tasks: tasks.map((task) => ({ id: task.id, label: taskLabel(task), title: task.title })) }),
       title: `${one ? taskLabel(first) : `${tasks.length} tasks`} approved with your yes`,
       // The bell cuts a long body short, so the names come last.
-      body: `Passed on by ${who}. If you didn't say so, turn Sail off for ${one ? "it" : "them"}. ${names.join(", ")}`,
+      body: `Passed on by ${who}. ${stop ? `If you didn't say so, ${stop}. ` : ""}${names.join(", ")}`,
       dedupeKey: `yes_passed_on:${randomUUID()}`,
     });
   };

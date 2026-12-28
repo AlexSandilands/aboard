@@ -35,13 +35,16 @@ that exists already.
 - **Cortex decides at each call**, from the credential as it is then. What the machine was told only decides whether
   the tool is listed. Switched off between two calls, the second is refused.
 - **The yes carries the version the agent read**, for each task. One that changed since is refused, and the others in the
-  same call go through. The connector gets the same list; one task with its version still works.
+  same call go through. Whether its pull request may merge without the owner is part of the version, as they are told that
+  before they say yes. The connector gets the same list; one task with its version still works.
 - **It gives a Trusted machine's task its go**, which 0046 left to the board. Without that a yes to such a task would do nothing:
-  it counts as approved already. The agent may then move it to Planned. This holds for the connector as well: both
+  it counts as approved already. The agent may then move it to Planned, and not before. This holds for the connector as well: both
   pass on the same yes.
 - **It is recorded as what it is**: `how: "passed_on"`, with the machine's credential and the agent's name, which only the agent
   vouches for. The Logbook and the task panel say so, and the owner gets one notification for each call that approved
-  something, which no notification switch turns off.
+  something, which no notification switch turns off. It says how to stop what was approved, and lists every task of it.
+- **A machine is sent it as `spoken`** with a task's work (`asCarried`). A runner from before this knows no `passed_on` and
+  would refuse the whole task, also when another, up-to-date machine passed on the yes.
 - **Switching it off stops new approvals only.** Those given stay, as every other yes does, also when the
   credential is revoked: they stand for something the owner said, not for the machine's trust.
 - **Runs Sail starts without a thread aren't offered the tool.** Their connection to the board is one we write, so it is marked
@@ -56,15 +59,17 @@ that exists already.
 - **That the mark on a run is honest.** An agent with a shell can call the machine's endpoint without it.
 
 So the switch is a decision about everything that runs on that machine. What limits the harm: it is off until switched on, the
-version ties each yes to a text, the notification tells the owner at once, and turning Sail off or moving the task back
-stops it.
+version ties each yes to a text, and the notification tells the owner at once, with how to stop each task where it is
+by then (`howToStop`): turning Sail off keeps one from starting, but one that runs is stopped in its thread or session, and one in
+Review is kept from merging by turning auto-merge off, or by moving it out of Review when it goes into its epic's branch.
 
 ## Consequences
 
 - With auto-merge on, a task approved this way may reach its target branch with no step of the owner's, as any approved task may.
   The agent has to say which ones before it asks.
 - `approve_task` only approves. The agent plans, moves and flags with the tools it has, and approves last, as a change
-  to the text, plan, project, branch or machine afterwards cancels the approval.
+  to the text, plan, project, branch or machine afterwards cancels the approval. The exception is a Trusted machine's task in
+  Backlog: its move is refused until the go, so the agent finishes its text and plan, approves it, then moves it.
 - Where the switch is off, an agent is told to point the owner to **Start these tasks?** (0053).
 - A runner from before this lists no such tool, whatever the switch says, and its agents are told the same.
 - A new way for an agent to act on the owner's word asks for this switch, or for one of its own; it doesn't go by trust.

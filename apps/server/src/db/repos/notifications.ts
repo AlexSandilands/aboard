@@ -1,4 +1,5 @@
-import type { InboxNotification, NotificationKind } from "@repo/contracts";
+import type { InboxNotification, NotificationKind, NotifiedTask } from "@repo/contracts";
+import { parseJson } from "../database.ts";
 import { jsonList, liveTask, type Sql } from "./sql.ts";
 
 interface NotificationRow {
@@ -10,12 +11,19 @@ interface NotificationRow {
   dedupe_key: string;
   created_at: string;
   read_at: string | null;
+  tasks: string | null;
 }
+
+const tasksOf = (r: NotificationRow): Pick<InboxNotification, "tasks"> => {
+  const tasks = r.tasks === null ? null : parseJson<NotifiedTask[]>(r.tasks);
+  return tasks ? { tasks } : {};
+};
 
 const toNotification = (r: NotificationRow): InboxNotification => ({
   id: r.id,
   kind: r.kind,
   taskId: r.task_id,
+  ...tasksOf(r),
   title: r.title,
   body: r.body,
   createdAt: r.created_at,
@@ -103,6 +111,7 @@ export function createNotificationsRepo(sql: Sql) {
         dedupe_key: dedupeKey,
         created_at: n.createdAt,
         read_at: n.readAt,
+        tasks: n.tasks ? JSON.stringify(n.tasks) : null,
       });
     },
     /** Of these kinds, made at or after `from` and before `to`, oldest first. */

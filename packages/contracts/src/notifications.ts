@@ -59,10 +59,16 @@ export const NOTIFICATION_KIND_GROUP: Record<NotificationKind, NotificationGroup
   backup_notice: "backup",
 };
 
+/** One of several tasks a notification is about, as it was then: it may have been renamed, moved or deleted since. */
+export const NotifiedTask = z.object({ id: z.string(), label: z.string(), title: z.string() });
+export type NotifiedTask = z.infer<typeof NotifiedTask>;
+
 export const InboxNotification = z.object({
   id: z.string(),
   kind: NotificationKind,
   taskId: z.string().nullable(),
+  /** All the tasks of one about several, which has no `taskId`: opening it lists them. */
+  tasks: z.array(NotifiedTask).optional(),
   /** The headline, e.g. "Checks failing on #12". */
   title: z.string(),
   /** The task (`#81 Title`) and any detail. */
@@ -81,6 +87,7 @@ export type NotificationList = z.infer<typeof NotificationList>;
 export interface NotifyInput {
   kind: NotificationKind;
   taskId?: string | null;
+  tasks?: NotifiedTask[];
   title: string;
   body: string;
   /** Changes exactly when the state does; a second notify with the same key is dropped. */
