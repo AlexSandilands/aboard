@@ -31,5 +31,10 @@ export const CANCEL_CORTEX_SIGN_IN_CHANNEL = "desktop:cancel-cortex-sign-in";
 export const GET_THIS_COMPUTER_CHANNEL = "desktop:get-this-computer";
 /** Page to main (invoke), Cortex's pages only: asks the user, then joins this computer's runner with a code. */
 export const USE_THIS_COMPUTER_CHANNEL = "desktop:use-this-computer";
+/** Page to main (invoke): whether this computer stays connected when the app is closed (`DesktopKeepConnected`). */
+export const GET_KEEP_CONNECTED_CHANNEL = "desktop:get-keep-connected";
+/** Page to main: switches it. The app asks the user itself before it turns it on. */
+export const SET_KEEP_CONNECTED_CHANNEL = "desktop:set-keep-connected";
+export const CANCEL_KEEP_CONNECTED_CHANNEL = "desktop:cancel-keep-connected";
 /** Page to main: when it reached each stage of its start (`DesktopStartTimes`). */
 export const REPORT_START_CHANNEL = "desktop:report-start";

@@ -39,13 +39,16 @@ const read = (path: string): string | null => {
   }
 };
 
+const unitPath = ({ env, home }: Pick<ServiceFiles, "env" | "home">): string =>
+  join(env.XDG_CONFIG_HOME || join(home, ".config"), "systemd", "user", SYSTEMD_UNIT);
+
 /**
  * Whether the service is installed on this machine with `part` switched on. The runner counts only while it runs by
  * itself: inside the service's Cortex it isn't one the app could use alone. Only Linux has it.
  */
 export function serviceRuns(part: ServicePart, { env, home, platform }: ServiceFiles = here()): boolean {
   if (platform !== "linux") return false;
-  const unit = read(join(env.XDG_CONFIG_HOME || join(home, ".config"), "systemd", "user", SYSTEMD_UNIT));
+  const unit = read(unitPath({ env, home }));
   if (unit === null) return false;
   // One from before the service held both runs the runner alone, whatever the switches say.
   if (!unit.includes(SERVICE_FLAG)) return part === "runner" && unit.includes('"--runner"');
@@ -74,6 +77,31 @@ export function movedServer(files: ServiceFiles = here()): string | null {
 
 export function forgetMovedServer(files: ServiceFiles = here()): void {
   rmSync(join(runnerHome(files), SERVER_MOVED_FILE), { force: true });
+}
+
+const STOPPING_MS = 30_000;
+const LOOK_MS = 500;
+
+/** What systemd says of the service: `active`, `inactive`, `deactivating` and so on; null when it can't be asked. */
+function serviceState(): Promise<string | null> {
+  return new Promise((resolve) => {
+    const child = spawn("systemctl", ["--user", "is-active", SYSTEMD_UNIT], { stdio: ["ignore", "pipe", "ignore"] });
+    let stdout = "";
+    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
+    child.once("error", () => resolve(null));
+    child.once("close", () => resolve(stdout.trim() || null));
+  });
+}
+
+/** Waits for a service that is stopping, such as one switched off as the app was closed, until it has stopped. */
+export async function serviceStopped(
+  { env, home, platform }: ServiceFiles = here(),
+  state: () => Promise<string | null> = serviceState,
+  sleep = (ms: number) => new Promise<unknown>((resolve) => setTimeout(resolve, ms)),
+): Promise<void> {
+  if (platform !== "linux" || read(unitPath({ env, home })) === null) return;
+  for (let waited = 0; waited < STOPPING_MS && (await state()) === "deactivating"; waited += LOOK_MS)
+    await sleep(LOOK_MS);
 }
 
 /** Starts the service, which does nothing when it runs. Resolves to what went wrong, or null. */

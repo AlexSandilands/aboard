@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, SERVER_MOVED_FILE, SERVICE_SWITCHES_FILE, SYSTEMD_UNIT } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { forgetMovedServer, movedServer, serviceRuns } from "./service.ts";
+import { forgetMovedServer, movedServer, serviceRuns, serviceStopped } from "./service.ts";
 
 let home: string;
 beforeEach(() => {
@@ -64,6 +64,28 @@ describe("serviceRuns", () => {
     switches('{ "runner": true }');
     expect(runs("cortex")).toBe(false);
     expect(runs("runner")).toBe(true);
+  });
+});
+
+describe("serviceStopped", () => {
+  const until = async (states: string[], platform: NodeJS.Platform = "linux") => {
+    let asked = 0;
+    await serviceStopped(
+      { env: {}, home, platform },
+      async () => states[asked++] ?? "deactivating",
+      async () => {},
+    );
+    return asked;
+  };
+
+  it("waits for a service that is stopping, for a while, and for no other", async () => {
+    // No service here, so there is nothing to ask about.
+    expect(await until(["deactivating"])).toBe(0);
+    unit('"/opt/x" "--service"');
+    expect(await until(["active"])).toBe(1);
+    expect(await until(["deactivating", "deactivating", "inactive"])).toBe(3);
+    expect(await until(["deactivating"], "win32")).toBe(0);
+    expect(await until([])).toBeLessThan(100);
   });
 });
 

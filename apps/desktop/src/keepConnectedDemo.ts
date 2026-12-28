@@ -1,0 +1,55 @@
+import type { KeepConnectedReply } from "@repo/contracts";
+import type { KeepConnectedDeps, KeepConnectedQuestion } from "./keepConnected.ts";
+
+type Trouble = "busy" | "fails" | "until-logout" | "refused" | "elsewhere" | "asks";
+
+/**
+ * The switch in a sandbox shell, which has no service and may not touch this computer's: the real switch over a computer
+ * that is made up, so its page can be tried (docs/features/desktop.md#when-the-app-is-closed). `asked` lists what goes
+ * otherwise than well: `busy` never finishes its two tasks, `asks` shows the app's dialog, which it otherwise takes as read.
+ */
+export function keepConnectedDemo(
+  asked: string,
+  ask: (question: KeepConnectedQuestion) => Promise<boolean>,
+): KeepConnectedDeps {
+  const words = new Set(asked.split(",").map((word) => word.trim()));
+  const has = (trouble: Trouble) => words.has(trouble);
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  let on = false;
+  let looks = 0;
+  const reply = async (args: string[], signal?: AbortSignal): Promise<KeepConnectedReply> => {
+    const [command] = args;
+    if (command === "can-on" && has("refused")) {
+      return { ok: false, why: "This computer has a background service already, for another folder (/srv/runner)." };
+    }
+    if (command === "fetch") {
+      await Promise.race([sleep(3000), new Promise((resolve) => signal?.addEventListener("abort", resolve))]);
+      looks = 0;
+      return { ok: true, launcher: "demo" };
+    }
+    if (command === "on" || command === "off") {
+      await sleep(3000);
+      if (has("fails")) return { ok: false, why: "The background service was started but isn't answering." };
+      on = command === "on";
+    }
+    return { ok: true };
+  };
+  return {
+    offered: true,
+    part: () => (has("elsewhere") ? "runner" : "cortex"),
+    serviceOn: () => on,
+    unavailable: () => null,
+    lingerCommand: () => (has("until-logout") ? "sudo loginctl enable-linger you" : null),
+    version: "1.0.0",
+    ask: (question) => (has("asks") ? ask(question) : Promise.resolve(true)),
+    command: async (_part, args, signal) => ({ output: JSON.stringify(await reply(args, signal)) }),
+    hold: async () => (has("busy") || looks++ < 2 ? { work: 2, agents: 2 } : { work: 0, agents: 0 }),
+    release: async () => {},
+    exclusively: (work) => work(),
+    stop: async () => {},
+    start: async () => null,
+    onFailed: () => {},
+    sleep,
+    now: Date.now,
+  };
+}

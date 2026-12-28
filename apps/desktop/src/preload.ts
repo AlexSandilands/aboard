@@ -2,6 +2,7 @@
 import type {
   DesktopBoards,
   DesktopBridge,
+  DesktopKeepConnected,
   DesktopNotification,
   DesktopReleaseList,
   DesktopThisComputer,
@@ -13,8 +14,10 @@ import { contextBridge, ipcRenderer } from "electron";
 import {
   BOARDS_CHANNEL,
   CANCEL_CORTEX_SIGN_IN_CHANNEL,
+  CANCEL_KEEP_CONNECTED_CHANNEL,
   CHECK_FOR_UPDATES_CHANNEL,
   GET_BOARDS_CHANNEL,
+  GET_KEEP_CONNECTED_CHANNEL,
   GET_THIS_COMPUTER_CHANNEL,
   USE_THIS_COMPUTER_CHANNEL,
   SHOW_BOARD_CHANNEL,
@@ -31,6 +34,7 @@ import {
   OPEN_RELEASE_NOTES_CHANNEL,
   SET_AUTO_CHECK_UPDATES_CHANNEL,
   SET_INSIDERS_CHANNEL,
+  SET_KEEP_CONNECTED_CHANNEL,
   SET_SHOW_RELEASE_NOTES_CHANNEL,
   SET_THEME_CHANNEL,
   REPORT_START_CHANNEL,
@@ -74,6 +78,9 @@ const bridge: DesktopBridge = {
   getThisComputer: () => ipcRenderer.invoke(GET_THIS_COMPUTER_CHANNEL) as Promise<DesktopThisComputer>,
   useThisComputer: (code) =>
     ipcRenderer.invoke(USE_THIS_COMPUTER_CHANNEL, code) as Promise<DesktopUseThisComputerResult>,
+  getKeepConnected: () => ipcRenderer.invoke(GET_KEEP_CONNECTED_CHANNEL) as Promise<DesktopKeepConnected | null>,
+  setKeepConnected: (on) => ipcRenderer.send(SET_KEEP_CONNECTED_CHANNEL, on),
+  cancelKeepConnected: () => ipcRenderer.send(CANCEL_KEEP_CONNECTED_CHANNEL),
   reportStart: (times) => ipcRenderer.send(REPORT_START_CHANNEL, times),
 };
 

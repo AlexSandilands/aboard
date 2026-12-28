@@ -39,6 +39,8 @@ export type ShellPlace = (typeof SHELL_PLACES)[number];
 /** The first run's fields: the place chosen, and This computer's Bring in my old boards box (`on` when ticked). */
 const PLACE_FIELD = "place";
 const BRING_FIELD = "bring";
+/** The first run's Keep this computer connected when the app is closed (`on` when ticked), for whichever place. */
+const KEEP_FIELD = "keep";
 
 /** The action a navigation asks for, or null when it isn't one of the buttons. */
 export function shellActionOf(url: string): ShellAction | null {
@@ -61,14 +63,19 @@ export function shellFormAddress(url: string): string | null {
 
 /**
  * The place the first run's form sent, and whether This computer's box to bring the old boards in was ticked, when `url`
- * is its submission; null otherwise. The box counts only with This computer.
+ * is its submission; null otherwise. The box counts only with This computer. `keep`: whether this computer is to stay
+ * connected when the app is closed.
  */
-export function shellFormChoice(url: string): { place: ShellPlace; bring: boolean } | null {
+export function shellFormChoice(url: string): { place: ShellPlace; bring: boolean; keep: boolean } | null {
   if (shellActionOf(url) !== "choose") return null;
   const query = new URL(url).searchParams;
   const place = SHELL_PLACES.find((known) => known === query.get(PLACE_FIELD));
   if (!place) return null;
-  return { place, bring: place === "this-computer" && query.get(BRING_FIELD) === "on" };
+  return {
+    place,
+    bring: place === "this-computer" && query.get(BRING_FIELD) === "on",
+    keep: query.get(KEEP_FIELD) === "on",
+  };
 }
 
 /**
@@ -98,6 +105,8 @@ export type ShellPage =
       back?: boolean;
       /** Why the last choice changed nothing. */
       refused?: string | null;
+      /** Offers to keep this computer connected when the app is closed: where it can, and isn't already. */
+      offersKeep?: boolean;
     }
   /** The address of a Cortex elsewhere, as typed, and why it wasn't taken; `cloud` came from In the cloud. */
   | { kind: "cortex-address"; cloud: boolean; address: string; error: string | null; checking: boolean }
@@ -159,6 +168,8 @@ interface PageContent {
   /** A note in a box of its own above the choices, such as a board from before Cortex. */
   notice?: string | null;
   choices?: Choice[];
+  /** A box under the choices, unticked. */
+  keep?: { label: string; text: string };
   form?: AddressForm;
   /** A spinner beside the title: the page moves on by itself. */
   busy?: boolean;
@@ -263,6 +274,14 @@ function firstRunContent(page: Extract<ShellPage, { kind: "first-run" }>): PageC
         exportOldBoards: old,
       },
     ],
+    ...(page.offersKeep
+      ? {
+          keep: {
+            label: "Keep this computer connected when the app is closed",
+            text: "Tasks go on here without the app. You can change it later in Settings.",
+          },
+        }
+      : {}),
     buttons: page.back ? [{ action: "retry", label: "Back" }] : [],
   };
 }
@@ -350,8 +369,11 @@ function signInContent(page: Extract<ShellPage, { kind: "sign-in" }>, choose: Bu
 
 const link = (action: ShellAction) => `${SHELL_ACTION_ORIGIN}/${action}`;
 
-/** The first run's form: a radio card for each place, This computer's box, and Continue, submitted to `choose`. */
-function firstRunForm(choices: readonly Choice[], buttons: readonly Button[]): string {
+/**
+ * The first run's form: a radio card for each place, This computer's box, the box to keep this computer connected, and
+ * Continue, submitted to `choose`.
+ */
+function firstRunForm({ choices = [], keep, buttons }: Pick<PageContent, "choices" | "keep" | "buttons">): string {
   const cards = choices
     .map(({ place, title, text, recommended, bring, exportOldBoards }) => {
       const id = `place-${place}`;
@@ -372,7 +394,10 @@ function firstRunForm(choices: readonly Choice[], buttons: readonly Button[]): s
   const back = buttons
     .map(({ action, label }) => `<a class="button" href="${link(action)}">${escapeHtml(label)}</a>`)
     .join("");
-  return `<form class="first-run" action="${link("choose")}" method="get"><fieldset><legend class="sr-only">Where the server runs</legend>${cards}</fieldset><div class="actions"><button class="button primary" type="submit">Continue</button>${back}</div></form>`;
+  const keepBox = keep
+    ? `<label class="keep"><input type="checkbox" name="${KEEP_FIELD}"><span>${escapeHtml(keep.label)}<span class="line">${escapeHtml(keep.text)}</span></span></label>`
+    : "";
+  return `<form class="first-run" action="${link("choose")}" method="get"><fieldset><legend class="sr-only">Where the server runs</legend>${cards}</fieldset>${keepBox}<div class="actions"><button class="button primary" type="submit">Continue</button>${back}</div></form>`;
 }
 
 /** The first run's CSS: two columns, the cards and the picture (firstRunPicture.logic.ts). */
@@ -396,6 +421,9 @@ fieldset{border:0;margin:0 0 1.25rem;padding:0;display:grid;gap:.6rem}
 .choice:has(#bring:checked) .when-unticked,.choice:not(:has(#bring:checked)) .when-ticked{display:none}
 .bring{display:flex;align-items:center;gap:.5rem;margin:-.2rem 1rem .85rem 2.85rem;font-size:.9rem;font-weight:500;cursor:pointer}
 .bring input{width:1rem;height:1rem;margin:0;accent-color:var(--message-action)}
+.keep{display:flex;align-items:flex-start;gap:.6rem;margin:0 1rem 1.25rem;font-size:.9rem;font-weight:500;cursor:pointer}
+.keep input{flex:none;width:1rem;height:1rem;margin:.2rem 0 0;accent-color:var(--message-action)}
+.keep .line{display:block;font-weight:400;color:var(--text-muted)}
 .export{display:inline-block;margin:-.35rem 1rem .8rem 2.85rem;font-size:.85rem;color:var(--text-muted)}
 .export:hover{color:var(--text)}
 .choice:not(:has(.pick input:checked)) .bring{display:none}
@@ -406,7 +434,8 @@ fieldset{border:0;margin:0 0 1.25rem;padding:0;display:grid;gap:.6rem}
 
 /** A whole page, as a `data:` URL the window loads. Its look follows the shell's light or dark theme. */
 export function shellPageUrl(page: ShellPage, productName: string): string {
-  const { title, text, detail, buttons, notice, choices, form, busy } = shellPageContent(page);
+  const content = shellPageContent(page);
+  const { title, text, detail, buttons, notice, form, busy } = content;
   const actions = buttons
     .map(
       ({ action, label, primary }) =>
@@ -420,8 +449,8 @@ export function shellPageUrl(page: ShellPage, productName: string): string {
   const heading = `<h1>${busy ? '<span class="spinner" aria-hidden="true"></span>' : ""}${escapeHtml(title)}</h1>
 ${text ? `<p>${escapeHtml(text)}</p>` : ""}${notice ? `<div class="notice" role="status">${escapeHtml(notice)}</div>` : ""}`;
   const body =
-    choices && page.kind === "first-run"
-      ? `<main class="wide">${brandLine(productName)}<div class="first-run-grid"><div>${heading}${firstRunForm(choices, buttons)}</div><figure class="illustration" aria-hidden="true">${firstRunPicture(page.oldBoard !== null)}</figure></div></main>`
+    page.kind === "first-run"
+      ? `<main class="wide">${brandLine(productName)}<div class="first-run-grid"><div>${heading}${firstRunForm(content)}</div><figure class="illustration" aria-hidden="true">${firstRunPicture(page.oldBoard !== null)}</figure></div></main>`
       : `<main>${cortexAbove()}${brandLine(productName)}${heading}${addressForm}${detail ? `<pre>${escapeHtml(detail)}</pre>` : ""}${actions}</main>`;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action ${SHELL_ACTION_ORIGIN}">

@@ -1,18 +1,23 @@
 import { existsSync, readFileSync } from "node:fs";
-import { homedir, hostname } from "node:os";
+import { homedir, hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   BRAND,
   BRAND_REPOSITORY,
   HOSTING_GUIDE_URL,
+  KEEP_CONNECTED_COMMAND,
   boardFileName,
   OLD_BOARDS_FIRST_RUN_PATH,
   JOIN_CODES_PATH,
   NewJoinCode,
   brandEnv,
   readDesktopSandbox,
+  RUNNER_HOLD_PATH,
+  RunnerHoldReply,
   SIGN_OUT_PATH,
+  isReleaseVersion,
+  serverPlatformOf,
   type DesktopBadge,
   type DesktopBoardChoice,
   type DesktopBoardList,
@@ -57,10 +62,12 @@ import { appIcon, menuIcon, trayIcon } from "./icon.ts";
 import {
   BOARDS_CHANNEL,
   CANCEL_CORTEX_SIGN_IN_CHANNEL,
+  CANCEL_KEEP_CONNECTED_CHANNEL,
   CHECK_FOR_UPDATES_CHANNEL,
   GET_BOARDS_CHANNEL,
   SHOW_BOARD_CHANNEL,
   SIGN_IN_TO_CORTEX_CHANNEL,
+  GET_KEEP_CONNECTED_CHANNEL,
   GET_THIS_COMPUTER_CHANNEL,
   USE_THIS_COMPUTER_CHANNEL,
   DISMISS_WHATS_NEW_CHANNEL,
@@ -76,10 +83,13 @@ import {
   SET_BACKGROUND_CHANNEL,
   SET_BADGE_CHANNEL,
   SET_INSIDERS_CHANNEL,
+  SET_KEEP_CONNECTED_CHANNEL,
   SET_SHOW_RELEASE_NOTES_CHANNEL,
   SET_THEME_CHANNEL,
   UPDATE_STATE_CHANNEL,
 } from "./ipc.ts";
+import { createKeepConnected, type HoldAnswer, type KeepConnectedDeps } from "./keepConnected.ts";
+import { keepConnectedDemo } from "./keepConnectedDemo.ts";
 import { loginItem } from "./loginItem.ts";
 import { exportReplacing } from "./oldBoardsExport.ts";
 import { ServerStartError, connectServer, runBundleCommand, type BoardServer, type ServerOptions } from "./server.ts";
@@ -133,7 +143,7 @@ import {
   type ShellAction,
   type ShellPage,
 } from "./shellPage.logic.ts";
-import { createThisComputer } from "./thisComputer.ts";
+import { createThisComputer, type ThisComputerQuestion } from "./thisComputer.ts";
 import { syncTitleBar, titleBarOptions } from "./titleBar.ts";
 import { Updater } from "./updater.ts";
 import { createStartLog, parseStartTimes } from "./startLog.logic.ts";
@@ -396,21 +406,179 @@ const ownRunner = createOwnRunner({
 const thisComputer = createThisComputer({
   backend: ownRunner,
   cortexUrl: () => prefs.cortexUrl,
-  async ask({ message, detail, confirm }) {
-    const options: Electron.MessageBoxOptions = {
-      type: "question",
-      title: productName,
-      message,
-      detail,
-      buttons: [confirm, "Cancel"],
-      defaultId: 1,
-      cancelId: 1,
-      noLink: true,
-    };
-    const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
-    return response === 0;
-  },
+  ask: askInDialog,
 });
+
+/** A question of the app's own about something a page asked for; Cancel is the default. */
+async function askInDialog({ message, detail, confirm }: ThisComputerQuestion): Promise<boolean> {
+  const options: Electron.MessageBoxOptions = {
+    type: "question",
+    title: productName,
+    message,
+    detail,
+    buttons: [confirm, "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  };
+  const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
+  return response === 0;
+}
+
+/** The part of the background service that runs what `setup` needs on this computer. */
+const servicePartOf = (setup: DesktopSetup) => managedServer(setup, { env: process.env, home: homedir() }).servicePart;
+
+/** What the runner is asked while it goes on for a moment; a computer at full work answers late. */
+const HOLD_TIMEOUT_MS = 10_000;
+/** The release is some hundred megabytes unpacked, over whatever network there is. */
+const FETCH_TIMEOUT_MS = 30 * 60_000;
+/** Installing, stopping and starting a service, with the waits the command itself has. */
+const SERVICE_TIMEOUT_MS = 5 * 60_000;
+
+/** Holds new work off this computer's runner and asks what still runs (`RUNNER_HOLD_PATH`). */
+async function holdRunner(): Promise<HoldAnswer> {
+  const url = runnerUrl();
+  if (!url) return "gone";
+  let response: Response;
+  try {
+    response = await localFetch(`${url}${RUNNER_HOLD_PATH}`, {
+      method: "PUT",
+      signal: AbortSignal.timeout(HOLD_TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (messageOf(error).includes("ERR_CONNECTION_REFUSED")) return "gone";
+    throw error;
+  }
+  if (response.status === 404) return "tooOld";
+  if (!response.ok) throw new Error(`it answered ${response.status}`);
+  return RunnerHoldReply.parse(await response.json());
+}
+
+const keepConnectedDeps: KeepConnectedDeps = {
+  // A service needs systemd, and a release of this very version to run (ADR 0058).
+  offered:
+    app.isPackaged &&
+    process.platform === "linux" &&
+    isReleaseVersion(BRAND.version) &&
+    serverPlatformOf(process.platform, process.arch) !== null &&
+    existsSync("/run/systemd/system"),
+  part: () => {
+    const setup = chosenSetup();
+    return setup && servicePartOf(setup);
+  },
+  serviceOn: (part) => serviceRuns(part),
+  unavailable() {
+    if (updater.state.status === "installing") return "The app is being updated.";
+    // Not the app's to stop, and the service would find its folder taken.
+    return server && !server.owned && !server.fromService
+      ? "This computer's server was started outside the app. Stop it there first, then restart the app."
+      : null;
+  },
+  lingerCommand() {
+    const { username } = userInfo();
+    return existsSync(join("/var/lib/systemd/linger", username)) ? null : `sudo loginctl enable-linger ${username}`;
+  },
+  version: BRAND.version,
+  ask: askInDialog,
+  command: (part, args, signal) =>
+    runBundleCommand(
+      bundle,
+      [KEEP_CONNECTED_COMMAND, ...args],
+      {
+        ...runnerEnv(),
+        [brandEnv("BOARD_HOME")]: oldBoardPlace(process.env, homedir()),
+        // A token is for a runner: Cortex would refuse to start with one.
+        ...(part === "cortex" ? { [brandEnv("TOKEN")]: undefined } : {}),
+      },
+      args[0] === "fetch" ? FETCH_TIMEOUT_MS : SERVICE_TIMEOUT_MS,
+      signal,
+    ),
+  hold: holdRunner,
+  async release() {
+    const url = runnerUrl();
+    // One that doesn't hear it lets go by itself.
+    if (url) await localFetch(`${url}${RUNNER_HOLD_PATH}`, { method: "DELETE", signal: AbortSignal.timeout(2000) });
+  },
+  async exclusively(work) {
+    for (let busy = restart ?? starting ?? stopping; busy; busy = restart ?? starting ?? stopping) await busy;
+    const run = work();
+    // As a restart, which everything else that starts or stops this computer's server waits for, a quit too.
+    restart = run
+      .catch(() => {})
+      .finally(() => {
+        restart = null;
+        refreshTrayMenu();
+      });
+    refreshTrayMenu();
+    await run;
+    // The page on screen connects again by itself. One of the app's own, which said that nothing answers, doesn't.
+    if (!quitting && (shellPage !== null || !server)) void loadShown();
+    void refreshBoards();
+  },
+  stop: letGoOfServer,
+  async start() {
+    const result = await startLocal({ follow: false });
+    return result instanceof Error ? result.message : null;
+  },
+  onFailed({ to, why }, asked) {
+    console.warn(`[${BRAND.id}] switching the background service ${to ? "on" : "off"} failed: ${why}`);
+    // The page says it to a user who is looking.
+    if (asked && window?.isVisible()) return;
+    showToast({
+      id: `keep-connected-${Date.now()}`,
+      title: to ? "This computer won't stay connected when the app is closed" : "This computer still stays connected",
+      body: why,
+      taskId: null,
+      settingsTarget: "server.fleet",
+    });
+  },
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  now: Date.now,
+};
+const demo = sandbox ? process.env[brandEnv("KEEP_CONNECTED_DEMO")] : undefined;
+/** Keep this computer connected when the app is closed (docs/features/desktop.md#when-the-app-is-closed). */
+const keepConnected = createKeepConnected(demo ? keepConnectedDemo(demo, askInDialog) : keepConnectedDeps);
+
+/** The first run's box, as ticked, until its choice of where the server runs is made. */
+let keepConnectedTicked = false;
+let carryingOut = false;
+
+/** Carries out the first run's box once this computer is one of the machines, so that it is listed under one name. */
+async function carryOutFirstRun(): Promise<void> {
+  if (!prefs.keepConnectedNext || carryingOut || switchingSetup || keepConnectedDeps.unavailable() !== null) return;
+  carryingOut = true;
+  try {
+    const computer = await ownRunner.read();
+    if (computer.status !== "ok" || !computer.board || computer.notConnected) return;
+    await keepConnected.turnOn();
+    // Done, taken back or failed, it was tried. A quit while it waited is none of these: the next start goes on.
+    if (!quitting) savePrefs({ ...prefs, keepConnectedNext: false }, "choice to stay connected");
+  } finally {
+    carryingOut = false;
+  }
+}
+
+/** How often in a row the service's server didn't answer. */
+let unanswered = 0;
+
+/** Starts the app's own server when the service's, which it was attached to, was switched off outside the app. */
+async function replaceSwitchedOffService(): Promise<void> {
+  const attached = server;
+  const setup = serverSetup;
+  if (!canChoose || !attached?.fromService || !setup || restart || starting || serviceRuns(servicePartOf(setup))) {
+    unanswered = 0;
+    return;
+  }
+  const answers = await localFetch(`${attached.url}/api/health`, { signal: AbortSignal.timeout(3000) }).then(
+    () => true,
+    () => false,
+  );
+  unanswered = answers ? 0 : unanswered + 1;
+  if (unanswered < 2 || server !== attached || restart || starting) return;
+  unanswered = 0;
+  await letGoOfServer();
+  await startLocalAgain();
+}
 
 function createWindow(show: boolean): BrowserWindow {
   const win = new BrowserWindow({
@@ -746,6 +914,7 @@ const firstRunPage = (): Extract<ShellPage, { kind: "first-run" }> => ({
   oldBoard,
   platform: process.platform,
   back: chosenSetup() !== null,
+  offersKeep: keepConnectedDeps.offered && !serviceRuns("cortex") && !serviceRuns("runner"),
 });
 
 /**
@@ -773,6 +942,7 @@ async function runShellAction(action: ShellAction, url: string): Promise<void> {
     case "choose": {
       const choice = shellFormChoice(url);
       if (!choice) return;
+      keepConnectedTicked = choice.keep;
       // This computer with its box ticked opens at the row that brings the old boards in: the owner's click there
       // brings them, as only the owner at a page may.
       if (choice.place === "this-computer") return oneChoice(() => chooseThisComputer({ oldBoards: choice.bring }));
@@ -904,7 +1074,11 @@ async function leaveServer(next: DesktopSetup): Promise<void> {
   // A restart, start or start-again under way has no `server` yet: let it finish, then leave what it started.
   if (restart) await restart;
   if (starting) await starting;
-  if (!server || serverSetup === next) return;
+  if (server && serverSetup !== next) await letGoOfServer();
+}
+
+/** Stops the server the app runs, or forgets the one it is attached to. */
+async function letGoOfServer(): Promise<void> {
   const old = server;
   server = null;
   serverSetup = null;
@@ -935,6 +1109,8 @@ async function switchTo(setup: DesktopSetup, cortexUrl: string): Promise<void> {
   // Until the choice is saved, prefs still name the Cortex being left: a join queued meanwhile (a sign-in finishing,
   // the runner starting) would join the runner back to it, so joins wait it out, and the new choice asks for its own.
   switchingSetup = true;
+  // It was asked for the server being left; one that is stopping servers already is waited for (leaveServer).
+  keepConnected.cancel();
   try {
     // From the saved choice, not the running server: a runner that crashed or didn't start still has its connection file.
     const leaving = chosenSetup() === "elsewhere" ? prefs.cortexUrl : null;
@@ -993,9 +1169,16 @@ async function chooseThisComputer({ oldBoards = false } = {}): Promise<void> {
   }
   openOldBoards = oldBoards;
   await switchTo("this-computer", localCortexUrl(process.env));
+  keepFirstRunsBox();
   forgetBoardSignals();
   showShellPage({ kind: "cortex-starting" });
   if (afterLocalStart(await startLocal(), "this-computer") === "show") await loadShown();
+}
+
+/** Remembers the box to stay connected for once this computer has joined, now that the choice it came with is made. */
+function keepFirstRunsBox(): void {
+  savePrefs({ ...prefs, keepConnectedNext: keepConnectedTicked }, "choice to stay connected");
+  keepConnectedTicked = false;
 }
 
 /** A Cortex elsewhere: check the address, keep it, start this computer's runner and go on to sign in. */
@@ -1013,6 +1196,7 @@ async function chooseElsewhere(address: string): Promise<void> {
     return;
   }
   await switchTo("elsewhere", checked.url);
+  keepFirstRunsBox();
   // The runner doesn't hold up signing in: it joins once both are done (joinChosenCortex).
   void startLocal().then(() => joinChosenCortex());
   await loadShown();
@@ -1192,6 +1376,7 @@ function openReleaseNotes(): void {
  * back and the app keeps running, with the error in Settings.
  */
 function installUpdate(): void {
+  keepConnected.cancel();
   void updater.install(
     async () => {
       if (restart) await restart;
@@ -1620,8 +1805,11 @@ function openWindow(): void {
 
 /** How often the list is read again while nothing else asks: a board made or renamed elsewhere shows up. */
 const BOARDS_REFRESH_MS = 2 * 60 * 1000;
-/** How often the app looks for a notice that a server move stopped the service's Cortex it is attached to. */
-const SERVICE_MOVE_CHECK_MS = 5000;
+/**
+ * How often the app looks at the service: for a notice that a server move stopped the Cortex it is attached to, whether
+ * it was switched off outside the app, and whether the first run's choice to switch it on can be carried out.
+ */
+const SERVICE_CHECK_MS = 5000;
 
 async function start(): Promise<void> {
   tray = createTray();
@@ -1641,7 +1829,9 @@ async function start(): Promise<void> {
   // Attached to the service's Cortex, nothing else says when a server move stops it.
   setInterval(() => {
     if (serverSetup === "this-computer" && server?.fromService) void followServiceMove();
-  }, SERVICE_MOVE_CHECK_MS).unref();
+    if (!movedServer()) void replaceSwitchedOffService();
+    void carryOutFirstRun();
+  }, SERVICE_CHECK_MS).unref();
   // An AppImage update moves the app to a file named for the new version; point Start at login at this one.
   if (process.platform === "linux" && process.env.APPIMAGE && startAtLogin.get()) startAtLogin.set(true);
   updater.start();
@@ -1730,6 +1920,13 @@ if (app.requestSingleInstanceLock()) {
       ? thisComputer.use(code)
       : { outcome: "failed", error: "Only a page of the server can ask to use this computer." },
   );
+  ipcMain.handle(GET_KEEP_CONNECTED_CHANNEL, (event) => (fromBoard(event) ? keepConnected.read() : null));
+  ipcMain.on(SET_KEEP_CONNECTED_CHANNEL, (event, on: unknown) => {
+    if (typeof on === "boolean" && fromBoard(event)) void keepConnected.set(on);
+  });
+  ipcMain.on(CANCEL_KEEP_CONNECTED_CHANNEL, (event) => {
+    if (fromBoard(event)) keepConnected.cancel();
+  });
   nativeTheme.on("updated", () => {
     // Hidden windows catch up on "show" (see createWindow).
     if (window?.isVisible()) syncTitleBar(window, nativeTheme.shouldUseDarkColors, pageBackground);
@@ -1738,6 +1935,7 @@ if (app.requestSingleInstanceLock()) {
   });
   app.on("before-quit", (event) => {
     quitting = true;
+    keepConnected.cancel();
     recovery.stop();
     updater.stop();
     const quitAfter = (work: Promise<unknown>) => {
