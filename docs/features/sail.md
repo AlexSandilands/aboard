@@ -1051,9 +1051,9 @@ server does it all with its GitHub login, and only the reviewing agent runs on a
   newest 100 open PRs), then `readRepoPr` for each one by a listed author (`REPO_PR_QUERY`, one GraphQL query: closing
   issues, files, the newest 100 commits with parent counts, the head's checks with `isRequired`, latest reviews,
   reviews, comments with edit times, threads with comments, dismissed reviews and the open issues of the same
-  repository that mention it). The base branch's required checks also come from its rulesets (REST
-  `rules/branches/<base>`) and its classic branch protection (`baseRef.branchProtectionRule
-.requiredStatusCheckContexts`), so a required check that never reported is seen. Drafts, PRs linked to a task that isn't
+  repository that mention it). The base branch's required checks also come from its rulesets and its
+  classic branch protection, [read as the poll does](github-prs.md#required-checks-that-havent-reported), so a required
+  check that never reported is seen. Drafts, PRs linked to a task that isn't
   manual (those are the task source's and Fix PRs'), and PRs of anyone else are skipped. A read that fails becomes a
   failed task-less run, once a day per error, so it isn't silent.
 - **History from the markers.** Nothing about a PR's history has to be remembered: everything Sail posts ends
@@ -1085,8 +1085,7 @@ server does it all with its GitHub login, and only the reviewing agent runs on a
 - **The gate** (`approvalGate`): a closing issue (when required), every required check finished, green and reported,
   at most 100 files (all of them read), no sensitive path. The rulesets' required checks must be readable (anyone who
   can read the repository can): a failure to read them fails the read of the PR, so it is judged on a later pass, never
-  as if nothing were required. Classic branch protection's list may be hidden from an account without admin rights;
-  then only the checks GitHub marks `isRequired` on the head count. The agent is told the reasons but not asked to obey them.
+  as if nothing were required. The last read before a post asks GitHub for them anew, not from the poll's cache. The agent is told the reasons but not asked to obey them.
 - **The review.** A task-less, read-only headless run with `isolated` (any file and the whole git history, as for a task's
   PR), in a worktree of the project's checkout
   at the PR's head (`RunnerRequest.checkout`: removed when the run ends; a fork's PR gets an empty folder), on the

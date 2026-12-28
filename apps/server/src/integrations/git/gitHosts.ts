@@ -24,6 +24,7 @@ import {
   type PrAgentHints,
   type PrThreadState,
   type RepoAt,
+  type ReadRepoPrOptions,
   type RepoPr,
   type PrBase,
 } from "./gitHost.ts";
@@ -116,7 +117,7 @@ export interface GitHostActions {
   resolveReviewThread(at: RepoAt, threadId: string): Promise<void>;
   /** Review PRs' other people's PRs: the repository's open PRs, and one read in full. */
   listOpenPrs(host: string, repo: string): Promise<OpenPrListing[]>;
-  readRepoPr(ref: PrRef): Promise<RepoPr>;
+  readRepoPr(ref: PrRef, options?: ReadRepoPrOptions): Promise<RepoPr>;
   /** Whether nothing the author wrote changed from `base` to `head` (only merges, or a rebase of the same change). */
   unchangedSince(ref: PrRef, base: string, head: string, baseRef: string): Promise<boolean>;
   /** A conversation comment on the PR, posted or edited (the hand-off comment), and a reply on a review thread. */
@@ -160,7 +161,7 @@ export function gitHostActions(
     reviewThreads: async (ref) => (await on(ref.host)).reviewThreads(ref),
     resolveReviewThread: async (at, threadId) => (await on(at.host)).resolveReviewThread(at, threadId),
     listOpenPrs: async (host, repo) => (await on(host)).listOpenPrs(host, repo),
-    readRepoPr: async (ref) => (await on(ref.host)).readRepoPr(ref),
+    readRepoPr: async (ref, options) => (await on(ref.host)).readRepoPr(ref, options),
     unchangedSince: async (ref, base, head, baseRef) => (await on(ref.host)).unchangedSince(ref, base, head, baseRef),
     postComment: async (ref, body, beforePost) => (await on(ref.host)).postComment(ref, body, beforePost),
     editComment: async (at, nodeId, body, beforePost) => (await on(at.host)).editComment(at, nodeId, body, beforePost),

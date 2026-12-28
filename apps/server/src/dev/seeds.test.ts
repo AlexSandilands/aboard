@@ -173,6 +173,7 @@ describe("seed scenarios", () => {
       "Show prices with tax": "Into main is off for this project in Merge ready PRs",
       "Send receipts by email": undefined,
       "Round totals to the cent": "its checks are pending",
+      "Number invoices per year": expect.stringMatching(/^GitHub says PR #\d+ is blocked: a required check or rule/),
       "Refund part of an order": expect.stringContaining("goes into release/2027-payments-provider-migration"),
       "Export invoices as PDF": expect.stringContaining("it still needs an approving review, and"),
       "Drop the old price endpoint": expect.stringContaining("goes into main"),
@@ -196,7 +197,7 @@ describe("seed scenarios", () => {
     expect(tasks.filter(waitsForPick).map((t) => t.title)).toEqual(["Redesign the product page"]);
   });
 
-  it("merging has a ready PR, a busy one and a stuck one", () => {
+  it("merging has a ready PR, a busy one, a stuck one and those GitHub holds back", () => {
     const { tasks } = seeded("merging");
     const byTitle = new Map(
       tasks.filter((t) => t.status === "review" && t.autoMerge !== true).map((t) => [t.title, t]),
@@ -204,7 +205,10 @@ describe("seed scenarios", () => {
     expect([...byTitle.keys()].toSorted()).toEqual([
       "Add a size guide to product pages",
       "Cache the product images",
+      "Look up a gift card's balance",
+      "Remember the last used address",
       "Retry failed card payments",
+      "Sort orders by total",
     ]);
     expect(byTitle.get("Add a size guide to product pages")?.attention).toEqual([]);
     expect(byTitle.get("Cache the product images")?.links).toEqual(

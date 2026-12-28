@@ -26,7 +26,7 @@ import { mergeButtonLabel } from "~/components/merge/merge.logic";
 import { HarnessIcon, SessionMenuItems, T3Icon } from "~/components/sessions/SessionParts";
 import { sessionStatusPresentation, sessionTitle, type SessionLink } from "~/components/sessions/sessions.logic";
 import { useSessionActions } from "~/components/sessions/useSessionActions";
-import { prReviewLine } from "~/components/task/links.logic";
+import { mergeBlockedLine, prReviewLine } from "~/components/task/links.logic";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -152,6 +152,7 @@ export function PrStatusChip({
   const checks = snapshot && snapshot.checks !== "none" ? CHECKS[snapshot.checks] : null;
   const number = link.ref?.number;
   const review = prReviewLine(snapshot);
+  const blocked = mergeBlockedLine(snapshot);
   return (
     <Tooltip>
       <TooltipTrigger
@@ -169,6 +170,7 @@ export function PrStatusChip({
           ) : null}
           {checksWait !== null ? <span className="text-muted-foreground">{checksWaitText(checksWait)}</span> : null}
           {review ? <span className="text-muted-foreground">{review}</span> : null}
+          {blocked ? <span className="text-muted-foreground">{blocked}</span> : null}
           {mergeAction === "armed" ? <span className="text-muted-foreground">Auto-merge on</span> : null}
         </span>
       </TooltipPopup>

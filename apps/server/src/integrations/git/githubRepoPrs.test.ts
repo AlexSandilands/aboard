@@ -285,19 +285,57 @@ describe("mapRepoPr", () => {
     ]);
   });
 
-  it("counts classic branch protection's required checks, so one that never reported fails", () => {
-    const raw = recorded({
-      baseRef: { branchProtectionRule: { requiredStatusCheckContexts: ["test", "deploy-preview"] } },
-    });
-    expect(mapRepoPr(raw, "acme/app", []).checks.missing).toEqual(["deploy-preview"]);
-  });
-
   it("refuses an answer of another shape", () => {
     expect(() => mapRepoPr({ repository: null }, "acme/app", [])).toThrow("unexpected PR shape");
   });
 });
 
 describe("readRepoPr", () => {
+  it("counts the checks rulesets and classic branch protection require, so one that never reported is missing", async () => {
+    const answers: Record<string, unknown> = {
+      "/repos/acme/app/rules/branches/main": [
+        { type: "required_status_checks", parameters: { required_status_checks: [{ context: "test" }] } },
+      ],
+      "/repos/acme/app/branches/main": {
+        protection: { required_status_checks: { contexts: ["test", "deploy-preview"] } },
+      },
+    };
+    const api: GithubApi = {
+      graphql: async () => recorded(),
+      graphqlBatch: () => Promise.reject(new Error("no batch")),
+      rest: async (_at, path) => answers[path],
+    };
+    const pr = await createGithubRepoPrs(api).readRepoPr({ host: "github.com", repo: "acme/app", number: 42 });
+    expect(pr.checks.missing).toEqual(["deploy-preview"]);
+  });
+
+  it("reads the branch's rules again when asked to, though the poll's answer is kept", async () => {
+    let required = ["test"];
+    const api: GithubApi = {
+      graphql: async () => recorded(),
+      graphqlBatch: () => Promise.reject(new Error("no batch")),
+      rest: async (_at, path) =>
+        path.includes("/rules/")
+          ? [
+              {
+                type: "required_status_checks",
+                parameters: { required_status_checks: required.map((context) => ({ context })) },
+              },
+            ]
+          : {},
+    };
+    const ref = { host: "github.com", repo: "acme/app", number: 42 };
+    const prs = createGithubRepoPrs(api);
+    const missing = async (options?: { freshRules?: boolean }) =>
+      (await prs.readRepoPr(ref, undefined, options)).checks.missing;
+    expect(await missing()).toEqual([]);
+    required = ["test", "security"];
+    expect(await missing()).toEqual([]);
+    expect(await missing({ freshRules: true })).toEqual(["security"]);
+    // What it read is kept for the next one.
+    expect(await missing()).toEqual(["security"]);
+  });
+
   it("fails, rather than judging with no required checks, when the branch's rules can't be read", async () => {
     const api: GithubApi = {
       graphql: async () => recorded(),
@@ -356,9 +394,31 @@ describe("mapRepoPrChecks", () => {
   });
 
   it("names a required check from the rulesets that hasn't reported", () => {
-    expect(mapRepoPrChecks([run("test", "COMPLETED", "SUCCESS")], ["test", "lint"])).toMatchObject({
+    expect(
+      mapRepoPrChecks(
+        [run("test", "COMPLETED", "SUCCESS")],
+        [
+          { name: "test", app: null },
+          { name: "lint", app: null },
+        ],
+      ),
+    ).toMatchObject({
       failing: [],
       missing: ["lint"],
+    });
+  });
+
+  it("counts a check only from the app that the rule names", () => {
+    const from = (app: number, conclusion: string) => ({
+      ...run("test", "COMPLETED", conclusion),
+      databaseId: app,
+      checkSuite: { app: { databaseId: app } },
+    });
+    const required = [{ name: "test", app: 15368 }];
+    expect(mapRepoPrChecks([from(99, "SUCCESS")], required)).toMatchObject({ missing: ["test"] });
+    expect(mapRepoPrChecks([from(99, "FAILURE"), from(15368, "SUCCESS")], required)).toMatchObject({
+      failing: [],
+      missing: [],
     });
   });
 

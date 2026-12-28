@@ -111,9 +111,10 @@ runner, on a made-up machine "Workstation" that never connects.
   "Laptop", one taken back. The card's and panel's moving line shows until Engine's grants run out, a little over two
   minutes after the start, so look straight away.
 - `merging`: pull requests ready to merge in each way the server's Merge treats them: a plain one, one with an agent at
-  work (the merge dialog warns), and one stuck on a conflict and a failing check (the Cortex offers to hand it to a
-  machine). And tasks that never check with the user, for why each isn't merging (under **Check with me** in its
-  Sail section), one in an epic with its own branch, and a Mockup first task waiting for the pick.
+  work (the merge dialog warns), one stuck on a conflict and a failing check (the Cortex offers to hand it to a
+  machine), and three GitHub holds back (a required check not reported, a rule, unresolved threads). And tasks that never
+  check with the user, for why each isn't merging (under **Check with me** in its Sail section), one in an epic with its
+  own branch, and a Mockup first task waiting for the pick.
 - `starting`: the showcase board with 19 planned tasks an agent flagged for Sail, waiting for the owner's yes in "Start
   these tasks?" (Needs attention): one changed after an earlier yes, two that never check with the user, one Mockup first, some on a made-up
   machine. Add `--pollers` for its notification, 30 seconds after the start.

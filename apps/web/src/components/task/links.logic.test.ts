@@ -5,6 +5,7 @@ import {
   describeLinkInput,
   groupLinks,
   isClaudeArtifactUrl,
+  mergeBlockedLine,
   orderLinks,
   previewRows,
   prReviewLine,
@@ -316,6 +317,46 @@ describe("prReviewLine", () => {
     expect(prReviewLine(snapshot({ state: "closed" }))).toBeNull();
     expect(prReviewLine(snapshot({ reviewDecision: null }))).toBeNull();
     expect(prReviewLine(null)).toBeNull();
+  });
+});
+
+describe("mergeBlockedLine", () => {
+  const snapshot = (over: Partial<PrSnapshot>): PrSnapshot => ({
+    state: "open",
+    title: "Add the thing",
+    checks: "passing",
+    mergeState: "blocked",
+    reviewDecision: null,
+    mergeable: "mergeable",
+    headRef: "feat/thing",
+    updatedAt: null,
+    ...over,
+  });
+
+  it("says GitHub holds back an open PR whose checks passed, with its unresolved threads", () => {
+    expect(mergeBlockedLine(snapshot({}))).toBe("GitHub is blocking the merge");
+    expect(mergeBlockedLine(snapshot({ reviewDecision: "approved", unresolvedThreads: 1 }))).toBe(
+      "GitHub is blocking the merge: 1 unresolved review thread",
+    );
+    expect(mergeBlockedLine(snapshot({ unresolvedThreads: 2 }))).toBe(
+      "GitHub is blocking the merge: 2 unresolved review threads",
+    );
+  });
+
+  it("is nothing when the checks or the review line say why, or nothing is blocked", () => {
+    for (const over of [
+      { checks: "pending" },
+      { checks: "failing" },
+      { reviewDecision: "review_required" },
+      { reviewDecision: "changes_requested" },
+      { mergeState: "clean" },
+      { mergeState: undefined },
+      { state: "merged" },
+      { state: "draft" },
+    ] as const) {
+      expect(mergeBlockedLine(snapshot(over))).toBeNull();
+    }
+    expect(mergeBlockedLine(null)).toBeNull();
   });
 });
 
