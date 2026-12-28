@@ -18,7 +18,7 @@ import {
   parseSkillFrontmatter,
   SHIPPED_SKILLS,
 } from "@repo/contracts";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -75,8 +75,11 @@ describe("skills", () => {
     expect(await described()).toEqual(["Ship it", "Old"]);
     expect(read).toHaveLength(2);
 
-    // Of the same size: what tells is when it was written.
+    // Of the same size: what tells is when it was written. Set here, as Windows can give two quick writes the same time,
+    // which the clock above, a minute ahead, takes for settled.
     skill(folder, "triage", "description: New");
+    const later = new Date(Date.now() + 1000);
+    utimesSync(join(folder, "triage", "SKILL.md"), later, later);
     expect(await described()).toEqual(["Ship it", "New"]);
     expect(read).toHaveLength(3);
     rmSync(join(folder, "deploy"), { recursive: true });
