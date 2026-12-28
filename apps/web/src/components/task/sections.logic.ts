@@ -1,4 +1,5 @@
 import {
+  checkChoice,
   isUiTask,
   MODEL_TIERS,
   needsApproval,
@@ -6,6 +7,7 @@ import {
   taskLabel,
   reviewBadgeLabel,
   type AttentionReason,
+  type CheckFields,
   type TaskDetail,
 } from "@repo/contracts";
 import { topAttention } from "~/components/board/board.logic";
@@ -86,7 +88,8 @@ export type SectionTask = Pick<
   | "description"
   | "planContext"
   | "events"
->;
+> &
+  CheckFields;
 
 /** What the Links section lists: not the sessions, which have their own, nor the pull requests, which are in Now. */
 const isOtherLink = (link: TaskDetail["links"][number]) => !isSessionLink(link) && link.kind !== "pr";
@@ -229,23 +232,22 @@ export function firstLine(markdown: string | null): string | null {
 export const SESSION_CHIP_LIMIT = 4;
 
 /**
- * What Sail may do with the task, as the collapsed Sail section says it: "May start, merge", or "Not
- * automated", then how many of its runs the task picks its own model for, after "Needs approval" while that holds it. Auto-review is Local review's to say.
+ * What Sail may do with the task, as the collapsed Sail section says it: "May start", or "Not automated", then when it
+ * checks with the user where that isn't the usual ("Never checks with you", "Mockup first"), and how many of its runs the task picks its own model for, after "Needs approval" while that holds it. Auto-review is Local review's to say.
  */
 function sailSummary(
-  task: Pick<SectionTask, "kind" | "sail" | "autoMerge" | "operationModels" | "manual" | "gate">,
+  task: Pick<SectionTask, "kind" | "sail" | "operationModels" | "manual" | "gate"> & CheckFields,
 ): string {
   // An epic has no flags: its section is only the runs.
   if (task.kind === "epic") return "Runs on this epic";
   // A manual task has no Sail, review or merge settings that apply to it: the section is only the runs.
   if (task.manual) return "Runs on this task";
-  const may = [task.sail === true ? "start" : null, task.autoMerge === true ? "merge" : null].filter(
-    (part) => part !== null,
-  );
+  const check = checkChoice(task);
   const models = Object.keys(task.operationModels ?? {}).length;
   const parts = [
     needsApproval(task) ? "Needs approval" : null,
-    may.length ? `May ${may.join(", ")}` : "Not automated",
+    task.sail === true ? "May start" : check === "never" ? null : "Not automated",
+    check === "never" ? "Never checks with you" : check === "mockup_first" ? "Mockup first" : null,
     models ? `${plural(models, "model")} set` : null,
   ];
   return parts.filter((part) => part !== null).join(" · ");

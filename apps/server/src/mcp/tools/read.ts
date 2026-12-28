@@ -381,6 +381,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           // The call reaches Cortex as the machine's, so the agent's client is the one its runner read.
           sessionHarness: harnessOfClient(tc.passedOn?.client),
           progress: { now: Date.now() },
+          pickHint: true,
           autoReview: services.reviews.effectiveAutoReview(task.id),
           // For a machine's agent, which can't sign in here: names the machine fetches each by and puts its file's
           // path in place of (ADR 0042).

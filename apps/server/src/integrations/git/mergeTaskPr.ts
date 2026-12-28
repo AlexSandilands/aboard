@@ -59,7 +59,7 @@ export function autoMergeVerdict(
     return {
       kind: "yours",
       reason:
-        "auto-merge isn't on for this task. Only the user can allow it; leave the merge to them unless they say otherwise",
+        "this task checks with the user before it merges. Only they can change that (update_task checkWithUser: never); leave the merge to them unless they say so",
       link: null,
     };
   }
@@ -252,7 +252,7 @@ export async function mergeTaskPr(
     task.id,
     already
       ? `PR #${link.ref.number} was merged already when ${via} came to merge it`
-      : `Merged PR #${link.ref.number} into ${baseRef} (${method}) with ${via}: auto-merge is on for this task`,
+      : `Merged PR #${link.ref.number} into ${baseRef} (${method}) with ${via}: this task never checks with the user`,
     actor,
   );
   // The refreshed snapshot normally moves it; a failed refresh mustn't leave a merged task in Review.

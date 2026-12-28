@@ -28,6 +28,8 @@ import { openRoundInstructions } from "./reviews.ts";
 import {
   actorField,
   autoMergeField,
+  checkValue,
+  checkWithUserField,
   sailField,
   sailValue,
   reviewModelField,
@@ -169,8 +171,8 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         "project. Pass the ticket key in links if there is one, " +
         "epic when it is part of a larger feature, blockedBy when other tasks must finish first" +
         (direct ? ". " : ", and, if you are filing work you will do in T3 Code, your thread id in links. ") +
-        "Set sail only if the user has said whether Sail may start it, autoMerge " +
-        "only if the user has said its PR may be merged without them, priority only if the user has asked for it, and machine " +
+        "Set sail only if the user has said whether Sail may start it, checkWithUser " +
+        "only if the user has said when the task checks with them, priority only if the user has asked for it, and machine " +
         "(or machines, exceptMachines) only if the user has named the machines it should run on. Pass " +
         "manual: true for a to-do a person does rather than code (agents and Sail leave it alone).",
       inputSchema: {
@@ -186,6 +188,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         links: linksArg,
         labels: labelsField.optional(),
         sail: sailField.optional(),
+        checkWithUser: checkWithUserField.optional(),
         autoMerge: autoMergeField.optional(),
         priority: priorityField.optional(),
         targetBranch: targetBranchField.optional(),
@@ -216,7 +219,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
             ...(links.length ? { links } : {}),
             ...(args.labels?.length ? { labels: args.labels } : {}),
             ...(args.sail ? { sail: sailValue(args.sail) } : {}),
-            ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
+            ...checkValue(args),
             ...(args.priority ? { priority: true } : {}),
             ...(args.targetBranch ? { targetBranch: args.targetBranch } : {}),
             ...(args.manual ? { manual: true } : {}),
@@ -249,7 +252,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         "suggestedModel to the tier its implementation needs, epic when it is part of a larger feature, and " +
         "blockedBy when other tasks must be Done first. For work that belongs to no code project, pass general: true " +
         "instead of workspacePath. When the result asks about the Sail flag, ask the user " +
-        "before setting sail; set autoMerge and priority only if the user has asked for them, and machine (or machines, exceptMachines) only " +
+        "before setting sail; set checkWithUser and priority only if the user has asked for them, and machine (or machines, exceptMachines) only " +
         "if they have named the ones it should run on (ask when the result says the task has none). A manual task (manual: true, a " +
         "to-do for a person rather than code) needs no plan. " +
         "For something you are not doing now, use add_to_backlog instead.",
@@ -264,6 +267,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         links: linksArg,
         labels: labelsField.optional(),
         sail: sailField.optional(),
+        checkWithUser: checkWithUserField.optional(),
         autoMerge: autoMergeField.optional(),
         priority: priorityField.optional(),
         targetBranch: targetBranchField.optional(),
@@ -304,7 +308,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
             ...(links.length ? { links } : {}),
             ...(args.labels?.length ? { labels: args.labels } : {}),
             ...(args.sail ? { sail: sailValue(args.sail) } : {}),
-            ...(args.autoMerge ? { autoMerge: sailValue(args.autoMerge) } : {}),
+            ...checkValue(args),
             ...(args.priority ? { priority: true } : {}),
             ...(args.targetBranch ? { targetBranch: args.targetBranch } : {}),
             ...(args.manual ? { manual: true } : {}),
@@ -553,10 +557,9 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
     {
       title: "Update task fields",
       description:
-        "Edit a task's title, description, plan context, labels, suggested model, reviewer model, Sail or auto-merge flag, target branch, due date, manual flag, the machine it runs on, or archive/unarchive it. " +
-        "The Sail flag lets the board start the task by itself, and the auto-merge flag lets merge_task_pr or " +
-        "Sail's Merge ready PRs merge its PR into its target branch (the default branch only where the user has " +
-        "switched on Into main, for Sail), so set either only after the user has said so, dueDate (YYYY-MM-DD, null clears it) only when the user gives a date, and machine, machines or exceptMachines only when the user names them. To move the task to a different " +
+        "Edit a task's title, description, plan context, labels, suggested model, reviewer model, Sail flag, when it checks with the user, target branch, due date, manual flag, the machine it runs on, or archive/unarchive it. " +
+        "The Sail flag lets the board start the task by itself, and checkWithUser says whether its PR may merge without " +
+        "the user and whether they pick from a mockup first, so set either only after the user has said so, dueDate (YYYY-MM-DD, null clears it) only when the user gives a date, and machine, machines or exceptMachines only when the user names them. To move the task to a different " +
         "project pass moveToProjectId, moveToWorkspacePath or moveToRepository (the target project must already exist); that takes " +
         "it out of its epic unless you also pass an epic there. Pass epic to put the task in an epic (or move it " +
         "to another), or epic: null to take it out. Pass addBlockedBy / removeBlockedBy to set or clear the tasks " +
@@ -606,6 +609,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         labels: labelsField.optional().describe("Replaces the whole label list; [] clears it."),
         suggestedModel: suggestedModelField.nullable().optional().describe("null clears it."),
         sail: sailField.optional(),
+        checkWithUser: checkWithUserField.optional(),
         autoMerge: autoMergeField.optional(),
         priority: priorityField.optional(),
         targetBranch: targetBranchField
@@ -673,7 +677,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
             ...(args.labels !== undefined ? { labels: args.labels } : {}),
             ...(args.suggestedModel !== undefined ? { suggestedModel: args.suggestedModel } : {}),
             ...(args.sail !== undefined ? { sail: sailValue(args.sail) } : {}),
-            ...(args.autoMerge !== undefined ? { autoMerge: sailValue(args.autoMerge) } : {}),
+            ...checkValue(args),
             ...(args.priority !== undefined ? { priority: args.priority } : {}),
             ...(args.targetBranch !== undefined ? { targetBranch: args.targetBranch } : {}),
             ...(args.manual !== undefined ? { manual: args.manual } : {}),
@@ -695,6 +699,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         return taskResult(ctx, task.id, `Updated ${taskLabel(task)}.`, {
           passedOn,
           captureHint: args.labels !== undefined,
+          pickHint: args.checkWithUser !== undefined,
         });
       }),
   );

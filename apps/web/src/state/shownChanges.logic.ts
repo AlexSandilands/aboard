@@ -106,6 +106,7 @@ export function taskEdit(
       // A task for a person is left alone by Sail, so its flags go.
       sail: manual ? null : input.sail,
       autoMerge: manual ? null : input.autoMerge,
+      mockupFirst: manual ? false : input.mockupFirst,
       priority: input.priority,
       manual: input.manual,
       dueDate: input.dueDate,

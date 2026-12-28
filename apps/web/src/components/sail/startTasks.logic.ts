@@ -1,4 +1,6 @@
 import {
+  CHECK_CHOICES,
+  checkChoice,
   isUnapproved,
   mergesUnasked,
   originText,
@@ -98,6 +100,14 @@ export function stillAnswered(answered: Answered, waiting: readonly TaskSummary[
   const there = new Set(waiting.map((task) => task.id));
   const kept = Object.entries(answered).filter(([id]) => there.has(id));
   return kept.length === Object.keys(answered).length ? answered : Object.fromEntries(kept);
+}
+
+/** When the task will check with the owner, as their yes to it covers that too: "Checks with you: before it merges". */
+export function checkText({ task, merges }: Pick<StartRow, "task" | "merges">): string {
+  const choice = checkChoice(task);
+  // A mockup is the only stop there is where the task then goes into its epic's branch by itself.
+  const after = choice === "mockup_first" && merges ? ", then with the epic" : "";
+  return `Checks with you: ${CHECK_CHOICES[choice].label.toLowerCase()}${after}`;
 }
 
 /** The rows: the tasks waiting now, against what the owner was shown. One that started or went is simply not there. */

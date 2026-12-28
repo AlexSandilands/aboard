@@ -32,6 +32,8 @@ import {
   type LogbookEntry,
   type TaskSummary,
   codeBranch,
+  checkFlags,
+  CheckWithUser,
 } from "@repo/contracts";
 import { currentRequester } from "../services/requester.ts";
 import { machineLine } from "./machineNames.ts";
@@ -210,12 +212,33 @@ export const sailField = z
 export const autoMergeField = z
   .enum(["default", "on", "off"])
   .describe(
-    "Whether this task's pull request may be merged into its target branch without the user once it is reviewed and " +
-      "green: by merge_task_pr, or by Sail's Merge ready PRs, which merges into the default branch only where the user " +
-      "has also switched on its Into main. " +
-      "on: allow it. default and off: it never merges, and the user merges it. Set it only when the user has said so; " +
-      "ask first, never on your own.",
+    "The older form of checkWithUser: pass that instead. on is never; default and off let it merge only when the user does.",
   );
+
+export const checkWithUserField = CheckWithUser.describe(
+  "When the task checks with the user. never: its pull request may be merged into its target branch without them once it " +
+    "is reviewed and green, by merge_task_pr or by Sail's Merge ready PRs (which merges into the default branch only where " +
+    "the user has also switched on its Into main). before_merge, the default: the user looks at the pull request and " +
+    "merges it. mockup_first: the agent makes a mockup, stops until the user picks a version, then builds it in the same " +
+    "session, and the user merges it. Whatever it says, a task whose epic has its own branch merges into that without the user, so " +
+    "there only mockup_first changes anything. Not for an epic or a manual task. Set it only when the user has said so; ask first, never on your own.",
+);
+
+/** The task's stored flags for a tool's `checkWithUser`, or the `autoMerge` that skills installed before it name. */
+export function checkValue(args: {
+  checkWithUser?: CheckWithUser | undefined;
+  autoMerge?: z.infer<typeof autoMergeField> | undefined;
+}): { autoMerge?: boolean | null; mockupFirst?: boolean } {
+  const { checkWithUser, autoMerge } = args;
+  if (checkWithUser === undefined) return autoMerge === undefined ? {} : { autoMerge: sailValue(autoMerge) };
+  if (autoMerge !== undefined && (autoMerge === "on") !== (checkWithUser === "never")) {
+    throw new AppError(
+      "VALIDATION",
+      `checkWithUser: "${checkWithUser}" and autoMerge: "${autoMerge}" say different things. Pass only checkWithUser.`,
+    );
+  }
+  return checkFlags(checkWithUser);
+}
 
 export const targetBranchField = TargetBranchName.describe(
   "The branch the task starts from and its pull request goes into, when that isn't where its epic or its project already " +
@@ -245,8 +268,8 @@ export const manualField = z
   .boolean()
   .describe(
     "True makes a manual task: a to-do for a person (a call to make, something to sign off), not code. It needs no " +
-      "plan, and agents and Sail leave it alone: no hand-off, session or review, and no Sail or auto-merge " +
-      "flag. It can still block code tasks. False makes it a code task again.",
+      "plan, and agents and Sail leave it alone: no hand-off, session or review, no Sail flag and no " +
+      "checkWithUser. It can still block code tasks. False makes it a code task again.",
   );
 
 export const deliveryField = z
@@ -744,7 +767,7 @@ export function epicDeliveryHint(ctx: AppContext, epicId: string | null): string
 
 /**
  * Mutating tools answer with a one-line confirmation plus the task's new state. `planningHints` adds the
- * "Missing labels", "Suggested model", "Missing screen capture step" and (when Start planned tasks is on) "Sail flag"
+ * "Missing labels", "Suggested model", "Missing screen capture step", "Missing step for the user's pick" and (when Start planned tasks is on) "Sail flag"
  * nudges; only the planning moments (set_plan, create_task) ask for them, so they aren't noise elsewhere. Every result
  * carries the "Plan progress" nudges; `closing` (the move to Done) adds the open-steps one, which get_task never shows
  * for a task that is already Done.
@@ -764,6 +787,8 @@ export function taskResult(
     /** The call a runner passed on, when it was one (ToolContext's `passedOn`). */
     passedOn?: PassedOnCall | undefined;
     captureHint?: boolean;
+    /** Asks for the step at which the user picks, when a Mockup first task's plan has none; set_plan always does. */
+    pickHint?: boolean;
     /** The caller is starting work: the result says how to link its own session or thread, by this label. */
     selfLink?: string;
   } = {},
@@ -793,6 +818,7 @@ export function taskResult(
         labelsInUse: services.labels.usage(),
         modelHint: true,
         captureHint: Boolean(passedOn),
+        pickHint: true,
         sailHint: startPlannedOn(services, task.projectId, task.parent?.id ?? null),
         deliveryHint: delivery,
         progress,
@@ -808,6 +834,7 @@ export function taskResult(
         ticketSystems,
         trustedBots,
         ...(opts.captureHint && passedOn ? { captureHint: true } : {}),
+        pickHint: opts.pickHint ?? false,
       });
   return textResult(`${headline}\n\n${body}`);
 }

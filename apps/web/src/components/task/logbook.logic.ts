@@ -43,6 +43,9 @@ const FIELD_LABEL: Record<string, string> = {
   operationModels: "Sail models",
   prReviewers: "PR reviewers",
   sail: "Sail flag",
+  // One choice on the board, stored as two flags.
+  autoMerge: "Check with me setting",
+  mockupFirst: "Check with me setting",
 };
 const FINDING_STATUS_LABEL: Record<string, string> = { fixed: "fixed", wont_fix: "won't fix" };
 const LINK_KIND_LABEL: Record<string, string> = {
@@ -198,7 +201,7 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
     }
     case "updated": {
       const fields = Array.isArray(p.fields) ? p.fields.filter((f): f is string => typeof f === "string") : [];
-      const names = fields.map((f) => FIELD_LABEL[f] ?? f);
+      const names = [...new Set(fields.map((f) => FIELD_LABEL[f] ?? f))];
       return line("edit", names.length ? `edited the ${names.join(", ")}` : "edited the task");
     }
     case "labels_changed": {

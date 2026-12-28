@@ -831,11 +831,16 @@ export const TaskSummary = z.object({
    * task's PR into the default branch.
    */
   autoMerge: z.boolean().nullable(),
+  /**
+   * True when its agent makes a mockup and waits for the user's pick before it builds. Never on with `autoMerge`: read
+   * the two with `checkChoice`. Optional: a copy from before it existed has none.
+   */
+  mockupFirst: z.boolean().optional(),
   /** True shows the task in the priority lane above every project; always false for an epic. */
   priority: z.boolean(),
   /**
    * A manual task: one for people to track, which agents and Sail leave alone. It needs no plan, never gets a
-   * review round or hand-off, and can't be flagged for Sail or auto-merge. Always false for an epic.
+   * review round or hand-off, and can't be flagged for Sail, auto-merge or a mockup first. Always false for an epic.
    */
   manual: z.boolean(),
   /** Optional due date, `YYYY-MM-DD` with no time or timezone; null for none. */
@@ -1110,6 +1115,8 @@ export const CreateTaskInput = z
     sail: z.boolean().nullable().optional(),
     /** The auto-merge flag: null or omitted is Default (off). */
     autoMerge: z.boolean().nullable().optional(),
+    /** True makes its agent show a mockup first; not with `autoMerge: true`. Defaults to false. */
+    mockupFirst: z.boolean().optional(),
     /** True puts the task in the priority lane. Defaults to false. */
     priority: z.boolean().optional(),
     /** The branch the task starts from and goes into, which exists already; null or omitted follows its epic, then its project. */
@@ -1157,13 +1164,15 @@ export const UpdateTaskInput = z.object({
   operationModels: TaskOperationModelsInput.nullable().optional(),
   /** null is Default: Start planned tasks never starts the task. */
   sail: z.boolean().nullable().optional(),
-  /** null is Default: merge_task_pr refuses to merge the task's PR, as for false. */
+  /** null is Default: merge_task_pr refuses to merge the task's PR, as for false. True turns `mockupFirst` off. */
   autoMerge: z.boolean().nullable().optional(),
+  /** True makes its agent show a mockup first, and turns `autoMerge` off. */
+  mockupFirst: z.boolean().optional(),
   /** True puts the task in the priority lane above every project; false takes it out. */
   priority: z.boolean().optional(),
   /** As on create; null follows its epic, then its project. Only the user changes it once the task has started. */
   targetBranch: TargetBranchName.nullable().optional(),
-  /** True makes it a manual task, clearing its Sail and auto-merge flags; false makes it a code task again. */
+  /** True makes it a manual task, clearing its Sail, auto-merge and mockup flags; false makes it a code task again. */
   manual: z.boolean().optional(),
   /** null clears it. */
   dueDate: DueDate.nullable().optional(),

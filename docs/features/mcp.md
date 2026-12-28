@@ -83,7 +83,7 @@ A task says which board it is on: `get_task` has a **Board** line ([Results](#re
 | `tools/machines.ts` | `list_machines`: the connected machines, whether each is online and ready, what it has running and which tasks it holds, and the user's note on it (read-only; see [Machines](#machines)) |
 | `tools/plans.ts`   | `set_plan`, `update_plan`, `add_steps`, `update_step`                                                   |
 | `tools/links.ts`   | `link` (PR URL, ticket key or URL, URL, a T3 thread `{environmentId, threadId}` or bare thread ID, or the agent's own session, with the `launch` token the board's first message gave it, if any; idempotent), `unlink` (a link's URL, ticket key or id) |
-| `tools/merge.ts`   | `merge_task_pr`: merges a task flagged for auto-merge's PR into the default branch (see [github-prs.md](github-prs.md#merge_task_pr)) |
+| `tools/merge.ts`   | `merge_task_pr`: merges the PR of a task that never checks with the user into the default branch (see [github-prs.md](github-prs.md#merge_task_pr)) |
 | `tools/reviews.ts` | `start_review`, `submit_review`, `resolve_finding` (see [local-review.md](local-review.md))             |
 | `tools/transcripts.ts` | `get_session_transcript`: a condensed, redacted, paged transcript of a Claude Code session linked to the task (read-only; see [agent-sessions.md](agent-sessions.md#transcripts)) |
 | `tools/threads.ts` | `start_task_thread`, `message_task_thread`: a T3 Code thread or CLI session for a task on its machine, in an epic or not (see [epics.md](epics.md#t3-code-threads)) |
@@ -161,10 +161,14 @@ task, `null` to follow the project's and then the board's ([local-review.md](loc
 Agents set it only when the user asks. When one is in effect, the review loop text that `move_task` and `start_review`
 return says which model to start the reviewer on.
 
-`add_to_backlog`, `create_task` and `update_task` take `autoMerge: "default" | "on" | "off"` (stored as null, 1 or 0),
-which lets `merge_task_pr` merge the task's PR into the default branch. Agents set it only when the user says so; the server can't enforce that
-([why](../decisions/0008-autopilot-engine.md)).
-`get_task` shows an "Auto-merge:" line when it is set, and under it why Sail isn't merging the task's open PR
+`add_to_backlog`, `create_task` and `update_task` take `checkWithUser: "never" | "before_merge" | "mockup_first"`
+([Check with me](task-lifecycle.md#check-with-me)). `never` lets `merge_task_pr` merge the task's PR into the default branch.
+Agents set it only when the user says so; the server can't enforce that ([why](../decisions/0008-autopilot-engine.md)).
+They also still take `autoMerge: "default" | "on" | "off"`, which skills installed before `checkWithUser` name; a call that
+passes both and contradicts itself is refused (`checkValue` in `mcp/shared.ts`).
+`get_task` shows a "Check with the user:" line (`checkLine`), with what a Mockup first task's agent does at the pick, or
+that the pick is made. While such a task's plan has no step for it, `get_task`, `set_plan` and `update_plan` end with
+**Missing step for the user's pick** (`pickStepHint`, by `PICK_WORDS`), until the task is in Review. For `never` it says why Sail isn't merging the task's open PR
 (`TaskDetail.notMerging`, [sail.md](sail.md#why-merge-it-isnt-merging)); for a switch that is off it adds that only the user can
 change it and that `merge_task_pr` doesn't need it, and where only a merge by hand would do (`orElse`) that this is the
 user's to do. An epic can't have it. `merge_task_pr` also refuses while

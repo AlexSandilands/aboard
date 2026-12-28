@@ -1360,7 +1360,7 @@ via: "nudge" | "t3" | "headless" }`.
 agent and is off until switched on. It was Merge into epic branch, and keeps that key. Three targets, by where the task goes ([target
 branches](github-prs.md#target-branches)): **Into epic
 branches**, always on with it, for epics with integration delivery ([epics](epics.md#delivery)); **into a target branch**
-of the task's own or its project's, always on with it, for tasks flagged for auto-merge; and **Into main**
+of the task's own or its project's, always on with it, for tasks that never [check with the user](task-lifecycle.md#check-with-me); and **Into main**
 (`intoMain`, the one setting, essential, default off) for flagged tasks that go into the repository's default branch. Its detail in Settings → Automations explains integration branches and gives each target a sentence, its gate and an example
 (`MergeTargets.tsx`; its counts are board-wide, from `mergeTargets.logic.ts`).
 
@@ -1399,7 +1399,7 @@ of the task's own or its project's, always on with it, for tasks flagged for aut
 - **Why merge it isn't merging.** `whyNotMerging` (`automations/whyNotMerging.ts`) answers for one task what these
   checks only act on: null, or a reason, the switch behind it, and `orElse` when only
   the user merging by hand would do as it stands (the web says so; `get_task` tells the agent to leave that to the user). It is `TaskDetail.notMerging`, worked out with the
-  detail, and shown under **Sail may merge it**, on the PR's row and by `get_task`. Only for a task with `autoMerge` on and an open or
+  detail, and shown under **Check with me**, on the PR's row and by `get_task`. Only for a task with `autoMerge` on and an open or
   draft PR, and, as those merge with no flag, for one in Review that goes into its epic's branch and whose PRs are all another repository's (`inOtherRepository`). In order: what no switch would help with (`yours`, the PR's base being gone or another than the task's target included), then
   the switches (Sail paused, the automation off, paused by itself, Into main off for a task that goes into the default branch, Preview;
   the reason says when it is the project's or the epic's own setting, which wins over the one for all projects), then `wait`'s reason, then what earlier tries at this head left (an approval GitHub asked for, an API rate limit Sail waits out by itself, a merge that failed). For a task whose epic
@@ -1500,12 +1500,12 @@ picked for each look), which keeps its own limits ([Cortex](cortex.md#work-witho
 - **When.** Every `everyMinutes` (default 30, 5 to 1440) from local midnight (`latestMinutesSlot`), per project it's
   on in (`epicScope: false`: it has no task). Only the latest slot counts, so downtime catches up once, and switching it
   on runs the current slot at once. The dedupe key is `orchestrate:<projectId>:<local slot stamp>`. A project with
-  nothing to look at gets no run: it needs an unarchived task In Progress, in Review flagged for auto-merge, in Review
+  nothing to look at gets no run: it needs an unarchived task In Progress, in Review that never checks with the user, in Review
   with a PR stalled on review threads (`isStalledPr`: open, checks passing, mergeable, not approved, and a thread
-  whose newest comment isn't the account's; flagged for auto-merge or not, and not while a T3 thread on the task is
+  whose newest comment isn't the account's; whether or not Sail may merge it, and not while a T3 thread on the task is
   working or a Claude Code session on it is busy, since Orchestrate would only leave it alone), or under
-  Needs attention (a failed Start planned run included), leaving out tasks waiting on the user (an `agent_request` or
-  a thread asking for input). So an idle project, or one whose work all waits on the user, costs nothing. One run at a time per project: while one is queued or
+  Needs attention (a failed Start planned run included), leaving out tasks waiting on the user (an `agent_request`,
+  a thread asking for input, or a [Mockup first](task-lifecycle.md#check-with-me) task stopped for the pick). So an idle project, or one whose work all waits on the user, costs nothing. One run at a time per project: while one is queued or
   running, `check` returns nothing for it and the latest slot runs once it ends. The rule is
   `orchestrateNeedsLooking` in contracts, so the board's lane pill reads it the same way. `nextMinutesSlot` gives the
   next slot (local midnight when the step doesn't fit in what is left of the day; it steps past wall times a DST change
@@ -1559,7 +1559,7 @@ picked for each look), which keeps its own limits ([Cortex](cortex.md#work-witho
   `machine_status` ([below](#work-on-another-machine)), bound to its project, with its writes recorded as `orchestrate`), and its **host slice**, the project's pull
   requests and CI read through the board's git host (`pr_status`, `pr_checks`, `pr_files`, `pr_diff`, `pr_comments`,
   `ci_run`, `ci_log` and `ci_rerun`, which reruns a failed CI run once after the board's own checks). No other board
-  tool is served, so it can't create or flag a task for auto-merge, link a PR, mark review findings away, merge, or
+  tool is served, so it can't create a task or set when one checks with the user, link a PR, mark review findings away, merge, or
   move, close, archive or delete tasks; `start_task_thread` isn't served either: a T3 thread started directly would
   skip Sail's cap, which a session it asks for goes through. `mcp.test.ts` checks every
   registered tool is in a run's set or on the list no untrusted run is ever served. It never starts a Planned task: that is Start planned's, under its
@@ -1568,7 +1568,7 @@ picked for each look), which keeps its own limits ([Cortex](cortex.md#work-witho
   [agent defaults](#agent-defaults) unless set) are its own run's options. It always runs headless: its **Sessions it
   starts: Runner** field (`runner`, the board's agent default unless set) is only the sessions'.
 - **Merging.** Never (#127): `merge_task_pr` is always denied, and the prompt tells it to list the Review tasks whose
-  PR looks ready, saying which are flagged for auto-merge, and leave merging to Merge ready PRs. Its old **May merge**
+  PR looks ready, saying which never check with the user, and leave merging to Merge ready PRs. Its old **May merge**
   setting is gone: migration `043_merge_ready_prs` switched Merge ready PRs on with Into main wherever Orchestrate was
   on with May merge (see [Merge ready PRs](../guide/sail.md#merge-ready-prs) above), and dropped the stored values.
 - <a id="work-on-another-machine"></a>**Work on another machine** (#411). The server's tasks run on connected machines,

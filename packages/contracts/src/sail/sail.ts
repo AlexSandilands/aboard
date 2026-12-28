@@ -5,6 +5,7 @@ import { T3RuntimeMode } from "../providers/t3Launch.ts";
 import { SAIL_FIX_PRS, SAIL_REVIEW_PRS, FIX_GAVE_UP_KEY_PREFIX, parseTaskPrRunKey } from "../reviews/prReview.ts";
 import { repoPrKeyPrefixOf } from "../reviews/repoPrReview.ts";
 import { isLegacySailSessionName } from "../legacyNames.ts";
+import { waitsForPick } from "../checkWithUser.ts";
 import { isStalledPr } from "../reviews/prThreads.ts";
 import { RETRIED_PREFIX, isRetried, unretiredKey } from "./runKeys.ts";
 import type { TaskSummary } from "../schemas.ts";
@@ -733,13 +734,16 @@ const agentAtWork = (links: TaskSummary["links"]): boolean =>
  * stops counting once every thread ends with the user's (or Sail's) reply, and doesn't count while a thread or
  * session on the task is at work (Fix PRs answering it, say), when Orchestrate would only leave it alone. Planned tasks are Start planned's to
  * start, so they count only once flagged. Manual tasks are the user's, so they never count. A project with none of
- * these is idle: its slots don't run.
+ * these is idle: its slots don't run. A Mockup first task stopped for the user's pick waits on them too, also once they
+ * dismissed its request.
  */
 export const orchestrateNeedsLooking = (
-  t: Pick<TaskSummary, "archivedAt" | "status" | "attention" | "autoMerge" | "manual" | "links">,
+  t: Pick<TaskSummary, "archivedAt" | "status" | "attention" | "autoMerge" | "manual" | "links"> &
+    Partial<Pick<TaskSummary, "mockupFirst" | "currentStep">>,
 ): boolean =>
   t.archivedAt === null &&
   !t.manual &&
+  !waitsForPick(t) &&
   t.status !== "done" &&
   !t.attention.some((a) => WAITING_ON_USER.has(a.kind)) &&
   (t.status === "in_progress" ||

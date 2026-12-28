@@ -1,11 +1,18 @@
-import { needsApproval, type CloseTaskInput, type TaskStatus, type TaskSummary } from "@repo/contracts";
+import {
+  CHECK_CHOICES,
+  checkFlags,
+  needsApproval,
+  type CloseTaskInput,
+  type TaskStatus,
+  type TaskSummary,
+} from "@repo/contracts";
 
 import type { PickResolution } from "~/components/task/CloseTaskDialog";
 import { copyToClipboard } from "~/components/task/InlineInput";
 import { toastManager } from "~/components/ui/toast";
 import { moveUpdate, sailUpdate } from "~/components/task/automation.logic";
 import { useEditLabels, useMoveTask, useResolveTask, useUpdateTask } from "~/state/mutations";
-import { bulkMove, bulkSummary, referenceList, type BulkMove } from "./bulkMenu.logic";
+import { bulkMove, bulkSummary, referenceList, type BulkCheck, type BulkMove } from "./bulkMenu.logic";
 
 /** Runs `fn` on every task at once and counts how many the server took. */
 async function runAll<T>(tasks: readonly T[], fn: (task: T) => Promise<unknown>) {
@@ -50,7 +57,7 @@ export function useBulkActions() {
     );
   };
 
-  // Off clears Sail and auto-merge to Default, which behaves the same and keeps the panel reading "Default".
+  // Off clears Sail to Default, which behaves the same and keeps the panel reading "Default".
   const setSail = async (tasks: readonly TaskSummary[], on: boolean) => {
     let unapproved = 0;
     const { ok, failed } = await runAll(tasks, async (t) => {
@@ -65,11 +72,12 @@ export function useBulkActions() {
     );
   };
 
-  const setAutoMerge = async (tasks: readonly TaskSummary[], on: boolean) => {
-    const { ok, failed } = await runAll(tasks, (t) => updateTask({ id: t.id, autoMerge: on ? true : null }));
+  const setCheck = async ({ choice, change, refused, why }: BulkCheck) => {
+    const { ok, failed } = await runAll(change, (t) => updateTask({ id: t.id, ...checkFlags(choice) }));
+    const counts = { ok, skipped: refused.length, failed };
     toast(
-      bulkSummary((n) => `Turned auto-merge ${on ? "on" : "off"} for ${n}`, { ok, failed }),
-      { ok, failed },
+      bulkSummary((n) => `Set ${n} to check with you: ${CHECK_CHOICES[choice].label}`, counts, why),
+      counts,
     );
   };
 
@@ -125,7 +133,7 @@ export function useBulkActions() {
     move,
     setPriority,
     setSail,
-    setAutoMerge,
+    setCheck,
     setAutoReview,
     archive,
     setLabel,

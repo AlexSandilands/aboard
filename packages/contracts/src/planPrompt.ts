@@ -2,6 +2,7 @@ import { taskLabel } from "./taskNumbers.ts";
 import { z } from "zod";
 import { BRAND } from "./brand.ts";
 import { onBoardServer, RUN_MCP_NAME } from "./access/connectors.ts";
+import { checkPlanLine, type CheckFields } from "./checkWithUser.ts";
 import type { PlanSkillRef } from "./reviews/reviews.ts";
 import type { Project, TaskSummary } from "./schemas.ts";
 import { SELF_LINK_RULES, sessionLinkLine, t3ThreadLinkLine } from "./selfLink.ts";
@@ -32,13 +33,30 @@ labels. Don't implement anything.
    A step only the user can do (open a desktop app window, install or sign in to a tool, try something by
    hand) stops an unattended Sail run when it reaches it: settle it while planning if you can, otherwise
    put it last, after the PR step, as a check for the user. A Screen capture step isn't one; the agent takes
-   it in a browser. A choice later steps build on (a UI direction from a mockup, say) can't go last: publish
-   the mockup and get the user's pick while planning, and put the pick and the mockup link in the plan context.
+   it in a browser. A choice later steps build on (a UI direction from a mockup, say) can't go last: set the task
+   to Mockup first (below), or, when the user is there and wants to settle it now, publish the mockup and get their
+   pick while planning, and put the pick and the mockup link in the plan context.
    Don't limit a plan ("only change X") out of habit: the implementing agent fixes small, related problems as it
    goes. Limit it only when there is a reason, and write the reason next to the limit. Don't fix what you find
    while researching. A small or related problem goes in the plan as a step, unless it is large, risky (a migration,
    security, what Sail may do by itself) or about something else: log that with \`add_to_backlog\`, after checking
    with \`list_tasks\` that no task covers it already (\`add_note\` there instead).
+
+## When it checks with the user
+
+\`get_task\` says when the task stops for the user, on its **Check with the user** line. When it says they haven't
+chosen, ask them with your other questions, and set the answer with
+\`update_task(task, checkWithUser: "never" | "before_merge" | "mockup_first")\`, never on your own. Recommend Mockup
+first when the look or the layout is still open. A task whose epic has its own branch goes into that without them,
+so ask there only about a mockup. Plan each one as it is set:
+
+- **Never:** its pull request may merge without them, so no step may wait for them. Settle every question now, and
+  leave out checks by the user.
+- **Before it merges:** they look at the pull request and merge it. A check only they can do goes last, after the PR
+  step.
+- **Mockup first:** the plan starts with a Mockup phase whose last step is "The user picks a version". Don't get the
+  pick while planning. Outline the build in the plan context only: the agent adds its steps after the pick, in the
+  same session. So the suggested tier is the one the build needs. The mockup gets no review or PR step.
 
 ## UI tasks need a screen capture step
 
@@ -89,7 +107,8 @@ Once the user agrees to a task's plan:
    When the work belongs on a branch that exists already, such as \`develop\` or a release branch, set it with
    \`update_task(task, targetBranch)\`, not in the plan's text. Leave it alone where \`get_task\` already names that branch.
 4. If it is in Backlog, \`move_task(task, "planned")\`. A task already in progress without a plan stays where it is.
-5. If the result says the Sail flag isn't set, ask the user whether to flag the task (one question can
+5. If the user said when the task checks with them, \`update_task(task, checkWithUser)\`.
+6. If the result says the Sail flag isn't set, ask the user whether to flag the task (one question can
    cover a whole set), and set it with \`update_task(task, sail: "on" | "off")\` only once they answer.
    Never set it on your own.
 
@@ -99,11 +118,11 @@ with \`add_to_backlog\` (or make an epic with \`create_epic\`).
 
 ## Finishing
 
-End with a table of every task: its plan in a line, tier, labels, Sail flag and status, and anything
+End with a table of every task: its plan in a line, tier, labels, when it checks with the user, Sail flag and status, and anything
 left undecided. Add an \`add_note\` to any task you couldn't finish planning, saying where it got to.
 `;
 
-type PlanTaskRef = Pick<TaskSummary, "id" | "number" | "title">;
+type PlanTaskRef = Pick<TaskSummary, "id" | "number" | "title"> & CheckFields;
 
 export interface PlanTasksPromptInput {
   project: Pick<Project, "id" | "title">;
@@ -150,7 +169,10 @@ export function planTasksPrompt({
     `Let's plan ${tasks.length === 1 ? "a task" : `${tasks.length} tasks`} in the ${project.title} project on the ${BRAND.id} task board together.`,
     `Board: ${origin}/`,
     "",
-    ...tasks.map((task) => `- ${taskLabel(task)} "${task.title}": get_task("${task.id}")`),
+    ...tasks.map((task) => {
+      const check = checkPlanLine(task);
+      return `- ${taskLabel(task)} "${task.title}": get_task("${task.id}")${check ? `. ${check}` : ""}`;
+    }),
     "",
     `Read each with get_task ${onBoardServer(mcpName)}, then shape a plan for each with me and save it. Don't implement anything.`,
     "",

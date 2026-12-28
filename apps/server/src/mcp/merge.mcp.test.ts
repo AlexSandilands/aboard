@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { clockTime, NO_CHECKS_WAIT_MS } from "@repo/contracts";
+import { checkChoice, checkFlags, clockTime, MOCKUP_FIRST_WORK, NO_CHECKS_WAIT_MS, PICK_STEP } from "@repo/contracts";
 import { createFakeGithub, fakePr, type FakePr } from "../test/fakeGithub.ts";
 import { createFakeGithubApp } from "../test/fakeGithubApp.ts";
 import { createTestHarness } from "../test/harness.ts";
@@ -56,7 +56,7 @@ describe("merge_task_pr", () => {
   };
 
   /** A task in Review with PR #7 linked and polled as GitHub has it, auto-merge set as given. */
-  const reviewTask = async (opts: { autoMerge?: boolean | null; pr?: Partial<FakePr> } = {}) => {
+  const reviewTask = async (opts: { autoMerge?: boolean | null; mockupFirst?: boolean; pr?: Partial<FakePr> } = {}) => {
     const s = h.services;
     gh.prs.set("o/r#7", fakePr(opts.pr));
     const project = s.projects.list()[0] ?? s.projects.create({ title: "Alpha", repository: "github.com/o/r" });
@@ -66,6 +66,7 @@ describe("merge_task_pr", () => {
       plan: { phases: [{ title: "Do", steps: [{ title: "It", status: "done" }] }] },
       links: [{ value: PR_URL }],
       ...(opts.autoMerge !== undefined ? { autoMerge: opts.autoMerge } : {}),
+      ...(opts.mockupFirst ? { mockupFirst: true } : {}),
     });
     s.tasks.update(task.id, { autoReview: false }, "user");
     s.tasks.move(task.id, { status: "review" }, "agent");
@@ -309,12 +310,12 @@ describe("merge_task_pr", () => {
     expect(merges()).toEqual([]);
   });
 
-  it("refuses unless the user turned auto-merge on for the task", async () => {
-    for (const autoMerge of [undefined, null, false]) {
-      const task = await reviewTask(autoMerge === undefined ? {} : { autoMerge });
+  it("refuses unless the task never checks with the user", async () => {
+    for (const choice of [{}, checkFlags("before_merge"), checkFlags("mockup_first")]) {
+      const task = await reviewTask(choice);
       const result = await call("merge_task_pr", { task: `#${task.number}` });
       expect(result.isError).toBe(true);
-      expect(result.text).toContain("auto-merge isn't on for this task");
+      expect(result.text).toContain("this task checks with the user before it merges");
       expect(h.services.tasks.summary(task.id).status).toBe("review");
     }
     expect(merges()).toEqual([]);
@@ -541,11 +542,83 @@ describe("merge_task_pr", () => {
     expect(merges()).toEqual([]);
   });
 
-  it("sets the flag over MCP and shows it in the task", async () => {
+  it("sets when a task checks with the user over MCP, and shows it in the task", async () => {
     const created = await call("add_to_backlog", { title: "Flag me", repository: "github.com/acme/proj" });
     const ref = /#(\d+)/.exec(created.text)![0];
-    expect((await call("update_task", { task: ref, autoMerge: "on" })).text).toContain("Auto-merge: on");
-    expect((await call("update_task", { task: ref, autoMerge: "off" })).text).toContain("Auto-merge: off");
-    expect((await call("update_task", { task: ref, autoMerge: "default" })).text).not.toContain("Auto-merge:");
+    const set = async (args: Record<string, unknown>) => (await call("update_task", { task: ref, ...args })).text;
+    const line = (text: string) => /^Check with the user: .*$/m.exec(text)?.[0];
+    expect(line((await call("get_task", { task: ref })).text)).toContain("the user hasn't chosen");
+    expect(line(await set({ checkWithUser: "never" }))).toMatch(/: never\. merge_task_pr/);
+    expect(line(await set({ checkWithUser: "mockup_first" }))).toContain(MOCKUP_FIRST_WORK);
+    expect(line(await set({ checkWithUser: "before_merge" }))).toBe(
+      "Check with the user: before it merges. They look at its PR and merge it",
+    );
+    // Skills installed before it name autoMerge.
+    expect(line(await set({ autoMerge: "on" }))).toContain(": never.");
+    expect(line(await set({ autoMerge: "off" }))).toContain(": before it merges. ");
+    expect(line(await set({ autoMerge: "default" }))).toContain("the user hasn't chosen");
+    expect(line(await set({ checkWithUser: "never", autoMerge: "on" }))).toContain(": never.");
+    // A call that says two different things changes nothing.
+    expect(await set({ checkWithUser: "mockup_first", autoMerge: "on" })).toContain("say different things");
+    expect(await set({ checkWithUser: "never", autoMerge: "off" })).toContain("say different things");
+    expect(line((await call("get_task", { task: ref })).text)).toContain(": never.");
+  });
+
+  it("takes the choice as a task is made, and refuses it for an epic and a task for a person", async () => {
+    const repository = "github.com/acme/proj";
+    const made = await call("create_task", {
+      title: "Draw it",
+      repository,
+      phases: [{ title: "Build", steps: [{ title: "Build it" }] }],
+      checkWithUser: "mockup_first",
+    });
+    expect(made.text).toContain("Check with the user: mockup first.");
+    expect((await call("add_to_backlog", { title: "Later", repository, checkWithUser: "never" })).isError).toBe(false);
+    expect(h.services.tasks.summaries().map((t) => [t.title, checkChoice(t)])).toEqual(
+      expect.arrayContaining([
+        ["Draw it", "mockup_first"],
+        ["Later", "never"],
+      ]),
+    );
+    const person = await call("add_to_backlog", {
+      title: "Call",
+      repository,
+      manual: true,
+      checkWithUser: "mockup_first",
+    });
+    expect(person.text).toContain("make it a code task first");
+    const epic = /#\d+/.exec((await call("create_epic", { title: "Shop", repository })).text)![0];
+    for (const checkWithUser of ["never", "before_merge", "mockup_first"]) {
+      expect((await call("update_task", { task: epic, checkWithUser })).isError).toBe(true);
+    }
+  });
+
+  it("asks for the step at which the user picks while a Mockup first task's plan has none", async () => {
+    const repository = "github.com/acme/proj";
+    const HINT = "Missing step for the user's pick:";
+    const plan = (...titles: string[]) => [{ title: "Mockup", steps: titles.map((title) => ({ title })) }];
+    const made = await call("create_task", {
+      title: "Draw it",
+      repository,
+      phases: plan("Draw three versions"),
+      checkWithUser: "mockup_first",
+    });
+    expect(made.text).toContain(HINT);
+    const task = /#\d+/.exec(made.text)![0];
+    expect((await call("get_task", { task })).text).toContain(HINT);
+    expect((await call("update_plan", { task, phases: [{ phase: "1", title: "Mock it up" }] })).text).toContain(HINT);
+    // Said while planning, not at every step.
+    expect((await call("update_step", { task, step: "1.1", status: "in_progress" })).text).not.toContain(HINT);
+    await call("move_task", { task, status: "review" });
+    expect((await call("get_task", { task })).text).not.toContain(HINT);
+    await call("move_task", { task, status: "in_progress" });
+
+    const set = await call("set_plan", { task, phases: plan("Draw", PICK_STEP), allowDeletes: true });
+    expect(set.text).not.toContain(HINT);
+    // Once they have picked, the text says to build it rather than to stop.
+    const picked = await call("update_step", { task, step: "1.2", status: "done" });
+    expect(picked.text).toContain("The pick is made");
+    expect(picked.text).not.toContain(MOCKUP_FIRST_WORK);
+    expect((await call("update_task", { task, checkWithUser: "never", planContext: "x" })).text).not.toContain(HINT);
   });
 });

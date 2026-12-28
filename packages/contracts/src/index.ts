@@ -36,6 +36,7 @@ export * from "./releases.ts";
 export * from "./cortexUpdate.ts";
 export * from "./insiders.ts";
 export * from "./handoff.ts";
+export * from "./checkWithUser.ts";
 export * from "./customHandoffs.ts";
 export * from "./providers/t3Launch.ts";
 export * from "./providers/agentModels.ts";

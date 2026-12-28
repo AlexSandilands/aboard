@@ -64,6 +64,8 @@ export interface TaskRecord {
   sail: boolean | null;
   /** Auto-merge flag: null is Default, which, like false, never lets merge_task_pr merge the task's PR. */
   autoMerge: boolean | null;
+  /** Its agent shows a mockup and waits for the user's pick first. Never on with `autoMerge`. */
+  mockupFirst: boolean;
   /** Shows in the priority lane above every project. */
   priority: boolean;
   /** A task for people to track, which agents and Sail leave alone. */
@@ -152,6 +154,7 @@ interface TaskRow {
   operation_models_json: string | null;
   sail: number | null;
   auto_merge: number | null;
+  mockup_first: number;
   priority: number;
   manual: number;
   due_date: string | null;
@@ -202,6 +205,7 @@ const toRecord = (r: TaskRow): TaskRecord => ({
   operationModels: readTaskOperationModels(parseJson(r.operation_models_json)),
   sail: r.sail === null ? null : r.sail !== 0,
   autoMerge: r.auto_merge === null ? null : r.auto_merge !== 0,
+  mockupFirst: r.mockup_first !== 0,
   priority: r.priority !== 0,
   manual: r.manual !== 0,
   dueDate: r.due_date,
@@ -254,6 +258,7 @@ const toRow = (t: TaskRecord): TaskRow => ({
   operation_models_json: Object.keys(t.operationModels).length ? JSON.stringify(t.operationModels) : null,
   sail: t.sail === null ? null : t.sail ? 1 : 0,
   auto_merge: t.autoMerge === null ? null : t.autoMerge ? 1 : 0,
+  mockup_first: t.mockupFirst ? 1 : 0,
   priority: t.priority ? 1 : 0,
   manual: t.manual ? 1 : 0,
   due_date: t.dueDate,

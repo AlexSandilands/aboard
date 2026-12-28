@@ -24,6 +24,7 @@ import {
   type TaskSummary,
   RUN_HERE,
   ANY_MACHINE,
+  isCheckChosen,
   isPickedByBoard,
   machineListOf,
   machineListPhrase,
@@ -63,12 +64,16 @@ const EPIC_SAIL_MESSAGE = "An epic isn't started by Sail; flag its tasks instead
 const EPIC_DUE_DATE_MESSAGE = "An epic has no due date; set it on its tasks instead";
 const EPIC_PRIORITY_MESSAGE = "An epic has no card to put in the priority lane; mark its tasks instead";
 const EPIC_AUTO_MERGE_MESSAGE = "An epic has no pull request of its own to merge; flag its tasks instead";
+const EPIC_MOCKUP_MESSAGE = "An epic has no work of its own to show a mockup of; set it on its tasks instead";
 const EPIC_MANUAL_MESSAGE = "An epic can't be a manual task; mark its tasks instead";
 const EPIC_TARGET_MESSAGE =
   "An epic has no target branch of its own; choose the branch it is delivered through, or set one on its tasks";
 const MANUAL_TARGET_MESSAGE = "A manual task has no work to go into a branch; make it a code task first";
 const MANUAL_SAIL_MESSAGE = "A manual task is for people, so Sail never starts it; make it a code task first";
 const MANUAL_AUTO_MERGE_MESSAGE = "A manual task has no pull request to merge; make it a code task first";
+const MANUAL_MOCKUP_MESSAGE = "A manual task has no agent to make a mockup; make it a code task first";
+const MOCKUP_OR_MERGE_MESSAGE =
+  "A task that shows a mockup first doesn't merge without the user: set one of autoMerge and mockupFirst, not both";
 
 /** Case-insensitive text match over title, description, "#number", ticket keys and labels. */
 export function matchesQuery({ record, summary }: AssembledTask, query: string): boolean {
@@ -595,10 +600,13 @@ export function createTasksService(
         if (kind === "epic" && input.sail != null) throw new AppError("VALIDATION", EPIC_SAIL_MESSAGE);
         if (kind === "epic" && input.priority) throw new AppError("VALIDATION", EPIC_PRIORITY_MESSAGE);
         if (kind === "epic" && input.autoMerge != null) throw new AppError("VALIDATION", EPIC_AUTO_MERGE_MESSAGE);
+        if (kind === "epic" && input.mockupFirst) throw new AppError("VALIDATION", EPIC_MOCKUP_MESSAGE);
+        if (input.autoMerge && input.mockupFirst) throw new AppError("VALIDATION", MOCKUP_OR_MERGE_MESSAGE);
         if (kind === "epic" && input.manual) throw new AppError("VALIDATION", EPIC_MANUAL_MESSAGE);
         const manual = input.manual ?? false;
         if (manual && input.sail) throw new AppError("VALIDATION", MANUAL_SAIL_MESSAGE);
         if (manual && input.autoMerge) throw new AppError("VALIDATION", MANUAL_AUTO_MERGE_MESSAGE);
+        if (manual && input.mockupFirst) throw new AppError("VALIDATION", MANUAL_MOCKUP_MESSAGE);
         if (kind === "epic" && input.targetBranch) throw new AppError("VALIDATION", EPIC_TARGET_MESSAGE);
         if (manual && input.targetBranch) throw new AppError("VALIDATION", MANUAL_TARGET_MESSAGE);
         if (input.targetBranch) assertTargetBranch(repos, input.targetBranch, project.id, null);
@@ -661,6 +669,7 @@ export function createTasksService(
           // A manual task's explicit Off is the same as Default, and it can't be flagged On (refused above).
           sail: manual ? null : (input.sail ?? null),
           autoMerge: manual ? null : (input.autoMerge ?? null),
+          mockupFirst: input.mockupFirst ?? false,
           priority: input.priority ?? false,
           manual,
           dueDate: null,
@@ -745,8 +754,8 @@ export function createTasksService(
                     ? "it is a priority"
                     : task.dueDate
                       ? "it has a due date"
-                      : task.autoMerge !== null
-                        ? "it has an auto-merge flag"
+                      : isCheckChosen(task)
+                        ? "it says when it checks with the user"
                         : task.manual
                           ? "it is a manual task"
                           : task.targetBranch
@@ -818,6 +827,7 @@ export function createTasksService(
         const manual = input.manual ?? current.manual;
         if (manual && input.sail) throw new AppError("VALIDATION", MANUAL_SAIL_MESSAGE);
         if (manual && input.autoMerge) throw new AppError("VALIDATION", MANUAL_AUTO_MERGE_MESSAGE);
+        if (manual && input.mockupFirst) throw new AppError("VALIDATION", MANUAL_MOCKUP_MESSAGE);
         if (manual !== current.manual) {
           // Back to a code task outside Backlog, it would sit there with no plan, which the plan gate forbids.
           if (!manual && current.status !== "backlog" && repos.plans.countSteps(id) === 0) {
@@ -844,6 +854,10 @@ export function createTasksService(
             next.autoMerge = null;
             changed.push("autoMerge");
           }
+          if (manual && current.mockupFirst) {
+            next.mockupFirst = false;
+            changed.push("mockupFirst");
+          }
           if (manual) next.targetBranch = null;
         }
         if (current.kind === "epic" && input.sail != null) throw new AppError("VALIDATION", EPIC_SAIL_MESSAGE);
@@ -864,9 +878,21 @@ export function createTasksService(
         if (current.kind === "epic" && input.autoMerge != null) {
           throw new AppError("VALIDATION", EPIC_AUTO_MERGE_MESSAGE);
         }
-        if (input.autoMerge !== undefined && !manual && input.autoMerge !== current.autoMerge) {
-          next.autoMerge = input.autoMerge;
-          changed.push("autoMerge");
+        if (current.kind === "epic" && input.mockupFirst) throw new AppError("VALIDATION", EPIC_MOCKUP_MESSAGE);
+        if (input.autoMerge && input.mockupFirst) throw new AppError("VALIDATION", MOCKUP_OR_MERGE_MESSAGE);
+        if (!manual) {
+          // One choice stored as two flags (contracts checkWithUser.ts): setting either clears the other.
+          const autoMerge =
+            input.autoMerge === undefined && input.mockupFirst && current.autoMerge ? null : input.autoMerge;
+          if (autoMerge !== undefined && autoMerge !== current.autoMerge) {
+            next.autoMerge = autoMerge;
+            changed.push("autoMerge");
+          }
+          const mockupFirst = input.autoMerge ? false : input.mockupFirst;
+          if (mockupFirst !== undefined && mockupFirst !== current.mockupFirst) {
+            next.mockupFirst = mockupFirst;
+            changed.push("mockupFirst");
+          }
         }
         const movedProject = input.projectId !== undefined && input.projectId !== current.projectId;
         if (movedProject) {

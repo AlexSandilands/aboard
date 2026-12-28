@@ -1,6 +1,7 @@
 import type { TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  checkText,
   dontStartResult,
   fromText,
   looksOnOpen,
@@ -58,6 +59,16 @@ describe("the tasks it lists", () => {
     const merges = (over: Partial<TaskSummary>) => startRows([task(1, "v1", over)], {})[0]!.merges;
     expect(merges({})).toBe(false);
     expect(merges({ autoMerge: true })).toBe(true);
+  });
+
+  it("say when each checks with the owner", () => {
+    const text = (over: Partial<TaskSummary>) => checkText(startRows([task(1, "v1", over)], {})[0]!);
+    const inEpic = { integrationBranch: "epic/9-checkout" };
+    expect(text({})).toBe("Checks with you: before it merges");
+    expect(text({ autoMerge: true })).toBe("Checks with you: never");
+    expect(text({ mockupFirst: true })).toBe("Checks with you: mockup first");
+    expect(text(inEpic)).toBe("Checks with you: with the epic");
+    expect(text({ ...inEpic, mockupFirst: true })).toBe("Checks with you: mockup first, then with the epic");
   });
 
   it("say where each came from and runs", () => {

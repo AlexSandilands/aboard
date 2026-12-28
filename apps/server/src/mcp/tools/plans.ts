@@ -188,6 +188,7 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
         return taskResult(ctx, id, `Updated ${counts} in the plan.${batched ? `\n\n${batched}` : ""}`, {
           passedOn,
           captureHint: true,
+          pickHint: true,
         });
       }),
   );

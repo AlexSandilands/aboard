@@ -145,7 +145,7 @@ query and mapping are `githubSnapshot.ts`):
 | `reviewDecision`   | `approved`, `changes_requested`, `review_required`, or none                                        |
 | `mergeable`        | `mergeable`, `conflicting`, `unknown`                                                              |
 | `baseRef`          | The branch it merges into                                                                          |
-| `defaultBranch`    | The repository's default branch, to say when a PR of a task flagged for auto-merge goes into another one        |
+| `defaultBranch`    | The repository's default branch, to say when the PR of a task that never checks with the user goes into another one        |
 | `baseRefGone`      | `true` once the branch it goes into was deleted; otherwise absent                                  |
 | `mergedAt`         | When it merged, by the host                                                                        |
 | `tookWork`         | `true` when the merge took the task's work into the target the task had then ([Finishing on merge](#finishing-on-merge)); otherwise absent |
@@ -255,7 +255,7 @@ says that. With several pull requests, one row has the reason: the one it is abo
 Beside the name is its one action ([below](#merging)); the rest is in its … menu: the action that gave way, **Disable
 auto-merge**, dismissing its flag, **Refresh**, **Copy URL** and removing the link.
 
-An open PR with no checks on a task in Review that the board may merge (flagged **Auto-merge**, or in an epic with an
+An open PR with no checks on a task in Review that the board may merge (one that never [checks with the user](task-lifecycle.md#check-with-me), or in an epic with an
 integration branch) says "No checks yet, passes at 16:02" until a check reports or the time passes (`useChecksWait`, over
 `shownChecksWait` in contracts). Its tooltip says why [the merge waits](sail.md#automations).
 
@@ -402,22 +402,22 @@ Sail's Merge ready PRs merges flagged tasks through the same `mergeTaskPr`, into
 only at the head it checked), one PR at a time per repository ([Sail](../guide/sail.md#merge-ready-prs)). The rules
 below are `autoMergeVerdict`, which both share.
 
-- **The flag.** `tasks.auto_merge`: null (Default) and 0 (Off) refuse, 1 (On) allows. Set in the REST task update
-  (`autoMerge`) or by an agent with `create_task` / `add_to_backlog` / `update_task` (`autoMerge: "default" | "on" | "off"`),
-  only once the user has said so. The server can't tell an agent from the user, so an agent could set On unasked; it is
-  trusted like the Sail flag, and the gate below limits the harm ([ADR 0008](../decisions/0008-autopilot-engine.md)). Epics can't have it. The task detail shows `Auto-merge:` when set, and the task panel's Sail section sets it (**Sail may merge it**).
+- **The flag.** `tasks.auto_merge`: null and 0 refuse, 1 allows. It is [Check with me](task-lifecycle.md#check-with-me) at
+  **Never**. Set in the REST task update (`autoMerge`) or by an agent with `create_task` / `add_to_backlog` / `update_task` (`checkWithUser: "never"`),
+  only once the user has said so. The server can't tell an agent from the user, so an agent could set it unasked; it is
+  trusted like the Sail flag, and the gate below limits the harm ([ADR 0008](../decisions/0008-autopilot-engine.md)). Epics can't have it. The task detail says it on its `Check with the user:` line, and the task panel's Sail section sets it (**Check with me**).
 - **The Merge button needs no flag.** `POST /api/links/:id/merge` (the PR row's Merge, `integrations.mergePr`) is a
-  person's click on that PR, so it doesn't ask for auto-merge, or for the target: the flag is the user's leave for agents and Sail to merge
+  person's click on that PR, so it doesn't ask for the flag, or for the target: the flag is the user's leave for agents and Sail to merge
   without one. The guard lets only the owner at a browser send it (`OWNERS_WRITES`, a page of the server with `local`
   sign-in): an agent's credential gets a 403, so agents merge only through `merge_task_pr`. `mergeTaskPr` judges the task again after asking the host what
   the account may do, and once more (`stillAllowed`) immediately before each merge request is sent: the host runs it
   after its token is in hand, for each method it tries and for the resend after GitHub refuses a cached token
-  (`beforeSend` in `githubApi.ts`), so switching auto-merge off, the task gaining another PR or something starting work
+  (`beforeSend` in `githubApi.ts`), so changing Check with me, the task gaining another PR or something starting work
   on it while any answer is on its way stops the merge. The host's answer on what the account may do is about one PR at
   one head into one base: both later judgements require that same PR, head and base, so a PR that replaced it, or a
   new head, is judged afresh by the next call rather than merged on the old answer.
 - **Refused** (a `VALIDATION` error with the reason, `autoMergeVerdict` and `mergeTaskPr` in `integrations/git/mergeTaskPr.ts`) for an epic, a
-  task without the flag On, a task in an epic delivered through an integration branch (Sail merges those), a
+  task without the flag, a task in an epic delivered through an integration branch (Sail merges those), a
   task with no PR, or more than one, not merged or closed, a PR from a fork, a PR into another branch than the task's target, a PR whose base is gone or is another open task's own branch, and whenever `notMergeable`
   ([Sail's gate](../guide/sail.md#merge-ready-prs)) gives a reason: a task the user hasn't approved ([Cortex](cortex.md#approval)), a PR of another repository than the project's, or a project with none (`inOtherRepository`), not in Review, PR not open or a draft,
   local review going or blocking/major findings open, a Review PRs or Fix PRs run going, Review PRs (when on) not

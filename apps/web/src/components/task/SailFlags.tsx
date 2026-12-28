@@ -1,4 +1,6 @@
 import {
+  CHECK_CHOICES,
+  checkChoice,
   overrideValue,
   SAIL_MERGE_EPIC_PRS,
   type ModelChoice,
@@ -15,13 +17,14 @@ import { Switch } from "~/components/ui/switch";
 import { useEditPrReviewers, useUpdateTask } from "~/state/mutations";
 import { useBoardProject, useSettings, useSettingsSelect } from "~/state/queries";
 import { cn } from "~/lib/utils";
-import { automationUpdate, MAY_FLAGS, mayState, type AutomationChange } from "./automation.logic";
+import { automationUpdate, mayState, type AutomationChange } from "./automation.logic";
 import { gateNotice } from "~/components/sail/gate.logic";
 import { PartHeading, QUIET_CONTROL, SettingRow, valueInk, WarningLine } from "~/components/shared/OneRow";
+import { CHECK_WITH_ME, CHECK_WITH_ME_INFO, CheckWithMeSelect } from "./CheckWithMe";
 import { PrReviewersControl } from "./PrReviewersControl";
 import { TaskOperationPicker } from "./TaskOperationPicker";
 
-/** Where each switch that keeps "merge it" from merging is changed. */
+/** Where each switch that keeps a task from merging by itself is changed. */
 const NOT_MERGING_SETTINGS: Record<NonNullable<NotMerging["setting"]>, { label: string; target: string }> = {
   pause_sail: { label: "Open Pause Sail", target: "sail.automations.pause-sail" },
   merge_ready_prs: { label: "Open Merge ready PRs", target: `sail.automations.${SAIL_MERGE_EPIC_PRS}` },
@@ -47,8 +50,8 @@ const OPERATION_ROWS: ReadonlyArray<{ op: TaskOperationId; label: string; hint: 
 ];
 
 /**
- * What Sail may do with this task: a switch each for starting and merging it, with how it stands on this task under it,
- * then who does the work. Nearly every task takes that from Sail, so it is one folded line that says so, which opens
+ * What Sail may do with this task: a switch for starting it, and when it checks with the user, each with how it stands on
+ * this task under it, then who does the work. Nearly every task takes that from Sail, so it is one folded line that says so, which opens
  * by itself where the task picks its own. Auto-review and the reviewer model are in Local review; Priority and For a
  * person are in Properties. Only tasks have these, so an epic leaves them out, and so does a task for a person: Sail,
  * review and merge don't apply to it.
@@ -69,29 +72,32 @@ export function SailFlags({ task }: { task: TaskDetail }) {
   const approval = notice && !notice.needed ? notice.go : null;
   return (
     <>
-      {MAY_FLAGS.map(({ flag, label, hint }) => (
-        <SettingRow
-          key={flag}
-          name={label}
-          info={hint}
-          detail={
-            flag === "start" ? (
-              approval
-            ) : task.notMerging ? (
-              <WarningLine>
-                <NotMergingText notMerging={task.notMerging} />
-              </WarningLine>
-            ) : null
-          }
-        >
-          <Switch
-            size="sm"
-            checked={may[flag]}
-            aria-label={label}
-            onCheckedChange={(on) => change({ setting: "may", flag, on })}
-          />
-        </SettingRow>
-      ))}
+      <SettingRow
+        name="Sail may start it"
+        info="Start planned tasks may start this task once it is planned"
+        detail={approval}
+      >
+        <Switch
+          size="sm"
+          checked={may.start}
+          aria-label="Sail may start it"
+          onCheckedChange={(on) => change({ setting: "may", flag: "start", on })}
+        />
+      </SettingRow>
+      <SettingRow
+        name={CHECK_WITH_ME}
+        info={CHECK_WITH_ME_INFO}
+        detail={CHECK_CHOICES[checkChoice(task)].hint}
+        below={
+          task.notMerging ? (
+            <WarningLine>
+              <NotMergingText notMerging={task.notMerging} />
+            </WarningLine>
+          ) : null
+        }
+      >
+        <CheckWithMeSelect task={task} onChange={(check) => change({ setting: "check", choice: check })} />
+      </SettingRow>
       <PartHeading
         title="Reviewers and models"
         open={open}

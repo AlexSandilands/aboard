@@ -511,7 +511,7 @@ Tasks that were on the server before it had approvals count as approved.
 Tell your agent in chat which tasks Sail may start. It turns Sail on for them, and the board asks you once for all of
 them: a notification, and one row at the top of **Needs attention**, on your computer or your phone. Both open **Start these tasks?**.
 
-- Each task is ticked, with where it came from, the machine it runs on, and whether Sail may merge it or you do. Click a title to read the
+- Each task is ticked, with where it came from, the machine it runs on, and when it [checks with you](using-the-board.md#check-with-me). Click a title to read the
   task first.
 - **Start 19 tasks** says yes to the ticked ones as you see them there. Sail then starts them as it has room, if
   [Start planned tasks](sail.md#start-planned-tasks) is on for them.

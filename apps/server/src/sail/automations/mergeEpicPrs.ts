@@ -296,7 +296,7 @@ type MergeReadyConfig = z.infer<typeof schema>;
  *   to Done, which unblocks what waits on it. It also opens a draft PR from the branch into the default branch once a
  *   task has merged, links it on the epic, and keeps its description listing the tasks. It never merges that PR.
  * - Into a target branch somebody named for the task or its project (contracts' `taskTarget`), always on with it: tasks
- *   the user flagged for auto-merge, through merge_task_pr's own rules and merge (mergeIntoMain.ts), one PR at a time per
+ *   set to never check with the user (`autoMerge`), through merge_task_pr's own rules and merge (mergeIntoMain.ts), one PR at a time per
  *   repository.
  * - Into main, with `intoMain` on (off by default): the same for tasks that go into the repository's default branch,
  *   whether nobody named a branch or somebody named that one.
@@ -305,7 +305,7 @@ export const mergeEpicPrs = defineAutomation({
   key: SAIL_MERGE_EPIC_PRS,
   title: "Merge ready PRs",
   description:
-    "Merges a task's PR once it's reviewed, green and mergeable: into its epic's branch when the epic has one, and for tasks you flagged Auto-merge, into their target branch, or into main if you switch that on.",
+    "Merges a task's PR once it's reviewed, green and mergeable: into its epic's branch when the epic has one, and for tasks that never check with you, into their target branch, or into main if you switch that on.",
   needsAgent: false,
   needsRepo: true,
   group: "prs",
@@ -316,8 +316,8 @@ export const mergeEpicPrs = defineAutomation({
       label: "Into main",
       kind: "boolean",
       tier: "essential",
-      help: "Only tasks flagged Auto-merge. Off by default.",
-      info: "Also merges the PRs of tasks flagged Auto-merge into main, the default branch, once they're ready, one at a time per repository. Off: only epic branches, and other target branches somebody set. A task whose target branch is main needs this on too.",
+      help: "Only tasks that never check with you. Off by default.",
+      info: "Also merges the PRs of tasks whose Check with me is Never into main, the default branch, once they're ready, one at a time per repository. Off: only epic branches, and other target branches somebody set. A task whose target branch is main needs this on too.",
     },
   ],
   defaults: { intoMain: false } satisfies MergeReadyConfig,
