@@ -404,6 +404,10 @@ fieldset{border:0;margin:0 0 1.25rem;padding:0;display:grid;gap:.6rem}
 @media (max-width:44rem){.first-run-grid{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.choice{transition:none}}`;
 
+/** Whether `page` says that no server answers, or isn't there yet: it is over once one runs. The others are the user's. */
+export const waitsForServer = (page: ShellPage): boolean =>
+  page.kind === "cortex-starting" || page.kind === "cortex-stopped" || page.kind === "unreachable";
+
 /** A whole page, as a `data:` URL the window loads. Its look follows the shell's light or dark theme. */
 export function shellPageUrl(page: ShellPage, productName: string): string {
   const { title, text, detail, buttons, notice, choices, form, busy } = shellPageContent(page);

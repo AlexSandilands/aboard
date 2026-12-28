@@ -299,7 +299,7 @@ export function standing(machine: Machine, problems: readonly MachineProblem[]):
   const running = machine.agentsAtWork ?? 0;
   if (running > 0) return { state: "working", line: `${agents(running)} running` };
   if (isUpdating(machine)) return { state: "ready", line: "Updating…" };
-  if (machine.heldForUpdate) return { state: "resting", line: "Waits for the update" };
+  if (machine.heldForUpdate) return { state: "resting", line: "Waits to restart" };
   if (machine.takesWork === "no") return { state: "resting", line: "No new work" };
   return { state: "ready", line: machine.takesWork === "picked" ? "Only picked tasks" : "Ready" };
 }

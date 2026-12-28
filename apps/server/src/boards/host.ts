@@ -1236,9 +1236,9 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       },
       refusal: () =>
         host.serverMoves?.leaving() || host.serverMoves?.receiver.waiting()
-          ? "The server is moving to or from another host. Finish that first."
+          ? { why: "The server is moving to or from another host. Finish that first.", passes: false }
           : host.bringing?.underWay()
-            ? "Boards are being brought in. Wait until that has finished."
+            ? { why: "Boards are being brought in. Wait until that has finished.", passes: true }
             : null,
       tell: ({ from, to, why, cameBack, dataLeft, at }) => {
         const board = host.readable().find((b) => b.id === host.defaultId());

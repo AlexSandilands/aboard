@@ -6,12 +6,16 @@ import {
   machineListValue,
   DEVICES_PATH,
   FLEET_CHANGES_PATH,
+  RUNNER_HOLD_PATH,
+  RunnerHoldReply,
+  SAIL_MERGE_EPIC_PRS,
   SAIL_REVIEW_PRS,
   SAIL_START_PLANNED,
   type AddDeviceResult,
   type Machine,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import type { AppContext } from "../app.ts";
 import type { Config } from "../config.ts";
 import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
@@ -21,6 +25,7 @@ import { withoutProcesses } from "../test/harness.ts";
 import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
 import { machineRoom } from "../sail/capacity.ts";
 import { machineAgentsFull } from "../sail/limits.ts";
+import { defineAutomation } from "../sail/types.ts";
 import { asOwner } from "../test/signIn.ts";
 import { ownersTask, projectOnMachine } from "../test/tasks.ts";
 import { asRequester } from "../services/requester.ts";
@@ -114,6 +119,114 @@ describe("what a machine asks", () => {
 });
 
 describe("a machine of a server with several boards", { timeout: 30_000 }, () => {
+  it("starts nothing for any board while its app waits to hand it over, and goes on when that is over", async () => {
+    const server = await start({});
+    const side = (await server.boards!.create({ name: "Side", color: 3 })).id;
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const held = () => [server.ctx, boardCtx(server, side)].map((ctx) => machinesOn(ctx)[0]?.heldForUpdate);
+    await until(() => expect(machinesOn(boardCtx(server, side))[0]?.connection).toBe("connected"));
+    expect(held()).toEqual([false, false]);
+
+    const hold = (method: string) => ownFetch(`${runner.url}${RUNNER_HOLD_PATH}`, { method });
+    const res = await hold("PUT");
+    expect(RunnerHoldReply.parse(await res.json())).toEqual({ work: 0, agents: 0, updating: false });
+    // Another server would cut its own update off.
+    for (const [state, updating] of [
+      ["waiting", true],
+      ["downloading", true],
+      ["restarting", true],
+      ["failed", false],
+    ] as const) {
+      const { updater } = runner.ctx.integrations.runnerHost;
+      const asked = vi.spyOn(updater, "state").mockReturnValue({ ...updater.state(), state });
+      expect(RunnerHoldReply.parse(await (await hold("PUT")).json()).updating).toBe(updating);
+      asked.mockRestore();
+    }
+    await until(() => expect(held()).toEqual([true, true]));
+    // Cortex's own hold on it, for an update, neither ends this one nor is ended by it.
+    const host = server.boards as BoardHost;
+    const { machines } = host.scope(host.defaultId());
+    machines.holdForUpdate(machinesOn(server.ctx)[0]!.id);
+    expect((await hold("DELETE")).status).toBe(204);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(held()).toEqual([true, true]);
+    machines.holdForUpdate(null);
+    expect(held()).toEqual([false, false]);
+
+    // Nobody renews it: the app that asked is gone.
+    runner.ctx.outward!.hold(300);
+    await until(() => expect(held()).toEqual([true, true]));
+    await until(() => expect(held()).toEqual([false, false]));
+  });
+
+  it("makes nothing itself while its own computer is held, and goes on when it is let go", async () => {
+    let own: string | null = null;
+    const due = new Set<string>();
+    const made: string[] = [];
+    // As Merge ready PRs: Cortex makes these itself.
+    const merges = defineAutomation({
+      key: SAIL_MERGE_EPIC_PRS,
+      title: "Merges",
+      description: "Merges.",
+      needsAgent: false,
+      schema: z.object({}),
+      fields: [],
+      defaults: {},
+      check: ({ projects }) =>
+        projects.flatMap(({ project }) =>
+          [...due].map((key) => ({ dedupeKey: key, summary: `merge ${key}`, projectId: project.id })),
+        ),
+      act: (candidate) => {
+        made.push(candidate.dedupeKey);
+        return {};
+      },
+    });
+    const server = await start(
+      { pollers: true },
+      { cortexOwnRunner: () => own, automations: [merges], sailDebounceMs: 5 },
+    );
+    const { sail, projects } = server.ctx.services;
+    asOwner(() => projects.create({ title: "App", repository: "github.com/acme/app" }));
+    asOwner(() => sail.setScope("board", null, SAIL_MERGE_EPIC_PRS, { mode: "on" }));
+    const merge = (key: string) => {
+      due.add(key);
+      sail.touch();
+    };
+    const runner = await start({ role: "runner" });
+    own = runner.ctx.instanceId;
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    const held = () => machinesOn(server.ctx)[0]?.heldForUpdate;
+    await until(() => expect(machinesOn(server.ctx)[0]?.connection).toBe("connected"));
+    merge("before");
+    await until(() => expect(made).toEqual(["before"]));
+
+    const hold = (method: string) => ownFetch(`${runner.url}${RUNNER_HOLD_PATH}`, { method });
+    await hold("PUT");
+    await until(() => expect(held()).toBe(true));
+    merge("meanwhile");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(made).toEqual(["before"]);
+    // Taken back in the app: what waited goes by itself.
+    await hold("DELETE");
+    await until(() => expect(made).toEqual(["before", "meanwhile"]));
+
+    // The app that asked is gone.
+    runner.ctx.outward!.hold(300);
+    await until(() => expect(held()).toBe(true));
+    merge("last");
+    await until(() => expect(made).toEqual(["before", "meanwhile", "last"]));
+    expect(held()).toBe(false);
+  });
+
   it("keeps a board whose store on a machine has a worktree with changes that aren't committed", async () => {
     const server = await start({});
     const side = (await server.boards!.create({ name: "Side", color: 3 })).id;

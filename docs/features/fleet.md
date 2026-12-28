@@ -209,7 +209,7 @@ the user's, with no root needed.
   another server answers on (its `server.json`) or has locked (`in-use.lock`, `dataFolder.ts`), which one that is busy does too.
 - **Never an older server on newer data.** The app updates by itself and the service by its runner, so the app can leave
   the data migrated further than the service knows. Cortex then doesn't start until the service is updated, and its log
-  says so (`unknownMigrations`).
+  says so (`dataIsNewer`, which looks at every board and at the list of them).
 - **This computer's Cortex** (`cortex`, [ADR 0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md))
   runs with `local` sign-in and this computer's runner inside it, on the runner's own data dir and port
   (`localCortexEnv` in contracts, `serviceConfigs().cortex`). So while it is switched on the `runner` part doesn't run on
@@ -259,6 +259,36 @@ installed and what is switched on answers.
 
 Windows has no service; `service` says to run `<id>-server --cortex` (this computer's Cortex) or
 `<id>-server --runner` by hand.
+
+#### The app's switch
+
+The desktop app's **Keep this computer connected when the app is closed** ([desktop.md](desktop.md#when-the-app-is-closed),
+[ADR 0058](../decisions/0058-one-switch-moves-this-computer-between-the-app-and-the-service.md)) installs and switches this same
+service, through a command that isn't in the usage: `<id>-server keep-connected` (`osService/keepConnected.ts`), which the app runs
+from its own bundle with its folders in the environment. The last line it prints is a `KeepConnectedReply`.
+
+| Command                       | What it does                                                                                                                                       |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `can-on <part>`, `can-off`    | Says why it can't be switched, or nothing                                                                                                          |
+| `fetch <version>`             | Puts that [release](#the-release) in place, checked against its SHA-256, and links the user's command to it. One that is there and newer stays     |
+| `on <part> <launcher>`        | `service install` with that part, run by the release's own launcher and with the login shell's `PATH`. Puts the unit and switches back if it doesn't answer |
+| `off`                         | Switches both parts off and disables the unit, which stays installed, and returns once no server has the folders. Goes on as it was if that fails  |
+| `resume <part>`               | Starts the installed service again, when the app's own server didn't start after `off`                                                             |
+
+It refuses a service that is installed for other folders, as that is another machine, and to switch off one whose runner listens on
+another port than the app's, as the app then can't ask what runs there. Relative folders are made full first: the app's from where it was
+started, the service's from the user's home, where systemd starts it. `fetch` stops when the installed release doesn't say its version,
+as it may be newer. A step back that fails too is part of the reason it prints.
+
+#### Holding new work
+
+`PUT /api/hold` on the runner's own address holds new work off this machine for 30 seconds (`RUNNER_HOLD_MS`) and answers what
+still runs (`RunnerHoldReply`: everything a stop would cut short, the agents among it, and whether the runner is updating itself). The app asks again to go on, and
+`DELETE` ends it, so an app that died leaves nothing held. The runner says so to its Cortex at once in its heartbeat (`held`), and
+Cortex sends it nothing new, as it does to its own runner while it [waits to update itself](cortex.md#cortex-updating-itself):
+`heldForUpdate` on the machine, with the reason where a start is refused. Where this is the computer Cortex
+itself is on, Cortex's own Sail makes nothing there either, a merge say; it still starts tasks on other machines. **Takes new work** isn't changed. A Cortex from before this
+goes on sending work, and the app waits for that too.
 
 ### Logs
 
@@ -526,6 +556,8 @@ match dim. The funnel, off at first, takes them off it instead.
   ([transcripts](#sessions-usage-and-transcripts)); and **Can manage Cortex** for each desktop app signed in on that machine
   ([who can](cortex.md#who-can-manage-cortex)). The app says which runner it is beside and nothing checks it, so the row says
   that and names the device it changes. There is no row where no app is signed in.
+- **This computer**, in the desktop app on Linux and only on the machine it runs on: **Keep this computer connected when the app is
+  closed** ([desktop.md](desktop.md#when-the-app-is-closed)). It is the app's, not the board's.
 - **On this machine**: a line each for what is set elsewhere, its Providers and its [projects](#projects-on-a-machine), and
   its T3 Code, which opens the window that [connects it](#connecting-it-from-the-board).
 - **Remove…** asks first, and says the runner stays installed and how to remove it. This computer's own runner has none: it
@@ -3036,7 +3068,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | The board sends the checksum with the update request                   | It would have to fetch the checksums for the runner's platform first, and it adds no trust: same source                         |
 | Rolling back when the new release fails to start                       | Needs a launcher that outlives the server and a database snapshot, as T3 Code's has; the previous release stays on disk for now |
 | Syncing every setting to the runner                                    | Most are about the user's own computer (terminal, CLI paths); only what work on a task reads is sent                            |
-| A second runner program (the release's tarball) beside the desktop app | A second updater, service and version to keep in step on a machine already running the app                                      |
+| Always running the release's tarball beside the desktop app            | A second updater, service and version to keep in step; it is the user's choice instead (ADR 0058)                               |
 | Routing an agent by the MCP session it opened                          | The endpoint is stateless, and a T3 Code thread or a CLI session gives no hint of whose task it is beyond what it names         |
 
 ## Code map
@@ -3049,6 +3081,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/config.ts`                                                                          | `role`, from `--runner` or `brandEnv("ROLE")`; a runner has no `webDist`; `bind`                                                                   |
 | `apps/server/src/localRunner.ts`                                                                     | This computer's runner, inside the local Cortex's process                                                                                          |
 | `apps/server/src/osService/cli.ts`                                                                   | `service install`, `uninstall`, `status`, `runner` and `cortex` `on` and `off`                                                                     |
+| `apps/server/src/osService/keepConnected.ts` | `keep-connected`: the desktop app's switch between its own server and the service |
 | `apps/server/src/osService/joinHere.ts`                                                              | `join-here`: what `install-runner.sh --join` leaves to the release it downloaded                                                                   |
 | `apps/server/src/osService/supervisor.ts`, `switches.ts`                                             | The service's parts, and the file that switches them                                                                                               |
 | `apps/server/src/osService/definitions.ts`                                                           | The systemd unit and launchd plist                                                                                                                 |

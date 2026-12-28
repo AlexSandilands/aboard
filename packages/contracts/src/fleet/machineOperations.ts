@@ -74,8 +74,8 @@ export interface MachineOperationSpec<Args extends z.ZodType = z.ZodType> {
    */
   agent?: true;
   /**
-   * Taken by a machine that starts nothing new until Cortex has updated itself (ADR 0057): only for a short look, which
-   * changes nothing there, holds the update up for a moment and loses nothing when cut off.
+   * Taken by a machine that starts nothing new until its server has restarted (ADRs 0057, 0058): only for a short look,
+   * which changes nothing there, holds the restart up for a moment and loses nothing when cut off.
    */
   whileUpdating?: true;
 }

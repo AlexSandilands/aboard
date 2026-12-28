@@ -229,6 +229,35 @@ export const DesktopUseThisComputerResult = z.discriminatedUnion("outcome", [
 ]);
 export type DesktopUseThisComputerResult = z.infer<typeof DesktopUseThisComputerResult>;
 
+/**
+ * Keep this computer connected when the app is closed (docs/features/desktop.md#when-the-app-is-closed, ADR 0058): whether
+ * the background service runs this computer's server, or the app does.
+ */
+export const DesktopKeepConnected = z.object({
+  on: z.boolean(),
+  /** This computer runs Cortex itself, so that stays on too, for every device that uses it. */
+  cortexHere: z.boolean(),
+  /** The switch being made. It can be taken back until `switching`, when servers stop and start. */
+  change: z
+    .object({
+      to: z.boolean(),
+      stage: z.enum(["downloading", "waiting", "switching"]),
+      /** While waiting: everything that has to finish first, and the agents among it. */
+      work: z.number(),
+      agents: z.number(),
+      /** While waiting: what Cortex itself is in the middle of, in a sentence, where it is here. */
+      busy: z.string().nullable(),
+    })
+    .nullable(),
+  /** Why it can't be switched now, in a sentence. */
+  refusal: z.string().nullable(),
+  /** The last try, when it failed. It changed nothing, unless `stopped`: this computer's server didn't start again either. */
+  failed: z.object({ to: z.boolean(), why: z.string(), stopped: z.boolean() }).nullable(),
+  /** Set while the service ends when the user logs out: what to run once, with a password, so that it doesn't. */
+  lingerCommand: z.string().nullable(),
+});
+export type DesktopKeepConnected = z.infer<typeof DesktopKeepConnected>;
+
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 /** The parts of a WHATWG URL read here; contracts are built without the DOM's or Node's types. */
@@ -339,6 +368,15 @@ export interface DesktopBridge {
    * user first in a dialog of its own that names the Cortex, and joins only that address, whatever the page says.
    */
   useThisComputer?(code: string): Promise<DesktopUseThisComputerResult>;
+  /** Null where the app can't offer it: not on Linux, or a build from source. */
+  getKeepConnected?(): Promise<DesktopKeepConnected | null>;
+  /**
+   * Starts switching it, and returns; `getKeepConnected` says how it goes. The app asks the user first, in a dialog of
+   * its own, before it turns it on.
+   */
+  setKeepConnected?(on: boolean): void;
+  /** Takes back a switch that is still downloading or waiting. */
+  cancelKeepConnected?(): void;
   /** When the page got as far as each stage of its start, for the app's `start.log`. Sent once the board shows. */
   reportStart?(times: DesktopStartTimes): void;
 }

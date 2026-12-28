@@ -1,15 +1,19 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { SERVER_MOVED_FILE, SERVICE_SWITCHES_FILE, ServiceMovedNotice, ServiceSwitches } from "@repo/contracts";
+import { BRAND, SERVER_MOVED_FILE, SERVICE_SWITCHES_FILE, ServiceMovedNotice, ServiceSwitches } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../config.ts";
 import { SERVER_DB_FILE } from "../boards/onDisk.ts";
+import { dataFolderInUse } from "../dataFolder.ts";
 import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
 import { startServer, type RunningServer } from "../server.ts";
 import type { ServerMoveHooks } from "../serverMoves/index.ts";
+import { git } from "../test/gitRepo.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
+import { asOwner } from "../test/signIn.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { createSupervisor, type SupervisorDeps } from "./supervisor.ts";
 import { writeSwitches } from "./switches.ts";
@@ -164,6 +168,63 @@ describe("the background service", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     );
     await app.close();
     await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), START_WAIT);
+  });
+
+  // Keep this computer connected when the app is closed (ADR 0058): on, off and on again.
+  it("goes back and forth between the app and the service as the same machine", async () => {
+    const { supervisor, cortex, set } = service({ runner: false });
+    await supervisor.start();
+    const machineOf = async (server: RunningServer) => {
+      await vi.waitFor(
+        () => expect(server.ctx.integrations.fleet.list().machines.map((m) => m.connection)).toEqual(["connected"]),
+        START_WAIT,
+      );
+      const [machine] = server.ctx.integrations.fleet.list().machines;
+      return machine!;
+    };
+    const startApp = async () => {
+      const app = await startServer(
+        cortex,
+        withoutProcesses({ log: { info() {}, warn() {} }, runnerHost: { outward: { fileCheckMs: 20 } } }),
+      );
+      cleanups.push(() => app.close());
+      return app;
+    };
+
+    let app = await startApp();
+    const { id, instanceId } = await machineOf(app);
+    const { projects, tasks, fleet } = app.ctx.services;
+    asOwner(() => fleet.update(id, { name: "Workbench" }));
+    const folder = realpathSync.native(mkdtempSync(join(tmpdir(), `${BRAND.id}-folder-`)));
+    cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
+    git(folder, "init", "--quiet");
+    git(folder, "remote", "add", "origin", "git@github.com:acme/shop.git");
+    const project = projects.create({ title: "Shop", repository: "github.com/acme/shop" });
+    await app.ctx.integrations.machineProjects.set(id, project.id, folder);
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const task = asOwner(() => tasks.create({ projectId: project.id, title: "Fix the basket", plan }));
+    await app.ctx.integrations.fleetSync.handOver(task.id, id, "user");
+
+    const isTheSame = async (server: RunningServer) => {
+      expect(await machineOf(server)).toMatchObject({ id, instanceId, name: "Workbench" });
+      const { integrations, services } = server.ctx;
+      expect(services.devices.list().filter((device) => device.kind === "runner")).toHaveLength(1);
+      expect(services.holds.get(task.id)?.machineId).toBe(id);
+      await vi.waitFor(
+        async () => expect(await integrations.machineProjects.view(id)).toMatchObject({ projects: [{ path: folder }] }),
+        START_WAIT,
+      );
+    };
+    for (let round = 0; round < 2; round++) {
+      await app.close();
+      set({ runner: true, cortex: true });
+      await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), START_WAIT);
+      await isTheSame(supervisor.cortex()!);
+      set({ runner: false, cortex: false, now: ["runner", "cortex"] });
+      await vi.waitFor(() => expect(dataFolderInUse(cortex.homeDir)).toBe(false), START_WAIT);
+      app = await startApp();
+      await isTheSame(app);
+    }
   });
 
   it("lets a part's runs end before it stops it, unless told to stop now", async () => {

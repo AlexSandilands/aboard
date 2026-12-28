@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { BRAND, SERVER_LAUNCHER_NAME, SYSTEMD_UNIT, brandEnv } from "@repo/contracts";
 import { app, utilityProcess } from "electron";
 import { withEnv, type ManagedServer } from "./localServer.logic.ts";
-import { serviceRuns, startService } from "./service.ts";
+import { serviceRuns, serviceStopped, startService } from "./service.ts";
 import { LogTail, isOwnHealth } from "./shell.logic.ts";
 
 export interface BoardServer {
@@ -65,6 +65,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function connectServer(options: ServerOptions): Promise<BoardServer> {
   const { port, role, servicePart, name } = options.server;
   const url = `http://127.0.0.1:${port}`;
+  // Its server still answers while it stops: attached to, it would be gone a moment later.
+  if (!options.attachOnly) await serviceStopped();
   const fromService = !options.attachOnly && serviceRuns(servicePart);
   const attached: BoardServer = { url, owned: false, fromService, stop: async () => {} };
 
@@ -210,6 +212,8 @@ export function runBundleCommand(
   args: string[],
   env: Record<string, string | undefined>,
   timeoutMs = COMMAND_TIMEOUT_MS,
+  /** Ends it early, with SIGTERM. */
+  signal?: AbortSignal,
 ): Promise<BundleCommandResult> {
   const child = utilityProcess.fork(bundle, args, {
     serviceName: `${BRAND.name} ${args[0] ?? "command"}`,
@@ -227,9 +231,13 @@ export function runBundleCommand(
     ),
   );
   return new Promise((resolve) => {
-    const timer = setTimeout(() => child.kill(), timeoutMs);
+    const end = () => child.kill();
+    const timer = setTimeout(end, timeoutMs);
+    if (signal?.aborted) end();
+    signal?.addEventListener("abort", end, { once: true });
     child.once("exit", async (code) => {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", end);
       await Promise.race([streamsClosed, sleep(1000)]);
       resolve({ code, output: output.trim() });
     });

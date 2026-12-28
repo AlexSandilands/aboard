@@ -18,6 +18,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+  CORTEX_BUSY_PATH,
+  type CortexBusyReply,
   BOARD_FILES_PATH,
   BOARD_FILE_LEFT_OUT_HEADER,
   BOARD_FILE_MAX_BYTES,
@@ -1161,10 +1163,16 @@ describe("bringing the old folder's boards into a Cortex on this computer", { ti
     expect(move.status).toBeGreaterThanOrEqual(400);
     expect(main.services.tasks.resolveId(task.id)).toBe(task.id);
 
+    // Nor does the desktop app hand this Cortex to the background service then.
+    const busy = async () =>
+      (await (await browser.request(`${mainPath}${CORTEX_BUSY_PATH}`)).json()) as CortexBusyReply;
+    expect((await busy()).busy).toMatchObject({ why: expect.stringContaining("being brought in"), passes: true });
+
     fail(new Error("the disk is full"));
     await expect(bringing).rejects.toThrow("the disk is full");
     expect(host.store.boards.get(held)).toBeNull();
     expect(host.bringing!.underWay()).toBe(false);
+    expect(await busy()).toEqual({ busy: null, work: 0 });
     expect(main.services.tasks.resolveId(task.id)).toBe(task.id);
   });
 

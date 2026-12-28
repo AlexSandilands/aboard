@@ -103,6 +103,11 @@ export interface Outward {
    * server gave none. A start grant asked over one holds only while it is still this.
    */
   epoch(): number | null;
+  /**
+   * Asks the server for no new work on this machine for the next `ms`, or takes that back with null (ADR 0058). Said at
+   * once, and again as each connection opens.
+   */
+  hold(ms: number | null): void;
   /** The board ended it: connects to no board from here on. */
   forget(): void;
   /** Ended on this machine: forgets the board and hangs up at once. */
@@ -185,6 +190,10 @@ export function createOutward(deps: OutwardDeps): Outward {
   const held = new Set<Held>();
   /** When the last try failed, and whether the server turned this machine down then. */
   let failed: { at: number; refused: boolean } | null = null;
+  /** While the machine wants no new work (`hold`). */
+  let holding: NodeJS.Timeout | null = null;
+  /** Sends a heartbeat now, over the connection that is let in. */
+  let beatNow = () => {};
   /** When a call last started a try in a long outage. */
   let lateTryAt = -Infinity;
 
@@ -362,9 +371,17 @@ export function createOutward(deps: OutwardDeps): Outward {
     const say = () => {
       if (ws.readyState !== ws.OPEN) return;
       const load = deps.load?.() ?? null;
-      ws.send(encodeFrame({ type: "heartbeat", status: "ready", ...(load ? { load } : {}) } satisfies MachineFrame));
+      ws.send(
+        encodeFrame({
+          type: "heartbeat",
+          status: "ready",
+          ...(load ? { load } : {}),
+          ...(holding ? { held: true } : {}),
+        } satisfies MachineFrame),
+      );
     };
     const tracked = () => track("heartbeat", say);
+    beatNow = tracked;
     tracked();
     const timer = setInterval(tracked, deps.heartbeatEveryMs ?? HEARTBEAT_EVERY_MS).unref();
     ws.once("close", () => clearInterval(timer));
@@ -549,6 +566,18 @@ export function createOutward(deps: OutwardDeps): Outward {
     callTerms: () => ({ connection: connections, answerMs: hold.answerMs, leastAskMs: hold.leastAskMs }),
     choosesBoard: () => asker?.choosesBoard ?? null,
     epoch: () => (live && live.ws.readyState === live.ws.OPEN && live.ws === socket ? live.epoch : null),
+    hold(ms) {
+      const was = holding !== null;
+      if (holding) clearTimeout(holding);
+      holding = null;
+      if (ms !== null) {
+        holding = setTimeout(() => {
+          holding = null;
+          beatNow();
+        }, ms).unref();
+      }
+      if (was !== (holding !== null)) beatNow();
+    },
     forget() {
       deps.file.remove();
       forgotten = true;
@@ -570,6 +599,7 @@ export function createOutward(deps: OutwardDeps): Outward {
       letGo(false);
       if (fileTimer) clearInterval(fileTimer);
       if (retryTimer) clearTimeout(retryTimer);
+      if (holding) clearTimeout(holding);
       socket?.terminate();
       socket = null;
     },

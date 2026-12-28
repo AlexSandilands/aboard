@@ -10,7 +10,7 @@ import { isNamedTarget, type TaskTarget } from "../delivery.ts";
 /**
  * `not-taking-work`: Takes new work is No for it. `offline`: not connected. `update`: too old. `not-set-up`: no folder for the project. `signed-out`: no agent works
  * there. `t3`: T3 Code, the only provider in use, can't start threads there. `no-provider`: the board uses none, so no
- * machine can start anything. `updating`: Cortex is about to update itself, and the machine is in its process.
+ * machine can start anything. `updating`: its server waits to restart, for an update of Cortex or to be handed over (ADRs 0057, 0058).
  */
 export type MachineWaitReason =
   | "not-taking-work"
@@ -50,9 +50,12 @@ export const otherMachinesFolder = (title: string): string =>
 export const needsUpdateForTarget = (name: string, branch: string | null): string =>
   `${name} needs an update first: it doesn't know target branches, so it could start work for ${branch} from the wrong branch`;
 
-/** Why this computer starts nothing while Cortex waits to update itself (ADR 0057). */
+/**
+ * Why a machine starts nothing for now: Cortex, whose process it is in, waits to update itself (ADR 0057), or the app
+ * there waits to hand it over to the background service or back (ADR 0058). Both start its server again.
+ */
 export const heldForUpdateReason = (name: string): string =>
-  `${name} starts nothing new until Cortex has updated itself`;
+  `${name} starts nothing new until its server has restarted, which waits for the work there to end`;
 
 /**
  * Why `machine` can't start a task now, or null when it can. With `project`, also whether that project has a folder

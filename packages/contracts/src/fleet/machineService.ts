@@ -58,6 +58,27 @@ export type ServiceSwitches = z.infer<typeof ServiceSwitches>;
 export const standaloneRunner = (switches: Pick<ServiceSwitches, "runner" | "cortex">): boolean =>
   switches.runner && !switches.cortex;
 
+/**
+ * The bundled server's command behind the desktop app's switch Keep this computer connected when the app is closed (ADR
+ * 0058, apps/server/src/osService/keepConnected.ts). Not in the usage: `service` is the user's own. The last line it
+ * prints is a `KeepConnectedReply`.
+ */
+export const KEEP_CONNECTED_COMMAND = "keep-connected";
+
+export const KeepConnectedReply = z.discriminatedUnion("ok", [
+  z.object({
+    ok: z.literal(true),
+    /** `fetch`: the launcher of the release that is in place, which the service is to run. */
+    launcher: z.string().optional(),
+  }),
+  z.object({
+    ok: z.literal(false),
+    /** In a sentence, for the page. */
+    why: z.string(),
+  }),
+]);
+export type KeepConnectedReply = z.infer<typeof KeepConnectedReply>;
+
 type Env = Record<string, string | undefined>;
 
 /**

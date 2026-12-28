@@ -121,7 +121,7 @@ export function createProjectChecks(deps: {
   const reachable = (project: Project) =>
     setUpOn(project).filter((m) => m.connection === "connected" && deps.fleet.can(m.id, "tasklessJobs") !== false);
 
-  /** One that starts nothing until Cortex has updated itself: a run nobody asked for waits, rather than fail there. */
+  /** One that starts nothing until its server has restarted: a run nobody asked for waits, rather than fail there. */
   const held = (machineId: string) => deps.services().fleet.heldForUpdate(machineId);
 
   const run = (machineId: string, project: Project): Promise<void> => {

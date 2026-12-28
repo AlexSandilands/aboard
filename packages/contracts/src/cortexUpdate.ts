@@ -31,6 +31,29 @@ export type CortexRelease = z.infer<typeof CortexRelease>;
 
 /** `GET /api/cortex-update`: `?insiders=1` counts pre-releases too, for a desktop app that takes them. */
 export const CORTEX_UPDATE_PATH = "/api/cortex-update";
+/**
+ * `GET`: what Cortex itself is in the middle of that a restart would cut off, for the desktop app that is about to hand it over
+ * (ADR 0058). What runs on this computer's machine is `RUNNER_HOLD_PATH`'s to say.
+ */
+export const CORTEX_BUSY_PATH = "/api/cortex-busy";
+export const CortexBusy = z.object({
+  /** In a sentence. */
+  why: z.string(),
+  /** Whether it ends by itself before long, so that it can be waited for. A server move takes its owner, and up to a week. */
+  passes: z.boolean(),
+});
+export type CortexBusy = z.infer<typeof CortexBusy>;
+export const CortexBusyReply = z.object({
+  /** Null when Cortex can stop. */
+  busy: CortexBusy.nullable(),
+  /**
+   * What runs on this computer or in Cortex itself, as an update waits for it. More than the runner knows of: Cortex merges and
+   * looks after pull requests by itself, and work may be on its way to the runner.
+   */
+  work: z.number().int().nonnegative(),
+});
+export type CortexBusyReply = z.infer<typeof CortexBusyReply>;
+
 /** Query strings are text; anything but `1` is not asked for. */
 export const CortexUpdateQuery = z.object({ insiders: z.string().optional() });
 /** How far an update of Cortex by itself is (ADR 0057). Once it restarts, only the page can say so: the server is away. */

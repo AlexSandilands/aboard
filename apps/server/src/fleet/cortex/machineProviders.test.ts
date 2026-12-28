@@ -273,7 +273,7 @@ describe("the settings Ask on Cortex", () => {
     net.sent.length = 0;
     const ask = (input: Parameters<typeof board.integrations.machineProviders.askSettings>[0]) =>
       board.integrations.machineProviders.askSettings(input);
-    const error = "engine starts nothing new until Cortex has updated itself.";
+    const error = "engine starts nothing new until its server has restarted, which waits for the work there to end.";
     expect(await ask(question)).toEqual({ ok: false, error });
     expect(await ask({ ...question, machineId: machine.id })).toEqual({ ok: false, error });
     expect(net.sent).toEqual([]);

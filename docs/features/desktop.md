@@ -60,7 +60,8 @@ versions before Cortex was the only server, reads as no choice, so the first run
   **Export the old boards to a file…**, a link in the In the cloud and Somewhere else cards, is for a Cortex there: it
   asks where to save, runs `old-boards export` from the bundle (`runBundleCommand`), which reads the folder and changes
   nothing, and shows the file on a page of its own with **Show the file**. The app never runs the old board server.
-- **Windows** has no background service, so the first run says this computer's server runs while the app is open.
+- **Windows** has no background service, so the first run says this computer's server runs while the app is open. On Linux the owner can
+  have it [go on without the app](#when-the-app-is-closed), in Settings.
 - **The background service.** Where it is installed (Linux), the choice is handed to it rather than run beside it, as
   two servers on the runner's home would leave Cortex without a runner (`serviceHandover`): This computer runs
   `service cortex on`, and Somewhere else, when the service runs this computer's Cortex, `service cortex off` and
@@ -364,6 +365,62 @@ its runner isn't running, with **Look again**. It goes once this computer is one
 that failed is cancelled at once. The join survives a restart: it is the runner's `connection.json` and the runner
 setting left on.
 
+### When the app is closed
+
+Quitting the app stops the server it started, so the computer is offline and, when it runs Cortex, so is the board. **Keep this
+computer connected when the app is closed** hands that server to the
+[background service](fleet.md#the-service), and back
+([ADR 0058](../decisions/0058-one-switch-moves-this-computer-between-the-app-and-the-service.md)). It is a section of its own,
+**This computer**, on this computer's page among the machines (`KeepConnectedSection.tsx`). The first run doesn't ask for it: where the server
+runs, and what becomes of the old boards, is enough for one page. It isn't
+one of the machine's settings, which are the board's: the app answers it, also while Cortex restarts.
+
+- **The same machine.** The app and the service run on the same folders, ports and settings, and the machine's id, credential,
+  folders and tasks are in there. Nothing joins or is copied, and the machine is listed once.
+- **Where it is offered** (`keepConnectedDeps.offered` in `main.ts`): Linux with systemd, in a packaged release for a
+  processor that has a server release. Anywhere else the page has no section.
+- **On is what the service does.** There is no setting: it is on when the installed service runs the part the app would
+  (`serviceRuns`), whoever installed it.
+
+Turning it on asks once, in a dialog of the app's own (`askInDialog`), as the page may be a Cortex elsewhere. Then the page shows
+the stage (`DesktopKeepConnected.change`):
+
+| Stage         | On                                                                                                  | Off                                                    |
+| ------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `downloading` | Puts the server release of the app's version in place, unless that or a newer one is there already  | -                                                      |
+| `waiting`     | Holds new work off this computer's runner and waits until nothing runs, with how much and **Cancel** | The same                                               |
+| `switching`   | Stops the app's server, starts the service with that part and attaches to it                        | Stops the service and, once it is gone, starts the app's |
+
+- **Waiting** asks the runner every 2 seconds with [`PUT /api/hold`](fleet.md#holding-new-work), and, where Cortex is here, Cortex
+  itself with `GET /api/cortex-busy`: `work`, what an update of Cortex waits for, as Cortex merges and looks after pull requests by itself
+  and work may be on its way to the runner; and `busy` (`CortexUpdater.busy`), such as boards being brought in. A server move, which its
+  owner has to finish, and an update of Cortex aren't waited for (`passes: false`): the switch fails with the reason, before the download
+  and with nothing held. Nor is an update of the runner by itself (`updating` in the runner's answer). It goes on after two looks in a row that find nothing, and looks once
+  more when it has its turn, right before anything stops (`keepConnected.ts`). Another choice of where the server runs, an update
+  of the app and a quit cancel it too; once servers are being stopped, a quit waits for the end.
+- **A failure puts back what was.** The app's own server starts again, or the service does, and the page says why (`failed`)
+  until the next try. When what ran before doesn't start again either (`failed.stopped`), the page says that this computer's server
+  isn't running, with both reasons, and to open the app again. A pop-up says it when that happens, or when the window is hidden.
+- **A refusal** (`refusal`) switches the switch off to clicks, with the reason: a service for another folder, which is another
+  machine, or another Cortex, whichever way it is switched; one whose runner listens on another port than the app asks, as the app couldn't tell what runs there; one that runs another part; an update of Cortex under way; data that a newer version used, as the service updates itself
+  and may be ahead of the app; or a server on the port that neither the app nor the service started.
+- **The app's own server refuses newer data** too (`refuseNewerData`), for an app opened after the service was removed by hand.
+- **Logging out.** systemd ends a user's services when they log out unless linger is on. The service turns it on where that needs
+  no password (`loginctl --no-ask-password`, so the system shows no dialog of its own). Else the switch works, and the page says it stays connected until you log out, with the command to run
+  (`lingerCommand`).
+- **Switched off outside the app**, with `<id>-server service … off` say: the app, attached to it, looks every 5 seconds
+  (`createServiceWatch`) and starts its own server once the service's no longer answers.
+
+What is done to the service, and how it is undone, is the bundle's `keep-connected` command
+([fleet.md](fleet.md#the-apps-switch)); the app only says when. The page reaches the app through three optional methods of the bridge,
+`getKeepConnected`, `setKeepConnected` and `cancelKeepConnected`, which answer only the board on screen. It asks once a second while
+something changes and every 3 seconds otherwise.
+
+**Trying the page.** A sandbox has no service and may not touch this computer's, so its shell shows no switch unless
+`brandEnv("KEEP_CONNECTED_DEMO")` is set: then it is the real switch over a made-up computer (`keepConnectedDemo.ts`), as in
+`<PREFIX>_KEEP_CONNECTED_DEMO=1 pnpm sandbox --desktop`. Instead of `1`, a comma-separated list says what goes otherwise: `busy`
+(the two tasks never finish), `bringing` (nor does Cortex bringing boards in), `fails`, `stopped` (fails, and no server starts again), `refused`, `until-logout`, `elsewhere` (Cortex isn't here) and `asks` (shows the dialog).
+
 ### Updates
 
 The packaged app updates itself from the project's GitHub releases (`apps/desktop/src/updater.ts`). It checks, downloads
@@ -552,6 +609,9 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
   and revoke, instead of a copy of the browser's ([ADR 0036](../decisions/0036-the-desktop-app-signs-in-through-the-browser.md)).
 - **Use this computer asks in a native dialog.** A Cortex page is a page from the internet; making this computer run
   its tasks must be the user's answer to the app, never something a page can do by itself.
+- **Closing the app is a choice of its own.** A program that runs while the app is closed is the user's to ask for, so the service
+  is off until they do, and what runs is never stopped for it
+  ([ADR 0058](../decisions/0058-one-switch-moves-this-computer-between-the-app-and-the-service.md)).
 - **Insiders is a switch in the one app, not a second app.** An rc is tested on the board it's for, with the user's
   real data; the cost is that a pre-release's migrations can't be undone, which the switch says.
 
@@ -575,6 +635,8 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | `apps/web/src/components/desktop/ReleaseNotesDialog.tsx`                      | The release notes dialog; `ReleaseNotesHost` opens it after an update                                                                                                          |
 | `apps/desktop/src/icon.ts`                                                    | Window, tray and menu icon images                                                                                                                                              |
 | `apps/desktop/src/server.ts`                                                  | `connectServer`: probe, attach, spawn, stop                                                                                                                                    |
+| `apps/desktop/src/keepConnected.ts`, `keepConnected.logic.ts`, `keepConnectedDemo.ts` | Keep this computer connected when the app is closed: its stages, cancel and rollback; what still runs, and a service switched off elsewhere (tested); the made-up computer of a sandbox |
+| `apps/web/src/components/settings/cortex/KeepConnectedSection.tsx`, `keepConnected.logic.ts` | Its section on this computer's page, and the words for each state |
 | `apps/desktop/src/service.ts`                                                 | Whether the machine's background service runs this computer's Cortex or runner, and starting it                                                                                |
 | `apps/desktop/src/shell.logic.ts`                                             | Pure helpers (tested): health check, navigation, log tail, update mode and state                                                                                               |
 | `apps/desktop/src/windowRecovery.ts`, `windowRecovery.logic.ts`, `windowLog.ts` | Reloading or asking when the window's page crashes or hangs, and `window.log` |

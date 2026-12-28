@@ -87,6 +87,9 @@ export const MachineFrame = z.discriminatedUnion("type", [
     type: z.literal("heartbeat"),
     status: z.literal("ready"),
     load: MachineLoad.optional().catch(undefined),
+    // `held`: it wants no new work for now, as its server is about to be handed over (ADR 0058). A board before it sends
+    // work all the same.
+    held: z.boolean().optional().catch(undefined),
   }),
   z.object({
     type: z.literal("response"),
@@ -122,6 +125,25 @@ export const servedOverConnection = (pathname: string): boolean => {
 
 /** `GET`, on the runner's local API: where it connects to and how that goes. */
 export const CONNECTION_PATH = "/api/connection";
+
+/**
+ * On the runner itself, for the desktop app that is about to hand it over to the background service or back (ADR 0058):
+ * `PUT` holds new work off this machine for `RUNNER_HOLD_MS`, asked again to go on, and answers what still runs here;
+ * `DELETE` lets it go.
+ */
+export const RUNNER_HOLD_PATH = "/api/hold";
+/** How long a hold lasts once nobody renews it: an app that ended leaves nothing held. */
+export const RUNNER_HOLD_MS = 30_000;
+
+export const RunnerHoldReply = z.object({
+  /** Everything stopping the runner would cut short. */
+  work: z.number().int().nonnegative(),
+  /** The agents among it. */
+  agents: z.number().int().nonnegative(),
+  /** The runner is updating itself, or waits to: another server would cut that off. */
+  updating: z.boolean(),
+});
+export type RunnerHoldReply = z.infer<typeof RunnerHoldReply>;
 
 /**
  * - `off`: nothing to connect to.

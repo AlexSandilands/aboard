@@ -254,7 +254,7 @@ describe("following a fix on the board", () => {
     net.sent.length = 0;
     const refused = await start({ fix: "install-codex", mode: "command" });
     expect(refused.status).toBe(409);
-    expect(await refused.text()).toContain("starts nothing new until Cortex has updated itself");
+    expect(await refused.text()).toContain("starts nothing new until its server has restarted");
     expect(net.sent.filter((r) => r.path === "/fleet/jobs")).toEqual([]);
     expect(await fixes()).toEqual([]);
     held.mockReturnValue(false);

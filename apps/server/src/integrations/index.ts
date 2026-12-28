@@ -629,6 +629,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         taskWorkMachine(deps.services(), fleet, taskId, needsAgent, overrides.now?.(), automation),
       onMachine: (machineId, projectId, needsAgent) =>
         namedWorkMachine(deps.services(), fleet, machineId, projectId, needsAgent),
+      selfHeld: () => {
+        const own = deps.server?.ownRunner?.();
+        const machine = own ? deps.services().fleet.byInstance(own) : null;
+        return machine !== null && deps.services().fleet.heldForUpdate(machine.id);
+      },
     });
   const sail = createSailEngine({
     services: deps.services,

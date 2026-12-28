@@ -1,4 +1,11 @@
-import { CORTEX_UPDATE_PATH, type CortexUpdate, CortexUpdateQuery, StartCortexUpdateInput } from "@repo/contracts";
+import {
+  CORTEX_BUSY_PATH,
+  CORTEX_UPDATE_PATH,
+  type CortexBusyReply,
+  type CortexUpdate,
+  CortexUpdateQuery,
+  StartCortexUpdateInput,
+} from "@repo/contracts";
 import type { Hono } from "hono";
 import type { AppContext } from "../../app.ts";
 import { startDemoUpdate } from "../../dev/cortexUpdateDemo.ts";
@@ -15,6 +22,14 @@ import { handle, noContent, parseBody, parseQuery } from "../respond.ts";
  */
 export function registerCortexUpdateRoutes(app: Hono, { config, server }: AppContext): void {
   if (!server || config.role !== "cortex") return;
+  // The desktop app's, which is no browser and only shows it: it names no board.
+  app.get(
+    CORTEX_BUSY_PATH,
+    handle((c) => {
+      const updater = server.updater();
+      return c.json({ busy: updater?.busy() ?? null, work: updater?.work() ?? 0 } satisfies CortexBusyReply);
+    }),
+  );
   app.use(CORTEX_UPDATE_PATH, ownerOnlyTo("see whether a new version of Cortex is out, or install it"));
   app.get(
     CORTEX_UPDATE_PATH,

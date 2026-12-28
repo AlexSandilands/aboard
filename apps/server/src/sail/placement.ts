@@ -140,6 +140,8 @@ export function cloudPlacement(
     onMachine?: (machineId: string, projectId: string, needsAgent: boolean) => WorkMachine;
     /** The machine for a task on Any machine now (fleet/cortex/picking.ts). */
     pick?: (taskId: string, roomOf?: (machineId: string) => number) => MachinePick;
+    /** Whether the computer Cortex itself is on starts nothing new now, as Cortex waits to stop. False when unset. */
+    selfHeld?: () => boolean;
   },
 ): Placement {
   /** On Any machine with no machine picked yet: the start picks one, and hands the task to it. */
@@ -177,10 +179,15 @@ export function cloudPlacement(
       .machine;
   };
   /**
-   * Whether the run would start something on a machine that holds its task and starts nothing new now, as Cortex waits to
-   * update itself (ADR 0057). Every other run's machine is asked where it is chosen (`waitFor`).
+   * Whether the run would start something in Cortex, or on a machine that holds its task, which starts nothing new now as its
+   * server waits to stop (ADRs 0057, 0058). Every other run's machine is asked where it is chosen (`waitFor`).
    */
   const waitsForUpdate = (candidate: Candidate, automation: Automation): boolean => {
+    // Made by Cortex itself, a merge say, for a task of any machine: the stop would cut it off, or wait for one after another.
+    // A start says `startsNoAgent` too, but its agent runs on the task's machine: other machines go on, and a start for this
+    // one waits below, or in `canTake`.
+    const madeHere = !HANDS_OVER.has(automation.key) && (candidate.startsNoAgent || runsWithoutComputer(automation));
+    if (madeHere && deps.selfHeld?.()) return true;
     const s = deps.services();
     const starts =
       HANDS_OVER.has(automation.key) ||
