@@ -44,7 +44,7 @@ import {
 import { offeredLaunchDialogs } from "./launchPrefetch.logic";
 import { SessionLaunchItems } from "./SessionLaunchItems";
 import { cn } from "~/lib/utils";
-import { useBoard, useFollowupCodeBranch, useMachinePickPreview, useSettings } from "~/state/queries";
+import { useBoardSelect, useFollowupCodeBranch, useMachinePickPreview, useSettings } from "~/state/queries";
 import { useBoardPick, useDialogs } from "~/state/ui";
 import { pickedAmong, plannableTasks } from "~/components/board/boardSelection.logic";
 
@@ -131,8 +131,10 @@ export function SuggestEpicsMenu({ project }: { project: Project }) {
  */
 export function PlanTasksMenu({ project }: { project: Project }) {
   const pickedIds = useBoardPick((s) => s.picked);
-  const tasks = useBoard().data?.tasks;
-  const picked = pickedIds.length ? pickedAmong(pickedIds, plannableTasks(tasks ?? [], project.id)).length : 0;
+  const picked =
+    useBoardSelect((board) =>
+      pickedIds.length ? pickedAmong(pickedIds, plannableTasks(board.tasks, project.id)).length : 0,
+    ) ?? 0;
   return (
     <Menu>
       <Tooltip>

@@ -19,7 +19,7 @@ import { api } from "~/lib/api";
 import { useBoards } from "~/state/boards";
 import { useFleet } from "~/state/fleet";
 import { useUpdateProject } from "~/state/mutations";
-import { useBoard } from "~/state/queries";
+import { useBoardProjects } from "~/state/queries";
 import { noticedRemote, remoteNotice } from "./folderRemote.logic";
 import { useArchivedProjects } from "./useArchivedProjects";
 import { SettingsRow } from "../shell/settingsLayout";
@@ -51,7 +51,7 @@ export function ProjectOnMachineRow({
   onMove: ((board: string) => void) | null;
 }) {
   const machines = useFleet().data?.machines ?? NO_MACHINES;
-  const projects = useBoard().data?.projects ?? NO_PROJECTS;
+  const projects = useBoardProjects() ?? NO_PROJECTS;
   const remote = noticedRemote(project);
   // Only someone who can move projects is offered another board, and only then is the server asked which has it.
   const elsewhere = useQuery({

@@ -47,6 +47,7 @@ import {
   useQuery,
   useQueryClient,
   type QueryClient,
+  type QueryKey,
 } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
 import { taskActiveRun, taskActiveRuns } from "~/components/sail/sail.logic";
@@ -64,18 +65,24 @@ import { ApiError, api, boardReady, eventsUrl } from "~/lib/api";
 import { boardKnown } from "~/lib/boardAddress";
 import { clockOf, type BoardClock } from "~/lib/boardClock.logic";
 import { snapshotCardRects } from "~/components/board/cardMotion";
-import { applyBoardEvent, eventMovesCards } from "./boardReducer";
+import { applyBoardEvent, eventMovesCards, shareBoardData } from "./boardReducer";
 import {
   EVENT_REFETCHES,
   RECONNECT_REFETCHES,
+  SHOWN_WHILE_HIDDEN,
+  coveringKeys,
   followBoardReads,
   followDeviceReads,
   refetchAfterStreamClosed,
+  refetchesOf,
+  refetchesWhileHidden,
 } from "./liveSync.logic";
+import { catchUpWith, followedWhileHidden, isFollowedWhileHidden, onPageVisibility, pageHidden } from "./hiddenPage";
+import { type Gap, MissedEvents } from "./missedEvents.logic";
 import { isOffline, useConnection } from "./connection";
 import { type ManageState, OFFLINE_GRACE_MS, SILENCE_MS, manageState, reconnectDelay } from "./connection.logic";
 import { withPendingSettingsWrites } from "./settingsWrites";
-import { patchServerCopy } from "./optimistic";
+import { patchServerCopy, serverCopyOf } from "./optimistic";
 import { queryKeys, type SailRunsScope } from "./queryKeys";
 
 export { queryKeys };
@@ -217,7 +224,10 @@ export const useManageAsks = (): readonly ManageAsk[] => useSessionInfo().data?.
 /** Whether what only such a device changes is switched off: until the server has said that this one can. */
 export const useCantManage = (): boolean => useManageState() !== "yes";
 
-/** The whole board: projects, task summaries and T3 status. Kept live by useBoardEvents. */
+/**
+ * The whole board: projects, task summaries and T3 status. Kept live by useBoardEvents. It re-renders on every change to
+ * any task, so what is on every card or lane, or always mounted, reads its part with one of the hooks below instead.
+ */
 export function useBoard() {
   return useQuery(boardQuery);
 }
@@ -225,7 +235,38 @@ export function useBoard() {
 const boardQuery = {
   queryKey: queryKeys.board,
   queryFn: ({ signal }: { signal: AbortSignal }) => api<BoardSnapshot>("/api/board", { signal }),
+  structuralSharing: shareBoardData,
 };
+
+/** A part of the board; re-renders only when what `select` returns changes. Undefined until the board is in. */
+export function useBoardSelect<T>(select: (board: BoardSnapshot) => T): T | undefined {
+  return useQuery({ ...boardQuery, select }).data;
+}
+
+/** One of the board's projects; re-renders only when it changes. */
+export function useBoardProject(id: string | null | undefined): Project | undefined {
+  return useBoardSelect((board) => board.projects.find((p) => p.id === id));
+}
+
+/** The board's projects in lane order; re-renders only when one of them changes. */
+export function useBoardProjects(): Project[] | undefined {
+  return useBoardSelect((board) => board.projects);
+}
+
+/** One task, as far as the board shows it; re-renders only when it changes. */
+export function useBoardTask(id: string | null | undefined): TaskSummary | undefined {
+  return useBoardSelect((board) => board.tasks.find((t) => t.id === id));
+}
+
+/** What the board knows of T3 Code; re-renders only when that changes. */
+export function useT3Status(): BoardSnapshot["integrations"]["t3"] | undefined {
+  return useBoardSelect((board) => board.integrations.t3);
+}
+
+/** The label colours the user picked; re-renders only when they change. */
+export function useBoardLabelColors(): BoardSnapshot["labelColors"] | undefined {
+  return useBoardSelect((board) => board.labelColors);
+}
 
 /** Whether any of the board's projects has a repository, so a machine could have a folder for it. */
 export function useHasRepositories(): boolean {
@@ -711,9 +752,13 @@ export function useMachineFsBrowse(machineId: string | null, path: string, enabl
   });
 }
 
+/** How long a click waits for a board read before it goes on without, as with a server that doesn't answer. */
+const CATCH_UP_MS = 5000;
+
 /**
  * Subscribes to /events and patches the query cache. Mount once at the app root.
- * On (re)connect the board is refetched, so missed events are never a problem.
+ * On (re)connect the board is refetched, so missed events are never a problem. While the page is hidden, the events are
+ * held until it is shown (hiddenPage.ts), except for what a hidden page still shows: its pop-ups, badge and title.
  * It also says when the board has lost its server (`state/connection.ts`): see docs/features/live-sync.md#offline.
  */
 export function useBoardEvents() {
@@ -729,6 +774,7 @@ export function useBoardEvents() {
     const connection = useConnection.getState();
     const boardReads = followBoardReads(queryClient);
     const deviceReads = followDeviceReads(queryClient);
+    const missed = new MissedEvents();
 
     const lost = () => {
       connection.send("lost");
@@ -739,6 +785,18 @@ export function useBoardEvents() {
       clearTimeout(silenceTimer);
       silenceTimer = setTimeout(reopen, SILENCE_MS);
     };
+    const refetch = (keys: ReadonlyArray<QueryKey>) => {
+      for (const queryKey of keys) void queryClient.invalidateQueries({ queryKey });
+    };
+    const readMissed = (gap: Gap) => {
+      boardReads.resync();
+      deviceReads.missed();
+      // Away for longer than a blink: anything may have changed, the lists no event covers included.
+      if (gap === "offline") void queryClient.invalidateQueries();
+      // Down for a blink: any event may have been missed, so everything an event keeps fresh is read again. The stream
+      // also ends when its board is archived, restored or deleted, which the boards list says.
+      else refetch(RECONNECT_REFETCHES);
+    };
     const onReady = () => {
       failures = 0;
       clearTimeout(graceTimer);
@@ -746,62 +804,84 @@ export function useBoardEvents() {
       const wasOffline = isOffline();
       connection.send("ready");
       heard();
-      if (wasOffline) {
-        // Away for longer than a blink: anything may have changed, the lists no event covers included.
-        boardReads.resync();
-        deviceReads.missed();
-        void queryClient.invalidateQueries();
-      } else if (connectedOnce) {
-        // Down for a blink: any event may have been missed, so everything an event keeps fresh is read again. The
-        // stream also ends when its board is archived, restored or deleted, which the boards list says.
-        boardReads.resync();
-        deviceReads.missed();
-        for (const queryKey of RECONNECT_REFETCHES) void queryClient.invalidateQueries({ queryKey });
+      if (wasOffline || connectedOnce) {
+        const gap = wasOffline ? "offline" : "blink";
+        if (pageHidden()) {
+          missed.lost(gap);
+          deviceReads.missed();
+          refetch([...SHOWN_WHILE_HIDDEN, ...followedWhileHidden().flatMap((type) => EVENT_REFETCHES[type] ?? [])]);
+        } else readMissed(gap);
       } else {
         deviceReads.connected();
       }
       connectedOnce = true;
     };
+    /** Puts events in the cache and refetches what else they changed: the one that came, or all a hidden page missed. */
+    const apply = (events: BoardEvent[], sailBefore: SailStatus | null) => {
+      patchServerCopy<BoardSnapshot>(queryClient, queryKeys.board, (board) => events.reduce(applyBoardEvent, board));
+      for (const event of events) boardReads.heard(event);
+      if (events.some((event) => event.type === "devices.changed")) deviceReads.missed();
+      refetch(coveringKeys(events.flatMap((event) => refetchesOf(event, sailBefore))));
+      for (const event of events) {
+        // The server pairs every task.upserted with a task.detail_changed, so detail only listens to the latter.
+        if (event.type === "task.detail_changed") refetch([queryKeys.task(event.taskId)]);
+        // Reset rather than invalidate: a failed refetch keeps stale data, and an open panel should show not found.
+        if (event.type === "task.deleted") void queryClient.resetQueries({ queryKey: queryKeys.task(event.taskId) });
+        // Added, removed or switched elsewhere (another window, a board brought in): the list follows.
+        if (event.type === "providers.changed") {
+          queryClient.setQueryData<AppSettings>(queryKeys.settings, (settings) =>
+            settings ? withPendingSettingsWrites(queryClient, { ...settings, providers: event.providers }) : settings,
+          );
+        }
+        // Set elsewhere, or filled in by another browser: every time on screen shows in the new zone, and the days and
+        // weeks in Stats start at another hour.
+        if (event.type === "time_zone.changed") {
+          queryClient.setQueryData<AppSettings>(queryKeys.settings, (settings) =>
+            settings ? withPendingSettingsWrites(queryClient, { ...settings, timeZone: event.timeZone }) : settings,
+          );
+        }
+        // Restored from a backup: every cached task, setting and list may be another board's now.
+        if (event.type === "board.reset") void queryClient.invalidateQueries();
+      }
+    };
+    const onNotification = (event: Extract<BoardEvent, { type: "notification.created" }>) => {
+      if (queryClient.getQueryData(queryKeys.notifications)) {
+        patchServerCopy<NotificationList>(queryClient, queryKeys.notifications, (list) =>
+          withCreated(list, event.notification, event.unread),
+        );
+      } else {
+        refetch([queryKeys.notifications]);
+      }
+      deliverNotification(event.notification);
+    };
     const onMessage = (message: MessageEvent) => {
       heard();
       const event = JSON.parse(message.data as string) as BoardEvent;
+      if (event.type === "notification.created") return onNotification(event);
+      if (pageHidden() && !isFollowedWhileHidden(event.type)) {
+        missed.hold(event);
+        if (event.type === "devices.changed" || event.type === "board.reset") deviceReads.missed();
+        return refetch(refetchesWhileHidden(event));
+      }
       const current = queryClient.getQueryData<BoardSnapshot>(queryKeys.board);
       if (current && eventMovesCards(current, event)) snapshotCardRects();
-      patchServerCopy<BoardSnapshot>(queryClient, queryKeys.board, (board) => applyBoardEvent(board, event));
-      boardReads.heard(event);
-      if (event.type === "devices.changed") deviceReads.missed();
-      for (const queryKey of EVENT_REFETCHES[event.type] ?? []) void queryClient.invalidateQueries({ queryKey });
-      // The server pairs every task.upserted with a task.detail_changed, so detail only listens to the latter.
-      if (event.type === "task.detail_changed") {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.task(event.taskId) });
-      }
-      // Reset rather than invalidate: a failed refetch keeps stale data, and an open panel should show not found.
-      if (event.type === "task.deleted") void queryClient.resetQueries({ queryKey: queryKeys.task(event.taskId) });
-      if (event.type === "notification.created") {
-        if (queryClient.getQueryData(queryKeys.notifications)) {
-          patchServerCopy<NotificationList>(queryClient, queryKeys.notifications, (list) =>
-            withCreated(list, event.notification, event.unread),
-          );
-        } else {
-          void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
-        }
-        deliverNotification(event.notification);
-      }
-      // Added, removed or switched elsewhere (another window, a board brought in): the list follows.
-      if (event.type === "providers.changed") {
-        queryClient.setQueryData<AppSettings>(queryKeys.settings, (settings) =>
-          settings ? withPendingSettingsWrites(queryClient, { ...settings, providers: event.providers }) : settings,
-        );
-      }
-      // Set elsewhere, or filled in by another browser: every time on screen shows in the new zone, and the days and
-      // weeks in Stats start at another hour.
-      if (event.type === "time_zone.changed") {
-        queryClient.setQueryData<AppSettings>(queryKeys.settings, (settings) =>
-          settings ? withPendingSettingsWrites(queryClient, { ...settings, timeZone: event.timeZone }) : settings,
-        );
-      }
-      // Restored from a backup: every cached task, setting and list may be another board's now.
-      if (event.type === "board.reset") void queryClient.invalidateQueries();
+      apply([event], serverCopyOf<BoardSnapshot>(queryClient, queryKeys.board)?.sail ?? null);
+    };
+    // At once and without the cards sliding: the page is to open on the board as it is now.
+    const applyMissed = () => {
+      const { events, gap } = missed.take();
+      if (events.length > 0) apply(events, null);
+      if (gap) readMissed(gap);
+    };
+    const onVisibility = () => {
+      if (!pageHidden()) applyMissed();
+    };
+    const catchUp = async () => {
+      applyMissed();
+      // After a gap the board is being read, by this or since the page was shown.
+      if (queryClient.getQueryState(queryKeys.board)?.fetchStatus !== "fetching") return;
+      const read = queryClient.refetchQueries({ queryKey: queryKeys.board }, { cancelRefetch: false });
+      await Promise.race([read, new Promise((resolve) => setTimeout(resolve, CATCH_UP_MS))]);
     };
     // EventSource retries a dropped connection itself, but an error response (e.g. Vite's proxy while
     // the dev server restarts) closes it for good, leaving the board silently stale. Reopen it then.
@@ -848,12 +928,16 @@ export function useBoardEvents() {
     };
 
     connect();
+    const stopWatching = onPageVisibility(onVisibility);
+    const stopCatchingUp = catchUpWith(catchUp);
     window.addEventListener("offline", onOffline);
     window.addEventListener("online", onOnline);
     return () => {
       stopped = true;
       boardReads.stop();
       deviceReads.stop();
+      stopWatching();
+      stopCatchingUp();
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
       clearTimeout(retryTimer);

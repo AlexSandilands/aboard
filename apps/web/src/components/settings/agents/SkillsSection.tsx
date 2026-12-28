@@ -43,7 +43,7 @@ import { cn } from "~/lib/utils";
 import { useReadOnly } from "~/state/connection";
 import { useCustomAutomations } from "~/state/customAutomations";
 import { useFleet } from "~/state/fleet";
-import { useBoard, useSailOverview, useSailScope, useSettings } from "~/state/queries";
+import { useBoardProjects, useSailOverview, useSailScope, useSettings } from "~/state/queries";
 import {
   useAddSkill,
   useKeepMachineSkill,
@@ -309,7 +309,7 @@ function useUsedBy(name: string) {
   const overview = useSailOverview().data;
   return usedBy(name, {
     settings: useSettings().data,
-    projects: useBoard().data?.projects ?? [],
+    projects: useBoardProjects() ?? [],
     scope: useSailScope(null).data ?? [],
     titleOf: (key) => overview?.automations.find((a) => a.key === key)?.title ?? key,
     custom: useCustomAutomations().data ?? [],

@@ -20,7 +20,7 @@ import { taskGone } from "./taskGone.logic";
 import { boardTransitionRunning } from "~/lib/boardMotion";
 import { slideDuration, slideOffset, slidesOn, startSlide } from "~/lib/slide";
 import { useReadOnly } from "~/state/connection";
-import { useBoard, useSailRuns, useTaskDetail } from "~/state/queries";
+import { useBoardProjects, useSailRuns, useTaskDetail } from "~/state/queries";
 import { AttachmentSourceProvider } from "~/components/attachments/AttachmentSource";
 import { useTaskView } from "~/state/taskView";
 import { usePanel, useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
@@ -233,7 +233,7 @@ export function TaskPanelContent({
 }) {
   const detail = useTaskDetail(taskId);
   useTaskView(taskId, detail.data?.links.some((l) => l.kind === "pr" && l.ref !== null) ?? false);
-  const projects = useBoard().data?.projects ?? EMPTY_PROJECTS;
+  const projects = useBoardProjects() ?? EMPTY_PROJECTS;
   const [editor, setEditor] = useState<{ open: boolean; mode: PlanEditorMode; session: number }>({
     open: false,
     mode: "outline",

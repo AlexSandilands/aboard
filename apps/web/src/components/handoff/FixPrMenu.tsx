@@ -13,7 +13,14 @@ import { copyPrompt } from "~/components/task/InlineInput";
 import { MenuItem } from "~/components/ui/menu";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
-import { useSailEpicScope, useSailRuns, useSailScope, useBoard, useSettings } from "~/state/queries";
+import {
+  useBoardProject,
+  useSailEpicScope,
+  useSailRuns,
+  useSailScope,
+  useSettings,
+  useT3Status,
+} from "~/state/queries";
 import { withLoadingToast } from "~/state/mutations";
 import { useDialogs } from "~/state/ui";
 import { canStartT3Thread } from "./handoff.logic";
@@ -59,14 +66,14 @@ export function usePrSlot(task: SlotTask, link: PrLink): PrRowSlot {
  * Code but that of the machine holding the task.
  */
 function useFixInT3(task: Pick<TaskSummary, "status" | "archivedAt" | "projectId" | "hold">): boolean {
-  const board = useBoard().data;
+  const t3 = useT3Status();
   const settings = useSettings().data;
   const onMachine = useHeldT3Entry({
     hold: t3InMenus(settings) ? task.hold : null,
     projectId: task.projectId,
   });
-  const project = board?.projects.find((p) => p.id === task.projectId);
-  return !!onMachine?.enabled || (!!board && canStartT3Thread(task, project, board.integrations.t3, settings));
+  const project = useBoardProject(task.projectId);
+  return !!onMachine?.enabled || (!!t3 && canStartT3Thread(task, project, t3, settings));
 }
 
 /** Copies Fix PRs' prompt for the PR's problems now, for a session the board can't start. */

@@ -220,8 +220,9 @@ describe("a job on a machine without a task", () => {
       await expect(running).rejects.toMatchObject({ code: "CONFLICT", message: "It was cancelled on engine" });
       expect(net.sent.filter((r) => r.method === "DELETE").length).toBeGreaterThan(0);
       await vi.waitFor(() => expect(runner.integrations.runnerHost.jobs.inFlight()).toBe(0), { timeout: 15_000 });
-      // The cancel may have stopped it before it started anything; what it did start is gone.
-      const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : null;
+      // The cancel may have stopped it before it started anything, or as it made the file, which is then empty (and pid 0
+      // always counts as alive). What it did start is gone.
+      const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) || null : null;
       await vi.waitFor(() => expect(pid === null || !alive(pid)).toBe(true), { timeout: 10_000 });
     },
     PROCESS_TEST_TIMEOUT,

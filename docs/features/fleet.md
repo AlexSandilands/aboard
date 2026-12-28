@@ -484,7 +484,10 @@ cloud (`cortexHome`, from `cortexOn` in the response and whether the browser is 
 - **Drawing.** Each machine is a DOM button, so it takes the pointer, the keyboard and a screen reader. The sky, the lines,
   the light on them and Cortex itself are one canvas (`useMapSky.ts`, and `drawCore.ts` in contracts, which the
   [sign-in pages and the desktop app's own](appearance.md#the-cortex-look) share). The canvas stops while the map is
-  out of sight or wholly behind the large map's settings, and stands still with reduced motion.
+  out of sight or wholly behind the large map's settings, and stands still with reduced motion. It draws 30 times a second
+  while only its lights move, and every frame while the camera does. Clouds, still stars and orbits are a picture kept
+  until the camera moves, and Cortex's glow is on the canvas too: an element that animates has the whole map put together
+  again on every frame.
 - **Pointing.** Lights are easier to hit than they are big, so far out the places to click them overlap: the closest light
   to the pointer is the one meant (`nearestSpot`). A name means its own machine, except right on another's light. Cortex's own name
   takes no clicks there, as lights can sit under it.

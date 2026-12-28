@@ -22,7 +22,7 @@ import { ProjectScopeCombobox } from "~/components/project/ProjectScopeCombobox"
 import { Spinner } from "~/components/ui/spinner";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { ApiError } from "~/lib/api";
-import { useSailOverview, useBoard, useSettingsSelect, useStats } from "~/state/queries";
+import { useBoard, useBoardProjects, useSailOverview, useSettingsSelect, useStats } from "~/state/queries";
 import { cn } from "~/lib/utils";
 import { priceSourceText } from "~/components/task/usage.logic";
 import type { StatsMachineRow } from "@repo/contracts";
@@ -82,7 +82,7 @@ export function StatsPage() {
   const projectIds = useMemo(() => parseProjectScope(search.project), [search.project]);
   const stats = useStats(weeks, projectIds);
   const limitHarnesses = useSettingsSelect(selectLimitProviders) ?? NO_PROVIDERS;
-  const projects = useBoard().data?.projects ?? [];
+  const projects = useBoardProjects() ?? [];
   const chosen = projects.filter((project) => projectIds.includes(project.id));
   // A project that was deleted or archived since the link was made: the API says 404, so say so and offer the whole board.
   const unknownProject = stats.error instanceof ApiError && stats.error.status === 404 && projectIds.length > 0;

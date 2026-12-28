@@ -1,7 +1,7 @@
 import { XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "~/components/ui/badge";
-import { useBoard } from "~/state/queries";
+import { useBoardLabelColors } from "~/state/queries";
 import { cn } from "~/lib/utils";
 import { labelHue, labelStyle } from "./labels.logic";
 
@@ -9,7 +9,7 @@ const NO_COLORS: Readonly<Record<string, number>> = {};
 
 /** Board-wide label colour overrides from the snapshot. */
 export function useLabelColors(): Readonly<Record<string, number>> {
-  return useBoard().data?.labelColors ?? NO_COLORS;
+  return useBoardLabelColors() ?? NO_COLORS;
 }
 
 /** A tinted label chip. `hue` overrides the label's colour, e.g. for the picker's live preview. */

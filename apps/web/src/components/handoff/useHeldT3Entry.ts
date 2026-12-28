@@ -1,6 +1,6 @@
 import type { TaskHold, TaskSummary } from "@repo/contracts";
 import { useMachineProjectT3, useFleet } from "~/state/fleet";
-import { useBoard } from "~/state/queries";
+import { useBoardProject } from "~/state/queries";
 import { askMachineT3, heldT3Entry } from "./machineT3.logic";
 
 /**
@@ -15,7 +15,7 @@ export function useHeldT3Entry(
   const hold = task.hold ?? null;
   // Every hand-off menu calls this, so a task no machine holds doesn't load the machines.
   const machine = useFleet(hold !== null).data?.machines.find((m) => m.id === hold?.machineId);
-  const title = useBoard().data?.projects.find((p) => p.id === task.projectId)?.title ?? "The project";
+  const title = useBoardProject(task.projectId)?.title ?? "The project";
   const project = useMachineProjectT3(hold?.machineId ?? "", task.projectId, {
     enabled: enabled && hold !== null && askMachineT3(machine),
     t3State: machine?.t3?.state ?? null,

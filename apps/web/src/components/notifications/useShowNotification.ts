@@ -1,6 +1,7 @@
 import type { InboxNotification } from "@repo/contracts";
 import { useOpenTask } from "~/components/board/boardNavigation";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
+import { caughtUp } from "~/state/hiddenPage";
 import { useDialogs } from "~/state/ui";
 import { notificationTarget } from "./notifications.logic";
 
@@ -18,7 +19,8 @@ export function useShowNotification() {
         openSettings(target.target);
         return;
       case "start_tasks":
-        useDialogs.getState().openStartTasks();
+        // The window ticks the tasks that wait as it opens. A pop-up's click can come before the page counts as shown.
+        void caughtUp().then(() => useDialogs.getState().openStartTasks());
     }
   };
 }

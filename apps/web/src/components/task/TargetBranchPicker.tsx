@@ -7,7 +7,7 @@ import { SelectButton } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
 import { useDebouncedValue } from "~/hooks/useDebouncedValue";
 import { useUpdateTask } from "~/state/mutations";
-import { useBoard, useProjectBranches } from "~/state/queries";
+import { useBoardProject, useProjectBranches } from "~/state/queries";
 import { Row } from "./SailFlags";
 import { branchChoices, followedTarget, prElsewhere, targetGone, targetLabel } from "./targetBranch.logic";
 
@@ -184,7 +184,7 @@ function ChoiceRow({
  */
 export function TargetBranchField({ task }: { task: TaskDetail }) {
   const { mutate: updateTask, isPending } = useUpdateTask({ errorTitle: "Couldn't set the target branch" });
-  const project = useBoard().data?.projects.find((p) => p.id === task.projectId);
+  const project = useBoardProject(task.projectId);
   if (task.kind === "epic" || task.manual || (!project?.repository && !task.targetBranch)) return null;
   const { branch, from } = targetLabel(task);
   const elsewhere = prElsewhere(task);

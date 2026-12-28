@@ -216,13 +216,6 @@ export function CortexMap({
       style={{ height: frame.height }}
     >
       <canvas aria-hidden className="cortex-sky pointer-events-none absolute inset-0 -z-10 size-full" />
-      <div className="cortex-at -z-10" {...at(layout.cx, layout.cy)} style={{ scale: orbScale(view.k, cards) }}>
-        <span
-          aria-hidden
-          className="cortex-halo pointer-events-none absolute rounded-full"
-          style={{ width: layout.orb * 3.1, height: layout.orb * 3.1 }}
-        />
-      </div>
       {cards
         ? machines.map((m, i) => (
             // Not the key of its light below, which would keep the scale the camera gave the card.

@@ -101,11 +101,12 @@ export function DependencyLines({
   const edges = useMemo(() => (focusId ? dependencyEdges(byId, focusId, shift) : []), [byId, focusId, shift]);
 
   // Every card a line touches, by id, so each is measured once. The focus comes first.
-  const wanted = useMemo(
-    () =>
-      focusId && edges.length > 0 ? [...new Set([focusId, ...edges.flatMap((e) => [e.blockerId, e.blockedId])])] : [],
-    [focusId, edges],
-  );
+  const wantedKey =
+    focusId && edges.length > 0
+      ? [...new Set([focusId, ...edges.flatMap((e) => [e.blockerId, e.blockedId])])].join(" ")
+      : "";
+  // By what it holds: a change to some other task measures again (below), but doesn't set up all the watching anew.
+  const wanted = useMemo(() => (wantedKey ? wantedKey.split(" ") : []), [wantedKey]);
 
   useLayoutEffect(() => {
     const root = container;
@@ -180,6 +181,14 @@ export function DependencyLines({
       measureRef.current = null;
     };
   }, [container, wanted, pinnedLane]);
+
+  // A task's change can move the cards within a column that keeps its height, which nothing above notices.
+  useLayoutEffect(() => {
+    if (!measureRef.current) return;
+    measureRef.current();
+    const settle = window.setTimeout(() => measureRef.current?.(), SETTLE_MS);
+    return () => window.clearTimeout(settle);
+  }, [tasks]);
 
   // Drawn where the cards now are before the first frame shows them, then faded in.
   useEffect(

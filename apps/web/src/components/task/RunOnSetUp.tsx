@@ -5,7 +5,8 @@ import { create } from "zustand";
 import { SetUpCheckout, SetUpDialog, SetUpWaiting } from "~/components/settings/fleet/SetUpCheckoutDialog";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
-import { useBoard } from "~/state/queries";
+import { followWhileHidden } from "~/state/hiddenPage";
+import { useBoardProject } from "~/state/queries";
 import { machineProjectsKey, useMachineProjects, useFleet } from "~/state/fleet";
 import {
   pendingCloneOutcome,
@@ -90,7 +91,7 @@ export function useRunOnSetUp({
   const machine: Machine | undefined = machines?.find((m) => m.id === machineId);
   const view = projects.data?.projects.find((p) => p.projectId === projectId);
 
-  const title = useBoard().data?.projects.find((p) => p.id === projectId)?.title ?? "the project";
+  const title = useBoardProject(projectId)?.title ?? "the project";
 
   const chose = () => {
     if (projectId) forget({ projectId, target });
@@ -162,6 +163,8 @@ function PendingChoiceWatcher({ choice }: { choice: PendingChoice }) {
   const seen = useRef(false);
   const done = useRef(false);
   const fetchedAt = projects.dataUpdatedAt;
+  // The move is made once the clone is done, also when nobody is looking by then.
+  useEffect(() => followWhileHidden("fleet.changed"), []);
   useEffect(() => {
     if (done.current) return;
     if (view?.clone?.state === "running") seen.current = true;

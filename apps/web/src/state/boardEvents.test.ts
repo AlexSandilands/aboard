@@ -1,4 +1,4 @@
-import { BOARDS_PATH, type BoardEvent } from "@repo/contracts";
+import { BOARDS_PATH, type BoardEvent, type BoardSnapshot, type TaskSummary } from "@repo/contracts";
 import { QueryClient } from "@tanstack/react-query";
 import type * as ReactQuery from "@tanstack/react-query";
 import type * as React from "react";
@@ -60,12 +60,27 @@ async function openPage(pathname: string) {
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
   vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {} });
   vi.stubGlobal("EventSource", FakeSource);
+  page = { hidden: false, listeners: new Set() };
+  vi.stubGlobal("document", {
+    get hidden() {
+      return page.hidden;
+    },
+    hasFocus: () => !page.hidden,
+    addEventListener: (_type: string, listener: () => void) => page.listeners.add(listener),
+    removeEventListener: (_type: string, listener: () => void) => page.listeners.delete(listener),
+  });
   vi.stubGlobal("fetch", fetched);
   // Run as a plain function: the mocked useEffect above runs its effect at once, with no component around it.
   const { useBoardEvents: startStream } = await import("./queries");
   startStream();
   return { source: () => FakeSource.opened.at(-1)! };
 }
+
+let page: { hidden: boolean; listeners: Set<() => void> };
+const setHidden = (hidden: boolean) => {
+  page.hidden = hidden;
+  for (const listener of page.listeners) listener();
+};
 
 /** Puts `key` in the cache, so whether an event invalidated it shows. */
 const cached = (key: readonly unknown[]) => {
@@ -143,5 +158,192 @@ describe("the page's event stream", () => {
     expect(source().url).toBe("/b/k3f9x2ab/events");
     source().emit("ready");
     expect(settings()).toBe(true);
+  });
+});
+
+describe("a hidden page", () => {
+  const task = (id: string, title: string) => ({ id, projectId: "p", title, position: "a0" }) as TaskSummary;
+  const upserted = (id: string, title: string): BoardEvent => ({ type: "task.upserted", task: task(id, title) });
+  const notification = { id: "n1", kind: "review", title: "Review me", body: "", taskId: "a", createdAt: "" };
+  const board = () => client.getQueryData<BoardSnapshot>(["board"])!;
+  const fill = () =>
+    client.setQueryData(["board"], {
+      projects: [],
+      tasks: [task("a", "one"), task("b", "two")],
+      integrations: {},
+      labelColors: {},
+      sail: { paused: false, active: [] },
+    });
+
+  it("leaves the cache alone, and catches up as it is shown", async () => {
+    const { source } = await openPage("/b/k3f9x2ab/");
+    source().emit("ready");
+    fill();
+    const before = board();
+    const archived = cached(["archivedTasks"]);
+    const detail = cached(["task", "a"]);
+
+    setHidden(true);
+    source().send(upserted("a", "changed"));
+    source().send({ type: "task.detail_changed", taskId: "a" });
+    source().send(upserted("a", "changed again"));
+    source().send({ type: "task.deleted", taskId: "b" });
+    expect(board()).toBe(before);
+    expect(archived()).toBe(false);
+    expect(detail()).toBe(false);
+
+    setHidden(false);
+    expect(board().tasks.map((t) => t.title)).toEqual(["changed again"]);
+    expect(archived()).toBe(true);
+    expect(detail()).toBe(true);
+  });
+
+  it("still shows pop-ups, and keeps the badge's count and the title's board right", async () => {
+    const notify = vi.fn<(n: unknown) => void>();
+    const { source } = await openPage("/b/k3f9x2ab/");
+    Object.assign(window, { isSecureContext: true, desktopBridge: { notify } });
+    source().emit("ready");
+    client.setQueryData(["notifications"], { items: [], unread: 0 });
+    const session = cached(["session"]);
+    const boards = cached(["boards"]);
+    const sail = cached(["sail"]);
+
+    setHidden(true);
+    source().send({ type: "notification.created", notification, unread: 3 } as unknown as BoardEvent);
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ id: "n1", title: "Review me" }));
+    expect(client.getQueryData(["notifications"])).toMatchObject({ unread: 3 });
+    // Read in another window, or gone with its task: the count goes down.
+    source().send({ type: "task.deleted", taskId: "a" });
+    expect(client.getQueryState(["notifications"])?.isInvalidated).toBe(true);
+    source().send({ type: "devices.changed" });
+    expect(session()).toBe(true);
+    source().send({ type: "boards.changed" });
+    expect(boards()).toBe(true);
+    expect(sail()).toBe(false);
+    setHidden(false);
+    expect(sail()).toBe(true);
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads everything again when shown after the stream was lost", async () => {
+    const { source } = await openPage("/b/k3f9x2ab/");
+    source().emit("ready");
+    fill();
+    const boardRead = () => client.getQueryState(["board"])?.isInvalidated;
+    const notifications = cached(["notifications"]);
+
+    setHidden(true);
+    source().send(upserted("a", "from before"));
+    source().emit("ready");
+    expect(boardRead()).toBe(false);
+    expect(notifications()).toBe(true);
+    setHidden(false);
+    expect(boardRead()).toBe(true);
+    // What was held may be older than what the read now says.
+    expect(board().tasks[0]!.title).toBe("one");
+  });
+
+  it("reads what no event covers again after a restored backup, also when the stream then blinked", async () => {
+    const { source } = await openPage("/b/k3f9x2ab/");
+    source().emit("ready");
+    const movedTasks = cached(["movedTasks"]);
+    setHidden(true);
+    source().emit("ready");
+    setHidden(false);
+    expect(movedTasks()).toBe(false);
+
+    setHidden(true);
+    source().send({ type: "board.reset" });
+    source().emit("ready");
+    expect(movedTasks()).toBe(false);
+    setHidden(false);
+    expect(movedTasks()).toBe(true);
+  });
+
+  it("has what it kept on the board before a clicked pop-up acts, though it still counts as hidden", async () => {
+    const { source } = await openPage("/b/k3f9x2ab/");
+    const { caughtUp } = await import("./hiddenPage");
+    source().emit("ready");
+    fill();
+    setHidden(true);
+    source().send(upserted("c", "flagged meanwhile"));
+    await caughtUp();
+    expect(board().tasks.map((t) => t.id)).toContain("c");
+    // What comes after is kept again, until the page is shown.
+    source().send(upserted("a", "later"));
+    expect(board().tasks.find((t) => t.id === "a")!.title).toBe("one");
+    setHidden(false);
+    expect(board().tasks.find((t) => t.id === "a")!.title).toBe("later");
+  });
+
+  it.each([
+    ["before the page counts as shown", false],
+    ["just after", true],
+  ])("waits for the board's read after a lost stream when the click comes %s", async (_when, shownFirst) => {
+    const { source } = await openPage("/b/k3f9x2ab/");
+    const { caughtUp } = await import("./hiddenPage");
+    source().emit("ready");
+    fill();
+    const { QueryObserver } = await vi.importActual<typeof ReactQuery>("@tanstack/react-query");
+    let land!: (board: BoardSnapshot) => void;
+    const read = vi.fn<() => Promise<BoardSnapshot>>(() => new Promise((resolve) => (land = resolve)));
+    const observer = new QueryObserver(client, { queryKey: ["board"], queryFn: read, staleTime: Infinity });
+    cleanups.push(observer.subscribe(() => {}));
+
+    setHidden(true);
+    source().emit("ready");
+    if (shownFirst) setHidden(false);
+    let done = false;
+    const waiting = caughtUp().then(() => (done = true));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(done).toBe(false);
+    land({ ...board(), tasks: [task("c", "flagged in the gap")] });
+    await waiting;
+    expect(board().tasks.map((t) => t.id)).toEqual(["c"]);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes on with the board as it is when the server doesn't answer", async () => {
+    const { source } = await openPage("/b/k3f9x2ab/");
+    const { caughtUp } = await import("./hiddenPage");
+    source().emit("ready");
+    fill();
+    vi.useFakeTimers();
+    const { QueryObserver } = await vi.importActual<typeof ReactQuery>("@tanstack/react-query");
+    const queryFn = () => new Promise<BoardSnapshot>(() => {});
+    cleanups.push(new QueryObserver(client, { queryKey: ["board"], queryFn, staleTime: Infinity }).subscribe(() => {}));
+    setHidden(true);
+    source().emit("ready");
+    const waiting = caughtUp();
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(waiting).resolves.toBeUndefined();
+  });
+
+  it("acts at once on an event something waits for", async () => {
+    const { source } = await openPage("/b/k3f9x2ab/");
+    const { followWhileHidden } = await import("./hiddenPage");
+    source().emit("ready");
+    const fleet = cached(["fleet"]);
+    setHidden(true);
+    source().send({ type: "fleet.changed" });
+    expect(fleet()).toBe(false);
+    const stop = followWhileHidden("fleet.changed");
+    source().send({ type: "fleet.changed" });
+    expect(fleet()).toBe(true);
+    stop();
+  });
+
+  it("reads what something waits for again when the stream was lost, as its event may have been missed", async () => {
+    const { source } = await openPage("/b/k3f9x2ab/");
+    const { followWhileHidden } = await import("./hiddenPage");
+    source().emit("ready");
+    const fleet = cached(["fleet"]);
+    setHidden(true);
+    source().emit("ready");
+    expect(fleet()).toBe(false);
+    const stop = followWhileHidden("fleet.changed");
+    source().emit("ready");
+    expect(fleet()).toBe(true);
+    stop();
   });
 });

@@ -23,7 +23,7 @@ import {
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
 import { useMergePr } from "~/state/mutations";
-import { useBoard, useMergeWarning } from "~/state/queries";
+import { useBoardTask, useMergeWarning } from "~/state/queries";
 import { useDialogs, useMergeMethods } from "~/state/ui";
 import {
   MERGE_BUSY_UNCHECKED,
@@ -39,7 +39,7 @@ type PolledPr = Extract<TaskLink, { kind: "pr" }> & { ref: NonNullable<Extract<T
 export function MergePrDialog() {
   const target = useDialogs((s) => s.mergePr);
   const close = useDialogs((s) => s.closeMergePr);
-  const task = useBoard().data?.tasks.find((t) => t.id === target?.taskId);
+  const task = useBoardTask(target?.taskId);
   const link = task?.links.find((l): l is PolledPr => l.id === target?.linkId && l.kind === "pr" && l.ref !== null);
   return (
     <Dialog open={!!target} onOpenChange={(open) => !open && close()}>

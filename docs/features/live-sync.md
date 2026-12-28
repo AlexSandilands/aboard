@@ -23,7 +23,7 @@ to its TanStack Query cache.
 | `task.detail_changed`  | `taskId`                      | Invalidates that task's detail query                |
 | `integrations.changed` | T3 Code status                | Patches the board's T3 status, invalidates the integrations query |
 | `labels.colors_changed` | every label colour override  | Replaces the board's `labelColors`                  |
-| `sail.changed`    | Sail's pause and runs in flight | Replaces the board's `sail`, refetches recurring rules, custom automations, project Sail switches, what adding boards does to Sail and the open task's detail (why it isn't merging) ([sail](sail.md)) |
+| `sail.changed`    | Sail's pause and runs in flight | Replaces the board's `sail`. When the runs in flight changed, refetches the runs, Orchestrate, schedules and the open task's detail (why it isn't merging); on a pause, or with the same runs (a switch was changed), also custom automations, project Sail switches and what adding boards does to Sail ([sail](sail.md)) |
 | `notification.created` | the notification, `unread`, `popup` | Adds it to the inbox query, shows an OS pop-up where one belongs ([notifications](notifications.md)) |
 | `notifications.changed` | `unread`                    | Invalidates the inbox query                         |
 | `providers.changed`    | the whole `providers` list    | Patches the settings query's `providers`, refetches `/api/providers` and the model scans. Also sent when a check run behind a cached answer finds something new ([agent sessions](agent-sessions.md#providers-and-detection)) |
@@ -47,7 +47,13 @@ board counts that machine as disconnected; a change in either is a `task.upserte
 
 - `useBoardEvents` (`apps/web/src/state/queries.ts`), mounted once in `AppLayout`, opens the
   `EventSource` and applies events with `applyBoardEvent` (`state/boardReducer.ts`).
-- Which queries each event refetches is one table, `EVENT_REFETCHES` in `state/liveSync.logic.ts`.
+- Which queries each event refetches is one table, `EVENT_REFETCHES` in `state/liveSync.logic.ts`. `refetchesOf` leaves out
+  what a `sail.changed` about runs can't have changed.
+- **Only what changed is drawn again.** A changed task keeps its place in the board's list, and the cache compares
+  projects and tasks by id (`shareBoard` in `boardReducer.ts`), so every other task stays the same object and its card
+  isn't rendered. Anything on every card or lane, or always mounted, reads only its part of the board (`useBoardSelect`,
+  `useBoardTask`, `useBoardProject`), never `useBoard()`, which renders on every change to any task.
+- **Hidden pages** put most of this off: see [below](#hidden-pages).
 - **Reconnect:** EventSource retries by itself; if it gives up, the hook reconnects with backoff (500 ms
   doubling to 5 s) and refetches the boards list, so a page whose board was deleted or archived shows it closed. On a
   `ready` after a reconnect, however short, it invalidates `RECONNECT_REFETCHES`: the board, the settings, every task
@@ -67,6 +73,30 @@ board counts that machine as disconnected; a change in either is a `task.upserte
   deleted instead of showing a task nothing can save.
 - **Offline:** see [below](#offline).
 - **Token:** EventSource can't send headers, so `eventsUrl()` adds `?token=` when one is set.
+
+### Hidden pages
+
+A tab in the background, or the desktop window closed to the tray, does next to nothing (`state/hiddenPage.ts`). The
+stream stays open, but events aren't put in the cache: `MissedEvents` (`state/missedEvents.logic.ts`) keeps the last one
+about each task and project, and which queries they would have refetched, so hours of them take little room.
+
+- **When the page is shown**, they go into the cache in one write and the queries are refetched, without cards sliding to
+  their new columns. If the stream was lost meanwhile, everything is read again instead, as after any reconnect. After a
+  `board.reset` that includes what no event covers, however short the gap was.
+- **What still happens at once:** pop-ups, the badge's unread count, asks to manage Cortex and the board's name in the
+  tab's title (`SHOWN_WHILE_HIDDEN` in `liveSync.logic.ts`). Something new a hidden page shows, or sends to the desktop
+  shell, belongs in that list.
+- **Something that waits for an event to go on**, such as saving a folder once its clone is done, says so with
+  `followWhileHidden`, or it only goes on when the page is shown.
+- **Something that goes by the board as it opens** and that a pop-up's click can ask for waits for `caughtUp()`: the click
+  can come before the page counts as shown. "Start these tasks?" ticks what waits at that moment.
+- **Clocks** (`useNow`) stop, and are right again as the page is shown. Use it for anything that ticks.
+
+The page isn't unloaded after a while: text not yet saved (a note, a half-filled form) is only in the page, and so
+are pop-ups and the badge.
+
+To measure a hidden page, don't use Playwright's own page: it keeps every page visible. Drive the browser or the
+[desktop sandbox](desktop.md#against-a-sandbox) over plain CDP.
 
 ### Offline
 
@@ -203,7 +233,9 @@ filters live in the URL (`?labels=`, `?project=`). See [board-layout.md](board-l
 | `apps/web/src/state/queries.ts`          | Queries and `useBoardEvents`                                    |
 | `apps/web/src/state/connection.logic.ts`, `connection.ts` | The connection's phases (tested), `useReadOnly`, `useOffline`   |
 | `apps/web/src/components/layout/OfflineBanner.tsx` | The banner and `EditingControls`                      |
-| `apps/web/src/state/boardReducer.ts`     | `applyBoardEvent`, where a moved card lands (tested)             |
+| `apps/web/src/state/liveSync.logic.ts`   | What each event refetches, open and hidden (tested)              |
+| `apps/web/src/state/hiddenPage.ts`, `missedEvents.logic.ts` | A hidden page, and the events it keeps for later (tested) |
+| `apps/web/src/state/boardReducer.ts`     | `applyBoardEvent`, where a moved card lands, `shareBoard` (tested) |
 | `apps/web/src/state/mutations.ts`        | Mutations                                                       |
 | `apps/web/src/state/taskWrites.ts`       | Moving a task and editing its labels (tested)                   |
 | `apps/web/src/state/optimistic.ts`, `useAtOnce.ts` | Showing a change before the server has it (tested)    |

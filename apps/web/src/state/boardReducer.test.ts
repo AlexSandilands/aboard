@@ -1,6 +1,13 @@
 import type { BoardSnapshot, TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { applyBoardEvent, cellTasks, eventMovesCards, optimisticMove } from "./boardReducer";
+import {
+  applyBoardEvent,
+  cellTasks,
+  eventMovesCards,
+  optimisticMove,
+  shareBoard,
+  shareBoardData,
+} from "./boardReducer";
 
 function task(id: string, status: TaskSummary["status"], position: string): TaskSummary {
   return {
@@ -190,5 +197,45 @@ describe("eventMovesCards", () => {
   it("is true for deletions and project changes", () => {
     expect(eventMovesCards(b, { type: "task.deleted", taskId: "a" })).toBe(true);
     expect(eventMovesCards(b, { type: "project.deleted", projectId: "p" })).toBe(true);
+  });
+});
+
+describe("objects kept between changes", () => {
+  const b = { ...board([task("a", "backlog", "a0"), task("b", "planned", "a0"), task("c", "done", "a0")]) };
+  const copy = (value: BoardSnapshot) => JSON.parse(JSON.stringify(value)) as BoardSnapshot;
+
+  it("changes only the task an event names, in its place", () => {
+    const next = applyBoardEvent(b, { type: "task.upserted", task: { ...task("a", "backlog", "a0"), title: "New" } });
+    const shared = shareBoard(b, next);
+    expect(shared.tasks.map((t) => t.id)).toEqual(["a", "b", "c"]);
+    expect(shared.tasks[0]).not.toBe(b.tasks[0]);
+    expect(shared.tasks[1]).toBe(b.tasks[1]);
+    expect(shared.tasks[2]).toBe(b.tasks[2]);
+    expect(shared.projects).toBe(b.projects);
+    expect(shared.sail).toBe(b.sail);
+  });
+
+  it("keeps the whole board when a read says the same", () => {
+    expect(shareBoard(b, copy(b))).toBe(b);
+  });
+
+  it("matches tasks by id when one came, went or moved in the list", () => {
+    const [first, second, third] = copy(b).tasks;
+    const shared = shareBoard(b, { ...copy(b), tasks: [task("new", "backlog", "a1"), third!, second!] });
+    expect(shared.tasks.map((t) => t.id)).toEqual(["new", "c", "b"]);
+    expect(shared.tasks[1]).toBe(b.tasks[2]);
+    expect(shared.tasks[2]).toBe(b.tasks[1]);
+    expect(shareBoard(b, { ...copy(b), tasks: [first!, second!] }).tasks[0]).toBe(b.tasks[0]);
+  });
+
+  it("compares what a select made of the board as it is", () => {
+    expect(shareBoardData([task("a", "backlog", "a0")], [])).toEqual([]);
+    const picked = [b.tasks[0]];
+    expect(shareBoardData(picked, copy(b).tasks.slice(0, 1))).toBe(picked);
+    expect(shareBoardData(b, copy(b))).toBe(b);
+  });
+
+  it("takes the first board as it is", () => {
+    expect(shareBoard(undefined, b)).toBe(b);
   });
 });

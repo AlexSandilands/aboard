@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { linkProps, t3LinkTargets } from "~/lib/t3Links";
-import { useBoard, useSettings } from "~/state/queries";
+import { useBoardTask, useSettings, useT3Status } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
 import { sessionTitle, sessionWarning, type SessionLink } from "./sessions.logic";
 import { useSessionActions } from "./useSessionActions";
@@ -21,8 +21,7 @@ import { useSessionActions } from "./useSessionActions";
 export function SessionWarningDialog() {
   const target = useDialogs((s) => s.sessionWarning);
   const close = useDialogs((s) => s.closeSessionWarning);
-  const board = useBoard().data;
-  const task = board?.tasks.find((t) => t.id === target?.taskId);
+  const task = useBoardTask(target?.taskId);
   const link = task?.links.find((l): l is SessionLink => l.id === target?.linkId && l.kind === "agent_session");
   return (
     <Dialog open={!!target} onOpenChange={(open) => !open && close()}>
@@ -35,14 +34,15 @@ export function SessionWarningDialog() {
 
 function WarningContent({ taskId, link, onDone }: { taskId: string; link: SessionLink; onDone: () => void }) {
   const target = useDialogs((s) => s.sessionWarning);
-  const board = useBoard().data;
+  const task = useBoardTask(taskId);
+  const t3 = useT3Status();
   const settings = useSettings().data;
   const { open, opening } = useSessionActions(taskId);
-  const thread = board?.tasks.find((t) => t.id === taskId)?.links.find((l) => l.kind === "t3_thread");
+  const thread = task?.links.find((l) => l.kind === "t3_thread");
   const warning = sessionWarning(link, target?.snapshot ?? link.snapshot, { hasThread: !!thread });
   const threadHref =
-    warning.offerThread && thread?.kind === "t3_thread" && board
-      ? t3LinkTargets(thread.ref, board.integrations.t3, settings).primary.href
+    warning.offerThread && thread?.kind === "t3_thread" && t3
+      ? t3LinkTargets(thread.ref, t3, settings).primary.href
       : null;
 
   return (

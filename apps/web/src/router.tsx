@@ -11,8 +11,8 @@ import { BoardFilterParams, SAIL_ALL_RUNS, type TaskDetail } from "@repo/contrac
 import { z } from "zod";
 import { resolveTaskNumber } from "./components/board/taskNumberLink.logic.ts";
 import { RunHistorySearch } from "./components/sail/runHistory.logic.ts";
-import { OpenRunsWindow } from "./components/sail/RunsWindow.tsx";
 import { AppFrame } from "./components/layout/AppFrame.tsx";
+import { lazyPages, SocialFeedFailed, windowWithoutPage } from "./components/layout/lazyPage.tsx";
 import { boardBase } from "./lib/boardAddress.ts";
 import {
   boardSnapshotMotion,
@@ -24,22 +24,12 @@ import {
 import { api } from "./lib/api.ts";
 import { panelTransitionType } from "./lib/boardMotion.logic.ts";
 import {
-  AutomationRequestPage,
-  CustomAutomationEditorPage,
-  CustomAutomationImportPage,
-  RuleEditorPage,
-} from "./components/settings/pages/EditorPages.tsx";
-import { SettingsPage } from "./components/settings/pages/SettingsPage.tsx";
-import { SettingsShell } from "./components/settings/shell/SettingsShell.tsx";
-import {
   automationOfTarget,
   FIRST_SETTINGS_PAGE,
   movedSettingsPath,
   providerOfTarget,
   settingsRedirect,
 } from "./components/settings/shell/settingsNav.logic.ts";
-import { SocialFeedPage } from "./components/social/SocialFeedPage.tsx";
-import { StatsPage } from "./components/stats/StatsPage.tsx";
 import { parseStatsPeriod } from "./components/stats/stats.logic.ts";
 
 /**
@@ -53,6 +43,14 @@ export const BoardSearch = BoardFilterParams.extend({
   expanded: z.literal(true).optional().catch(undefined),
 });
 export type BoardSearch = z.infer<typeof BoardSearch>;
+
+// Only the board loads at the start. The windows over it are scripts of their own, run when first opened: they are
+// fetched before that, once the page is idle (lib/idlePreload.ts), so opening one waits for no network.
+const SettingsWithoutPage = windowWithoutPage("Settings");
+const StatsWithoutPage = windowWithoutPage("Stats");
+const settingsPart = lazyPages(() => import("./components/settings/settingsWindow.ts"), SettingsWithoutPage);
+const statsPart = lazyPages(() => import("./components/stats/StatsPage.tsx"), StatsWithoutPage);
+const socialPart = lazyPages(() => import("./components/social/SocialFeedPage.tsx"), SocialFeedFailed);
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
@@ -99,7 +97,8 @@ const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings",
   validateSearch: (search) => SettingsProjectSearch.parse(search),
-  component: SettingsShell,
+  component: settingsPart((script) => script.SettingsShell),
+  pendingComponent: SettingsWithoutPage,
 });
 
 const settingsIndexRoute = createRoute({
@@ -144,7 +143,7 @@ export const settingsPageRoute = createRoute({
       replace: true,
     });
   },
-  component: SettingsPage,
+  component: settingsPart((script) => script.SettingsPage),
 });
 
 /** The sub-pages' addresses from when Sail and Projects were pages with others under them, wherever they are now. */
@@ -161,7 +160,11 @@ const movedPathRoutes = (["sail", "project"] as const).map((old) =>
 );
 
 // The agents' social network's feed, reached only from the hidden section in Settings (docs/features/social.md).
-const socialRoute = createRoute({ getParentRoute: () => appRoute, path: "/social", component: SocialFeedPage });
+const socialRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/social",
+  component: socialPart((script) => script.SocialFeedPage),
+});
 
 /** `?project=` (project ids, comma-separated; none is the whole board) and `?weeks=` (4, 12 or 52) on the stats page. */
 const StatsSearch = z.object({
@@ -173,7 +176,8 @@ const statsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/stats",
   validateSearch: (search) => StatsSearch.parse(search),
-  component: StatsPage,
+  component: statsPart((script) => script.StatsPage),
+  pendingComponent: StatsWithoutPage,
 });
 
 // Editors are sub-pages; "new" stands for one not saved yet.
@@ -182,19 +186,19 @@ export const customAutomationImportRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "automations/custom/import",
   validateSearch: (search) => ImportSearch.parse(search),
-  component: CustomAutomationImportPage,
+  component: settingsPart((script) => script.CustomAutomationImportPage),
 });
 
 export const customAutomationEditorRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "automations/custom/$customId",
-  component: CustomAutomationEditorPage,
+  component: settingsPart((script) => script.CustomAutomationEditorPage),
 });
 
 export const automationRequestRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "automations/custom/$customId/review",
-  component: AutomationRequestPage,
+  component: settingsPart((script) => script.AutomationRequestPage),
 });
 
 // The run history's address, which opens its window over Automations: an automation's runs, or every automation's with
@@ -203,14 +207,14 @@ export const sailRunsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "automations/runs/$automation",
   validateSearch: (search) => RunHistorySearch.parse(search),
-  component: OpenRunsWindow,
+  component: settingsPart((script) => script.OpenRunsWindow),
 });
 
 export const ruleEditorRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "automations/recurring/$ruleId",
   validateSearch: (search) => SettingsProjectSearch.parse(search),
-  component: RuleEditorPage,
+  component: settingsPart((script) => script.RuleEditorPage),
 });
 
 // Dev-only component gallery; the DEV guard lets the production build drop it entirely.

@@ -20,7 +20,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { useBoard, useSettings } from "~/state/queries";
+import { useBoard, useBoardProject, useSettings } from "~/state/queries";
 import { useSkillLibrary } from "~/state/skills";
 import { useBoardPick, useDialogs } from "~/state/ui";
 import { planSkillOf } from "./handoff.logic";
@@ -49,7 +49,7 @@ function usePlanPrompt(project: Project, tasks: readonly TaskSummary[]) {
 export function PlanTasksDialog() {
   const picker = useDialogs((s) => s.planPicker);
   const close = useDialogs((s) => s.closePlanPicker);
-  const project = useBoard().data?.projects.find((p) => p.id === picker?.projectId);
+  const project = useBoardProject(picker?.projectId);
   return (
     <Dialog open={!!picker} onOpenChange={(open) => !open && close()}>
       <DialogPopup className="max-w-lg">

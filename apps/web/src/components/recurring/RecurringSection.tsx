@@ -13,7 +13,7 @@ import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { boardToday, withZone } from "~/lib/boardClock.logic";
-import { useBoard, useBoardClock } from "~/state/queries";
+import { useBoard, useBoardClock, useSailStatus } from "~/state/queries";
 import {
   useCreateRecurringRule,
   useDeleteRecurringRule,
@@ -68,7 +68,7 @@ export function ProjectRuleRows({ project, withAdd = false }: { project: Project
     });
   const rules = useRecurringRules(project.id);
   const clock = useBoardClock();
-  const paused = useBoard().data?.sail.paused ?? false;
+  const paused = useSailStatus()?.paused ?? false;
   // A rule has no switch above it any more: it acts unless Sail is paused.
   const flip = useSwitchRecurringRule(project.id);
   const remove = useDeleteRecurringRule();

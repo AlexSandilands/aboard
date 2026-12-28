@@ -14,7 +14,7 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useMarkEpicMerged, useSetEpicDelivery } from "~/state/mutations";
-import { useBoard, useFollowupCodeBranch, useIntegrationsStatus } from "~/state/queries";
+import { useBoardSelect, useFollowupCodeBranch, useIntegrationsStatus } from "~/state/queries";
 import { TargetBranchPicker } from "./TargetBranchPicker";
 
 type EpicLike = Pick<
@@ -57,9 +57,9 @@ function useCanMakeBranch(): boolean | null {
  */
 export function EpicDeliveryControl({ epic }: { epic: EpicLike }) {
   const set = useSetEpicDelivery(epic.id);
-  const board = useBoard();
+  const children = useBoardSelect((board) => board.tasks.filter((t) => t.parent?.id === epic.id));
   const ready = useCanMakeBranch();
-  const started = startedEpicTasks((board.data?.tasks ?? []).filter((t) => t.parent?.id === epic.id));
+  const started = startedEpicTasks(children ?? []);
   // Nothing is pressed until someone chooses, so choosing main is saved too (and agents stop asking).
   const value: EpicDelivery | null = epic.integrationBranch ? "integration" : epic.delivery;
   const locked = value === "integration" && started.length > 0;

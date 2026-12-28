@@ -13,7 +13,7 @@ import { inheritDetail, resolvesTo } from "~/components/models/choicePicker.logi
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { useEditPrReviewers, useUpdateTask } from "~/state/mutations";
-import { useBoard, useSettings } from "~/state/queries";
+import { useBoardProject, useSettings } from "~/state/queries";
 import { cn } from "~/lib/utils";
 import { automationUpdate, MAY_FLAGS, mayState, type AutomationChange } from "./automation.logic";
 import { PrReviewersControl } from "./PrReviewersControl";
@@ -159,7 +159,7 @@ export function ReviewModelPicker({
   onChange: (next: ModelChoice | null) => void;
 }) {
   const settings = useSettings().data;
-  const project = useBoard().data?.projects.find((p) => p.id === task.projectId);
+  const project = useBoardProject(task.projectId);
   if (!settings) return null;
   const ctx = { task, projectOverride: project?.reviewModel ?? null, taskOverride: task.reviewModel };
   // The override drives the board reviewer too, which needs more of its provider than the subagent does.

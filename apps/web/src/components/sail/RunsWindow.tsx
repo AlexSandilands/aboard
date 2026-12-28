@@ -1,12 +1,25 @@
-import { useNavigate, useParams, useRouter, useSearch } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useRouter } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { LoadFailed } from "~/components/layout/LoadFailed";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { useRunsWindow } from "~/state/runsWindow";
-import { RunHistory } from "./RunHistory";
+import type * as RunHistoryModule from "./RunHistory";
+
+/** The run history's script, once the window has opened. Not `React.lazy`, which remembers a failed load for good. */
+function useRunHistory(open: boolean) {
+  const [loaded, setLoaded] = useState<typeof RunHistoryModule | null>(null);
+  const [failed, setFailed] = useState(false);
+  const wanted = open && !loaded && !failed;
+  useEffect(() => {
+    if (wanted) void import("./RunHistory").then(setLoaded, () => setFailed(true));
+  }, [wanted]);
+  return { RunHistory: loaded?.RunHistory, failed, retry: () => setFailed(false) };
+}
 
 /** The run history over whatever is open, from Sail's status line or an automation's All runs. Mounted once. */
 export function RunsWindow() {
   const { open, automation, search, setAutomation, setSearch, close } = useRunsWindow();
+  const { RunHistory, failed, retry } = useRunHistory(open);
   const router = useRouter();
   // A link in it goes somewhere else, so the window gets out of the way.
   useEffect(
@@ -15,38 +28,27 @@ export function RunsWindow() {
   );
   return (
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
-      <DialogPopup className="h-[52rem] max-w-5xl">
-        <DialogHeader>
-          <DialogTitle>Runs</DialogTitle>
-        </DialogHeader>
-        <DialogPanel className="px-3 sm:px-2">
-          <RunHistory
-            key={automation}
-            automation={automation}
-            search={search}
-            onSearch={setSearch}
-            onAutomation={setAutomation}
-          />
-        </DialogPanel>
-      </DialogPopup>
+      {/* Only with something in it: the popup gives the focus to its first field as it opens. */}
+      {RunHistory || failed ? (
+        <DialogPopup className="h-[52rem] max-w-5xl">
+          <DialogHeader>
+            <DialogTitle>Runs</DialogTitle>
+          </DialogHeader>
+          <DialogPanel className="px-3 sm:px-2">
+            {RunHistory ? (
+              <RunHistory
+                key={automation}
+                automation={automation}
+                search={search}
+                onSearch={setSearch}
+                onAutomation={setAutomation}
+              />
+            ) : (
+              <LoadFailed title="Couldn't load the runs" onRetry={retry} />
+            )}
+          </DialogPanel>
+        </DialogPopup>
+      ) : null}
     </Dialog>
   );
-}
-
-/**
- * Route component for `/settings/automations/runs/$automation`, where the run history was a page: opens the window over
- * the Automations page, with the link's filters.
- */
-export function OpenRunsWindow() {
-  const { automation } = useParams({ from: "/_app/settings/automations/runs/$automation" });
-  const search = useSearch({ from: "/_app/settings/automations/runs/$automation" });
-  const navigate = useNavigate();
-  useEffect(() => {
-    // After the move, which would close a window already open.
-    void navigate({ to: "/settings/$page", params: { page: "automations" }, search: {}, replace: true }).then(() =>
-      useRunsWindow.getState().show(automation, search),
-    );
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- once, for the link that opened it
-  }, []);
-  return null;
 }

@@ -8,7 +8,7 @@ import { Menu, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { canStartT3Thread, showHandoffActions } from "~/components/handoff/handoff.logic";
 import { HandoffMenu } from "~/components/handoff/HandoffActions";
-import { useBoard, useSettings } from "~/state/queries";
+import { useSettings, useT3Status } from "~/state/queries";
 import { useTaskPanelPrefs } from "~/state/ui";
 import { normalizePins, pinnedButtons, type PinnableAction } from "./taskActions.logic";
 import { TaskMenuItems, useTaskMenuActions, type ActionDef } from "./TaskMenuItems";
@@ -27,8 +27,7 @@ export function TaskActions({
 }) {
   const storedPins = useTaskPanelPrefs((s) => s.pinnedActions);
   const togglePinnedAction = useTaskPanelPrefs((s) => s.togglePinnedAction);
-  const board = useBoard().data;
-  const t3 = board?.integrations.t3;
+  const t3 = useT3Status();
   const settings = useSettings().data;
   const taskProject = projects.find((p) => p.id === task.projectId);
   const handoff = showHandoffActions(task);
