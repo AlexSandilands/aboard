@@ -10,7 +10,7 @@ import {
   limitsOf,
   linkMachineOf,
   movedRefusal,
-  nextBoardColor,
+  nextHue,
   taskLabel,
   typedBoardName,
   type BringingSail,
@@ -1377,7 +1377,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         name: taken.has(FIRST_BOARD_NAME.toLowerCase())
           ? `${FIRST_BOARD_NAME} ${everyRecord().length + 1}`
           : FIRST_BOARD_NAME,
-        color: nextBoardColor(everyRecord().map((b) => b.color)),
+        color: nextHue(everyRecord().map((b) => b.color)),
         createdAt: db ? madeAt(db) : new Date().toISOString(),
         lastUsedAt: null,
         archivedAt: null,

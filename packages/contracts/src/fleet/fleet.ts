@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CallerTrust } from "../access/devices.ts";
+import { LabelHue } from "../labels.ts";
 import { ProviderId } from "../providers/providers.ts";
 import { MachineCheckout } from "./machineProjects.ts";
 import { SERVER_LAUNCHER_NAME } from "./runnerInstall.ts";
@@ -658,6 +659,11 @@ export const Machine = z.object({
   /** What the user says of the machine, for whoever picks one ("strong GPU"); null without. */
   note: z.string().nullable(),
   /**
+   * Its colour on cards and labels, as a hue, for every board. Its own from when it joined, until the owner picks
+   * another. Null from an older server, or for one that isn't on the server's list.
+   */
+  color: LabelHue.nullable().default(null),
+  /**
    * Whether it takes the board's Sail settings (the `sail` capability): every current runner does, though none starts
    * anything by itself; false means it needs an update. Null until it has answered.
    */
@@ -733,6 +739,7 @@ export const UpdateMachineInput = z.object({
     .nullable()
     .transform((note) => note || null)
     .optional(),
+  color: LabelHue.optional(),
   /** Share session history: whether its sessions' transcripts may be read from elsewhere. */
   shareSessions: z.boolean().optional(),
   /** Takes new work, from every board. */

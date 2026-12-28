@@ -186,6 +186,7 @@ function sampleMachine(id: string, over: Partial<Machine> = {}): Machine {
     update: null,
     versionState: null,
     note: null,
+    color: null,
     runsSail: null,
     projectsSetUp: null,
     timeZone: null,

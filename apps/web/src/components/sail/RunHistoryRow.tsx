@@ -17,7 +17,10 @@ import { RunReviewerLabel } from "./RunReviewerLabel";
 /** The machine a run ran on, beside its automation: one whose own Sail made it, or one the board sent it to. */
 export function RunMachineBadge({ run }: { run: Pick<SailRun, "machine" | "sentTo" | "checkoutPath"> }) {
   const on = runMachineOf(run);
-  return on ? <MachineLabel name={on.name} folder={run.checkoutPath} title={`Ran on ${on.name}, ${on.how}`} /> : null;
+  if (!on) return null;
+  return (
+    <MachineLabel machineId={on.id} name={on.name} folder={run.checkoutPath} title={`Ran on ${on.name}, ${on.how}`} />
+  );
 }
 
 /** Web URLs and T3 Code deep links; a runner's thread URL is shown as a link only if it is one of those. */

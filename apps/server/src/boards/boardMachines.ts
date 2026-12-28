@@ -530,6 +530,13 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
         store.write(() => repo.set(machineId, key, value));
         for (const board of deps.running()) board.ctx.integrations.fleet.machinesChanged(machineId);
       },
+      color: (machineId) => repo.color(machineId),
+      setColor(machineId, hue) {
+        if (!repo.get(machineId)) throw new AppError("CONFLICT", notListed("color"));
+        if (repo.color(machineId) === hue) return;
+        store.write(() => repo.setColor(machineId, hue));
+        for (const board of deps.running()) board.ctx.integrations.fleet.machinesChanged(machineId);
+      },
     },
   };
   return shared;

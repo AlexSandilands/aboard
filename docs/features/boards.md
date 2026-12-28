@@ -134,7 +134,7 @@ the window that asked, which stays open while its request runs, as closed it wou
 disabled on the last board that runs (one that couldn't be opened doesn't), and says why. A delete is typed, and the question says what goes and which copies
 stay (`deleteText`).
 
-**New board…** suggests the first colour no board has (`nextBoardColor`), and opens the board it made. **Add from a
+**New board…** suggests the first colour no board has (`nextHue`), and opens the board it made. **Add from a
 file…** beside it, and the line above the list for boards from before Cortex, are
 [boards coming in](board-moves.md#from-the-owners-side).
 

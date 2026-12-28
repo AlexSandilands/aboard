@@ -54,6 +54,7 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   update: null,
   versionState: "same",
   note: null,
+  color: null,
   runsSail: true,
   projectsSetUp: ["p1"],
   lastSeenAt: "2026-11-15T10:00:00.000Z",

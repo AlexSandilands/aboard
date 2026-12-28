@@ -29,6 +29,7 @@ import {
   MACHINE_LIMIT_MAX,
   stepLimit,
   placementOf,
+  placementOffline,
   placeNowTitle,
   placeOptions,
   stuckPrHandOver,
@@ -91,6 +92,33 @@ describe("where a task back from its machine ran", () => {
       letter: "E",
       rest: "198",
     });
+  });
+
+  it("keeps the colour of a machine the board still has, and none for one it doesn't", () => {
+    const colored = [{ ...engine, color: 210 }];
+    expect(placementOf(task({ status: "done", ranOn }), project, colored)).toMatchObject({ color: 210 });
+    expect(placementOf(task({ status: "done", ranOn }), project, [])).not.toHaveProperty("color");
+    // Held or about to start, it is the machine's own.
+    expect(placementOf(task({ status: "in_progress", hold: hold() }), project, colored)).toMatchObject({
+      machine: { color: 210 },
+    });
+    expect(placementOf(task({ runOn: "engine" }), project, colored)).toMatchObject({ machine: { color: 210 } });
+  });
+
+  it("is offline for a task that would start on a machine that can't be reached, as for one it holds", () => {
+    const will = placementOf(task({ runOn: "studio" }), project, machines);
+    expect(will.state).toBe("will");
+    expect(placementOffline(will)).toBe(true);
+    expect(placementTitle(will)).toMatch(/ studio can't be reached now\.$/);
+    expect(placementOffline(placementOf(task({ hold: hold("studio") }), project, machines))).toBe(true);
+
+    const ready = placementOf(task({ runOn: "engine" }), project, machines);
+    expect(placementOffline(ready)).toBe(false);
+    expect(placementTitle(ready)).not.toContain("can't be reached");
+    expect(placementOffline(placementOf(task({ hold: hold() }), project, machines))).toBe(false);
+    // History and Any machine have no machine to reach.
+    expect(placementOffline(placementOf(task({ status: "done", ranOn }), project, machines))).toBe(false);
+    expect(placementOffline(placementOf(task({ runOn: "any" }), project, machines))).toBe(false);
   });
 
   it("keeps the name and letter it ran under for a machine the board no longer has", () => {
