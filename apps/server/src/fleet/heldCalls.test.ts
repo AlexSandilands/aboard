@@ -528,20 +528,30 @@ describe("an agent's calls while Cortex is away", { timeout: PROCESS_TEST_TIMEOU
     expect(notes()).toEqual(["slow"]);
   });
 
-  it("are refused in time when looking at the folder they name takes too long, and never sent after it", async () => {
+  it.each([
+    ["its remote", "remote"],
+    ["its checkout", "rev-parse"],
+  ])("are refused in time when git is slow to say %s, and no more git is run nor anything sent", async (_, slow) => {
     let stopped = false;
     const looking = gate();
-    const { call, slowed } = await working({ answerMs: 1_500, leastAskMs: 500 }, async (_args, _cwd, _env, signal) => {
-      signal?.addEventListener("abort", () => (stopped = true));
-      await looking.opened;
+    const ran: string[] = [];
+    const { call, slowed } = await working({ answerMs: 1_500, leastAskMs: 500 }, async (args, _cwd, _env, signal) => {
+      ran.push(args[0]!);
+      if (args[0] === slow) {
+        signal?.addEventListener("abort", () => (stopped = true));
+        await looking.opened;
+      }
       return { code: 1, stdout: "", stderr: "" };
     });
     const asked = slowed(() => undefined);
     const late = await call("add_to_backlog", { workspacePath: tmpdir(), title: "Late" });
     expect(late).toMatchObject({ isError: true, text: expect.stringMatching(/before it changed anything/) });
     expect(stopped).toBe(true);
+    expect(ran.at(-1)).toBe(slow);
+    const before = ran.length;
     looking.open();
     await pause(200);
+    expect(ran).toHaveLength(before);
     expect(asked).toEqual([]);
   });
 

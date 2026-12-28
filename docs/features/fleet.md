@@ -2768,7 +2768,8 @@ the tools of a run Cortex sent.
   more time, so a merge or a task made from a ticket has the same limit: it goes on on Cortex, and the agent is told to
   look. With under 5 seconds left, a call is refused instead of sent. The limit is for the whole call (`asAgentCall`),
   with what it does on this machine and at the git host: when it is over the agent is told either that nothing was
-  changed or that the call may have been made, git on this machine is stopped, and nothing more is sent for it, a CI
+  changed or that the call may have been made, git on this machine is stopped (`namedFolder` asks it without holding the
+  thread, or a slow disk would keep the refusal waiting too), and nothing more is sent for it, a CI
   rerun included (`aboutToChange`). A read still going at the git host ends by itself.
 - **Only while Cortex has been away for under two minutes.** Later a call waits for one try, 3 seconds at most, and calls
   within 10 seconds of that try are refused at once.

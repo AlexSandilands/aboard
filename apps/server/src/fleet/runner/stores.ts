@@ -456,15 +456,16 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     names: CallNames,
   ): Promise<StoreRoute & { line?: string | undefined }> {
     const { projectId, workspacePath, repository } = placeOf(call.args);
-    const folder = workspacePath ? await namedFolder(workspacePath, callSignal(), overrides.runGit) : null;
-    // By the paths as they were named first: a worktree a store made is that board's, whoever else has its main checkout.
-    // One no store has is its main checkout's project.
-    const asNamed = matchedStores(names, routedStores());
-    const matched =
-      asNamed.length === 0 && folder ? matchedStores({ ...names, paths: [folder.path] }, routedStores()) : asNamed;
     const machine = first.services.settings.get().machineName;
     const wanted = boardNamedBy(call);
     try {
+      const named = workspacePath ? await namedFolder(workspacePath, callSignal(), overrides.runGit) : null;
+      const folder = named && { path: named.path, origin: named.origin };
+      // By the paths as they were named first: a worktree a store made is that board's, whoever else has its main checkout.
+      // One no store has is its main checkout's project.
+      const asNamed = matchedStores(names, routedStores());
+      const matched =
+        asNamed.length === 0 && folder ? matchedStores({ ...names, paths: [folder.path] }, routedStores()) : asNamed;
       const params: ChooseBoardParams = {
         tool: call.name,
         ...(wanted ? { board: wanted } : {}),

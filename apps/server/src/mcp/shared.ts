@@ -40,7 +40,7 @@ import { fixPrsTrustedBots } from "../sail/automations/fixPrs.ts";
 import type { AppContext } from "../app.ts";
 import { boardUrlOf } from "../config.ts";
 import { AppError } from "../errors.ts";
-import type { ProjectRef, Services } from "../services/types.ts";
+import type { GitTop, ProjectRef, Services } from "../services/types.ts";
 
 /** What every tool module gets: the service layer plus actor resolution for this request. */
 export interface ToolContext {
@@ -556,9 +556,13 @@ export function newProjectNotice(project: Project, created: boolean, what: strin
 }
 
 /** Read-only lookup: an unknown project is "no tasks yet", not an error. */
-export function findProject(services: Services, args: ProjectRefArgs, caller?: CallerMachine) {
+/** `gitTop`: git's answer for the folder `args` name, when it was asked already. */
+export function findProject(services: Services, args: ProjectRefArgs, caller?: CallerMachine, gitTop?: GitTop) {
   try {
-    return services.projects.resolve(projectRef(args, caller), { autoCreate: false });
+    return services.projects.resolve(
+      { ...projectRef(args, caller), ...(gitTop ? { gitTop } : {}) },
+      { autoCreate: false },
+    );
   } catch (error) {
     if (error instanceof AppError && error.code === "NOT_FOUND") return null;
     throw error;
