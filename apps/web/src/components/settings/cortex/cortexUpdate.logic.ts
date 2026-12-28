@@ -85,16 +85,15 @@ export function updateOutcomeView(
   now: number,
 ): { tone: "success" | "error"; title: string; text: string | null } | null {
   if (!outcome) return null;
-  const { result, from, to, at, why, cameBack } = outcome;
+  const { result, from, to, at, why, cameBack, dataLeft } = outcome;
   if (result === "done") {
     const ago = now - Date.parse(at);
     return ago > DONE_SHOWN_MS ? null : { tone: "success", title: `Updated from v${from} to v${to}.`, text: null };
   }
+  const back = dataLeft ? "but not your data from before it" : "with your data from before it";
   return {
     tone: "error",
-    title: cameBack
-      ? `The update to v${to} didn't work. v${from} is back, with your data from before it.`
-      : `The update to v${to} didn't work. Nothing has changed.`,
+    title: `The update to v${to} didn't work. ${cameBack ? `v${from} is back, ${back}.` : "Nothing has changed."}`,
     // The server writes it to go on after a colon.
     text: why && why.charAt(0).toUpperCase() + why.slice(1),
   };

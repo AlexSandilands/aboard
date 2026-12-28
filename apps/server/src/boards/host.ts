@@ -1233,7 +1233,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
           : host.bringing?.underWay()
             ? "Boards are being brought in. Wait until that has finished."
             : null,
-      tell: ({ from, to, why, cameBack, at }) => {
+      tell: ({ from, to, why, cameBack, dataLeft, at }) => {
         const board = host.readable().find((b) => b.id === host.defaultId());
         if (!board || board.archived) return;
         try {
@@ -1242,7 +1242,11 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
             title: `Cortex is still on ${from}`,
             body:
               `The update to ${to} didn't work: ${why}. ` +
-              (cameBack ? `${from} and your data from before the update are back.` : "Nothing has changed."),
+              (!cameBack
+                ? "Nothing has changed."
+                : dataLeft
+                  ? `${from} is back, but not your data from before the update.`
+                  : `${from} and your data from before the update are back.`),
             dedupeKey: `cortex_update:${to}:${at}`,
           });
         } catch (error) {

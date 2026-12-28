@@ -66,7 +66,9 @@ announces. What a start does follows from the mark and from which release is run
 
 Putting the copy back is a rename per database, and one that is gone from the copy has been put back already, so it can be cut
 short anywhere and done again. Cortex isn't started on data that is half put back.
-When a part of the copy is missing, nothing is put back and the rest stays for its owner. The way back needs no room on the
+`current` goes back before the data does, so the new version is never tried on data that is half put back.
+When a part of the copy is missing, nothing is put back, the rest stays for its owner, and the page says that the data didn't
+come back. The way back needs no room on the
 disk: a mark that can't be written is only logged, as the old release running while the new one is on trial says the same. An update that went back isn't
 tried again by itself.
 

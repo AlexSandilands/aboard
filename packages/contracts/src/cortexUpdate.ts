@@ -53,8 +53,10 @@ export const CortexUpdateOutcome = z.object({
   at: z.string(),
   /** Why it failed. */
   why: z.string().nullable(),
-  /** `failed` once the new version had been started: the old one and the data came back. */
+  /** `failed` once the new version had been started: the old one came back, and the data with it unless `dataLeft`. */
   cameBack: z.boolean(),
+  /** With `cameBack`: the copy wasn't whole any more, so the data is as the new version left it. */
+  dataLeft: z.boolean().optional(),
 });
 export type CortexUpdateOutcome = z.infer<typeof CortexUpdateOutcome>;
 

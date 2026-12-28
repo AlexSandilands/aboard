@@ -176,6 +176,8 @@ describe("updateOutcomeView", () => {
     });
     const early = updateOutcomeView(update({ outcome: { ...outcome, cameBack: false } }), NOW);
     expect(early?.title).toContain("Nothing has changed");
+    const without = updateOutcomeView(update({ outcome: { ...outcome, dataLeft: true } }), NOW);
+    expect(without?.title).toContain("v1.4.2 is back, but not your data from before it.");
   });
 
   it("says for a day that one worked", () => {

@@ -72,7 +72,7 @@ export function createServiceUpdate(deps: {
 
   const record = (
     mark: Pick<UpdateMark, "from" | "to">,
-    over: Pick<CortexUpdateOutcome, "result" | "why" | "cameBack">,
+    over: Pick<CortexUpdateOutcome, "result" | "why" | "cameBack" | "dataLeft">,
   ) => {
     const { from, to } = mark;
     try {
@@ -89,9 +89,9 @@ export function createServiceUpdate(deps: {
     }
   };
 
-  const failed = (mark: UpdateMark, why: string, cameBack: boolean) => {
-    log.warn(`[update] ${mark.from} → ${mark.to} failed: ${why}`);
-    record(mark, { result: "failed", why, cameBack });
+  const failed = (mark: UpdateMark, over: Pick<CortexUpdateOutcome, "cameBack" | "dataLeft"> & { why: string }) => {
+    log.warn(`[update] ${mark.from} → ${mark.to} failed: ${over.why}`);
+    record(mark, { result: "failed", ...over });
     files.clear();
     // Downloaded afresh if it is tried again.
     install.keepOnly([mark.fromRelease]);
@@ -106,20 +106,32 @@ export function createServiceUpdate(deps: {
         : `${mark.to} ended ${starts === 1 ? "once" : `${starts} times`} while it was starting`);
     // Said first, so a start after a power cut here goes on with this and says the same.
     if (mark.stage !== "back") sayBack(mark, why);
-    // Then the data, which frees what the new version wrote: with a full disk, `current` may only be changed after it. Until
-    // it is, the launcher starts this release by its count.
+    // `current` before the data, so a power cut from here on can't start the new version on data that is half put back. On a
+    // disk too full even for that, once the data has made room.
+    const pointed = pointBack(mark);
     const without = restoreCopy(mark.homes);
-    install.pointAt(mark.fromRelease);
+    if (!pointed) install.pointAt(mark.fromRelease);
     if (without.length === 0) {
       logInfo(log, "update", "the data from before the update is back");
-      failed(mark, why, true);
+      failed(mark, { why, cameBack: true });
       dropCopy(mark.homes);
       return;
     }
     // What is left of the copy is all there is of the data from before, so it stays for its owner.
     const gone = `There is no whole copy in ${without.join(" and ")}, so the data is as ${mark.to} left it`;
-    failed(mark, `${why}. ${gone}`, true);
+    failed(mark, { why: `${why}. ${gone}`, cameBack: true, dataLeft: true });
   }
+
+  /** Whether `current` is the old release now. */
+  const pointBack = (mark: UpdateMark): boolean => {
+    try {
+      install.pointAt(mark.fromRelease);
+      return true;
+    } catch (error) {
+      log.warn(`[update] couldn't point at ${mark.from} yet: ${messageOf(error)}`);
+      return false;
+    }
+  };
 
   /** Best effort, as the disk may be full: this release running while the new one is on trial says as much. */
   const sayBack = (mark: UpdateMark, why: string) => {
@@ -179,7 +191,7 @@ export function createServiceUpdate(deps: {
       const mark = files.mark();
       if (!mark) return;
       install.pointAt(mark.fromRelease);
-      failed(mark, why, false);
+      failed(mark, { why, cameBack: false });
       dropCopy(mark.homes);
     },
 
@@ -208,7 +220,8 @@ export function createServiceUpdate(deps: {
       }
       if (running === mark.fromRelease) {
         if (mark.stage === "copying") {
-          failed(mark, "it was cut short while the data was being copied, before anything had changed", false);
+          const why = "it was cut short while the data was being copied, before anything had changed";
+          failed(mark, { why, cameBack: false });
           dropCopy(mark.homes);
         } else comeBack(mark);
         return "none";

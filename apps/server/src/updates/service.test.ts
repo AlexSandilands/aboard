@@ -231,12 +231,49 @@ describe.skipIf(process.platform === "win32")("an update of Cortex, in its servi
     }
   });
 
+  it("never tries the new version on data half put back, when the power goes on a full disk", async () => {
+    let finished = false;
+    for (let left = 1; !finished; left++) {
+      const s = installed();
+      await upToRestart(s);
+      s.write("new");
+      // The launcher couldn't count the start, so it ran the old release, and the mark still says that the new one is tried.
+      Object.assign(power, { full: true, left, cut: "after" });
+      try {
+        s.as(OLD).atStart();
+        finished = true;
+      } catch (error) {
+        if (!(error instanceof PowerCut)) throw error;
+      }
+      Object.assign(power, { full: false, left: Infinity });
+      expect(boot(s, false)).toBe(OLD);
+      expect(s.data()).toEqual(["old", "old", "old", "old"]);
+    }
+  });
+
+  it("puts the data back first when the disk is too full to change the release", async () => {
+    const s = installed();
+    await upToRestart(s);
+    s.write("new");
+    const pointAt = s.install.pointAt;
+    let tries = 0;
+    s.install.pointAt = (release) => {
+      if (++tries === 1) throw new Error("ENOSPC: no space left on device");
+      expect(s.data()).toEqual(["old", "old", "old", "old"]);
+      pointAt(release);
+    };
+    expect(s.as(OLD).atStart()).toBe("none");
+    expect(s.current()).toBe(nameOf(OLD));
+    expect(s.as(OLD).outcome()).toMatchObject({ cameBack: true });
+  });
+
   it("keeps what is left of the copy when a part of it is gone, and says which", async () => {
     const s = installed();
     await upToRestart(s);
     s.write("new");
     rmSync(join(s.homes.runner, COPY_FOLDER), { recursive: true });
     expect(boot(s, false)).toBe(OLD);
+    expect(s.as(OLD).outcome()).toMatchObject({ cameBack: true, dataLeft: true });
     expect(s.as(OLD).outcome()?.why).toContain(`There is no whole copy in ${s.homes.runner}, so the data is as`);
     expect(existsSync(join(s.homes.cortex, COPY_FOLDER, "data.sqlite"))).toBe(true);
   });
