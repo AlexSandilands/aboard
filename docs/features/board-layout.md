@@ -604,7 +604,7 @@ One icon left of the hand-off button says whether Sail starts the task and wheth
   movement means that Sail is at work.
 - **A click** opens a popover with **Sail may start it** and **Check with me**, the panel's controls. Turning Sail on approves
   the task as it is shown (`sailUpdate`). Its contents mount only while it is open, and nothing in it reaches the card: no
-  click, drag, key or right-click.
+  click, drag, key, right-click or long press.
 - **Left out** on Done, archived, manual and epic cards, one-line cards, a dragged card and the [list view](list-view.md). On a read-only
   board it can't be pressed.
 

@@ -59,7 +59,7 @@ export function CardAutomation({ task }: { task: TaskSummary }) {
           </TooltipTrigger>
           <TooltipPopup>{text}</TooltipPopup>
         </Tooltip>
-        {/* A right-click in it isn't one on the card, whose menu would open. */}
+        {/* A right-click or long press in it isn't one on the card, whose menu would open. */}
         <PopoverPopup
           align="end"
           width="sm"
@@ -67,8 +67,12 @@ export function CardAutomation({ task }: { task: TaskSummary }) {
           aria-label={`Sail and merging for ${taskLabel(task)}`}
           {...linkHandlers}
           onContextMenu={linkHandlers.onClick}
+          onTouchStart={linkHandlers.onClick}
         >
-          <AutomationSettings task={task} />
+          {/* Its own: the fieldset around the icon doesn't reach a popup. */}
+          <EditingControls>
+            <AutomationSettings task={task} />
+          </EditingControls>
         </PopoverPopup>
       </Popover>
     </EditingControls>
