@@ -1,4 +1,4 @@
-import { defaultRunGit } from "../../integrations/backup/backup.ts";
+import { defaultRunGit, type RunGit } from "../../integrations/backup/backup.ts";
 import { checkoutRootOf } from "../../services/projects.ts";
 
 /**
@@ -9,7 +9,8 @@ import { checkoutRootOf } from "../../services/projects.ts";
 export async function namedFolder(
   path: string,
   signal?: AbortSignal,
+  runGit: RunGit = defaultRunGit,
 ): Promise<{ path: string; origin: string | null }> {
-  const origin = await defaultRunGit(["remote", "get-url", "origin"], path, undefined, signal).catch(() => null);
+  const origin = await runGit(["remote", "get-url", "origin"], path, undefined, signal).catch(() => null);
   return { path: checkoutRootOf(path), origin: (origin?.code === 0 && origin.stdout.trim()) || null };
 }

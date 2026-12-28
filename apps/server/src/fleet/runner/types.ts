@@ -1,3 +1,4 @@
+import type { RunGit } from "../../integrations/backup/backup.ts";
 import type { CortexLink } from "./cortexLink.ts";
 import type { SharedGitLogins } from "../../integrations/index.ts";
 import type { MachineReads } from "../../integrations/machineReads.ts";
@@ -48,4 +49,6 @@ export interface RunnerScope {
    * data dir for every store, as it is the machine's choice and not a board's. Read only: `share-sessions` writes it.
    */
   sessionSharing: Pick<SessionSharingFile, "read">;
+  /** Runs git for what an agent's call names here, instead of the usual way (a test's). */
+  runGit?: RunGit | undefined;
 }

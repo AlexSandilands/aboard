@@ -225,6 +225,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         seen: store.ctx.integrations.runnerHost.seenAgents,
       })),
     dropStore: (deleted) => drop(deleted),
+    runGit: overrides.runGit,
     sessionSharing,
     cortex: () => {
       const outward = first.outward;
@@ -455,7 +456,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     names: CallNames,
   ): Promise<StoreRoute & { line?: string | undefined }> {
     const { projectId, workspacePath, repository } = placeOf(call.args);
-    const folder = workspacePath ? await namedFolder(workspacePath, callSignal()) : null;
+    const folder = workspacePath ? await namedFolder(workspacePath, callSignal(), overrides.runGit) : null;
     // By the paths as they were named first: a worktree a store made is that board's, whoever else has its main checkout.
     // One no store has is its main checkout's project.
     const asNamed = matchedStores(names, routedStores());

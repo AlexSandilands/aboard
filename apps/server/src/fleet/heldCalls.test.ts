@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { DEVICES_PATH, type AddDeviceResult } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "../app.ts";
+import type { RunGit } from "../integrations/backup/backup.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { onFreePort } from "../test/moves.ts";
 import { ownFetch } from "../test/ownFetch.ts";
@@ -10,30 +11,16 @@ import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 import { asOwner } from "../test/signIn.ts";
 import { PROCESS_TEST_TIMEOUT, SERVER_WAIT } from "../test/timeouts.ts";
 import { createConnectionFile } from "./runner/connectionFile.ts";
-import type * as NamedFolder from "./runner/namedFolder.ts";
 import type { HoldTimes } from "./runner/outward.ts";
 
 // An agent's calls while Cortex is away for a short time (docs/features/fleet.md#a-short-outage): a real Cortex of two
 // boards, a real runner, and between them a line the test can cut.
-
-/** Runs before a folder an agent names is looked at, with the signal that stops that; null does nothing. */
-const folderLook = vi.hoisted(() => ({ before: null as ((signal?: AbortSignal) => Promise<unknown>) | null }));
-vi.mock("./runner/namedFolder.ts", async (original) => {
-  const { namedFolder } = await original<typeof NamedFolder>();
-  return {
-    namedFolder: async (path: string, signal?: AbortSignal) => {
-      await folderLook.before?.(signal);
-      return namedFolder(path, signal);
-    },
-  };
-});
 
 const cleanups: Array<() => Promise<void> | void> = [];
 beforeEach(() => {
   for (const level of ["info", "warn", "log"] as const) vi.spyOn(console, level).mockImplementation(() => {});
 });
 afterEach(async () => {
-  folderLook.before = null;
   await stopServers();
   for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
   vi.restoreAllMocks();
@@ -97,7 +84,7 @@ interface Answer {
 }
 
 /** The runner reconnects by itself only after a minute: sooner is what a held call has it do. */
-async function working(hold: Partial<HoldTimes> = {}) {
+async function working(hold: Partial<HoldTimes> = {}, runGit?: RunGit) {
   let cloud: BoardsServer = await onFreePort((port) =>
     boardsServer({ signIn: LOCAL_SIGN_IN, port, pollers: true }, { fleet: { pollWaitMs: 200 } }),
   );
@@ -124,7 +111,10 @@ async function working(hold: Partial<HoldTimes> = {}) {
   };
   const runner = await boardsServer(
     { role: "runner" },
-    { runnerHost: { outward: { fileCheckMs: 50, retryDelay, hold: { retryMs: 50, ...hold } } } },
+    {
+      ...(runGit ? { runGit } : {}),
+      runnerHost: { outward: { fileCheckMs: 50, retryDelay, hold: { retryMs: 50, ...hold } } },
+    },
   );
   const connection = createConnectionFile(runner.config.homeDir);
   connection.write(joined);
@@ -539,14 +529,14 @@ describe("an agent's calls while Cortex is away", { timeout: PROCESS_TEST_TIMEOU
   });
 
   it("are refused in time when looking at the folder they name takes too long, and never sent after it", async () => {
-    const { call, slowed } = await working({ answerMs: 1_500, leastAskMs: 500 });
-    const asked = slowed(() => undefined);
     let stopped = false;
     const looking = gate();
-    folderLook.before = async (signal) => {
+    const { call, slowed } = await working({ answerMs: 1_500, leastAskMs: 500 }, async (_args, _cwd, _env, signal) => {
       signal?.addEventListener("abort", () => (stopped = true));
       await looking.opened;
-    };
+      return { code: 1, stdout: "", stderr: "" };
+    });
+    const asked = slowed(() => undefined);
     const late = await call("add_to_backlog", { workspacePath: tmpdir(), title: "Late" });
     expect(late).toMatchObject({ isError: true, text: expect.stringMatching(/before it changed anything/) });
     expect(stopped).toBe(true);
