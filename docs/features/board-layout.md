@@ -602,7 +602,8 @@ A PR chip's tooltip (`PrStatusChip`) gives the PR's title, its state and checks,
 (`prReviewLine` in `task/links.logic.ts`): "Approved", "Changes requested", or "Needs approval" followed by the
 unresolved review threads that may be holding the approval back (`approvalBlockText` in contracts:
 "Needs approval · 2 unresolved review threads (@coderabbitai) may be holding it back: 1 waiting on a reply, 1 answered
-and waiting on the reviewer"). While the merge waits for a first check it also says until when ("No checks yet, passes at
+and waiting on the reviewer"). When the checks passed and GitHub still blocks the merge for another reason, it says "GitHub
+is blocking the merge" (`mergeBlockedLine`). While the merge waits for a first check it also says until when ("No checks yet, passes at
 16:02"). The chip itself looks the same whatever the review: waiting for an approval is how a PR
 normally ends. The panel's PR row puts the same text in a hint on **Review required**.
 
@@ -658,6 +659,8 @@ five headings (`SETTINGS_GROUPS` in `shell/settingsNav.logic.ts`, the one place 
 | Agents   | Providers (`providers`), Models (`models`), Skills (`skills`), Custom hand-offs (`handoffs`)                      |
 | Sail     | Automations (`automations`), Agent controls (`agent-controls`)                                                    |
 | Server   | Cortex (`cortex`), Sign-in & devices (`devices`), Boards (`boards`), Backups (`backups`)                          |
+
+What isn't [set up yet](setup-guide.md#what-reminds-of-it) puts a dot on its page in the list and a line at the page's top.
 
 `/settings` and an address that is no page open General. `pages/SettingsPage.tsx` renders a page's sections in one
 column; what each section holds is in its feature's doc. Almost every setting is
@@ -787,13 +790,13 @@ redirect.
 
 - **Shell.** Every page sits under one pathless layout route (`_app`, `AppFrame`) that renders a single `AppShell`:
   the resizable projects sidebar (an off-canvas sheet on narrow windows), the palette, the app dialogs, live sync and
-  the shortcuts. `AppFrame` also renders the board itself (`AppLayout`), on `/` and on the window paths (`/settings…`
-  and `/stats`, `isAppModalPath` in `layout/appModal.logic.ts`), so the board, its scroll, its open task panel and the
+  the shortcuts. `AppFrame` also renders the board itself (`AppLayout`), on `/` and on the window paths (`/settings…`,
+  `/stats` and `/setup`, `isAppModalPath` in `layout/appModal.logic.ts`), so the board, its scroll, its open task panel and the
   event stream survive opening and closing a window. The board route has no component of its own. Only `/social` is a
   page that takes the board's place.
 - **The window.** `AppRouteModal` (`layout/AppRouteModal.tsx`, after T3 Code's) is a Base UI dialog the route
-  component renders itself in: at most 80rem by 60rem, full screen below `sm`, over the dialog backdrop. Settings and
-  Stats use it, and it is meant for other route windows too. The close button and a press on the backdrop close it
+  component renders itself in: at most 80rem by 60rem, full screen below `sm`, over the dialog backdrop. Settings,
+  Stats and the [setup guide](setup-guide.md) use it, and it is meant for other route windows too. The close button and a press on the backdrop close it
   (a text selection that ends on the backdrop doesn't, and nor does any press while `backdropDismisses` is false,
   which Settings sets on an editor sub-page so a stray press can't drop a half-filled form); it blurs the focused field first, so commit-on-blur fields
   save, animates out and then calls `onClosed`, which navigates to the board (`useLeaveWindow`). It fades and scales
@@ -1057,7 +1060,7 @@ They live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 | `apps/web/src/state/boardView.logic.ts`                                                                                                                              | Board view defaults and the version 0 and 1 migrations (tested)                                                                                                                                      |
 | `apps/web/src/state/ui.ts`                                                                                                                                           | The persisted stores, and `useSettingsNav` (scroll requests, `boardReturn`)                                                                                                              |
 | `apps/web/src/components/layout/AppShell.tsx`, `AppFrame.tsx`                                                                                                        | The frame every page shares (one layout route), which keeps the board mounted behind a window; the app-wide shortcuts                                                                                |
-| `apps/web/src/components/layout/AppRouteModal.tsx`, `appModal.logic.ts`                                                                                              | The floating route window (Settings, Stats), `closeAppWindow`; which paths are windows and where the board reads its search                                                                          |
+| `apps/web/src/components/layout/AppRouteModal.tsx`, `appModal.logic.ts`                                                                                              | The floating route window (Settings, Stats, the setup guide), `closeAppWindow`; which paths are windows and where the board reads its search                                                                          |
 | `packages/contracts/src/keybindings.ts`                                                                                                                              | The shortcut registry, `when` parser and evaluator, overrides schema, conflicts (tested)                                                                                                             |
 | `apps/web/src/components/layout/keyboard.logic.ts`, `useKeybindings.ts`                                                                                              | Matching key events, recording and formatting shortcuts (tested), the resolved bindings hook                                                                                                         |
 | `apps/web/src/components/settings/KeybindingsSection.tsx`, `keybindings.logic.ts`                                                                                    | Settings → Keybindings: the page, grouping and the override edits (tested)                                                                                                                   |

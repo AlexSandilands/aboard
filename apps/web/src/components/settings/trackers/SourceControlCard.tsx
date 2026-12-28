@@ -20,7 +20,8 @@ import {
 } from "../agents/SplitCard";
 import { useSplitScroll } from "../agents/useSplitScroll";
 import { githubDot, githubLine, githubRepositoryRow } from "../githubApp.logic";
-import { GithubConnection, GithubLink } from "../GithubConnection";
+import { GithubConnection } from "../GithubConnection";
+import { GithubLink } from "../GithubParts";
 import { StatusDot } from "../shell/settingsLayout";
 import { trackerLine } from "../ticketPatterns.logic";
 import {

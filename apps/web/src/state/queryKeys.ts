@@ -16,6 +16,8 @@ export const queryKeys = {
   settings: SETTINGS_QUERY_KEY,
   integrations: ["integrations"] as const,
   backups: ["backups"] as const,
+  /** What of the setup guide is there, which its button and Settings' dots go by (state/setup.ts). */
+  setup: ["setup"] as const,
   cortexUpdate: ["cortexUpdate"] as const,
   /** What the backup repository holds: its boards, their history and how a backup differs. */
   backupRepository: ["backupRepository"] as const,

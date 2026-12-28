@@ -32,6 +32,19 @@ an empty board and leave the old folder as it is. **In the cloud** and **Somewhe
 to a file…**, which writes them to a file for a Cortex there. This version doesn't run the old board server any more,
 so agents that used it need the new address.
 
+### The setup guide
+
+A new board opens a short guide, on this computer or in the cloud. It asks **Who starts your agents?** and then takes you
+through what that needs:
+
+1. **Agents**: connects Claude Code, Codex or Antigravity to the board. It shows which files it changes before it does.
+2. **GitHub**, so tasks show their pull requests. It is left out if you are signed in already.
+3. **Projects**: the folders you work in, or their repositories' addresses.
+4. **Sail**, if you chose **Sail does**: what it may do by itself, and how many agents work at once.
+
+You can skip any step and close the guide at any time. While much is missing, the board's top bar (the sidebar on a phone) has a **Set up** button;
+its × removes it for good. To run the guide again, or to change who starts your agents, open **Settings → General**.
+
 ### Choosing again
 
 **Where the server runs…** in the tray menu shows the first run again. So does **Choose where the server runs** when

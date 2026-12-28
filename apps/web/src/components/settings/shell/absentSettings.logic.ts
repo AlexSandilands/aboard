@@ -36,6 +36,8 @@ export interface ServerFacts {
   boards: Pick<BoardList, "canManage"> | undefined;
   /** Whether the Cortex page offers this computer. */
   thisComputer: boolean;
+  /** The setup guide, where this device has it, and whether a path was chosen in it. */
+  setupGuide: { started: boolean } | null;
 }
 
 /**
@@ -56,6 +58,7 @@ export function absentSettings({
   project,
   boards,
   thisComputer,
+  setupGuide,
 }: ServerFacts): ReadonlySet<string> {
   const old = oldBoardsState(oldBoards);
   const signedIn = devices && signedInCounts(deviceGroups(devices), devices.current);
@@ -72,6 +75,9 @@ export function absentSettings({
   // A build from source has no version to compare, and the desktop app checks for its own.
   const runBy = cortexUpdate?.runBy ?? "source";
   const shown: Record<string, boolean> = {
+    "board.setup": setupGuide !== null,
+    "board.setup.guide": setupGuide !== null,
+    "board.setup.path": setupGuide?.started ?? false,
     "server.updates.version": runBy !== "source",
     "server.updates.check": runBy !== "source" && runBy !== "desktop",
     "board.data.backup-bucket": (signIn !== undefined && signIn !== "local") || (backups?.bucket ?? null) !== null,

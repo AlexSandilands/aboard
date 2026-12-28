@@ -25,6 +25,9 @@ export function prMergeAction(taskStatus: TaskStatus, snapshot: PrSnapshot | nul
   return "merge";
 }
 
+/** How the board says the host's merge box refuses PR `number`, before why: the merge gate's reason starts with it. */
+export const saysBlocked = (number: number): string => `GitHub says PR #${number} is blocked`;
+
 const METHOD_PREFERENCE: readonly MergeMethod[] = ["squash", "merge", "rebase"];
 
 /** The method to offer: the last one picked for the repo if still allowed, else squash, merge, rebase. */

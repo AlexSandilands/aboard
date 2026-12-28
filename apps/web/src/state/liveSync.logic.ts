@@ -28,8 +28,8 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
     queryKeys.notifications,
   ],
   // One may have been archived, restored or deleted, in any window.
-  "project.upserted": [queryKeys.archivedProjects],
-  "project.deleted": [queryKeys.archivedProjects],
+  "project.upserted": [queryKeys.archivedProjects, queryKeys.setup],
+  "project.deleted": [queryKeys.archivedProjects, queryKeys.setup],
   // Also sent when a switch or config changes, so another window's edit refreshes the scopes. An edit of this window's
   // that is several writes keeps showing whole meanwhile (optimistic.ts).
   "sail.changed": [
@@ -41,11 +41,12 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
     queryKeys.customAutomations,
     // What an open window that adds boards says they do to Sail.
     queryKeys.boardFiles,
+    queryKeys.setup,
     // Why an open task's pull request isn't merging follows Sail's switches and runs.
     ["task"],
   ],
   "notifications.changed": [queryKeys.notifications],
-  "integrations.changed": [queryKeys.integrations],
+  "integrations.changed": [queryKeys.integrations, queryKeys.setup],
   "suggestions.changed": [queryKeys.suggestions],
   // A machine was added, changed or removed, or its connection or install moved on: what a task on Any machine would
   // pick, what Sail settings say of it, and whether its provider report is live.
@@ -54,18 +55,30 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
     queryKeys.machinePickAll,
     [...queryKeys.sail, "fleet"],
     queryKeys.machineProviders,
+    queryKeys.setup,
   ],
   // Each provider's board access is read out of the same report.
-  "machineProviders.changed": [queryKeys.machineProviders, [...queryKeys.fleet, "board-access"], queryKeys.agentModels],
+  "machineProviders.changed": [
+    queryKeys.machineProviders,
+    [...queryKeys.fleet, "board-access"],
+    queryKeys.agentModels,
+    queryKeys.setup,
+  ],
   "skills.changed": [queryKeys.skillLibrary, [...queryKeys.fleet, "skills"], ["skills"]],
   // An automation's line, and what an agent asks for on one, name the other boards whose projects have it on themselves,
   // those that aren't archived.
   // Boards that come or go bring their switches or take them along.
-  "boards.changed": [queryKeys.boards, queryKeys.sail, queryKeys.customAutomations, queryKeys.boardFiles],
+  "boards.changed": [
+    queryKeys.boards,
+    queryKeys.sail,
+    queryKeys.customAutomations,
+    queryKeys.boardFiles,
+    queryKeys.setup,
+  ],
   // One signed in or out, was renamed, asks to manage Cortex or was answered: this one may be allowed now, or not any more.
-  "devices.changed": [queryKeys.session, [...queryKeys.fleet, "devices"], queryKeys.boards],
+  "devices.changed": [queryKeys.session, [...queryKeys.fleet, "devices"], queryKeys.boards, queryKeys.setup],
   // What a machine is ready for goes by the providers in use.
-  "providers.changed": [queryKeys.agentModels, queryKeys.machineProviders, queryKeys.fleet],
+  "providers.changed": [queryKeys.agentModels, queryKeys.machineProviders, queryKeys.fleet, queryKeys.setup],
   // Written in another window, or on another board of the server: most settings are one for all of them.
   // Auto-review decides whether an open task's review is still going, and so why it isn't merging.
   // Check for new versions is one of them, and switching it on asks at once.
@@ -98,7 +111,9 @@ export function refetchesOf(event: BoardEvent, sailBefore: SailStatus | null): R
   if (event.type === "sail.changed" && sailBefore && sailBefore.paused === event.sail.paused) {
     if (runsOf(sailBefore) !== runsOf(event.sail)) return SAIL_RUN_REFETCHES;
   }
-  return EVENT_REFETCHES[event.type] ?? [];
+  const keys = EVENT_REFETCHES[event.type] ?? [];
+  // A machine's percentage or steps moved on, which sets nothing up.
+  return event.type === "fleet.changed" && event.onlyShown ? keys.filter((key) => key !== queryKeys.setup) : keys;
 }
 
 /**

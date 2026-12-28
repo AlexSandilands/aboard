@@ -10,6 +10,7 @@ import { useTasksView } from "~/components/list/useTasksView";
 import { ViewSwitch } from "~/components/list/ViewSwitch";
 import { NotificationsBell } from "~/components/notifications/NotificationsBell";
 import { PauseSailButton } from "~/components/sail/PauseSailButton";
+import { SetUpButton } from "~/components/setup/SetUpButton";
 import { Button } from "~/components/ui/button";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
@@ -80,6 +81,9 @@ export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scope
           <ViewSwitch />
         </div>
         <EditingControls hideWhenArchived>
+          <div className="contents @max-[45rem]/topbar:hidden">
+            <SetUpButton />
+          </div>
           <div className="contents @max-xs/topbar:hidden">
             <Tooltip>
               <TooltipTrigger

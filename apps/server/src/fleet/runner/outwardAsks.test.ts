@@ -184,6 +184,8 @@ describe("a machine's asks over its connection to a Cortex", () => {
         name: "CortexUnreachableError",
         message: expect.stringMatching(/needs an update/),
       });
+      // Nor waited for: only an update changes it.
+      await expect(outward.ready(Date.now())).resolves.toBe(false);
       expect(server.asked).toHaveLength(0);
       expect(file.stored()?.cortex).toBe(true);
       expect(outward.cortex()).toMatchObject({ url: server.url, board: server.board });

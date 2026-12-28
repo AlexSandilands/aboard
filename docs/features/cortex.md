@@ -638,7 +638,9 @@ The app is the server's own ([ADR 0034](../decisions/0034-cortex-reaches-github-
   GitHub sends the browser back to `/api/github-app/callback`
   with a code, which the server trades for the app's id, slug and private key within the hour, then on to installing the
   app on the repositories the owner chooses. GitHub's setup URL, `/api/github-app/installed`, lands back in Settings with
-  `?github=installed`; a failure lands there with `expired` or `failed`, which Settings shows once. A forged, reused or
+  `?github=installed`; a failure lands there with `expired` or `failed`, which Settings shows once. Started from the
+  [setup guide](setup-guide.md) (`?from=setup`), both land on its GitHub step instead, on the board it was open on, and with
+  where that step was opened from (`via`): that is kept with the state, never read from the address GitHub sends back. A forged, reused or
   late state is refused. The manifest names no webhook: GitHub refuses one whose address it can't reach, such as this
   computer's, even with webhooks off.
 - **Its logo** is added by hand: the manifest has no field for one, and GitHub's API can't set it, so without it the app's

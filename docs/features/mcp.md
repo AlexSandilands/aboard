@@ -104,8 +104,9 @@ with the branch its work goes on and the ones to leave alone ([Fleet](fleet.md#h
 On a runner the same tools are served, and every call is passed on to the Cortex it works for, which runs it as any
 call, as the runner keeps no copy of any task
 ([ADR 0042](../decisions/0042-runners-pass-every-call-through-to-cortex.md), `passEveryCallOn` in `mcp/runnerTools.ts`;
-[Fleet](fleet.md#tools-on-a-machine)). While it works for no Cortex, every call is refused with `UNAVAILABLE`. A tool
-added here needs nothing there, unless it takes a path on the machine (as `update_step`'s `images` does: the runner
+[Fleet](fleet.md#tools-on-a-machine)). While it works for no Cortex, every call is refused with `UNAVAILABLE`; while
+Cortex restarts, a call [waits for it](fleet.md#a-short-outage). A tool added here needs nothing there, unless it only
+reads (then it goes in `READ_TOOLS`, and is asked again when its answer is lost), or it takes a path on the machine (as `update_step`'s `images` does: the runner
 reads the file and sends it along), names a folder there (`workspacePath`, `moveToWorkspacePath`: turned into Cortex's
 project) or answers with a path (as `get_task`'s images: `cortex-image:<id>`, which the runner fetches); then
 `prepare` and `withImages` in `runnerTools.ts`, and `passedOn` on Cortex's side, say how. `start_task_thread` and
@@ -581,7 +582,10 @@ either differs from its folder (`skills/aboard/`, `skills/aboard-automations/`).
 
 An agent on a machine uses the board through an entry in its own CLI, `cortex` at the machine's runner. Cortex puts it
 there: **switching a provider on** connects it on each machine that has its CLI, and [its skills](#the-boards-skills) go
-with the same switch. **Switching it off** takes out what Cortex added, and nothing the user added.
+to every machine with the same switch, one without the CLI too. **Switching it off** takes out what Cortex added, and nothing the user added. Settings and the
+[setup guide](setup-guide.md#the-steps) say first what is added, on which machines and in which file (`writes` in
+`PROVIDERS`), and ask; a machine that keeps an app's config elsewhere says so (`movedTo` in its report), and
+one too old to say has no path shown.
 
 - **On the machine** (`integrations/agents/boardAccess.ts`): the job `board.access` (`BOARD_ACCESS_OPERATION`, scope
   `machine`, behind the capability `boardAccess`) runs the CLI's own command, `mcpArgs` in contracts' `PROVIDERS`, as an

@@ -16,7 +16,7 @@ data dir, seeded from code. One command does all of it; don't rebuild it by hand
   (a caller on this computer is the owner, with no credential, so open the URL and `curl` its `/api` and `/mcp` as
   they are) and this computer's runner inside it, which joins it as a machine
   ([This computer's runner](../../../docs/features/cortex.md#this-computers-runner)). Its data, the runner's data and
-  a home folder for skills are in the sandbox dir; pollers off, T3 Code integration off, Vite with hot reload in
+  a home folder for agents' configs and skills are in the sandbox dir; pollers off, T3 Code integration off, Vite with hot reload in
   front. Use it for anything: web, server or contracts changes, and anything that writes.
 - **Cloud sign-in:** add `--stand-in`. The Cortex as in the cloud: everything needs a credential, and there is no
   runner. You click **Sign in** and pick **Sign in as the owner** (a stand-in for WorkOS), adding an agent under
@@ -111,8 +111,8 @@ runner, on a made-up machine "Workstation" that never connects.
   "Laptop", one taken back. The card's and panel's moving line shows until Engine's grants run out, a little over two
   minutes after the start, so look straight away.
 - `merging`: pull requests ready to merge in each way the server's Merge treats them: a plain one, one with an agent at
-  work (the merge dialog warns), and one stuck on a conflict and a failing check (the Cortex offers to hand it to a
-  machine). And tasks flagged for auto-merge, for why each isn't merging (under **Sail may merge it** in its Sail section).
+  work (the merge dialog warns), one stuck on a conflict and a failing check (the Cortex offers to hand it to a
+  machine), and three GitHub holds back (a required check not reported, a rule, unresolved threads). And tasks flagged for auto-merge, for why each isn't merging (under **Sail may merge it** in its Sail section).
 - `starting`: the showcase board with 19 planned tasks an agent flagged for Sail, waiting for the owner's yes in "Start
   these tasks?" (Needs attention): one changed after an earlier yes, two Sail may merge by itself, some on a made-up
   machine. Add `--pollers` for its notification, 30 seconds after the start.

@@ -59,7 +59,9 @@ export const defaultRunGit: RunGit = (args, cwd, env, signal) =>
         signal?.removeEventListener("abort", stop);
         if (!error) return resolve({ code: 0, stdout, stderr });
         if (signal?.aborted) return reject(signal.reason as Error);
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return reject(new Error("git was not found on PATH"));
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          return reject(new Error("git was not found on PATH", { cause: error }));
+        }
         if (error.killed) return reject(new Error(`git ${args[0] ?? ""} timed out`));
         resolve({ code: typeof error.code === "number" ? error.code : 1, stdout, stderr });
       },

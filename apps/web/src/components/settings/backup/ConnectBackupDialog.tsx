@@ -80,7 +80,10 @@ export function ConnectBackupDialog({
       });
       onClose();
     },
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.backups }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.backups });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.setup });
+    },
   });
 
   const { mutate: startKey } = makeKey;

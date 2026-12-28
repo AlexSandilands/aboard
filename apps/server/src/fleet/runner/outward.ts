@@ -20,6 +20,7 @@ import { track } from "../../integrations/loopMonitor.ts";
 import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import { credentialId, type ConnectionFile, type StoredConnection } from "./connectionFile.ts";
 import { CortexUnreachableError } from "./cortexLink.ts";
+import type { CallTerms } from "./heldAsk.ts";
 import { retryDelayMs } from "../shared/retry.ts";
 import { PING_EVERY_MS, bytesOf, decodeFrame, encodeFrame, keepAlive } from "../shared/socket.ts";
 
@@ -47,6 +48,32 @@ const HANDSHAKE_TIMEOUT_MS = 10_000;
 /** A connection that lasted this long counts as one that worked: the next one isn't kept waiting for earlier failures. */
 const STABLE_AFTER_MS = 60_000;
 
+/** How calls of agents are held while Cortex is away (`ready`). */
+export interface HoldTimes {
+  /** The longest a call is held, from when the agent made it: under the 60 seconds Codex and Claude Code give one. */
+  callMs: number;
+  /** Calls are held only while the connection has been down for less: in a long outage each would be slow for nothing. */
+  outageMs: number;
+  /** Between tries to reconnect while a call is held. */
+  retryMs: number;
+  /** In a longer outage, how long a call waits for the one try it starts, and how long until a call starts another. */
+  lateMs: number;
+  lateEveryMs: number;
+  /** When a call is answered at the latest, from when the agent made it: still under those 60 seconds. */
+  answerMs: number;
+  /** The least time an ask is given: with less left before `answerMs`, the call is refused instead of sent. */
+  leastAskMs: number;
+}
+const HOLD: HoldTimes = {
+  callMs: 45_000,
+  outageMs: 2 * 60_000,
+  retryMs: 1_500,
+  lateMs: 3_000,
+  lateEveryMs: 10_000,
+  answerMs: 55_000,
+  leastAskMs: 5_000,
+};
+
 export interface Outward {
   status(): OutwardStatus;
   /** The board this machine connects to, whether or not it is connected now; null when there is none. */
@@ -63,6 +90,12 @@ export interface Outward {
    * agents' calls first, so null is never answered by another board than the one meant.
    */
   ask(board: string | null, method: string, params: unknown, timeoutMs: number, chosen?: boolean): Promise<unknown>;
+  /** Holds an agent's call while the server is away for a short time: `CortexLink.ready`. */
+  ready(startedAt: number, signal?: AbortSignal): Promise<boolean>;
+  /** Which connection file it follows, counted: another one after `connect` or `connect stop`, not after a drop. */
+  connection(): number;
+  /** What holds for a call an agent makes now (`asAgentCall`). */
+  callTerms(): CallTerms;
   /** Whether the server connected now answers which board a call is for (`chooseBoard`); null while none takes asks. */
   choosesBoard(): boolean | null;
   /**
@@ -84,6 +117,7 @@ export interface OutwardDeps {
   serve: (request: Request, pairing: MachinePairing) => Promise<Response>;
   resolve?: (hostname: string) => Promise<string[]>;
   retryDelay?: (failures: number) => number;
+  hold?: Partial<HoldTimes>;
   fileCheckMs?: number;
   pingEveryMs?: number;
   heartbeatEveryMs?: number;
@@ -96,6 +130,13 @@ interface Waiting {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
+}
+
+/** An agent's call held until the connection is back. */
+interface Held {
+  settle: (ready: boolean) => void;
+  /** In a long outage: it waits for one try, not for as many as it takes. */
+  late: boolean;
 }
 
 /** The credential itself was turned down, which trying again soon won't change. */
@@ -115,6 +156,7 @@ const pairingWith = (board: PairedBoard, epoch?: number): MachinePairing => ({
 export function createOutward(deps: OutwardDeps): Outward {
   const log = deps.log ?? console;
   const retryDelay = deps.retryDelay ?? retryDelayMs;
+  const hold: HoldTimes = { ...HOLD, ...deps.hold };
   let target: StoredConnection | null = null;
   let socket: WebSocket | null = null;
   let state: OutwardStatus["state"] = "off";
@@ -127,6 +169,7 @@ export function createOutward(deps: OutwardDeps): Outward {
   let closed = false;
   /** Raised with every change of what to connect to, so a try for an earlier one knows it is over. */
   let generation = 0;
+  let connections = 0;
   let forgotten = false;
   let saidError: string | null = null;
   /** Since when no connection has been open: this runner's start, until its first one. */
@@ -137,6 +180,24 @@ export function createOutward(deps: OutwardDeps): Outward {
   let otherProtocol: WebSocket | null = null;
   /** The socket let in now, with the number its welcome gave it. */
   let live: { ws: WebSocket; epoch: number | null } | null = null;
+
+  /** In the order they came, which is the order they are let go in. */
+  const held = new Set<Held>();
+  /** When the last try failed, and whether the server turned this machine down then. */
+  let failed: { at: number; refused: boolean } | null = null;
+  /** When a call last started a try in a long outage. */
+  let lateTryAt = -Infinity;
+
+  /** Lets go of the held calls, or of those `which` names. */
+  const letGo = (ready: boolean, which: (call: Held) => boolean = () => true) => {
+    for (const call of held) if (which(call)) call.settle(ready);
+  };
+
+  const retryIn = (delay: number) => {
+    retryAt = Date.now() + delay;
+    if (retryTimer) clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => void connect(), delay).unref();
+  };
 
   const read = (): StoredConnection | null => {
     try {
@@ -151,17 +212,19 @@ export function createOutward(deps: OutwardDeps): Outward {
 
   const fail = (cause: unknown) => {
     const refused = cause instanceof RefusedError;
-    failures += 1;
+    // The tries made for held calls come close together, and must not make the ones after them rarer.
+    const forCalls = held.size > 0;
+    failed = { at: Date.now(), refused };
+    letGo(false, (call) => refused || call.late);
+    if (!forCalls || failures === 0) failures += 1;
     error = messageOf(cause);
     since = null;
     state = "waiting";
-    const delay = refused ? Math.max(retryDelay(failures), retryDelay(Infinity)) : retryDelay(failures);
-    retryAt = Date.now() + delay;
+    const usual = refused ? Math.max(retryDelay(failures), retryDelay(Infinity)) : retryDelay(failures);
     // Said once per reason: a board that is off for the night isn't news every five minutes.
     if (saidError !== error) log.warn(`[fleet] not connected to ${target?.url ?? "a board"}: ${error}`);
     saidError = error;
-    if (retryTimer) clearTimeout(retryTimer);
-    retryTimer = setTimeout(() => void connect(), delay).unref();
+    retryIn(held.size > 0 ? Math.min(usual, hold.retryMs) : usual);
   };
 
   /** Answers one call. `pairing` is null until the board has said who it is; till then it may only ask who this is. */
@@ -263,6 +326,7 @@ export function createOutward(deps: OutwardDeps): Outward {
             asker = { ws, lastId: 0, waiting: new Map(), choosesBoard: head.choosesBoard === true };
           }
           beat(ws);
+          letGo(asker?.ws === ws);
         } else {
           answer(ws, head, body, to, pairing)
             // The board may have just ended it, which the answer to that had to go out before.
@@ -323,6 +387,7 @@ export function createOutward(deps: OutwardDeps): Outward {
 
   function welcomed(to: StoredConnection, board: PairedBoard, protocolVersion: number, cortex: boolean): void {
     state = "connected";
+    failed = null;
     error = null;
     saidError = null;
     retryAt = null;
@@ -385,6 +450,10 @@ export function createOutward(deps: OutwardDeps): Outward {
     target = next;
     forgotten = false;
     generation += 1;
+    connections += 1;
+    // What is held was for the server it no longer connects to.
+    letGo(false);
+    failed = null;
     failures = 0;
     error = null;
     saidError = null;
@@ -444,6 +513,40 @@ export function createOutward(deps: OutwardDeps): Outward {
         open.ws.send(encodeFrame(head, body));
       });
     },
+    ready(startedAt, signal) {
+      const now = Date.now();
+      const until = startedAt + hold.callMs;
+      if (closed || !target || signal?.aborted) return Promise.resolve(false);
+      if (asker?.ws.readyState === WebSocket.OPEN) return Promise.resolve(true);
+      if (until <= now) return Promise.resolve(false);
+      // Connected to a server that takes no asks, or turned down by it: waiting changes neither.
+      if (live?.ws.readyState === WebSocket.OPEN || failed?.refused) return Promise.resolve(false);
+      const late = downSince !== null && now - downSince.getTime() >= hold.outageMs;
+      if (late && now - lateTryAt >= hold.lateEveryMs) lateTryAt = now;
+      const end = Math.min(until, late ? lateTryAt + hold.lateMs : (downSince?.getTime() ?? now) + hold.outageMs);
+      // A call in this outage has just tried.
+      if (end <= now || (late && failed !== null && failed.at > lateTryAt)) return Promise.resolve(false);
+      return new Promise<boolean>((resolve) => {
+        const call: Held = {
+          late,
+          settle: (ready) => {
+            held.delete(call);
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", stop);
+            resolve(ready);
+          },
+        };
+        const stop = () => call.settle(false);
+        const timer = setTimeout(stop, end - now).unref();
+        signal?.addEventListener("abort", stop, { once: true });
+        held.add(call);
+        // Sooner than its next try would be; one that is being made is everybody's.
+        const next = late ? now : Math.max(now, (failed?.at ?? 0) + hold.retryMs);
+        if (state === "waiting" && retryAt !== null && next < retryAt) retryIn(next - now);
+      });
+    },
+    connection: () => connections,
+    callTerms: () => ({ connection: connections, answerMs: hold.answerMs, leastAskMs: hold.leastAskMs }),
     choosesBoard: () => asker?.choosesBoard ?? null,
     epoch: () => (live && live.ws.readyState === live.ws.OPEN && live.ws === socket ? live.epoch : null),
     forget() {
@@ -464,6 +567,7 @@ export function createOutward(deps: OutwardDeps): Outward {
     close() {
       closed = true;
       generation += 1;
+      letGo(false);
       if (fileTimer) clearInterval(fileTimer);
       if (retryTimer) clearTimeout(retryTimer);
       socket?.terminate();

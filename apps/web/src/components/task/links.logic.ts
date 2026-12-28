@@ -308,3 +308,15 @@ export function prReviewLine(snapshot: PrSnapshot | null | undefined): string | 
       return null;
   }
 }
+
+/**
+ * That GitHub won't merge an open PR whose checks passed, for the panel's row and the card chip's tooltip: with what may
+ * be why when the PR has unresolved threads. Null when the review line gives the reason (`prReviewLine`).
+ */
+export function mergeBlockedLine(snapshot: PrSnapshot | null | undefined): string | null {
+  if (snapshot?.state !== "open" || snapshot.checks !== "passing" || snapshot.mergeState !== "blocked") return null;
+  if (snapshot.reviewDecision === "review_required" || snapshot.reviewDecision === "changes_requested") return null;
+  const threads = snapshot.unresolvedThreads ?? 0;
+  const why = threads > 0 ? `: ${threads} unresolved review thread${threads === 1 ? "" : "s"}` : "";
+  return `GitHub is blocking the merge${why}`;
+}

@@ -535,14 +535,16 @@ export function useAskSettings() {
   });
 }
 
-/** Saves settings, optimistically and in order (settingsWriteOptions). `errorTitle` heads the toast a failure shows. */
-export function useUpdateSettings(errorTitle = "Couldn't save settings") {
+/** Saves settings, optimistically and in order (settingsWriteOptions). `errorTitle` heads the toast a failure shows; null shows none. */
+export function useUpdateSettings(errorTitle: string | null = "Couldn't save settings") {
   const queryClient = useQueryClient();
   return useMutation(
     settingsWriteOptions(
       queryClient,
       (input) => api<AppSettings>("/api/settings", { method: "PATCH", body: input }),
-      (error) => toastManager.add({ type: "error", title: errorTitle, description: error.message }),
+      (error) => {
+        if (errorTitle !== null) toastManager.add({ type: "error", title: errorTitle, description: error.message });
+      },
     ),
   );
 }

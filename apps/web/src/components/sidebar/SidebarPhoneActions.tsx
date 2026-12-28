@@ -1,8 +1,10 @@
-import { InboxIcon, PauseIcon, PlayIcon, TerminalIcon } from "lucide-react";
+import { InboxIcon, ListChecksIcon, PauseIcon, PlayIcon, TerminalIcon, XIcon } from "lucide-react";
 import { useId } from "react";
 import { useNewGeneralTask } from "~/components/command/useNewGeneralTask";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { usePauseSail } from "~/components/sail/usePauseSail";
+import { SETUP_DISMISS, useSetUpSuggestion } from "~/components/setup/useSetupGuide";
+import { Button } from "~/components/ui/button";
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
 import { usePalette } from "~/state/ui";
 
@@ -26,11 +28,36 @@ export function SidebarPhoneActions() {
           </SidebarMenuButton>
         </SidebarMenuItem>
         <EditingControls hideWhenArchived>
+          <SetUpItem onDone={leave} />
           <NewGeneralTaskItem onDone={leave} />
           <PauseSailItem />
         </EditingControls>
       </SidebarMenu>
     </SidebarGroup>
+  );
+}
+
+/** The setup guide as a row while much is missing (see `SetUpButton`), with its × for good. */
+function SetUpItem({ onDone }: { onDone: () => void }) {
+  const suggestion = useSetUpSuggestion();
+  if (!suggestion) return null;
+  return (
+    <SidebarMenuItem className="flex items-center">
+      <SidebarMenuButton
+        title={suggestion.missing}
+        className="min-w-0 flex-1"
+        onClick={() => {
+          onDone();
+          suggestion.open();
+        }}
+      >
+        <ListChecksIcon />
+        <span>{suggestion.label}</span>
+      </SidebarMenuButton>
+      <Button variant="ghost-muted" size="icon" aria-label={SETUP_DISMISS} onClick={suggestion.dismiss}>
+        <XIcon />
+      </Button>
+    </SidebarMenuItem>
   );
 }
 

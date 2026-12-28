@@ -4,23 +4,37 @@ import type { ReactNode } from "react";
 import { SidebarFooter, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useTheme } from "~/hooks/useTheme";
+import { StatusDot } from "~/components/settings/shell/settingsLayout";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
+import { useNotSetUpPages } from "~/components/setup/useSetupGuide";
 import { useInSocial, useLeaveSocial } from "~/components/social/useSocialNavigation";
 import { useOpenStats } from "~/components/stats/useOpenStats";
 import { SignOutItem } from "./SignOutItem";
 
-function SidebarUtilityItem({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
+function SidebarUtilityItem({
+  icon,
+  label,
+  mark = null,
+  onClick,
+}: {
+  icon: ReactNode;
+  label: string;
+  /** What a dot on the icon stands for. */
+  mark?: string | null;
+  onClick: () => void;
+}) {
   return (
     <SidebarMenuItem className="shrink-0">
       <Tooltip>
         <TooltipTrigger
           render={
-            <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
+            <SidebarMenuButton aria-label={mark ? `${label}: ${mark}` : label} onClick={onClick} size="icon">
               {icon}
+              {mark ? <StatusDot tone="warning" label={mark} className="absolute top-1 right-1 size-1.5" /> : null}
             </SidebarMenuButton>
           }
         />
-        <TooltipPopup side="top">{label}</TooltipPopup>
+        <TooltipPopup side="top">{mark ? `${label}: ${mark}` : label}</TooltipPopup>
       </Tooltip>
     </SidebarMenuItem>
   );
@@ -31,6 +45,7 @@ export function SidebarFooterMenu() {
   const { resolvedTheme, setTheme } = useTheme();
   const openSettings = useOpenSettings();
   const openStats = useOpenStats();
+  const notSetUp = useNotSetUpPages().size > 0;
   const { isMobile, setOpenMobile } = useSidebar();
   const leaveSocial = useLeaveSocial();
   const inSocial = useInSocial();
@@ -56,7 +71,12 @@ export function SidebarFooterMenu() {
   return (
     <SidebarFooter>
       <SidebarMenu className="flex-row items-center">
-        <SidebarUtilityItem icon={<SettingsIcon />} label="Settings" onClick={() => openSettings()} />
+        <SidebarUtilityItem
+          icon={<SettingsIcon />}
+          label="Settings"
+          mark={notSetUp ? "not everything is set up yet" : null}
+          onClick={() => openSettings()}
+        />
         <SidebarUtilityItem icon={<BarChart3Icon />} label="Stats" onClick={() => void openStats()} />
         <SidebarUtilityItem
           icon={resolvedTheme === "dark" ? <SunIcon /> : <MoonIcon />}

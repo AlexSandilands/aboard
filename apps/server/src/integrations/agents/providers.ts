@@ -13,6 +13,7 @@ import {
   ProviderId,
   type ProviderCliStatus,
   type ProviderMcpStatus,
+  type ProviderPlaces,
   type ProviderSetting,
   type ProviderStatus,
   type ProvidersStatus,
@@ -21,6 +22,8 @@ import {
   t3ProviderStatus,
 } from "@repo/contracts";
 import type { Services } from "../../services/types.ts";
+import { harnessHomesFrom, type HarnessHomes } from "../../services/skillSync.ts";
+import { shortenHome } from "../../fleet/runner/projectFolders.ts";
 import { parse as parseToml } from "smol-toml";
 import { claudeOutput, executableVersion, resolveExecutable } from "./claudeCli.ts";
 import { type CacheRead, createSharedCache, type SharedCache } from "../staleCache.ts";
@@ -343,6 +346,8 @@ export function createProviders(deps: {
   t3Refresh?: () => Promise<unknown>;
   /** A harness's models scan (agentModels.ts), which keeps its own longer cache. Never answers with an expired one. */
   models?: (harness: AgentHarness, refresh: boolean) => Promise<AgentModelsStatus>;
+  /** Where each app's global `skills/` folder is, on a computer that has them. */
+  harnessHomes?: HarnessHomes;
   /** A check run behind a served answer found something else. */
   onChange?: () => void;
   probes?: Partial<ProviderProbes>;
@@ -539,6 +544,17 @@ export function createProviders(deps: {
       : { ...NOT_REGISTERED("No MCP server in Antigravity's mcp_config.json points at the board"), ...name };
   };
 
+  /** Where connecting it writes, when that isn't where it is by default. */
+  const movedTo = (harness: AgentHarness): ProviderPlaces | null => {
+    const { writes, skill } = PROVIDERS[harness];
+    const homes = deps.harnessHomes ?? harnessHomesFrom({}, deps.userHome);
+    const own = {
+      config: shortenHome(configPath(harness), deps.userHome),
+      skills: skill ? shortenHome(join(homes[skill], "skills"), deps.userHome) : "",
+    };
+    return own.config === writes?.config && own.skills === writes.skills ? null : own;
+  };
+
   const modelsOf = async (
     settings: AppSettings,
     harness: AgentHarness,
@@ -581,7 +597,7 @@ export function createProviders(deps: {
       modelsOf(settings, "antigravity", refresh),
     ]);
     const claudeCli = cli["claude-code"];
-    return [
+    const found: ProviderStatus[] = [
       {
         id: "claude-code",
         cli: claudeCli,
@@ -599,6 +615,7 @@ export function createProviders(deps: {
         models: antigravityModels,
       },
     ];
+    return found.map((status) => ({ ...status, movedTo: movedTo(status.id as AgentHarness) }));
   };
 
   const detect = async (

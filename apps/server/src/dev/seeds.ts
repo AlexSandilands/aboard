@@ -2168,8 +2168,8 @@ const starting: Scenario = (s, opts) => {
 
 /**
  * Pull requests ready to merge in each way the server's Merge treats them (ADR 0034): a plain one, one an agent is at
- * work on (the dialog warns), and one stuck on a conflict and a failing check, which a cloud board offers to hand to a
- * machine. And tasks flagged "merge it", for the reason beside the chip: Into main is off in one project and on in
+ * work on (the dialog warns), one stuck on a conflict and a failing check, which a cloud board offers to hand to a
+ * machine, and three GitHub holds back. And tasks flagged "merge it", for the reason beside the chip: Into main is off in one project and on in
  * another, whose PRs wait for something or for nothing (the sandbox's pollers are off, so that one isn't merged). A
  * third project's work goes into `develop`, with tasks whose target branch is set at each level and each reason a PR
  * isn't merged into one.
@@ -2225,6 +2225,15 @@ const merging: Scenario = (s) => {
     branch: null,
   });
   withPr("Retry failed card payments", { checks: "failing", mergeable: "conflicting" });
+  // Held back by GitHub: a required check hasn't reported, a rule nobody names, and unresolved threads.
+  const held = { ...ready, mergeState: "blocked", reviewDecision: null } as const;
+  withPr("Look up a gift card's balance", {
+    ...held,
+    checks: "pending",
+    optionalChecks: { pending: 6, failing: 0 },
+  });
+  withPr("Sort orders by total", held);
+  withPr("Remember the last used address", { ...held, unresolvedThreads: 2 });
 
   const billing = s.projects.create({ title: "Billing", repository: acme("billing") });
   const intoMain = (projectId: string, on: boolean) =>
@@ -2236,8 +2245,13 @@ const merging: Scenario = (s) => {
   flagged(project.id, "Show prices with tax");
   flagged(billing.id, "Send receipts by email");
   flagged(billing.id, "Round totals to the cent", { checks: "pending" });
+  flagged(billing.id, "Number invoices per year", { mergeState: "blocked", reviewDecision: null });
   flagged(billing.id, "Refund part of an order", { baseRef: "release/2027-payments-provider-migration" });
-  flagged(billing.id, "Export invoices as PDF", { reviewDecision: "review_required", unresolvedThreads: 3 });
+  flagged(billing.id, "Export invoices as PDF", {
+    reviewDecision: "review_required",
+    mergeState: "blocked",
+    unresolvedThreads: 3,
+  });
 
   const platform = s.projects.create({ title: "Platform", repository: acme("platform") });
   s.projects.update(platform.id, { targetBranch: "develop" });

@@ -14,6 +14,7 @@ import { findIconCandidatesCached, resolveIconFile } from "../../projectIcons.ts
 import { defaultRunGit, stoppableGit, type RunGit } from "../../integrations/backup/backup.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
 import { checkoutRepository } from "./projectFolders.ts";
+import { insideRepository, withRepositories } from "./folderRepositories.ts";
 
 // The machine's side of the board's folder and icon pickers (docs/features/fleet.md#projects-on-a-machine): Cortex has
 // no disk of the user's, so it asks the machine the user picked for its folders, or for the images in a project's
@@ -62,7 +63,12 @@ export function folderOperations(deps: { runGit: RunGit; platform?: NodeJS.Platf
         const listing = browseDirectory(args.path, deps.platform ?? process.platform, cwd);
         // A folder git can't read is still one to pick.
         const repository = await checkoutRepository(listing.path, stoppableGit(deps.runGit, signal)).catch(() => null);
-        return { ...listing, repository };
+        return {
+          ...listing,
+          repository,
+          git: insideRepository(listing.path),
+          entries: await withRepositories(listing, signal),
+        };
       },
     }),
     defineOperation({

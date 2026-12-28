@@ -16,12 +16,14 @@ import {
   MenuRadioItem,
   MenuTrigger,
 } from "~/components/ui/menu";
+import { useNotSetUpPages } from "~/components/setup/useSetupGuide";
 import { SidebarContent, SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "~/components/ui/sidebar";
 import { afterScroll } from "~/hooks/useScrollSpy";
 import { flashElement } from "~/lib/flashElement";
 import { cn } from "~/lib/utils";
 import { useSuggestions } from "~/state/suggestions";
 import { useSettingsNav } from "~/state/ui";
+import { StatusDot } from "./settingsLayout";
 import { SettingsSearch } from "./SettingsSearch";
 import type { SettingsIndexEntry } from "./settingsIndex.logic";
 import { SETTINGS_PAGE_ICONS } from "./settingsIcons";
@@ -89,6 +91,7 @@ function SettingsRail() {
   const setExpanded = useSettingsNav((s) => s.setSearchOpen);
   // Open suggestions wait on the user, so the page that lists them shows how many.
   const openSuggestions = useSuggestions().data?.open ?? 0;
+  const notSetUp = useNotSetUpPages();
   // The list is taller than a short window: keep the page being shown in view, also once the pages that wait on what
   // is set up have joined the list.
   const listRef = useRef<HTMLElement>(null);
@@ -144,7 +147,7 @@ function SettingsRail() {
                       <SidebarMenuButton
                         isActive={here}
                         aria-current={here ? "page" : undefined}
-                        title={page.label}
+                        title={notSetUp.has(page.id) ? `${page.label}: not set up yet` : page.label}
                         onClick={() => go(page.id)}
                       >
                         <Icon />
@@ -159,6 +162,16 @@ function SettingsRail() {
                           >
                             {count}
                           </span>
+                        ) : null}
+                        {notSetUp.has(page.id) ? (
+                          <StatusDot
+                            tone="warning"
+                            label="Not set up yet"
+                            className={cn(
+                              count === 0 && "ms-auto",
+                              !expanded && "max-md:absolute max-md:top-1 max-md:right-1 max-md:size-1.5",
+                            )}
+                          />
                         ) : null}
                       </SidebarMenuButton>
                     </SidebarMenuItem>
@@ -179,12 +192,17 @@ function PhonePagePicker({ page }: { page: SettingsPageId }) {
   const openSettings = useOpenSettings();
   const setSearchOpen = useSettingsNav((s) => s.setSearchOpen);
   const label = settingsPage(page).label;
+  const notSetUp = useNotSetUpPages();
   return (
-    <div className="flex min-w-0 shrink-0 items-center gap-1 sm:hidden">
+    // Room is left for the window's close button, which the longest page name with a dot would push out at 320 px.
+    <div className="flex max-w-[calc(100%-2.5rem)] min-w-0 shrink-0 items-center gap-1 sm:hidden">
       <Menu>
-        <MenuTrigger render={<Button variant="outline" size="sm" aria-label={`Page: ${label}`} />}>
-          {label}
-          <ChevronsUpDownIcon className="size-3.5 opacity-60" />
+        <MenuTrigger
+          render={<Button variant="outline" size="sm" className="min-w-0 shrink" aria-label={`Page: ${label}`} />}
+        >
+          <span className="truncate">{label}</span>
+          {notSetUp.size > 0 ? <StatusDot tone="warning" label="Some pages aren't set up yet" /> : null}
+          <ChevronsUpDownIcon className="size-3.5 shrink-0 opacity-60" />
         </MenuTrigger>
         <MenuPopup align="start" className="min-w-52">
           <MenuRadioGroup value={page} onValueChange={(next) => isSettingsPage(next) && openSettings(next)}>
@@ -193,7 +211,14 @@ function PhonePagePicker({ page }: { page: SettingsPageId }) {
                 <MenuGroupLabel>{group.label}</MenuGroupLabel>
                 {group.pages.map((entry) => (
                   <MenuRadioItem key={entry.id} value={entry.id} closeOnClick>
-                    {entry.label}
+                    {notSetUp.has(entry.id) ? (
+                      <span className="flex items-center gap-2">
+                        {entry.label}
+                        <StatusDot tone="warning" label="Not set up yet" />
+                      </span>
+                    ) : (
+                      entry.label
+                    )}
                   </MenuRadioItem>
                 ))}
               </MenuGroup>

@@ -9,7 +9,8 @@ import { AppError } from "../errors.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { createGitFixture, git } from "../test/gitRepo.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
-import { checkoutRootOf, isPlainFolder, mainCheckoutOf, repositoryRootOf } from "./projects.ts";
+import { defaultRunGit } from "../integrations/backup/backup.ts";
+import { askGitTop, checkoutRootOf, isPlainFolder, mainCheckoutOf, repositoryRootOf } from "./projects.ts";
 import { defaultSettings, TEST_JIRA } from "../test/fixtures.ts";
 
 const codeOf = (fn: () => unknown): string | undefined => {
@@ -693,6 +694,41 @@ describe("repositoryRootOf", () => {
       vi.unstubAllEnvs();
     });
     expect(isPlainFolder(notes)).toBe(true);
+  });
+
+  it("hears the same from git when it is asked without waiting, and asks it once", async () => {
+    const root = tempFolder();
+    const repo = join(root, "repo");
+    git(root, "init", "-q", repo);
+    git(repo, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "one");
+    git(repo, "worktree", "add", "-q", join(root, "tree"));
+    mkdirSync(join(repo, "apps"));
+    mkdirSync(join(root, "notes"));
+    symlinkSync(repo, join(root, "link"), "junction");
+    // What would point git elsewhere is left out for this one too.
+    vi.stubEnv("GIT_DIR", join(root, "nowhere"));
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    for (const path of ["repo/apps", "tree", "notes", "link/apps", "repo/.git", "missing"].map((p) => join(root, p))) {
+      expect(checkoutRootOf(path, await askGitTop(path, defaultRunGit))).toBe(checkoutRootOf(path));
+    }
+    expect(await askGitTop(join(root, "notes"), defaultRunGit)).toEqual({ top: null });
+
+    const { projects } = machineServer().services;
+    const { project } = projects.resolveOrCreate({ workspacePath: repo });
+    const tree = join(root, "tree");
+    const gitTop = await askGitTop(tree, defaultRunGit);
+    expect(projects.resolve({ workspacePath: tree, gitTop }).id).toBe(project.id);
+    // The answer given is the one used: by this one, the folder is in no checkout.
+    expect(codeOf(() => projects.resolve({ workspacePath: tree, gitTop: { top: null } }))).toBe("NOT_FOUND");
+  });
+
+  it("stops git, and says so, once nobody waits for its answer", async () => {
+    const stop = new AbortController();
+    const asked = askGitTop(tempFolder(), defaultRunGit, stop.signal);
+    stop.abort(new Error("nobody waits"));
+    await expect(asked).rejects.toThrow("nobody waits");
   });
 
   it("spells the checkout as the path reached it, through a link, and finds the project again from there", () => {

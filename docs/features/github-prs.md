@@ -104,7 +104,7 @@ query and mapping are `githubSnapshot.ts`):
 
   | Tier | Every | PRs |
   | ---- | ----- | --- |
-  | hot  | 20 s  | never read; checks `pending` or optional checks running; linked or updated on GitHub (`updatedAt`) in the last 10 minutes; its task's panel is open |
+  | hot  | 20 s  | never read; checks `pending` (a required one not reported yet included) or optional checks running; linked or updated on GitHub (`updatedAt`) in the last 10 minutes; its task's panel is open |
   | warm | 2 min | other open and draft PRs |
   | cold | 30 min | merged and closed PRs, whoever is looking |
 
@@ -139,8 +139,8 @@ query and mapping are `githubSnapshot.ts`):
 | Field              | Values                                                                                             |
 | ------------------ | -------------------------------------------------------------------------------------------------- |
 | `state`            | `merged`, `closed`, `draft`, `open`                                                                |
-| `checks`           | From the head commit's status check rollup, counting only the checks the base branch requires for this PR (`isRequired(pullRequestNumber:)`), as GitHub's merge box does; with none required, every check counts. Only each check's newest run counts (the rollup also lists runs a newer one replaced, e.g. cancelled by `cancel-in-progress` or re-triggered by a PR edit): a check is its name within its workflow (or within its app, for runs outside a workflow), and the highest run `databaseId` wins; runs without a name and status contexts are kept as they are. `failing` if one failed, errored, timed out, was cancelled or needs action; else `pending` if one is running or expected; else `passing`; `none` without checks |
-| `optionalChecks`   | When some checks are required: how many of the others are `pending` and `failing`, so an optional workflow that is still queued doesn't hold `checks` at pending. Absent when there are none |
+| `checks`           | From the head commit's status check rollup, counting only the checks the base branch requires for this PR (`isRequired(pullRequestNumber:)`), as GitHub's merge box does; with none required, every check counts. Only each check's newest run counts (the rollup also lists runs a newer one replaced, e.g. cancelled by `cancel-in-progress` or re-triggered by a PR edit): a check is its name within its workflow (or within its app, for runs outside a workflow), and the highest run `databaseId` wins; runs without a name and status contexts are kept as they are. `failing` if one failed, errored, timed out, was cancelled or needs action; else `pending` if one is running or expected; else `passing`; `none` without checks. Also `pending` while a required check [hasn't reported](#required-checks-that-havent-reported) |
+| `optionalChecks`   | When some checks are required: how many of the others are `pending` and `failing`, so an optional workflow that is still queued doesn't hold `checks` at pending. Absent when there are none. They count as optional while a required check that waits for them isn't listed yet |
 | `mergeState`       | GitHub's `mergeStateStatus`, lowercased (`clean`, `unstable`, `has_hooks`, `blocked`, `behind`, `dirty`, `draft`, `unknown`) |
 | `reviewDecision`   | `approved`, `changes_requested`, `review_required`, or none                                        |
 | `mergeable`        | `mergeable`, `conflicting`, `unknown`                                                              |
@@ -201,6 +201,29 @@ snapshots. Nothing is cached, since the gate relies on evidence read after its w
 **Known gap:** CI that only posts commit statuses, added since the last PR, isn't seen on its first PR if it takes over a
 minute to report.
 
+### Required checks that haven't reported
+
+GitHub lists a check on a commit only once it was created. A job that waits for others (this repository's `check
+(windows-latest)`) isn't there until they finish, so the listed checks alone would read `passing` too early. A check the
+base branch requires that isn't listed counts as `pending`, as GitHub's merge box says "Expected"; a required check that
+failed still wins (`integrations/git/githubRequiredChecks.ts`).
+
+- The names come from REST: the branch's rulesets (`rules/branches/<base>`) and its classic branch protection
+  (`branches/<base>`, which any reader gets; GraphQL's `branchProtectionRule` is null for anyone but an admin). Sail's
+  [Review PRs](sail.md#other-peoples-prs) reads them the same way, through the same cache.
+- A rule can accept a check from one app only. One of the same name from another app doesn't count, so the required one is
+  still missing. GitHub doesn't give the app of a commit status, so there its own `isRequired` decides.
+- The poll reads them only for an open PR that would be `passing` while its `mergeState` is `blocked`, or `unknown` as just
+  after another PR merged, and not while the REST allowance runs low. A branch's answer is kept for 5 minutes and a failure for 1, so the poll costs at most two requests
+  per branch in that time.
+- While the allowance is low or a read fails, the branch's last good answer stands in for up to an hour.
+- With no such answer, or when the PR has 100 checks or more (the poll reads one page), other checks still running count
+  as what blocks a `blocked` merge, unless a review does (`review_required`, `changes_requested`). A failure never costs the
+  poll its snapshot.
+
+With every required check in, `checks` is `passing` though GitHub may block the merge for another rule: the row and the
+card's tooltip then say so ([below](#the-pull-requests-row)).
+
 ### Reviews by Sail
 
 The poller's snapshot (`state`, `headRef`, `headOid`, `isCrossRepository`) is what the **Review PRs** automation
@@ -248,7 +271,8 @@ the three; a dismissed one comes back when the PR's head commit changes.
 In the task panel a pull request is a row of [Now](board-layout.md#now) (`PullRequestRow`), not of Links. It is called "Pull
 request #87", since the pull request's own title nearly always repeats the task's; when it doesn't, the row has that title
 and the number is in the line under it. That line says how it stands in words: its state, merge conflicts, the checks, the
-review, "Auto-merge on". Only what is wrong is coloured there; the icon has the state's colour. Under it a warning line
+review, "GitHub is blocking the merge" (`mergeBlockedLine`: the checks passed and `mergeState` is `blocked`, with the number of
+unresolved threads if there are any; left out when the review or the warning under the line says why), "Auto-merge on". Only what is wrong is coloured there; the icon has the state's colour. Under it a warning line
 says [why Sail isn't merging it](sail.md#why-merge-it-isnt-merging), unless a flag on it already
 says that. With several pull requests, one row has the reason: the one it is about, else the first (`notMergingLinkId`).
 
@@ -267,7 +291,7 @@ order as T3 Code's PR panel. Only a task in **Review** whose PR the account can 
 1. merged, closed or draft: none;
 2. conflicting: none;
 3. auto-merge on: "Auto-merge on" in the row, and **Disable auto-merge** in its menu;
-4. checks not passing, and the repo allows auto-merge: **Enable auto-merge**;
+4. checks not passing (a required one that hasn't reported included), and the repo allows auto-merge: **Enable auto-merge**;
 5. otherwise: **Merge**.
 
 The panel's PR row shows the button; the card shows a merge icon next to the PR chip. While the PR has something to fix
