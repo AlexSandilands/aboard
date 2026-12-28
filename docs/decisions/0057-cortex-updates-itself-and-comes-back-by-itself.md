@@ -24,7 +24,8 @@ manage Cortex sees it, and no agent can use it.
 ### The order
 
 1. **Download and check.** The release is unpacked beside the running one, checked against its SHA-256, and its launcher has
-   to answer `--version`. It is what a runner's update does, in the same code (`releaseInstall.ts`).
+   to answer `--version`. All of it is flushed to disk before anything points at it, as the launcher in it is also what
+   would bring the old version back. It is what a runner's update does, in the same code (`releaseInstall.ts`).
 2. **Wait.** This computer starts no new work, and the update waits for what runs here. Other machines go on. The page names
    what it waits for, with **Cancel**. There is no "update anyway". The hold is in memory only, so a restart lets go of it.
 3. **Mark, stop, copy.** The mark is written, Cortex stops, and every database is copied: `server.sqlite`, each board
@@ -64,7 +65,9 @@ announces. What a start does follows from the mark and from which release is run
 | `back`    | Put the copy back, say why                            | Point `current` back and exit  |
 
 Putting the copy back is a rename per database, and one that is gone from the copy has been put back already, so it can be cut
-short anywhere and done again. Cortex isn't started on data that is half put back. An update that went back isn't
+short anywhere and done again. Cortex isn't started on data that is half put back.
+When a part of the copy is missing, nothing is put back and the rest stays for its owner. The way back needs no room on the
+disk: a mark that can't be written is only logged, as the old release running while the new one is on trial says the same. An update that went back isn't
 tried again by itself.
 
 A release put in place by hand meanwhile is neither of the two: it clears the mark and leaves the copy where it is. So does
@@ -95,6 +98,7 @@ the service when another server has taken up the data meanwhile (the desktop app
 - The formats of the mark and of `trial` are read by another version than the one that wrote them. They are only ever added to.
 - Every release from this one on carries the check in its launcher. An update from an older version is the install command.
 - `current` changes only while no server of ours has a database open.
+- A server that fails after it has begun to listen closes itself, so a failed try takes no changes that the way back would lose.
 - A board that didn't open before the update doesn't stop it, and is copied as it is.
 
 ## Alternatives considered

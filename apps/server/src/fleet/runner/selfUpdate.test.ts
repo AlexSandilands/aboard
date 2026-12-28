@@ -15,11 +15,27 @@ import { join } from "node:path";
 import { BRAND, SERVER_CHECKSUMS, SERVER_LAUNCHER_NAME, brandEnv, serverReleaseName } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../../errors.ts";
+import type * as durableFile from "../../durableFile.ts";
 import { createSelfUpdater, type SelfUpdater } from "./selfUpdate.ts";
+
+const flushed = vi.hoisted(() => ({ whole: [] as string[], currentThen: [] as string[] }));
+vi.mock("../../durableFile.ts", async (original) => {
+  const real = await original<typeof durableFile>();
+  return {
+    ...real,
+    async flushFolder(folder: string) {
+      await real.flushFolder(folder);
+      flushed.whole.push(folder);
+      flushed.currentThen.push(readlinkSync(join(folder, "../../current")));
+    },
+  };
+});
 
 const dirs: string[] = [];
 afterEach(() => {
   vi.useRealTimers();
+  flushed.whole = [];
+  flushed.currentThen = [];
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -101,6 +117,8 @@ describe.skipIf(process.platform === "win32")("a runner updating itself", () => 
     expect(updater.request({ version: NEXT, now: false })).toMatchObject({ state: "downloading", targetVersion: NEXT });
     expect(await settled(updater)).toMatchObject({ state: "restarting", error: null });
     expect(readlinkSync(join(root, "current"))).toBe(join("releases", name));
+    // All of it is on the disk before anything points at it, or a power cut could leave a service that can't start.
+    expect(flushed).toEqual({ whole: [join(root, "releases", name)], currentThen: [join("releases", running)] });
     // The release it came from stays, to go back to.
     expect(readdirSync(join(root, "releases")).toSorted()).toEqual([name, running].toSorted());
     expect(asked.every((url) => url.includes(`/releases/download/v${NEXT}/`))).toBe(true);
@@ -123,6 +141,20 @@ describe.skipIf(process.platform === "win32")("a runner updating itself", () => 
     updater.request({ version: NEXT, now: false });
     expect((await settled(updater)).error).toContain("version 1.0.0");
     expect(readlinkSync(join(root, "current"))).toBe(join("releases", running));
+    expect(readdirSync(join(root, "releases"))).toEqual([running]);
+  });
+
+  it("downloads afresh a release that is there but doesn't start", async () => {
+    const { root, updater, asked, name } = installed();
+    // As a power cut can leave one: the names are there, and what is in the files isn't.
+    mkdirSync(join(root, "releases", name, "bin"), { recursive: true });
+    writeFileSync(join(root, "releases", name, "bin", SERVER_LAUNCHER_NAME), "", { mode: 0o755 });
+    updater.request({ version: NEXT, now: false });
+    expect((await settled(updater)).state).toBe("failed");
+    expect(asked).toEqual([]);
+    updater.request({ version: NEXT, now: false });
+    await vi.waitFor(() => expect(updater.state().state).toBe("restarting"), { timeout: 5000 });
+    expect(asked).not.toEqual([]);
   });
 
   it("waits for runs in flight to end, unless told to update now", async () => {

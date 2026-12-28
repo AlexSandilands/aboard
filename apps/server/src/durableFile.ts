@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { open, readdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 // Writing that is on the disk when it returns: what an update does next depends on it after a power cut (ADR 0057).
 
@@ -19,6 +20,26 @@ export function flush(path: string): void {
     if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
   } finally {
     closeSync(fd);
+  }
+}
+
+/**
+ * Flushes a folder with everything in it, one after the other and off the main thread: what was unpacked there may be only in
+ * memory for half a minute.
+ */
+export async function flushFolder(folder: string): Promise<void> {
+  for (const entry of await readdir(folder, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile() || entry.isDirectory()) await flushAsync(join(entry.parentPath, entry.name));
+  }
+  await flushAsync(folder);
+}
+
+async function flushAsync(path: string): Promise<void> {
+  const file = await open(path, "r");
+  try {
+    await file.sync();
+  } finally {
+    await file.close();
   }
 }
 

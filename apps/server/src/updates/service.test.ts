@@ -23,7 +23,7 @@ import { createServiceUpdate } from "./service.ts";
 import { TRIAL_FILE, TRIAL_START, TRIAL_STARTS } from "./trial.ts";
 
 // A power cut: everything the update does that has to be on the disk goes through these, and one of them doesn't return.
-const power = vi.hoisted(() => ({ left: Infinity, cut: "before" as "before" | "after" }));
+const power = vi.hoisted(() => ({ left: Infinity, cut: "before" as "before" | "after", full: false }));
 class PowerCut extends Error {}
 vi.mock("../durableFile.ts", async (original) => {
   const real = await original<typeof durableFile>();
@@ -38,7 +38,10 @@ vi.mock("../durableFile.ts", async (original) => {
   return {
     ...real,
     flush: until(real.flush),
-    writeDurably: until(real.writeDurably),
+    writeDurably: until((path: string, text: string) => {
+      if (power.full) throw new Error("ENOSPC: no space left on device");
+      real.writeDurably(path, text);
+    }),
     removeDurably: until(real.removeDurably),
   };
 });
@@ -46,6 +49,7 @@ vi.mock("../durableFile.ts", async (original) => {
 const dirs: string[] = [];
 afterEach(() => {
   power.left = Infinity;
+  power.full = false;
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -205,6 +209,32 @@ describe.skipIf(process.platform === "win32")("an update of Cortex, in its servi
     s.install.pointAt(nameOf(OLD));
     expect(boot(s, true)).toBe(OLD);
     expect(s.as(OLD).outcome()?.why).toBe("no such column");
+  });
+
+  it("comes back on a full disk, whichever version finds out", async () => {
+    for (const told of [true, false]) {
+      const s = installed();
+      await upToRestart(s);
+      s.write("new");
+      power.full = true;
+      if (told) s.as(NEW).goBack("no such column");
+      else appendFileSync(join(s.root, TRIAL_FILE), `${TRIAL_START}\n`.repeat(TRIAL_STARTS));
+      expect(boot(s, false)).toBe(OLD);
+      expect(s.current()).toBe(nameOf(OLD));
+      expect(s.data()).toEqual(["old", "old", "old", "old"]);
+      expect(s.files.mark()).toBeNull();
+      power.full = false;
+    }
+  });
+
+  it("keeps what is left of the copy when a part of it is gone, and says which", async () => {
+    const s = installed();
+    await upToRestart(s);
+    s.write("new");
+    rmSync(join(s.homes.runner, COPY_FOLDER), { recursive: true });
+    expect(boot(s, false)).toBe(OLD);
+    expect(s.as(OLD).outcome()?.why).toContain(`There is no whole copy in ${s.homes.runner}, so the data is as`);
+    expect(existsSync(join(s.homes.cortex, COPY_FOLDER, "data.sqlite"))).toBe(true);
   });
 
   it("doesn't ask of the new version what the old one couldn't do", async () => {

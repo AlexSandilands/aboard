@@ -21,6 +21,7 @@ import {
   SAIL_REVIEW_PRS,
   BOARD_RESTARTED_ERROR,
   CUSTOM_AUTOMATION_PREFIX,
+  customAutomationId,
   customAutomationKey,
   SailEngineSettings,
   SailKeptReason,
@@ -387,6 +388,11 @@ export interface SailService {
    * there (`ranOn`). What a removed or replaced machine can't be left with.
    */
   hasRunsOn(machineId: string): boolean;
+  /**
+   * The runs an end of this machine would cut short, on the server that runs there too: those whose agent, command or
+   * script went to it, and this server's own, which need no machine. With null, this server's own alone.
+   */
+  runningHere(machineId: string | null): SailRun[];
   /** The tasks of the runs going on the machine (as `hasRunsOn` counts them). */
   taskIdsRunningOn(machineId: string): string[];
   /** Says Sail changed without changing anything here: what a connected machine has of it did. */
@@ -945,6 +951,14 @@ export function createSailService(
     run.sentTo?.id ??
     // A runner holds no task, so this is Cortex's answer.
     (run.taskId ? (repos.holds.get(run.taskId)?.machineId ?? null) : null);
+
+  /** Where the run went, or null for one this server makes itself, on a held task too (a merge, say). */
+  const wentTo = (run: SailRun): string | null =>
+    run.machine?.id ??
+    run.sentTo?.id ??
+    repos.sailRuns.ranOn(run.id) ??
+    // Its command or script runs where its task is, and nothing records that.
+    (customAutomationId(run.automation) === null ? null : workedOn(run));
 
   const usage = (agentAutomations: readonly string[], since: string, machineId: string | null = null) => {
     const agents = new Set(agentAutomations);
@@ -1563,6 +1577,11 @@ export function createSailService(
       repos.sailRuns.withStatus(["running"]).flatMap((run) => {
         const machineId = run.dryRun ? null : workedOn(run);
         return machineId === null ? [] : [{ machineId, sessionId: run.sessionId, threadUrl: run.threadUrl }];
+      }),
+    runningHere: (machineId) =>
+      repos.sailRuns.withStatus(SAIL_ACTIVE_STATUSES).filter((run) => {
+        const at = run.dryRun ? undefined : wentTo(run);
+        return at === null || at === machineId;
       }),
     ranOnOf: (run) => run.sentTo?.id ?? repos.sailRuns.ranOn(run.id),
 

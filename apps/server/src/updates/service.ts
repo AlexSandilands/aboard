@@ -104,14 +104,31 @@ export function createServiceUpdate(deps: {
       (starts === 0
         ? "it was cut short before the new version had started"
         : `${mark.to} ended ${starts === 1 ? "once" : `${starts} times`} while it was starting`);
-    // Said first, and `current` next, so a start after a power cut here goes on with this and nothing else.
-    if (mark.stage !== "back") files.setMark({ ...mark, stage: "back", why });
+    // Said first, so a start after a power cut here goes on with this and says the same.
+    if (mark.stage !== "back") sayBack(mark, why);
+    // Then the data, which frees what the new version wrote: with a full disk, `current` may only be changed after it. Until
+    // it is, the launcher starts this release by its count.
+    const without = restoreCopy(mark.homes);
     install.pointAt(mark.fromRelease);
-    const back = restoreCopy(mark.homes);
-    logInfo(log, "update", back ? "the data from before the update is back" : "there is no copy to put back");
-    failed(mark, back ? why : `${why}. The copy of the data is gone, so the data is as ${mark.to} left it`, true);
-    dropCopy(mark.homes);
+    if (without.length === 0) {
+      logInfo(log, "update", "the data from before the update is back");
+      failed(mark, why, true);
+      dropCopy(mark.homes);
+      return;
+    }
+    // What is left of the copy is all there is of the data from before, so it stays for its owner.
+    const gone = `There is no whole copy in ${without.join(" and ")}, so the data is as ${mark.to} left it`;
+    failed(mark, `${why}. ${gone}`, true);
   }
+
+  /** Best effort, as the disk may be full: this release running while the new one is on trial says as much. */
+  const sayBack = (mark: UpdateMark, why: string) => {
+    try {
+      files.setMark({ ...mark, stage: "back", why });
+    } catch (error) {
+      log.warn(`[update] couldn't write down that ${mark.to} goes back: ${messageOf(error)}`);
+    }
+  };
 
   return {
     install,
@@ -238,7 +255,7 @@ export function createServiceUpdate(deps: {
       if (!existsSync(join(install.root, "releases", mark.fromRelease, "bin", SERVER_LAUNCHER_NAME))) {
         throw new Error(`${mark.from} isn't in ${install.root} any more, so nothing can go back to it`);
       }
-      files.setMark({ ...mark, stage: "back", why });
+      sayBack(mark, why);
       install.pointAt(mark.fromRelease);
       log.warn(`[update] ${mark.to} doesn't work: ${why}. Going back to ${mark.from}`);
     },

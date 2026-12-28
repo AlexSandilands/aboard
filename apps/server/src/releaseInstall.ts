@@ -23,7 +23,7 @@ import {
   serverReleaseName,
   type ServerPlatform,
 } from "@repo/contracts";
-import { flush } from "./durableFile.ts";
+import { flush, flushFolder } from "./durableFile.ts";
 import { logInfo, type Logger } from "./integrations/util.ts";
 
 // The folder the install script puts releases in, `<root>/releases/<release>`, and `<root>/current`, which points at the
@@ -50,7 +50,8 @@ export interface ReleaseInstall {
   nameOf(version: string): string;
   /**
    * Puts `version` in its folder, unless it is there already: downloaded, checked against its checksum, unpacked, and run
-   * once with `--version`. Nothing points at it yet.
+   * once with `--version`. It is on the disk by then, so a power cut can't leave `current` at half a release. Nothing
+   * points at it yet. One that doesn't answer is removed, for the next try to download it afresh.
    */
   fetch(version: string, signal?: AbortSignal): Promise<void>;
   /** Points `current` at a release that is in its folder. */
@@ -147,8 +148,16 @@ export function releaseInstall(deps: ReleaseInstallDeps = {}): ReleaseInstall | 
         }
       }
       // Run once before anything points at it: a release that can't start here is found now, not by the service.
-      const reported = (await exec(launcher, ["--version"])).trim();
-      if (reported !== version) throw new Error(`The release says it is version ${reported || "?"}, not ${version}`);
+      try {
+        const reported = (await exec(launcher, ["--version"])).trim();
+        if (reported !== version) throw new Error(`The release says it is version ${reported || "?"}, not ${version}`);
+      } catch (error) {
+        if (realpathSync(join(root, "current")) !== realpathSync(dest)) rmSync(dest, { recursive: true, force: true });
+        throw error;
+      }
+      // Also one that was here already: whoever put it there may just have done so.
+      await flushFolder(dest);
+      flush(releases);
       logInfo(log, "update", `${name} started with --version`);
     },
 

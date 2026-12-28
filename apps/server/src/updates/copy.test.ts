@@ -65,7 +65,7 @@ describe("the copy an update makes", () => {
       db.exec("UPDATE t SET v = 'new'");
       db.close();
     }
-    expect(restoreCopy(both())).toBe(true);
+    expect(restoreCopy(both())).toEqual([]);
     expect(paths.map(valueIn)).toEqual(paths.map(() => "old"));
     dropCopy(both());
     expect(existsSync(join(cortex, COPY_FOLDER))).toBe(false);
@@ -99,8 +99,8 @@ describe("the copy an update makes", () => {
       writeFileSync(join(cortex, path), readFileSync(join(cortex, COPY_FOLDER, path)));
       rmSync(join(cortex, COPY_FOLDER, path));
     }
-    expect(restoreCopy(both())).toBe(true);
-    expect(restoreCopy(both())).toBe(true);
+    expect(restoreCopy(both())).toEqual([]);
+    expect(restoreCopy(both())).toEqual([]);
     expect(paths.map(valueIn)).toEqual(paths.map(() => "old"));
   });
 
@@ -109,7 +109,7 @@ describe("the copy an update makes", () => {
     await makeCopy(both(), databasesOf(homes()));
     database(join(cortex, "data.sqlite"), "new");
     rmSync(join(runner, COPY_FOLDER), { recursive: true });
-    expect(restoreCopy(both())).toBe(false);
+    expect(restoreCopy(both())).toEqual([runner]);
     expect(valueIn(join(cortex, "data.sqlite"))).toBe("new");
   });
 

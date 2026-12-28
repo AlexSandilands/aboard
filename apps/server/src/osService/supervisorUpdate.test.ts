@@ -220,6 +220,31 @@ describe.skipIf(process.platform === "win32")("Update now", { timeout: PROCESS_T
     expect((await read(back)).outcome).toMatchObject({ result: "failed", cameBack: true });
   });
 
+  it("leaves nothing listening of a new version that fails once it listens, and says what was wrong", async () => {
+    const s = installed();
+    const first = s.boot();
+    const cortex = await up(first.supervisor);
+    const { url } = cortex;
+    await offered(cortex);
+    await press(cortex);
+    await first.restarted;
+    await first.supervisor.close();
+    // The same port each time, as a real one has: a try that is left running would be in the next one's way.
+    s.cortex.port = Number(new URL(url).port);
+    const inTheWay = join(s.cortex.homeDir, "server.json");
+    mkdirSync(inTheWay);
+    const second = s.boot();
+    await second.supervisor.start();
+    await second.restarted;
+    await expect(ownFetch(`${url}/api/health`)).rejects.toThrow("ECONNREFUSED");
+    await second.supervisor.close();
+    rmSync(inTheWay, { recursive: true });
+    const back = await up(s.boot().supervisor);
+    const { outcome } = await read(back);
+    expect(outcome).toMatchObject({ result: "failed", cameBack: true });
+    expect(outcome!.why).toContain("EISDIR");
+  });
+
   it("goes on with this version when it can't switch to the new one", async () => {
     const s = installed();
     const { supervisor } = s.boot();

@@ -56,10 +56,8 @@ export function workOn(
       return "A task that was deleted";
     }
   };
-  // One on no machine is Cortex's own (a merge, say), or about to be given one.
   const runs = services.sail
-    .status()
-    .active.filter((run) => !run.machine || run.machine.id === machineId)
+    .runningHere(machineId)
     .map((run) => `${run.taskId ? named(run.taskId) : "Work without a task"}: Sail's ${run.automation}${on}`);
   const reviews = services.reviews
     .roundsWithStatus("running")

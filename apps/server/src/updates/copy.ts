@@ -178,12 +178,14 @@ const copyIn = (home: string): z.infer<typeof CopyList> | null =>
 /**
  * Puts the copies in these data folders back in the place of what the new version made of the databases. Nothing may
  * have them open. Done again after it was cut short, it goes on: a database that is gone from the copy is back already.
- * The copy stays, empty but for its list, until `dropCopy`. False for a folder without a copy.
+ * The copy stays, empty but for its list, until `dropCopy`. Returns the folders without a
+ * whole copy: with any, nothing is put back.
  */
-export function restoreCopy(homes: readonly string[]): boolean {
+export function restoreCopy(homes: readonly string[]): string[] {
   // All asked first: with one folder's copy gone, the other's alone would leave the two at different versions.
   const lists = homes.map((home) => ({ home, list: copyIn(home) }));
-  if (lists.some(({ list }) => !list)) return false;
+  const without = lists.filter(({ list }) => !list).map(({ home }) => home);
+  if (without.length > 0) return without;
   for (const { home, list } of lists) {
     for (const { path, wal } of list?.databases ?? []) {
       const copy = join(home, COPY_FOLDER, path);
@@ -199,7 +201,7 @@ export function restoreCopy(homes: readonly string[]): boolean {
       flush(dirname(live));
     }
   }
-  return true;
+  return [];
 }
 
 export function dropCopy(homes: readonly string[]): void {

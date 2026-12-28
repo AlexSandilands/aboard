@@ -202,9 +202,15 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       failedTries += 1;
       retryAt.cortex = Date.now() + (deps.trialRetryMs ?? TRIAL_RETRY_MS);
       say("cortex", `the new version of the local Cortex didn't start: ${messageOf(error)}`);
+      if (failedTries < TRIAL_TRIES) {
+        try {
+          update.didntStart(messageOf(error));
+        } catch (cause) {
+          log.warn(`[service] couldn't write down why the new version didn't start: ${messageOf(cause)}`);
+        }
+        return false;
+      }
       try {
-        update.didntStart(messageOf(error));
-        if (failedTries < TRIAL_TRIES) return false;
         update.goBack(messageOf(error));
       } catch (cause) {
         say("cortex", `the local Cortex can't go back to the version before: ${messageOf(cause)}`);

@@ -473,8 +473,10 @@ case: a new version that starts, and turns out to be broken in a way only the ow
 1. Stop the service: `systemctl --user stop <id>-runner.service`, or on a Mac
    `launchctl bootout gui/$(id -u)/<id>.runner`.
 2. In both data folders (`~/.<id>-cortex` and `~/.<id>-runner`), for each path in `update-copy/copy.json`: delete the live
-   database's `-wal` and `-shm` files, then move the copy over it.
-3. Point `current` in the install's folder at the old release, which an update leaves in `releases/`.
+   database's `-wal` and `-shm` files, then move the copy over it. Where the entry says `"wal": true`, move the copy's own
+   `-wal` beside it too: that board's last changes are in it.
+3. Point `current` at the old release, which an update leaves in `releases/`:
+   `ln -sfn releases/<id>-server-<old version>-<platform> ~/.local/share/<id>-server/current`.
 4. Start the service again: `systemctl --user start <id>-runner.service`, or `<id>-server service install` on a Mac.
 
 Both folders and the release have to go back together: an old version refuses data a newer one has changed.

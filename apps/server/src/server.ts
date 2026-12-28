@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { serve } from "@hono/node-server";
+import { messageOf } from "./integrations/util.ts";
 import { listenForServe } from "./integrations/signIn/serveSocket.ts";
 import { WebSocketServer } from "ws";
 import type { Hono } from "hono";
@@ -164,40 +165,77 @@ export async function startServer(
     throw error;
   });
 
-  // With Tailscale sign-in, where `tailscale serve` reaches it: the login it names is believed there alone.
-  const forServe =
-    runtime.signIn?.provider.kind === "tailscale"
-      ? await listenForServe(runtime.homeDir, served.fetch, {
-          server: new WebSocketServer({
-            noServer: true,
-            maxPayload: MAX_FLEET_FRAME_BYTES,
-          }),
-        }).catch((error: unknown) => {
-          server.close();
-          served.close();
-          throw error;
-        })
-      : null;
-  const address = server.address();
-  runtime.port = typeof address === "object" && address ? address.port : runtime.port;
-  // Once for the computer, by its runner: Cortex has no agent apps of the user's.
-  const onUsersComputer = runtime.role === "runner";
-  // The folders ACP runs of a process that is gone left in the temp folder; before any run of this one starts.
-  const acpTempDir = overrides?.acpTempDir === undefined ? tmpdir() : overrides.acpTempDir;
-  if (acpTempDir && onUsersComputer) await sweepStaleAcpDirs(acpTempDir, isPidAlive);
-  served.start();
-  const url = `http://${runtime.host}:${runtime.port}`;
-  writeServerFile(runtime.homeDir, url, runtime.signIn ? publicOrigin(runtime.signIn, runtime.port) : undefined);
-  if (runtime.signIn?.provider.kind === "passkey" && served.ctx().services.passkeys.count() === 0) {
-    console.warn(
-      `[${BRAND.id}] nobody can sign in yet: there is no passkey. Run ${SETUP_COMMAND} and open the link it prints.`,
-    );
-  }
-  for (const { outward } of served.contexts()) outward?.start();
-  // Not awaited: Cortex is up whether or not this computer's runner is, and its log says why not.
-  void served.localRunner?.start();
-
+  let forServe: Server | null = null;
   let closing: Promise<void> | null = null;
+  const close = (): Promise<void> => {
+    const stop = () =>
+      new Promise<void>((resolve) => {
+        // Taken now: what they started is waited for below, before the databases they read are closed.
+        const operations: Promise<void>[] = [];
+        for (const { outward, integrations } of served.contexts()) {
+          outward?.close();
+          integrations.stop();
+          operations.push(integrations.runnerHost.jobs.close());
+        }
+        served.endConnections?.();
+        removeServerFile(runtime.homeDir);
+        // Both listeners closed before the databases are: serve's removes its socket file as it closes.
+        const closed = (listener: Server) =>
+          new Promise<void>((done) => {
+            listener.close(() => done());
+            // SSE streams never end on their own; without this close() waits for every open board tab.
+            listener.closeAllConnections();
+          });
+        void (async () => {
+          await Promise.all([closed(server), ...(forServe ? [closed(forServe)] : []), ...operations]);
+          served.close();
+          resolve();
+        })();
+      });
+    // Its runner first: it reads the boards' settings as it stops.
+    const runners = async () => {
+      await served.localRunner?.close();
+    };
+    closing ??= runners().then(stop, stop);
+    return closing;
+  };
+
+  let url: string;
+  try {
+    // With Tailscale sign-in, where `tailscale serve` reaches it: the login it names is believed there alone.
+    if (runtime.signIn?.provider.kind === "tailscale") {
+      forServe = await listenForServe(runtime.homeDir, served.fetch, {
+        server: new WebSocketServer({
+          noServer: true,
+          maxPayload: MAX_FLEET_FRAME_BYTES,
+        }),
+      });
+    }
+    const address = server.address();
+    runtime.port = typeof address === "object" && address ? address.port : runtime.port;
+    // Once for the computer, by its runner: Cortex has no agent apps of the user's.
+    const onUsersComputer = runtime.role === "runner";
+    // The folders ACP runs of a process that is gone left in the temp folder; before any run of this one starts.
+    const acpTempDir = overrides?.acpTempDir === undefined ? tmpdir() : overrides.acpTempDir;
+    if (acpTempDir && onUsersComputer) await sweepStaleAcpDirs(acpTempDir, isPidAlive);
+    served.start();
+    url = `http://${runtime.host}:${runtime.port}`;
+    writeServerFile(runtime.homeDir, url, runtime.signIn ? publicOrigin(runtime.signIn, runtime.port) : undefined);
+    if (runtime.signIn?.provider.kind === "passkey" && served.ctx().services.passkeys.count() === 0) {
+      console.warn(
+        `[${BRAND.id}] nobody can sign in yet: there is no passkey. Run ${SETUP_COMMAND} and open the link it prints.`,
+      );
+    }
+    for (const { outward } of served.contexts()) outward?.start();
+    // Not awaited: Cortex is up whether or not this computer's runner is, and its log says why not.
+    void served.localRunner?.start();
+  } catch (error) {
+    // It listens already. Left running it would take changes nobody expects of a server that didn't start, and keep the
+    // port from the next try (ADR 0057).
+    await close().catch((left: unknown) => console.warn(`[${BRAND.id}] couldn't close all of it: ${messageOf(left)}`));
+    throw error;
+  }
+
   return {
     port: runtime.port,
     url,
@@ -211,38 +249,7 @@ export async function startServer(
     contexts: served.contexts,
     boards: served.boards,
     localRunner: served.localRunner,
-    close() {
-      const stop = () =>
-        new Promise<void>((resolve) => {
-          // Taken now: what they started is waited for below, before the databases they read are closed.
-          const operations: Promise<void>[] = [];
-          for (const { outward, integrations } of served.contexts()) {
-            outward?.close();
-            integrations.stop();
-            operations.push(integrations.runnerHost.jobs.close());
-          }
-          served.endConnections?.();
-          removeServerFile(runtime.homeDir);
-          // Both listeners closed before the databases are: serve's removes its socket file as it closes.
-          const closed = (listener: Server) =>
-            new Promise<void>((done) => {
-              listener.close(() => done());
-              // SSE streams never end on their own; without this close() waits for every open board tab.
-              listener.closeAllConnections();
-            });
-          void (async () => {
-            await Promise.all([closed(server), ...(forServe ? [closed(forServe)] : []), ...operations]);
-            served.close();
-            resolve();
-          })();
-        });
-      // Its runner first: it reads the boards' settings as it stops.
-      const runners = async () => {
-        await served.localRunner?.close();
-      };
-      closing ??= runners().then(stop, stop);
-      return closing;
-    },
+    close,
   };
 }
 
