@@ -55,7 +55,7 @@ jobs:
         # them only saves time, so when Defender can't be told (rarely, error 0x800106ba) the job warns and goes on.
         run: |
           try {
-            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, "$env:LOCALAPPDATA\pnpm" -CimSession no-such-host.invalid -ErrorAction Stop
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:TEMP, "$env:LOCALAPPDATA\pnpm" -ErrorAction Stop
           } catch {
             Write-Output "::warning::Defender exclusion not set, so this job runs slower. $_"
           }
