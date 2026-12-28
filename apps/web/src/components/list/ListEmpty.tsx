@@ -1,5 +1,6 @@
 import { ListFilterIcon, SearchIcon } from "lucide-react";
-import { useBoardFilters, useResetFilters, useSetBoardFilters } from "~/components/board/boardNavigation";
+import { EMPTY_FILTERS } from "~/components/board/boardFilters.logic";
+import { useBoardFilters, useSetBoardFilters } from "~/components/board/boardNavigation";
 import { Button } from "~/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
 import { hasFiltersBesidesSearch } from "./list.logic";
@@ -22,14 +23,10 @@ export function NothingHere({ elsewhere = 0, onShowAll }: { elsewhere?: number; 
 export function ListEmpty() {
   const filters = useBoardFilters();
   const setFilters = useSetBoardFilters();
-  const reset = useResetFilters();
   const text = filters.text.trim();
   const filtered = hasFiltersBesidesSearch(filters);
   /** The filters go, the search stays: what it looks for may be among the tasks they hide. */
-  const clear = async () => {
-    await reset();
-    if (text) await setFilters({ text: filters.text });
-  };
+  const clear = () => void setFilters({ ...EMPTY_FILTERS, text: filters.text });
   return (
     <Empty size="compact">
       <EmptyHeader>
@@ -47,7 +44,7 @@ export function ListEmpty() {
       </EmptyHeader>
       {filtered ? (
         <EmptyContent>
-          <Button variant="outline" size="sm" onClick={() => void clear()}>
+          <Button variant="outline" size="sm" onClick={clear}>
             Clear the filters
           </Button>
         </EmptyContent>

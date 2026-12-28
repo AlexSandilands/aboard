@@ -173,8 +173,10 @@ function Results({ groups, others, showProject, search }: PhoneListProps) {
   return (
     <div
       ref={box}
+      // Takes the focus when what had it goes and no result is left (`useKeepFocus`).
+      tabIndex={-1}
       data-board-scroll
-      className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto border-t border-border/65 bg-background surface-grain bg-local"
+      className="outline-none flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto border-t border-border/65 bg-background surface-grain bg-local"
     >
       <p role="status" className="sr-only">
         {found.length + others.length === 1 ? "1 task found" : `${found.length + others.length} tasks found`}

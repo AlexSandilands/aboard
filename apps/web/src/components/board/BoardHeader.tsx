@@ -60,8 +60,12 @@ export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scope
       <h1 data-vt-left className="flex min-w-10 shrink-[999] text-sm font-medium">
         <BoardSwitcher />
       </h1>
-      {/* One snapshot for the filter chips, which move with the board's left edge as the sidebar slides. */}
-      <div data-vt-left className="flex min-w-0 items-center gap-2 @max-2xl/topbar:overflow-hidden">
+      {/* One snapshot for the filter chips, which move with the board's left edge as the sidebar slides.
+          With no room for a whole pill the Filter button's highlight says it alone. */}
+      <div
+        data-vt-left
+        className="flex min-w-0 items-center gap-2 @max-2xl/topbar:overflow-hidden @max-[22rem]/topbar:hidden"
+      >
         <FiltersActive />
         {/* No room for these on a phone or beside an open task: the pill counts them, and the menu lists them. */}
         <div className="contents @max-2xl/topbar:hidden">
@@ -159,7 +163,7 @@ export function FiltersActive() {
       ) : (
         <ListFilterIcon aria-hidden className="size-3.5 shrink-0 text-primary" />
       )}
-      <span className="min-w-0 truncate">
+      <span className={view ? "min-w-0 truncate" : "shrink-0"}>
         {view ? (
           view.name
         ) : (

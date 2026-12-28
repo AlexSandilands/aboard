@@ -1,5 +1,5 @@
 import type { BoardSnapshot } from "@repo/contracts";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { LoadFailed } from "~/components/layout/LoadFailed";
 import { loadable } from "~/lib/loadable.logic";
 import { ListSkeleton } from "./ListSkeleton";
@@ -25,9 +25,17 @@ export function LazyListView(props: { board: BoardSnapshot; projectFilter: Reado
   useEffect(() => {
     if (!script && state !== "failed") void Promise.resolve(listScript.load()).then(settle);
   }, [script, state]);
+  // Try again goes once the list is there, and the focus with it: on to the open tab, or a phone's first result.
+  const retried = useRef(false);
+  useLayoutEffect(() => {
+    if (!script || !retried.current || document.activeElement !== document.body) return;
+    document.querySelector<HTMLElement>("[id^=list-tab-][aria-selected=true], [data-row-title]")?.focus();
+  }, [script]);
   if (script) return <script.default {...props} />;
   if (state === "loading") return <ListSkeleton />;
-  return (
-    <LoadFailed title="Couldn't load the list" retrying={state === "retrying"} onRetry={() => setState("retrying")} />
-  );
+  const retry = () => {
+    retried.current = true;
+    setState("retrying");
+  };
+  return <LoadFailed title="Couldn't load the list" retrying={state === "retrying"} onRetry={retry} />;
 }

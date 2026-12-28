@@ -27,8 +27,8 @@ column's own sort applies. A sort made by hand only means something within a pro
 each other in lane order. With more than one project in the list, each row shows its project.
 
 A search also lists what it finds outside the chosen projects, under **In other projects**, with the other filters
-applied. Titles mark what matched. A status with nothing says so, and where other statuses have matches it leads to them; only
-when no status has any are the search and the filters blamed (`emptyBecause`).
+applied. Titles mark what matched. A status with nothing says so, and on a computer it leads to the other statuses' matches; only when no
+status has any are the search and the filters blamed (`emptyBecause`).
 
 ### On a computer
 
@@ -93,8 +93,8 @@ scroll to, and a second click shows all of them again.
 
 The table is a grid of `div`s with table roles. The title is a button: Enter opens the task, Ctrl/⌘+Enter picks it, and ↑ and ↓ go to
 the title above or below. The tabs take the arrow keys, Home and End. When a task leaves its section, `useKeepFocus`
-gives the focus that was in its row to the row that took its place, instead of letting it fall to the top of the page. It
-forgets the place once the focus goes elsewhere, except into a menu or window, which gives it back. On
+gives the focus that was in its row to the row that took its place, instead of letting it fall to the top of the page. A
+button that goes as it is pressed, such as **Clear the filters**, gives it to the open tab. It forgets the place once the focus goes elsewhere, except into a menu or window, which gives it back. On
 a phone the pages beside the open one are `inert`.
 
 ### Speed

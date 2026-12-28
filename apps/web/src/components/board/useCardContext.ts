@@ -25,6 +25,9 @@ const doubleClickSource = (last: LastClicked | null) => (last && !last.panelWasO
 /** How soon after a card's click a second one still counts as its double-click, landing off the card. */
 const DOUBLE_CLICK_MS = 600;
 
+const isRecent = (last: LastClicked | null): last is LastClicked =>
+  last !== null && performance.now() - last.at <= DOUBLE_CLICK_MS;
+
 /** What a click is meant for itself, wherever the double-click before it began. */
 const CONTROLS = "a, button, input, textarea, select, [contenteditable], [role^=menuitem]";
 
@@ -42,7 +45,7 @@ function useDoubleClickOutsideCards(
     const last = lastClickedRef.current;
     if (event.detail !== 2 || event.altKey || isPickClick(event)) return;
     // On a phone the first tap opened the window already.
-    if (!last || performance.now() - last.at > DOUBLE_CLICK_MS || isMobileNow()) return;
+    if (!isRecent(last) || isMobileNow()) return;
     if (event.target instanceof Element && event.target.closest(CONTROLS)) return;
     lastClickedRef.current = null;
     expand(last);
@@ -65,22 +68,26 @@ export function useCardContext(board: BoardSnapshot, view: TasksView): BoardCont
     (last) => void openTask(last.id, { reveal: false, expanded: true, from: doubleClickSource(last) }),
   );
   const suppressClickRef = useRef(false);
-  return useMemo<BoardContextValue>(
-    () => ({
+  return useMemo<BoardContextValue>(() => {
+    const open = (id: string) => {
+      lastClickedRef.current = { id, at: performance.now(), panelWasOpen: taskPanelOpen() };
+      void openTask(id, { reveal: false, expanded: false });
+    };
+    return {
       view,
       openTask: (id, click) => {
         switch (cardClickOpens(click)) {
           case "open":
-            lastClickedRef.current = { id, at: performance.now(), panelWasOpen: taskPanelOpen() };
-            return void openTask(id, { reveal: false, expanded: false });
+            return open(id);
           case "window":
             return void openTask(id, { reveal: false, expanded: true });
           case "expand": {
-            // On a phone the first tap opened the window already.
-            if (isMobileNow()) return;
+            const last = lastClickedRef.current;
+            // On a phone the first tap opened the window already. Unless it was meant for something else, such as
+            // closing a menu: then this is the card's first.
+            if (isMobileNow()) return isRecent(last) ? undefined : open(id);
             // The task the first click opened, by id: its navigation may not have landed yet, and the card under
             // this click may be another one, moved there as the board narrowed.
-            const last = lastClickedRef.current;
             lastClickedRef.current = null;
             return void openTask(last?.id ?? id, { reveal: false, expanded: true, from: doubleClickSource(last) });
           }
@@ -95,7 +102,6 @@ export function useCardContext(board: BoardSnapshot, view: TasksView): BoardCont
       settings,
       projects: board.projects,
       labelColors: board.labelColors,
-    }),
-    [view, openTask, board.integrations.t3, settings, board.projects, board.labelColors],
-  );
+    };
+  }, [view, openTask, board.integrations.t3, settings, board.projects, board.labelColors]);
 }
