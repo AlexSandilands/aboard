@@ -17,7 +17,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { AttentionIcon } from "~/components/board/attention";
 import { type CardLayout, type CardPart, isOff } from "~/components/board/cardLayout.logic";
 import { CardLines, type CardPartNodes } from "~/components/board/CardLines";
-import { chipClassName } from "~/components/board/CardLinks";
+import { chipClassName, PrGroup } from "~/components/board/CardLinks";
 import { cardAttentionClassName, cardSurfaceClassName } from "~/components/board/TaskCard";
 import { ProgressLine } from "~/components/board/TaskProgress";
 import { LabelChip } from "~/components/labels/LabelChip";
@@ -203,14 +203,16 @@ const DRAW: Record<CardPart, (task: ExampleTask) => ReactNode> = {
     ),
   prs: ({ pr }) =>
     pr && (
-      <span className="inline-flex shrink-0 items-center gap-1">
-        <span className={chipClassName}>
-          <GitPullRequestArrowIcon className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-300/90" />
-          <span className="tabular-nums">#{pr.number}</span>
-          <span className={cn("size-1.5 shrink-0 rounded-full", pr.dot)} />
-        </span>
-        {pr.action ? <PrAction action={pr.action} /> : null}
-      </span>
+      <PrGroup
+        chip={
+          <span className={chipClassName}>
+            <GitPullRequestArrowIcon className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-300/90" />
+            <span className="tabular-nums">#{pr.number}</span>
+            <span className={cn("size-1.5 shrink-0 rounded-full", pr.dot)} />
+          </span>
+        }
+        action={pr.action ? <PrAction action={pr.action} /> : null}
+      />
     ),
   thread: ({ thread }) =>
     thread && (

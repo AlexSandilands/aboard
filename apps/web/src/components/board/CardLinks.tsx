@@ -19,10 +19,10 @@ import {
   WrenchIcon,
   type LucideIcon,
 } from "lucide-react";
-import type { SyntheticEvent } from "react";
+import type { ReactNode, SyntheticEvent } from "react";
 import { FixInMenuItems, usePrSlot } from "~/components/handoff/FixPrMenu";
-import { PR_SAIL_LABEL } from "~/components/handoff/fixPr.logic";
-import { mergeButtonLabel } from "~/components/merge/merge.logic";
+import { fixChipLabel } from "~/components/handoff/fixPr.logic";
+import { mergeButtonLabel, mergeChipLabel } from "~/components/merge/merge.logic";
 import { HarnessIcon, SessionMenuItems, T3Icon } from "~/components/sessions/SessionParts";
 import { sessionStatusPresentation, sessionTitle, type SessionLink } from "~/components/sessions/sessions.logic";
 import { useSessionActions } from "~/components/sessions/useSessionActions";
@@ -36,6 +36,7 @@ import { useChecksWait } from "~/hooks/useChecksWait";
 import { useDialogs } from "~/state/ui";
 import { useBoardContext } from "./BoardContext";
 import type { ActivityLink, PrLink } from "./cardLinks.logic";
+import { CardRun } from "./CardRun";
 
 // PR state colours from T3 Code's pullRequestIcons.tsx (MIT) — see NOTICE.
 const PR_STATE: Record<PrSnapshot["state"], { label: string; tone: string; Icon: LucideIcon }> = {
@@ -91,7 +92,7 @@ export function CardPrs({ task, links }: { task: TaskSummary; links: readonly Pr
     // Several PRs, each with its action, can be wider than the card: they wrap rather than run past its edge.
     <div className="flex min-w-0 flex-wrap items-center gap-1">
       {links.map((link) => (
-        <PrChip key={link.id} task={task} link={link} />
+        <PrChip key={link.id} task={task} link={link} named={links.length > 1} />
       ))}
     </div>
   );
@@ -118,27 +119,43 @@ export function CardActivity({ task, link }: { task: TaskSummary; link: Activity
   );
 }
 
-function PrChip({ task, link }: { task: TaskSummary; link: PrLink }) {
+function PrChip({ task, link, named }: { task: TaskSummary; link: PrLink; named: boolean }) {
   const checksWait = useChecksWait(task, link);
   return (
-    // One group, so a row that wraps never puts the action beside another PR.
-    <span className="inline-flex shrink-0 items-center gap-1">
-      <PrStatusChip link={link} mergeAction={prMergeAction(task.status, link.snapshot)} checksWait={checksWait} />
-      <PrAction task={task} link={link} />
+    <PrGroup
+      chip={
+        <PrStatusChip link={link} mergeAction={prMergeAction(task.status, link.snapshot)} checksWait={checksWait} />
+      }
+      action={<PrAction task={task} link={link} named={named} />}
+    />
+  );
+}
+
+/**
+ * A PR's chip and its action, one group so a row that wraps never puts the action beside another PR. Where even that is
+ * too wide the chip is left off, as the action has to stay.
+ */
+export function PrGroup({ chip, action }: { chip: ReactNode; action: ReactNode }) {
+  return (
+    <span className="inline-flex max-w-full min-w-0 items-center">
+      <CardRun className="[--card-gap:0px]">
+        <span className="pe-1">{chip}</span>
+      </CardRun>
+      {action}
     </span>
   );
 }
 
-/** The one action a PR offers. `named` says which PR it is of, where several stand without their numbers. */
+/** The one action a PR offers. `named` says which PR it is of, on a task with several: their numbers may not show. */
 function PrAction({ task, link, named = false }: { task: TaskSummary; link: PrLink; named?: boolean }) {
   const slot = usePrSlot(task, link);
   const { primary } = slot;
   if (!primary) return null;
-  const pr = named && link.ref ? ` #${link.ref.number}` : "";
+  const number = named ? link.ref?.number : undefined;
   return primary.kind === "merge" ? (
-    <MergeChip taskId={task.id} linkId={link.id} label={`${mergeButtonLabel(primary.action)}${pr}`} />
+    <MergeChip taskId={task.id} linkId={link.id} label={mergeChipLabel(primary.action, number)} />
   ) : (
-    <FixChip task={task} link={link} slot={slot} pr={pr} />
+    <FixChip task={task} link={link} slot={slot} number={number} />
   );
 }
 
@@ -186,10 +203,20 @@ export function PrStatusChip({
 }
 
 /** "Fix in →" on a card, or Sail's state with Fix in → in its menu; the menu also holds the Merge that gave way. */
-function FixChip({ task, link, slot, pr }: { task: TaskSummary; link: PrLink; slot: PrRowSlot; pr: string }) {
+function FixChip({
+  task,
+  link,
+  slot,
+  number,
+}: {
+  task: TaskSummary;
+  link: PrLink;
+  slot: PrRowSlot;
+  number: number | undefined;
+}) {
   const openMergePr = useDialogs((s) => s.openMergePr);
   const sail = slot.primary?.kind === "sail" ? slot.primary.state : null;
-  const label = sail ? `${PR_SAIL_LABEL[sail]}: fix it in a session instead` : `Fix${pr} in a session`;
+  const label = fixChipLabel(sail, number);
   return (
     <Menu>
       <Tooltip>

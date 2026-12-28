@@ -51,6 +51,7 @@ import {
   onCard,
   type Place,
   placesWithout,
+  placeWords,
   sameSpot,
   type Spot,
 } from "./cardEditor.logic";
@@ -86,6 +87,8 @@ interface CardEditorContext {
   focusItem: (item: CardItem) => void;
   /** Takes an item off the card. The focus goes to it in the box, or it would go with it. */
   remove: (item: CardItem) => void;
+  /** Whether a click is the end of a drag, rather than one of its own. */
+  endsDrag: () => boolean;
   cardRef: RefObject<HTMLDivElement | null>;
   trayRef: RefObject<HTMLDivElement | null>;
 }
@@ -149,9 +152,10 @@ function spotAt(card: HTMLElement, tray: HTMLElement | null, x: number, y: numbe
   const ghost = element.querySelector("[data-ghost]")?.getBoundingClientRect();
   // Over its own ghost it stays, or making room for the ghost would move the spot away again.
   if (ghost && inBox(ghost, x, inLine)) return drag.spot;
-  const items = itemElements(element)
-    .filter((el) => el.dataset.item !== drag.item)
-    .map((el) => ({ id: el.dataset.item as CardItem, box: el.getBoundingClientRect() }));
+  // Merge and Fix of pull requests that are off can't be moved, but have a place among the others.
+  const items = [...element.querySelectorAll<HTMLElement>("[data-item],[data-stays]")]
+    .map((el) => ({ id: (el.dataset.item ?? el.dataset.stays) as CardItem, box: el.getBoundingClientRect() }))
+    .filter(({ id }) => id !== drag.item);
   return { area, line, before: itemAfter(items, x, inLine) };
 }
 
@@ -202,6 +206,9 @@ export function CardEditor({ layout, setLayout }: { layout: CardLayout; setLayou
   // The drag as the pointer events see it, which come faster than renders.
   const held = useRef<Drag | null>(null);
   const triedSpots = useRef<Spot[]>([]);
+  // From a drag's start until the button or finger is up: the click that comes with that isn't one. A drag dropped with
+  // Escape ends before it, so the end of the drag is too early.
+  const clickEndsDrag = useRef(false);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
     // A press lifts a part, so a swipe still scrolls the page.
@@ -340,6 +347,17 @@ export function CardEditor({ layout, setLayout }: { layout: CardLayout; setLayou
       heights: drawnHeights(card),
     };
     triedSpots.current = [];
+    clickEndsDrag.current = true;
+    const released = new AbortController();
+    for (const type of ["mouseup", "touchend", "touchcancel"] as const) {
+      const onRelease = () => {
+        released.abort();
+        setTimeout(() => {
+          clickEndsDrag.current = false;
+        }, 0);
+      };
+      window.addEventListener(type, onRelease, { capture: true, signal: released.signal });
+    }
     setDrag(held.current);
     setLifted(null);
     if (item !== NEW_SPACE) select(item);
@@ -384,6 +402,7 @@ export function CardEditor({ layout, setLayout }: { layout: CardLayout; setLayou
         say,
         focusItem,
         remove,
+        endsDrag: () => clickEndsDrag.current,
         cardRef,
         trayRef,
       }}
@@ -525,7 +544,12 @@ function EditedLine({ area, line, numbered }: { area: CardArea; line: number; nu
     if (isWide(layout, item)) groups.push({ key: item, loose: item === drag?.item, nodes: [] });
     if (item === "prs" && prsOff) {
       put(
-        <span key={item} className="flex h-6 items-center px-1" title="Merge and Fix stay on the card">
+        <span
+          key={item}
+          data-stays={item}
+          className="flex h-6 items-center px-1"
+          title="Merge and Fix stay on the card"
+        >
           {drawPrAction()}
         </span>,
       );
@@ -560,7 +584,7 @@ function EditedLine({ area, line, numbered }: { area: CardArea; line: number; nu
 
 function EditedItem({ item, alone }: { item: CardItem; alone: boolean }) {
   const editor = useCardEditor();
-  const { layout, setLayout, select, lift, say, focusItem, remove, cardRef } = editor;
+  const { layout, setLayout, select, lift, say, focusItem, remove, endsDrag, cardRef } = editor;
   const { setNodeRef, listeners } = useDraggable({ id: item });
   const elementRef = useRef<HTMLDivElement | null>(null);
   // Not dnd-kit's own flag, which comes a render before the lines hold their height.
@@ -626,6 +650,7 @@ function EditedItem({ item, alone }: { item: CardItem; alone: boolean }) {
       {...listeners}
       onKeyDown={onKeyDown}
       onClick={() => {
+        if (endsDrag()) return;
         select(item);
         stretch();
       }}
@@ -670,20 +695,6 @@ function EditedItem({ item, alone }: { item: CardItem; alone: boolean }) {
       )}
     </div>
   );
-}
-
-/** Where an item is, for a screen reader. */
-function placeWords(layout: CardLayout, item: CardItem): string {
-  const place = placeOf(layout, item);
-  if (!place) return "";
-  const shown = place.items.filter((i) => !isOff(layout, i));
-  const line =
-    place.area === "top"
-      ? "the line above the title"
-      : place.area === "bottom"
-        ? "the last line"
-        : `line ${layout.middle.slice(0, place.line + 1).filter((items) => lineInUse(layout, items)).length} under the title`;
-  return `${shown.indexOf(item) + 1} of ${shown.length} on ${line}`;
 }
 
 /** What is selected on the card, when it shows, and what can be done with it: the way in for touch. */
@@ -756,10 +767,11 @@ function Tray() {
 }
 
 function TrayItem({ item }: { item: CardItem }) {
-  const { layout, setLayout, select, say, focusItem } = useCardEditor();
+  const { layout, setLayout, select, say, focusItem, endsDrag } = useCardEditor();
   const { setNodeRef, listeners, isDragging } = useDraggable({ id: item });
   const name = nameOf(item);
   const put = () => {
+    if (endsDrag()) return;
     if (isSpace(item)) {
       const added = addSpace(layout);
       setLayout(added.layout);

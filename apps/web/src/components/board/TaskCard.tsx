@@ -96,6 +96,7 @@ function TaskCardLines({ task, archivable = false, showProject = false }: Omit<T
   const ticketKey = ticketKeys(task)[0];
   const prs = isOff(layout, "prs") ? prsWithAction(task) : task.links.filter((link) => link.kind === "pr");
   const activity = activityLinks(task.links)[0];
+  const archived = task.movedTo ? `Moved to ${task.movedTo.machine} #${task.movedTo.number}` : "Archived";
   const button = archivable && !task.archivedAt;
 
   const parts: CardPartNodes = {
@@ -116,14 +117,14 @@ function TaskCardLines({ task, archivable = false, showProject = false }: Omit<T
     review: task.review && !task.resolution && <ReviewBadge summary={task.review} />,
     sail: sail && <SailBadge task={task} />,
     archived: task.archivedAt && (
-      <Badge variant="secondary" size="sm">
-        {task.movedTo ? `Moved to ${task.movedTo.machine} #${task.movedTo.number}` : "Archived"}
+      <Badge variant="secondary" size="sm" className="min-w-0 shrink" title={archived}>
+        <span className="truncate">{archived}</span>
       </Badge>
     ),
     import: fetching && (
-      <span className="flex min-w-0 shrink-0 items-center gap-1 text-muted-foreground">
-        <Spinner size="xs" />
-        {fetching}
+      <span title={fetching} className="flex min-w-0 items-center gap-1 text-muted-foreground">
+        <Spinner size="xs" className="shrink-0" />
+        <span className="truncate">{fetching}</span>
       </span>
     ),
     screenshots: screenshotsLabel(task) && <ScreenshotsMark task={task} />,

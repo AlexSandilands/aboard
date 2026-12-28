@@ -1,6 +1,6 @@
 import { SAIL_FIX_PRS, SAIL_REVIEW_PRS, fixGaveUpPrefix, type SailRun, type TaskLink } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { prSailState } from "./fixPr.logic";
+import { fixChipLabel, prSailState } from "./fixPr.logic";
 
 const NOW = Date.parse("2026-10-17T12:00:00Z");
 const minutesAgo = (m: number) => new Date(NOW - m * 60_000).toISOString();
@@ -117,5 +117,17 @@ describe("prSailState", () => {
 
   it("prefers fixing to a gave-up message left from an earlier head", () => {
     expect(prSailState({ ...base, runs: [run()], attention: [gaveUp(7)] })).toBe("fixing");
+  });
+});
+
+describe("fixChipLabel", () => {
+  it("names the PR on a task with several, whatever Sail is doing", () => {
+    for (const sail of [null, "fixing", "gave_up"] as const) {
+      expect(fixChipLabel(sail, 7)).toContain("#7");
+      expect(fixChipLabel(sail, 7)).not.toBe(fixChipLabel(sail, 8));
+      expect(fixChipLabel(sail)).not.toContain("#");
+    }
+    expect(fixChipLabel("fixing", 7)).toBe("Sail is fixing #7: fix it in a session instead");
+    expect(fixChipLabel("gave_up", 7)).toBe("Sail gave up on #7: fix it in a session instead");
   });
 });

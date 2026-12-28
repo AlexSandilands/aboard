@@ -1,7 +1,7 @@
 // What a task card shows and where: its parts, the lines they are on, and the moves the editor in Settings › Appearance
 // makes. The card (TaskCard) and the editor both draw from this.
 
-/** `chip` goes as a whole when its line is full, `text` gets narrower first, `keep` never leaves. */
+/** On a full line `text` gets narrower first, then a `chip` goes as a whole, then a text does. `keep` keeps its width. */
 type PartKind = "chip" | "text" | "keep";
 
 interface CardPartDef {
@@ -22,11 +22,11 @@ export const CARD_PARTS = {
   branch: { name: "On branch", when: "Shows when its code is on a branch that isn't on main yet.", kind: "chip" },
   review: { name: "Local review", when: "Shows once a local review has started.", kind: "chip" },
   sail: { name: "Sail", when: "Shows while a Sail run is working on it.", kind: "chip" },
-  archived: { name: "Archived", when: "Always on, for an archived or moved task.", kind: "keep", locked: true },
+  archived: { name: "Archived", when: "Always on, for an archived or moved task.", kind: "text", locked: true },
   import: {
     name: "Importing",
     when: "Always on, while the task is filled in from its ticket.",
-    kind: "keep",
+    kind: "text",
     locked: true,
   },
   screenshots: { name: "Screenshots", when: "Shows in Review, when the change came with some.", kind: "chip" },
@@ -121,9 +121,12 @@ export function placeOf(layout: CardLayout, item: CardItem): (CardLine & { index
   return line ? { ...line, index: line.items.indexOf(item) } : null;
 }
 
-/** Whether a line has something on it in the editor. The pull requests always do, as their Merge and Fix stay. */
+/** Whether an item takes a place on its line. The pull requests always do, as their Merge and Fix stay when they are off. */
+export const hasSpot = (layout: CardLayout, item: CardItem): boolean => item === "prs" || !isOff(layout, item);
+
+/** Whether a line has something on it in the editor. */
 export const lineInUse = (layout: CardLayout, items: readonly CardItem[]): boolean =>
-  items.some((item) => item === "prs" || !isOff(layout, item));
+  items.some((item) => hasSpot(layout, item));
 
 const itemsAt = (layout: CardLayout, area: CardArea, line: number): CardItem[] =>
   (area === "middle" ? layout.middle[line] : layout[area]) ?? [];
@@ -212,7 +215,7 @@ export function stepItem(layout: CardLayout, item: CardItem, dir: CardStep): Car
   if (!place) return layout;
   const { area, line } = place;
   // Parts that are off aren't seen, so a press goes past them.
-  const shown = place.items.filter((i) => !isOff(layout, i));
+  const shown = place.items.filter((i) => hasSpot(layout, i));
   const at = shown.indexOf(item);
   if (dir === "left") return at > 0 ? placeItem(layout, item, { area, line, before: shown[at - 1]! }) : layout;
   if (dir === "right") {
@@ -256,9 +259,9 @@ export interface ShownLine {
  * it, so the right edge doesn't move. `shows` also says so for the pull requests taken off, as their Merge and Fix stay.
  */
 export function shownLines(layout: CardLayout, shows: (part: CardPart) => boolean): ShownLine[] {
-  const part = (item: CardItem) => !isSpace(item) && (item === "prs" || !isOff(layout, item)) && shows(item);
+  const part = (item: CardItem) => !isSpace(item) && hasSpot(layout, item) && shows(item);
   const lines = linesOf(layout).map(({ area, line, items }) => {
-    const onCard = items.filter((item) => item === "prs" || !isOff(layout, item));
+    const onCard = items.filter((item) => hasSpot(layout, item));
     return {
       key: `${area}${line}`,
       area,
@@ -292,19 +295,23 @@ function hasPlace<T>(all: T[], at: number, room: (x: T) => boolean, shows: (x: T
 export interface LineBox {
   kind: PartKind | "fill";
   items: CardItem[];
-  /** Its flex-shrink. Null for one that keeps its width. */
-  shrink: number | null;
+  /** How it takes the room left on the line: a text from its narrowest up to all of it, and a filling space the rest. */
+  grow: number;
+  /** How it gives up room once every text is at its narrowest. */
+  shrink: number;
 }
 
 /** Each step is so much larger than the one before that a box gives up all its room before the next loses any. */
-const SHRINK_STEP = 1e5;
-const SHRINK_STEPS = 5;
+const STEP = 1e5;
+/** As many as fit in the 32-bit float a browser keeps them in. */
+const STEPS = 6;
 
 /**
  * A line as boxes that give up their room one at a time when it is full, so the browser decides what fits without
- * anything being measured. Text gets narrower first. Then chips go, a run of them at a time and its last ones first
- * (`.card-run` in index.css): the last run before a filling space, back to the first, and what that space holds at the
- * right edge after all of those.
+ * anything being measured. A text starts at its narrowest and grows into the room there is, so it gets narrower first.
+ * Then chips go, a run of them at a time and its last ones first (`.card-run` in index.css): the last run before a
+ * filling space, back to the first, and what that space holds at the right edge after all of those. Then texts go in the
+ * same order, one that is always on keeps only its mark, and last of all the pull requests keep only Merge and Fix.
  */
 export function lineBoxes(layout: CardLayout, items: readonly CardItem[]): LineBox[] {
   const boxes: Array<{ kind: LineBox["kind"]; items: CardItem[]; right: boolean }> = [];
@@ -317,16 +324,19 @@ export function lineBoxes(layout: CardLayout, items: readonly CardItem[]): LineB
     if (kind === "chip" && last?.kind === "chip") last.items.push(item);
     else boxes.push({ kind, items: [item], right });
   }
-  const runs = boxes.filter((b) => b.kind === "chip");
-  const lastToGo = [...runs.filter((b) => b.right), ...runs.filter((b) => !b.right)];
+  const texts = boxes.filter((b) => b.kind === "text");
+  const lastToGo = [
+    texts.filter((b) => b.items[0] === "prs"),
+    texts.filter((b) => isLocked(b.items[0]!)),
+    texts.filter((b) => b.items[0] !== "prs" && !isLocked(b.items[0]!)),
+    boxes.filter((b) => b.kind === "chip"),
+  ].flatMap((group) => [...group.filter((b) => b.right), ...group.filter((b) => !b.right)]);
   return boxes.map((box) => {
-    const { kind } = box;
-    // The current step's words end in an ellipsis, where labels would be cut through a chip: they go first.
-    if (kind === "text") {
-      return { kind, items: box.items, shrink: SHRINK_STEP ** (SHRINK_STEPS + (box.items[0] === "progress" ? 2 : 1)) };
-    }
-    if (kind !== "chip") return { kind, items: box.items, shrink: null };
-    return { kind, items: box.items, shrink: SHRINK_STEP ** Math.min(lastToGo.indexOf(box), SHRINK_STEPS) };
+    const { kind, items: on } = box;
+    // The current step's words end in an ellipsis, where labels would be cut through a chip: it gets its room after them.
+    const grow = kind === "fill" ? 1 : kind !== "text" ? 0 : on[0] === "progress" ? STEP : STEP ** 2;
+    const at = lastToGo.indexOf(box);
+    return { kind, items: on, grow, shrink: at < 0 ? 0 : STEP ** Math.min(at, STEPS) };
   });
 }
 

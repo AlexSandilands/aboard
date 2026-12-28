@@ -127,6 +127,22 @@ describe("stepItem", () => {
     expect(step(standard, "handoff", "left").bottom).toEqual(["prs", "thread", "handoff", "space-2"]);
   });
 
+  it("goes to either side of the Merge and Fix that stay of pull requests that are off", () => {
+    const off = takeOff(standard, "prs");
+    expect(off.bottom).toEqual(["prs", "thread", "space-2", "handoff"]);
+    const before = step(off, "thread", "left");
+    expect(before.bottom).toEqual(["thread", "prs", "space-2", "handoff"]);
+    expect(step(before, "thread", "left")).toBe(before);
+    expect(step(before, "thread", "right").bottom).toEqual(off.bottom);
+    // It isn't alone on their line, so it gets one of its own first.
+    const joined = placeItem(takeOff(placeItem(standard, "prs", { area: "middle", newLine: 0 }), "prs"), "due", {
+      area: "middle",
+      line: 0,
+      before: null,
+    });
+    expect(step(joined, "due", "down").middle.slice(0, 2)).toEqual([["prs"], ["due"]]);
+  });
+
   it("goes down through every line and gap, and back up", () => {
     const seen: string[] = [];
     let layout = standard;
@@ -197,19 +213,17 @@ describe("shownLines", () => {
 });
 
 describe("lineBoxes", () => {
-  it("gives up text first, then chips from the last run to the first, and the right edge after them", () => {
+  /** What goes first to what goes last, once every text is at its narrowest. */
+  const goes = (layout: CardLayout, ...items: CardItem[]) =>
+    lineBoxes(layout, items)
+      .filter((b) => b.shrink > 0)
+      .toSorted((a, b) => b.shrink - a.shrink)
+      .map((b) => b.items[0]);
+
+  it("gives up chips from the last run to the first, the right edge after them, and then a text", () => {
     const layout = placeItem(standard, "progress", { area: "top", line: 0, before: "blocked" });
-    const boxes = lineBoxes(layout, [
-      "number",
-      "ticket",
-      "review",
-      "blocked",
-      "progress",
-      "due",
-      "space-1",
-      "time",
-      "star",
-    ]);
+    const items: CardItem[] = ["number", "ticket", "review", "blocked", "progress", "due", "space-1", "time", "star"];
+    const boxes = lineBoxes(layout, items);
     expect(boxes.map((b) => [b.kind, b.items.join(" ")])).toEqual([
       ["keep", "number"],
       ["chip", "ticket review"],
@@ -219,15 +233,33 @@ describe("lineBoxes", () => {
       ["fill", "space-1"],
       ["chip", "time star"],
     ]);
-    const order = boxes.filter((b) => b.shrink !== null).toSorted((a, b) => b.shrink! - a.shrink!);
-    expect(order.map((b) => b.items[0])).toEqual(["progress", "due", "ticket", "time"]);
+    expect(goes(layout, ...items)).toEqual(["due", "ticket", "time", "progress"]);
+    // Each gives up all its room before the next loses any.
+    const shrinks = boxes.map((b) => b.shrink).filter((n) => n > 0);
+    for (const [i, n] of shrinks.toSorted((a, b) => a - b).entries()) expect(n).toBe(1e5 ** i);
   });
 
-  it("shortens the current step before the labels beside it", () => {
-    const line = lineBoxes(standard, ["labels", "progress", "time"]);
-    const [labels, progress, chips] = line.map((box) => box.shrink!);
-    expect(progress! / labels!).toBeGreaterThanOrEqual(1e5);
-    expect(labels! / chips!).toBeGreaterThanOrEqual(1e5);
+  it("gives up optional texts before the words of one that is always on, and the pull requests last", () => {
+    for (const items of [
+      ["prs", "import", "number", "progress", "blocked", "time"],
+      ["time", "progress", "blocked", "import", "number", "prs"],
+    ] as CardItem[][]) {
+      expect(goes(standard, ...items)).toEqual(["time", "progress", "import", "prs"]);
+    }
+  });
+
+  it("never takes room from the number and the marks", () => {
+    const marks: CardItem[] = ["number", "blocked", "attention"];
+    expect(lineBoxes(standard, [...marks, "progress", "prs"]).filter((b) => b.shrink === 0)).toMatchObject(
+      marks.map((item) => ({ kind: "keep", items: [item], grow: 0 })),
+    );
+  });
+
+  it("gives the labels their room before the current step beside them, and a filling space what is left", () => {
+    const [labels, progress, fill, chips] = lineBoxes(standard, ["labels", "progress", "space-1", "time"]);
+    expect(labels!.grow / progress!.grow).toBeGreaterThanOrEqual(1e5);
+    expect(progress!.grow / fill!.grow).toBeGreaterThanOrEqual(1e5);
+    expect(chips!.grow).toBe(0);
   });
 
   it("keeps a small space with the chips beside it", () => {
@@ -237,8 +269,8 @@ describe("lineBoxes", () => {
 
   it("stays within what a browser can add up", () => {
     const items = Array.from({ length: 9 }, (_, i): CardItem[] => [i % 2 ? "ticket" : "due", "number"]).flat();
-    const sum = lineBoxes(standard, ["progress", "labels", "machine", ...items]).reduce(
-      (total, b) => total + (b.shrink ?? 0) * 1000,
+    const sum = lineBoxes(standard, ["progress", "labels", "machine", "prs", ...items]).reduce(
+      (total, b) => total + b.shrink * 1000,
       0,
     );
     // The largest 32-bit float, which is what flex-shrink is kept in.

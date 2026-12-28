@@ -46,10 +46,15 @@ epics and the [list view](list-view.md) don't use it.
 - **Spaces.** A small one sets two parts apart and goes when the part before it isn't showing. A filling one (`wide`)
   takes the rest of its line, so what follows sits at the right edge, and stays when nothing is before it. The standard card
   has two: before the time, star and archive button, and before the hand-off button. There are no fixed slots on the right.
-- **A full line leaves parts off**, so a card keeps its height: text (the current step, then labels and the project) gets narrower first,
-  then chips go whole, the last before the filling space first and those at the right edge last. Locked parts stay. It is
-  CSS alone, a run of chips that wraps out of a one-line box (`lineBoxes`, `.card-line` and `.card-run` in `index.css`), so
-  no card is measured. A line with the pull requests is the exception: it wraps, as every Merge has to be reachable.
+- **A full line leaves parts off**, so a card keeps its height: text (the current step, then labels and the project) gets
+  narrower first, then chips go whole, the last before the filling space first and those at the right edge last. When
+  that isn't enough, the project, the machine and the progress go whole too. Locked parts stay, but the importing and
+  moved texts shorten to their mark, and a pull request may lose its number and keep its Merge or Fix (whose label then
+  says which PR it is of, when there are several). A new part that never leaves has to be narrow, or be a `text` with a
+  mark, so that all of them fit on the narrowest card. It is CSS alone (`lineBoxes`, and `.card-line`, `.card-run`,
+  `.card-fold` and `.card-drop` in `index.css`), so no card is measured: a text starts at its narrowest and grows into the
+  room there is, and what doesn't fit moves or wraps out of a cut-off box. A line with the pull requests is the exception
+  on height: it wraps, as every Merge has to be reachable.
 
 What can be taken off is still in the card's [right-click menu](#the-card-menu): the hand-offs, the priority and archiving.
 
@@ -65,7 +70,8 @@ example is drawn from fixed data: a real card would send requests and depend on 
   would move away. `autoScroll` is off with `layoutShiftCompensation` too: dnd-kit scrolls the page otherwise when a part
   leaves its line. The editor scrolls at the window's edge itself.
 - **Off the card** is a box below it (`Tray`). Dropping a part there, its **×** or Delete takes it off, and a click there
-  puts it back where it was. A space can always be dragged out of the box.
+  puts it back where it was. A space can always be dragged out of the box. The **Merge** and **Fix** that stay of pull
+  requests that are off can't be moved themselves, but parts go on either side of them (`hasSpot`, `data-stays`).
 - **Clicking a space** makes it fill its line, and again makes it small.
 - **Keyboard:** Enter lifts a part (or switches a space between small and filling), the arrows move it, Enter puts it
   down, Escape puts it back. Space lifts a space.
@@ -654,7 +660,8 @@ normally ends. The panel's PR row puts the same text in a hint on **Review requi
 Right-click, the Menu key or Shift+F10 on a card (or an epic's header, in its band or as a finished epic's card) opens its menu: **Move to**
 (the statuses, through `useSetTaskStatus`, so the plan gate still opens the plan editor; not offered for an epic, whose
 status follows its tasks), the **Turn Sail / auto-review on / off** items and **Check with me** (`AutomationMenuItems`;
-see below), **Hand off** (the card's [hand-off menu](agent-handoff.md#when-the-menu-appears), on a task that offers one), then the panel's More menu without **Jump to card** (the card is in view; a click opens it), which starts
+see below), **Hand off** (the card's [hand-off menu](agent-handoff.md#when-the-menu-appears), on a task that offers one; an epic's is only
+the button on its header), then the panel's More menu without **Jump to card** (the card is in view; a click opens it), which starts
 with **Open in window** ([the task window](#the-task-window)). The two share their items (`TaskMenuItems` in `components/task`),
 which take a `TaskSummary`, since a card has no more. Pin toggles are the panel's only. `CardContextMenu` wraps the card in a `ContextMenu`
 (`components/ui/context-menu.tsx`, Base UI) whose trigger draws no box (`display: contents`) and whose items mount only

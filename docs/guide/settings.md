@@ -256,7 +256,8 @@ Escape to put it back. Delete takes it off, and Enter makes a space fill its lin
 
 Some things always stay on: the number and title, the marks for a task that needs you, waits for another one, is still being
 imported or is archived, and **Merge** or **Fix in** on a pull request. Everything else shows only when it applies, so a task with no
-due date has no gap for one. When a line is full, its last parts are left off and the card keeps its height. What you take
+due date has no gap for one. When a line is full, its last parts are left off and the card keeps its height; what always stays on may be
+shortened to its mark. What you take
 off is still in the card's [right-click menu](using-the-board.md#the-card-menu) or the task's panel. The one-line cards and the
 [list view](using-the-board.md#the-board-as-a-list) don't change.
 

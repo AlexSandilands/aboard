@@ -1,5 +1,13 @@
 // Where a dragged part of the example card would land, from where the card's lines are and where the pointer is.
-import { type CardArea, type CardItem, type CardLayout, type CardTarget } from "~/components/board/cardLayout.logic";
+import {
+  type CardArea,
+  type CardItem,
+  type CardLayout,
+  type CardTarget,
+  hasSpot,
+  lineInUse,
+  placeOf,
+} from "~/components/board/cardLayout.logic";
 
 /** Where a part would land: on the card, off it, or null for nowhere, when it goes back. */
 export type Spot = CardTarget | "off" | null;
@@ -58,3 +66,17 @@ export function itemAfter(items: ReadonlyArray<{ id: CardItem; box: Box }>, x: n
 export const sameSpot = (a: Spot, b: Spot): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 export const onCard = (spot: Spot | undefined): spot is CardTarget => !!spot && spot !== "off";
+
+/** Where an item is, for a screen reader. */
+export function placeWords(layout: CardLayout, item: CardItem): string {
+  const place = placeOf(layout, item);
+  if (!place) return "";
+  const seen = place.items.filter((i) => hasSpot(layout, i));
+  const line =
+    place.area === "top"
+      ? "the line above the title"
+      : place.area === "bottom"
+        ? "the last line"
+        : `line ${layout.middle.slice(0, place.line + 1).filter((items) => lineInUse(layout, items)).length} under the title`;
+  return `${seen.indexOf(item) + 1} of ${seen.length} on ${line}`;
+}

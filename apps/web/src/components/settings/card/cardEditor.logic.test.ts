@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CARD_LAYOUT } from "~/components/board/cardLayout.logic";
-import { inBox, itemAfter, nearestPlace, placesWithout, sameSpot, type Place } from "./cardEditor.logic";
+import { DEFAULT_CARD_LAYOUT, placeItem, takeOff } from "~/components/board/cardLayout.logic";
+import { inBox, itemAfter, nearestPlace, placesWithout, placeWords, sameSpot, type Place } from "./cardEditor.logic";
 
 /** The standard card's lines, 20 high, with a gap of 10 around each one under the title. */
 const drawn: Place[] = [
@@ -72,6 +72,23 @@ describe("itemAfter", () => {
     expect(itemAfter(items, 95, 10)).toBe("due");
     expect(itemAfter(items, 10, 34)).toBe("due");
     expect(itemAfter(items, 30, 34)).toBeNull();
+  });
+
+  it("puts a part on either side of the Merge and Fix that stay", () => {
+    const off = takeOff(DEFAULT_CARD_LAYOUT, "prs");
+    const drop = (x: number) =>
+      placeItem(off, "due", { area: "bottom", line: 0, before: itemAfter([{ id: "prs", box: box(0, 0) }], x, 10) });
+    expect(drop(10).bottom).toEqual(["due", "prs", "thread", "space-2", "handoff"]);
+    expect(drop(30).bottom).toEqual(["prs", "thread", "space-2", "handoff", "due"]);
+  });
+});
+
+describe("placeWords", () => {
+  it("counts what is seen on the line, the Merge and Fix that stay too", () => {
+    const layout = takeOff(takeOff(DEFAULT_CARD_LAYOUT, "prs"), "ticket");
+    expect(placeWords(layout, "thread")).toBe("2 of 4 on the last line");
+    expect(placeWords(layout, "project")).toBe("2 of 17 on the line above the title");
+    expect(placeWords(takeOff(layout, "labels"), "progress")).toBe("1 of 1 on line 2 under the title");
   });
 });
 

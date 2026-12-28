@@ -1335,6 +1335,56 @@ html[data-theme-id] [data-app-sidebar] {
     margin-inline-start: var(--card-gap);
   }
 
+  /*
+   * A text of a task card starts at its narrowest and grows up to all of it. With less room than its narrowest it goes
+   * as a whole. In .card-fold that is a length: what it holds moves out of its cut-off box once the box is smaller. In
+   * .card-drop it is what the text can't do without, on one row: that wraps out of the box like a chip.
+   */
+  .card-fold,
+  .card-drop {
+    display: flex;
+    min-width: 0;
+    max-width: max-content;
+    margin-inline-start: calc(var(--card-gap) * -1);
+    overflow: hidden;
+  }
+
+  .card-fold > *,
+  .card-drop > * {
+    margin-inline-start: var(--card-gap);
+  }
+
+  .card-fold {
+    flex-basis: calc(var(--narrowest) + var(--card-gap));
+  }
+
+  .card-fold > * {
+    position: relative;
+    /* A pixel short of it is a rounding. */
+    inset-inline-start: min(0px, (100% - var(--card-gap) - var(--narrowest) + 1px) * 1000);
+    display: flex;
+    min-width: var(--narrowest);
+    flex: 0 1 auto;
+  }
+
+  .card-drop {
+    width: min-content;
+    height: 1rem;
+    flex-wrap: wrap;
+    align-content: flex-start;
+  }
+
+  .card-drop::before {
+    width: 0;
+    height: 1rem;
+    content: "";
+  }
+
+  .card-drop > * {
+    min-width: min-content;
+    flex: 1 0 calc(100% - var(--card-gap));
+  }
+
   /* A space in the card editor (CardEditor.tsx), hatched so it can be seen. */
   .card-editor-space {
     outline: 1px dashed color-mix(in oklab, var(--foreground) 28%, transparent);
