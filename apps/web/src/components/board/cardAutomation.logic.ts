@@ -29,12 +29,10 @@ export const boosterLit = ({ starts, merges }: CardAutomationState): boolean => 
 /** Fades the drawing as a whole: a see-through colour would show where its lines cross. */
 const FAINT = "[&>svg]:opacity-60 hover:[&>svg]:opacity-100 data-popup-open:[&>svg]:opacity-100";
 
-/** The accent once Sail starts the task, with orange fire when the booster is lit. Else faint, and with neither setting
- * only there on a card you point at. */
+/** The accent once Sail starts the task; the lit booster's fire comes from the theme (theme/sailFire.ts). Else faint, and
+ * with neither setting only there on a card you point at. */
 export function automationTone(state: CardAutomationState): string {
-  if (state.starts) {
-    return cn("text-primary hover:text-primary", boosterLit(state) && "[--sail-fire:var(--color-orange-500)]");
-  }
+  if (state.starts) return "text-primary hover:text-primary";
   if (state.merges) return FAINT;
   return cn(
     FAINT,

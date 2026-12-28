@@ -123,6 +123,11 @@ controls), focus → `--ring`, and error, warning and update roles onto their st
 the same inside `[data-app-sidebar]`, which sets its own palette. Success, info, label, epic and PR colours
 stay fixed. Terminal, composer, search-match and toolbar roles are kept in the data but nothing maps them.
 
+The fire of a card's lit [Sail icon](board-layout.md) is worked out from the theme, custom themes and the editor's draft
+included: `sailFire` (`theme/sailFire.ts`) takes orange, or where the accent (the ship) or the card is too close to it, gold
+(a deeper one on a light card), then red. `applyTheme.ts` sets it as `--sail-fire` beside the roles. It isn't a role
+itself, as the roles are T3 Code's theme format; T3 Code's own theme uses the default in `index.css`.
+
 Each built-in also tints the sidebar banner's night art (`--stage-night-*`): T3 Code's themes with the values
 copied from T3 Code, the board's own with skies of their own (Bridge's midnight navy under a brass moon, Firefly's
 sun setting through a crimson glow, Tide's dusk harbour), a step deeper in dark mode. T3 Chat's night art, pink

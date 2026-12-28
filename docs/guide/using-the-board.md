@@ -209,7 +209,7 @@ The spaceship beside a card's hand-off button shows both settings:
 
 - **Nothing**, until you point at the card: neither. It is then faint grey.
 - **In your theme's accent colour** (blue in the default theme): Sail starts the task, and you merge it.
-- **With its booster lit** in orange too: Sail starts it, and it merges without you.
+- **With its booster lit** too, in orange (or gold or red, where your theme's accent is too close to orange): Sail starts it, and it merges without you.
 - **Faint grey**, without pointing at the card: it merges without you, but Sail doesn't start it.
 
 On a touch screen the faint grey spaceship always shows, both for neither and for a task that only merges without you;

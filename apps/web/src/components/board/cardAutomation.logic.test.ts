@@ -49,17 +49,16 @@ describe("the icon's look", () => {
     return {
       lit: boosterLit({ starts, merges }),
       accent: classes.includes("text-primary"),
-      orangeFire: classes.includes("[--sail-fire:var(--color-orange-500)]"),
       faint: classes.includes("[&>svg]:opacity-60"),
       hidden: classes.includes("opacity-0"),
     };
   };
-  const plain = { lit: false, accent: false, orangeFire: false, faint: false, hidden: false };
+  const plain = { lit: false, accent: false, faint: false, hidden: false };
 
   it("builds up from faint grey to the accent to the lit booster", () => {
     expect(look(false, false)).toEqual({ ...plain, faint: true, hidden: true });
     expect(look(true, false)).toEqual({ ...plain, accent: true });
-    expect(look(true, true)).toEqual({ ...plain, accent: true, lit: true, orangeFire: true });
+    expect(look(true, true)).toEqual({ ...plain, accent: true, lit: true });
   });
 
   it("keeps the booster out, and the icon in sight, when a task merges by itself but Sail doesn't start it", () => {

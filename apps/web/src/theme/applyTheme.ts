@@ -1,10 +1,17 @@
 // Adapted from T3 Code (apps/web/src/themePalette.ts applyThemePalette), MIT — see NOTICE.
 import { isThemeColor } from "./color";
 import { APP_THEME_VARIABLES, type ThemeAppearance, type ThemeColorRole, type ThemeColors } from "./palettes";
+import { SAIL_FIRE_VARIABLE, sailFire } from "./sailFire";
 import type { ActiveTheme } from "./themeState.logic";
 
 /** The board's own `--background` per appearance: what the default T3 Code theme paints. */
 export const DEFAULT_BACKGROUND: Record<ThemeAppearance, string> = { light: "#fcfcfc", dark: "#0a0a0a" };
+
+/** Sets the lit Sail icon's fire for these colours, or keeps the last one while they aren't colours yet. */
+function applySailFire(root: HTMLElement, colors: ThemeColors): void {
+  const fire = sailFire(colors);
+  if (fire) root.style.setProperty(SAIL_FIRE_VARIABLE, fire);
+}
 
 /**
  * Writes a theme's colours to `<html>` as `--app-theme-*` variables and marks it with `data-theme-id`, which switches
@@ -16,10 +23,12 @@ export function applyThemePalette(root: HTMLElement, active: ActiveTheme | null)
     for (const [role, value] of Object.entries(active.colors) as Array<[ThemeColorRole, string]>) {
       root.style.setProperty(APP_THEME_VARIABLES[role], value);
     }
+    applySailFire(root, active.colors);
     return;
   }
   delete root.dataset.themeId;
   for (const variable of Object.values(APP_THEME_VARIABLES)) root.style.removeProperty(variable);
+  root.style.removeProperty(SAIL_FIRE_VARIABLE);
 }
 
 /** The `data-theme-id` of the theme editor's draft; switches on the same mapping block as a saved theme. */
@@ -36,6 +45,7 @@ export function applyThemePreview(root: HTMLElement, colors: ThemeColors, appear
   for (const [role, value] of Object.entries(colors) as Array<[ThemeColorRole, string]>) {
     if (isThemeColor(value)) root.style.setProperty(APP_THEME_VARIABLES[role], value);
   }
+  applySailFire(root, colors);
   if (isThemeColor(colors.canvas)) root.style.backgroundColor = colors.canvas;
 }
 
