@@ -31,7 +31,9 @@ React 19, Vite, Tailwind v4, Base UI, TanStack Query + zustand, TanStack Router.
   `/__gallery` (dev only, `dev/StyleGallery.tsx`) shows every primitive.
 - What opens over the board (Settings, Stats, an editor) is a script of its own, loaded when first used. The build fails
   when the first download passes `FIRST_DOWNLOAD_KB` (`vite.config.ts`;
-  [what loads when](../../docs/features/board-layout.md#what-loads-when)).
+  [what loads when](../../docs/features/board-layout.md#what-loads-when)). `packages/contracts` says it has no
+  `sideEffects`, so the build drops what the web doesn't use (the embedded skills): a module there does nothing but
+  define things when it is imported.
 - Endless animations change only `transform` and `opacity`, and stop when they can't be seen.
 - Pure logic sits in `*.logic.ts` files next to the components, with a `*.logic.test.ts` beside it.
 - Top bars use `.drag-region` and respect the `.wco` class for the desktop title bar

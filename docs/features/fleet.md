@@ -1633,7 +1633,7 @@ minutes later (`HAND_BACK_RETRY_MS`), not at every read of the machine's log. On
 
 These are done at once, as on any task: the machine keeps no copy, so nothing waits for it. An archived task is let go
 by the next [hand-back pass](#handing-a-finished-task-back), which cleans up its worktrees there. A task moved to
-another project goes on running where it runs; one moved to another board of the server is moved there without its
+another project goes on running where it runs; one moved to another board of the server, with its project or alone, is moved there without its
 hold ([project moves](project-moves.md)).
 
 ### Where a task ran
@@ -2287,8 +2287,8 @@ earlier.
   (`START_GRANT_MS` plus 10 seconds of slack from when Cortex answered it). Cortex times a grant it gave on its
   monotonic clock too, and counts it running until it has run out on both, so its wall clock jumping forward doesn't
   end one early while the machine's own clocks count it young. That reading is kept for the whole server, so a grant
-  that went to another board with its project keeps it; one given before a restart has only the wall clock to go by.
-  A grant that came with a project from another board is carried (`start_grants.carried`): the machine asked it of
+  whose task went to another board keeps it; one given before a restart has only the wall clock to go by.
+  A grant that came with a task from another board is carried (`start_grants.carried`): the machine asked it of
   that board's store, so what it answers this board (a give-up, a stop, a clean-up) doesn't end it; it runs out.
   Renewal at the old count is refused.
   Meanwhile the task's card and panel say so in one line (`TaskSummary.moving`, `MovingLine`): "Moving to laptop when

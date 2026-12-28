@@ -79,7 +79,7 @@ To split a board, say into a personal board and a work board, move a project wit
 the same server:
 
 1. Open the project's settings (right-click it in the sidebar) and find **Archive or delete → Move to another board…**. Only the
-   owner sees it, and General can't move.
+   owner sees it, and General can't move, but [its tasks can](#move-tasks-to-another-board).
 2. Pick a board, or **New board…** with a name and a colour.
 3. Check what it says will happen:
    - Tasks whose number is taken there get a new one, and show **was #12 on Main** when you open them.
@@ -97,6 +97,27 @@ that use an old number are told where it went. Tasks keep their ids. To undo a m
 old numbers again.
 
 A project moves only between boards of the same server. To copy a board to another server, see below.
+
+## Move tasks to another board
+
+To move one task, or a few, and leave their project where it is:
+
+1. Right-click the task and choose **Move to board…**. For several, Ctrl-click (⌘-click on a Mac) their cards first, then
+   right-click one of them. It is in the open task's menu and the command palette too. You see it when you have
+   another board, and only as the owner.
+2. Pick the board. The project there with the same repository is chosen for you, and General's tasks go to General. If there
+   is none, or you want another, choose the project.
+3. Check what it says will happen:
+   - A task whose number is taken there gets a new one, and shows **was #12 on Main** when you open it.
+   - A task leaves its epic, and links (blocks, blocked by, closed by) with tasks that stay are dropped. Links between tasks you
+     move together are kept.
+   - Its Sail flag is turned off, and no agent starts on it there until you approve it again.
+   - A task set to run on a machine that may not run the other project follows that project's choice instead.
+4. If something is in the way, it names the tasks, such as one an agent is working on. Nothing moves until all of them can.
+5. Click **Move**, then **Open** the board, or stay where you are.
+
+Their plan, notes, images, links and history go with them, and old numbers and links lead to where they are now. Epics move
+only with their whole project. If you move a task back, it gets its old number again, but not its epic or links.
 
 ## Copy a board to another server
 

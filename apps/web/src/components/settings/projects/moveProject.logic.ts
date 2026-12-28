@@ -1,13 +1,22 @@
 import type {
   BoardList,
   CreateBoardInput,
-  ListedBoard,
   ProjectMovePreview,
   ProjectMoveRefusal,
   ProjectMoveResult,
   ProjectMoveTo,
 } from "@repo/contracts";
-import { rowOf, type FoldedRow } from "../shell/foldedList.logic";
+import {
+  count,
+  listed,
+  lostLinkRow,
+  missingImagesNotes,
+  moveTargets,
+  renumberedNotes,
+  takenBackNote,
+  type MoveNote,
+} from "~/components/boards/movePreview.logic";
+import { rowOf } from "../shell/foldedList.logic";
 
 /*
  * Moving a project to another board of the server (docs/features/project-moves.md): which boards it can go to, what the
@@ -16,10 +25,6 @@ import { rowOf, type FoldedRow } from "../shell/foldedList.logic";
 
 /** "new": a board made for it. */
 export type MoveTarget = { kind: "board"; id: string } | { kind: "new" };
-
-/** The boards a project can go to: the server's other open boards, oldest first. */
-export const moveTargets = ({ boards, current }: Pick<BoardList, "boards" | "current">): ListedBoard[] =>
-  boards.filter((board) => board.id !== current && board.state === "open" && board.error === null);
 
 /** Only whoever may make and change boards moves projects between them. */
 export const canMoveProject = (list: Pick<BoardList, "canManage"> | undefined, isGeneral: boolean): boolean =>
@@ -37,14 +42,6 @@ export const previewBoard = (target: MoveTarget): string | null => (target.kind 
 
 export const moveTo = (target: MoveTarget, newBoard: CreateBoardInput): ProjectMoveTo =>
   target.kind === "board" ? { board: target.id } : { newBoard: { name: newBoard.name.trim(), color: newBoard.color } };
-
-const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
-
-const listed = (parts: Array<string | null>): string => {
-  const shown = parts.filter((part): part is string => part !== null);
-  if (shown.length <= 1) return shown[0] ?? "";
-  return `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}`;
-};
 
 /**
  * "12 tasks and 1 epic (2 archived), 3 images and 1 recurring task", with what there is. The server counts epics,
@@ -84,39 +81,21 @@ export const shownRefusals = (preview: ProjectMovePreview, into: string | null):
 export const requiredInto = (preview: ProjectMovePreview | undefined): string | null =>
   preview?.existing?.required ? preview.existing.id : null;
 
-export interface PreviewNote {
-  title: string;
-  /** What it is about, behind the title; none where that says it all. */
-  rows: FoldedRow[];
-}
-
 /** What else the move does, each with how many and what it is about; empty parts are left out. */
-export function previewNotes(preview: ProjectMovePreview): PreviewNote[] {
+export function previewNotes(preview: ProjectMovePreview): MoveNote[] {
   const board = preview.to ? `“${preview.to.name}”` : "the new board";
   const Board = preview.to ? board : "The new board";
-  const notes: PreviewNote[] = [
-    {
-      title:
-        preview.renumbered.length === 1
-          ? `1 of them gets a new number: ${board} has used its number already.`
-          : `${preview.renumbered.length} of them get new numbers: ${board} has used theirs already.`,
-      rows: preview.renumbered.map((task) => ({ number: `${task.from} → ${task.to}`, title: task.title })),
-    },
+  const notes: MoveNote[] = [
+    ...renumberedNotes(preview.renumbered, preview.counts.tasks, board),
     {
       title: `${count(preview.lostLinks.length, "link")} to tasks of other projects ${preview.lostLinks.length === 1 ? "is" : "are"} dropped.`,
-      rows: preview.lostLinks.map((link) => ({
-        ...rowOf(`${link.task} ${linkVerb[link.kind]} ${link.other}`),
-        detail: link.otherProject,
-      })),
+      rows: preview.lostLinks.map(lostLinkRow),
     },
     {
       title: `${count(preview.sailFlagsOff.length, "task")} ${preview.sailFlagsOff.length === 1 ? "loses its" : "lose their"} Sail flag, with a blocker that isn't done.`,
       rows: preview.sailFlagsOff.map(rowOf),
     },
-    {
-      title: `${count(preview.takenBack.length, "task")} that machines hold ${preview.takenBack.length === 1 ? "is" : "are"} taken back first.`,
-      rows: preview.takenBack.map(rowOf),
-    },
+    takenBackNote(preview.takenBack),
     {
       title: `${Board} is given ${count(preview.copied.labels.length, "label colour")} it doesn't have.`,
       rows: preview.copied.labels.map((title) => ({ title })),
@@ -132,22 +111,8 @@ export function previewNotes(preview: ProjectMovePreview): PreviewNote[] {
     const one = recurring + switches === 1;
     shown.push({ title: `${off} ${one ? "is" : "are"} off there until you turn ${one ? "it" : "them"} on.`, rows: [] });
   }
-  if (preview.missingImages > 0) {
-    const one = preview.missingImages === 1;
-    shown.push({
-      title: `${count(preview.missingImages, "image")} ${one ? "has" : "have"} no file here, and ${one ? "moves" : "move"} without one.`,
-      rows: [],
-    });
-  }
-  return shown;
+  return [...shown, ...missingImagesNotes(preview.missingImages)];
 }
-
-const linkVerb: Record<ProjectMovePreview["lostLinks"][number]["kind"], string> = {
-  blocks: "blocks",
-  "blocked-by": "is blocked by",
-  "closed-by": "is closed by",
-  closes: "closes",
-};
 
 /** "Moved 12 tasks to "Personal"; 2 got new numbers." */
 export function resultLine(result: ProjectMoveResult): string {
@@ -159,7 +124,7 @@ export function resultLine(result: ProjectMoveResult): string {
 }
 
 /** Each machine's folder for the project: chosen again on the other board, or why not. Null when none had one. */
-export function foldersLeft({ folders }: Pick<ProjectMoveResult, "folders">): PreviewNote | null {
+export function foldersLeft({ folders }: Pick<ProjectMoveResult, "folders">): MoveNote | null {
   if (folders.length === 0) return null;
   const left = folders.filter(({ done }) => !done).length;
   // Chosen there, but with something to know: the machine couldn't forget the old board, say.

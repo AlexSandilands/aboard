@@ -49,6 +49,12 @@ export function bulkMove(tasks: readonly TaskSummary[], status: TaskStatus): Bul
   };
 }
 
+/** The tasks that can move to another board, and how many of the pick can't by themselves (epics and archived cards). */
+export function bulkToBoard(tasks: readonly TaskSummary[]): { tasks: TaskSummary[]; skipped: number } {
+  const move = tasks.filter(isOpenTask);
+  return { tasks: move, skipped: tasks.length - move.length };
+}
+
 /** Tasks whose priority differs from `on`. */
 export const bulkPriority = (tasks: readonly TaskSummary[], on: boolean): TaskSummary[] =>
   tasks.filter((t) => isOpenTask(t) && t.priority !== on);

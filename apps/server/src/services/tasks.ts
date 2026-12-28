@@ -199,7 +199,7 @@ export function createTasksService(
      */
     numbering?: () => { prefix: string; number: number };
     /**
-     * Where a task that moved away with its project is now, followed across the server's boards; unset, this board's
+     * Where a task that moved to another board is now, followed across the server's boards; unset, this board's
      * own pointer says where it went.
      */
     whereIs?: (ref: string) => MovedAwayNow | null;
@@ -223,7 +223,7 @@ export function createTasksService(
   const missing = (ref: string): AppError => {
     const trashed = lookUp(ref);
     if (trashed?.deletedAt) return deletedError(trashed);
-    // A number or id of a task that went to another board with its project: say where, so the caller can follow it.
+    // A number or id of a task that went to another board: say where, so the caller can follow it.
     const moved = deps.whereIs ? deps.whereIs(ref) : pointerHere(ref);
     if (moved) return new AppError("NOT_FOUND", movedAwayMessage(moved), { movedAway: moved });
     return notFound("Task", ref.trim());
@@ -580,6 +580,12 @@ export function createTasksService(
     },
 
     taskOnBranch: (branch, projectId) => taskRef(taskOnBranch(repos, branch, projectId) ?? undefined),
+
+    syncEpics(actor, ids = repos.tasks.list({}).flatMap((t) => (t.kind === "epic" ? [t.id] : []))) {
+      core.write((fx) => {
+        for (const id of ids) syncEpic(id, actor, fx);
+      });
+    },
 
     resolveId(ref) {
       const task = lookUp(ref);

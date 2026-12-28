@@ -1,17 +1,18 @@
 import {
-  taskLabel,
   type LostLink,
   type MovedFrom,
   type ProjectMovePreview,
   type ProjectMoveRefusal,
   type SameProjectWhy,
+  type TaskMoveMatchWhy,
 } from "@repo/contracts";
 import type { SQLInputValue } from "node:sqlite";
 import type { Db } from "../db/database.ts";
-import type { ProjectRows, Row } from "./collect.ts";
+import { GENERAL_PROJECT_KEY } from "../services/projects.ts";
+import { named, type MovingRows, type Row } from "./collect.ts";
 
-// What a move of a project does on the other board (ADR 0040): which number each task gets there, whether a project of
-// its own is already there, and what that board lacks. Reads both databases and writes neither, so the preview and the
+// What a move does on the other board (ADRs 0040, 0059): which number each task gets there, which project its tasks go
+// into, and what that board lacks. Reads both databases and writes neither, so the preview and the
 // move itself, which plans again inside its transaction, get the same answer.
 
 export interface NumberChoice {
@@ -23,8 +24,14 @@ export interface NumberChoice {
 
 export interface MovePlan {
   existing: ProjectMovePreview["existing"];
-  /** The project there the tasks go into: null for their own, which moves with them. */
+  /** The project there the tasks go into: null for their own, which moves with them, and for tasks that go into several. */
   into: string | null;
+  /** The project there each project's tasks go into, by the id of the one they are in now. */
+  targets: ReadonlyMap<string, string>;
+  /** Moving tasks whose branch is their old repository's, which the project they go into isn't of. */
+  branchesCleared: ReadonlySet<string>;
+  /** Moving tasks whose choice of a machine can't be kept in the project they go into. */
+  machinesCleared: ReadonlySet<string>;
   numbers: Map<string, NumberChoice>;
   /** The board's number counter once the kept numbers are in, so a new task there doesn't take one. */
   counter: number;
@@ -40,8 +47,16 @@ const all = (db: Db, sql: string, ...params: SQLInputValue[]) => db.prepare(sql)
 const IN = "IN (SELECT value FROM json_each(?))";
 
 const numbered = (row: Row) => ({ number: Number(row.number), numberPrefix: String(row.number_prefix ?? "") });
-/** `#12 Title`. */
-export const named = (row: Row): string => `${taskLabel(numbered(row))} ${String(row.title)}`;
+
+/** The id of a board's General project as stored: it may have been deleted since. */
+export function generalOf(db: Db): string | null {
+  const row = get(db, "SELECT value_json FROM settings WHERE key = ?", GENERAL_PROJECT_KEY);
+  try {
+    return row ? (JSON.parse(String(row.value_json)) as string) : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * A project on the other board that is this one: the same id, or the same repository, as a board has
@@ -68,11 +83,54 @@ function sameProject(target: Db, project: Row): MovePlan["existing"] {
   );
 }
 
+/** The project there a project's tasks go into, and the one they would without a choice. */
+export interface TaskTarget {
+  project: Row;
+  match: { id: string; title: string; why: TaskMoveMatchWhy } | null;
+  into: { id: string; title: string } | null;
+}
+
+/**
+ * Where single tasks go on the other board, for each project they are in: the project there the owner chose, else the one
+ * that is the same (General for General), when it is in use. `into` is null for one that has neither.
+ */
+export function taskTargets(
+  source: Db,
+  target: Db,
+  rows: MovingRows,
+  chosen: Readonly<Record<string, string>>,
+): TaskTarget[] {
+  const open = (id: string | null) => {
+    const row =
+      id === null ? undefined : get(target, "SELECT id, title FROM projects WHERE id = ? AND archived_at IS NULL", id);
+    return row ? { id: String(row.id), title: String(row.title) } : null;
+  };
+  const general = generalOf(source);
+  return rows.projects.map((project) => {
+    const same = String(project.id) === general ? null : sameProject(target, project);
+    const why: TaskMoveMatchWhy = same?.why ?? "general";
+    const found = open(String(project.id) === general ? generalOf(target) : (same?.id ?? null));
+    const choice = chosen[String(project.id)];
+    return {
+      project,
+      match: found ? { ...found, why } : null,
+      into: choice === undefined ? found : open(choice),
+    };
+  });
+}
+
+/** The projects of a board tasks can go into, in the board's order. */
+export const openProjects = (db: Db): Array<{ id: string; title: string }> =>
+  all(db, "SELECT id, title FROM projects WHERE archived_at IS NULL ORDER BY position, id").map((p) => ({
+    id: String(p.id),
+    title: String(p.title),
+  }));
+
 /** Which number each task gets there: its own where it is free, the one it had there before, or the board's next. */
 function numbersFor(
   source: Db,
   target: Db,
-  rows: ProjectRows,
+  rows: MovingRows,
   fromBoard: string,
   at: string,
 ): Pick<MovePlan, "numbers" | "counter" | "machineCounters"> {
@@ -134,7 +192,12 @@ function numbersFor(
   for (const task of later) {
     do counter += 1;
     while (taken.has(`#${counter}`));
-    keep(String(task.id), "", counter, { board: fromBoard, ...numbered(task), at });
+    keep(String(task.id), "", counter, {
+      board: fromBoard,
+      ...numbered(task),
+      at,
+      ...(rows.whole ? {} : { alone: true }),
+    });
   }
   return { numbers, counter, machineCounters };
 }
@@ -149,12 +212,23 @@ function movedFromOf(task: Row): MovedFrom | null {
   }
 }
 
-/** Plans the move of `rows` from `source` onto `target`. `into`: the project there the owner chose to put the tasks in. */
+export interface PlanOptions {
+  /** For a whole project: the project there the owner chose to put its tasks in, null for its own. */
+  into?: string | null;
+  /** For single tasks: the project there each project's tasks go into (`taskTargets`), as far as chosen. */
+  targets?: ReadonlyMap<string, string>;
+  /** Whether a task set to `runOn` may stay so in the project `projectId` there. */
+  mayRunOn?: (projectId: string, runOn: string) => boolean;
+  fromBoard: string;
+  at: string;
+}
+
+/** Plans the move of `rows` from `source` onto `target`. */
 export function planMove(
   source: Db,
   target: Db,
-  rows: ProjectRows,
-  { into, fromBoard, at }: { into: string | null; fromBoard: string; at: string },
+  rows: MovingRows,
+  { into = null, targets, mayRunOn = () => true, fromBoard, at }: PlanOptions,
 ): MovePlan {
   const ids = JSON.stringify([...rows.taskIds]);
   const missing = (table: string, key: string, list: readonly Row[]) => {
@@ -165,9 +239,36 @@ export function planMove(
     );
     return list.filter((r) => !there.has(r[key]));
   };
+  const [project] = rows.projects;
+  const goesTo = rows.whole
+    ? new Map([[String(project!.id), into ?? String(project!.id)]])
+    : (targets ?? new Map<string, string>());
+  const distinct = [...new Set(goesTo.values())];
+  const branchesCleared = new Set<string>();
+  const machinesCleared = new Set<string>();
+  if (!rows.whole) {
+    const repositoryOf = (db: Db, id: string) =>
+      get(db, "SELECT repository FROM projects WHERE id = ?", id)?.repository ?? null;
+    const sameRepository = new Map(
+      [...goesTo].map(([from, to]) => {
+        const here = repositoryOf(source, from);
+        return [from, here !== null && here === repositoryOf(target, to)];
+      }),
+    );
+    for (const task of rows.rows.tasks) {
+      const from = String(task.project_id);
+      const to = goesTo.get(from);
+      if (to === undefined) continue;
+      if (task.target_branch !== null && !sameRepository.get(from)) branchesCleared.add(String(task.id));
+      if (typeof task.run_on === "string" && !mayRunOn(to, task.run_on)) machinesCleared.add(String(task.id));
+    }
+  }
   return {
-    existing: sameProject(target, rows.project),
-    into,
+    existing: rows.whole ? sameProject(target, project!) : null,
+    into: rows.whole ? into : distinct.length === 1 ? distinct[0]! : null,
+    targets: goesTo,
+    branchesCleared,
+    machinesCleared,
     ...numbersFor(source, target, rows, fromBoard, at),
     tasksThere: all(target, `SELECT number, number_prefix, title FROM tasks WHERE id ${IN} ORDER BY number`, ids).map(
       named,
@@ -177,7 +278,7 @@ export function planMove(
 }
 
 /** The links the move drops, as the preview lists them. */
-export function lostLinks(source: Db, rows: ProjectRows): LostLink[] {
+export function lostLinks(source: Db, rows: MovingRows): LostLink[] {
   const byId = new Map(rows.rows.tasks.map((t) => [String(t.id), t]));
   const others = new Map(
     all(
@@ -200,7 +301,7 @@ export function lostLinks(source: Db, rows: ProjectRows): LostLink[] {
  * Tasks that lose a blocker that isn't done, on either board, and are flagged for Sail: their flag goes off, so they
  * don't start before what they waited for.
  */
-export function flagsOff(source: Db, rows: ProjectRows): Array<{ id: string; label: string }> {
+export function flagsOff(source: Db, rows: MovingRows): Array<{ id: string; label: string }> {
   const ids = rows.crossLinks.flatMap((l) =>
     l.kind === "blocks"
       ? [{ blocked: l.otherId, blocker: l.taskId }]
@@ -225,16 +326,24 @@ export function flagsOff(source: Db, rows: ProjectRows): Array<{ id: string; lab
   });
 }
 
+/** The moving tasks flagged for Sail, whose flag goes off when they move without their project (ADR 0059). */
+export const flaggedTasks = (rows: MovingRows): Row[] => rows.rows.tasks.filter((t) => t.sail === 1);
+
 /** Why the plan can't be carried out: tasks that are there already, or a project there that it would clash with. */
-export function planRefusals(plan: MovePlan, toName: string): ProjectMoveRefusal[] {
+export function planRefusals(
+  plan: MovePlan,
+  toName: string,
+  { whole }: Pick<MovingRows, "whole">,
+): ProjectMoveRefusal[] {
   const refusals: ProjectMoveRefusal[] = [];
   if (plan.tasksThere.length > 0) {
     refusals.push({
       kind: "tasks-there",
-      message: `Some of its tasks are on "${toName}" already, as a backup put them there. Delete them there for good first.`,
+      message: `Some of ${whole ? "its" : "these"} tasks are on "${toName}" already, as a backup put them there. Delete them there for good first.`,
       items: plan.tasksThere,
     });
   }
+  if (!whole) return refusals;
   const { existing, into } = plan;
   if (into !== null && into !== existing?.id) {
     refusals.push({

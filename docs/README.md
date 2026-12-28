@@ -71,7 +71,7 @@ files under each app.
 - [Labels](features/labels.md): task labels, colours, filtering, and asking agents to suggest them
 - [Appearance](features/appearance.md): themes (T3 Code's palettes, custom themes, the editor, import), contrast, glass, panel animations, fonts, the boot paint
 - [Boards](features/boards.md): several boards on one server, their addresses, archiving and deleting, what they share
-- [Moving a project](features/project-moves.md): a project with all of its tasks to another board of the same server, the pointers it leaves, old numbers
+- [Moving a project or tasks](features/project-moves.md): a project with all of its tasks, or single tasks, to another board of the same server, the pointers it leaves, old numbers
 - [Bringing boards into Cortex](features/board-moves.md): the old board server's boards from its folder; board files, export and import
 - [Moving the server](features/server-moves.md): the whole Cortex to another machine or an installed Cortex, re-pointing runners, rolling back and moving back
 - [Board and panel layout](features/board-layout.md): collapsible columns and panel sections, links on cards, the settings page
@@ -160,6 +160,7 @@ files under each app.
 - [0056 An agent on a machine may pass on the owner's yes, where the owner switched it on](decisions/0056-an-agent-on-a-machine-may-pass-on-the-owners-yes.md)
 - [0057 Cortex updates itself as a service, and comes back by itself when the new version doesn't start](decisions/0057-cortex-updates-itself-and-comes-back-by-itself.md)
 - [0058 One switch moves this computer between the app and the background service](decisions/0058-one-switch-moves-this-computer-between-the-app-and-the-service.md)
+- [0059 Tasks move to another board without their project, into one that board has](decisions/0059-tasks-move-to-another-board-without-their-project.md)
 
 ### Reference
 

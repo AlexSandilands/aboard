@@ -1,5 +1,8 @@
-/** Takes the server's database back to before the last migration that changed a table: machines had no colours. */
-export const BEFORE_MACHINE_COLORS = "ALTER TABLE machines DROP COLUMN color;";
+/** Takes the server's database back to before the last migration that changed a table: only whole projects moved. */
+const BEFORE_TASK_MOVES = "ALTER TABLE project_moves DROP COLUMN task_ids_json;";
+
+/** Back to when machines had no colours too, the one before it. */
+export const BEFORE_MACHINE_COLORS = [BEFORE_TASK_MOVES, "ALTER TABLE machines DROP COLUMN color;"].join("\n");
 
 /** Back to when no agent could pass on a yes too, the one before it. */
 const BEFORE_PASSES_ON_YES = [BEFORE_MACHINE_COLORS, "ALTER TABLE devices DROP COLUMN passes_on_yes;"].join("\n");

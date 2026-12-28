@@ -472,7 +472,7 @@ export const BackupDiffTask = z.object({
   projectOnBoard: z.boolean(),
   change: z.enum(["missing", "changed"]),
   /**
-   * Missing because it moved with its project to another board of this server since the backup: it is restored there,
+   * Missing because it moved to another board of this server since the backup: it is restored there,
    * not here. Absent from servers before project moves.
    */
   movedAway: MovedAway.nullable().optional(),

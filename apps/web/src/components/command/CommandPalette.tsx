@@ -68,9 +68,13 @@ import {
   useProjectFilter,
   useOpenTask,
   useResetFilters,
+  useSelectedTaskId,
 } from "~/components/board/boardNavigation";
 import { activeFilterCount, isEmptyView, readFilters } from "~/components/board/boardFilters.logic";
 import { activeView, canAddView } from "~/components/views/views.logic";
+import { canMoveTasks, movesToBoard } from "~/components/task/moveTasks.logic";
+import { useBoards } from "~/state/boards";
+import { useReadOnly } from "~/state/connection";
 import { useSavedViews } from "~/state/views";
 import { PaletteContent } from "./PaletteContent";
 import {
@@ -317,6 +321,13 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     [board.data?.tasks],
   );
+
+  const openTaskId = useSelectedTaskId();
+  const boards = useBoards().data;
+  // The open task, when it can go to another board: the only task a command here could mean.
+  const readOnly = useReadOnly();
+  const movable =
+    !readOnly && canMoveTasks(boards) ? tasks.find((t) => t.id === openTaskId && movesToBoard(t)) : undefined;
 
   const [stack, setStack] = useState<PaletteView[]>(() => initialStack(intent));
   const view = stack.at(-1) ?? { kind: "root" };
@@ -609,6 +620,20 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
             submenu: true,
             run: () => pushView({ kind: "go-to-project" }),
           },
+          ...(movable
+            ? [
+                {
+                  value: "action:move-task-to-board",
+                  title: `Move ${taskLabel(movable)} to another board…`,
+                  searchTerms: ["move", "board", "open task", movable.title],
+                  icon: <ArrowRightLeftIcon className={ITEM_ICON_CLASS} />,
+                  run: () => {
+                    closePalette();
+                    useDialogs.getState().openMoveTasks({ tasks: [movable], skipped: 0 });
+                  },
+                } satisfies PaletteItem,
+              ]
+            : []),
           ...(activeFilterCount(readFilters(filterParams)) > 0
             ? [
                 {

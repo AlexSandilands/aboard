@@ -88,7 +88,7 @@ user. A board's link has its id in it: for `<board>/b/k3f9x2ab/?task=12`, call
 a runner. `list_boards`, which only Cortex itself has, lists them; through a runner, its instructions and a refusal name them.
 Only the user makes, renames, archives or deletes one. A board the user moved to another server stays behind read-only, and every
 change to it is refused with the address it moved to: carry on there, once the user connects you to it. The user can
-also move a project to another board of the same server: its tasks keep their uuids but may get new numbers there, and a
+also move a project, or single tasks, to another board of the same server: tasks keep their uuids but may get new numbers there, and a
 number from before the move is answered with where the task is now and its uuid. Carry on with the uuid.
 
 ## Workflow

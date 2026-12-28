@@ -100,7 +100,7 @@ export function createBackupService(
     approvals: Pick<ApprovalsService, "restored" | "recheckTrust">;
     projects: Pick<ProjectsService, "followOnlyMachine">;
     /**
-     * Where a task that moved away with its project is now, followed across the server's boards; unset, this board's
+     * Where a task that moved to another board is now, followed across the server's boards; unset, this board's
      * own pointer is taken to be right.
      */
     whereIs?: (ref: string) => MovedAwayNow | null;
@@ -124,7 +124,7 @@ export function createBackupService(
     return found?.unreadable ? pointer : null;
   };
   /**
-   * The project of a task restored without it: one that moved away with its project, whose board was since restored from
+   * The project of a task restored without it: one that moved to another board, whose board was since restored from
    * before the move, so the project is on no board, nor the task. It comes back from the backup, as it was there.
    */
   /** Of a project the backup has and the board doesn't, the project here that has its repository, which keeps it out. */

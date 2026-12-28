@@ -31,7 +31,8 @@ Not everything you track belongs to a code project: a presentation to update, so
 review. Every board starts with a **General** lane, a project with no folder, for these. Click the inbox button in the
 board's top bar (in the sidebar on a phone), or choose _New general task_ in the command palette, to add a task to it. Agents file a task there
 when they pass `general: true`. General is an ordinary project: rename it, archive it or delete it in its settings,
-and when a task turns into real work, move it into the right project with _Move to project_ in the task panel.
+and when a task turns into real work, move it into the right project with _Move to project_ in the task panel. _Move to board…_ takes it to
+[another board](boards.md#move-tasks-to-another-board).
 Projects you add later appear before General, so it stays the last lane until you reorder it. Since it has no
 folder, you can't start a terminal session or a T3 Code thread from a General task.
 
@@ -393,7 +394,7 @@ panel first. **Copy link** copies a short link to the task, such as `http://127.
 browser or paste to an agent.
 
 To act on several tasks at once, Ctrl-click (⌘-click on a Mac) their cards to pick them, then right-click one of the
-picked cards. The menu is headed "3 tasks" and offers **Move to**, **Mark as priority**, the Sail and auto-review switches, **Check with me**, **Close as** (Won't do, or done
+picked cards. The menu is headed "3 tasks" and offers **Move to**, **Move to board…** ([when you have several boards](boards.md#move-tasks-to-another-board)), **Mark as priority**, the Sail and auto-review switches, **Check with me**, **Close as** (Won't do, or done
 by one other task), **Archive**, **Labels**, **Copy references** and **Plan with an agent**. Each applies to the picked
 cards it fits and only shows when it fits one of them (pick a priority and a non-priority task and you get both Mark
 and Remove priority), and tells you in one message what it did and what it skipped (a task without a plan can't leave Backlog, and one in an epic with its own branch can't be set to Never).

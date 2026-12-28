@@ -1,10 +1,10 @@
 import type { ListedBoard, ProjectMovePreview, ProjectMoveResult } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
+import { moveTargets } from "~/components/boards/movePreview.logic";
 import {
   canMoveProject,
   firstTarget,
   foldersLeft,
-  moveTargets,
   moveTo,
   movesLine,
   previewBoard,
@@ -142,7 +142,7 @@ describe("the preview", () => {
     expect(previewNotes(preview())).toEqual([]);
     const notes = previewNotes(
       preview({
-        renumbered: [{ taskId: "t1", title: "Fix it", from: "#1", to: "#7" }],
+        renumbered: [{ taskId: "t1", title: "Fix it", from: "#1", to: "#7", back: false }],
         lostLinks: [
           {
             kind: "blocked-by",

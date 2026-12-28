@@ -158,6 +158,7 @@ describe("tasks that moved to another board since the backup", () => {
     expect(movedAwayNote(moved("Personal"))).toBe(
       "Moved with its project to Personal as #57, so it is restored there, not here.",
     );
+    expect(movedAwayNote({ ...moved("Personal"), alone: true })).toMatch(/^Moved to Personal as #57, /);
   });
 
   it("counts them by board, most first", () => {
@@ -172,7 +173,7 @@ describe("tasks that moved to another board since the backup", () => {
       { name: "Work", tasks: 1 },
     ]);
     expect(movedAwayWarning(boards)).toBe(
-      "3 tasks in this backup have moved with their project to another board since: Personal (2), Work (1). Restoring the board brings back a second copy of them here, beside the one on that board.",
+      "3 tasks in this backup have moved to another board since: Personal (2), Work (1). Restoring the board brings back a second copy of them here, beside the one on that board.",
     );
     expect(movedAwayWarning([{ name: "Personal", tasks: 1 }])).toMatch(/^1 task in this backup has moved/);
   });

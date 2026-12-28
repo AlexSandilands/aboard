@@ -508,21 +508,33 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
       return line("other", `gave this a new number: #${taskNum(p.from) ?? "?"} was taken`);
     case "project_moved": {
       const from = str(p.from) ?? "another board";
+      const to = str(p.to) ?? "another board";
       const was = taskNum(p.fromNumber);
       const into = str(p.into);
+      const notes = [
+        was !== null ? `It was #${was} on ${from}, a number taken here.` : null,
+        p.alone && p.sailOff ? "Its Sail flag was turned off." : null,
+        p.machineCleared ? "It can't run on the machine it was set to here, so it follows the project's choice." : null,
+      ].filter((note) => note !== null);
       return line(
         "project",
-        `moved this with its project from the board ${from} to ${str(p.to) ?? "another board"}${into ? `, into project ${into}` : ""}`,
-        was !== null ? `It was #${was} on ${from}, a number taken here.` : null,
+        `moved this ${p.alone ? "" : "with its project "}from the board ${from} to ${to}${into ? `, into project ${into}` : ""}`,
+        notes.length > 0 ? notes.join(" ") : null,
       );
     }
     case "link_dropped": {
       const other = taskNum(p.task);
       const otherName = [other !== null ? `#${other}` : null, str(p.title)].filter(Boolean).join(" ") || "a task";
+      const board = str(p.board) ?? "another board";
+      // An epic doesn't move with a task: said on the task that left it, and on the epic.
+      if (p.kind === "epic")
+        return line("link", `took this out of its epic ${otherName}, which stayed on the board ${board}`);
+      if (p.kind === "epic-task")
+        return line("link", `took ${otherName} out of this epic, as it moved to the board ${board}`);
       const verb = DROPPED_LINK_VERB[str(p.kind) ?? ""] ?? "was linked to";
       return line(
         "link",
-        `dropped the link to ${otherName} on the board ${str(p.board) ?? "another board"}: this ${verb} it`,
+        `dropped the link to ${otherName} on the board ${board}: this ${verb} it`,
         p.sailOff ? "Its Sail flag was turned off, since a blocker that isn't done is gone." : null,
       );
     }

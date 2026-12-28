@@ -16,6 +16,7 @@ const SECONDS: Record<string, number> = {
   "src/cortexBackup/restore.test.ts": 70,
   "src/boards/boardMachines.test.ts": 65,
   "src/projectMoves/projectMoves.test.ts": 55,
+  "src/projectMoves/taskMoves.test.ts": 25,
   "src/sail/pushGuard.config.test.ts": 49,
   "src/sail/worktrees.test.ts": 49,
   "src/sail/pushGuard.test.ts": 47,

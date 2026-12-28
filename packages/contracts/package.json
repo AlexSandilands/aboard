@@ -2,6 +2,7 @@
   "name": "@repo/contracts",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
     "./cortex-look": "./src/cortexLook/index.ts"

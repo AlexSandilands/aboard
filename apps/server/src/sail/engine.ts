@@ -426,6 +426,8 @@ export function createSailEngine(deps: {
       if (stale) continue;
       const projectId = candidate.projectId ?? null;
       if (projectId && s.sail.isAutoPaused(automation.key, projectId)) continue;
+      // On its way to another board, which keeps it from changing: unrecorded too, for whichever board has it afterwards.
+      if (candidate.taskId && s.projects.taskLockedForMove(candidate.taskId)) continue;
       // Only where the automation is on: a check may return more than it was asked for.
       const resolved = projectId ? resolveFor(projectId, epicId) : board;
       const config = resolved.enabled ? resolved.config : null;

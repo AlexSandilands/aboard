@@ -2,7 +2,8 @@
 
 Status: Accepted. The digests it lists as the board's were removed in #E15. Amended by
 [0050](0050-the-boards-of-a-server-share-one-set-of-settings.md): boards share their settings, automations and skills, so
-a move copies no automations and no model falls back.
+a move copies no automations and no model falls back. Amended by
+[0059](0059-tasks-move-to-another-board-without-their-project.md): single tasks move too, General's as well.
 
 Amends [0033](0033-a-server-holds-several-boards.md) (a board's rows are its own, and no query has a board in it).
 
@@ -108,4 +109,4 @@ project there, just those tasks), or that board, and starting again leaves the p
 | `ATTACH` both databases and one transaction | In WAL mode SQLite keeps such a transaction atomic for each file, not across them |
 | A read-only copy left behind | Two copies of a task drift, and searches find both |
 | Rewriting `#12` in text to the new number | Text written elsewhere (PRs, commits, notes) would still say the old one, and the pointer covers both |
-| Moving single tasks | Splits epics, blockers and templates from their project; Move tasks… covers the odd one |
+| Moving single tasks | Splits epics, blockers and templates from their project; Move tasks… covers the odd one. That is gone since, and [0059](0059-tasks-move-to-another-board-without-their-project.md) moves them |

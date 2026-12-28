@@ -480,6 +480,10 @@ interface DialogsState {
   deleteTask: { tasks: DeletableTask[]; onDeleted?: () => void } | null;
   openDeleteTask: (tasks: DeletableTask[], onDeleted?: () => void) => void;
   closeDeleteTask: () => void;
+  /** "Move to board…" for one task or the picked cards. */
+  moveTasks: MovingTasks | null;
+  openMoveTasks: (moving: MovingTasks) => void;
+  closeMoveTasks: () => void;
   /** The pasted image open in the preview. */
   imagePreview: ImagePreview | null;
   openImagePreview: (image: ImagePreview) => void;
@@ -506,6 +510,15 @@ export interface CloseEpicConfirm {
 export type DeletableTask = Pick<TaskSummary, "id" | "number" | "title" | "kind"> &
   Partial<Pick<TaskSummary, "numberPrefix" | "hold">>;
 
+/** Tasks about to move to another board. */
+export interface MovingTasks {
+  tasks: Array<Pick<TaskSummary, "id" | "number" | "title"> & Partial<Pick<TaskSummary, "numberPrefix">>>;
+  /** How many of the picked cards don't go, as they can't move by themselves. */
+  skipped: number;
+  /** Runs once they have moved (the pick is cleared). */
+  onMoved?: () => void;
+}
+
 /** True while any of the app's dialogs is open (what the `dialogOpen` shortcut condition means). */
 export function anyDialogOpen(state: DialogsState): boolean {
   return (
@@ -518,6 +531,7 @@ export function anyDialogOpen(state: DialogsState): boolean {
     state.closeTaskAs !== null ||
     state.closeEpic !== null ||
     state.deleteTask !== null ||
+    state.moveTasks !== null ||
     state.imagePreview !== null ||
     state.startTasks ||
     state.approvedTasks !== null
@@ -535,6 +549,7 @@ export const useDialogs = create<DialogsState>()((set) => ({
   closeTaskAs: null,
   closeEpic: null,
   deleteTask: null,
+  moveTasks: null,
   imagePreview: null,
   startTasks: false,
   approvedTasks: null,
@@ -562,6 +577,8 @@ export const useDialogs = create<DialogsState>()((set) => ({
   closeCloseEpic: () => set({ closeEpic: null }),
   openDeleteTask: (tasks, onDeleted) => set({ deleteTask: { tasks, ...(onDeleted ? { onDeleted } : {}) } }),
   closeDeleteTask: () => set({ deleteTask: null }),
+  openMoveTasks: (moveTasks) => set({ moveTasks }),
+  closeMoveTasks: () => set({ moveTasks: null }),
   openImagePreview: (imagePreview) => set({ imagePreview }),
   closeImagePreview: () => set({ imagePreview: null }),
   openStartTasks: () => set({ startTasks: true }),
