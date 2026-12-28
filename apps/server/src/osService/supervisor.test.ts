@@ -211,7 +211,7 @@ describe("the background service", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       expect(services.devices.list().filter((device) => device.kind === "runner")).toHaveLength(1);
       expect(services.holds.get(task.id)?.machineId).toBe(id);
       await vi.waitFor(
-        async () => expect(JSON.stringify(await integrations.machineProjects.view(id))).toContain(folder),
+        async () => expect(await integrations.machineProjects.view(id)).toMatchObject({ projects: [{ path: folder }] }),
         START_WAIT,
       );
     };
