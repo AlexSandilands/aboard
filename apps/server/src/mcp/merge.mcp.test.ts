@@ -606,19 +606,21 @@ describe("merge_task_pr", () => {
     expect(set.isError).toBe(false);
     const { text } = await call("get_task", { task: id });
     expect(text).toContain("pass the Mockup phase first, then every phase and step to keep with its id");
-    // Doing what it says gives the order it asks for, and loses nothing of the build.
-    const [build] = s.tasks.detail(id).phases;
+    // Doing what it says, with only what get_task shows, gives the order it asks for and loses nothing of the build.
+    const idOf = (line: string) => text.split(line)[1]!.match(/^ {2}\(id: (\S+)\)/)![1]!;
     const kept = {
-      id: build!.id,
-      title: build!.title,
-      steps: build!.steps.map((step) => ({ id: step.id, title: step.title })),
+      id: idOf("Phase 1: Build"),
+      title: "Build",
+      steps: ["Add the table", "Add the page"].map((title, i) => ({ id: idOf(`1.${i + 1} [ ] ${title}`), title })),
     };
+    const [build] = s.tasks.detail(id).phases;
     const mockup = { title: "Mockup", steps: [{ title: "Draw three versions" }, { title: PICK_STEP }] };
     const saved = await call("set_plan", { task: id, phases: [mockup, kept] });
     expect(saved.isError).toBe(false);
     expect(saved.text).not.toContain("Missing step for the user's pick:");
     const after = s.tasks.detail(id).phases;
     expect(after.map((phase) => phase.title)).toEqual(["Mockup", "Build"]);
+    expect(after[1]!.id).toBe(build!.id);
     expect(after[1]!.steps).toMatchObject([{ id: build!.steps[0]!.id }, { id: build!.steps[1]!.id, notes: "Wide" }]);
   });
 

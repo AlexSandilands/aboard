@@ -136,10 +136,11 @@ context. A task set to Never may have no step that waits for the user.
 
 ### As text for agents
 
-`formatPlanText` renders the plan for MCP results, with ids so agents can update steps:
+`formatPlanText` renders the plan for MCP results, with ids so agents can update steps and pass back to
+`set_plan` the phases and steps to keep:
 
 ```
-Phase 1: Structure
+Phase 1: Structure  (id: …)
   1.1 [x] Add the migration  (id: …)
   1.2 [~] Write the service  (id: …)   <- current
 ```
