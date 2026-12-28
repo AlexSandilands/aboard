@@ -29,6 +29,7 @@ import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import { withLogPrefix } from "../../logging.ts";
 import type { MachinePairing } from "./outward.ts";
 import { ASK_WITHIN_MS, CortexUnreachableError, unavailable, type CortexLink } from "./cortexLink.ts";
+import { asAgentCall, askHeld } from "./heldAsk.ts";
 import { severalBoards } from "./agentBoards.ts";
 import { namedFolder } from "./namedFolder.ts";
 import { createSessionSharingFile } from "./sessionSharing.ts";
@@ -170,7 +171,9 @@ function withPath(request: Request, path: string): Request {
 
 /** How a store of a Cortex finds a task, which it keeps no copy of: by asking Cortex (ADR 0042). */
 const findTaskOn = (cortex: CortexLink | null): Pick<RoutedStore, "findTask"> =>
-  cortex ? { findTask: async (ref) => FoundTaskReply.parse(await cortex.ask("findTask", { ref })) } : {};
+  cortex
+    ? { findTask: async (ref) => FoundTaskReply.parse(await askHeld(cortex, "findTask", { ref }, { repeat: true })) }
+    : {};
 
 export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
   const { config } = deps;
@@ -233,6 +236,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         downSince: () => outward.cortex()?.downSince ?? null,
         ask: (method, params, timeoutMs = ASK_WITHIN_MS) =>
           outward.ask(boardId, method, params, timeoutMs, outward.choosesBoard() !== false),
+        ready: (startedAt, signal) => outward.ready(startedAt, signal),
         choosesBoard: () => outward.choosesBoard(),
         epoch: () => outward.epoch(),
       };
@@ -471,7 +475,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
         },
         matched: matched.map((store) => store.boardId),
       };
-      const reply = ChooseBoardReply.parse(await cortex.ask("chooseBoard", params));
+      const reply = ChooseBoardReply.parse(await askHeld(cortex, "chooseBoard", params, { repeat: true }));
       if ("refused" in reply) return { to: "refused", message: reply.refused };
       if (wanted && !reply.byBoard) return { to: "refused", message: cantTakeBoard(cortex.board.name) };
       return { to: "store", boardId: reply.store, line: reply.line };
@@ -579,6 +583,59 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     return answer.status === 204 ? null : answer;
   };
 
+  /** What `fetch` answers, once an agent's call is known as one (`asAgentCall`). */
+  async function answered(request: Request, env: unknown, pairing: MachinePairing | undefined): Promise<Response> {
+    const { board, path: decodedRest } = pathOf(request);
+    if (!board) {
+      // An agent on this machine at its one address: the call goes to the store of the board it names.
+      if (!pairing && (stores.size > 0 || decodedRest === "/mcp")) {
+        const refused = await refusedAtDoor(request, env);
+        if (refused) return refused;
+        const routed = await routeAgentCall(request, decodedRest, env);
+        if (routed) return routed;
+      }
+      return firstStore.fetch(pairing ? asConnected(request, pairing) : request, env);
+    }
+    // Passed on as it was written, as decoding may change what a segment says (a Windows path's `%5C`), unless only
+    // decoding shows the board.
+    const written = splitBoardPath(new URL(request.url).pathname);
+    const rest = written.board === board ? written.path : decodedRest;
+    // The address alone: the request made with it takes the body, which is read below first.
+    const { board: second, path } = pathOf(new Request(addressWith(request, rest)));
+    // The store's app would take that one off too, and answer for a board it isn't.
+    if (second) return notFound("An address names one board");
+    if (isFleetPath(path)) {
+      // Only the server this runner works for opens a store, and the guard of the store takes the server's word.
+      const caller = pairing;
+      if (!caller) return Response.json({ error: { code: "VALIDATION", message: "Unauthorized" } }, { status: 401 });
+      if (dropping.has(board)) return beingRemoved();
+      const store = open(board, true);
+      if (!store) {
+        return Response.json(
+          {
+            error: {
+              code: "CONFLICT",
+              message: notOpened(board),
+            },
+          },
+          { status: 409 },
+        );
+      }
+      return answerBy(store, asConnected(withPath(request, rest), caller), env);
+    }
+    // An agent at work for a board, at the address its run was given. Whether this machine has a store of a board is
+    // for those its guard lets in.
+    const refused = await refusedAtDoor(request, env);
+    if (refused) return refused;
+    // Before the store is looked up: it may be removed while Cortex is asked, and only a call it has holds that up.
+    const elsewhere = request.method === "POST" && path === "/mcp" ? await refusedAtBoard(board, request) : null;
+    if (elsewhere) return elsewhere;
+    if (dropping.has(board)) return beingRemoved();
+    const store = open(board, false);
+    if (!store) return notFound("This machine has no store of that board");
+    return answerBy(store, withPath(request, rest), env);
+  }
+
   const runnerStores: RunnerStores = {
     first,
     contexts: () => all().map((store) => store.ctx),
@@ -587,55 +644,11 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     workInFlight,
 
     async fetch(request, env, pairing) {
-      const { board, path: decodedRest } = pathOf(request);
-      if (!board) {
-        // An agent on this machine at its one address: the call goes to the store of the board it names.
-        if (!pairing && (stores.size > 0 || decodedRest === "/mcp")) {
-          const refused = await refusedAtDoor(request, env);
-          if (refused) return refused;
-          const routed = await routeAgentCall(request, decodedRest, env);
-          if (routed) return routed;
-        }
-        return firstStore.fetch(pairing ? asConnected(request, pairing) : request, env);
-      }
-      // Passed on as it was written, as decoding may change what a segment says (a Windows path's `%5C`), unless only
-      // decoding shows the board.
-      const written = splitBoardPath(new URL(request.url).pathname);
-      const rest = written.board === board ? written.path : decodedRest;
-      // The address alone: the request made with it takes the body, which is read below first.
-      const { board: second, path } = pathOf(new Request(addressWith(request, rest)));
-      // The store's app would take that one off too, and answer for a board it isn't.
-      if (second) return notFound("An address names one board");
-      if (isFleetPath(path)) {
-        // Only the server this runner works for opens a store, and the guard of the store takes the server's word.
-        const caller = pairing;
-        if (!caller) return Response.json({ error: { code: "VALIDATION", message: "Unauthorized" } }, { status: 401 });
-        if (dropping.has(board)) return beingRemoved();
-        const store = open(board, true);
-        if (!store) {
-          return Response.json(
-            {
-              error: {
-                code: "CONFLICT",
-                message: notOpened(board),
-              },
-            },
-            { status: 409 },
-          );
-        }
-        return answerBy(store, asConnected(withPath(request, rest), caller), env);
-      }
-      // An agent at work for a board, at the address its run was given. Whether this machine has a store of a board is
-      // for those its guard lets in.
+      const isCall = request.method === "POST" && /^\/mcp(\/|$)/.test(pathOf(request).path);
+      if (pairing || !isCall) return answered(request, env, pairing);
+      // Before it is read, as it may cancel another agent's call.
       const refused = await refusedAtDoor(request, env);
-      if (refused) return refused;
-      // Before the store is looked up: it may be removed while Cortex is asked, and only a call it has holds that up.
-      const elsewhere = request.method === "POST" && path === "/mcp" ? await refusedAtBoard(board, request) : null;
-      if (elsewhere) return elsewhere;
-      if (dropping.has(board)) return beingRemoved();
-      const store = open(board, false);
-      if (!store) return notFound("This machine has no store of that board");
-      return answerBy(store, withPath(request, rest), env);
+      return refused ?? asAgentCall(request, () => answered(request, env, undefined));
     },
 
     start() {

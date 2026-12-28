@@ -3,19 +3,13 @@ import type { CarriedFile, T3ThreadRef } from "@repo/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { ZodRawShape } from "zod";
-import {
-  ASK_WITHIN_MS,
-  CortexUnreachableError,
-  answerLost,
-  LONG_ASK_WITHIN_MS,
-  unavailable,
-  type CortexLink,
-} from "../fleet/runner/cortexLink.ts";
+import { CortexUnreachableError, LONG_ASK_WITHIN_MS, unanswered, type CortexLink } from "../fleet/runner/cortexLink.ts";
 import type { AgentBoards } from "../fleet/runner/agentBoards.ts";
+import { askHeld } from "../fleet/runner/heldAsk.ts";
 import { namedFolder } from "../fleet/runner/namedFolder.ts";
 import { messageOf } from "../integrations/util.ts";
 import { readImageFile } from "../services/attachments.ts";
-import { boardField, endedWith } from "./boardRouting.ts";
+import { READ_TOOLS, boardField, endedWith } from "./boardRouting.ts";
 import { errorResult, findProject, textResult, type ToolContext } from "./shared.ts";
 
 // The tools on a runner (docs/features/fleet.md#tools-on-a-machine). Agents there call 127.0.0.1, and the tools are
@@ -46,7 +40,8 @@ export const PASS_THROUGH_INSTRUCTIONS =
   "reviewer reads the code. Once a task is finished (Done, Won't do or archived) and nothing works on it here, this " +
   "machine removes its worktrees that hold nothing unpushed, and if the user moves a task to another machine, this one " +
   "is told to stop and push: push your work as you go.\n" +
-  "- When Cortex can't be reached, every call answers UNAVAILABLE with its address and since " +
+  "- While Cortex restarts, a call waits up to 45 seconds for it and is then made, so a slow answer is no reason to " +
+  "call again. When Cortex stays away, every call answers UNAVAILABLE with its address and since " +
   "when, and nothing is queued: keep working on the code, try the call again later, and tell the user if it keeps " +
   "failing. Don't make a note of it elsewhere or file the work somewhere else. An UNAVAILABLE that says the answer was " +
   "lost means the call may have been made: read the task again before you repeat it.";
@@ -67,6 +62,9 @@ type Args = Record<string, unknown>;
 
 /** Tools that may take a while on Cortex itself: a merge, or a task made from a ticket or an issue it reads first. */
 const LONG_TOOLS: ReadonlySet<string> = new Set(["merge_task_pr", "create_task", "add_to_backlog"]);
+
+/** Whether a second call changes nothing the first didn't, so one whose answer was lost may be made again unasked. */
+export const isRepeatable = (tool: string): boolean => READ_TOOLS.has(tool) || tool === "link";
 
 /** A call as Cortex runs it (`CallToolParams`), before the agent's name and its client's are added. */
 interface Prepared {
@@ -110,7 +108,8 @@ export function guardRunnerTools(server: McpServer, tc: ToolContext, boards: Age
  * <machine>`, and its answer is the agent's. The tools registered here describe them; none runs here. What the call
  * names on this machine is turned into what Cortex knows: a folder into its project, the image files it names into
  * their bytes, a session the board opened here into its terminal; and the images of a task Cortex names are fetched
- * and saved here, so the agent can open them. While Cortex can't be reached, every call is refused and nothing queued.
+ * and saved here, so the agent can open them. A call waits out a short outage of Cortex (`askHeld`); in a longer one it is
+ * refused, and nothing is queued.
  * While the server has several boards, every tool takes `board` and each answer ends with the board it is from, as
  * Cortex's own do (`withBoards`); the front door has picked the board by then.
  */
@@ -146,10 +145,13 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink,
     const { harness, sessionId, cwd, launch } = session;
     if (typeof harness !== "string" || typeof sessionId !== "string" || typeof cwd !== "string") return null;
     if (typeof launch !== "string") return null;
-    const found = await cortex
-      .ask("findTask", { ref: task })
+    const found = await askHeld(cortex, "findTask", { ref: task }, { repeat: true })
       .then((reply) => FoundTaskReply.parse(reply))
-      .catch(() => null);
+      .catch((error: unknown) => {
+        // Not a link without its terminal: Cortex may be back by the time the link itself is sent.
+        if (error instanceof CortexUnreachableError) throw new CortexUnreachableError(error.message);
+        return null;
+      });
     if (!found) return null;
     const asked = { taskId: found.id, harness: harness as never, sessionId, cwd, launch };
     const { interactive } = ctx.integrations.runnerHost;
@@ -251,13 +253,15 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink,
     try {
       prepared = await prepare(name, args);
     } catch (error) {
+      if (error instanceof CortexUnreachableError) return errorResult(unanswered(cortex, machine(), error));
       return errorResult(`VALIDATION: ${messageOf(error)}`);
     }
     const actor = tc.actor(typeof args.actor === "string" ? args.actor : undefined);
     const client = tc.client()?.slice(0, 128);
     try {
       const reply = CallToolReply.parse(
-        await cortex.ask(
+        await askHeld(
+          cortex,
           "callTool",
           {
             name,
@@ -269,17 +273,14 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink,
             ...(client ? { client } : {}),
             ...(tc.approves ? { offersApproval: true } : {}),
           },
-          LONG_TOOLS.has(name) ? LONG_ASK_WITHIN_MS : ASK_WITHIN_MS,
+          { repeat: isRepeatable(name), ...(LONG_TOOLS.has(name) ? { timeoutMs: LONG_ASK_WITHIN_MS } : {}) },
         ),
       );
       if (!reply.isError) prepared.terminal?.take();
       const text = await withImages(reply.text);
       return reply.isError ? errorResult(text) : textResult(text);
     } catch (error) {
-      if (error instanceof CortexUnreachableError) {
-        // Sent and not answered: it may have been made, so the agent looks before it makes it again.
-        return errorResult(error.sent ? answerLost(cortex, error) : unavailable(cortex, machine()));
-      }
+      if (error instanceof CortexUnreachableError) return errorResult(unanswered(cortex, machine(), error));
       return errorResult(`CONFLICT: ${cortex.board.name} refused the call from ${machine()}: ${messageOf(error)}`);
     }
   };

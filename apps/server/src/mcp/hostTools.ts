@@ -182,14 +182,14 @@ export function registerHostSlice(
   slice: HostSlice,
   services: Services,
   hostFor: (host: string) => RunHost | null,
-  bridge: Pick<BridgeChannel, "request">,
+  bridge: Pick<BridgeChannel, "requestHeld">,
 ): void {
   const readOnly = { readOnlyHint: true, openWorldHint: false };
 
   /** The PR `value` names, and the host that serves it. */
   const open = async (value: string) => {
     const pr = slice.onServer
-      ? RunPr.parse(await bridge.request("findRunPr", { runId: grant.runId, pr: value }))
+      ? RunPr.parse(await bridge.requestHeld("findRunPr", { runId: grant.runId, pr: value }, { repeat: true }))
       : resolvePr(services, slice.projectId, value);
     const host = hostFor(pr.ref.host);
     if (!host) throw new AppError("VALIDATION", `No git host the board knows serves ${pr.ref.host}`);

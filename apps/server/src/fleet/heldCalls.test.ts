@@ -1,0 +1,315 @@
+import { createServer, connect, type Socket } from "node:net";
+import { DEVICES_PATH, type AddDeviceResult } from "@repo/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppContext } from "../app.ts";
+import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
+import { onFreePort } from "../test/moves.ts";
+import { ownFetch } from "../test/ownFetch.ts";
+import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
+import { asOwner } from "../test/signIn.ts";
+import { PROCESS_TEST_TIMEOUT, SERVER_WAIT } from "../test/timeouts.ts";
+import { createConnectionFile } from "./runner/connectionFile.ts";
+import type { HoldTimes } from "./runner/outward.ts";
+
+// An agent's calls while Cortex is away for a short time (docs/features/fleet.md#a-short-outage): a real Cortex of two
+// boards, a real runner, and between them a line the test can cut.
+
+const cleanups: Array<() => Promise<void> | void> = [];
+beforeEach(() => {
+  for (const level of ["info", "warn", "log"] as const) vi.spyOn(console, level).mockImplementation(() => {});
+});
+afterEach(async () => {
+  await stopServers();
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
+  vi.restoreAllMocks();
+});
+
+const until = <T>(check: () => T) => vi.waitFor(check, { ...SERVER_WAIT, interval: 10 });
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A line to `port`: cut, it hangs up on everyone; deaf, what the server says is lost, though it hears. */
+async function line(port: number) {
+  const open = new Set<Socket>();
+  const state = { cut: false, deaf: false, tries: 0 };
+  const server = createServer((from) => {
+    state.tries += 1;
+    if (state.cut) return from.destroy();
+    const to = connect(port, "127.0.0.1");
+    for (const [socket, other] of [
+      [from, to],
+      [to, from],
+    ] as const) {
+      open.add(socket);
+      socket.on("error", () => {});
+      socket.on("close", () => {
+        open.delete(socket);
+        other.destroy();
+      });
+    }
+    from.on("data", (data) => to.write(data));
+    to.on("data", (data) => state.deaf || from.write(data));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const hangUp = () => open.forEach((socket) => socket.destroy());
+  cleanups.push(() => {
+    hangUp();
+    server.close();
+  });
+  return {
+    url: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+    state,
+    cut() {
+      state.cut = true;
+      hangUp();
+    },
+    mend() {
+      state.cut = false;
+      state.deaf = false;
+    },
+  };
+}
+
+interface Answer {
+  text: string;
+  isError: boolean;
+}
+
+/** The runner reconnects by itself only after a minute: sooner is what a held call has it do. */
+async function working(hold: Partial<HoldTimes> = {}) {
+  let cloud: BoardsServer = await onFreePort((port) =>
+    boardsServer({ signIn: LOCAL_SIGN_IN, port, pollers: true }, { fleet: { pollWaitMs: 200 } }),
+  );
+  const side = (await cloud.host.create({ name: "Side", color: 3 })).id;
+  const contextOf = (id: string): AppContext => cloud.host.moving.contextOf(id)!;
+  const ctx = () => contextOf(side);
+  const project = ctx().services.projects.create({ title: "App", repository: "github.com/acme/app" });
+  const task = asOwner(() => ctx().services.tasks.create({ projectId: project.id, title: "At the side" }));
+  const wire = await line(cloud.config.port);
+  const { token } = await cloud.json<AddDeviceResult>(DEVICES_PATH, {
+    method: "POST",
+    json: { kind: "runner", name: "engine" },
+  });
+  const runner = await boardsServer(
+    { role: "runner" },
+    { runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 60_000, hold: { retryMs: 50, ...hold } } } },
+  );
+  createConnectionFile(runner.config.homeDir).write({
+    url: wire.url,
+    token,
+    board: { instanceId: cloud.server.ctx.instanceId, name: "board" },
+  });
+  const outward = runner.server.ctx.outward!;
+  await until(() => expect(outward.status().state).toBe("connected"));
+  await until(() => expect(runner.server.contexts()).toHaveLength(2));
+
+  let lastId = 0;
+  const post = (body: unknown, signal?: AbortSignal, run?: string) =>
+    ownFetch(`${runner.server.url}/mcp${run ? "/run" : ""}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...(run ? { authorization: `Bearer ${run}` } : {}),
+      },
+      body: JSON.stringify(body),
+      ...(signal ? { signal } : {}),
+    });
+  /** A tool call as an agent on the machine makes it. */
+  const call = (name: string, args: Record<string, unknown>, signal?: AbortSignal, run?: string) => {
+    const id = ++lastId;
+    const answer = post(
+      { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } },
+      signal,
+      run,
+    ).then(async (res): Promise<Answer> => {
+      const { result } = (await res.json()) as { result: { content: Array<{ text: string }>; isError?: boolean } };
+      return { text: result.content.map((c) => c.text).join("\n"), isError: result.isError === true };
+    });
+    const cancel = () =>
+      post({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "no longer" } });
+    return Object.assign(answer, { cancel });
+  };
+  /** By the task's id, so that Cortex is asked first which of its two boards it is on. */
+  const note = (text: string, signal?: AbortSignal) => call("add_note", { task: task.id, text }, signal);
+  /** The notes on the task, oldest first. */
+  const notes = () =>
+    ctx()
+      .services.tasks.detail(task.id)
+      .events.filter((e) => e.type === "note")
+      .map((e) => e.payload.text);
+  const cut = async () => {
+    wire.cut();
+    await until(() => expect(outward.epoch()).toBeNull());
+  };
+  return {
+    runner: runner.server.ctx,
+    wire,
+    outward,
+    project,
+    task,
+    ctx,
+    call,
+    note,
+    notes,
+    cut,
+    restart: async (whileDown: () => Promise<void>) => {
+      await cloud.stop();
+      await whileDown();
+      cloud = await boardsServer(cloud.config, { fleet: { pollWaitMs: 200 } });
+    },
+  };
+}
+
+describe("an agent's calls while Cortex is away", { timeout: PROCESS_TEST_TIMEOUT }, () => {
+  it("wait out its restart, and each is made once, in the order they came", async () => {
+    const { note, notes, call, task, project, ctx, restart } = await working();
+    expect((await note("before")).isError).toBe(false);
+    const made: Array<Promise<Answer>> = [];
+    await restart(async () => {
+      for (const text of ["one", "two", "three"]) {
+        made.push(note(text));
+        await pause(50);
+      }
+      made.push(call("create_task", { projectId: project.id, title: "Made meanwhile", markdown: "## Do\n- [ ] It" }));
+      made.push(call("get_task", { task: task.id }));
+    });
+    for (const answer of await Promise.all(made)) expect(answer).toMatchObject({ isError: false });
+    expect(notes()).toEqual(["before", "one", "two", "three"]);
+    const titles = ctx()
+      .services.tasks.summaries({})
+      .map((t) => t.title);
+    expect(titles.filter((title) => title === "Made meanwhile")).toHaveLength(1);
+  });
+
+  it("share one try to reconnect at a time", async () => {
+    const { wire, note, notes, cut } = await working({ retryMs: 200 });
+    await cut();
+    wire.state.tries = 0;
+    const waiting = ["a", "b", "c", "d", "e", "f"].map((text) => note(text));
+    await pause(1_100);
+    // About one each 200 ms, for all six.
+    expect(wire.state.tries).toBeGreaterThan(1);
+    expect(wire.state.tries).toBeLessThan(8);
+    wire.mend();
+    for (const answer of await Promise.all(waiting)) expect(answer.isError).toBe(false);
+    expect(notes()).toHaveLength(6);
+  });
+
+  it("are refused once they have waited long enough, and aren't made later", async () => {
+    const { wire, note, notes, cut } = await working({ callMs: 500 });
+    await cut();
+    const startedAt = Date.now();
+    const refused = await note("too late");
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(450);
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(/^UNAVAILABLE: .* can't be reached from .* since .*This call wasn't sent/);
+    wire.mend();
+    expect((await note("again")).isError).toBe(false);
+    expect(notes()).toEqual(["again"]);
+  });
+
+  it("wait for one try alone once the outage is long, and a call that finds Cortex back is made", async () => {
+    const { wire, note, notes, cut, outward } = await working({ outageMs: 300, lateEveryMs: 400 });
+    await cut();
+    await pause(350);
+    wire.state.tries = 0;
+    const startedAt = Date.now();
+    for (const answer of await Promise.all([note("a"), note("b")])) expect(answer.isError).toBe(true);
+    expect((await note("c")).isError).toBe(true);
+    expect(wire.state.tries).toBe(1);
+    // Far less than the 45 seconds of a short outage.
+    expect(Date.now() - startedAt).toBeLessThan(5_000);
+    wire.mend();
+    await pause(400);
+    expect(outward.status().state).toBe("waiting");
+    expect((await note("back")).isError).toBe(false);
+    expect(notes()).toEqual(["back"]);
+  });
+
+  it("aren't made twice when the answer is lost: the agent is told to look", async () => {
+    const { wire, note, notes, outward } = await working();
+    // The ask before it, for which board it is, is answered.
+    const ask = outward.ask.bind(outward);
+    vi.spyOn(outward, "ask").mockImplementation((...args: Parameters<typeof ask>) => {
+      if (args[1] === "callTool") wire.state.deaf = true;
+      return ask(...args);
+    });
+    const lost = note("once");
+    await until(() => expect(notes()).toEqual(["once"]));
+    wire.cut();
+    wire.mend();
+    expect(await lost).toMatchObject({ isError: true, text: expect.stringMatching(/^UNAVAILABLE: .* may have been/) });
+    vi.restoreAllMocks();
+    expect((await note("after")).isError).toBe(false);
+    expect(notes()).toEqual(["once", "after"]);
+  });
+
+  it("are made again when the answer is lost and a second time changes nothing", async () => {
+    const { wire, call, task, ctx, outward } = await working();
+    const ask = outward.ask.bind(outward);
+    for (const [name, args] of [
+      ["get_task", { task: task.id }],
+      ["link", { task: task.id, value: "https://example.com/spec", label: "Spec" }],
+    ] as const) {
+      let sent = 0;
+      const spy = vi.spyOn(outward, "ask").mockImplementation((...given: Parameters<typeof ask>) => {
+        const answer = ask(...given);
+        // The first is sent, and the line goes before its answer.
+        if (given[1] === "callTool" && ++sent === 1) {
+          wire.state.deaf = true;
+          setTimeout(() => {
+            wire.cut();
+            wire.mend();
+          }, 200);
+        }
+        return answer;
+      });
+      expect(await call(name, args)).toMatchObject({ isError: false });
+      expect(sent).toBe(2);
+      spy.mockRestore();
+    }
+    expect(
+      ctx()
+        .services.tasks.detail(task.id)
+        .links.filter((l) => l.label === "Spec"),
+    ).toHaveLength(1);
+  });
+
+  it("are held for an agent of one of Sail's runs too", async () => {
+    const { runner, wire, task, call, cut } = await working({ callMs: 1_000 });
+    const project = runner.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const { token } = runner.integrations.runTools.tokens.mint(
+      "run-1",
+      { board: { tools: ["get_task"], projectId: project.id, actor: "orchestrate", onServer: true } },
+      60_000,
+    );
+    const read = () => call("get_task", { task: task.id }, undefined, token);
+    await cut();
+    expect((await read()).text).toMatch(/^UNAVAILABLE: .*This call wasn't sent/);
+    const held = read();
+    await pause(100);
+    wire.mend();
+    // Cortex got it, which knows no such run.
+    expect((await held).text).toMatch(/^CONFLICT: /);
+  });
+
+  it("aren't made once the agent cancels them or hangs up", async () => {
+    const { wire, note, notes, cut } = await working();
+    await cut();
+    const hangUp = new AbortController();
+    const left = note("hung up", hangUp.signal);
+    const cancelled = note("cancelled");
+    const kept = note("kept");
+    left.catch(() => {});
+    await pause(200);
+    hangUp.abort();
+    await cancelled.cancel();
+    // Answered at once, for whoever still reads it.
+    expect(await cancelled).toMatchObject({ isError: true });
+    await pause(100);
+    wire.mend();
+    expect((await kept).isError).toBe(false);
+    expect((await note("last")).isError).toBe(false);
+    expect(notes()).toEqual(["kept", "last"]);
+  });
+});

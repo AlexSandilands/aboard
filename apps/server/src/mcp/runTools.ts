@@ -12,8 +12,9 @@ import { TASK_SESSION_NOTE_MAX, TASK_SESSION_REQUEST_TTL_MS } from "../services/
 import { registerHostSlice } from "./hostTools.ts";
 import { registerResultTool } from "./resultTool.ts";
 import { registerWorkspaceTools } from "./workspaceTools.ts";
-import { guardRunnerTools } from "./runnerTools.ts";
+import { guardRunnerTools, isRepeatable } from "./runnerTools.ts";
 import { registerBoardTools } from "./server.ts";
+import { CortexUnreachableError, unanswered } from "../fleet/runner/cortexLink.ts";
 import { errorResult, run, taskField, textResult, type ToolContext } from "./shared.ts";
 import { messageOf } from "../integrations/util.ts";
 import type { MachineCodeState } from "../fleet/cortex/remoteWork.ts";
@@ -544,13 +545,16 @@ function askingServer(server: McpServer, grant: RunGrant, app: AppContext): void
     register(name, config, async (args: Record<string, unknown>) => {
       try {
         const asked = { runId: grant.runId, name, arguments: args ?? {} };
-        const reply = CallToolReply.parse(await bridge.request("callRunTool", asked));
+        const reply = CallToolReply.parse(
+          await bridge.requestHeld("callRunTool", asked, { repeat: name === MACHINE_STATUS || isRepeatable(name) }),
+        );
         return reply.isError ? errorResult(reply.text) : textResult(reply.text);
       } catch (error) {
-        // The answer may be what was lost, not the call.
-        return errorResult(
-          `CONFLICT: ${messageOf(error)}. If ${name} changes anything, read the task again before you repeat it.`,
-        );
+        const cortex = app.runner?.cortex();
+        if (cortex && error instanceof CortexUnreachableError) {
+          return errorResult(unanswered(cortex, app.services.settings.get().machineName, error));
+        }
+        return errorResult(`CONFLICT: ${messageOf(error)}`);
       }
     })) as typeof server.registerTool;
 }

@@ -2738,18 +2738,44 @@ way:
   it ran on ([sessions, usage and transcripts](#sessions-usage-and-transcripts)). `start_review` goes on: Cortex
   opens rounds for a task that runs on a machine.
 - A task the agent creates is Cortex's from the start, with Cortex's number.
-- While the machine works for no Cortex, or Cortex can't be reached, the call answers `UNAVAILABLE` with Cortex's
-  address and since when, and nothing is queued (`cortexLink.ts`). An ask that was sent and then lost its socket or ran
-  out of time (`sent` on `CortexUnreachableError`) answers `UNAVAILABLE` saying the call may have been made
-  (`answerLost`), so the agent reads again before it repeats a write. A refusal from Cortex comes back as Cortex worded
-  it.
+- While the machine works for no Cortex, or Cortex stays away longer than [a short outage](#a-short-outage), the call
+  answers `UNAVAILABLE` with Cortex's address and since when, and nothing is queued (`cortexLink.ts`). An ask that was
+  sent and then lost its socket or ran out of time (`sent` on `CortexUnreachableError`) answers `UNAVAILABLE` saying the
+  call may have been made (`answerLost`), so the agent reads again before it repeats a write. A refusal from Cortex
+  comes back as Cortex worded it.
 
 The server instructions end with `PASS_THROUGH_INSTRUCTIONS`, which says all this.
+
+### A short outage
+
+An agent's call waits while Cortex restarts or updates, and is made once Cortex is back (`askHeld` in
+`fleet/runner/heldAsk.ts`, `ready` in `outward.ts`). The same goes for the question which board a call is for, and for
+the tools of a run Cortex sent.
+
+- **Not sent yet:** the call is held, and the runner tries to reconnect every 1.5 seconds instead of at its usual, ever
+  longer intervals. All held calls share those tries, and go out in the order they came.
+- **Sent, and the answer lost:** never sent again, as a note or a task would be made twice. Only the reads (`READ_TOOLS`)
+  and `link`, which change nothing the second time, are asked once more.
+- **At most 45 seconds**, counted from when the agent made the call, whatever it asks on the way. Codex gives a tool
+  call 60 seconds unless the user sets more, Claude Code gives an HTTP server 60 to begin its answer, and Antigravity
+  gives 180. The answer itself is waited for until 55 seconds, so an agent hears that it was lost before it gives up;
+  the tools that may take minutes on Cortex (`LONG_TOOLS`) keep their own limit.
+- **Only while Cortex has been away for under two minutes.** Later a call waits for one try, 3 seconds at most, and calls
+  within 10 seconds of that try are refused at once.
+- **Not once the agent has stopped waiting:** it hung up, or sent `notifications/cancelled`. The server has no sessions,
+  so a cancelled call is known by its id and its client's name, and is left alone when two calls match.
+- Not waited for: a Cortex that turned this machine's credential down or speaks another protocol. Connecting the
+  machine to another Cortex ends every wait.
+
+What the runner asks for its own work (`ask`) still fails at once, as that work has retries of its own. Agents on the
+computer Cortex itself runs on aren't covered: their runner is inside Cortex and restarts with it, so their calls fail
+to connect until it is back.
 
 ### Asking the board
 
 A runner asks Cortex over its connection (`fleet/runner/bridgeChannel.ts`), at once
-([Cortex takes asks](#a-machine-that-connects-by-itself)); while it can't, the question fails at once. The same module
+([Cortex takes asks](#a-machine-that-connects-by-itself)); while it can't, the question fails at once, unless it is an
+agent's ([a short outage](#a-short-outage)). The same module
 wakes Cortex's open read of the change log when an entry is appended.
 
 An agent of a run Cortex sent (Orchestrate's look over a project, a custom automation) asks this way too. Its run tools

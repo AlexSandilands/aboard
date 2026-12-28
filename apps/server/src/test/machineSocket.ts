@@ -223,6 +223,8 @@ export function machineLine(
         url: "https://cortex.test",
         board: last.board,
         downSince: () => downSince,
+        // The test connects it when it wants to: nothing is waited for.
+        ready: () => Promise.resolve(socket !== null && welcomed?.asks === true),
         choosesBoard: () => (socket && welcomed?.asks ? welcomed.choosesBoard : null),
         epoch: () => (socket ? (welcomed?.epoch ?? null) : null),
         ask(method, params) {

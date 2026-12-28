@@ -35,6 +35,12 @@ export interface CortexLink {
    * `CortexUnreachableError` while it can't be reached or doesn't answer in time.
    */
   ask(method: string, params: unknown, timeoutMs?: number): Promise<unknown>;
+  /**
+   * Resolves true once Cortex can be asked: at once while the connection is up, else when it is back, which this has the
+   * runner try sooner. False when it isn't worth waiting for any longer: too long since `startedAt` or since the
+   * connection went down, `signal` aborted, or a refusal that waiting doesn't change. For agents' calls (`askHeld`).
+   */
+  ready(startedAt: number, signal?: AbortSignal): Promise<boolean>;
   /** Whether Cortex answers which board a call is for (`chooseBoard`): not one of before it. Null while it is down. */
   choosesBoard(): boolean | null;
   /**
@@ -48,7 +54,7 @@ export interface CortexLink {
  * What an agent is told when a call went to Cortex and its answer never came back: it may have been made, so repeating
  * a write could make it twice.
  */
-export function answerLost(link: Pick<CortexLink, "url" | "board">, error: CortexUnreachableError): string {
+function answerLost(link: Pick<CortexLink, "url" | "board">, error: CortexUnreachableError): string {
   return (
     `UNAVAILABLE: ${link.board.name} at ${link.url} got this call, but its answer was lost (${error.message}), so it may ` +
     "have been made. Read what it changes again (get_task, list_tasks) before you repeat it, so nothing is made twice."
@@ -56,7 +62,7 @@ export function answerLost(link: Pick<CortexLink, "url" | "board">, error: Corte
 }
 
 /**
- * What an agent is told while Cortex can't be reached: a call made now is refused, nothing is queued, and what to do.
+ * What an agent is told while Cortex can't be reached: the call wasn't sent, nothing is queued, and what to do.
  * `machine` is this machine's name.
  */
 export function unavailable(link: Pick<CortexLink, "url" | "board" | "downSince">, machine: string): string {
@@ -64,7 +70,17 @@ export function unavailable(link: Pick<CortexLink, "url" | "board" | "downSince"
   const when = since ? ` since ${since.toISOString().replace(/\.\d+Z$/, "Z")}` : "";
   return (
     `UNAVAILABLE: ${link.board.name} at ${link.url} can't be reached from ${machine}${when}, so nothing on the board can ` +
-    "be read or changed from here right now, and nothing is queued. Keep working on the code if you can, and try the " +
-    "call again in a minute; if it keeps failing, tell the user."
+    "be read or changed from here right now. This call wasn't sent and nothing is queued. Keep working on the code if " +
+    "you can, and try the call again in a minute; if it keeps failing, tell the user."
   );
+}
+
+/** What an agent is told of a call that Cortex didn't answer: whether it may have been made. */
+export function unanswered(
+  link: Pick<CortexLink, "url" | "board" | "downSince">,
+  machine: string,
+  error: CortexUnreachableError,
+): string {
+  // Sent and not answered: it may have been made, so the agent looks before it makes it again.
+  return error.sent ? answerLost(link, error) : unavailable(link, machine);
 }
