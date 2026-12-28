@@ -349,9 +349,11 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
   await hand.settle(300);
   const large = await circle();
   hand.cut(small, large);
-  const map = (await page.locator(".cortex-stage").boundingBox())!;
-  const all = around(large, Math.min(map.width, map.height / HEIGHT), map);
-  hand.look(all, 1200);
+  const allAround = async (cortex: Point) => {
+    const map = (await page.locator(".cortex-stage").boundingBox())!;
+    return around(cortex, Math.min(map.width, map.height / HEIGHT), map);
+  };
+  hand.look(await allAround(large), 1200);
   await hand.glide({ x: 1330, y: 520 }, 900);
   await hand.wait(900);
 
@@ -367,7 +369,8 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
   }
   if (crowded.y === large.y) throw new Error("the machines did not join the map");
   hand.cut(large, crowded);
-  hand.look(all, 1400);
+  // The window's bar is taller now that it has a search in it.
+  hand.look(await allAround(crowded), 1400);
   await hand.wait(3700);
   await page.context().close();
   return hand.take;
