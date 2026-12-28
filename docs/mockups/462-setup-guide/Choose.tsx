@@ -48,7 +48,7 @@ export function Choose() {
           reviewed and fixed.
         </Card>
       </div>
-      {/* Asked here, not at the backup: once a project is added, the empty first board no longer makes way. */}
+      {/* Asked here as well as on Backups: once a project is added, the empty first board no longer makes way. */}
       <div className="mt-4 flex min-h-8 items-center gap-2 text-sm text-muted-foreground">
         {mock.boards.length > 0 ? (
           <>

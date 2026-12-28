@@ -535,7 +535,7 @@ function BackupStep() {
         id="backup"
         title="Your boards are backed up"
         line="Every board is saved again each hour. You can go back to any earlier day in Settings."
-        primary={{ label: "Continue", onClick: () => goOn("backup", "done") }}
+        primary={{ label: bringing ? "Continue" : "Done", onClick: () => goOn("backup", "done") }}
       >
         <SettingsGroup>
           <SettingsRow

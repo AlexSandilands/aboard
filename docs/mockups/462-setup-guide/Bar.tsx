@@ -11,7 +11,7 @@ const SOME_SKIPPED: Partial<Mock> = {
   projects: ["storefront"],
   connected: BOTH,
   autos: autosOf("hands_off"),
-  marks: { agents: "done", github: "skipped", project: "done", sail: "done", backup: "skipped" },
+  marks: { agents: "done", github: "skipped", project: "done", sail: "done" },
 };
 const someSkipped = (): Partial<Mock> => ({
   ...SOME_SKIPPED,
@@ -42,8 +42,7 @@ const JUMPS: Record<string, { label: string; to: () => Partial<Mock> }> = {
       connected: BOTH,
       facts: { ...useMock.getState().facts, agents: true },
       projects: ["storefront"],
-      marks: { agents: "done", github: "done", project: "done", backup: "done" },
-      repository: "github.com/robin-hale/board-backup",
+      marks: { agents: "done", github: "done", project: "done" },
       guide: { at: "end" },
     }),
   },

@@ -89,11 +89,12 @@ const { getState: get, setState: set } = useMock;
 /** The steps a path has here, in order. GitHub drops out where `gh` was signed in before the guide got there. */
 export function stepsOf({ path, facts, marks }: Pick<Mock, "path" | "facts" | "marks">): StepId[] {
   const github = facts.gh && !marks.github ? [] : (["github"] as const);
-  return ["agents", ...github, "project", ...(path === "sail" ? (["sail"] as const) : []), "backup"];
+  return ["agents", ...github, "project", ...(path === "sail" ? (["sail"] as const) : [])];
 }
 
-/** What Settings marks: the chosen path's steps that aren't done, less the ones the user silenced. */
-export const missing = (m: Mock): StepId[] => stepsOf(m).filter((id) => m.marks[id] !== "done" && !m.quiet[id]);
+/** What Settings marks: the chosen path's steps that aren't done, less the ones the user silenced. The board works
+ * without a backup, so the guide has no step for it and only the mark reminds of it. */
+export const missing = (m: Mock): StepId[] => [...stepsOf(m), "backup" as const].filter((id) => m.marks[id] !== "done" && !m.quiet[id]);
 
 export const PAGE_OF: Record<StepId, PageId> = {
   agents: "providers",

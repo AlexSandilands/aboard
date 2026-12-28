@@ -64,6 +64,8 @@ export function GuideWindow({ at }: { at: "choose" | StepId | "end" }) {
 function Progress({ mock, at }: { mock: Mock; at: "choose" | StepId | "end" }) {
   if (at === "choose" || mock.path === null) return <span className="text-xs font-medium text-muted-foreground">Setup</span>;
   const steps = stepsOf(mock);
+  // Bringing old boards back is opened from the first question, and isn't one of the steps.
+  if (at !== "end" && !steps.includes(at)) return <span className="text-xs font-medium text-muted-foreground">{STEPS[at].name}</span>;
   const now = at === "end" ? steps.length : steps.indexOf(at);
   return (
     <div className="flex items-center gap-3">

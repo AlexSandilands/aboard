@@ -290,9 +290,9 @@ function GuideRow({ mock }: { mock: Mock }) {
         title="Setup guide"
         description={
           !started
-            ? "A few short steps, from connecting your agents to backing up your boards."
+            ? "A few short steps, from connecting your agents to your first task."
             : left.length === 0
-              ? "Everything is set up. Open it to change how you use the board."
+              ? "Every step is done. Open it to change how you use the board."
               : `Still to do: ${left.map((id) => STEPS[id].name).join(", ")}.`
         }
         status={

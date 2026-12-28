@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { CommandSnippet, SettingsGroup, SettingsRow, StatusDot } from "~/components/settings/shell/settingsLayout";
 import { Button } from "~/components/ui/button";
 import { repositoryOf } from "./boards";
-import { missing, type Mock, openStep, setMock, stepsOf, useMock } from "./state";
+import { type Mock, openStep, setMock, stepsOf, useMock } from "./state";
 import { AGENTS, STEPS } from "./steps";
 
 /** What to paste first. Only Hands-off starts work, so only there is a flag any use. */
@@ -125,7 +125,7 @@ export function End() {
         className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 px-5 py-3.5 sm:px-8"
       >
         <span className="min-w-0 text-xs text-muted-foreground">
-          {missing(mock).length === 0 ? "This guide is in Settings if you need it again." : ""}
+          {skipped.length === 0 ? "This guide is in Settings if you need it again." : ""}
         </span>
         <Button onClick={close}>Go to the board</Button>
       </footer>
