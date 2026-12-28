@@ -165,7 +165,8 @@ only the tasks that came is what keeps the old copy. A move one of whose boards 
 it. A move that is refused or undone as it runs
 deletes the new board it made, while nothing is on it, so trying again with the same name works. A task purged on
 the new board before a stopped move is finished gets no pointer on the old one: there is nothing left to lead to. One that
-moved on to a third board before then did arrive: it is taken off the old board, whose pointer leads through the new one.
+moved on to a third board before then did arrive: it is taken off the old board, whose pointer leads through the new one. While
+a board it may have moved on to isn't open, the move waits, locked.
 
 ### Machines
 

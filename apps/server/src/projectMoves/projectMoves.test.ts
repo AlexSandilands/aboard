@@ -1567,6 +1567,31 @@ describe("a move the server stopped in", () => {
     TIMEOUT.timeout,
   );
 
+  for (const titles of [[], ["One", "Two"]]) {
+    it(
+      `finishes a stopped move whose project, with ${titles.length} tasks, has moved on to a third board since`,
+      async () => {
+        const s = await cortexHere(quiet);
+        const main = s.host.defaultId();
+        const [personal, third] = [(await s.add("Personal")).id, (await s.add("Third")).id];
+        const A = ctxOf(s, main);
+        const project = A.services.projects.create({ title: "App" });
+        for (const title of titles) A.services.tasks.create({ projectId: project.id, title });
+        A.db.exec("CREATE TRIGGER stuck BEFORE DELETE ON projects BEGIN SELECT RAISE(ABORT, 'disk is full'); END");
+        expect((await move(s, main, { projectId: project.id, to: { board: personal } })).status).toBe(500);
+        A.db.exec("DROP TRIGGER stuck");
+        await moved(s, personal, { projectId: project.id, to: { board: third } });
+
+        const again = await s.restart(quiet);
+        const on = (sql: string) => [main, personal, third].map((id) => count(ctxOf(again, id).db, sql, project.id));
+        expect(on("SELECT count(*) AS n FROM projects WHERE id = ?")).toEqual([0, 0, 1]);
+        expect(on("SELECT count(*) AS n FROM tasks WHERE project_id = ?")).toEqual([0, 0, titles.length]);
+        expect(again.host.store.projectMoves.open()).toEqual([]);
+      },
+      TIMEOUT.timeout,
+    );
+  }
+
   it(
     "keeps the old board's copy locked while a stopped move waits for the other board, and loses nothing",
     async () => {

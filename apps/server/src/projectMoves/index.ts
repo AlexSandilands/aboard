@@ -875,20 +875,29 @@ export function createProjectMoves(
         to.prepare(`SELECT id, number, number_prefix FROM tasks WHERE id ${IN}`).all(JSON.stringify(taskIds)) as Row[]
       ).map((t) => [String(t.id), { prefix: String(t.number_prefix), number: Number(t.number), movedFrom: null }]),
     );
+    // Every other board is looked at, but not the one it leaves, whose copy is what this move is about.
+    const others = host.all().filter((b) => b.id !== move.fromBoard && b.id !== move.toBoard);
     for (const id of taskIds) {
-      if (numbers.has(id)) continue;
-      const wentOn = whereIs(move.toBoard, id);
+      const wentOn = numbers.has(id) ? null : pointerOf(to, id);
       if (!wentOn) continue;
-      // Not the copy this move is about, still on the board it leaves.
-      if (wentOn.now && wentOn.now.boardId !== move.fromBoard) {
-        const { numberPrefix: prefix, number } = wentOn.pointer;
-        numbers.set(id, { prefix, number, movedFrom: null });
-      } else if (wentOn.unreadable) {
+      const dbs = others.map((b) => host.moving.contextOf(b.id)?.db);
+      if (dbs.some((db) => db?.prepare("SELECT 1 FROM tasks WHERE id = ?").get(id) !== undefined)) {
+        numbers.set(id, { prefix: wentOn.numberPrefix, number: wentOn.number, movedFrom: null });
+      } else if (dbs.includes(undefined)) {
         throw new AppError("CONFLICT", "a board some of its tasks may have moved on to isn't open");
       }
     }
     return numbers;
   };
+
+  /** Whether the whole project of a stopped move has moved on from the board it went to since. */
+  const projectWentOn = (to: Db, { id, projectId }: { id: string; projectId: string }): boolean =>
+    to
+      .prepare(
+        `SELECT 1 FROM project_moves WHERE side = 'out' AND project_id = ? AND task_ids_json IS NULL
+           AND at >= (SELECT at FROM project_moves WHERE id = ? AND side = 'in')`,
+      )
+      .get(projectId, id) !== undefined;
 
   const recover = () => {
     for (const move of host.store.projectMoves.open()) {
@@ -955,7 +964,9 @@ export function createProjectMoves(
           numbers.size > 0 ||
           (!picked &&
             move.intoProjectId === null &&
-            to.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(move.projectId) !== undefined);
+            (to.db.prepare("SELECT 1 FROM projects WHERE id = ?").get(move.projectId) !== undefined ||
+              // With no tasks, only the record of its next move says that it was there and went on.
+              (moved.length === 0 && projectWentOn(to.db, move))));
         const arrived = came && (left || there);
         if (!arrived) {
           // It never committed there, or its copy there was deleted: the project is whole where it was.

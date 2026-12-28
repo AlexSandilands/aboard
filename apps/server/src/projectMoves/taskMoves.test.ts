@@ -545,6 +545,35 @@ describe("a task move the server stopped in", () => {
   }
 
   it(
+    "waits, locked, while a board its tasks may have moved on to isn't open, and finishes once it is",
+    async () => {
+      const { s, main, personal, A, B, there, task } = await twoBoards();
+      const third = await s.add("Third");
+      const general = ctxOf(s, third.id).services.projects.general().id;
+      A.db.exec("CREATE TRIGGER stuck BEFORE DELETE ON tasks BEGIN SELECT RAISE(ABORT, 'disk is full'); END");
+      expect((await move(s, main, { taskIds: [task.id], board: personal })).status).toBe(500);
+      A.db.exec("DROP TRIGGER stuck");
+      ageLinks(B.db);
+      await moved(s, personal, { taskIds: [task.id], board: third.id, into: { [there.id]: general } });
+      await s.stop();
+      const file = join(third.folder, "data.sqlite");
+      renameSync(file, `${file}.away`);
+
+      const waiting = await boardsServer(s.config, quiet);
+      expect(waiting.host.store.projectMoves.open()).toHaveLength(1);
+      expect(ctxOf(waiting, main).services.projects.taskLockedForMove(task.id)).toMatch(/being moved to "Personal"/);
+      await waiting.stop();
+      renameSync(`${file}.away`, file);
+
+      const again = await boardsServer(s.config, quiet);
+      expect([main, personal, third.id].map((id) => has(ctxOf(again, id), task.id))).toEqual([false, false, true]);
+      expect(again.host.store.projectMoves.open()).toEqual([]);
+      expect(again.host.projectMoves.whereIs(main, task.id)?.now?.boardId).toBe(third.id);
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
     "is undone when its tasks were deleted for good on the other board, which keeps them here",
     async () => {
       const { s, main, personal, B, task } = await twoBoards(crashing("loaded"));
