@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import defaultThemePaint from "./defaultThemePaint.json";
 import { applyThemePalette } from "./applyTheme";
+import { sailFire } from "./sailFire";
 import { GROVE_THEME, OCEAN_THEME, T3_CODE_LIGHT_THEME_COLORS, type ThemeDefinition } from "./palettes";
 import {
   buildPaintSnapshot,
@@ -259,7 +260,8 @@ describe("applyThemePalette", () => {
     applyThemePalette(root, active);
     expect(dataset.themeId).toBe("ocean");
     expect(props.get("--app-theme-accent")).toBe(OCEAN_THEME.colors.accent);
-    expect(props.size).toBe(Object.keys(OCEAN_THEME.colors).length);
+    expect(props.get("--sail-fire")).toBe(sailFire(OCEAN_THEME.colors));
+    expect(props.size).toBe(Object.keys(OCEAN_THEME.colors).length + 1);
 
     applyThemePalette(root, null);
     expect(dataset.themeId).toBeUndefined();

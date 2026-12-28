@@ -916,6 +916,8 @@ html:active-view-transition-type(sidebar-open, sidebar-close)::view-transition-o
   --card-foreground: var(--color-zinc-800);
   --popover: var(--color-white);
   --popover-foreground: var(--color-zinc-800);
+  /* The fire of a card's lit Sail icon; a theme sets its own (theme/sailFire.ts). */
+  --sail-fire: var(--color-orange-500);
   --primary: oklch(0.488 0.217 264);
   --primary-foreground: var(--color-white);
   --secondary: var(--color-zinc-50);
