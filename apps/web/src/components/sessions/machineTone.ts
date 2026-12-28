@@ -35,8 +35,19 @@ const NO_COLOR: MachineTone = {
   ran: "text-violet-700/60 dark:text-violet-300/60",
 };
 
-export const machineTone = (hue: number | null | undefined): MachineTone =>
-  hue === null || hue === undefined ? NO_COLOR : { ...MACHINE_TONE, style: { "--machine-hue": hue } as CSSProperties };
+/** What isn't a machine of the board's, or can't be told yet because the machines haven't loaded: no colour is claimed. */
+const NEUTRAL: MachineTone = {
+  outline: "shadow-border",
+  fill: "bg-secondary",
+  ink: "text-secondary-foreground",
+  ran: "text-muted-foreground",
+};
+
+/** `hue` null is a machine the board doesn't have (violet), undefined one it can't tell the colour of (neutral). */
+export function machineTone(hue: number | null | undefined): MachineTone {
+  if (hue === undefined) return NEUTRAL;
+  return hue === null ? NO_COLOR : { ...MACHINE_TONE, style: { "--machine-hue": hue } as CSSProperties };
+}
 
 /**
  * The colour of a machine that something names: by its id, or by its name alone where that is all that was kept (a usage

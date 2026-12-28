@@ -31,7 +31,7 @@ import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, Me
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
-import { useCheckMachine, useMachineProjects, useFleet, useProjectCheckouts } from "~/state/fleet";
+import { useCheckMachine, useFleet, useFleetLoaded, useMachineProjects, useProjectCheckouts } from "~/state/fleet";
 import { useHandOver, usePullBack, useReassign, useSetRunOn } from "~/state/mutations";
 import { useConnection, useReadOnly } from "~/state/connection";
 import { useBoardProject, useMachinePickPreview, useTaskActiveRun } from "~/state/queries";
@@ -842,11 +842,14 @@ export function EpicRunOnChip({ task }: { task: RunOnTask }) {
  */
 export function MachineNumber({ task, placement }: { task: RunOnTask; placement: Placement }) {
   const number = taskLabel(task);
+  const loaded = useFleetLoaded();
   if (placement.state === "here" || placement.state === "any") {
     return <span className="shrink-0 font-mono tabular-nums text-muted-foreground/70">{number}</span>;
   }
   const { letter, rest } = machineNumberParts(task, placement);
-  const tone = machineTone(placement.state === "ran" ? placement.color : placement.machine?.color);
+  const color = placement.state === "ran" ? placement.color : placement.machine?.color;
+  // No machine to take the colour from: it was removed, or the machines haven't loaded.
+  const tone = machineTone(color ?? (loaded ? null : undefined));
   if (placement.state === "ran") {
     return (
       <span

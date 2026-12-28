@@ -544,7 +544,8 @@ which machine has its task. It is a hue, 0 to 359, and the theme sets the rest.
 - **It shows** on [a card's number](board-layout.md#where-a-task-runs-on-the-card-and-panel) and on the "on Engine" label of
   sessions, threads, Sail runs and usage (`MachineLabel`). A usage row keeps only the machine's name, so it is found by that,
   if only one machine has it.
-- **Violet** stands for a machine the board no longer has. The map stays in one colour, so what needs attention stands out.
+- **Violet** stands for a machine the board no longer has. **Neutral** is what is no machine of the board's ("on This
+  machine"), and any machine's mark until the machines have loaded. The map stays in one colour, so what needs attention stands out.
 
 #### The large map
 

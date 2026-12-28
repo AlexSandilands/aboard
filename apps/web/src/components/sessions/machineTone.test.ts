@@ -40,8 +40,12 @@ describe("a machine's colour", () => {
     expect(low).toEqual([]);
   });
 
+  it("is neutral while it can't be told, so nothing reads as a removed machine", () => {
+    expect(machineTone(undefined).style).toBeUndefined();
+    expect(Object.values(machineTone(undefined)).join(" ")).not.toMatch(/violet|machine-hue/);
+  });
+
   it("is violet, with no hue set, for a machine without one", () => {
-    expect(machineTone(null)).toEqual(machineTone(undefined));
     expect(machineTone(null).style).toBeUndefined();
     expect(machineTone(null).ink).toContain("violet");
     // 0 is a hue.
