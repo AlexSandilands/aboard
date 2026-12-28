@@ -80,14 +80,9 @@ export function useFleetSelect<T>(select: (machines: readonly Machine[]) => T): 
 /** Whether the list of machines is there, so one that isn't on it was removed. */
 export const useFleetLoaded = (): boolean => useQuery({ ...fleetQuery, select: () => true }).data ?? false;
 
-/**
- * A machine's colour for `machineTone` (`machineColorOf`); undefined until the machines have loaded, and for `machineId`
- * null, which is no machine of the board's.
- */
-export function useMachineColor(named: NamedMachine): number | null | undefined {
-  const { data } = useQuery({ ...fleetQuery, select: ({ machines }) => machineColorOf(machines, named) });
-  return named.machineId === null ? undefined : data;
-}
+/** A machine's colour for `machineTone` (`machineColorOf`); undefined until the machines have loaded. */
+export const useMachineColor = (named: NamedMachine): number | null | undefined =>
+  useQuery({ ...fleetQuery, select: ({ machines }) => machineColorOf(machines, named) }).data;
 
 /**
  * Whether T3 Code is ready for the board's model pickers: the board has no T3 Code of its own, so it is when a connected

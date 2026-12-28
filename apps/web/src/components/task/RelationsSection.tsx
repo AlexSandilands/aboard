@@ -1,6 +1,6 @@
 import { taskLabel, TASK_STATUSES, type TaskDetail, type TaskRelation, type TaskSummary } from "@repo/contracts";
-import { PlusIcon, XIcon } from "lucide-react";
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { CircleCheckIcon, CircleDashedIcon, CircleDotIcon, CircleIcon, PlusIcon, XIcon } from "lucide-react";
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { matchesTaskSearch } from "~/components/board/board.logic";
 import { useOpenTask } from "~/components/board/boardNavigation";
@@ -11,8 +11,8 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { cn } from "~/lib/utils";
 import { useUpdateTask } from "~/state/mutations";
 import { useBoardSelect } from "~/state/queries";
+import { OneRow, PartHeading } from "~/components/shared/OneRow";
 import { PanelControl } from "./PanelControl";
-import { RelationsSummary } from "./SectionSummaries";
 import { TaskSection } from "./TaskSection";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 
@@ -20,6 +20,13 @@ const STATUS_LABEL = Object.fromEntries(TASK_STATUSES.map((s) => [s.value, s.lab
   TaskSummary["status"],
   string
 >;
+const RELATION_ICON: Record<TaskSummary["status"], ReactNode> = {
+  backlog: <CircleDashedIcon />,
+  planned: <CircleIcon />,
+  in_progress: <CircleDotIcon />,
+  review: <CircleDotIcon />,
+  done: <CircleCheckIcon />,
+};
 /** The picker lists this many matches; typing narrows them. */
 const PICKER_LIMIT = 30;
 
@@ -33,17 +40,13 @@ export function RelationsSection({ task }: { task: TaskDetail }) {
   const openTask = useOpenTask();
   // Archived tasks aren't on the board, but a relation to one still stands and can be removed.
   return (
-    <TaskSection
-      title="Relations"
-      summary={(task.blockedBy.length > 0 || task.blocks.length > 0) && <RelationsSummary task={task} />}
-    >
-      <div className="flex flex-col gap-2 px-1.5">
+    <TaskSection title="Relations">
+      <div>
         <RelationGroup
           title="Blocked by"
           side="blockers"
           task={task}
           relations={task.blockedBy}
-          emptyText="Nothing blocks this task."
           onOpen={(id) => void openTask(id)}
           onAdd={(id) => update({ id: task.id, addBlockedBy: [id] })}
           onRemove={(id) => update({ id: task.id, removeBlockedBy: [id] })}
@@ -53,7 +56,6 @@ export function RelationsSection({ task }: { task: TaskDetail }) {
           side="dependents"
           task={task}
           relations={task.blocks}
-          emptyText="This task doesn't hold anything up."
           onOpen={(id) => void openTask(id)}
           onAdd={(id) => update({ id, addBlockedBy: [task.id] })}
           onRemove={(id) => update({ id, removeBlockedBy: [task.id] })}
@@ -68,7 +70,6 @@ function RelationGroup({
   side,
   task,
   relations,
-  emptyText,
   onOpen,
   onAdd,
   onRemove,
@@ -77,69 +78,55 @@ function RelationGroup({
   side: EdgeSide;
   task: TaskDetail;
   relations: ReadonlyArray<TaskRelation>;
-  emptyText: string;
   onOpen: (id: string) => void;
   onAdd: (id: string) => void;
   onRemove: (id: string) => void;
 }) {
   return (
     <section aria-label={title}>
-      <div className="flex min-h-7 items-center justify-between gap-2">
-        <h4 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-          {title} <span className="tabular-nums text-muted-foreground/70">{relations.length}</span>
-        </h4>
-        <EditingControls>
-          <AddRelationPopover task={task} side={side} onAdd={onAdd} />
-        </EditingControls>
-      </div>
-      {relations.length === 0 ? (
-        <p className="px-1.5 pb-1 text-xs text-muted-foreground">{emptyText}</p>
-      ) : (
-        <ul className="flex flex-col">
-          {relations.map((relation) => (
-            <RelationRow key={relation.id} relation={relation} onOpen={onOpen} onRemove={onRemove} />
-          ))}
-        </ul>
-      )}
+      <PartHeading
+        first={side === "blockers"}
+        title={title}
+        count={relations.length || undefined}
+        end={
+          <span className="-me-1.5 flex shrink-0 items-center gap-1.5">
+            {relations.length === 0 ? "Nothing" : null}
+            <EditingControls>
+              <AddRelationPopover task={task} side={side} onAdd={onAdd} />
+            </EditingControls>
+          </span>
+        }
+      />
+      <ul>
+        {relations.map((relation) => (
+          <li key={relation.id}>
+            <OneRow
+              icon={RELATION_ICON[relation.status]}
+              target={{ onClick: () => onOpen(relation.id) }}
+              name={
+                <span className={cn("block truncate", relation.archived && "text-muted-foreground")}>
+                  <span className="pe-1.5 text-muted-foreground tabular-nums">{taskLabel(relation)}</span>
+                  {relation.title}
+                </span>
+              }
+              end={`${STATUS_LABEL[relation.status]}${relation.archived ? " · archived" : ""}`}
+              menu={
+                <EditingControls>
+                  <Button
+                    variant="ghost-muted"
+                    size="icon-xs"
+                    aria-label={`Remove ${taskLabel(relation)} ${relation.title}`}
+                    onClick={() => onRemove(relation.id)}
+                  >
+                    <XIcon />
+                  </Button>
+                </EditingControls>
+              }
+            />
+          </li>
+        ))}
+      </ul>
     </section>
-  );
-}
-
-function RelationRow({
-  relation,
-  onOpen,
-  onRemove,
-}: {
-  relation: TaskRelation;
-  onOpen: (id: string) => void;
-  onRemove: (id: string) => void;
-}) {
-  return (
-    <li className={cn("group/relation flex min-w-0 items-center gap-1 rounded-md", relation.archived && "opacity-60")}>
-      <button
-        type="button"
-        onClick={() => onOpen(relation.id)}
-        className="flex min-h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-start text-sm outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{taskLabel(relation)}</span>
-        <span className="min-w-0 truncate text-foreground/90">{relation.title}</span>
-        <span className="ms-auto shrink-0 text-2xs text-muted-foreground">
-          {STATUS_LABEL[relation.status]}
-          {relation.archived ? " · archived" : ""}
-        </span>
-      </button>
-      <EditingControls>
-        <Button
-          variant="ghost-muted"
-          size="icon-xs"
-          className="shrink-0 opacity-0 disabled:opacity-0 group-hover/relation:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-          aria-label={`Remove ${taskLabel(relation)} ${relation.title}`}
-          onClick={() => onRemove(relation.id)}
-        >
-          <XIcon />
-        </Button>
-      </EditingControls>
-    </li>
   );
 }
 

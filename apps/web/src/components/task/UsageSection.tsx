@@ -9,7 +9,6 @@ import { cn } from "~/lib/utils";
 import { useSailOverview } from "~/state/queries";
 import { PANEL_ICON_CLASS, PanelControl } from "./PanelControl";
 import { PanelLabel } from "./PanelLabel";
-import { UsageSummary } from "./SectionSummaries";
 import { TaskSection } from "./TaskSection";
 import {
   formatTokens,
@@ -21,7 +20,6 @@ import {
   rowName,
   rowSource,
   tokenMix,
-  usageSummaryParts,
   usageTotalDetail,
   formatCost,
 } from "./usage.logic";
@@ -43,14 +41,13 @@ export function UsageSection({ task }: { task: TaskDetail }) {
   const usage = task.usage;
   const catalogue = useSailOverview().data?.automations ?? [];
   const automationTitle = (key: string) => automationTitleOf(catalogue, key);
-  // Without a cost or tokens ("Not tracked", "None") the header's plain text says it.
-  const summary = usageSummaryParts(usage);
   return (
-    <TaskSection title="Usage" summary={summary ? <UsageSummary parts={summary} /> : null}>
+    <TaskSection title="Usage">
       {!usage ? (
-        <p className="px-2.5 py-1 text-xs text-muted-foreground">No tokens read yet</p>
+        <p className="py-1 ps-6 text-xs text-muted-foreground">No tokens read yet</p>
       ) : (
-        <div className="flex flex-col gap-2">
+        // Its own 10px padding is taken back, so the text starts under the section's title.
+        <div className="-me-2.5 flex flex-col gap-2 ps-3.5 pt-1">
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 px-2.5">
             <span className="text-lg font-semibold tabular-nums">
               {formatCost(usage.costUsd, usage.costSource) ?? "No price"}

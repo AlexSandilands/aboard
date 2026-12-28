@@ -3,8 +3,6 @@ import { PlusIcon, RotateCcwIcon, ShuffleIcon } from "lucide-react";
 import { useMemo, useState, type KeyboardEvent } from "react";
 
 import { PanelControl } from "~/components/task/PanelControl";
-import { LabelsSummary } from "~/components/task/SectionSummaries";
-import { TaskSection } from "~/components/task/TaskSection";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
@@ -19,32 +17,31 @@ import { EditingControls } from "~/components/layout/OfflineBanner";
 const HUE_GRADIENT = `linear-gradient(to right, ${Array.from({ length: 13 }, (_, i) => `oklch(0.62 0.16 ${i * 30})`).join(", ")})`;
 
 /** The task's labels: add from those in use or create one, remove, and pick each label's colour. */
-export function LabelsSection({ task }: { task: TaskDetail }) {
+export function TaskLabels({ task }: { task: TaskDetail }) {
   const { mutate: edit } = useEditLabels();
   const colors = useLabelColors();
   const labels = task.labels;
 
   return (
-    <TaskSection title="Labels" summary={labels.length > 0 && <LabelsSummary labels={labels} />}>
-      <EditingControls>
-        <div className="flex flex-wrap items-center gap-1 px-1.5">
-          {labels.map((label) => (
-            <LabelChip
-              key={label}
-              label={label}
-              colors={colors}
-              size="default"
-              onRemove={() => edit({ id: task.id, remove: label })}
-            >
-              <ColorPopover label={label} colors={colors} />
-            </LabelChip>
-          ))}
-          {labels.length < LABELS_PER_TASK_MAX ? (
-            <AddLabelPopover current={labels} onAdd={(label) => edit({ id: task.id, add: label })} />
-          ) : null}
-        </div>
-      </EditingControls>
-    </TaskSection>
+    <EditingControls>
+      {/* With no labels the button is first, and its text starts on the page's left edge. */}
+      <div className={cn("flex flex-wrap items-center gap-1", !labels.length && "-ms-1.5")}>
+        {labels.map((label) => (
+          <LabelChip
+            key={label}
+            label={label}
+            colors={colors}
+            size="default"
+            onRemove={() => edit({ id: task.id, remove: label })}
+          >
+            <ColorPopover label={label} colors={colors} />
+          </LabelChip>
+        ))}
+        {labels.length < LABELS_PER_TASK_MAX ? (
+          <AddLabelPopover current={labels} onAdd={(label) => edit({ id: task.id, add: label })} />
+        ) : null}
+      </div>
+    </EditingControls>
   );
 }
 

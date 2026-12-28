@@ -27,7 +27,8 @@ import type { InsertChip } from "~/components/sail/insertChips.logic";
 import { ScriptEditor } from "~/components/sail/ScriptEditor";
 import { offeredHandoffTargets, shownProviders } from "../providers.logic";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
-import { useSortableSensors } from "~/components/task/ManagedSections";
+import { useSortableSensors } from "~/hooks/useSortableSensors";
+import { DragKeys } from "~/components/shared/DragKeys";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -60,13 +61,8 @@ import {
   WORKSPACE_OPTIONS,
   type HandoffEdit,
 } from "../customHandoffs.logic";
-import {
-  SETTINGS_PICKER_WIDTH,
-  SettingsNote,
-  SettingsRow,
-  SettingsSectionHeader,
-  SettingsSubsection,
-} from "../shell/settingsLayout";
+import { CardHeading } from "~/components/shared/CardGroup";
+import { SETTINGS_PICKER_WIDTH, SettingsNote, SettingsRow, SettingsSubsection } from "../shell/settingsLayout";
 import {
   CONTROL_PICKER,
   DetailBody,
@@ -144,7 +140,7 @@ export function CustomHandoffsSection({ settings }: { settings: HandoffsSettings
   return (
     <SettingsSubsection id="agents.handoffs">
       <section className="space-y-2.5">
-        <SettingsSectionHeader title="Custom hand-offs" />
+        <CardHeading title="Custom hand-offs" />
         <SplitCard
           detailOpen={split.opened && selected !== null}
           list={
@@ -157,6 +153,7 @@ export function CustomHandoffsSection({ settings }: { settings: HandoffsSettings
                     modifiers={dragModifiers}
                     onDragEnd={onDragEnd}
                   >
+                    <DragKeys />
                     <SortableContext items={handoffs.map((h) => h.id)} strategy={verticalListSortingStrategy}>
                       {handoffs.map((handoff) => (
                         <HandoffRow

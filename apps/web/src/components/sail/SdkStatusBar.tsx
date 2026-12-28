@@ -20,7 +20,7 @@ import {
   SquareTerminalIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { SettingsGroup, SettingsSectionHeader } from "~/components/settings/shell/settingsLayout";
+import { CardGroup, CardHeading } from "~/components/shared/CardGroup";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle, SheetTrigger } from "~/components/ui/sheet";
@@ -222,11 +222,11 @@ function FullReference({ language, snippets }: { language: CustomScriptLanguage;
             const Icon = group.icon;
             return (
               <section key={group.tone} className="space-y-2">
-                <SettingsSectionHeader
+                <CardHeading
                   title={group.title}
                   status={<Icon aria-hidden className={cn("size-3.5", TONE[group.tone].text)} />}
                 />
-                <SettingsGroup>
+                <CardGroup>
                   {rows.map((v) => (
                     <ValueRow
                       key={v.what}
@@ -235,13 +235,13 @@ function FullReference({ language, snippets }: { language: CustomScriptLanguage;
                       tone={group.tone}
                     />
                   ))}
-                </SettingsGroup>
+                </CardGroup>
               </section>
             );
           })}
 
           <section className="space-y-2">
-            <SettingsSectionHeader title="Rules" />
+            <CardHeading title="Rules" />
             <div className="grid gap-2 sm:grid-cols-2">
               {AUTOMATION_SDK_RULES.map((rule) => {
                 const look = RULE_LOOK[rule.title] ?? { icon: CircleCheckIcon, className: "bg-muted text-foreground" };
@@ -266,7 +266,7 @@ function FullReference({ language, snippets }: { language: CustomScriptLanguage;
 
           {snippet ? (
             <section className="space-y-2">
-              <SettingsSectionHeader title="Examples" />
+              <CardHeading title="Examples" />
               <SnippetCard language={language} snippets={snippets} picked={snippet} onPick={setPicked} />
             </section>
           ) : null}

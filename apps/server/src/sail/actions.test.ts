@@ -2687,7 +2687,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         const job = jobs[0]!;
         expect(job.args).toContain("--strict-mcp-config");
         expect(job.args[job.args.indexOf("--setting-sources") + 1]).toBe("user");
-        expect(job.args[job.args.indexOf("--tools") + 1]).toBe("Read,Grep,Glob,Bash");
+        expect(job.args[job.args.indexOf("--tools") + 1]).toBe("Read,Grep,Glob");
         expect(job.args).toContain("Read(./**)");
         expect(job.args).toContain(`mcp__${RUN_SERVER_NAME}`);
         expect(job.args).not.toContain(`mcp__${BRAND.id}`);

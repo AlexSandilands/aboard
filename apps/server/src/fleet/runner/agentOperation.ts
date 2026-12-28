@@ -57,6 +57,8 @@ export interface AgentOperationJob<T = unknown> {
   env?: Record<string, string>;
   /** An argv of the caller's own for an argv driver (Claude Code's importArgs). */
   args?: HeadlessRunJob["args"];
+  /** That argv takes no run tools (HeadlessRunJob). */
+  noFolderTools?: boolean;
   /** The operation's signal: a cancel or timeout ends the agent and what it started. */
   signal?: AbortSignal;
 }
@@ -145,6 +147,7 @@ async function runOnExecutor(executor: HeadlessExecutor, run: AgentRun): Promise
     ...(run.env ? { env: run.env } : {}),
     ...(run.signal ? { signal: run.signal } : {}),
     ...(run.args ? { args: run.args } : {}),
+    ...(run.noFolderTools ? { noFolderTools: true } : {}),
   });
   if (!outcome.ok) {
     // Claude Code's parser names a missing structured result generically; the run's own word says which.

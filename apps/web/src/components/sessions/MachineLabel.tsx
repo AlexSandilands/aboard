@@ -6,12 +6,11 @@ import { machineLabelText } from "./sessions.logic";
 
 /**
  * Where something ran, when that's a connected machine rather than this board: "on Engine", or "on Engine · aboard"
- * with the folder it used there (its last segment; the full path is in the tooltip). Used on session and T3 thread
- * rows and, with its own tooltip, on Sail run rows. In the machine's colour, like its letter on a task card's number.
+ * with the folder it used there (its last segment; the full path is in the tooltip). Used on usage rows and, with its
+ * own tooltip, on Sail run rows. In the machine's colour, like its letter on a task card's number.
  */
 export function MachineLabel({
   machineId,
-  instanceId,
   name,
   folder,
   title,
@@ -21,7 +20,7 @@ export function MachineLabel({
   title?: string;
   className?: string;
 }) {
-  const tone = machineTone(useMachineColor({ machineId, instanceId, name }));
+  const tone = machineTone(useMachineColor({ machineId, name }));
   const where = title ?? `Runs on ${name}`;
   return (
     <Badge

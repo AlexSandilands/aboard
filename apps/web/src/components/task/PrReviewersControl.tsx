@@ -21,6 +21,7 @@ import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { cn } from "~/lib/utils";
 import { useSailEpicScope, useSailOverview, useSailScope, useOperationSettings } from "~/state/queries";
+import { QUIET_CONTROL, valueInk } from "~/components/shared/OneRow";
 import {
   offersCount,
   prReviewersLabel,
@@ -94,7 +95,9 @@ export function PrReviewersControl({
   return (
     <Popover>
       <PopoverTrigger
-        render={<ComposerControl size="xs" aria-label="PR reviewers" className="-ms-1.75 min-w-0" />}
+        render={
+          <ComposerControl size="xs" aria-label="PR reviewers" className={cn(QUIET_CONTROL, valueInk(!!value))} />
+        }
         title={on.map((o) => o.label).join("\n")}
       >
         <span className="flex items-center">

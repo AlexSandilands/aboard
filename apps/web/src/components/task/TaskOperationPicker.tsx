@@ -11,7 +11,7 @@ import {
 import { useState } from "react";
 import { entryFor } from "~/components/sail/sail.logic";
 import { setOption } from "~/components/handoff/handoff.logic";
-import { inheritDetail } from "~/components/models/choicePicker.logic";
+import { inheritDetail, resolvesTo } from "~/components/models/choicePicker.logic";
 import { EffortColumn } from "~/components/models/EffortColumn";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
 import { t3EffortColumn, t3PickerModel, t3SelectionForKey } from "~/components/models/t3Picker.logic";
@@ -32,6 +32,8 @@ import {
   runsSuffix,
   t3Choice,
 } from "./taskOperationPicker.logic";
+import { cn } from "~/lib/utils";
+import { QUIET_CONTROL, valueInk } from "~/components/shared/OneRow";
 
 /** The automation whose runs an operation is, when one is: custom automations each have their own. */
 const AUTOMATION_OF: Record<TaskOperationId, string | null> = {
@@ -107,11 +109,18 @@ export function TaskOperationPicker({
       op={op}
       value={pickerValue(choice)}
       inherit={{ label: "Inherit", detail: inheritText(detail, runner) }}
-      ariaLabel={`${label} model for this task`}
+      ariaLabel={`${label} model for this task${!choice ? ", inherited" : ""}`}
       size="xs"
-      className="-ms-1.75 min-w-28"
+      className={cn(QUIET_CONTROL, valueInk(!!choice))}
       suffix={runsSuffix(choice)}
-      display={picked ? { label: picked.label, icon: { kind: "t3code" }, suffix: null } : null}
+      display={
+        picked
+          ? { label: picked.label, icon: { kind: "t3code" }, suffix: null }
+          : !choice && resolvesTo(op, { task, automation: [automationModel] }, settings).ok
+            ? // "Inherit" says nothing about what will run, so it is named, still marked as inherited.
+              { label: inheritText(detail, runner), icon: { kind: "inherit" }, suffix: null }
+            : null
+      }
       onChange={(next) => pick(choiceForModel(next))}
       {...(t3Offered
         ? {

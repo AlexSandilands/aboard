@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 
 // How a machine's colour looks: the letter and pill of a card's machine number (MachineNumber) and the "on Engine" label
-// on run and session rows (MachineLabel), so the two read as the same thing.
+// on Sail run and usage rows (MachineLabel), so the two read as the same thing.
 
 interface MachineTone {
   /** Sets the hue the classes take their colours from. */
@@ -35,7 +35,7 @@ const NO_COLOR: MachineTone = {
   ran: "text-violet-700/60 dark:text-violet-300/60",
 };
 
-/** What isn't a machine of the board's, or can't be told yet because the machines haven't loaded: no colour is claimed. */
+/** A machine whose colour can't be told yet, because the machines haven't loaded. */
 const NEUTRAL: MachineTone = {
   outline: "shadow-border",
   fill: "bg-secondary",
@@ -43,7 +43,7 @@ const NEUTRAL: MachineTone = {
   ran: "text-muted-foreground",
 };
 
-/** `hue` null is a machine the board doesn't have (violet), undefined one it can't tell the colour of (neutral). */
+/** `hue` null is a machine the board doesn't have (violet), undefined one it can't tell the colour of yet (neutral). */
 export function machineTone(hue: number | null | undefined): MachineTone {
   if (hue === undefined) return NEUTRAL;
   return hue === null ? NO_COLOR : { ...MACHINE_TONE, style: { "--machine-hue": hue } as CSSProperties };
@@ -51,25 +51,17 @@ export function machineTone(hue: number | null | undefined): MachineTone {
 
 /** How something names a machine. */
 export interface NamedMachine {
-  /** Its id on the board (a Sail run); null for what isn't a machine of the board's. */
-  machineId?: string | null | undefined;
-  /** Its install's id: what a session's or thread's link has (`LinkMachine`). */
-  instanceId?: string | undefined;
+  /** Its id on the board, as a Sail run has it. */
+  machineId?: string | undefined;
   /** What it is found by when there is no id, as on a usage row. */
   name: string;
 }
 
 /** The colour of a machine; null when the board doesn't have it, or only its name is known and two machines share it. */
 export function machineColorOf(
-  machines: ReadonlyArray<{ id: string; instanceId: string; name: string; color: number | null }>,
-  { machineId, instanceId, name }: NamedMachine,
+  machines: ReadonlyArray<{ id: string; name: string; color: number | null }>,
+  { machineId, name }: NamedMachine,
 ): number | null {
-  const found = machines.filter((m) =>
-    machineId !== undefined
-      ? m.id === machineId
-      : instanceId !== undefined
-        ? m.instanceId === instanceId
-        : m.name === name,
-  );
+  const found = machines.filter((m) => (machineId === undefined ? m.name === name : m.id === machineId));
   return found.length === 1 ? found[0]!.color : null;
 }

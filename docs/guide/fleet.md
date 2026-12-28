@@ -114,7 +114,7 @@ Under each machine's name is how it is:
 ### Its settings
 
 - **Name** is yours to change.
-- **Colour** marks the machine's tasks on the board, and its sessions and runs. Each machine gets one of its own when you add
+- **Colour** marks the machine's tasks on the board, and its Sail runs and usage. Each machine gets one of its own when you add
   it; click its letter to pick another. Two machines can have the same one.
 - **Note** says what the machine is good for, such as "strong GPU". It shows where you pick a machine, and agents can read
   it. It doesn't change where anything runs.

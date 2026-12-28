@@ -2,7 +2,7 @@ import { machineWait, SailLimits, type Machine, type MoveCheck, type TaskHold } 
 import { describe, expect, it } from "vitest";
 import {
   movingText,
-  offlineCallout,
+  offlineNote,
   anyMachineNeed,
   anyPreviewText,
   cardListWords,
@@ -1213,7 +1213,7 @@ describe("for a project known by its repository", () => {
   });
 });
 
-describe("offlineCallout", () => {
+describe("offlineNote", () => {
   const held = {
     state: "held",
     machineId: "m1",
@@ -1224,7 +1224,7 @@ describe("offlineCallout", () => {
   } as unknown as Extract<Placement, { state: "held" }>;
 
   it("offers Try now, and says how to go on without the machine", () => {
-    expect(offlineCallout(held, { archived: false })).toEqual({
+    expect(offlineNote(held, { archived: false })).toEqual({
       text: "Its agent carries on there. To go on without it, reassign the task or take it back above.",
       retry: true,
     });
@@ -1232,7 +1232,7 @@ describe("offlineCallout", () => {
 
   // code-web-astra r2 R5: an archived board refuses the check and every reassignment, so neither is offered.
   it("offers neither on an archived board", () => {
-    expect(offlineCallout(held, { archived: true })).toEqual({ text: "Its agent carries on there.", retry: false });
+    expect(offlineNote(held, { archived: true })).toEqual({ text: "Its agent carries on there.", retry: false });
   });
 });
 

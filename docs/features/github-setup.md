@@ -87,8 +87,9 @@ commitlint checks every commit in the PR, not only its title.
 
   Each OS has its own matrix (four server shards on Ubuntu, six on Windows), and both share one list of steps through
   a YAML anchor (`&test-steps`, `*test-steps`; GitHub doesn't support `<<:` merge keys). On Windows the first step excludes the checkout and temp folders from
-  Defender's real-time scan, which otherwise slows every file git, pnpm and the tests write. Steps run in bash on
-  both OSes.
+  Defender's real-time scan, which otherwise slows every file git, pnpm and the tests write. That only saves time, so
+  when Defender can't be told the step prints a warning and the job goes on. The other steps run in bash on both
+  OSes.
 - `.github/workflows/commitlint.yml` lints the PR's commits and its title: the `commitlint` check. The title is
   what lands on `main`. It's a workflow of its own so that editing a PR's title re-runs it (the `edited` event)
   without re-running CI.

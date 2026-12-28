@@ -73,7 +73,7 @@ Starting blocked tasks automatically is the sail's job and reads `blocked`; noth
 
 - **Card.** A lock in the card's top row with "Blocked by #79, #80" on hover (open blockers only). Shown while
   the task is blocked and not Done.
-- **Panel.** A Relations section (reorderable and hideable like the others, collapsed when empty) with
+- **Panel.** A Relations section (it can be moved and hidden like the others) with
   **Blocked by** and **Blocks** lists: number, title, status, `archived` when it has left the board, a × to
   remove, and an **Add** picker that searches the board's tasks and leaves out itself, what is already there
   and anything that would close a loop (`relationCandidates`). Adding to Blocks edits the other task.

@@ -1,21 +1,31 @@
+import { reviewBadgeLabel, type AppSettings, type ReviewFinding, type TaskDetail } from "@repo/contracts";
 import {
-  reviewBadgeLabel,
-  type AppSettings,
-  type ReviewFinding,
-  type TaskDetail,
-  type TaskReview,
-} from "@repo/contracts";
-import { CheckIcon, CopyIcon, PlayIcon, RotateCcwIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+  CheckIcon,
+  CopyIcon,
+  InfoIcon,
+  OctagonAlertIcon,
+  PlayIcon,
+  RotateCcwIcon,
+  TriangleAlertIcon,
+  XIcon,
+} from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { Markdown } from "~/components/markdown/Markdown";
 import { copyPrompt, InlineInput } from "~/components/task/InlineInput";
-import { ReviewModelPicker, Row } from "~/components/task/SailFlags";
+import {
+  FLAG_TONE,
+  IN_LINE,
+  OneRow,
+  PartHeading,
+  SettingRow,
+  type RowTone,
+  WarningLine,
+} from "~/components/shared/OneRow";
+import { ReviewModelPicker, useBoardReviewerProblem } from "~/components/task/SailFlags";
 import { automationUpdate, mayState, type AutomationChange } from "~/components/task/automation.logic";
-import { PanelControl, ROW_HOVER_ACTION_CLASS } from "~/components/task/PanelControl";
 import { TaskSection } from "~/components/task/TaskSection";
-import { ReviewBadge } from "./ReviewBadge";
-import { Badge } from "~/components/ui/badge";
-import { Spinner } from "~/components/ui/spinner";
+import { reviewTitle } from "./ReviewBadge";
+import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
@@ -32,7 +42,6 @@ import {
   notReviewedText,
   reviewBadgeVariant,
   reviewControls,
-  SEVERITY_VARIANT,
   sortFindings,
   visibleFindings,
 } from "./review.logic";
@@ -57,202 +66,223 @@ const copyReviewPrompt = (taskId: string) =>
       }),
   );
 
+const BADGE_TONE: Record<string, string> = {
+  warning: "text-warning-foreground",
+  error: "text-destructive-foreground",
+  success: "text-success-foreground",
+};
+
 /**
- * The task's local review: Run review (while a machine holds the task, where the reviewer works) and Copy prompt, its
- * Auto-review switch and reviewer model, the latest round's findings and anything still open from earlier rounds.
+ * The task's local review: what the last round found and what is still open from earlier ones, then the two settings,
+ * which are touched once. Run review shows while a machine holds the task, where the reviewer works.
  */
 export function ReviewSection({ task }: { task: TaskDetail }) {
   const globalReview = useSettingsSelect(autoReviewOf) ?? false;
   const { mutate: startReview, isPending: starting } = useStartReview();
   const { mutate: updateTask } = useUpdateTask();
   const controls = reviewControls(task);
-
+  const problem = useBoardReviewerProblem(task);
   const latest = task.reviews.at(-1);
+  const badge = task.review;
   const earlierOpen = task.reviews.slice(0, -1).flatMap((r) => visibleFindings(r, false));
   const effectiveOn = mayState(task, globalReview).review;
   const change = (next: AutomationChange) => updateTask({ id: task.id, ...automationUpdate(next, globalReview) });
-
+  // One state, one colour: the flag's, as in Now, when the review has raised one.
+  const flagged = task.attention.find((a) => a.kind.startsWith("review_"));
+  const state = badge ? (
+    <span
+      className={flagged ? FLAG_TONE[flagged.severity] : BADGE_TONE[reviewBadgeVariant(badge)]}
+      title={reviewTitle(badge)}
+    >
+      {reviewBadgeLabel(badge)}
+    </span>
+  ) : null;
   return (
     <TaskSection
       title="Local review"
-      summary={task.review && <ReviewBadge summary={task.review} />}
+      summary={state}
       actions={
         <EditingControls>
           {controls.copyPrompt ? (
-            <PanelControl
-              part="meta"
+            <Button
+              size={controls.runReview ? "icon-xs" : "xs"}
+              variant="ghost-muted"
+              aria-label="Copy prompt"
               title="Copy the review loop prompt, to run it in an agent session on the machine with the task's checkout"
               onClick={() => copyReviewPrompt(task.id)}
             >
-              <CopyIcon className="size-3.5" />
-              Copy prompt
-            </PanelControl>
+              <CopyIcon />
+              {controls.runReview ? null : "Copy prompt"}
+            </Button>
           ) : null}
           {controls.runReview ? (
-            <PanelControl
-              part="meta"
+            <Button
+              size="xs"
+              variant="ghost-muted"
               title={`Open a new review round; an agent or the board's reviewer on ${task.hold?.machineName ?? "the machine"} picks it up`}
-              disabled={starting || controls.runBusy}
+              disabled={controls.runBusy}
+              busy={starting}
               onClick={() => startReview(task.id)}
             >
-              {starting ? <Spinner size="sm" /> : <PlayIcon className="size-3.5" />}
+              <PlayIcon />
               Run review
-            </PanelControl>
+            </Button>
           ) : null}
         </EditingControls>
       }
     >
-      {controls.settings ? (
-        <EditingControls>
-          <div className="flex flex-col gap-1 px-1.5 pb-1">
-            <Row
-              label="Auto-review"
-              hint="Open a review round when the task moves to Review. It follows the board's Auto-review setting until you change it here"
-            >
-              <Switch
-                size="sm"
-                checked={effectiveOn}
-                aria-label="Auto-review"
-                onCheckedChange={(on) => change({ setting: "may", flag: "review", on })}
-              />
-            </Row>
-            <Row
-              label="Reviewer"
-              hint="The model that reviews this task: a tier, a custom model or a provider's model. Inherit follows the project, then the board"
-            >
-              <ReviewModelPicker task={task} onChange={(model) => change({ setting: "reviewModel", model })} />
-            </Row>
+      {latest && badge ? (
+        <>
+          <PartHeading
+            first
+            title={[
+              badge.round === latest.round
+                ? `Round ${latest.round} of ${badge.maxRounds}`
+                : `Round ${latest.round}, ${badge.round} of ${badge.maxRounds} this cycle`,
+              latest.reviewer,
+              latest.skill,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            end={<span className="shrink-0">{state}</span>}
+          />
+          <div className={cn(IN_LINE, "pb-1.5")}>
+            {latest.summary ? <Markdown size="sm">{latest.summary}</Markdown> : null}
+            {latest.error ? <p className="text-sm text-destructive-foreground">{latest.error}</p> : null}
+            {latest.findings.length === 0 && latest.status === "submitted" ? (
+              <p className="text-xs text-muted-foreground">No findings.</p>
+            ) : null}
           </div>
-        </EditingControls>
-      ) : null}
-      {latest && task.review ? (
-        <div className="flex flex-col gap-1 px-1.5">
-          <RoundHeader review={latest} badge={task.review} />
-          {latest.findings.length === 0 && latest.status === "submitted" ? (
-            <p className="px-1 py-1 text-xs text-muted-foreground">No findings.</p>
-          ) : null}
-          <FindingList taskId={task.id} findings={sortFindings(latest.findings)} />
+          <Findings taskId={task.id} findings={sortFindings(latest.findings)} />
           {earlierOpen.length ? (
             <>
-              <p className="px-1 pt-2 text-2xs font-medium text-muted-foreground">Still open from earlier rounds</p>
-              <FindingList taskId={task.id} findings={sortFindings(earlierOpen)} />
+              <PartHeading title="Still open from earlier rounds" />
+              <Findings taskId={task.id} findings={sortFindings(earlierOpen)} />
             </>
           ) : null}
-        </div>
+        </>
       ) : (
-        <p className="px-3 pb-1 text-xs text-muted-foreground">{notReviewedText(effectiveOn, Boolean(task.hold))}</p>
+        <p className={cn(IN_LINE, "py-1 text-xs text-muted-foreground")}>
+          {notReviewedText(effectiveOn, Boolean(task.hold))}
+        </p>
       )}
+      {controls.settings ? (
+        <>
+          <div aria-hidden className="ms-6 mt-2 mb-1.5 border-t border-border/50" />
+          <SettingRow
+            name="Auto-review"
+            info="Open a review round when the task moves to Review. It follows the board's Auto-review setting until you change it here"
+          >
+            <Switch
+              size="sm"
+              checked={effectiveOn}
+              aria-label="Auto-review"
+              onCheckedChange={(on) => change({ setting: "may", flag: "review", on })}
+            />
+          </SettingRow>
+          <SettingRow
+            name="Reviewer"
+            info="The model that reviews this task: a tier, a custom model or a provider's model. Inherit follows the project, then the board"
+            below={problem ? <WarningLine>{problem}</WarningLine> : null}
+          >
+            <ReviewModelPicker task={task} onChange={(model) => change({ setting: "reviewModel", model })} />
+          </SettingRow>
+        </>
+      ) : null}
     </TaskSection>
   );
 }
 
-function RoundHeader({ review, badge }: { review: TaskReview; badge: NonNullable<TaskDetail["review"]> }) {
-  return (
-    <div className="flex flex-col gap-1 px-1 pb-1">
-      <div className="flex min-w-0 items-center gap-1.5 text-xs">
-        <Badge variant={reviewBadgeVariant(badge)} size="sm">
-          {reviewBadgeLabel(badge)}
-        </Badge>
-        <span className="truncate text-muted-foreground">
-          Round {review.round} · {badge.round} of {badge.maxRounds} this cycle
-          {review.reviewer ? ` · ${review.reviewer}` : ""}
-          {review.skill ? ` · ${review.skill}` : ""}
-        </span>
-      </div>
-      {review.summary ? <Markdown size="xs">{review.summary}</Markdown> : null}
-      {review.error ? <p className="text-xs text-destructive-foreground">{review.error}</p> : null}
-    </div>
-  );
-}
+const SEVERITY: Record<ReviewFinding["severity"], { label: string; icon: ReactNode; tone: RowTone; ink: string }> = {
+  blocking: { label: "Blocking", icon: <OctagonAlertIcon />, tone: "error", ink: "text-destructive-foreground" },
+  major: { label: "Major", icon: <TriangleAlertIcon />, tone: "warning", ink: "text-warning-foreground" },
+  minor: { label: "Minor", icon: <InfoIcon />, tone: "muted", ink: "" },
+  nit: { label: "Nit", icon: <InfoIcon />, tone: "muted", ink: "" },
+};
 
-function FindingList({ taskId, findings }: { taskId: string; findings: ReadonlyArray<ReviewFinding> }) {
+function Findings({ taskId, findings }: { taskId: string; findings: ReadonlyArray<ReviewFinding> }) {
   return (
-    <ul className="flex flex-col gap-0.5">
+    <ul>
       {findings.map((f) => (
-        <FindingRow key={f.id} taskId={taskId} finding={f} />
+        <li key={f.id}>
+          <Finding taskId={taskId} finding={f} />
+        </li>
       ))}
     </ul>
   );
 }
 
-function FindingRow({ taskId, finding }: { taskId: string; finding: ReviewFinding }) {
+/** The finding in words first; how bad it is, its number and its place are the line about it. */
+function Finding({ taskId, finding }: { taskId: string; finding: ReviewFinding }) {
   const { mutate: resolve } = useResolveFinding();
-  const [expanded, setExpanded] = useState(finding.status === "open");
+  const isOpen = finding.status === "open";
+  const [expanded, setExpanded] = useState(isOpen);
   const [declining, setDeclining] = useState(false);
-  const location = findingLocation(finding);
-  const open = finding.status === "open";
-  const hasDetail = Boolean(finding.body || finding.suggestion || finding.resolutionNote);
+  const severity = SEVERITY[finding.severity];
   const set = (status: ReviewFinding["status"], note?: string) =>
     resolve({ taskId, finding: finding.id, status, ...(note ? { note } : {}) });
-
+  const about = [finding.label, findingLocation(finding)].filter(Boolean).join(" · ");
   return (
-    <li className="group/row rounded-lg px-1 py-1 hover:bg-black/[0.035] dark:hover:bg-white/[0.05]">
-      <div className="flex min-w-0 items-start gap-1.5">
-        <Badge variant={SEVERITY_VARIANT[finding.severity]} size="sm" className="mt-0.5 capitalize">
-          {finding.severity}
-        </Badge>
-        <button
-          type="button"
-          className={cn(
-            "min-w-0 flex-1 text-left text-[13px] leading-snug outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            open ? "text-foreground/90" : "text-muted-foreground line-through decoration-muted-foreground/40",
-          )}
-          aria-expanded={hasDetail ? expanded : undefined}
-          onClick={() => hasDetail && setExpanded((e) => !e)}
-        >
-          <span className="me-1.5 font-mono text-2xs text-muted-foreground">{finding.label}</span>
-          {finding.title}
-          {location ? <span className="ms-1.5 font-mono text-2xs text-muted-foreground">{location}</span> : null}
-        </button>
-        {!open ? (
-          <Badge variant="outline" size="sm" className="mt-0.5">
-            {STATUS_LABEL[finding.status]}
-          </Badge>
-        ) : null}
-        <EditingControls>
-          <div className={cn("flex shrink-0 items-center", ROW_HOVER_ACTION_CLASS)}>
-            {open ? (
-              <>
-                <PanelControl part="icon" title="Mark fixed" onClick={() => set("fixed")}>
-                  <CheckIcon className="size-3.5" />
-                </PanelControl>
-                <PanelControl part="icon" title="Won't fix…" onClick={() => setDeclining(true)}>
-                  <XIcon className="size-3.5" />
-                </PanelControl>
-              </>
-            ) : (
-              <PanelControl part="icon" title="Reopen" onClick={() => set("open")}>
-                <RotateCcwIcon className="size-3.5" />
-              </PanelControl>
-            )}
-          </div>
-        </EditingControls>
-      </div>
+    <OneRow
+      icon={isOpen ? severity.icon : finding.status === "fixed" ? <CheckIcon /> : <XIcon />}
+      tone={isOpen ? severity.tone : "muted"}
+      name={<span className={isOpen ? undefined : "text-muted-foreground"}>{finding.title}</span>}
+      detail={
+        <>
+          {isOpen ? null : `${STATUS_LABEL[finding.status]} · `}
+          <span className={isOpen ? severity.ink : undefined}>{severity.label}</span> · {about}
+        </>
+      }
+      expanded={expanded}
+      target={{ onClick: () => setExpanded(!expanded) }}
+    >
       {declining ? (
         <EditingControls>
-          <div className="mt-1 ps-1">
-            <InlineInput
-              value=""
-              placeholder="Why won't this be fixed?"
-              ariaLabel={`Reason for not fixing ${finding.label}`}
-              onCommit={(note) => {
-                setDeclining(false);
-                set("wont_fix", note);
-              }}
-              onCancel={() => setDeclining(false)}
-            />
-          </div>
+          <InlineInput
+            value=""
+            placeholder="Why won't this be fixed?"
+            ariaLabel={`Reason for not fixing ${finding.label}`}
+            onCommit={(note) => {
+              setDeclining(false);
+              set("wont_fix", note);
+            }}
+            onCancel={() => setDeclining(false)}
+          />
         </EditingControls>
       ) : null}
-      {expanded && hasDetail ? (
-        <div className="mt-1 flex flex-col gap-1 ps-1 text-muted-foreground">
-          {finding.body ? <Markdown size="xs">{finding.body}</Markdown> : null}
-          {finding.suggestion ? <Markdown size="xs">{`**Suggestion:** ${finding.suggestion}`}</Markdown> : null}
+      {expanded ? (
+        <div className="space-y-1.5 pt-0.5">
+          {finding.body ? <Markdown size="sm">{finding.body}</Markdown> : null}
+          {finding.suggestion ? <Markdown size="sm">{`Suggestion: ${finding.suggestion}`}</Markdown> : null}
           {finding.resolutionNote ? (
-            <Markdown size="xs">{`**${STATUS_LABEL[finding.status]}${finding.resolvedBy ? ` by ${finding.resolvedBy}` : ""}:** ${finding.resolutionNote}`}</Markdown>
+            <Markdown size="sm">{`${STATUS_LABEL[finding.status]}${finding.resolvedBy ? ` by ${finding.resolvedBy}` : ""}: ${finding.resolutionNote}`}</Markdown>
           ) : null}
         </div>
       ) : null}
-    </li>
+      {/* An open finding's are always there, as the way on; a settled one's Reopen is with what it says. */}
+      {declining || !(isOpen || expanded) ? null : (
+        <EditingControls>
+          <div className="-ms-2 flex gap-0.5 pt-1">
+            {isOpen ? (
+              <>
+                <Button size="xs" variant="ghost-muted" onClick={() => set("fixed")}>
+                  <CheckIcon />
+                  Mark fixed
+                </Button>
+                <Button size="xs" variant="ghost-muted" onClick={() => setDeclining(true)}>
+                  <XIcon />
+                  Won&apos;t fix…
+                </Button>
+              </>
+            ) : (
+              <Button size="xs" variant="ghost-muted" onClick={() => set("open")}>
+                <RotateCcwIcon />
+                Reopen
+              </Button>
+            )}
+          </div>
+        </EditingControls>
+      )}
+    </OneRow>
   );
 }

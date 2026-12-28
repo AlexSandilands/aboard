@@ -25,8 +25,6 @@ export interface LogbookLine {
   text: string;
   /** Markdown body shown under the line (notes). */
   quote: string | null;
-  /** Wrapped instead of cut short: its end says who did it. */
-  whole?: boolean;
 }
 
 export interface LogbookContext {
@@ -492,7 +490,7 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
     case "approved":
       if (p.how === "passed_on") {
         const by = passedOnBy(str(p.agent), str(p.machine));
-        return { ...line("other", `approved this with your yes, passed on by ${by}`), whole: true };
+        return line("other", `approved this with your yes, passed on by ${by}`);
       }
       return line("other", APPROVED_HOW[str(p.how) ?? ""] ?? "approved this with your spoken yes");
     case "approval_cancelled":

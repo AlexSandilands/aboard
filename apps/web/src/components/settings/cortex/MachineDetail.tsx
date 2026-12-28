@@ -157,7 +157,7 @@ function MachineSettings({ machine, several, here }: { machine: Machine; several
       />
       <SettingsRow
         title="Colour"
-        description="Marks its tasks on the board, and its sessions and runs."
+        description="Marks its tasks on the board, and its Sail runs and usage."
         control={<ColorPicker machine={machine} onPick={(color) => save({ color })} />}
       />
       <SettingsRow
