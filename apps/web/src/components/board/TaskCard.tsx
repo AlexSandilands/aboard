@@ -88,7 +88,7 @@ function TaskCardLines({ task, archivable = false, showProject = false }: Omit<T
   // These parts find out for themselves whether they show, and the line has to know before it draws them.
   const sail = useTaskHasRun(task.id);
   const onBranch = useFollowupCodeBranch(task) !== null;
-  const onMachine = useMachineLineShows(task);
+  const onMachine = useMachineLineShows(task, !isOff(layout, "machine"));
 
   const attention = topAttention(task.attention);
   const blocked = blockedLabel(task);

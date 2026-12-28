@@ -121,6 +121,10 @@ export function placeOf(layout: CardLayout, item: CardItem): (CardLine & { index
   return line ? { ...line, index: line.items.indexOf(item) } : null;
 }
 
+/** Whether a line has something on it in the editor. The pull requests always do, as their Merge and Fix stay. */
+export const lineInUse = (layout: CardLayout, items: readonly CardItem[]): boolean =>
+  items.some((item) => item === "prs" || !isOff(layout, item));
+
 const itemsAt = (layout: CardLayout, area: CardArea, line: number): CardItem[] =>
   (area === "middle" ? layout.middle[line] : layout[area]) ?? [];
 
@@ -220,7 +224,10 @@ export function stepItem(layout: CardLayout, item: CardItem, dir: CardStep): Car
   if (area === "bottom") return down ? layout : ownLine(layout.middle.length);
   if (shown.length > 1) return ownLine(line + (down ? 1 : 0));
   // Alone on its line: it joins the next one, before the space that fills it, so it stays on the left.
-  const next = down ? line + 1 : line - 1;
+  // Lines whose parts are all off aren't seen, so it goes past them.
+  const by = down ? 1 : -1;
+  let next = line + by;
+  while (layout.middle[next] && !lineInUse(layout, layout.middle[next]!)) next += by;
   const to: { area: CardArea; line: number } =
     next < 0
       ? { area: "top", line: 0 }
@@ -262,16 +269,19 @@ export function shownLines(layout: CardLayout, shows: (part: CardPart) => boolea
       }),
     };
   });
-  return lines.filter((line, i) =>
+  // The title, always there, is between the first line and the others.
+  const [top, ...others] = lines;
+  const kept = others.filter((line, i) =>
     line.blank
       ? hasPlace(
-          lines,
+          others,
           i,
           (l) => l.blank,
           (l) => l.items.length > 0,
         )
       : line.items.length > 0,
   );
+  return top && (top.blank || top.items.length > 0) ? [top, ...kept] : kept;
 }
 
 function hasPlace<T>(all: T[], at: number, room: (x: T) => boolean, shows: (x: T) => boolean): boolean {

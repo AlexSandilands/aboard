@@ -19,7 +19,7 @@ import { type CardLayout, type CardPart, isOff } from "~/components/board/cardLa
 import { CardLines, type CardPartNodes } from "~/components/board/CardLines";
 import { chipClassName } from "~/components/board/CardLinks";
 import { cardAttentionClassName, cardSurfaceClassName } from "~/components/board/TaskCard";
-import { TaskSegments } from "~/components/board/TaskProgress";
+import { ProgressLine } from "~/components/board/TaskProgress";
 import { LabelChip } from "~/components/labels/LabelChip";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { machineTone } from "~/components/sessions/machineTone";
@@ -67,19 +67,6 @@ function PrAction({ action }: { action: "merge" | "fix" }) {
   return (
     <span className={cn(chipClassName, "text-primary")}>
       <Icon className="size-3.5" />
-    </span>
-  );
-}
-
-function Progress({ steps, currentStep }: { steps: StepStatus[]; currentStep: string | undefined }) {
-  const done = steps.filter((step) => step === "done").length;
-  return (
-    <span className="flex h-4 min-w-0 flex-1 items-center gap-1.5 text-xs">
-      <TaskSegments steps={steps} done={done} total={steps.length} />
-      <span className="shrink-0 text-muted-foreground tabular-nums">
-        {done}/{steps.length}
-      </span>
-      {currentStep ? <span className="min-w-0 flex-1 truncate text-secondary-label">{currentStep}</span> : null}
     </span>
   );
 }
@@ -205,7 +192,15 @@ const DRAW: Record<CardPart, (task: ExampleTask) => ReactNode> = {
         <span className="truncate">{waits}</span>
       </span>
     ),
-  progress: ({ steps, currentStep }) => steps && <Progress steps={steps} currentStep={currentStep} />,
+  progress: ({ steps, currentStep }) =>
+    steps && (
+      <ProgressLine
+        steps={steps}
+        done={steps.filter((step) => step === "done").length}
+        total={steps.length}
+        step={currentStep}
+      />
+    ),
   prs: ({ pr }) =>
     pr && (
       <span className="inline-flex shrink-0 items-center gap-1">
@@ -329,7 +324,8 @@ export const EXAMPLE_BOARD: ReadonlyArray<{
           ticket: "SHOP-398",
           attention: "error",
           labels: ["payments", "backend"],
-          steps: ["done", "done", "blocked", "todo", "todo"],
+          // Over six, where the bar gets wider.
+          steps: ["done", "done", "done", "blocked", "todo", "todo", "todo", "todo"],
           currentStep: "Work out the tax on part of a line",
           thread: { from: "claude-code", dot: "bg-warning" },
           handoff: true,

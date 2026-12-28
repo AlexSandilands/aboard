@@ -31,6 +31,7 @@ import {
   isOff,
   isSpace,
   isWide,
+  lineInUse,
   linesOf,
   NEW_SPACE,
   placeItem,
@@ -81,8 +82,10 @@ interface CardEditorContext {
   drag: Drag | null;
   /** Says something to a screen reader. */
   say: (text: string) => void;
-  /** Focuses an item once it is drawn where it is now. */
+  /** Focuses an item once it is drawn where it is now: on the card, or in the box under it. */
   focusItem: (item: CardItem) => void;
+  /** Takes an item off the card. The focus goes to it in the box, or it would go with it. */
+  remove: (item: CardItem) => void;
   cardRef: RefObject<HTMLDivElement | null>;
   trayRef: RefObject<HTMLDivElement | null>;
 }
@@ -208,8 +211,16 @@ export function CardEditor({ layout, setLayout }: { layout: CardLayout; setLayou
   // Focused as soon as the change that moved or added it is drawn, so the next key finds it.
   const toFocus = useRef<CardItem | null>(null);
   const focusNow = () => {
-    if (toFocus.current) cardRef.current?.querySelector<HTMLElement>(itemSelector(toFocus.current))?.focus();
+    const item = toFocus.current;
     toFocus.current = null;
+    if (!item) return;
+    const onCardNow = cardRef.current?.querySelector<HTMLElement>(itemSelector(item));
+    if (onCardNow) onCardNow.focus();
+    else {
+      const inTray = isSpace(item) ? NEW_SPACE : item;
+      const button = trayRef.current?.querySelector<HTMLElement>(`[data-tray-item="${inTray}"]`);
+      button?.focus({ preventScroll: true });
+    }
   };
   useLayoutEffect(focusNow);
   const focusItem = (item: CardItem) => {
@@ -224,6 +235,14 @@ export function CardEditor({ layout, setLayout }: { layout: CardLayout; setLayou
       focusItem(lifted.item);
     }
     setLifted(item ? { item, from: layout } : null);
+  };
+
+  const remove = (item: CardItem) => {
+    setLayout(takeOff(layout, item));
+    select(null);
+    setLifted(null);
+    say(`${nameOf(item)} is off the card`);
+    focusItem(item);
   };
 
   /** Moves the carried part to the pointer, and its ghost to where that would land it. */
@@ -364,6 +383,7 @@ export function CardEditor({ layout, setLayout }: { layout: CardLayout; setLayou
         drag,
         say,
         focusItem,
+        remove,
         cardRef,
         trayRef,
       }}
@@ -459,7 +479,7 @@ function EditedCard() {
     return (
       <div key={key}>
         <EditedLine area="middle" line={line} numbered={at} />
-        {items.every((item) => isOff(layout, item)) ? null : <Gap at={at + 1} />}
+        {lineInUse(layout, items) ? <Gap at={at + 1} /> : null}
         {ghostLine(at + 1)}
       </div>
     );
@@ -515,7 +535,7 @@ function EditedLine({ area, line, numbered }: { area: CardArea; line: number; nu
 
   const place = numbered === null ? {} : { "data-area": area, "data-line": numbered };
   // A line whose parts are all off keeps them, and takes no room.
-  if (area === "middle" && shown.length === 0 && !prsOff && !here) return <div {...place} />;
+  if (area === "middle" && !lineInUse(layout, items) && !here) return <div {...place} />;
   return (
     <div
       {...place}
@@ -540,7 +560,7 @@ function EditedLine({ area, line, numbered }: { area: CardArea; line: number; nu
 
 function EditedItem({ item, alone }: { item: CardItem; alone: boolean }) {
   const editor = useCardEditor();
-  const { layout, setLayout, select, lift, say, focusItem, cardRef } = editor;
+  const { layout, setLayout, select, lift, say, focusItem, remove, cardRef } = editor;
   const { setNodeRef, listeners } = useDraggable({ id: item });
   const elementRef = useRef<HTMLDivElement | null>(null);
   // Not dnd-kit's own flag, which comes a render before the lines hold their height.
@@ -555,13 +575,6 @@ function EditedItem({ item, alone }: { item: CardItem; alone: boolean }) {
   useLayoutEffect(() => {
     if (startsLifted.current) elementRef.current?.focus();
   }, []);
-
-  const remove = () => {
-    setLayout(takeOff(layout, item));
-    select(null);
-    lift(null);
-    say(`${name} is off the card`);
-  };
 
   const stretch = () => {
     if (!isSpace(item)) return;
@@ -584,7 +597,7 @@ function EditedItem({ item, alone }: { item: CardItem; alone: boolean }) {
       const all = cardRef.current ? itemElements(cardRef.current) : [];
       const at = all.indexOf(event.currentTarget);
       const next = (all[at + 1] ?? all[at - 1])?.dataset.item as CardItem | undefined;
-      remove();
+      remove(item);
       if (next) focusItem(next);
     } else if (step && lifted) {
       const moved = stepItem(layout, item, step);
@@ -648,7 +661,7 @@ function EditedItem({ item, alone }: { item: CardItem; alone: boolean }) {
           onTouchStart={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
-            remove();
+            remove(item);
           }}
           className="absolute -end-1.5 -top-1.5 z-5 hidden size-4 cursor-pointer items-center justify-center rounded-full bg-foreground text-background shadow-sm group-hover/item:flex pointer-coarse:hidden!"
         >
@@ -669,13 +682,13 @@ function placeWords(layout: CardLayout, item: CardItem): string {
       ? "the line above the title"
       : place.area === "bottom"
         ? "the last line"
-        : `line ${place.line + 1} under the title`;
+        : `line ${layout.middle.slice(0, place.line + 1).filter((items) => lineInUse(layout, items)).length} under the title`;
   return `${shown.indexOf(item) + 1} of ${shown.length} on ${line}`;
 }
 
 /** What is selected on the card, when it shows, and what can be done with it: the way in for touch. */
 function SelectedBar() {
-  const { layout, setLayout, selected, select, say } = useCardEditor();
+  const { layout, setLayout, selected, remove } = useCardEditor();
   const item = selected && placeOf(layout, selected) && !isOff(layout, selected) ? selected : null;
   if (!item) {
     return (
@@ -703,15 +716,7 @@ function SelectedBar() {
         </Button>
       ) : null}
       {isLocked(item) ? null : (
-        <Button
-          size="xs"
-          variant="outline"
-          onClick={() => {
-            setLayout(takeOff(layout, item));
-            select(null);
-            say(`${nameOf(item)} is off the card`);
-          }}
-        >
+        <Button size="xs" variant="outline" onClick={() => remove(item)}>
           Take off
         </Button>
       )}
@@ -772,6 +777,7 @@ function TrayItem({ item }: { item: CardItem }) {
     <button
       ref={setNodeRef}
       type="button"
+      data-tray-item={item}
       {...listeners}
       title={whenOf(item, false)}
       aria-label={isSpace(item) ? "Add a space to the card" : `Put ${name} back on the card`}

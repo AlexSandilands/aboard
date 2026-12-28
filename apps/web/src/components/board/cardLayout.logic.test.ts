@@ -149,6 +149,16 @@ describe("stepItem", () => {
     for (let i = 0; i < 8; i++) layout = stepItem(layout, "due", "up");
     expect(sameCardLayout(layout, standard)).toBe(true);
   });
+
+  it("goes past a line whose parts are all off, and doesn't join it", () => {
+    const off = takeOff(standard, "machine");
+    const down = step(off, "labels", "down");
+    expect(down.middle).toEqual([["machine"], ["progress", "labels"]]);
+    expect(step(off, "progress", "up").middle).toEqual([["labels", "progress"], ["machine"]]);
+    // The pull requests' line is seen, as their Merge and Fix stay.
+    const prs = placeItem(takeOff(standard, "prs"), "prs", { area: "middle", newLine: 1 });
+    expect(step(takeOff(prs, "prs"), "labels", "down").middle[0]).toEqual(["prs", "labels"]);
+  });
 });
 
 describe("shownLines", () => {
@@ -177,6 +187,12 @@ describe("shownLines", () => {
     expect(drawn(layout, "number", "labels", "progress")).toEqual(["number", "labels", "blank", "progress"]);
     expect(drawn(layout, "number", "progress")).toEqual(["number", "progress"]);
     expect(drawn(layout, "number", "labels")).toEqual(["number", "labels"]);
+  });
+
+  it("keeps room under the title when nothing shows above it", () => {
+    const { layout } = addSpace(standard, { area: "middle", newLine: 0 });
+    expect(drawn(layout, "number", "progress")).toEqual(["number", "blank", "progress"]);
+    expect(drawn(layout, "progress")).toEqual(["blank", "progress"]);
   });
 });
 

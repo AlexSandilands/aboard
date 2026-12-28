@@ -1,4 +1,5 @@
 import { Undo2Icon } from "lucide-react";
+import { useRef, useState } from "react";
 import { DEFAULT_CARD_LAYOUT, sameCardLayout } from "~/components/board/cardLayout.logic";
 import { SettingsScroller, SettingsTopBar } from "~/components/settings/shell/SettingsShell";
 import { CardGroup, CardHeading } from "~/components/shared/CardGroup";
@@ -10,7 +11,15 @@ import { EXAMPLE_BOARD, ExampleCard } from "./exampleCard";
 /** Route component for `/settings/appearance/card`: the task card's editor, opened from its row on Appearance. */
 export function CardEditorPage() {
   const layout = useCardLayout((s) => s.layout);
-  const setLayout = useCardLayout((s) => s.setLayout);
+  const save = useCardLayout((s) => s.setLayout);
+  const editorRef = useRef<HTMLDivElement>(null);
+  const [wasReset, setWasReset] = useState(false);
+  const reset = () => {
+    save(DEFAULT_CARD_LAYOUT);
+    setWasReset(true);
+    // The button goes, and the focus with it.
+    editorRef.current?.focus({ preventScroll: true });
+  };
   return (
     <>
       <SettingsTopBar page="appearance" editor="Task card" />
@@ -20,7 +29,7 @@ export function CardEditorPage() {
             title="Task card"
             headerAction={
               sameCardLayout(layout, DEFAULT_CARD_LAYOUT) ? null : (
-                <Button size="xs" variant="ghost-muted" onClick={() => setLayout(DEFAULT_CARD_LAYOUT)}>
+                <Button size="xs" variant="ghost-muted" onClick={reset}>
                   <Undo2Icon />
                   Reset
                 </Button>
@@ -28,9 +37,24 @@ export function CardEditorPage() {
             }
           />
           <CardGroup className="p-3 sm:p-5">
-            <div className="mx-auto max-w-xl">
-              <CardEditor layout={layout} setLayout={setLayout} />
+            <div
+              ref={editorRef}
+              tabIndex={-1}
+              role="group"
+              aria-label="Example card"
+              className="mx-auto max-w-xl outline-none"
+            >
+              <CardEditor
+                layout={layout}
+                setLayout={(changed) => {
+                  save(changed);
+                  setWasReset(false);
+                }}
+              />
             </div>
+            <p className="sr-only" role="status">
+              {wasReset ? "This is the standard card again" : ""}
+            </p>
           </CardGroup>
         </section>
         <section className="space-y-2.5">

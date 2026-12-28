@@ -10,10 +10,11 @@ const shownBy = (parts: CardPartNodes) => (part: CardPart) => {
   return node !== undefined && node !== null && node !== false && node !== "";
 };
 
-/** How narrow a text gets before the chips beside it start to go. */
+/** How narrow a text gets before the chips beside it start to go: never less than what of it keeps its width. */
 const NARROWEST: Partial<Record<CardItem, string>> = {
   project: "min-w-10",
-  progress: "min-w-16",
+  machine: "min-w-10",
+  progress: "min-w-min",
   // Its chips wrap, so several PRs keep their actions.
   prs: "min-w-min",
 };
