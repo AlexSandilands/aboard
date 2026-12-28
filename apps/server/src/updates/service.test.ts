@@ -25,6 +25,8 @@ import { TRIAL_FILE, TRIAL_START, TRIAL_STARTS } from "./trial.ts";
 // A power cut: everything the update does that has to be on the disk goes through these, and one of them doesn't return.
 const power = vi.hoisted(() => ({ left: Infinity, cut: "before" as "before" | "after", full: false }));
 class PowerCut extends Error {}
+// Test files share one module graph, where another may have loaded these with the real one.
+vi.hoisted(() => vi.resetModules());
 vi.mock("../durableFile.ts", async (original) => {
   const real = await original<typeof durableFile>();
   const until =
@@ -223,6 +225,8 @@ describe.skipIf(process.platform === "win32")("an update of Cortex, in its servi
       expect(s.current()).toBe(nameOf(OLD));
       expect(s.data()).toEqual(["old", "old", "old", "old"]);
       expect(s.files.mark()).toBeNull();
+      // It really was full: how it ended couldn't be written down either.
+      expect(s.files.outcome()).toBeNull();
       power.full = false;
     }
   });

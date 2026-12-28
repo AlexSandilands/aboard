@@ -19,6 +19,8 @@ import type * as durableFile from "../../durableFile.ts";
 import { createSelfUpdater, type SelfUpdater } from "./selfUpdate.ts";
 
 const flushed = vi.hoisted(() => ({ whole: [] as string[], currentThen: [] as string[] }));
+// Test files share one module graph, where another may have loaded these with the real one.
+vi.hoisted(() => vi.resetModules());
 vi.mock("../../durableFile.ts", async (original) => {
   const real = await original<typeof durableFile>();
   return {
