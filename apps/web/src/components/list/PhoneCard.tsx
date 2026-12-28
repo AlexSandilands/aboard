@@ -58,7 +58,10 @@ export const PhoneCard = memo(function PhoneCard({ task, showProject, showStatus
   const press = useTaskPress(task.id);
   const action = needAction(task, now);
   const pr = cardLinks(task.links).find((link) => link.kind === "pr");
-  const step = shownStep(task) ?? resolutionLabel(task);
+  const current = shownStep(task);
+  // A blocked step is named in the reason already.
+  const named = current !== null && now?.kind === "attention" && attentionDetail(now.reason) === current;
+  const step = named ? null : (current ?? resolutionLabel(task));
   const fetching = importPendingLabel(task);
   const { done, total } = task.progress;
   const severity = now?.kind === "attention" ? now.reason.severity : now?.kind === "approval" ? "warning" : null;

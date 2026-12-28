@@ -42,6 +42,7 @@ export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scope
   const selectedLabels = useLabelFilter();
   const setLabelFilter = useSetLabelFilter();
   const newGeneralTask = useNewGeneralTask();
+  const inList = useTasksView() === "list";
   // With the task panel closed this header reaches the window's right edge and the native controls.
   const atRightEdge = useSelectedTaskId() === null;
 
@@ -64,7 +65,8 @@ export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scope
         <FiltersActive />
         {/* No room for these on a phone or beside an open task: the pill counts them, and the menu lists them. */}
         <div className="contents @max-2xl/topbar:hidden">
-          <ActiveEpicFilter />
+          {/* The list has a heading for it. */}
+          {inList ? null : <ActiveEpicFilter />}
           <ActiveLabelFilters selected={selectedLabels} onChange={(labels) => void setLabelFilter(labels)} />
         </div>
       </div>
