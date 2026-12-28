@@ -62,6 +62,7 @@ mark { background: color-mix(in srgb, var(--primary) 30%, transparent); color: i
 :root[data-theme="light"] .seg button[aria-pressed="true"] { background: var(--card); color: var(--fg); box-shadow: 0 1px 2px rgb(0 0 0 / 18%); }
 .bar label { display: flex; align-items: center; gap: 6px; color: var(--muted-fg); font-size: 13px; }
 .bar select { height: 32px; border-radius: 9px; border: 1px solid var(--input); background: var(--card); color: var(--fg); padding: 0 8px; }
+#b-opts { order: 1; flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px 20px; } #b-opts[hidden] { display: none; } #b-opts > div { display: flex; align-items: center; gap: 8px; color: var(--muted-fg); font-size: 13px; }
 .bar .right { margin-left: auto; display: flex; gap: 8px; }
 #about { display: none; }
 .stage { display: grid; gap: 28px; padding: 24px 16px 40px; justify-content: center; align-items: start; }
@@ -256,6 +257,13 @@ td .go { font-weight: 500; font-size: 14px; width: 100%; } .tcell { display: fle
 .d-table .prog { display: flex; align-items: center; gap: 7px; } .d-table .labs .prog { gap: 4px; }
 .d-table .grp, .d-table .grp:hover { background: var(--raised); cursor: default; } .d-table .grp th { top: 34px; z-index: 1; padding: 0; background: var(--raised); color: inherit; height: 36px; } .d-table .grp td { height: 36px; position: sticky; top: 34px; background: var(--raised); } .d-table .grp th { box-shadow: none; border-bottom: 1px solid var(--border); } .d-table .grp .chev { margin-left: 0; }
 .d-table .grp .gh { position: static; background: none; height: 36px; padding: 0 20px 0 22px; } .d-table .grp .gh .st { width: 17px; height: 17px; }
+/* D's headings: without the status icon, and calm: no filled bar, a line below only, a little shorter. */
+.d-table.noicons .grp .st { display: none; }
+.d-table.softheads .grp, .d-table.softheads .grp:hover, .d-table.softheads .grp th, .d-table.softheads .grp td { background: var(--bg); height: 32px; }
+.d-table.softheads .grp .gh { height: 32px; padding-top: 4px; font-size: 12.5px; color: var(--muted-fg); } .d-table.softheads .grp .gh:hover { color: var(--fg); }
+/* A shadow, as a border would not stay with a heading that sticks. */
+.d-table.softheads .grp th, .d-table.softheads .grp td { border-bottom: 0; box-shadow: inset 0 -1px var(--border); }
+.d-table.softheads .grp .chev { opacity: 0.7; } .d-table.softheads tbody:not(:last-child) tr:last-child:not(.grp) td { border-bottom-color: transparent; }
 .d-table .nil td { color: var(--muted-fg); padding: 0 0 0 106px; height: 40px; } .d-table .nil:hover { background: none; } .d-table .nil { cursor: default; }
 
 /* ── The board, simplified ──────────────────────────────────────────────── */
@@ -328,6 +336,7 @@ td .go { font-weight: 500; font-size: 14px; width: 100%; } .tcell { display: fle
   <h1>Task list view</h1>
   <div class="seg" role="group" aria-label="Version" id="b-ver"></div>
   <label><span>Show</span><select id="b-state" aria-label="State"></select></label>
+  <div id="b-opts" hidden></div>
   <div class="right">
     <div class="seg only-wide" role="group" aria-label="Size" id="b-size"></div>
     <div class="seg" role="group" aria-label="Colours" id="b-theme"></div>
@@ -502,7 +511,8 @@ const VERSIONS = {
       ["Changing a status", "On a phone, the three dots on a card. On a computer, the round mark before the title. The same menu is in the open task."],
       ["Buttons on a card", "Only when a task needs you, and only for that: Approve, Answer, See the checks."],
       ["Done", "On a phone, a page like the others. On a computer it is folded, and every status folds."],
-      ["Row height", "The button with lines switches between the usual rows and compact ones on a computer. On a phone the same choice is under Filter, and compact turns the cards into plain rows: labels, epic and pull request are left out, and the button is in the open task. Each device remembers it."],
+      ["Section headings", "On a computer, the two switches above the mockup compare the headings with and without the status icon, and as calm lines or filled bars."],
+      ["Row height", "The button with lines switches between the usual rows and compact ones on a computer. A phone starts with cards. The same choice is under Filter, and compact turns the cards into plain rows: labels, epic and pull request are left out, and the button is in the open task. Each device remembers it."],
       ["What it costs", "Moving a task on a phone takes two taps instead of one. You still never see the whole project at once there."],
     ],
   },
@@ -514,7 +524,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const narrow = matchMedia("(max-width: 560px)");
 const root = document.documentElement;
-const S = { ver: "d", state: "usual", size: "phone", theme: "dark", compact: false };
+const S = { ver: "d", state: "usual", size: "phone", theme: "dark", compact: false, icons: "off", lines: "calm" };
 let tasks = [];
 let U = {}; // what the person has done inside the mockup
 let seen = {}; // what was open before, so only something new slides in
@@ -523,7 +533,7 @@ let toastTimer;
 
 function readHash() {
   const parts = location.hash.slice(1).split("-");
-  S.compact = parts.includes("compact");
+  S.compact = parts.includes("compact"); S.icons = parts.includes("icons") ? "on" : "off"; S.lines = parts.includes("bars") ? "bars" : "calm";
   for (const part of parts) {
     if (VERSIONS[part]) S.ver = part;
     if (STATES.some(([id]) => id === part)) S.state = part;
@@ -532,7 +542,7 @@ function readHash() {
   }
 }
 function writeHash() {
-  try { history.replaceState(null, "", `#${S.ver}-${S.state}-${S.size === "phone" ? "phone" : "computer"}-${S.theme}${S.compact ? "-compact" : ""}`); } catch {}
+  try { history.replaceState(null, "", `#${S.ver}-${S.state}-${S.size === "phone" ? "phone" : "computer"}-${S.theme}${S.compact ? "-compact" : ""}${S.icons === "on" ? "-icons" : ""}${S.lines === "bars" ? "-bars" : ""}`); } catch {}
 }
 const isPhone = () => narrow.matches || S.size === "phone";
 
@@ -769,7 +779,7 @@ function deskD() {
     const open = !(U.fold[id] ?? (id === "done" && !narrowed));
     return `<tbody><tr class="grp"><th colspan="${span}" scope="rowgroup">${groupHead(id, l.length, open)}</th>${rest}</tr>${!open ? "" : l.map((t) => tr(t)).join("") || `<tr class="nil"><td colspan="${span}">Nothing here</td>${rest}</tr>`}</tbody>`;
   };
-  const table = (body, top) => `<table class="d-table ${S.compact ? "compact" : ""}">${cols}${top}${body}</table>`;
+  const table = (body, top) => `<table class="d-table ${S.compact ? "compact" : ""} ${S.icons === "off" ? "noicons" : ""} ${S.lines === "calm" ? "softheads" : ""}">${cols}${top}${body}</table>`;
   const body = U.page === "all" ? STATUSES.map(group).join("") : `<tbody>${list.map((t) => tr(t)).join("")}</tbody>`;
   const empty = all.length && U.page !== "all" ? `<div class="empty">${st(U.page)}<b>Nothing in ${nameOf(U.page)}</b></div>` : nothing();
   return `${chips()}${epicHead()}${statusTabs(true)}<div class="scroll" data-keep="table">${list.length ? table(body, head) : all.length || !other.length ? empty : ""}${other.length ? `<div style="height:12px"></div>${otherHead(other.length)}${table(`<tbody>${other.map((t) => tr(t, true)).join("")}</tbody>`, "")}` : ""}<div style="height:20px"></div></div>`;
@@ -892,6 +902,8 @@ function chrome() {
   $("#b-state").innerHTML = STATES.map(([id, text]) => `<option value="${id}" ${S.state === id ? "selected" : ""}>${text}</option>`).join("");
   $("#b-size").innerHTML = [["phone", "Phone"], ["desk", "Computer"]].map(([id, text]) => `<button type="button" aria-pressed="${S.size === id}" data-set="size:${id}">${text}</button>`).join("");
   $("#b-theme").innerHTML = [["light", "Light", "sun"], ["dark", "Dark", "moon"]].map(([id, text, icon]) => `<button type="button" aria-pressed="${S.theme === id}" data-set="theme:${id}" aria-label="${text}">${ic(icon)}</button>`).join("");
+  $("#b-opts").hidden = S.ver !== "d" || isPhone();
+  $("#b-opts").innerHTML = [["icons", "Icons in section headings", [["off", "Off"], ["on", "On"]]], ["lines", "Section dividers", [["calm", "Calm"], ["bars", "Bars"]]]].map(([k, text, options]) => `<div>${text}<span class="seg" role="group" aria-label="${text}">${options.map(([v, name]) => `<button type="button" aria-pressed="${S[k] === v}" data-set="${k}:${v}">${name}</button>`).join("")}</span></div>`).join("");
   $("#stage").className = `stage ${isPhone() ? "phone" : "desk"} ${U.notes ? "show-notes" : ""}`;
   const v = VERSIONS[S.ver];
   $("#notes").innerHTML = `<h2>${S.ver.toUpperCase()}. ${v.name}</h2><p>${v.lead}</p><dl>${v.points.map(([q, a]) => `<div><dt>${q}</dt><dd>${a}</dd></div>`).join("")}</dl><p class="fine">In every version the ${isPhone() ? "icon with columns at the top" : "List and Board switch"} goes to the board, and the choice is remembered on each device: a phone starts with the list, a computer with the board. The tasks are made up.</p>`;
@@ -945,7 +957,7 @@ const ACTS = {
 let swiped = false;
 document.addEventListener("click", (event) => {
   const set = event.target.closest("[data-set]");
-  if (set) { const [k, v] = set.dataset.set.split(":"); S[k] = v; if (k === "theme") { chrome(); writeHash(); } else all(); return; }
+  if (set) { const [k, v] = set.dataset.set.split(":"); S[k] = v; if (k === "theme") { chrome(); writeHash(); } else if (k === "icons" || k === "lines") { chrome(); render(); writeHash(); } else all(); return; }
   if (event.target.closest("#about")) { U.notes = !U.notes; chrome(); return; }
   const el = event.target.closest("[data-act]");
   if (swiped || !el) return;
