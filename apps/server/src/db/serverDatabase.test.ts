@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
-import { BEFORE_CAN_MANAGE, BEFORE_NO_LAST_PLACES } from "../test/oldServerDatabase.ts";
+import { BEFORE_CAN_MANAGE, BEFORE_MACHINE_COLORS, BEFORE_NO_LAST_PLACES } from "../test/oldServerDatabase.ts";
 import { openServerDatabase } from "./serverDatabase.ts";
 
 const dirs: string[] = [];
@@ -122,6 +122,34 @@ describe("the server database", () => {
     const after = openServerDatabase(path);
     try {
       expect(after.prepare("SELECT id FROM devices WHERE can_manage = 1").all()).toEqual([{ id: "browser" }]);
+    } finally {
+      after.close();
+    }
+  });
+
+  it("gives each machine there is a colour of its own, in the order they joined", () => {
+    const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-server-db-`));
+    dirs.push(dir);
+    const path = join(dir, "server.sqlite");
+    const db = openServerDatabase(path);
+    db.exec(BEFORE_MACHINE_COLORS);
+    // Stored newest first, two of them from the same moment.
+    const joined = Array.from({ length: 13 }, (_, i) => ({ id: `m${i}`, at: `2026-12-${10 + Math.max(i, 1)}` }));
+    for (const { id, at } of [joined[0]!, ...joined.slice(1).toReversed()]) {
+      db.prepare(
+        "INSERT INTO machines (id, instance_id, name, prefix, routes_json, known_as, created_at) VALUES (?, ?, ?, ?, '[]', 'x', ?)",
+      ).run(id, id, id, id, at);
+    }
+    db.exec("PRAGMA user_version = 23");
+    db.close();
+    const after = openServerDatabase(path);
+    try {
+      const rows = after.prepare("SELECT id, color FROM machines").all() as { id: string; color: number }[];
+      const colors = joined.map(({ id }) => rows.find((r) => r.id === id)!.color);
+      expect(colors.slice(0, 3)).toEqual([210, 150, 25]);
+      expect(new Set(colors.slice(0, 12)).size).toBe(12);
+      // More machines than colours: they start over.
+      expect(colors[12]).toBe(colors[0]);
     } finally {
       after.close();
     }

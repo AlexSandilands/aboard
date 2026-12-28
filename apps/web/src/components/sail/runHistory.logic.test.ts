@@ -147,8 +147,12 @@ describe("automationChoices", () => {
 describe("runMachineOf", () => {
   it("names the machine a run ran on, and how it got there", () => {
     const attic = { id: "m", name: "attic" };
-    expect(runMachineOf({ machine: attic })).toEqual({ name: "attic", how: "by its own Sail" });
-    expect(runMachineOf({ machine: null, sentTo: attic })).toEqual({ name: "attic", how: "sent there by the board" });
+    expect(runMachineOf({ machine: attic })).toEqual({ id: "m", name: "attic", how: "by its own Sail" });
+    expect(runMachineOf({ machine: null, sentTo: attic })).toEqual({
+      id: "m",
+      name: "attic",
+      how: "sent there by the board",
+    });
     expect(runMachineOf({ machine: null, sentTo: null })).toBeNull();
   });
 });

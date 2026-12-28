@@ -228,9 +228,8 @@ polling until the server restarted.
   ([Started by a cloud board](#started-by-a-cloud-board)). Once the machine's hold on the task ends, nothing reports
   the session any more, so one that still said it runs becomes `unknown` (`forgetMachineSessions` in
   `services/machines/holds.ts`); it would otherwise say Running for good.
-- The task panel names the machine on the rows of a session or T3 thread that has one, with the same "on Engine"
-  label as a Sail run (`MachineLabel`). A session row adds the folder it runs in there ("on Engine · shop",
-  the full path in the tooltip) in place of its own folder label; a T3 thread's link carries no folder, so its row
+- The task panel names the machine on the rows of a session or T3 thread that has one, in words on its small
+  line ("on Engine"). A session row adds the folder it runs in; a T3 thread's link carries no folder, so its row
   names only the machine. A machine's thread offers only Open in T3 Code: the browser link is
   built from the board's own T3 origin, which isn't the machine's, so `t3LinkTargets` leaves it out.
 
