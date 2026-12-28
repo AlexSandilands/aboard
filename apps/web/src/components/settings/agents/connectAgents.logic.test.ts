@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   added,
   agentOf,
+  cantSay,
   lackingWords,
   machineWords,
   nothingElse,
@@ -153,14 +154,31 @@ describe("what connecting adds", () => {
 
   it("names a machine that hasn't said what it has, or is away", () => {
     const skills = { path: null };
+    // Cortex may know more of it by then, and puts the address in as soon as the app is there.
+    const address = { path: null };
     const silent = at("desk", "absent", { ...NOT_THERE, line: "Checking…" });
     const away = at("laptop", null, { ...NOT_THERE, line: "Offline" });
-    expect(adds([silent, away], [])).toEqual([{ on: ["desk", "laptop"], has: null, address: null, skills }]);
+    expect(adds([silent, away], [])).toEqual([{ on: ["desk", "laptop"], has: null, address, skills }]);
+    expect(adds([silent, away], [], true)).toEqual([]);
     expect([true, false, null].map((has) => lackingWords({ has }))).toEqual([
       "",
       ", where it isn't installed",
       ", where it may not be installed",
     ]);
+  });
+
+  it("can't be said while the machines or what they have couldn't be read, which isn't having no machine", () => {
+    const read = { data: [], error: null };
+    const waiting = { data: undefined, error: null };
+    const failed = { data: undefined, error: { message: "Couldn't reach the server" } };
+    const said = { text: "Couldn't reach the server", failed: true };
+    expect(cantSay(read, read)).toBeNull();
+    expect(cantSay(failed, read)).toEqual(said);
+    expect(cantSay(read, failed)).toEqual(said);
+    // Read before, and failed since.
+    expect(cantSay({ ...failed, data: [] }, read)).toEqual(said);
+    expect(cantSay(read, waiting)).toEqual({ text: "Asking the machines…", failed: false });
+    expect(cantSay(waiting, read)).toMatchObject({ failed: false });
   });
 
   it("adds nothing for T3 Code", () => {

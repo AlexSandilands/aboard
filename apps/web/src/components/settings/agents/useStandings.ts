@@ -7,6 +7,7 @@ import {
   useRescanMachineProviders,
 } from "~/state/fleet";
 import { useThisComputerInstanceId } from "../fleet/thisComputer";
+import { cantSay } from "./connectAgents.logic";
 import { orderFleet } from "./machineProviders.logic";
 import { type Standing, standing } from "./providersPage.logic";
 
@@ -21,13 +22,18 @@ export interface Standings {
   needsUpdate: (machineId: string) => boolean;
   /** What to say in place of the machines while they aren't known; null once they are. */
   loading: string | null;
+  /** Why it can't be said now what connecting writes, so nothing may be connected; null when it can. */
+  unsaid: ReturnType<typeof cantSay>;
+  /** Asks again after a failure. */
+  retry: () => void;
 }
 
 /** How each provider stands on each machine: what Settings › Providers and the setup guide show. */
 export function useStandings(): Standings {
   const fleet = useFleet();
   const reports = useMachineProviders(PARTS_ON_CONNECT).data?.machines;
-  const access = useBoardAccess().data;
+  const boardAccess = useBoardAccess();
+  const access = boardAccess.data;
   const here = useThisComputerInstanceId();
   const machines = orderFleet(fleet.data?.machines ?? [], here);
   return {
@@ -44,6 +50,11 @@ export function useStandings(): Standings {
         ),
       ),
     needsUpdate: (machineId) => access?.find((a) => a.machineId === machineId)?.needsUpdate ?? false,
+    unsaid: cantSay(fleet, boardAccess),
+    retry: () => {
+      void fleet.refetch();
+      void boardAccess.refetch();
+    },
     loading: fleet.isPending ? "Asking the machines…" : (fleet.error?.message ?? null),
   };
 }

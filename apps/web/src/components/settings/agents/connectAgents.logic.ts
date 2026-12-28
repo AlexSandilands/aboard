@@ -100,10 +100,29 @@ export interface Added {
   machines: Machine[];
   /** Whether the app is on them; null where that isn't known. The skills go to a machine without it too. */
   has: boolean | null;
-  /** The board's address, in its MCP servers. Null where the board is in them already, or it can't be put there now. */
+  /**
+   * The board's address, in its MCP servers: where `has` is null, once the machine says that the app is there. Null where
+   * the board is in them already, or it can't be put there now.
+   */
   address: Place | null;
   /** The board's skills. Null where they are sent already, as to every app switched on. */
   skills: Place | null;
+}
+
+/** What a read of the machines came to, as TanStack Query says it. */
+interface Read {
+  data: unknown;
+  error: { message: string } | null;
+}
+
+/**
+ * Why it can't be said now what connecting would write, so that nothing may be connected; null when it can. It takes the
+ * machines and what each has: one of them not there is not "no machine", and one read before a failure may be out of date.
+ */
+export function cantSay(fleet: Read, access: Read): { text: string; failed: boolean } | null {
+  const error = fleet.error ?? access.error;
+  if (error) return { text: error.message, failed: true };
+  return fleet.data === undefined || access.data === undefined ? { text: "Asking the machines…", failed: false } : null;
 }
 
 /** Where a machine keeps the app's files, as it last said. */
@@ -140,7 +159,8 @@ export function added(
       opts.reports?.find((r) => r.machine.id === machine.id),
     );
     const there = has(standing);
-    const wants = there === true && access!.state !== "connected" && !opts.needsUpdate(machine.id);
+    // Where it is on already, an app that isn't known of is no part of what is connected now.
+    const wants = !opts.needsUpdate(machine.id) && (there === null ? !on : there && access!.state !== "connected");
     const one: Omit<Added, "machines"> = {
       id,
       has: there,

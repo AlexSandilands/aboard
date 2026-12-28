@@ -87,7 +87,8 @@ Each step is made of the parts its settings page has.
 - **Agents** (`AgentsStep`, `agents/ConnectAgents.tsx`, `connectAgents.logic.ts`). Every offered agent app, on a machine or
   not; one that isn't there has **Get it**. **What connecting adds** names the machines, the config file and the skills
   folder, and nothing is written before **Connect**. The board's address goes only where the app is, but
-  [its skills go to every machine](mcp.md#the-boards-skills), so those without the app are named too. An agent only on machines that can't be asked now, as they are offline
+  [its skills go to every machine](mcp.md#the-boards-skills), so those without the app are named too. While the machines, or
+  what they have, can't be read, nothing can be connected, here or in Settings, as what it writes can't be said (`cantSay`). An agent only on machines that can't be asked now, as they are offline
   or need an update, says so instead of having a switch (`outOfReach`). T3 Code is optional. With no machine yet, on a new Cortex in the cloud,
   the step offers to [add a computer](fleet.md) first.
 - **GitHub** (`GithubStep`, `GithubParts.tsx`). `gh auth login` where Cortex runs on this computer; connecting an app where it

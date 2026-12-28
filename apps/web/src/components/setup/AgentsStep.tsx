@@ -76,23 +76,29 @@ export function AgentsStep() {
   };
 
   // This computer's own runner is a moment behind Cortex at a first start; a Cortex elsewhere has no computer at first.
-  const noMachine = !standings.loading && standings.machines.length === 0;
-  const primary: Action = noMachine
-    ? { label: "Add a computer", disabled: local !== false, onClick: addMachine.add }
-    : connecting
-      ? { label: "Connecting…", busy: true, onClick: () => {} }
-      : none
-        ? { label: "Look again", busy: look.busy, disabled: !look.possible, onClick: look.look }
-        : {
-            label:
-              chosen.length === 0
-                ? "Connect agents"
-                : `Connect ${chosen.length === 1 ? PROVIDERS[chosen[0]!.id].label : `${chosen.length} agents`}`,
-            // Trying one again that failed: its row keeps saying so until its machine answers.
-            busy: connect.isPending,
-            disabled: chosen.length === 0,
-            onClick: connectChosen,
-          };
+  const { unsaid } = standings;
+  const noMachine = !unsaid && standings.machines.length === 0;
+  // Nothing is connected while what it writes can't be said.
+  const primary: Action = unsaid
+    ? unsaid.failed
+      ? { label: "Try again", onClick: standings.retry }
+      : { label: "Connect agents", disabled: true, onClick: () => {} }
+    : noMachine
+      ? { label: "Add a computer", disabled: local !== false, onClick: addMachine.add }
+      : connecting
+        ? { label: "Connecting…", busy: true, onClick: () => {} }
+        : none
+          ? { label: "Look again", busy: look.busy, disabled: !look.possible, onClick: look.look }
+          : {
+              label:
+                chosen.length === 0
+                  ? "Connect agents"
+                  : `Connect ${chosen.length === 1 ? PROVIDERS[chosen[0]!.id].label : `${chosen.length} agents`}`,
+              // Trying one again that failed: its row keeps saying so until its machine answers.
+              busy: connect.isPending,
+              disabled: chosen.length === 0,
+              onClick: connectChosen,
+            };
   return (
     <Frame
       id="agents"
@@ -100,17 +106,17 @@ export function AgentsStep() {
       line={
         noMachine && local === false
           ? "Your agents run on your own computers, so add one first. The board then finds the agents on it."
-          : none && agents.every((a) => a.state === "absent")
+          : !unsaid && none && agents.every((a) => a.state === "absent")
             ? `None of these is on ${standings.machines.length > 1 ? "your computers" : "this computer"} yet. Install one and sign in to it, then look again.`
             : "Once connected, they can read and update your tasks. One is enough to start."
       }
       done={connected && !connecting && chosen.length === 0}
       primary={primary}
     >
-      {noMachine || standings.loading ? (
+      {noMachine || unsaid ? (
         <CardGroup>
           <SettingsNote>
-            {standings.loading ??
+            {(unsaid?.failed ? `Couldn't read what your machines have. ${asSentence(unsaid.text)}` : unsaid?.text) ??
               (local === false ? (
                 "No computer is connected yet."
               ) : (

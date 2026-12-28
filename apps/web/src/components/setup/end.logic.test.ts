@@ -73,7 +73,14 @@ describe("the setup guide's end", () => {
     it("says to move a Trusted machine's to Planned, and nothing where it needs no yes", () => {
       expect(next({ trust: ["trusted"] })[0]).toBe("Nothing starts on it until you move it to Planned.");
       expect(next({ trust: ["trusted", "ask"] })[0]).toContain("until you approve it");
-      expect(next({ trust: ["self", "ask"] })[0]).toContain("If its Sail section says");
+      // Of several machines, what holds for each.
+      const move = "If it is in Backlog, move it to Planned: nothing starts on it before.";
+      const approve = "If its Sail section says that it needs your approval, give that first.";
+      for (const free of ["self", "full"] as const) {
+        expect(next({ trust: [free, "trusted"] })[0]).toBe(move);
+        expect(next({ trust: [free, "ask"] })[0]).toBe(`${approve} ${move}`);
+        expect(next({ trust: [free, "trusted", "ask"] })[0]).toBe(`${approve} ${move}`);
+      }
       expect(next({ trust: ["self", "full"] })).toHaveLength(1);
       expect(next({ trust: ["ask"], path: "me" }).join()).not.toContain("approve");
     });

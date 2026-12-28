@@ -116,8 +116,14 @@ export function endWords(facts: EndFacts): EndWords {
   function waitLine(): string | null {
     const free = facts.trust.filter((t) => t === "self" || t === "full").length;
     if (free === facts.trust.length) return null;
-    if (free > 0) return "If its Sail section says that it needs your approval, give that first.";
-    if (facts.trust.every((t) => t === "trusted")) return "Nothing starts on it until you move it to Planned.";
+    const asks = facts.trust.includes("ask");
+    if (free > 0) {
+      // One from a Trusted machine is approved, and still waits in Backlog for the owner to move it.
+      return asks
+        ? "If its Sail section says that it needs your approval, give that first. If it is in Backlog, move it to Planned: nothing starts on it before."
+        : "If it is in Backlog, move it to Planned: nothing starts on it before.";
+    }
+    if (!asks) return "Nothing starts on it until you move it to Planned.";
     return "Nothing starts on it until you approve it, flagged or not: move it to Planned yourself, or do what its Sail section says.";
   }
 

@@ -15,7 +15,7 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { useSkillLibrary } from "~/state/skills";
-import { plural } from "../fleet/fleet.logic";
+import { asSentence, plural } from "../fleet/fleet.logic";
 import { type Added, lackingWords, machineWords, nothingElse } from "./connectAgents.logic";
 import { type Standings, useLookAgain } from "./useStandings";
 
@@ -67,7 +67,7 @@ export function WhatConnectingAdds({ adds, standings }: { adds: readonly Added[]
             <span className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
               {a.address ? (
                 <Written path={a.address.path} unknown={`In ${PROVIDERS[a.id].label}'s MCP servers:`}>
-                  the board's address
+                  the board's address{a.has === null ? ", once it is installed" : ""}
                 </Written>
               ) : null}
               {a.skills ? (
@@ -115,18 +115,30 @@ export function ConnectProviderDialog({
   const { label } = PROVIDERS[id];
   const having = adds.filter((a) => a.has === true).flatMap((a) => a.machines);
   const none = having.length === 0;
+  const nowhere =
+    adds.length === 0
+      ? "Every machine you add gets the board's skills for it."
+      : adds.some((a) => a.has === null)
+        ? "Not every machine has said whether it has it. Each gets the board's skills for it now."
+        : "No machine has it, so only the board's skills for it are added now.";
+  // It stays open: once the machines are known it says what is written, and can be answered.
+  const { unsaid, retry } = standings;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPopup className="max-w-xl" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>Connect {label}?</DialogTitle>
           <DialogDescription>
-            {none
-              ? `${adds.length === 0 ? "Every machine you add gets the board's skills for it." : "No machine says that it has it, so only the board's skills for it are added now."} Once one has it, the board adds its address to ${label}'s MCP servers there, and it can read and update your tasks.`
-              : `It can then read and update your tasks, on ${machineWords(having, standings.here)}.`}
+            {unsaid
+              ? unsaid.failed
+                ? `The board can't say now what this would write on your machines, so it can't be connected yet. ${asSentence(unsaid.text)}`
+                : unsaid.text
+              : none
+                ? `${nowhere} Once one has it, the board adds its address to ${label}'s MCP servers there, and it can read and update your tasks.`
+                : `It can then read and update your tasks, on ${machineWords(having, standings.here)}.`}
           </DialogDescription>
         </DialogHeader>
-        {adds.length === 0 ? null : (
+        {adds.length === 0 || unsaid ? null : (
           <DialogPanel>
             <h3 className="mb-2 text-xs font-medium text-foreground/80">What connecting adds</h3>
             <WhatConnectingAdds adds={adds} standings={standings} />
@@ -134,14 +146,19 @@ export function ConnectProviderDialog({
         )}
         <DialogFooter>
           <DialogClose render={<Button variant="ghost" />}>Cancel</DialogClose>
-          <Button
-            onClick={() => {
-              onConnect();
-              onClose();
-            }}
-          >
-            {none ? "Switch on" : "Connect"}
-          </Button>
+          {unsaid?.failed ? (
+            <Button onClick={retry}>Try again</Button>
+          ) : (
+            <Button
+              disabled={unsaid !== null}
+              onClick={() => {
+                onConnect();
+                onClose();
+              }}
+            >
+              {none && !unsaid ? "Switch on" : "Connect"}
+            </Button>
+          )}
         </DialogFooter>
       </DialogPopup>
     </Dialog>
