@@ -437,6 +437,21 @@ The desktop app ([Updates](desktop.md#updates)) and Cortex ([New versions](corte
 with `packages/contracts/src/releases.ts`. Cortex offers a release once it lists `SHA256SUMS-server.txt` and is two hours
 old. So renaming or dropping that file, or changing the form of the tags, stops every Cortex from hearing of new versions.
 
+### What an update of Cortex needs of a release
+
+Cortex as a service [installs a release itself](cortex.md#cortex-updating-itself), and goes back to the one before when it
+doesn't start. So:
+
+- **The launcher carries the check** (`launcherScript` in `apps/server/scripts/tarball.ts`): it counts the starts of a version on
+  trial and ends one that hangs. It is `sh` on Linux and macOS; `tarball.test.ts` runs it.
+- **`update/mark.json` and `update/trial` are read by another version than the one that wrote them.** Only ever add to them.
+- **A version that can't open the boards goes back** for everyone who updates to it. A migration that fails on real data shows
+  as that, with its error on the page.
+
+To try an update without publishing: build two versions with `pnpm server:package`, put each in a folder `v<version>` and
+set `brandEnv("RELEASE_URL")` to the new one's `file:` address for the service. For the page to offer it, write it into
+`cortex-releases.json` in the data dir. Do it in a container or a virtual machine, never on a computer whose boards matter.
+
 ## Code map
 
 | File                                 | What it does                                                                     |

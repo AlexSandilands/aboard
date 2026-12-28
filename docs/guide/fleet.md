@@ -247,8 +247,9 @@ the machine does so once its runs have finished. **Update now** doesn't wait, wh
 - If an update fails, the machine stays on the version it had, its status says why, and **Try again** asks once more.
 - A machine that is _newer_ than the board is left alone. Update the board instead.
 - A runner you started by hand, not with the install command, can't update itself. Run the install command on it again.
-- The runner inside the board on this computer updates when the app does. If it falls behind, its status says so: update
-  the app on that machine.
+- The runner inside the board on this computer updates when the board does: with the app, or with **Update now** under
+  **Settings → Cortex** when the board runs [as a background service](hosting.md#upgrading). If it falls behind, its status
+  says so: update the app on that machine.
 
 ### Its letter
 

@@ -518,7 +518,7 @@ earlier time, several boards and a bucket from before there were several, and ba
 The container starts `src/entrypoint.ts`, which
 
 1. fills in the environment (`src/hosting.ts`): data in `/data`, `BIND=public`, and on Railway the proxy, the port in
-   `PORT`, the volume's path and `PUBLIC_URL` from `RAILWAY_PUBLIC_DOMAIN` (not beside a `WORKOS_REDIRECT_URL` set by hand, which names the address itself), and `RUN_BY`, for the steps to [a new version](#new-versions). What is set by hand wins, and a blank
+   `PORT`, the volume's path and `PUBLIC_URL` from `RAILWAY_PUBLIC_DOMAIN` (not beside a `WORKOS_REDIRECT_URL` set by hand, which names the address itself), and `RUN_BY` and `HOST_PAGE`, for the steps to [a new version](#new-versions). What is set by hand wins, and a blank
    variable counts as unset;
 2. takes over the volume, which hosts mount as root's, and runs as `node` from then on;
 3. with a bucket set, writes Litestream's config outside the volume and [brings back](#several-boards) every board the
@@ -1221,8 +1221,9 @@ A cloud host's clock is usually UTC, so a board here has a time zone of its own 
 
 ### New versions
 
-Cortex says on its own page of Settings when a newer version of it is out, and gives the steps to install it. It installs
-nothing itself.
+Cortex says on its own page of Settings when a newer version of it is out. Where it runs as a background service it can
+[update itself](#cortex-updating-itself) at the press of a button; elsewhere it gives the steps. It never installs one
+unasked.
 
 - **One check for the whole server** (`integrations/updateCheck.ts`, made in `boards/host.ts`): five minutes after the
   start, then once a day. GitHub's list of releases is kept, trimmed, in `cortex-releases.json` in the data dir, so a restart
@@ -1237,7 +1238,8 @@ nothing itself.
 - **What is offered** (`newestServerRelease` in contracts) is worked out at each read: the newest release above the running
   version that lists `SHA256SUMS-server.txt` and is two hours old, so that its files and the image are there. Pre-releases
   count only when the running version is one, or when the page asking is in a desktop app with Insiders on (`?insiders=1`).
-- **`GET /api/cortex-update`** answers with that, only for the owner at a device that can manage Cortex.
+- **`GET /api/cortex-update`** answers with that, and with how far an update is and how the last one ended, only for the owner
+  at a device that can manage Cortex.
 - **Beside the steps** the page says to make a backup first, that there is no way back to an older version, and that connected
   machines [follow by themselves](fleet.md#updates).
 
@@ -1245,15 +1247,51 @@ Whatever starts the server says how it is run, in `brandEnv("RUN_BY")` (`config.
 
 | How it is run | Who says so | What the page shows |
 | --- | --- | --- |
-| `service` | The background service, in its own config | The new version's `install-runner.sh` line, with the variables the service was installed with (`osService/keptEnv.ts`). It restarts Cortex |
+| `service` | The background service, in its own config | **Update now**, when the install script put it there. Else (a package, say) the new version's `install-runner.sh` line, with the variables the service was installed with (`osService/keptEnv.ts`), which restarts Cortex |
 | `docker` | The image | `docker compose pull && docker compose up -d`, after changing a tag that names a version |
-| `railway` | The image, on Railway | Redeploy, or change the image's tag |
+| `railway` | The image, on Railway | Redeploy, or change the image's tag, with a link to the service (`brandEnv("HOST_PAGE")`, which `hosting.ts` makes from the ids Railway gives), and where to turn on Railway's own automatic updates. No Railway token is kept |
 | `desktop` | The desktop app | The app's own check and button in the app on that computer, with the release notes and the backup reminder once there is an update to install; "Updates with the desktop app" in a browser |
 | `source` | Nobody: the version is `0.0.0` | No section |
 | `other` | Nobody | The release page |
 
 `latest` is never a pre-release, so for one the steps say to write its version as the image's tag.
-In the sandbox, `PUT /api/demo/cortex-update` shows each of these (`dev/cortexUpdateDemo.ts`).
+In the sandbox, `PUT /api/demo/cortex-update` shows each of these, and every stage and end of an update
+(`dev/cortexUpdateDemo.ts`).
+
+### Cortex updating itself
+
+[ADR 0057](../decisions/0057-cortex-updates-itself-and-comes-back-by-itself.md) has the order, what brings the old version
+back and why. In short: download and check, wait for the runs on this computer, stop Cortex, copy all data, switch the
+release, restart, and decide. If the new version doesn't start, or a board that opened before doesn't open in it, the old
+release and the copy come back by themselves.
+
+**Who can.** `updatesItself` in the answer: a Cortex the service runs, from the folder the install script made (`installRoot` in
+`releaseInstall.ts`). `POST /api/cortex-update {"version": "1.4.2"}` starts it, only for a version that is offered now, and
+`DELETE` cancels it until Cortex stops. Both need a device that can manage Cortex, and agents have no way in. It is refused,
+saying why, without the disk space, while the server moves or boards are brought in, or while another update runs.
+
+**The two halves.** Cortex does the download and the wait (`updates/updater.ts`), in memory only, so a restart then ends the
+update with nothing changed. The [service](fleet.md#the-service) does the rest (`updates/service.ts`, called by
+`osService/supervisor.ts`), as Cortex is stopped by then. What it writes down is in the install's folder:
+
+| In `<install>/update/` | What it is |
+| --- | --- |
+| `mark.json` | How far the update is (`copying`, `trying`, `back`), the two releases, the data folders, the boards that have to open, and why it goes back |
+| `trial` | The same in plain lines for the launcher, which adds one at each start of the new release |
+| `outcome.json` | How the last one ended, for the page, the notification and `service status` |
+
+**While it waits** this computer takes no new work: Sail and jobs see the machine as [waiting](fleet.md#waiting-for-a-machine)
+(`updating`), and reviews, threads and sessions the user starts there are refused with the reason. A run that is going may
+finish, its follow-up commands included. Other machines go on.
+
+**The copy** is `update-copy/` in each data folder ([what it is good for](backup.md#the-copy-an-update-makes)).
+
+**On the page** (`CortexUpdateSection.tsx`) the progress is read every 1.5 seconds. Cortex is away while it copies and
+restarts: the page says so and goes on by itself. A page loaded from the old version offers **Reload** afterwards. An
+update that failed is said there with its reason, and in a `cortex_update` notification on the default board.
+
+**Another server took the data meanwhile** (the desktop app, opened while the service restarted): the update ends there and
+the copy stays where it is, as putting it back would lose what that server wrote.
 
 ### After a restart
 
@@ -1492,8 +1530,11 @@ notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 | `apps/cortex/src/entrypoint.ts`, `hosting.ts`                                               | What the image runs, and what it makes of the host's environment                       |
 | `.railway/railway.ts`                                                                       | The project on Railway                                                                 |
 | `apps/server/src/integrations/updateCheck.ts`, `http/routes/cortexUpdate.ts`                | The daily check for a new version, and its route                                       |
-| `packages/contracts/src/cortexUpdate.ts`, `releases.ts`                                     | How a Cortex is run, and reading GitHub's releases                                     |
-| `apps/web/src/components/settings/cortex/CortexUpdateSection.tsx`, `cortexUpdate.logic.ts`  | Updates on the Cortex page, and the steps for each host                                |
+| `packages/contracts/src/cortexUpdate.ts`, `releases.ts`                                     | How a Cortex is run, how far its update is, and reading GitHub's releases              |
+| `apps/server/src/updates/updater.ts`                                                        | Cortex's half of its update: the download, the hold, the wait, cancelling              |
+| `apps/server/src/updates/service.ts`, `mark.ts`, `trial.ts`                                 | The service's half: the copy, the switch, deciding, going back, and what is written down |
+| `apps/server/src/updates/copy.ts`                                                           | The copy of all data, the space it needs, and putting it back                          |
+| `apps/web/src/components/settings/cortex/CortexUpdateSection.tsx`, `cortexUpdate.logic.ts`  | Updates on the Cortex page: Update now, its progress, and the steps for each host      |
 | `scripts/cortex-image.ts`                                                                   | The image's name and the tags a release gives it                                       |
 | `.github/scripts/cortex-image-test.sh`                                                      | Runs the image with a volume and a bucket                                              |
 | `apps/server/src/run.ts`                                                                    | `runServer`: what every entrypoint runs                                                |

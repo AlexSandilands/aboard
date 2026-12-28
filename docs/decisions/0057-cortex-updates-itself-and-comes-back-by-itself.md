@@ -67,7 +67,8 @@ Putting the copy back is a rename per database, and one that is gone from the co
 short anywhere and done again. Cortex isn't started on data that is half put back. An update that went back isn't
 tried again by itself.
 
-A release put in place by hand meanwhile is neither of the two: it clears the mark and leaves the copy where it is.
+A release put in place by hand meanwhile is neither of the two: it clears the mark and leaves the copy where it is. So does
+the service when another server has taken up the data meanwhile (the desktop app): putting the copy back would lose what it wrote.
 
 ### Defaults
 

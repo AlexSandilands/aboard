@@ -461,6 +461,24 @@ archived its copies. That is gone: a machine has no board of its own
 [whole](project-moves.md). What it left is kept: a card's "Moved to desktop #57" (`moved_to_json`), and the records
 (`task_transfers`, `applied_transfers`), which stay in the dump so that older backups load and compare as before.
 
+### The copy an update makes
+
+When Cortex [updates itself](cortex.md#cortex-updating-itself) it first copies every database: `server.sqlite`, each board,
+archived ones too, and this computer's runner's. It puts them back by itself when the new version doesn't start.
+
+It isn't a backup. It is on the same disk, holds no pasted images, and the next update replaces it. It is there for one more
+case: a new version that starts, and turns out to be broken in a way only the owner sees. Going back then is done by hand, and
+**loses everything since the update**:
+
+1. Stop the service: `systemctl --user stop <id>-runner.service`, or on a Mac
+   `launchctl bootout gui/$(id -u)/<id>.runner`.
+2. In both data folders (`~/.<id>-cortex` and `~/.<id>-runner`), for each path in `update-copy/copy.json`: delete the live
+   database's `-wal` and `-shm` files, then move the copy over it.
+3. Point `current` in the install's folder at the old release, which an update leaves in `releases/`.
+4. Start the service again: `systemctl --user start <id>-runner.service`, or `<id>-server service install` on a Mac.
+
+Both folders and the release have to go back together: an old version refuses data a newer one has changed.
+
 ## Decisions
 
 - **JSON in git, not a copy of the `.db`.** The database runs in WAL mode; sync tools copy the `.db`,
@@ -513,6 +531,7 @@ together: rows without their cursors would be read again and counted twice. See 
 
 | File                                                   | What it does                                                                                    |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `apps/server/src/updates/copy.ts`                      | The copy an update of Cortex makes                                                              |
 | `packages/contracts/src/backup.ts`                     | Dump, manifest, status and restore schemas; format versions; folder names; why a backup failed  |
 | `apps/server/src/services/backup/dump.ts`              | `dumpBoard`: the board as a `BoardDump`, minus the link cache                                   |
 | `apps/server/src/services/backup/files.ts`             | Folder layout, deterministic formatting, writing and reading dumps                              |

@@ -74,7 +74,8 @@ The launcher follows symlinks to itself to find `lib/`, so it can be linked from
 `lib/node lib/server.mjs` with the arguments it was given and the flags that keep its memory small
 ([Memory](../architecture.md#memory)), sets `NODE_NO_WARNINGS=1` unless set (node:sqlite warns
 on every start), and passes the path it was started by as `brandEnv("LAUNCHER")`, which `service install` writes
-into the service.
+into the service. While a new version of Cortex is on trial it also counts the starts and brings the old release back
+([Cortex updating itself](cortex.md#cortex-updating-itself)).
 
 `<id>-server --version` prints the version and `--help` the commands. Other arguments are refused.
 
@@ -213,11 +214,13 @@ the user's, with no root needed.
   runs with `local` sign-in and this computer's runner inside it, on the runner's own data dir and port
   (`localCortexEnv` in contracts, `serviceConfigs().cortex`). So while it is switched on the `runner` part doesn't run on
   its own (`standaloneRunner`): its switch is kept but moot, and `status` says the runner is inside the local Cortex.
-  Cortex waits for the runs of a runner the service still runs. Nothing updates it by itself yet: the runner inside it
-  is marked as inside Cortex, which updates with its app, so a reinstall (or the package manager) is how it moves on.
+  Cortex waits for the runs of a runner the service still runs. It is updated from its own page
+  ([Cortex updating itself](cortex.md#cortex-updating-itself)), and the runner inside it with it.
   `service install --cortex` switches it on before installing, which is what `<id>-server setup` does for
   [this computer](../guide/install.md#without-the-desktop-app).
-- **Updates** restart the process, so one waits for Cortex's runs as well as the runner's.
+- **Updates** restart the process, so one waits for Cortex's runs as well as the runner's. An update of Cortex goes on in the
+  supervisor once Cortex has stopped, and at the next start: until it is decided, neither part starts on its own, and a switch
+  waits (`updates/service.ts`).
 
 A service installed before the parts runs `--runner`, the runner alone, and keeps working. Installing again moves it over.
 
@@ -251,7 +254,8 @@ disables the unit and removes the file, a reinstall puts the previous file back 
 
 `uninstall` stops the service and removes the file; the data dirs stay, and so does linger, which other
 services may rely on. `status` prints the file, systemd's or launchd's state, linger, and for each part whether it is
-switched on and answers; it exits 0 only when the service is installed and what is switched on answers.
+switched on and answers, and how far an update of Cortex is or how the last one ended; it exits 0 only when the service is
+installed and what is switched on answers.
 
 Windows has no service; `service` says to run `<id>-server --cortex` (this computer's Cortex) or
 `<id>-server --runner` by hand.
@@ -303,6 +307,7 @@ task, never by their prompt; a span is `elapsed()` (`8s`, `12m 5s`, `4h 3m`).
 | Runner  | `[fleet]`   | A job started, done, failed with why or cancelled, with its time (`runnerWork.ts`); the settings and Sail's taken                                                                         |
 | Both    | `[fleet]`   | A connection the machine opened: up, refused with why, down (`connections.ts`, `outward.ts`); on the runner each reason once, not every try                                               |
 | Service | `[service]` | Each part of the [service](#the-service) started, switched off, waiting for its runs, or why it can't start, once (`supervisor.ts`)                                                       |
+| Service | `[update]`  | An update of Cortex: copying, trying the new version, done, or going back and why (`updates/service.ts`)                                                                                  |
 | Runner  | `[update]`  | A self-update waiting for runs, starting, downloading (or the release already there), checked and unpacked, made current (`selfUpdate.ts`), beside the warnings when it fails or restarts |
 | Runner  | `[t3]`      | Cortex connecting the runner's T3 Code: the state it ends in, or why it failed (`runnerInteractive.ts`)                                                                                   |
 | Runner  | `[logins]`  | The logins whose state changed since the last check, in one line (`gh ok → logged-out`), and a project's push check when its state changes (`logins.ts`)                                  |
@@ -1082,12 +1087,14 @@ than the machine's sends `POST /machine/update {"version": "<Cortex's>", "now": 
    code 75 (`restarting`). systemd (`Restart=on-failure`) and launchd (`KeepAlive` on a failed exit) start the
    runner again, now through `current` on the new release.
 
+Steps 2 to 4 are `releaseInstall.ts`, which [Cortex's own update](cortex.md#cortex-updating-itself) uses too.
+
 A failure anywhere before step 4 leaves the running version as it was and reports `failed` with the reason. Cortex
 doesn't ask again by itself after a failure; `POST /api/fleet/:id/update` does. The answer to the request and
 `GET /fleet/status` both carry where the update is (`MachineUpdateState`).
 
-The runner inside a Cortex is never asked: its descriptor says it updates with the app it is part of, the machine's
-status says to update that app, and it answers 409 if asked anyway. On a protocol mismatch it is `needs-update`
+The runner inside a Cortex is never asked: it is part of Cortex and updates with it. Its descriptor says it updates with the
+app it is part of, the machine's status says to update that app, and it answers 409 if asked anyway. On a protocol mismatch it is `needs-update`
 like any machine, with nothing exchanged, until the app there is updated.
 
 Only a runner the install script installed, running as its service, can do this: the script's layout is what gives
@@ -1384,7 +1391,8 @@ project's. No machine owns a task before it starts; the pick only says where it 
 ### Waiting for a machine
 
 `machineWait` in contracts says why a machine can't take a task of a project now, from what it last reported: it is
-offline (or no longer works for the board), it needs an update first, the project isn't set up there, the board has no
+offline (or no longer works for the board), it is Cortex's own computer and [Cortex is about to update
+itself](cortex.md#cortex-updating-itself), it needs an update first, the project isn't set up there, the board has no
 provider switched on, or every provider the board uses is known not to work on it (`noProviderWorks`: a login out, a
 CLI missing, T3 Code not connected). What the machine hasn't reported stops nothing. Null means it is ready. Free slots
 are not part of it: a task that only waits for room is an ordinary Planned one (below). One function answers Sail, the
@@ -3025,6 +3033,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/fleet/cortex/machineProviders.ts`                                    | On Cortex: reading, keeping and merging each machine's CLIs, models and plan limits; CLI paths per machine; the settings Ask                       |
 | `apps/server/src/fleet/runner/settingsAskOperation.ts`                                | On a runner: the settings Ask as a task-less operation                                                                                             |
 | `apps/server/src/fleet/runner/selfUpdate.ts`                                          | The runner updating itself                                                                                                                         |
+| `apps/server/src/releaseInstall.ts`                                                   | Downloading, checking and switching to a release, for the runner's update and Cortex's                                                             |
 | `apps/server/src/http/routes/fleet.ts`                                                      | `/api/fleet`                                                                                                                                       |
 | `packages/contracts/src/fleet/carriedTask.ts`                                                     | `CarriedTask`: the task as a call to its machine carries it                                                                                        |
 | `packages/contracts/src/fleet/workingCopies.ts`                                                   | The log entry formats, `readChangeLogEntry`, give-up, clean-up and code-state requests                                                             |
