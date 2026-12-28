@@ -644,10 +644,11 @@ export function pickStepHint(task: TaskDetail): string | null {
   if (task.resolution || task.archivedAt || task.status === "review" || task.status === "done") return null;
   return (
     `This task is set to Mockup first, but no plan step is titled "${PICK_STEP}". Its agent stops there. If a step waits for ` +
-    "the pick under another title, rename it with update_step(step, title). Otherwise give the plan " +
-    `a Mockup phase whose last step is "${PICK_STEP}" (add_steps(task: "${taskLabel(task)}", newPhase or phase, steps), then ` +
-    "update_plan to move it ahead of the build), and only outline the build in the plan context: its steps are added after " +
-    "the pick."
+    "the pick under another title, rename it with update_step(step, title). If the plan has a Mockup phase, add the step " +
+    `at its end with add_steps(task: "${taskLabel(task)}", phase, steps). Otherwise put a Mockup phase that ends with it ` +
+    "ahead of the build with set_plan, as add_steps only adds a phase at the end: pass the Mockup phase first, then every " +
+    "phase and step to keep with its id, which keeps its status and notes. In a new plan only outline the build in the " +
+    "plan context: its steps are added after the pick."
   );
 }
 

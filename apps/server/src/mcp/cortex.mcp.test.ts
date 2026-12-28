@@ -174,7 +174,9 @@ describe("MCP on a cloud server", () => {
       );
 
       // A Mockup first task gets it with its build steps, after the pick.
-      await call("add_to_backlog", { repository, title: "Panel", labels: ["ui"], checkWithUser: "mockup_first" });
+      await call("add_to_backlog", { repository, title: "Panel", labels: ["ui"] });
+      // Chosen while planning, and saved before the plan as the planning skill says.
+      await call("update_task", { task: "#3", checkWithUser: "mockup_first" });
       expect((await plan("#3", ["Draw it", PICK_STEP])).text).not.toContain("Missing screen capture step");
       await passedOn("update_step", { task: "#3", step: "1.2", status: "done" });
       const add = (...titles: string[]) =>

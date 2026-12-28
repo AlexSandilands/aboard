@@ -24,7 +24,6 @@ import {
   type TaskSummary,
   RUN_HERE,
   ANY_MACHINE,
-  isCheckChosen,
   isPickedByBoard,
   machineListOf,
   machineListPhrase,
@@ -754,16 +753,16 @@ export function createTasksService(
                     ? "it is a priority"
                     : task.dueDate
                       ? "it has a due date"
-                      : isCheckChosen(task)
-                        ? "it says when it checks with the user"
-                        : task.manual
-                          ? "it is a manual task"
-                          : task.targetBranch
-                            ? "it has a target branch"
-                            : null;
+                      : task.manual
+                        ? "it is a manual task"
+                        : task.targetBranch
+                          ? "it has a target branch"
+                          : null;
         if (reason) return reason;
         // The task's own machine isn't a choice for the tasks it will have: an epic's is set as one (ADR 0039).
-        repos.tasks.update({ ...task, kind: "epic", runOn: null, updatedAt: nowIso() });
+        // Nor is when it checks with the user, which was picked for one task and may let its pull request merge without them.
+        const mine = { runOn: null, autoMerge: null, mockupFirst: false };
+        repos.tasks.update({ ...task, ...mine, kind: "epic", updatedAt: nowIso() });
         fx.log(id, actor, "became_epic", {});
         // The status now follows its tasks (none yet: Backlog).
         syncEpic(id, actor, fx);

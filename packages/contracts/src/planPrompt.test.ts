@@ -71,6 +71,15 @@ describe("planning helpers", () => {
     expect(flat).toContain(`a Mockup phase whose last step is "${PICK_STEP}"`);
   });
 
+  it("saves when the task checks with the user before its plan, and moves it to Planned after both", () => {
+    const saving = BUILTIN_PLAN_SKILL_BODY.split("## Saving")[1]!;
+    const at = ["checkWithUser)", "`set_plan(", "`update_task(task, labels)`", '`move_task(task, "planned")`'].map(
+      (text) => saving.indexOf(text),
+    );
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
   it("puts a step only the user can do last, after the PR step, and keeps Screen capture out of that", () => {
     // The body is hard-wrapped, so compare it with line breaks collapsed.
     const flat = BUILTIN_PLAN_SKILL_BODY.replace(/\s+/g, " ");

@@ -171,7 +171,8 @@ passes both and contradicts itself is refused (`checkValue` in `mcp/shared.ts`).
 its agent does at the pick only in `get_task` and the move to In Progress, while the task is In Progress (a planner and
 every `update_step` get one sentence), and later that the pick is made. While such a task's plan has no step for it, `get_task`, `set_plan` and `update_plan` end with
 **Missing step for the user's pick** (`pickStepHint`), until the task is in Review. Only the title "The user picks a version"
-counts (`PICK_STEP`, ignoring case and a final full stop), so the hint has a step with another title renamed. For `never` it says why Sail isn't merging the task's open PR
+counts (`PICK_STEP`, ignoring case and a final full stop), so the hint has a step with another title renamed. For a build that is already planned it has the Mockup phase put first with
+`set_plan`, passing back the ids of what stays, as `add_steps` only appends a phase and `update_plan` moves none. For `never` it says why Sail isn't merging the task's open PR
 (`TaskDetail.notMerging`, [sail.md](sail.md#why-merge-it-isnt-merging)); for a switch that is off it adds that only the user can
 change it and that `merge_task_pr` doesn't need it, and where only a merge by hand would do (`orElse`) that this is the
 user's to do. An epic can't have it. `merge_task_pr` also refuses while

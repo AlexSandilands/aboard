@@ -839,14 +839,17 @@ describe("when a task checks with the user", () => {
     expect(s.tasks.summary(id)).toMatchObject({ autoMerge: null, mockupFirst: false });
   });
 
-  it("isn't a choice of an epic, nor is an epic made from a task that has it", () => {
+  it("isn't a choice of an epic, and a task made into one loses it", () => {
     const { s, project } = setup();
     expectCode(
       () => s.tasks.create({ projectId: project.id, title: "E", kind: "epic", mockupFirst: true }),
       "VALIDATION",
     );
-    const task = s.tasks.create({ projectId: project.id, title: "T", mockupFirst: true });
-    expect(s.tasks.makeEpic(task.id, "user")).toBe("it says when it checks with the user");
+    for (const choice of ["never", "mockup_first"] as const) {
+      const task = s.tasks.create({ projectId: project.id, title: "T", ...checkFlags(choice) });
+      expect(s.tasks.makeEpic(task.id, "user")).toBeNull();
+      expect(s.tasks.summary(task.id)).toMatchObject({ kind: "epic", autoMerge: null, mockupFirst: false });
+    }
   });
 });
 

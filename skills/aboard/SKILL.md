@@ -190,7 +190,7 @@ number from before the move is answered with where the task is now and its uuid.
 
    A task says when it **checks with the user** (`checkWithUser` on `create_task` / `add_to_backlog` / `update_task`; `get_task`
    shows it as **Check with the user**). Set it only when the user has said so; when `get_task` says they haven't chosen, ask
-   while you plan.
+   while you plan, and set the answer before you save the plan.
 
    | `checkWithUser` | What happens                                                                                                   |
    | --------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -329,7 +329,7 @@ A task set to `mockup_first` stops once, for the user to pick a version of a moc
 **Planning it:** give the plan a Mockup phase whose last step is "The user picks a version", and only outline the build in the
 plan context: its steps, a Screen capture step among them, are added after the pick. Suggest the model tier for the build, as the same session does both. A result
 that says **Missing step for the user's pick** wants a step with exactly that title: rename one
-that has another.
+that has another, or do what it says to put a Mockup phase ahead of a build that is already planned.
 
 **Working on it:**
 

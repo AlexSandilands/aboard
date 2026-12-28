@@ -101,13 +101,14 @@ answered. So the plan must never live only in a dialog or in the middle of a tur
 
 Once the user agrees to a task's plan:
 
-1. \`set_plan(task, phases, context, suggestedModel: {tier, reason})\`.
-2. If the task has no labels, apply the agreed ones with \`update_task(task, labels)\`.
-3. Record dependencies on other tasks with \`update_task(task, addBlockedBy)\`.
+1. If the user said when the task checks with them, \`update_task(task, checkWithUser)\`. It comes before the plan, as
+   what the board asks of a plan, and what Sail does with a flagged task in Planned, go by it.
+2. \`set_plan(task, phases, context, suggestedModel: {tier, reason})\`.
+3. If the task has no labels, apply the agreed ones with \`update_task(task, labels)\`.
+4. Record dependencies on other tasks with \`update_task(task, addBlockedBy)\`.
    When the work belongs on a branch that exists already, such as \`develop\` or a release branch, set it with
    \`update_task(task, targetBranch)\`, not in the plan's text. Leave it alone where \`get_task\` already names that branch.
-4. If it is in Backlog, \`move_task(task, "planned")\`. A task already in progress without a plan stays where it is.
-5. If the user said when the task checks with them, \`update_task(task, checkWithUser)\`.
+5. If it is in Backlog, \`move_task(task, "planned")\`. A task already in progress without a plan stays where it is.
 6. If the result says the Sail flag isn't set, ask the user whether to flag the task (one question can
    cover a whole set), and set it with \`update_task(task, sail: "on" | "off")\` only once they answer.
    Never set it on your own.

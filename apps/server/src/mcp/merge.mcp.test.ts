@@ -593,6 +593,35 @@ describe("merge_task_pr", () => {
     }
   });
 
+  it("says how to put a Mockup phase ahead of a build that is already planned", async () => {
+    const s = h.services;
+    const id = ownersTask(s, {
+      projectId: s.projects.create({ title: "Proj", repository: "github.com/acme/proj" }).id,
+      title: "Draw it",
+      plan: {
+        phases: [{ title: "Build", steps: [{ title: "Add the table" }, { title: "Add the page", notes: "Wide" }] }],
+      },
+    }).id;
+    const set = await call("update_task", { task: id, checkWithUser: "mockup_first" });
+    expect(set.isError).toBe(false);
+    const { text } = await call("get_task", { task: id });
+    expect(text).toContain("pass the Mockup phase first, then every phase and step to keep with its id");
+    // Doing what it says gives the order it asks for, and loses nothing of the build.
+    const [build] = s.tasks.detail(id).phases;
+    const kept = {
+      id: build!.id,
+      title: build!.title,
+      steps: build!.steps.map((step) => ({ id: step.id, title: step.title })),
+    };
+    const mockup = { title: "Mockup", steps: [{ title: "Draw three versions" }, { title: PICK_STEP }] };
+    const saved = await call("set_plan", { task: id, phases: [mockup, kept] });
+    expect(saved.isError).toBe(false);
+    expect(saved.text).not.toContain("Missing step for the user's pick:");
+    const after = s.tasks.detail(id).phases;
+    expect(after.map((phase) => phase.title)).toEqual(["Mockup", "Build"]);
+    expect(after[1]!.steps).toMatchObject([{ id: build!.steps[0]!.id }, { id: build!.steps[1]!.id, notes: "Wide" }]);
+  });
+
   it("asks for the step at which the user picks while a Mockup first task's plan has none", async () => {
     const repository = "github.com/acme/proj";
     const HINT = "Missing step for the user's pick:";

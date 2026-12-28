@@ -24,6 +24,9 @@ configured systems, the first matching system winning (see [ticket systems](tick
 no systems configured no key is a ticket. Ordinary titles, pull request URLs and anything no system's pattern matches
 (`UTF-8`) are not issues, and neither is a repository's list of milestones (`/milestones`). Only the Backlog flow imports: a task that opens the plan editor is titled by the user.
 
+**Check with me** stays under the row, and isn't there for a milestone, which becomes an epic. A choice made before the view
+stopped showing it isn't sent (`newTaskCheckFlags` in `palette.logic.ts`).
+
 Submitting sends `sourceUrl` on `POST /api/tasks`. The server (`tasks.create`) parses it, titles the task
 with a placeholder (`PROJ-123`, `owner/repo#45` or `owner/repo milestone 7`), links the issue, records the import as **pending** in
 `task_imports` and returns; the route then starts the background job. For a ticket the record keeps its system as
@@ -155,7 +158,8 @@ An issue that is an epic becomes one on the board, and its children become its t
   refuses a task that has a plan, is in an epic, is archived or closed, or has a Sail flag or priority (none of
   which an epic can have, and all of which the user may have set while the import ran): the import still completes,
   and a note on the task says it is an epic that wasn't imported as one. `tasks.create` still refuses an epic with a
-  `sourceUrl`; only the import converts. A ticket epic with no children listed stays a task with a note too: an empty
+  `sourceUrl`; only the import converts. [Check with me](task-lifecycle.md#check-with-me) doesn't stop it: an epic has no such
+  choice, so it is dropped, none of the tasks get it, and the epic's note says so. A ticket epic with no children listed stays a task with a note too: an empty
   epic looks the same as one whose children couldn't be searched (import tools without a search tool, instructions that
   don't say how to find children, a failed search), and an empty epic nobody notices is worse than a note.
 - **Children.** Each child, at most 50 (`IMPORT_CHILDREN_MAX`), is parsed with `parseImportSource`, for a ticket epic
