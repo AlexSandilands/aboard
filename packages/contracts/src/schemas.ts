@@ -356,7 +356,8 @@ export const PrSnapshot = z.object({
   title: z.string(),
   /**
    * The verdict on the head commit's checks. When the base branch requires some, only those count (as in GitHub's
-   * merge box) and the rest are in `optionalChecks`; with none required, every check counts.
+   * merge box) and the rest are in `optionalChecks`; with none required, every check counts. Pending while a required
+   * check hasn't reported, also when GitHub doesn't list it yet.
    */
   checks: z.enum(["passing", "failing", "pending", "none"]),
   /** Optional checks still running or failing, when some other checks are required. Absent when there are none. */
