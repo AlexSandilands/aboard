@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { prAutomationsApply } from "../reviews/prFix.ts";
 import { howToStop, mergesUnasked } from "./takeBack.ts";
 
-type Task = Parameters<typeof howToStop>[0];
+type Task = Parameters<typeof mergesUnasked>[0] & Parameters<typeof howToStop>[0];
 const task = (over: Partial<Task> = {}): Task => ({
   kind: "task",
   manual: false,
@@ -21,16 +22,19 @@ describe("stopping a task the owner never said yes to", () => {
     expect(mergesUnasked(task({ ...inEpic, targetBranch: "develop" }))).toBeNull();
   });
 
-  it("turns Sail off only where that stops something, and names the agent and the merge apart", () => {
-    expect(howToStop(task())).toBe("turn Sail off for it, or stop its thread or session if it has started");
-    expect(howToStop(task({ status: "in_progress" }))).toContain("stop its thread or session");
-    expect(howToStop(task({ status: "in_progress", autoMerge: true }))).toContain("turn auto-merge off");
-    expect(howToStop(task({ ...inEpic }))).toContain("keep it out of Review");
-    for (const over of [{ autoMerge: true }, inEpic, {}]) {
-      expect(howToStop(task({ status: "review", ...over }))).not.toContain("Sail");
+  it("moves one that has started back to Backlog, where Sail leaves its pull request alone", () => {
+    expect(howToStop(task())).toBe(
+      "turn Sail off for it. If it starts first, also move it back to Backlog and stop its thread or session",
+    );
+    for (const status of ["in_progress", "review"] as const) {
+      for (const over of [{}, { autoMerge: true }, inEpic]) {
+        const how = howToStop(task({ status, ...over }))!;
+        expect(how).toContain("move it back to Backlog so Sail leaves its pull request alone");
+        expect(how).toContain("stop its thread or session");
+      }
+      expect(prAutomationsApply(status)).toBe(true);
     }
-    expect(howToStop(task({ status: "review", autoMerge: true }))).toContain("turn auto-merge off");
-    expect(howToStop(task({ status: "review", ...inEpic }))).toContain("move it out of Review");
+    expect(prAutomationsApply("backlog")).toBe(false);
   });
 
   it("has nothing to stop in a finished or archived one", () => {

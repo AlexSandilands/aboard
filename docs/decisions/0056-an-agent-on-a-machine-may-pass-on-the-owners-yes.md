@@ -60,8 +60,8 @@ that exists already.
 
 So the switch is a decision about everything that runs on that machine. What limits the harm: it is off until switched on, the
 version ties each yes to a text, and the notification tells the owner at once, with how to stop each task where it is
-by then (`howToStop`): turning Sail off keeps one from starting, but one that runs is stopped in its thread or session, and one in
-Review is kept from merging by turning auto-merge off, or by moving it out of Review when it goes into its epic's branch.
+by then (`howToStop`). Turning Sail off keeps one from starting. One that has started also goes back to Backlog: its pull request is
+otherwise still reviewed, fixed and merged, whatever its Sail flag says. Its thread or session is stopped apart.
 
 ## Consequences
 
@@ -70,6 +70,8 @@ Review is kept from merging by turning auto-merge off, or by moving it out of Re
 - `approve_task` only approves. The agent plans, moves and flags with the tools it has, and approves last, as a change
   to the text, plan, project, branch or machine afterwards cancels the approval. The exception is a Trusted machine's task in
   Backlog: its move is refused until the go, so the agent finishes its text and plan, approves it, then moves it.
+- Auto-merge turned on after the yes doesn't cancel it, as with every other approval: an agent may do that only when the user told it to.
+  `approve_task` says so. Turned on before the yes is recorded, it is part of the version.
 - Where the switch is off, an agent is told to point the owner to **Start these tasks?** (0053).
 - A runner from before this lists no such tool, whatever the switch says, and its agents are told the same.
 - A new way for an agent to act on the owner's word asks for this switch, or for one of its own; it doesn't go by trust.

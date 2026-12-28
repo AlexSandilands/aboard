@@ -124,8 +124,8 @@ describe("a yes passed on by an agent on a machine", () => {
         taskId: id,
         title: "#1 approved with your yes",
         body:
-          "Passed on by Claude Code on engine. If you didn't say so, turn Sail off for it, or stop its thread or session if " +
-          "it has started, and turn auto-merge off. #1 Work",
+          "Passed on by Claude Code on engine. If you didn't say so, turn Sail off for it. If it starts first, also move it " +
+          "back to Backlog and stop its thread or session. #1 Work",
       },
     ]);
   });
@@ -197,7 +197,23 @@ describe("a yes passed on by an agent on a machine", () => {
     expect(again.isError).toBe(false);
   });
 
-  it("says nothing of Sail for a task already in Review, whose pull request is what may go on", async () => {
+  it("keeps an approval when auto-merge is turned on after it, as the tool says, and cancels it for another text", async () => {
+    const s = await setup();
+    await s.letPassOn(true);
+    const agent = await s.connect();
+    const { description } = (await agent.client.listTools()).tools.find((tool) => tool.name === "approve_task")!;
+    expect(description).toContain("Turning auto-merge on afterwards doesn't: the approval stays");
+    await s.make("Work");
+    expect(s.task("#1").status).toBe("planned");
+    const { version } = s.task("#1").gate!;
+    expect((await agent.call("approve_task", { task: "#1", version })).isError).toBe(false);
+    await agent.call("update_task", { task: "#1", autoMerge: "on" });
+    expect(s.task("#1")).toMatchObject({ autoMerge: true, gate: { needed: false, approval: { how: "passed_on" } } });
+    await agent.call("update_task", { task: "#1", description: "And more" });
+    expect(s.task("#1").gate).toMatchObject({ needed: true, approval: null });
+  });
+
+  it("says nothing of Sail's flag to the agent for a task already in Review, and tells the owner to take it back to Backlog", async () => {
     const s = await setup();
     await s.letPassOn(true);
     s.board.services.machineTrust.set(s.machine.id, "trusted");
@@ -207,8 +223,7 @@ describe("a yes passed on by an agent on a machine", () => {
     const approved = await agent.call("approve_task", { task: "#1", version: s.task("#1").gate!.version! });
     expect(approved.isError).toBe(false);
     expect(approved.text).not.toContain("isn't flagged for Sail");
-    expect(s.told()[0]!.body).toContain("If you didn't say so, turn auto-merge off for it");
-    expect(s.told()[0]!.body).not.toContain("Sail");
+    expect(s.told()[0]!.body).toContain("move it back to Backlog so Sail leaves its pull request alone");
   });
 
   it("goes with the task to a runner from before it, which would refuse a way of approving it doesn't know", async () => {

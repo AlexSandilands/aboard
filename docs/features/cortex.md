@@ -915,7 +915,7 @@ Choosing a machine before the task starts approves nothing, and neither does mar
 **A yes is for what was read.** `gate.version` names the task as it is: its text, its plan with the steps' notes, its project and
 whether auto-merge is on, then, after a dot, its machine. It is there only while there is something to approve. It comes back with the yes: as `approving` with
 the board's starts, Sail-ons and moves to Planned, and as `version` in `approve_task`. If the task has changed since, a
-start or `approve_task` is refused with `CONFLICT`. A Sail-on or a move still happens, and the task keeps waiting: the
+start or `approve_task` is refused with `CONFLICT`. Once approved, auto-merge is no part of what cancels the approval (`contentOf`). A Sail-on or a move still happens, and the task keeps waiting: the
 panel says the flag or the move didn't approve it (`approvals.ownerFlagged`). Each card of a bulk action or a drag sends
 its own version (`sailUpdate`, `moveUpdate` in the web's `automation.logic.ts`). Only the owner's own browser approves
 this way; an agent's flag or move approves nothing. Sail's health hint that flags several tasks at once sends no
@@ -1023,8 +1023,9 @@ computer's too, whatever its trust.
 - **Machines are sent it as `spoken`** (`asCarried`): a runner from before `passed_on` would refuse a task that has it, and with
   it every start, stop and hand-over of the task.
 - **The owner hears of it**: the Logbook and the task panel name the agent and its machine, and each call that approved something sends one
-  `yes_passed_on` [notification](notifications.md#what-produces-a-notification), which no switch turns off. The connector's sends none. It says how to stop the task where it is now (`howToStop`): Sail off keeps
-  it from starting and stops neither an agent at work nor a merge. One for several tasks opens a window that lists them all
+  `yes_passed_on` [notification](notifications.md#what-produces-a-notification), which no switch turns off. The connector's sends none. It says how to stop the task where it is now (`howToStop`): Sail off only
+  keeps it from starting. One that has started goes back to Backlog too, as Review PRs, Fix PRs and the merges go by its status and not by
+  the flag, and its agent is stopped apart. One for several tasks opens a window that lists them all
   (`ApprovedTasksDialog`), each with that.
 - **Switching it off** stops new ones only. What was approved stays, also when the credential is revoked or the trust lowered: it was
   the owner's yes.

@@ -2,6 +2,7 @@ import {
   SAIL_FIX_PRS,
   SAIL_REVIEW_PRS,
   BRAND,
+  howToStop,
   isSailMarked,
   isUnapproved,
   isRetried,
@@ -312,6 +313,23 @@ describe("fix PRs: triggers", () => {
     setPr({ checks: "failing", headOid: SHA_B });
     await pass();
     expect(requests).toHaveLength(2);
+  });
+
+  it("goes on in Review with the Sail flag off, and stops for a task taken back to Backlog (howToStop)", async () => {
+    const { requests, setPr, pass, turnOn, s, task } = setup();
+    turnOn();
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    asOwner(() => s.tasks.update(task.id, { sail: false, autoMerge: false }, "user"));
+    setPr({ checks: "failing" });
+    await pass();
+    expect(requests).toHaveLength(1);
+    expect(howToStop(s.tasks.summary(task.id))).toContain("move it back to Backlog");
+    asOwner(() => s.tasks.move(task.id, { status: "backlog" }, "user"));
+    // Approved still, and with something new to fix.
+    expect(isUnapproved(s.tasks.summary(task.id))).toBe(false);
+    setPr({ checks: "failing", headOid: SHA_B });
+    await pass();
+    expect(requests).toHaveLength(1);
   });
 
   it("does nothing while off, for a trigger switched off, or for passing and pending checks", async () => {

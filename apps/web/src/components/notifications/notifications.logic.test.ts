@@ -80,7 +80,9 @@ describe("opening one", () => {
       title: "Now 1",
       advice: expect.stringContaining("turn Sail off for it"),
     });
-    expect(rows[1]!.advice).toBe("To stop it, turn auto-merge off for it, so its pull request isn't merged.");
+    expect(rows[1]!.advice).toBe(
+      "To stop it, turn Sail off for it, move it back to Backlog so Sail leaves its pull request alone, and stop its thread or session.",
+    );
     expect(rows[2]!.advice).toBe("It is finished or archived.");
     expect(rows[49]).toMatchObject({ title: tasks[49]!.title, advice: "It isn't on this board any more." });
   });

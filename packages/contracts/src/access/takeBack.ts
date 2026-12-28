@@ -11,21 +11,14 @@ export const mergesUnasked = (task: MergeFields): "epic" | "flag" | null =>
   taskTarget(task).source === "epic" ? "epic" : task.autoMerge === true ? "flag" : null;
 
 /**
- * How to stop an approved task, by where it is now, to follow "If you didn't say so,". Turning Sail off keeps only a task
- * that hasn't started from starting: it stops no agent at work and no merge. Null for a task that is over.
+ * How to stop an approved task, by where it is now, to follow "If you didn't say so,". Turning Sail off only keeps it from
+ * being started from Planned: once it has started, Sail reviews, fixes and merges its pull request whatever the flag
+ * says (`prAutomationsApply`, `notMergeable`). Moved back to Backlog it is left alone, by all of them. Moved first and its agent
+ * stopped after, so nothing new starts in between. Null for a task that is over.
  */
-export function howToStop(task: MergeFields & Pick<TaskSummary, "status" | "archivedAt">): string | null {
+export function howToStop(task: Pick<TaskSummary, "status" | "archivedAt">): string | null {
   if (task.status === "done" || task.archivedAt !== null) return null;
-  const merges = mergesUnasked(task);
-  if (task.status === "review") {
-    if (merges === "flag") return "turn auto-merge off for it, so its pull request isn't merged";
-    if (merges === "epic") return "move it out of Review, so its pull request isn't merged into its epic's branch";
-    return "leave its pull request unmerged: nothing merges it without you";
-  }
-  const start = notStartedYet(task.status)
-    ? "turn Sail off for it, or stop its thread or session if it has started"
-    : "turn Sail off for it and stop its thread or session";
-  if (merges === "flag") return `${start}, and turn auto-merge off`;
-  if (merges === "epic") return `${start}, and keep it out of Review, where it merges into its epic's branch`;
-  return start;
+  return notStartedYet(task.status)
+    ? "turn Sail off for it. If it starts first, also move it back to Backlog and stop its thread or session"
+    : "turn Sail off for it, move it back to Backlog so Sail leaves its pull request alone, and stop its thread or session";
 }

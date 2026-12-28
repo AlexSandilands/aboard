@@ -533,9 +533,9 @@ connects to the board again, so start a new one if the agent says it can't.
 - You get a notification each time, with the tasks, the agent and the machine. The task's Logbook says it too.
 - To take one back, go by where it is. The notification says it too, and for several tasks it opens a list of them all:
   - **Not started:** turn **Sail** off for it.
-  - **In progress:** stop its thread or session. Turning Sail off doesn't stop an agent that is at work.
-  - **In Review:** turn **Auto-merge** off, so its pull request isn't merged. One that goes into its epic's branch merges there
-    without auto-merge, so move it out of Review instead.
+  - **In Progress or Review:** turn **Sail** off, move it back to **Backlog**, then stop any thread or session still at work on it.
+    Turning Sail off isn't enough here: Sail still reviews, fixes and merges the pull request of a task that has started. It leaves
+    one in Backlog alone.
 
 > [!WARNING]
 > The board can't check that you said yes: it has the agent's word, and an agent can be misled by something it reads. It also

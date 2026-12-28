@@ -94,7 +94,9 @@ const DESCRIPTION =
   "was. Pass the version get_task showed with the text you told them about: a task that has changed since is refused, " +
   "so read it again and ask again. For several (a yes to all of them), pass tasks, each with its own version: every " +
   "one is answered for, and one that is refused doesn't stop the rest. Make any change to the title, description, plan, project, target branch, machine or auto-merge " +
-  "before you read the version and ask: one made after gets the yes refused or cancels it. It starts nothing by itself: Sail starts a task once it is also planned and flagged " +
+  "before you read the version and ask: one made between that and this call gets the yes refused. Once it is approved, and until it starts, a change " +
+  "to any of them but auto-merge cancels the approval. Turning auto-merge on afterwards doesn't: the approval stays and nobody asks the user again " +
+  "before the merge, so do it only when they told you to in so many words. It starts nothing by itself: Sail starts a task once it is also planned and flagged " +
   "(update_task sail, only if the user said Sail may start it).";
 
 /**
