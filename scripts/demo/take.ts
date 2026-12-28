@@ -10,6 +10,7 @@ import { BRAND } from "../../packages/contracts/src/brand.ts";
 import {
   type Board,
   dressPage,
+  endAgents,
   fakeSessions,
   type Fleet,
   giveAgents,
@@ -51,7 +52,7 @@ export interface Take {
   cuts: { at: number; frames: number; from: View; to: View }[];
   /** The first frame of each scene. */
   scenes: { at: number; look: "app" | "space" }[];
-  /** What the film says is happening, each line until the next. */
+  /** What the film says is happening, each line until the next; an empty one says nothing. */
   lines: { at: number; text: string }[];
 }
 
@@ -267,9 +268,10 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
   await hand.click(await hand.at(card(blocker.id), 0.5, 0.4), 50);
   await hand.answer(1300);
   const left = (await board.stepsOf(blocker.title)).filter((s) => s.status !== "done");
+  const last = left.pop()!;
   for (const [i, step] of left.entries()) {
     await board.call("PATCH", `/api/steps/${step.id}`, { status: "done" });
-    if (left[i + 1]) await board.call("PATCH", `/api/steps/${left[i + 1]!.id}`, { status: "in_progress" });
+    await board.call("PATCH", `/api/steps/${(left[i + 1] ?? last).id}`, { status: "in_progress" });
     await hand.settle();
     await remind(page, board, blocker.id);
     await hand.answer(900);
@@ -289,6 +291,12 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
   hand.look(around({ x: 1060, y: 400 }, 1080), 800);
   await hand.glide({ x: 860, y: 660 }, 800);
   await hand.wait(2200);
+  // They finish the last step.
+  endAgents(board, blocker.id);
+  await board.call("PATCH", `/api/steps/${last.id}`, { status: "done" });
+  await hand.settle();
+  await remind(page, board, blocker.id);
+  await hand.answer(600);
   hand.look(WHOLE, 700);
   await hand.click(await hand.at(button("Close task")), 700);
   await hand.wait(900);
@@ -300,6 +308,7 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
   await hand.wait(1000);
   await hand.drag(grip, await hand.at(card(board.task("Address autocomplete").id), 0.5, 0.35), 900);
   await hand.answer(700);
+  await remind(page, board, blocker.id);
   await showSail(page, "start_planned", freed);
   await hand.answer(700);
   for (const task of freed) {
@@ -327,7 +336,7 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
   await hand.glide({ x: 860, y: 780 }, 700);
 
   // A new task, and an agent for it on another machine.
-  hand.say("A session for the new task starts on a cloud VM.");
+  hand.say("A new task is added to the board.");
   await hand.press("n", "N");
   await hand.answer(400);
   await hand.type("store");
@@ -338,6 +347,7 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
   await hand.press("Enter", "Enter");
   await hand.answer(900);
   const made = page.locator('[data-task-card][aria-label$="Apple Pay at checkout"]').first();
+  hand.say("A session for it starts on a cloud VM.");
   await hand.click(await hand.at(made.getByRole("button", { name: "Hand off to an agent" })), 700);
   await hand.answer(400);
   await hand.click(await hand.at(page.getByRole("menuitem", { name: /New Claude Code session/ }), 0.4), 400);
@@ -359,6 +369,7 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
     await close.dispatchEvent("click");
 
   // Where all of it runs: Cortex, and the machines around it.
+  hand.say("");
   await hand.click(await hand.at(page.getByLabel("Settings", { exact: true }).first()), 800);
   hand.fade();
   await page.getByRole("dialog").getByText("Cortex", { exact: true }).first().waitFor();
@@ -409,7 +420,7 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
   }
   if (crowded.y === large.y) throw new Error("the machines did not join the map");
   hand.cut(large, crowded);
-  hand.say(`Here ${MANY} machines are connected to one Cortex server.`);
+  hand.say(`Here one Cortex server has ${MANY} machines.`);
   // The window's bar is taller now that it has a search in it.
   hand.look(await allAround(crowded), 1400);
   await hand.wait(3700);

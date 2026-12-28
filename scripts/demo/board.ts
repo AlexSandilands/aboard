@@ -13,6 +13,7 @@ import type {
   SailScopeEntry,
   SessionLaunchOptions,
   SetupGuide,
+  SetupStatus,
   StartSessionResult,
   TaskLink,
   TaskSummary,
@@ -114,6 +115,9 @@ export async function setUpBoard(call: Call): Promise<Board> {
   );
   const more = ["Let people mute them", "Test on a real phone"].map((title) => ({ title }));
   await call("POST", `/api/phases/${phases[0]!.id}/steps`, { steps: more });
+  // The last step of the task the film opens: its agents are at it, while the others are ticked off.
+  const opened = await call<{ phases: { id: string }[] }>("GET", `/api/tasks/${task("Inline payment form").id}`);
+  await call("POST", `/api/phases/${opened.phases.at(-1)!.id}/steps`, { steps: [{ title: "Review and test" }] });
   const { machines } = await call<FleetResponse>("GET", "/api/fleet");
   return {
     call,
@@ -181,6 +185,9 @@ export async function dressPage(
     };
     await route.fulfill({ json: { ...settings, timeZone: "UTC", setupGuide } });
   });
+  await page.route("**/api/setup", (route) =>
+    route.fulfill({ json: Object.fromEntries(SetupItem.options.map((item) => [item, "done"])) as SetupStatus }),
+  );
   await page.route("**/api/fleet", async (route) => {
     await route.fulfill({ json: fleetOf(fleet.machines, (await (await route.fetch()).json()) as FleetResponse) });
   });
@@ -320,6 +327,17 @@ export function giveAgents({ told }: Board, taskId: string): void {
   ] as const;
   told.set(taskId, {
     links: agents.map(({ place, ...agent }, i) => sessionOn(place, taskId, { ...agent, n: i + 1 })),
+  });
+}
+
+/** The agents at work on a task are done with it. The page shows it once it is reminded. */
+export function endAgents({ told }: Board, taskId: string): void {
+  const links = told.get(taskId)?.links ?? [];
+  told.set(taskId, {
+    ...told.get(taskId),
+    links: links.map((l) =>
+      l.kind === "agent_session" && l.snapshot ? { ...l, snapshot: { ...l.snapshot, status: "not_running" } } : l,
+    ),
   });
 }
 
