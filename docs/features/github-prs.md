@@ -211,6 +211,8 @@ failed still wins (`integrations/git/githubRequiredChecks.ts`).
 - The names come from REST: the branch's rulesets (`rules/branches/<base>`) and its classic branch protection
   (`branches/<base>`, which any reader gets; GraphQL's `branchProtectionRule` is null for anyone but an admin). Sail's
   [Review PRs](sail.md#other-peoples-prs) reads them the same way, through the same cache.
+- A rule can accept a check from one app only. One of the same name from another app doesn't count, so the required one is
+  still missing. GitHub doesn't give the app of a commit status, so there its own `isRequired` decides.
 - The poll reads them only for an open PR that would be `passing` while its `mergeState` is `blocked`, or `unknown` as just
   after another PR merged, and not while the REST allowance runs low. A branch's answer is kept for 5 minutes and a failure for 1, so the poll costs at most two requests
   per branch in that time.

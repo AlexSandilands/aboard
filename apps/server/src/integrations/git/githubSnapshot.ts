@@ -10,6 +10,7 @@ import type {
 import { PrMergeState, isSailMarked, normalizeLogin, parseSailReply } from "@repo/contracts";
 import { z } from "zod";
 import type { ReviewThreadDetail } from "./gitHost.ts";
+import type { ReportedCheck } from "./githubRequiredChecks.ts";
 
 // What GitHub says about a pull request, read with GraphQL and mapped to the board's PrSnapshot: the poll's query and
 // the fresh read of a PR's review threads.
@@ -405,11 +406,14 @@ export function mapOptionalChecks(rollup: Rollup): PrOptionalChecks | undefined 
   return pending + failing > 0 ? { pending, failing } : undefined;
 }
 
-/** The names of the checks on the PR's head commit, or null when it may have more than the poll reads. */
-export function reportedChecks(input: GraphqlPr): string[] | null {
+/** The checks on the PR's head commit, or null when it may have more than the poll reads. */
+export function reportedChecks(input: GraphqlPr): ReportedCheck[] | null {
   const items = GraphqlPr.parse(input).commits?.nodes.at(-1)?.commit.statusCheckRollup?.contexts.nodes ?? [];
   if (items.length >= ROLLUP_PAGE) return null;
-  return items.flatMap((item) => item.name ?? item.context ?? []);
+  return items.flatMap((item) => {
+    const name = item.name ?? item.context;
+    return name ? [{ name, app: item.checkSuite?.app?.databaseId ?? null, isRequired: item.isRequired === true }] : [];
+  });
 }
 
 const asMergeState = (value: string | null | undefined): PrMergeState | undefined => {

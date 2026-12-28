@@ -11,7 +11,11 @@ const RulesJson = z.array(
     .object({
       type: z.string(),
       parameters: z
-        .object({ required_status_checks: z.array(z.object({ context: z.string() }).loose()).optional() })
+        .object({
+          required_status_checks: z
+            .array(z.object({ context: z.string(), integration_id: z.number().nullish() }).loose())
+            .optional(),
+        })
         .loose()
         .nullish(),
     })
@@ -19,8 +23,34 @@ const RulesJson = z.array(
 );
 
 const BranchJson = z.object({
-  protection: z.object({ required_status_checks: z.object({ contexts: z.array(z.string()) }).nullish() }).nullish(),
+  protection: z
+    .object({
+      required_status_checks: z
+        .object({
+          contexts: z.array(z.string()),
+          checks: z.array(z.object({ context: z.string(), app_id: z.number().nullish() })).nullish(),
+        })
+        .nullish(),
+    })
+    .nullish(),
 });
+
+/** A check a branch requires. `app` is the id of the only app it is accepted from, or null for any. */
+export interface RequiredCheck {
+  name: string;
+  app: number | null;
+}
+
+/** A check on a commit. `app` is null for a commit status, whose app GitHub's GraphQL doesn't give. */
+export interface ReportedCheck {
+  name: string;
+  app: number | null;
+  /** What GitHub's `isRequired` says of it. */
+  isRequired: boolean;
+}
+
+/** Classic protection's `-1` is "any source" too. */
+const appOf = (id: number | null | undefined): number | null => (id != null && id > 0 ? id : null);
 
 /** How long a branch's answer is kept: the poll may ask every 20 seconds, and the rules change by hand. */
 export const REQUIRED_CHECKS_TTL_MS = 5 * 60_000;
@@ -34,11 +64,11 @@ export const REQUIRED_CHECKS_LAST_MS = 60 * 60_000;
  * repository can read both, so a failure is GitHub's, not "nothing is required": it is thrown.
  */
 export function createGithubRequiredChecks(api: GithubApi, now: () => number = Date.now) {
-  const kept = new Map<string, { until: number; names: Promise<string[]> }>();
-  const good = new Map<string, { until: number; names: string[] }>();
+  const kept = new Map<string, { until: number; names: Promise<RequiredCheck[]> }>();
+  const good = new Map<string, { until: number; names: RequiredCheck[] }>();
   const keyOf = (host: string, repo: string, branch: string) => `${host}/${repo}`.toLowerCase() + `\n${branch}`;
 
-  const read = async (at: GithubAt & { repo: string }, branch: string): Promise<string[]> => {
+  const read = async (at: GithubAt & { repo: string }, branch: string): Promise<RequiredCheck[]> => {
     const path = `/repos/${repoPath(at.repo)}`;
     const name = encodeURIComponent(branch);
     const [rawRules, rawBranch] = await Promise.all([
@@ -53,22 +83,34 @@ export function createGithubRequiredChecks(api: GithubApi, now: () => number = D
     const rules = RulesJson.safeParse(rawRules);
     const protectedBranch = BranchJson.safeParse(rawBranch);
     if (!rules.success || !protectedBranch.success) throw new Error("GitHub returned unexpected branch rules");
+    const classic = protectedBranch.data.protection?.required_status_checks;
+    const sourced = (classic?.checks ?? []).map((c) => ({ name: c.context, app: appOf(c.app_id) }));
     return [
-      ...new Set([
-        ...rules.data.flatMap((r) =>
-          r.type === "required_status_checks" ? (r.parameters?.required_status_checks ?? []).map((c) => c.context) : [],
-        ),
-        ...(protectedBranch.data.protection?.required_status_checks?.contexts ?? []),
-      ]),
+      ...rules.data.flatMap((r) =>
+        r.type === "required_status_checks"
+          ? (r.parameters?.required_status_checks ?? []).map((c) => ({ name: c.context, app: appOf(c.integration_id) }))
+          : [],
+      ),
+      ...sourced,
+      // `contexts` is the older list of the same checks, without their apps.
+      ...(classic?.contexts ?? [])
+        .filter((context) => !sourced.some((c) => c.name === context))
+        .map((context) => ({ name: context, app: null })),
     ];
   };
 
-  const requiredChecks = (host: string, repo: string, branch: string): Promise<string[]> => {
+  /** `fresh` asks GitHub whatever is kept, for a decision that can't rest on rules from minutes ago. */
+  const requiredChecks = (
+    host: string,
+    repo: string,
+    branch: string,
+    { fresh = false }: { fresh?: boolean } = {},
+  ): Promise<RequiredCheck[]> => {
     const at = now();
     for (const [key, entry] of kept) if (entry.until <= at) kept.delete(key);
     const key = keyOf(host, repo, branch);
     const found = kept.get(key);
-    if (found) return found.names;
+    if (found && !fresh) return found.names;
     const entry = { until: at + REQUIRED_CHECKS_TTL_MS, names: read({ host, repo }, branch) };
     kept.set(key, entry);
     entry.names.then(
@@ -81,7 +123,7 @@ export function createGithubRequiredChecks(api: GithubApi, now: () => number = D
   };
 
   /** The branch's last good answer, without a request, or null when there is none of the last hour. */
-  const last = (host: string, repo: string, branch: string): string[] | null => {
+  const last = (host: string, repo: string, branch: string): RequiredCheck[] | null => {
     const at = now();
     for (const [key, entry] of good) if (entry.until <= at) good.delete(key);
     return good.get(keyOf(host, repo, branch))?.names ?? null;
@@ -90,11 +132,18 @@ export function createGithubRequiredChecks(api: GithubApi, now: () => number = D
 }
 export type ReadRequiredChecks = ReturnType<typeof createGithubRequiredChecks>;
 
-/** The required checks that aren't among the `reported` ones, which GitHub's merge box shows as "Expected". */
-export const missingChecks = (required: Iterable<string>, reported: Iterable<string>): string[] => {
-  const seen = new Set(reported);
-  return [...new Set(required)].filter((name) => !seen.has(name));
-};
+/**
+ * Whether a check on the commit is the one required: its name, from the app the rule names. Where that app can't be
+ * compared (a commit status), GitHub's own `isRequired` decides.
+ */
+export const isRequiredCheck = (required: RequiredCheck, reported: ReportedCheck): boolean =>
+  required.name === reported.name &&
+  (required.app === null || (reported.app === null ? reported.isRequired : reported.app === required.app));
+
+/** The names of the required checks that aren't among the `reported` ones, which GitHub's merge box shows as "Expected". */
+export const missingChecks = (required: readonly RequiredCheck[], reported: readonly ReportedCheck[]): string[] => [
+  ...new Set(required.filter((r) => !reported.some((c) => isRequiredCheck(r, c))).map((r) => r.name)),
+];
 
 /**
  * Whether a required check that isn't listed could change the verdict: only then are the branch's rules worth reading.
@@ -110,8 +159,8 @@ export const mayMissRequired = (s: PrSnapshot): boolean =>
  */
 export function withMissingRequired(
   snapshot: PrSnapshot,
-  reported: readonly string[] | null,
-  required: readonly string[] | null,
+  reported: readonly ReportedCheck[] | null,
+  required: readonly RequiredCheck[] | null,
 ): PrSnapshot {
   const missing =
     reported && required

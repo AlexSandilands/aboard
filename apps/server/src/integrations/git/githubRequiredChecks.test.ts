@@ -77,6 +77,40 @@ describe("required checks that haven't reported", () => {
     expect((await read()).checks).toBe("passing");
   });
 
+  describe("a check that must come from one app", () => {
+    const ACTIONS = 15368;
+    const windowsCheck = { name: "check (windows-latest)", app: ACTIONS };
+    const from = (app: number) => ({
+      ...run(windowsCheck.name, app === ACTIONS),
+      checkSuite: { app: { databaseId: app } },
+    });
+    const status = (isRequired: boolean) => ({
+      __typename: "StatusContext",
+      context: windowsCheck.name,
+      state: "SUCCESS",
+      isRequired,
+    });
+    it.each([
+      ["another app's check", from(99), "pending"],
+      ["that app's check", from(ACTIONS), "passing"],
+      ["a commit status GitHub doesn't count", status(false), "pending"],
+      ["a commit status GitHub counts", status(true), "passing"],
+    ])("goes by who reported it: %s", async (_name, check, expected) => {
+      const { github, read } = setup(blocked(checks(...reported, check)));
+      github.requiredChecks.set("o/r@main", { rulesets: [windowsCheck] });
+      expect((await read()).checks).toBe(expected);
+      const classic = setup(blocked(checks(...reported, check)));
+      classic.github.requiredChecks.set("o/r@main", { classic: [windowsCheck] });
+      expect((await classic.read()).checks).toBe(expected);
+    });
+
+    it("takes any source where classic protection says any", async () => {
+      const { github, read } = setup(blocked(checks(...reported, from(99))));
+      github.requiredChecks.set("o/r@main", { classic: [{ ...windowsCheck, app: -1 }] });
+      expect((await read()).checks).toBe("passing");
+    });
+  });
+
   it("reads them with the server's app too, with its token for the repository", async () => {
     const { github } = setup(blocked(waiting));
     const gh = createGhLogins({ runGh: github.runGh, status: createGhStatus(github.runGh) });

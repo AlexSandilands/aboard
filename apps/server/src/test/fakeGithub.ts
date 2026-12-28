@@ -26,6 +26,9 @@ export interface FakePr extends GraphqlPr {
   commitCount?: number;
 }
 
+/** A check a branch requires: from any source, or from one app only. */
+type RequiredByBranch = string | { name: string; app: number };
+
 /**
  * A stand-in for `gh` and GitHub's GraphQL API, holding PRs by `owner/name#number`. It answers the
  * poll, the pre-merge read and the three merge mutations, and records every request.
@@ -56,7 +59,7 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
   /** The default branch's name in every repository, for a test that renames it. */
   const defaults = { branch: "main" };
   /** The checks each branch requires, by `owner/name@branch`; none when unset. "fail": GitHub can't say. */
-  const requiredChecks = new Map<string, { rulesets?: string[]; classic?: string[] } | "fail">();
+  const requiredChecks = new Map<string, { rulesets?: RequiredByBranch[]; classic?: RequiredByBranch[] } | "fail">();
   const branchesOf = (repo: string): Map<string, string> => {
     let found = branches.get(repo);
     if (!found) branches.set(repo, (found = new Map([["main", `oid-${repo}-main`]])));
@@ -395,14 +398,30 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
     requests.push({ url, operation: rules ? "BranchRules" : "BranchProtection", variables: { repo, branch } });
     const required = requiredChecks.get(`${repo}@${branch}`) ?? {};
     if (required === "fail") return Response.json({ message: "Server Error" }, { status: 500 });
-    const list = (names: string[] = []) => names.map((context) => ({ context, integration_id: 1 }));
     return Response.json(
       rules
         ? [
             { type: "deletion" },
-            { type: "required_status_checks", parameters: { required_status_checks: list(required.rulesets) } },
+            {
+              type: "required_status_checks",
+              parameters: {
+                required_status_checks: (required.rulesets ?? []).map((c) =>
+                  typeof c === "string" ? { context: c } : { context: c.name, integration_id: c.app },
+                ),
+              },
+            },
           ]
-        : { name: branch, protection: { required_status_checks: { contexts: required.classic ?? [] } } },
+        : {
+            name: branch,
+            protection: {
+              required_status_checks: {
+                contexts: (required.classic ?? []).map((c) => (typeof c === "string" ? c : c.name)),
+                checks: (required.classic ?? []).map((c) =>
+                  typeof c === "string" ? { context: c, app_id: null } : { context: c.name, app_id: c.app },
+                ),
+              },
+            },
+          },
     );
   };
 

@@ -1,9 +1,16 @@
 import { normalizeLogin, parseReviewMarker, startsWithSailMark, type PrRef } from "@repo/contracts";
 import { z } from "zod";
-import type { OpenPrListing, PostedComment, RepoPr } from "./gitHost.ts";
+import type { OpenPrListing, PostedComment, ReadRepoPrOptions, RepoPr } from "./gitHost.ts";
 import type { GithubApi, GithubAt } from "./githubApi.ts";
 import { COMPARE_FILE_LIMIT, compareCommits } from "./githubCompare.ts";
-import { createGithubRequiredChecks, missingChecks, type ReadRequiredChecks } from "./githubRequiredChecks.ts";
+import {
+  createGithubRequiredChecks,
+  isRequiredCheck,
+  missingChecks,
+  type ReadRequiredChecks,
+  type ReportedCheck,
+  type RequiredCheck,
+} from "./githubRequiredChecks.ts";
 import { hasRepoAccess, isBot, isBotOf, NO_OWN_LOGINS, type OwnLogins } from "./githubSnapshot.ts";
 
 // GitHub's side of Review PRs' other-people's-PRs source (docs/features/sail.md#other-peoples-prs): the open PRs of
@@ -197,6 +204,12 @@ const GREEN_RUN = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 /** A check's name: a CheckRun's `name`, a StatusContext's `context`. */
 const checkName = (c: CheckItem): string => c.name ?? c.context ?? "unnamed check";
 
+const asReported = (c: CheckItem): ReportedCheck => ({
+  name: checkName(c),
+  app: c.checkSuite?.app?.databaseId ?? null,
+  isRequired: c.isRequired === true,
+});
+
 /** Each check's newest run only, as GitHub's merge box judges it (a re-run or a cancelled run doesn't count). */
 function newestRuns(items: readonly CheckItem[]): CheckItem[] {
   const key = (c: CheckItem) => {
@@ -219,11 +232,15 @@ function newestRuns(items: readonly CheckItem[]): CheckItem[] {
  * The head's checks: pending, failing and, from the branch's rules, required checks that haven't reported. Only the required
  * ones count when the base branch requires any (GitHub's merge box ignores the rest); otherwise every check does.
  */
-export function mapRepoPrChecks(items: readonly CheckItem[], requiredContexts: readonly string[]): RepoPr["checks"] {
+export function mapRepoPrChecks(
+  items: readonly CheckItem[],
+  requiredChecks: readonly RequiredCheck[],
+): RepoPr["checks"] {
   const runs = newestRuns(items);
-  const requiredNames = new Set(requiredContexts);
-  const required = runs.filter((c) => c.isRequired === true || requiredNames.has(checkName(c)));
-  const counted = required.length > 0 || requiredNames.size > 0 ? required : runs;
+  const required = runs.filter(
+    (c) => c.isRequired === true || requiredChecks.some((r) => isRequiredCheck(r, asReported(c))),
+  );
+  const counted = required.length > 0 || requiredChecks.length > 0 ? required : runs;
   const pending: string[] = [];
   const failing: string[] = [];
   let latestAt: string | null = null;
@@ -237,7 +254,7 @@ export function mapRepoPrChecks(items: readonly CheckItem[], requiredContexts: r
     else if (!GREEN_RUN.has((c.conclusion ?? "").toUpperCase())) failing.push(checkName(c));
     if (finished && !pending.includes(checkName(c)) && (!latestAt || finished > latestAt)) latestAt = finished;
   }
-  const missing = missingChecks(requiredNames, runs.map(checkName));
+  const missing = missingChecks(requiredChecks, runs.map(asReported));
   const unique = (xs: string[]) => [...new Set(xs)].sort();
   return { pending: unique(pending), failing: unique(failing), missing: unique(missing), latestAt };
 }
@@ -246,7 +263,7 @@ export function mapRepoPrChecks(items: readonly CheckItem[], requiredContexts: r
 export function mapRepoPr(
   raw: unknown,
   repo: string,
-  requiredContexts: readonly string[],
+  requiredChecks: readonly RequiredCheck[],
   own: OwnLogins = NO_OWN_LOGINS,
 ): RepoPr {
   const parsed = RepoPrData.safeParse(raw);
@@ -304,7 +321,7 @@ export function mapRepoPr(
       committedDate: n.commit.committedDate,
       parents: n.commit.parents.totalCount,
     })),
-    checks: mapRepoPrChecks(checks, requiredContexts),
+    checks: mapRepoPrChecks(checks, requiredChecks),
     latestReviews: present(pr.latestReviews?.nodes).map((r) => ({
       author: poster(r.author, r.body),
       state: r.state.toUpperCase(),
@@ -437,12 +454,14 @@ export function createGithubRepoPrs(
       }));
     },
 
-    async readRepoPr(ref: PrRef, own?: OwnLogins): Promise<RepoPr> {
+    async readRepoPr(ref: PrRef, own?: OwnLogins, options?: ReadRepoPrOptions): Promise<RepoPr> {
       const [owner, name] = splitRepo(ref.repo);
       const raw = await api.graphql(ref, REPO_PR_QUERY, { owner, name, number: ref.number });
       const base = RepoPrData.safeParse(raw);
       const branch = base.success ? base.data.repository.pullRequest.baseRefName : null;
-      const required = branch ? await requiredChecks(ref.host, ref.repo, branch) : [];
+      const required = branch
+        ? await requiredChecks(ref.host, ref.repo, branch, { fresh: options?.freshRules ?? false })
+        : [];
       return mapRepoPr(raw, ref.repo, required, own);
     },
 

@@ -21,7 +21,12 @@ import { hasNoCi, noCiQuery } from "./githubNoCi.ts";
 import { createGhLogins, type GithubLogin } from "./githubLogins.ts";
 import { createGithubReads } from "./githubReads.ts";
 import { createGithubRepoPrs } from "./githubRepoPrs.ts";
-import { createGithubRequiredChecks, mayMissRequired, withMissingRequired } from "./githubRequiredChecks.ts";
+import {
+  createGithubRequiredChecks,
+  mayMissRequired,
+  withMissingRequired,
+  type RequiredCheck,
+} from "./githubRequiredChecks.ts";
 import {
   allowedMergeMethods,
   GraphqlPr,
@@ -520,7 +525,7 @@ export function createGithubHost(
     const snapshot = mapPrSnapshot(pr, repository, login().ownLogins());
     if (!mayMissRequired(snapshot)) return snapshot;
     const reported = reportedChecks(pr);
-    let required: string[] | null = null;
+    let required: RequiredCheck[] | null = null;
     if (reported && snapshot.baseRef) {
       const branch = snapshot.baseRef;
       const last = () => requiredChecks.last(host, repo, branch);
@@ -881,10 +886,10 @@ export function createGithubHost(
       await requireSignedIn(host);
       return asAppError(() => repoPrs.listOpenPrs(host, repo));
     },
-    async readRepoPr(ref) {
+    async readRepoPr(ref, options) {
       await requireSignedIn(ref.host);
       const own = login().ownLogins();
-      const pr = await asAppError(() => repoPrs.readRepoPr(ref, own));
+      const pr = await asAppError(() => repoPrs.readRepoPr(ref, own, options));
       return own.users.size > 0 ? { ...pr, owners: [...own.users] } : pr;
     },
     async unchangedSince(ref, base, head, baseRef) {

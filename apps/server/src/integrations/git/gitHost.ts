@@ -278,6 +278,11 @@ interface RepoPrPost {
   body: string;
 }
 
+export interface ReadRepoPrOptions {
+  /** Read what the base branch requires anew, not as it was up to minutes ago: for the last read before a post. */
+  freshRules?: boolean;
+}
+
 /**
  * Another person's open PR, read in full for Review PRs (docs/features/sail.md#other-peoples-prs): its history,
  * threads and checks, which the review's mode and approval gate are worked out from. Logins are lower-cased. Reads
@@ -682,7 +687,7 @@ export interface GitHost extends GitHostReads, GitHostCi {
   /** The repository's open PRs (the newest 100 by update), for Review PRs' other-people's-PRs source. */
   listOpenPrs(host: string, repo: string): Promise<OpenPrListing[]>;
   /** One PR in full: history, threads, checks. */
-  readRepoPr(ref: PrRef): Promise<RepoPr>;
+  readRepoPr(ref: PrRef, options?: ReadRepoPrOptions): Promise<RepoPr>;
   /**
    * Whether nothing the author wrote changed from `base` to `head`: only merges came in, or a rebase left the same
    * change against `baseRef`.

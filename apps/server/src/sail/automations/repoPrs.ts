@@ -882,10 +882,10 @@ export async function actRepoPr(
   }
 
   // What the post rests on, read again now, not as the poll saw it minutes ago: the head, the user's stop, a person's
-  // review, and the approval gate (a check re-run red, `Closes #n` removed). An approval is never posted on old facts.
+  // review, and the approval gate (a check re-run red or newly required, `Closes #n` removed). An approval is never posted on old facts.
   let fresh: RepoPr;
   try {
-    fresh = await gitHosts.readRepoPr(ref);
+    fresh = await gitHosts.readRepoPr(ref, { freshRules: true });
   } catch (error) {
     return retryLater(error, item);
   }
