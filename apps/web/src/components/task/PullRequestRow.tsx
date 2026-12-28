@@ -26,14 +26,17 @@ import { cn } from "~/lib/utils";
 import { useReadOnly } from "~/state/connection";
 import { useDismissAttention, useMergePr, useRefreshLink } from "~/state/mutations";
 import { useDialogs } from "~/state/ui";
-import { prFlags } from "./attentionFlags.logic";
+import { handOverLinkId, notMergingLinkId, prFlags } from "./attentionFlags.logic";
 import { copyToClipboard } from "./InlineInput";
 import { checkedAgoLabel, CHECKS_WAIT_WHY, hostnameOf, prReviewLine } from "./links.logic";
 import { PR_STATE, RemoveItem } from "./LinksSection";
 import { NowRow } from "./NowRow";
+import { StuckHandOverButton } from "./RunOn";
 import { NotMergingText } from "./SailFlags";
 
 export type PrLink = Extract<TaskLink, { kind: "pr" }>;
+
+const isLive = (link: PrLink) => link.snapshot?.state === "open" || link.snapshot?.state === "draft";
 
 const CHECKS = {
   passing: { text: "Checks passing", tone: "" },
@@ -62,7 +65,12 @@ export function PullRequestRow({ task, link, onRemove }: { task: TaskDetail; lin
   const state = snapshot ? PR_STATE[snapshot.state] : null;
   const title = snapshot?.title ?? link.label ?? (link.ref ? link.ref.repo : (hostnameOf(link.url) ?? link.url));
   const flags = prFlags(task.attention, link.id);
-  const live = snapshot?.state === "open" || snapshot?.state === "draft";
+  const live = isLive(link);
+  const prs = task.links.filter((l): l is PrLink => l.kind === "pr");
+  const blocker =
+    task.notMerging && notMergingLinkId(task.notMerging, task.attention, prs.filter(isLive)) === link.id
+      ? task.notMerging
+      : null;
   const optional = snapshot?.optionalChecks?.failing
     ? ` (${snapshot.optionalChecks.failing} optional failing)`
     : snapshot?.optionalChecks?.pending
@@ -201,11 +209,14 @@ export function PullRequestRow({ task, link, onRemove }: { task: TaskDetail; lin
         </>
       }
     >
-      {/* When the line above already says what is wrong, saying it again helps nobody; Sail's "may merge it" has it. */}
-      {live && task.notMerging && (flags.length === 0 || task.notMerging.setting || task.notMerging.orElse) ? (
+      {blocker ? (
         <WarningLine>
-          <NotMergingText notMerging={task.notMerging} />
+          <NotMergingText notMerging={blocker} />
         </WarningLine>
+      ) : null}
+      {/* Under the line, as Fix in is often beside the name and a narrow panel has no room for both. */}
+      {handOverLinkId(task.attention, prs) === link.id ? (
+        <StuckHandOverButton task={task} className="mt-1 [span+&]:mt-2" />
       ) : null}
     </NowRow>
   );

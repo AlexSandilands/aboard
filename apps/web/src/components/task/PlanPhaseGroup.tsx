@@ -63,7 +63,7 @@ export function PlanPhaseGroup({
         className={cn(
           "group/row relative flex h-8 min-w-0 items-center gap-1.5 rounded-lg pe-2",
           // The menu takes its room when it shows, so the counts stand on the page's right edge.
-          "focus-within:pe-7 hover:pe-7 has-[[data-popup-open]]:pe-7 pointer-coarse:pe-7",
+          "has-focus-visible:pe-7 hover:pe-7 has-[[data-popup-open]]:pe-7 pointer-coarse:pe-7",
           HOVER_SURFACE,
           dropHighlight && "bg-primary/6 ring-1 ring-primary/30",
         )}
@@ -111,7 +111,7 @@ export function PlanPhaseGroup({
           <Menu>
             <MenuTrigger
               aria-label={`Actions for phase ${phase.title}`}
-              className="absolute end-0.5 flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none group-hover/row:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:opacity-100 pointer-coarse:opacity-100"
+              className="absolute end-0.5 flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none group-hover/row:opacity-100 hover:text-foreground group-has-focus-visible/row:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:opacity-100 pointer-coarse:opacity-100"
             >
               <EllipsisIcon className="size-3.5" />
             </MenuTrigger>

@@ -691,7 +691,8 @@ nothing works on the task there Cortex has the machine clean its worktrees.
   on GitHub or from a machine.
 - **A pull request found merged** when a merge fails is finished, not failed: the task moves to Done, and the result says
   it was merged already.
-- **A pull request nobody holds that gets stuck** (a conflict, failing checks) has **Hand to <machine>** on its flag, for a
+- **A pull request nobody holds that gets stuck** (a conflict, failing checks) has **Hand to <machine>** on its row in
+  [Now](board-layout.md#now) (the first such one, `handOverLinkId`), for a
   machine that can take the project now. The server never hands it over by itself: it can merge, but not fix.
 
 ### How the backups are doing

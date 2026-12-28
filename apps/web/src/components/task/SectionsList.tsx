@@ -43,7 +43,10 @@ type Dragged =
   | { type: "column"; id: SectionColumn }
   | { type: "group"; id: GroupId };
 
-const read = (item: { data: { current?: unknown } } | null) => (item?.data.current as { item?: Dragged })?.item;
+/** What a droppable carries: `empty` is a column or group with nothing in it. */
+type DropData = { item?: Dragged; empty?: boolean };
+
+const read = (item: { data: { current?: unknown } } | null) => (item?.data.current as DropData)?.item;
 const modifiers = [restrictToVerticalAxis];
 const measuring = { droppable: { strategy: MeasuringStrategy.Always } };
 
@@ -51,13 +54,16 @@ const measuring = { droppable: { strategy: MeasuringStrategy.Always } };
 const collisionDetection: CollisionDetection = (args) => {
   const type = read(args.active)?.type;
   const of = (kind: Dragged["type"]) =>
-    args.droppableContainers.filter((c) => !c.disabled && (c.data.current as { item?: Dragged })?.item?.type === kind);
+    args.droppableContainers.filter((c) => !c.disabled && (c.data.current as DropData)?.item?.type === kind);
   const same = of(type === "block" ? "block" : "row");
+  const holders = of(type === "block" ? "column" : "group");
   const hits = pointerWithin({ ...args, droppableContainers: same });
   if (hits.length) return hits;
-  const around = pointerWithin({ ...args, droppableContainers: of(type === "block" ? "column" : "group") });
+  const around = pointerWithin({ ...args, droppableContainers: holders });
   if (around.length) return around;
-  return closestCenter({ ...args, droppableContainers: same });
+  // The arrow keys have no pointer to be within anything, so an empty one is a place to land like the items are.
+  const empty = args.pointerCoordinates ? [] : holders.filter((c) => (c.data.current as DropData)?.empty);
+  return closestCenter({ ...args, droppableContainers: [...same, ...empty] });
 };
 
 /**
@@ -153,7 +159,7 @@ function Column({ column, blocks }: { column?: SectionColumn; blocks: BlockId[] 
   const headingId = useId();
   const { setNodeRef } = useDroppable({
     id: `column:${column}`,
-    data: { item: { type: "column", id: column } },
+    data: { item: { type: "column", id: column }, empty: blocks.length === 0 },
     disabled: !column,
   });
   return (
@@ -269,7 +275,10 @@ function Block({ id, column }: { id: BlockId; column: SectionColumn | undefined 
 
 function GroupRows({ group, dimmed }: { group: GroupId; dimmed: boolean }) {
   const rows = useSectionLayout().rows[group];
-  const { setNodeRef } = useDroppable({ id: `group:${group}`, data: { item: { type: "group", id: group } } });
+  const { setNodeRef } = useDroppable({
+    id: `group:${group}`,
+    data: { item: { type: "group", id: group }, empty: rows.length === 0 },
+  });
   return (
     <SortableContext items={rows.map((r) => `row:${r}`)} strategy={verticalListSortingStrategy}>
       <ul

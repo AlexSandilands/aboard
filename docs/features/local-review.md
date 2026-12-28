@@ -168,8 +168,8 @@ The fixes still have to be pushed before they're resolved on the board.
 ### In the panel
 
 The Local review section (`ReviewSection`) starts with what was found, as that is what you open it for: the latest round
-and how it went, its summary, its findings, then those still open from earlier rounds. An open finding shows its text with
-**Mark fixed** and **Won't fix…** (which asks why); a settled one is folded to its title and can be reopened. How bad it is
+and how it went, its summary, its findings, then those still open from earlier rounds. An open finding shows its text, and
+**Mark fixed** and **Won't fix…** (which asks why) even with its text folded; a settled one is folded to its title and can be reopened. How bad it is
 and where are the line under its title.
 
 The two settings are last, since they are touched once: **Auto-review** (`autoReview`), which follows the board's setting

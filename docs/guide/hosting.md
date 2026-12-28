@@ -445,7 +445,7 @@ for all of them; the app stays on GitHub until you delete it there.
   What your machines do shows as their own GitHub login, as before. A branch rule that only lets certain people merge
   needs the app added to it.
 - **A stuck pull request**, one that conflicts or fails its checks, is flagged. The server can merge but can't fix code,
-  so the flag offers **Hand to laptop**: one of your machines then works on it. It never does that by itself.
+  so its row under **Now** in the task panel offers **Hand to laptop**: one of your machines then works on it. It never does that by itself.
 
 ## Sail on your machines
 

@@ -541,8 +541,8 @@ the next check too (`Sail · 12m`).  **History** in the popover's card opens the
 
 A failed run on a task can also be retried by hand: **Retry** on the run in the task panel's Sail section.
 
-When Sail has flagged a task under Needs attention and you have dealt with it yourself, click **Dismiss** in the
-same section. It clears the flag and nothing else: the run stays as it was and Sail doesn't try it again, so
+When Sail has flagged a task under Needs attention and you have dealt with it yourself, press **×** on the
+flag under **Now**, at the top of the task panel. It clears the flag and nothing else: the run stays as it was and Sail doesn't try it again, so
 unlike Retry it can't repeat something that already took effect (such as posting a second review). A new problem on
 the task flags it again.
 

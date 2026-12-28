@@ -1359,15 +1359,15 @@ Cortex has no computer of its own, so every task of its board needs a machine: i
 project's. No machine owns a task before it starts; the pick only says where it will run
 ([ADR 0029](../decisions/0029-a-cloud-boards-pick-only-says-where.md)).
 
-- **No machine and no default** (`needsMachine`): the card says "Choose a machine" and the panel's Run on chip is
+- **No machine and no default** (`needsMachine`): the card and the panel's Now say "Choose a machine", also with no machine connected, and the panel's Run on chip is
   unset; Start planned leaves the task in Planned. With Sail on for the task (its effective flag), the task
   [approved](cortex.md#approval), a repository on the project and a real choice to make (no machine, or more than one),
   it is also in Needs attention (`choose_machine`, computed in `services/summaries.ts`). With Sail off, or with one
   machine on the board, it isn't: the card says it once. A task whose [list](#several-machines) allows none of the board's
   machines is in it however many there are. The first and second machines to join (or come in from the
   server's list) publish the board's planned cards and their detail (`task.upserted`, `task.detail_changed`), an
-  archived lane's left out, so open pages and panels follow, as removing one does. Its sidebar row is the badge alone, and the panel's flags
-  strip leaves it to the Run on chip (`stripFlags`).
+  archived lane's left out, so open pages and panels follow, as removing one does. Its sidebar row is the badge alone, and in the panel
+  it is a row of [Now](board-layout.md#now) that says why there is none (`machineNote`), with the flag's **×** while it stands.
 - **The only machine needs no choosing.** With one machine connected, it is the choice of every project with a repository that has none, or whose
   machine has left (`followOnlyMachine` in `services/projects.ts`). It is saved as the project's own `runOn`, when the machine joins, when a project is made,
   when a project comes back with a task restored from a backup, and when a board opens or is restored (`placeProjects` in `boards/boardMachines.ts`), and the owner's approvals go with it. So a second machine moves nothing: projects stay on the

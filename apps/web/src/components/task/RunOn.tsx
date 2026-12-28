@@ -256,10 +256,16 @@ export function useMachineNeed(task: RunOnTask) {
 }
 
 /**
- * On a stuck PR's flag (stuckPrHandOver): Hand to the machine the task is set to run on, or a pick of the ones that
+ * On a stuck PR's row (stuckPrHandOver): Hand to the machine the task is set to run on, or a pick of the ones that
  * can take it. Only when the user asks: the server never hands a task over for this by itself.
  */
-export function StuckHandOverButton({ task }: { task: RunOnTask & Pick<TaskSummary, "id" | "attention" | "gate"> }) {
+export function StuckHandOverButton({
+  task,
+  className,
+}: {
+  task: RunOnTask & Pick<TaskSummary, "id" | "attention" | "gate">;
+  className?: string;
+}) {
   const fleet = useFleet().data;
   const project = useBoardProject(task.projectId);
   const handOver = useHandOver(task.id);
@@ -271,14 +277,23 @@ export function StuckHandOverButton({ task }: { task: RunOnTask & Pick<TaskSumma
   const [machine] = machines;
   if (machine && machines.length === 1) {
     return (
-      <Button size="xs" variant="outline" title={title} busy={handOver.isPending} onClick={() => give(machine.id)}>
+      <Button
+        size="xs"
+        variant="outline"
+        className={className}
+        title={title}
+        busy={handOver.isPending}
+        onClick={() => give(machine.id)}
+      >
         Hand to {machine.name}
       </Button>
     );
   }
   return (
     <Menu>
-      <MenuTrigger render={<Button size="xs" variant="outline" title={title} busy={handOver.isPending} />}>
+      <MenuTrigger
+        render={<Button size="xs" variant="outline" className={className} title={title} busy={handOver.isPending} />}
+      >
         Hand to a machine
       </MenuTrigger>
       <MenuPopup align="end">

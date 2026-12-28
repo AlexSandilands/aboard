@@ -1,11 +1,9 @@
-import type { AttentionReason } from "@repo/contracts";
+import type { AttentionReason, NotMerging } from "@repo/contracts";
 
+import { offersHandOver, type MachineNeed } from "./runOn.logic";
 import { PR_ATTENTION, SECTION_ATTENTION, SECTION_TITLES, type SectionId } from "./sections.logic";
 
-/**
- * Reasons Now has no flag row for: those with a row of their own, which says more and has their Dismiss, and
- * choosing a machine, which the header's Run on is for.
- */
+/** Reasons Now has no flag row for: those with a row of their own, which says more and has their Dismiss. */
 const OWN_ROW: ReadonlySet<AttentionReason["kind"]> = new Set(["agent_request", "import_failed", "choose_machine"]);
 
 /** The reasons Now lists as flags: every one but those shown elsewhere on the page. */
@@ -19,6 +17,56 @@ export function prFlags<T extends Pick<AttentionReason, "kind" | "key">>(
   linkId: string,
 ): T[] {
   return reasons.filter((r) => PR_ATTENTION.includes(r.kind) && r.key.startsWith(`pr:${linkId}:`));
+}
+
+type Flag = Pick<AttentionReason, "kind" | "key">;
+
+/**
+ * The pull request whose row offers to hand the stuck task to a machine: the first one with a flag a machine can fix, as
+ * the offer is about the task and so is made once. Null when there is none.
+ */
+export function handOverLinkId(reasons: ReadonlyArray<Flag>, prs: ReadonlyArray<{ id: string }>): string | null {
+  return prs.find((pr) => prFlags(reasons, pr.id).some((flag) => offersHandOver(flag.kind)))?.id ?? null;
+}
+
+/**
+ * What whyNotMerging (the server) says for the problems a pull request's flags are about. Were one worded differently, its row
+ * would say the same thing twice, and never hide a reason.
+ */
+const FLAG_REASONS: ReadonlyArray<[AttentionReason["kind"], RegExp]> = [
+  ["pr_checks_failing", /^its checks are failing$/],
+  ["pr_changes_requested", /^a reviewer requested changes on PR #\d+$/],
+  ["pr_conflict", /^PR #\d+ conflicts with /],
+];
+
+/**
+ * The pull request whose row says why Sail isn't merging, or null when a flag on it already does. The reason is the task's,
+ * so one row has it: that of the pull request it names or is about, else the first. `live`: the open and draft ones.
+ */
+export function notMergingLinkId(
+  notMerging: NotMerging,
+  reasons: ReadonlyArray<Flag>,
+  live: ReadonlyArray<{ id: string; ref: { number: number } | null }>,
+): string | null {
+  const { reason } = notMerging;
+  const kind = FLAG_REASONS.find(([, words]) => words.test(reason))?.[0];
+  const says = (id: string) => prFlags(reasons, id).some((flag) => flag.kind === kind);
+  const number = Number(/\bPR #(\d+)/.exec(reason)?.[1]);
+  const link = live.find((l) => l.ref?.number === number) ?? live.find((l) => says(l.id)) ?? live[0];
+  return link && !says(link.id) ? link.id : null;
+}
+
+/**
+ * Now's row on the machine the task needs: what it waits for, or that one has to be chosen, which the header's Run on is
+ * for. `flag` is Sail's while it stands, for the row's Dismiss; it is shown on its own while the need isn't known.
+ */
+export function machineNote<T extends Pick<AttentionReason, "kind">>(
+  need: MachineNeed | null,
+  reasons: ReadonlyArray<T>,
+): { title: string; detail: string; choose: boolean; flag: T | null } | null {
+  const flag = reasons.find((r) => r.kind === "choose_machine") ?? null;
+  if (need) return { title: need.title, detail: need.detail, choose: need.kind === "choose", flag };
+  return flag && { title: "Choose a machine", detail: "Sail can't start this without one", choose: true, flag };
 }
 
 /** Where a flag comes from ("Sessions", "Pull request"), so its row says where to look; null for none. */

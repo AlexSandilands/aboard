@@ -249,7 +249,8 @@ In the task panel a pull request is a row of [Now](board-layout.md#now) (`PullRe
 request #87", since the pull request's own title nearly always repeats the task's; when it doesn't, the row has that title
 and the number is in the line under it. That line says how it stands in words: its state, merge conflicts, the checks, the
 review, "Auto-merge on". Only what is wrong is coloured there; the icon has the state's colour. Under it a warning line
-says [why Sail isn't merging it](sail.md#why-merge-it-isnt-merging), unless that repeats what the line says.
+says [why Sail isn't merging it](sail.md#why-merge-it-isnt-merging), unless a flag on it already
+says that. With several pull requests, one row has the reason: the one it is about, else the first (`notMergingLinkId`).
 
 Beside the name is its one action ([below](#merging)); the rest is in its … menu: the action that gave way, **Disable
 auto-merge**, dismissing its flag, **Refresh**, **Copy URL** and removing the link.

@@ -5,6 +5,7 @@ import {
   ClockIcon,
   CopyIcon,
   RefreshCwIcon,
+  ServerIcon,
   ServerOffIcon,
   TriangleAlertIcon,
   XCircleIcon,
@@ -20,6 +21,7 @@ import { useConnection, useReadOnly } from "~/state/connection";
 import { useCheckMachine } from "~/state/fleet";
 import { useDismissAttention, useRetryImport } from "~/state/mutations";
 import { useSettingsSelect } from "~/state/queries";
+import { machineNote } from "./attentionFlags.logic";
 import { importNotice, type ImportNotice } from "./import.logic";
 import { NowRow } from "./NowRow";
 import { useMachineNeed, useRunOn } from "./RunOn";
@@ -31,7 +33,7 @@ import { movingText, offlineNote, sinceText } from "./runOn.logic";
  */
 export function useTaskStates(task: TaskDetail): ReactNode[] {
   const { placement } = useRunOn(task);
-  const need = useMachineNeed(task);
+  const machine = machineNote(useMachineNeed(task), task.attention);
   const archivedBoard = useConnection((state) => state.archived);
   const now = useNow(15_000, Boolean(task.moving));
   const importing = importNotice(task, useSettingsSelect((settings) => settings.ticketSystems) ?? []);
@@ -55,11 +57,25 @@ export function useTaskStates(task: TaskDetail): ReactNode[] {
   if (moving) {
     rows.push(<NowRow key="moving" role="status" icon={<ArrowRightLeftIcon />} name={moving} />);
   }
-  // With no machine at all, the header's Run on says so and is where to choose one.
-  if (need && need.kind !== "choose") {
+  if (machine) {
     rows.push(
-      <NowRow key="need" role="status" icon={<ClockIcon />} name={need.title}>
-        <Message>{need.detail}</Message>
+      <NowRow
+        key="machine"
+        role="status"
+        icon={machine.choose ? <ServerIcon /> : <ClockIcon />}
+        tone={machine.flag ? "warning" : undefined}
+        name={machine.title}
+        actions={
+          machine.flag ? (
+            <DismissFlagButton
+              taskId={task.id}
+              flagKey={machine.flag.key}
+              title="Stop flagging this task for having no machine"
+            />
+          ) : null
+        }
+      >
+        <Message>{machine.detail}</Message>
       </NowRow>,
     );
   }
@@ -80,10 +96,27 @@ function CheckMachineButton({ machineId }: { machineId: string }) {
   );
 }
 
+function DismissFlagButton({ taskId, flagKey, title }: { taskId: string; flagKey: string; title: string }) {
+  const { mutate: dismiss } = useDismissAttention();
+  const readOnly = useReadOnly();
+  return (
+    <Button
+      size="icon-xs"
+      variant="ghost-muted"
+      className="-me-1.5"
+      aria-label="Dismiss"
+      title={title}
+      disabled={readOnly}
+      onClick={() => dismiss({ taskId, key: flagKey })}
+    >
+      <XIcon />
+    </Button>
+  );
+}
+
 /** A task's import while it runs, and why it failed; for an imported epic, how far its tasks' imports have got. */
 function ImportRow({ task, notice }: { task: TaskDetail; notice: ImportNotice }) {
   const { mutate: retry, isPending } = useRetryImport();
-  const { mutate: dismiss } = useDismissAttention();
   const readOnly = useReadOnly();
   const failed = notice.state === "failed";
   // Present while the failure still flags the task; gone once dismissed, when the row stays as plain information.
@@ -111,17 +144,11 @@ function ImportRow({ task, notice }: { task: TaskDetail; notice: ImportNotice })
             </Button>
           )}
           {failed && flag ? (
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              className="-me-1.5"
-              aria-label="Dismiss"
+            <DismissFlagButton
+              taskId={task.id}
+              flagKey={flag.key}
               title="Stop flagging this task for the failed import"
-              disabled={readOnly}
-              onClick={() => dismiss({ taskId: task.id, key: flag.key })}
-            >
-              <XIcon />
-            </Button>
+            />
           ) : null}
         </>
       }

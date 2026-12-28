@@ -64,6 +64,7 @@ export function TaskSection({
               id={headingId}
               aria-expanded={expanded}
               onClick={onToggle}
+              title={attention?.message}
               className="group/heading flex min-h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-md text-start text-sm font-normal text-foreground/70 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="shrink-0">{title}</span>
@@ -75,6 +76,12 @@ export function TaskSection({
               >
                 {chevron}
               </span>
+              {attention ? (
+                <>
+                  <AttentionIcon severity={attention.severity} className={FLAG_TONE[attention.severity]} />
+                  <span className="sr-only">{attention.message}</span>
+                </>
+              ) : null}
               {expanded || summary ? null : (
                 <span className="min-w-0 truncate text-xs text-muted-foreground">{frame.summary}</span>
               )}

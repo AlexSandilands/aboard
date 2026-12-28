@@ -196,12 +196,8 @@ export function PlanStepRow({
                 <div className="flex flex-col items-start gap-1">
                   {hasNotes ? (
                     <>
-                      {/* The task window gives notes body-size text at a reading measure, and screenshots room. */}
-                      <Markdown
-                        size={large ? "sm" : "xs"}
-                        className={large ? "max-w-[80ch]" : undefined}
-                        taskLinks={taskLinks}
-                      >
+                      {/* The task window gives notes a reading measure, and screenshots room. */}
+                      <Markdown size="sm" className={large ? "max-w-[80ch]" : undefined} taskLinks={taskLinks}>
                         {step.notes!}
                       </Markdown>
                       <AttachmentThumbs text={step.notes} large={large} />

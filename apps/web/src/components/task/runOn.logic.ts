@@ -1220,7 +1220,7 @@ const STUCK_PR_FLAGS: ReadonlySet<string> = new Set(["pr_conflict", "pr_checks_f
 
 /**
  * A task nobody holds whose PR is stuck on a conflict or failing checks: the server merges but can't
- * fix, so its flag offers to hand the task to a machine, whose Sail and agents can (fleet.md#choosing-a-machine-on-cortex).
+ * fix, so its row offers to hand the task to a machine, whose Sail and agents can (fleet.md#choosing-a-machine-on-cortex).
  * Never done by itself. The machines that can take it now, the one it is set to run on first; null when there is
  * nothing to offer.
  */

@@ -37,8 +37,6 @@ import { shownBlocks } from "./pageLayout.logic";
 import { usePanelTaskLinks } from "./PanelTaskLinks";
 import type { PlanEditorMode } from "./PlanEditor";
 import { PullRequestRow, type PrLink } from "./PullRequestRow";
-import { StuckHandOverButton } from "./RunOn";
-import { offersHandOver } from "./runOn.logic";
 import { NAV_ATTRIBUTE, PR_ATTENTION, type SectionId } from "./sections.logic";
 import { StepSegments, StepStatusGlyph } from "./StepVisuals";
 import type { PlanActions } from "./usePlanActions";
@@ -88,7 +86,6 @@ export function NowCard({
   const request = task.attentionRequest;
   // A flag about the pull request is on the pull request's own row.
   const flags = stripFlags(task.attention).filter((f) => !(prs.length > 0 && PR_ATTENTION.includes(f.kind)));
-  const handOverFlag = flags.find((f) => offersHandOver(f.kind));
   const notice = gateNotice(task);
   const noStep = hasNoStep(task);
   const remove = useRemoveTaskLink(task.id);
@@ -156,7 +153,6 @@ export function NowCard({
                   </Button>
                 ) : null}
                 {flag.kind === "sail" ? <FlagRetryButton task={task} /> : null}
-                {flag === handOverFlag ? <StuckHandOverButton task={task} /> : null}
                 <DismissButton
                   title="Dismiss. It comes back if what raised it changes."
                   onClick={() => dismiss({ taskId: task.id, key: flag.key })}

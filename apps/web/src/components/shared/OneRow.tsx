@@ -146,7 +146,7 @@ export function OneRow({
                 menu &&
                   (menuShown
                     ? "pe-6"
-                    : "group-focus-within/row:pe-6 group-hover/row:pe-6 has-[[data-popup-open]]:pe-6 pointer-coarse:pe-6"),
+                    : "group-has-focus-visible/row:pe-6 group-hover/row:pe-6 has-[[data-popup-open]]:pe-6 pointer-coarse:pe-6"),
               )}
             >
               {end}
@@ -164,7 +164,7 @@ export function OneRow({
                   className={cn(
                     "absolute end-0 -me-1 flex",
                     !menuShown &&
-                      "opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100",
+                      "opacity-0 group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100",
                   )}
                 >
                   {menu}
@@ -175,7 +175,8 @@ export function OneRow({
         </div>
         {centered ? null : detailLine}
       </div>
-      {children ? <div className={cn(IN_LINE, "pt-0.5 pb-1.5")}>{children}</div> : null}
+      {/* A child may turn out to have nothing to show. */}
+      {children ? <div className={cn(IN_LINE, "pt-0.5 pb-1.5 empty:hidden")}>{children}</div> : null}
     </div>
   );
 }
@@ -208,7 +209,7 @@ export function SettingRow({
         info ? (
           <span className="flex items-center gap-1">
             {name}
-            <span className="flex h-5 opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100">
+            <span className="flex h-5 opacity-0 group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100">
               <InfoHover label={`About ${name}`}>{info}</InfoHover>
             </span>
           </span>

@@ -257,31 +257,32 @@ function Finding({ taskId, finding }: { taskId: string; finding: ReviewFinding }
           {finding.resolutionNote ? (
             <Markdown size="sm">{`${STATUS_LABEL[finding.status]}${finding.resolvedBy ? ` by ${finding.resolvedBy}` : ""}: ${finding.resolutionNote}`}</Markdown>
           ) : null}
-          {declining ? null : (
-            <EditingControls>
-              <div className="-ms-2 flex gap-0.5">
-                {isOpen ? (
-                  <>
-                    <Button size="xs" variant="ghost-muted" onClick={() => set("fixed")}>
-                      <CheckIcon />
-                      Mark fixed
-                    </Button>
-                    <Button size="xs" variant="ghost-muted" onClick={() => setDeclining(true)}>
-                      <XIcon />
-                      Won&apos;t fix…
-                    </Button>
-                  </>
-                ) : (
-                  <Button size="xs" variant="ghost-muted" onClick={() => set("open")}>
-                    <RotateCcwIcon />
-                    Reopen
-                  </Button>
-                )}
-              </div>
-            </EditingControls>
-          )}
         </div>
       ) : null}
+      {/* An open finding's are always there, as the way on; a settled one's Reopen is with what it says. */}
+      {declining || !(isOpen || expanded) ? null : (
+        <EditingControls>
+          <div className="-ms-2 flex gap-0.5 pt-1">
+            {isOpen ? (
+              <>
+                <Button size="xs" variant="ghost-muted" onClick={() => set("fixed")}>
+                  <CheckIcon />
+                  Mark fixed
+                </Button>
+                <Button size="xs" variant="ghost-muted" onClick={() => setDeclining(true)}>
+                  <XIcon />
+                  Won&apos;t fix…
+                </Button>
+              </>
+            ) : (
+              <Button size="xs" variant="ghost-muted" onClick={() => set("open")}>
+                <RotateCcwIcon />
+                Reopen
+              </Button>
+            )}
+          </div>
+        </EditingControls>
+      )}
     </OneRow>
   );
 }

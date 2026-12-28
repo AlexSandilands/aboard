@@ -246,9 +246,9 @@ linked from the task (#526).
 | An agent's or the board's question | [An attention request](task-lifecycle.md#dismissing-flags) stands. Who asked and when, then the message, and **×** |
 | Needs approval | The task waits for approval; it links to the list of waiting tasks |
 | A flag | Each standing flag (`flagText` splits it in a name and a message), with **Retry** for a Sail run, **Show findings** or **Show review** for a local review, and **×** |
-| What the task is in | Closed (as what, by which task), its machine can't be reached, moving or waiting for a machine, importing or an import that failed (`useTaskStates`) |
+| What the task is in | Closed (as what, by which task), its machine can't be reached, moving, waiting for a machine or needing one chosen (yellow, with **×**, while Sail's flag for it stands), importing or an import that failed (`useTaskStates`) |
 | The step | The current step with its phase, the step bar and **Start** or **Mark done**, "All steps complete", or "No plan yet" with **Write plan** and **Paste plan** |
-| A pull request | One for each: its state, conflicts, checks and review in words, with **Merge** or **Fix in** beside it and the rest in its menu ([the pull request's row](github-prs.md#the-pull-requests-row)) |
+| A pull request | One for each: its state, conflicts, checks and review in words, with **Merge** or **Fix in** beside it, why Sail isn't merging unless a flag there says it already, **Hand to <machine>** under the first stuck one, and the rest in its menu ([the pull request's row](github-prs.md#the-pull-requests-row)) |
 | Last handover | The latest note, two lines of it until it is opened |
 | "N dismissed" | Flags were dismissed; opened, each can be restored |
 
@@ -339,8 +339,8 @@ ago"), with who did it in the tooltip; a task that still waits says so in its fi
 merge it** (`autoMerge`: whether its PR may merge into its target branch without the user: by `merge_task_pr`, or by
 Sail's Merge ready PRs, which needs Into main on too for the default branch). Under the second a warning line says why its
 open PR isn't merging, "Not merging yet: …", with a link to the setting when a switch is off
-([why](sail.md#why-merge-it-isnt-merging)). The pull request's row in Now says the same, unless what is wrong is
-already in its line. A switch is on or off while the data keeps Default / On / Off:
+([why](sail.md#why-merge-it-isnt-merging)). The pull request's row in Now says the same, unless a flag on it
+already says that. A switch is on or off while the data keeps Default / On / Off:
 off saves Default (null), which acts as Off (`automationUpdate`, `mayState`), and a stored explicit Off reads as off.
 The actions menu's "Mark as priority" and the card's star are shortcuts to Properties' **Priority**.
 
