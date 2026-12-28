@@ -155,9 +155,16 @@ agent itself only reads the pull request and reports its findings; Sail posts th
   fix would address. When the last
   round still has some, the card says "Sail gave up" under Needs attention and you get a notification.
 - Its settings: **Rounds per PR**, the **review skill** it follows (the built-in one by default), **Review drafts**,
-  and the model and timeout, plus the reviewers ([several reviewers](#several-reviewers)). It always runs headless, since it must be held to read-only. It
+  and the model and timeout, plus the reviewers ([several reviewers](#several-reviewers)). It always runs headless, since it must be held to read-only. The
+  reviewer can read any file on the machine and the project's whole git history (on Antigravity, its checkout only), but can't edit, commit or push. It
   needs `gh` signed in to the PR's host on the machine and the PR's branch on `origin`, so a PR from a fork isn't
   reviewed.
+- **Whose comments it reads.** Yours and Sail's, the PR author's, those of the people under **People**, of anyone with access to the
+  repository, and bots'. Comments by anyone else are left out, so a stranger on a public repository can't talk to the
+  reviewer in one. An issue linked to someone else's pull request is still read, whoever wrote it. To have someone's
+  comments read, give them access to the repository, or add them to **People** under
+  [Others'](#other-peoples-prs). Where Others' is on, Sail then reviews their pull requests too. The **All projects** list, and names
+  left from when Others' was on, also count where it is off: there only their comments are read.
 - Switching it on reviews every open PR already linked in the project, once per head commit. **Preview** shows
   which first.
 
@@ -203,7 +210,8 @@ reads what it posted (its hidden `autopilot-review` markers), so rounds, approva
   a new thread from another reviewer, and leaves drafts alone, PRs someone already approved or asked changes on (you by
   hand included), and PRs a task works on.
 - **What it reads.** The PR, its diff, every review thread, the issues it closes, and open issues that mention it
-  (often a bug report against it), and the project's docs and decision records, in a read-only checkout.
+  (often a bug report against it), and the project's docs, decision records and git history, in a read-only checkout. In
+  threads and comments it sees the same people's posts as [above](#review-prs).
 - **What it decides.** The agent only reads and answers. The board then:
   - **approves** as you only when the review is clean, **Approve** is on and the **gate** passes: the PR closes an
     issue (**Require a linked issue**), every required check (as the branch's rules require) is green, and it
@@ -322,8 +330,8 @@ that has it, unless the automation chose one for itself; with two that have it, 
 fails and names the server. The board never installs the server: set it up in that
 provider's CLI on the machine yourself. Codex runs every kind of run: a scheduled
 custom agent with no task (the board guards its pushes as it does a task's), the board reviewer, and the runs that read text anyone can write: Orchestrate, Dream, a custom automation's
-untrusted check items (the board serves those their tools) and PR review. For those the model
-picker shows a warning on Codex: it can't keep its file reads inside its folder, so text in a pull request, a CI log,
+untrusted check items (the board serves those their tools). For those the model
+picker shows a warning on Codex: it can't keep its file reads inside its folder, so text in a pull request's comments, a CI log,
 an issue or a task's notes could make it leak local files into what it writes. Codex counts like any other provider
 for them (a tier that prefers it, or its place on the Providers page, picks it), and each run on it repeats the warning. Antigravity
 runs all of them with no warning, each in a conversation where it asks the board before each tool call. A run that

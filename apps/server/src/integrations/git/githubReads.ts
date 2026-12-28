@@ -3,6 +3,7 @@ import { z } from "zod";
 import { pageDiff, type GitHostReads, type HostComment, type HostPrFile } from "./gitHost.ts";
 import type { GithubApi, GithubAt } from "./githubApi.ts";
 import { GithubFileJson, changesSince, repoPath as pathOf, toHostFile } from "./githubCompare.ts";
+import { hasRepoAccess } from "./githubSnapshot.ts";
 
 // GitHub's reads for headless runs: REST with the user's gh token (ADR 0006), through githubApi.ts. REST rather than
 // GraphQL because only REST serves a PR's per-file patches, and its comment ids are the ones review threads are matched
@@ -13,7 +14,7 @@ const PER_PAGE = 100;
 /** GitHub lists at most 3000 files of a PR; past that many pages of anything, a PR is read no further. */
 const MAX_PAGES = 30;
 
-const User = z.object({ login: z.string() }).loose().nullable().optional();
+const User = z.object({ login: z.string(), type: z.string().optional() }).loose().nullable().optional();
 
 const PullJson = z
   .object({
@@ -48,6 +49,7 @@ const CommentJson = z
     original_line: z.number().nullable().optional(),
     in_reply_to_id: z.number().optional(),
     pull_request_review_id: z.number().nullable().optional(),
+    author_association: z.string().nullable().optional(),
   })
   .loose();
 
@@ -74,7 +76,11 @@ function parse<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
 
 const repoPath = (ref: { repo: string }) => pathOf(ref.repo);
 
-export function createGithubReads(api: Pick<GithubApi, "rest">): GitHostReads {
+/** `ownAccounts`: the logins the board posts under on a host, lower case (GitHost.ownAccounts). */
+export function createGithubReads(
+  api: Pick<GithubApi, "rest">,
+  ownAccounts: (host: string) => Promise<readonly string[]> = () => Promise.resolve([]),
+): GitHostReads {
   /** Every page of a list endpoint, up to MAX_PAGES. */
   const all = async <T>(at: GithubAt, path: string, schema: z.ZodType<T>, what: string): Promise<T[]> => {
     const out: T[] = [];
@@ -119,7 +125,8 @@ export function createGithubReads(api: Pick<GithubApi, "rest">): GitHostReads {
     },
     async getComments(ref) {
       const base = `/repos/${repoPath(ref)}`;
-      const [conversation, reviews, inline] = await Promise.all([
+      const [own, conversation, reviews, inline] = await Promise.all([
+        ownAccounts(ref.host),
         all(ref, `${base}/issues/${ref.number}/comments`, CommentJson, "the PR's comments"),
         all(ref, `${base}/pulls/${ref.number}/reviews`, CommentJson, "the PR's reviews"),
         all(ref, `${base}/pulls/${ref.number}/comments`, CommentJson, "the PR's review comments"),
@@ -130,6 +137,9 @@ export function createGithubReads(api: Pick<GithubApi, "rest">): GitHostReads {
         body: c.body ?? "",
         createdAt: c.created_at ?? c.submitted_at ?? "",
         url: c.html_url ?? null,
+        trusted: hasRepoAccess(c.author_association),
+        bot: c.user?.type === "Bot",
+        own: c.user != null && own.includes(c.user.login.toLowerCase()),
       });
       const out: HostComment[] = [
         ...conversation.map((c): HostComment => ({ ...common(c), kind: "conversation" })),

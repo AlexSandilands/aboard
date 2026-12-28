@@ -428,8 +428,9 @@ describe("the board's own MCP endpoint", () => {
 
   it("hands a conversation driver the board itself, token and all, only for a run that keeps the user's servers", async () => {
     const seen: Array<DriverRunJob["boardMcp"]> = [];
+    const { serves: _serves, ...claude } = claudeDriver;
     const conversation: HeadlessDriver = {
-      ...claudeDriver,
+      ...claude,
       run: async (job) => {
         seen.push(job.boardMcp);
         return { ok: true, error: null, result: "ok", output: undefined, sessionId: null, costUsd: null, usage: [] };

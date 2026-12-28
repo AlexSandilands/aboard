@@ -14,7 +14,7 @@ import { RESULT_TOOL } from "../../mcp/resultTool.ts";
 import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
 import { childEnvironment } from "../childEnv.ts";
 import { resolveExecutable } from "../agents/claudeCli.ts";
-import type { AgentAccess, AgentOutcome, DriverRunJob } from "../agents/headlessAgent.ts";
+import { gitToolsLine, type AgentAccess, type AgentOutcome, type DriverRunJob } from "../agents/headlessAgent.ts";
 import {
   judge,
   refusalsLine,
@@ -195,7 +195,7 @@ export function acpInstructions(job: DriverRunJob, toolName: (tool: string) => s
     if (job.readDirs.length > 0) lines.push(`You may also read the files under ${job.readDirs.join(", ")}.`);
     if (served && job.runTools?.workspace) {
       lines.push(
-        `To find your way around ${job.cwd}, use ${toolName("list_files")} and ${toolName("search_files")}, and ${toolName("git_status")}, ${toolName("git_log")}, ${toolName("git_diff")}, ${toolName("git_show")} and ${toolName("git_merge_base")} for its git history. You can't run commands: where you are told to run a git command, call the matching tool instead (git merge-base: ${toolName("git_merge_base")}; git diff: ${toolName("git_diff")}; git status: ${toolName("git_status")}; git log: ${toolName("git_log")}; git show: ${toolName("git_show")}).`,
+        `To find your way around ${job.cwd}, use ${toolName("list_files")} and ${toolName("search_files")}, and ${toolName("git_status")}, ${toolName("git_log")}, ${toolName("git_diff")}, ${toolName("git_show")} and ${toolName("git_merge_base")} for its git history. ${gitToolsLine(toolName)}`,
       );
     }
     lines.push(

@@ -87,6 +87,8 @@ export function createGitHosts(hosts: readonly GitHost[]): GitHosts {
  * describe the epic's draft PR (never merge it). Each call goes to the host the PR or repository is on.
  */
 export interface GitHostActions {
+  /** The logins the board posts under on `host`, lower case (GitHost.ownAccounts). */
+  ownAccounts(host: string): Promise<string[]>;
   postReview(ref: PrRef, input: PostReviewInput): Promise<PostedReview>;
   /** The PR's head commit now, in full. */
   prHead(ref: PrRef): Promise<string>;
@@ -146,6 +148,7 @@ export function gitHostActions(
     return found;
   };
   return {
+    ownAccounts: async (host) => (await on(host)).ownAccounts(host),
     postReview: async (ref, input) => (await on(ref.host)).postReview(ref, input),
     prHead: async (ref) => (await on(ref.host)).prHead(ref),
     prBase: async (ref) => (await on(ref.host)).prBase(ref),
@@ -231,6 +234,7 @@ const unavailable = () => Promise.reject(new Error("No git host is available"));
 
 /** No git host until one is configured: every action that needs one fails with a clear reason. */
 export const NO_GIT_HOSTS: GitHostActions = {
+  ownAccounts: unavailable,
   postReview: unavailable,
   prHead: unavailable,
   prBase: unavailable,
