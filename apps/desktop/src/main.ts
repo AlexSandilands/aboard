@@ -70,6 +70,7 @@ import {
   LIST_RELEASES_CHANNEL,
   NOTIFICATION_CLICK_CHANNEL,
   NOTIFY_CHANNEL,
+  REPORT_START_CHANNEL,
   OPEN_RELEASE_NOTES_CHANNEL,
   SET_AUTO_CHECK_UPDATES_CHANNEL,
   SET_BACKGROUND_CHANNEL,
@@ -135,7 +136,8 @@ import {
 import { createThisComputer } from "./thisComputer.ts";
 import { syncTitleBar, titleBarOptions } from "./titleBar.ts";
 import { Updater } from "./updater.ts";
-import { writeWindowLog } from "./windowLog.ts";
+import { createStartLog, parseStartTimes } from "./startLog.logic.ts";
+import { appendLogLine, writeWindowLog } from "./windowLog.ts";
 import { createWindowRecovery, type RecoveryAnswer, type RecoveryQuestion } from "./windowRecovery.ts";
 import { reloadTarget } from "./windowRecovery.logic.ts";
 
@@ -639,6 +641,15 @@ function refreshBoards(): Promise<void> {
   return refreshing;
 }
 
+/** How long this start of the app took, one line in `start.log` (startLog.logic.ts). */
+const startLog = createStartLog(process.getCreationTime() ?? Date.now(), (line) => {
+  try {
+    appendLogLine(join(app.getPath("logs"), "start.log"), line);
+  } catch (error) {
+    console.error(`[${BRAND.id}] start log:`, error);
+  }
+});
+
 /** Bumped by every load, so a slow check for an older one doesn't replace what is on screen. */
 let loads = 0;
 
@@ -685,6 +696,7 @@ async function loadShown(): Promise<void> {
     showShellPage({ kind: "unreachable", cortexUrl, error: reach.error, canChoose });
     return;
   }
+  startLog.reached("server");
   const signedIn = await cortexSignedIn(cortexUrl, cortexFetch);
   if (load !== loads) return;
   if (signedIn === "no") {
@@ -696,6 +708,7 @@ async function loadShown(): Promise<void> {
     showShellPage({ kind: "unreachable", cortexUrl, error: null, canChoose });
     return;
   }
+  startLog.reached("signed-in");
   shellPage = null;
   const page = boardPageUrl(pages, shown.board);
   // Marked as the first run's, the row's bring takes the place of the starter board while nothing was done on it.
@@ -717,6 +730,7 @@ function onNavigated(url: string): void {
 }
 
 function showShellPage(page: ShellPage): void {
+  startLog.stoppedAt(page.kind);
   shellPage = page;
   forgetBoardSignals();
   void window?.loadURL(shellPageUrl(page, productName));
@@ -1696,6 +1710,10 @@ if (app.requestSingleInstanceLock()) {
   ipcMain.on(SET_BADGE_CHANNEL, (event, value: unknown) => {
     const next = parseDesktopBadge(value);
     if (next && fromBoard(event)) applyBadge(next);
+  });
+  ipcMain.on(REPORT_START_CHANNEL, (event, value: unknown) => {
+    const times = parseStartTimes(value);
+    if (times && fromBoard(event)) startLog.shown(times);
   });
   ipcMain.handle(GET_BOARDS_CHANNEL, async (event) => {
     if (!fromBoard(event)) return null;

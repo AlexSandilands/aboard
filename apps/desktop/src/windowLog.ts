@@ -29,7 +29,12 @@ function newestLines(text: Buffer, max: number): Buffer {
 
 /** Adds a line to `window.log`. Written at once, as the app may be about to end; a failure throws. */
 export function writeWindowLog(path: string, what: string, url: string, now = new Date()): void {
-  const line = Buffer.from(`${now.toISOString()} ${what} (${pageForLog(url)})\n`);
+  appendLogLine(path, `${what} (${pageForLog(url)})`, now);
+}
+
+/** Adds a line with its time to a log of the app's own, making the folder first. A failure throws. */
+export function appendLogLine(path: string, what: string, now = new Date()): void {
+  const line = Buffer.from(`${now.toISOString()} ${what}\n`);
   mkdirSync(dirname(path), { recursive: true });
   const size = statSync(path, { throwIfNoEntry: false })?.size ?? 0;
   if (size + line.length > WINDOW_LOG_MAX_BYTES) {
