@@ -39,7 +39,7 @@ class FakeSource {
   close() {
     this.readyState = FakeSource.CLOSED;
   }
-  emit(type: string, data?: unknown) {
+  emit(type: string, data: unknown = {}) {
     for (const listener of this.listeners.get(type) ?? []) listener({ data: JSON.stringify(data) });
   }
   send(event: BoardEvent) {
@@ -62,6 +62,7 @@ async function openPage(pathname: string) {
   vi.stubGlobal("EventSource", FakeSource);
   page = { hidden: false, listeners: new Set() };
   vi.stubGlobal("document", {
+    querySelector: () => null,
     get hidden() {
       return page.hidden;
     },

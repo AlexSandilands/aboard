@@ -26,7 +26,7 @@ async function page(construct: (title: string) => void) {
     close() {}
   }
   vi.stubGlobal("window", { isSecureContext: true, focus: () => {} });
-  vi.stubGlobal("document", { hasFocus: () => false });
+  vi.stubGlobal("document", { hasFocus: () => false, querySelector: () => null });
   vi.stubGlobal("Notification", FakeNotification);
   return { click, ...(await import("./delivery")) };
 }
