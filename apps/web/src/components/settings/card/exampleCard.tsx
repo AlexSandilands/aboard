@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { AttentionIcon } from "~/components/board/attention";
+import { AutomationIcon, automationTone } from "~/components/board/CardAutomation";
+import type { CardAutomationState } from "~/components/board/cardAutomation.logic";
 import { type CardLayout, type CardPart, isOff } from "~/components/board/cardLayout.logic";
 import { CardLines, type CardPartNodes } from "~/components/board/CardLines";
 import { chipClassName, PrGroup } from "~/components/board/CardLinks";
@@ -55,6 +57,8 @@ interface ExampleTask {
   currentStep?: string;
   pr?: { number: number; dot: string; action?: "merge" | "fix" };
   thread?: { from: "t3" | "claude-code"; dot: string };
+  /** Whether Sail starts it and whether it merges by itself, on a task that has these settings. */
+  automation?: CardAutomationState;
   handoff?: boolean;
 }
 
@@ -221,6 +225,12 @@ const DRAW: Record<CardPart, (task: ExampleTask) => ReactNode> = {
         <span className={cn("size-1.5 shrink-0 rounded-full", thread.dot)} />
       </span>
     ),
+  automation: ({ automation }) =>
+    automation && (
+      <span className={cn(chipClassName, automationTone(automation))}>
+        <AutomationIcon state={automation} />
+      </span>
+    ),
   handoff: ({ handoff }) =>
     handoff && (
       <span className={chipClassName}>
@@ -256,6 +266,7 @@ const EVERYTHING: ExampleTask = {
   currentStep: "Merge the two baskets on sign-in",
   pr: { number: 341, dot: "bg-emerald-500", action: "merge" },
   thread: { from: "t3", dot: "bg-primary" },
+  automation: { starts: true, merges: true },
   handoff: true,
 };
 export const EVERYTHING_TITLE = EVERYTHING.title;
@@ -278,6 +289,7 @@ export const BUSY_TASK: ExampleTask = {
   currentStep: "Merge the two baskets on sign-in",
   pr: { number: 341, dot: "bg-emerald-500", action: "merge" },
   thread: { from: "t3", dot: "bg-primary" },
+  automation: { starts: true, merges: true },
   handoff: true,
 };
 
@@ -297,6 +309,7 @@ export const EXAMPLE_BOARD: ReadonlyArray<{
           labels: ["ui"],
           steps: ["todo", "todo", "todo", "todo"],
           currentStep: "Read the times from the carrier",
+          automation: { starts: true, merges: false },
           handoff: true,
         },
       },
@@ -330,6 +343,7 @@ export const EXAMPLE_BOARD: ReadonlyArray<{
           steps: ["done", "done", "done", "blocked", "todo", "todo", "todo", "todo"],
           currentStep: "Work out the tax on part of a line",
           thread: { from: "claude-code", dot: "bg-warning" },
+          automation: { starts: false, merges: false },
           handoff: true,
         },
       },
@@ -351,6 +365,7 @@ export const EXAMPLE_BOARD: ReadonlyArray<{
           steps: ["done", "done", "done", "done", "done"],
           pr: { number: 338, dot: "bg-emerald-500", action: "merge" },
           thread: { from: "t3", dot: "bg-success" },
+          automation: { starts: false, merges: true },
           handoff: true,
         },
       },

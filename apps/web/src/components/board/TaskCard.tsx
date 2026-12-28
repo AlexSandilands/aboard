@@ -29,6 +29,8 @@ import { isPickClick, isWindowPress } from "./boardSelection.logic";
 import { CardContextMenu } from "./CardContextMenu";
 import { blockedLabel } from "./dependencies.logic";
 import { Elapsed } from "./Elapsed";
+import { CardAutomation } from "./CardAutomation";
+import { showsCardAutomation } from "./cardAutomation.logic";
 import { isOff } from "./cardLayout.logic";
 import { CardLines, type CardPartNodes } from "./CardLines";
 import { CardActivity, CardPrActions, CardPrs, chipClassName, linkHandlers, PrStatusChip } from "./CardLinks";
@@ -59,7 +61,7 @@ export function taskCardClassName(task: TaskSummary, selected: boolean) {
 
 interface TaskCardContentProps {
   task: TaskSummary;
-  /** Shows the quick Archive button on Done cards and the priority star. Off for the drag overlay. */
+  /** Shows the quick Archive button on Done cards, the priority star and the Sail icon. Off for the drag overlay. */
   archivable?: boolean;
   /** Names the card's project: in the priority lane, where cards of every project mix. */
   showProject?: boolean;
@@ -150,6 +152,7 @@ function TaskCardLines({ task, archivable = false, showProject = false }: Omit<T
       prs.length > 0 &&
       (isOff(layout, "prs") ? <CardPrActions task={task} links={prs} /> : <CardPrs task={task} links={prs} />),
     thread: activity && <CardActivity task={task} link={activity} />,
+    automation: button && showsCardAutomation(task) && <CardAutomation task={task} />,
     handoff: showHandoffActions(task) && (
       <EditingControls>
         <HandoffMenu task={task} variant="card" canStartT3={canStartT3Thread(task, project, t3, settings)} />

@@ -1,0 +1,71 @@
+import type { TaskSummary } from "@repo/contracts";
+import { describe, expect, it } from "vitest";
+import { cardAutomation, cardAutomationText, showsCardAutomation } from "./cardAutomation.logic";
+
+const task = (over: Partial<TaskSummary> = {}) =>
+  ({
+    kind: "task",
+    status: "planned",
+    sail: null,
+    autoMerge: null,
+    mockupFirst: false,
+    manual: false,
+    archivedAt: null,
+    targetBranch: null,
+    integrationBranch: null,
+    ...over,
+  }) as TaskSummary;
+
+const inEpic = { integrationBranch: "epic/5-checkout" };
+
+describe("cardAutomation", () => {
+  it("is on by each setting apart", () => {
+    expect(cardAutomation(task())).toEqual({ starts: false, merges: false });
+    expect(cardAutomation(task({ sail: false, autoMerge: false }))).toEqual({ starts: false, merges: false });
+    expect(cardAutomation(task({ sail: true }))).toEqual({ starts: true, merges: false });
+    expect(cardAutomation(task({ autoMerge: true }))).toEqual({ starts: false, merges: true });
+    expect(cardAutomation(task({ sail: true, autoMerge: true }))).toEqual({ starts: true, merges: true });
+  });
+
+  it("merges in an epic with its own branch, whatever the choice, unless the task goes elsewhere", () => {
+    expect(cardAutomation(task(inEpic)).merges).toBe(true);
+    expect(cardAutomation(task({ ...inEpic, mockupFirst: true })).merges).toBe(true);
+    expect(cardAutomation(task({ mockupFirst: true })).merges).toBe(false);
+    expect(cardAutomation(task({ ...inEpic, targetBranch: "develop" })).merges).toBe(false);
+  });
+});
+
+describe("cardAutomationText", () => {
+  it("says both, by where the task is", () => {
+    expect(cardAutomationText(task())).toBe("Sail doesn't start it · You merge it");
+    expect(cardAutomationText(task({ sail: true, autoMerge: true }))).toBe("Sail starts it · Merges by itself");
+    expect(cardAutomationText(task({ sail: true, status: "backlog", mockupFirst: true }))).toBe(
+      "Sail starts it once planned · Mockup first",
+    );
+    expect(cardAutomationText(task({ sail: true, status: "review" }))).toBe("Sail on · You merge it");
+    expect(cardAutomationText(task({ status: "in_progress", ...inEpic }))).toBe(
+      "Sail off · Merges into the epic's branch by itself",
+    );
+    expect(cardAutomationText(task({ ...inEpic, mockupFirst: true }))).toBe(
+      "Sail doesn't start it · Mockup first, then merges into the epic's branch by itself",
+    );
+  });
+
+  it("doesn't promise a start that still needs the user's approval", () => {
+    const gate = { needed: true, version: "v1", approval: null, origin: null } as TaskSummary["gate"];
+    expect(cardAutomationText(task({ sail: true, gate }))).toBe("Sail waits for your approval · You merge it");
+    expect(cardAutomationText(task({ gate }))).toBe("Sail doesn't start it · You merge it");
+  });
+});
+
+describe("showsCardAutomation", () => {
+  it("leaves out tasks that are over, for a person or epics", () => {
+    for (const status of ["backlog", "planned", "in_progress", "review"] as const) {
+      expect(showsCardAutomation(task({ status }))).toBe(true);
+    }
+    expect(showsCardAutomation(task({ status: "done" }))).toBe(false);
+    expect(showsCardAutomation(task({ archivedAt: "2026-12-01T00:00:00Z" }))).toBe(false);
+    expect(showsCardAutomation(task({ manual: true }))).toBe(false);
+    expect(showsCardAutomation(task({ kind: "epic" }))).toBe(false);
+  });
+});

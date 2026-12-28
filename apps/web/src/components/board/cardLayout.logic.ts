@@ -45,6 +45,11 @@ export const CARD_PARTS = {
     kind: "text",
   },
   thread: { name: "Thread or session", when: "Shows when an agent has worked on it.", kind: "chip" },
+  automation: {
+    name: "Sail and merging",
+    when: "Shows when Sail starts a task or it merges by itself, and on others when you point at the card.",
+    kind: "chip",
+  },
   handoff: { name: "Hand-off button", when: "Shows on a task an agent can take.", kind: "chip" },
 } as const satisfies Record<string, CardPartDef>;
 
@@ -90,7 +95,7 @@ export const DEFAULT_CARD_LAYOUT: CardLayout = {
     ...(["screenshots", "blocked", "attention", "due", "space-1", "time", "star", "archive"] as const),
   ],
   middle: [["labels"], ["machine"], ["progress"]],
-  bottom: ["prs", "thread", "space-2", "handoff"],
+  bottom: ["prs", "thread", "space-2", "automation", "handoff"],
   hidden: [],
   wide: ["space-1", "space-2"],
 };
@@ -348,7 +353,7 @@ const isSavedSpace = (value: unknown): value is CardSpace =>
 
 /**
  * A layout from storage, which may be from another version or damaged. Unknown and repeated ids are dropped, and a part
- * it doesn't have (a later version's) goes beside the one it follows on the standard card.
+ * it doesn't have (a later version's) goes beside its neighbour on the standard card.
  */
 export function normalizeCardLayout(stored: unknown): CardLayout {
   if (typeof stored !== "object" || stored === null) return DEFAULT_CARD_LAYOUT;
@@ -381,6 +386,11 @@ export function normalizeCardLayout(stored: unknown): CardLayout {
 function addMissing(layout: CardLayout, part: CardPart): CardLayout {
   const home = placeOf(DEFAULT_CARD_LAYOUT, part)!;
   const target = (): CardTarget => {
+    // First after a space there, it belongs to what follows it: at the right edge, not on the far side of the space.
+    const next = home.items[home.index + 1];
+    const afterSpace = home.index > 0 && isSpace(home.items[home.index - 1]!);
+    const beside = afterSpace && next && !isSpace(next) ? placeOf(layout, next) : null;
+    if (beside && next) return { area: beside.area, line: beside.line, before: next };
     const previous = home.items.slice(0, home.index).findLast((i) => !isSpace(i) && placeOf(layout, i));
     if (previous) {
       const { area, line, items, index } = placeOf(layout, previous)!;
