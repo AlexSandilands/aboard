@@ -54,22 +54,32 @@ export const CHECK_CHOICES: Record<CheckChoice, { label: string; hint: string }>
   mockup_first: { label: "Mockup first", hint: "You pick a version of a mockup before it's built" },
 };
 
-/** A step title that has the user pick a version of a mockup: "The user picks a version". */
-export const PICK_WORDS =
-  /\b(?:user|owner)\b.*\b(?:pick|choos|chose|choice)|\bpick(?:s|ed)?\b.*\b(?:version|mock-?up|design|direction|option)/i;
-
 /** The step's title, as every text that asks for it writes it. */
 export const PICK_STEP = "The user picks a version";
 
-const pickSteps = (task: Pick<TaskDetail, "phases">) =>
-  task.phases.flatMap((phase) => phase.steps.filter((step) => PICK_WORDS.test(step.title)));
+/**
+ * Titles an agent may write instead: the user picks something a mockup has versions of, or is waited for or asked. Strict,
+ * as build steps speak of picks and choices too ("Build the picked version", "Store the user's choice").
+ */
+const PICK_WORDS =
+  /\b(?:user|owner)\b.*\b(?:pick|choos|chose|choice).*\b(?:version|mock-?up|design|direction)s?\b|^(?:wait for|get|ask for)\b.*\b(?:user|owner)\b.*\b(?:pick|choose|choice)$/i;
+
+const isPickTitle = (title: string): boolean => title.trim() === PICK_STEP || PICK_WORDS.test(title.trim());
+
+/** The step at which the user picks: the one titled so, else the first that reads like it. A build step never is, once there is one. */
+function pickStep(task: Pick<TaskDetail, "phases">) {
+  const steps = task.phases.flatMap((phase) => phase.steps);
+  return steps.find((step) => step.title.trim() === PICK_STEP) ?? steps.find((step) => isPickTitle(step.title));
+}
 
 /** Whether a Mockup first task's plan has the step at which its agent stops for the user's pick. */
-export const hasPickStep = (task: Pick<TaskDetail, "phases">): boolean => pickSteps(task).length > 0;
+export const hasPickStep = (task: Pick<TaskDetail, "phases">): boolean => pickStep(task) !== undefined;
 
-/** Whether the user has picked, as the plan says it: every such step is finished. */
-export const pickIsMade = (task: Pick<TaskDetail, "phases">): boolean =>
-  hasPickStep(task) && pickSteps(task).every((step) => step.status === "done" || step.status === "skipped");
+/** Whether the user has picked, as the plan says it: that step is finished. */
+export function pickIsMade(task: Pick<TaskDetail, "phases">): boolean {
+  const status = pickStep(task)?.status;
+  return status === "done" || status === "skipped";
+}
 
 /**
  * How a Mockup first task is worked on, for the agent that does. The whole of it is done in one session, with a stop for
@@ -82,7 +92,7 @@ export const MOCKUP_FIRST_WORK =
   "and stop. Keep the task in In Progress: a mockup isn't moved to review and gets no review round and no pull request. " +
   "The user answers in this session, for as many rounds as they like. Once they pick, clear the request " +
   "(request_attention with clear: true), mark the step done, save what was decided in the plan context, add the build " +
-  "steps with add_steps, start a clean branch from the task's target branch, so that none of the mockup's files reach " +
+  "steps with add_steps (with a Screen capture step when it changes what the user sees), start a clean branch from the task's target branch, so that none of the mockup's files reach " +
   "the pull request, and build it in this same session. Move the task to review once, with the code.";
 
 /** Added for a session Sail started, which is told that it can't ask the user anything. */
@@ -96,7 +106,7 @@ export const MOCKUP_FIRST_SUBAGENT =
   `the pick is made, make only the mockup and publish it as a page they can open. At the step "${PICK_STEP}" mark the step ` +
   "blocked with a note that has the link, leave the task in In Progress (no review round and no pull request for a mockup), " +
   "then stop and report the link back: the orchestrator gets the user's pick. Told what they picked, mark the step done, " +
-  "save what was decided in the plan context, add the build steps with add_steps and build it on a clean branch from the " +
+  "save what was decided in the plan context, add the build steps with add_steps (with a Screen capture step when it changes what the user sees) and build it on a clean branch from the " +
   "task's target branch, without the mockup's files.";
 
 /**
@@ -109,7 +119,7 @@ export const waitsForPick = (
   !!task.mockupFirst &&
   task.status === "in_progress" &&
   task.currentStep?.status === "blocked" &&
-  PICK_WORDS.test(task.currentStep.title);
+  isPickTitle(task.currentStep.title);
 
 /** How to plan a task by when it checks with the user, who is there and is written as "me"; null for the default. */
 export function checkPlanLine(task: CheckFields): string | null {
@@ -117,7 +127,7 @@ export function checkPlanLine(task: CheckFields): string | null {
   if (choice === "mockup_first") {
     return (
       "This task is set to Mockup first, so don't get my pick now: the task does. Give the plan a Mockup phase whose last " +
-      `step is "${PICK_STEP}", and only outline the build in the plan context: its steps are added after the pick. ` +
+      `step is "${PICK_STEP}", and only outline the build in the plan context: its steps, a Screen capture step among them, are added after the pick. ` +
       "Suggest the model tier for the build, as the same session does both."
     );
   }

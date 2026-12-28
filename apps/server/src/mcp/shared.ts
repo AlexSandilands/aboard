@@ -789,6 +789,8 @@ export function taskResult(
     captureHint?: boolean;
     /** Asks for the step at which the user picks, when a Mockup first task's plan has none; set_plan always does. */
     pickHint?: boolean;
+    /** The caller starts on the task: says what a Mockup first one asks of its agent. */
+    working?: boolean;
     /** The caller is starting work: the result says how to link its own session or thread, by this label. */
     selfLink?: string;
   } = {},
@@ -835,6 +837,7 @@ export function taskResult(
         trustedBots,
         ...(opts.captureHint && passedOn ? { captureHint: true } : {}),
         pickHint: opts.pickHint ?? false,
+        working: opts.working ?? false,
       });
   return textResult(`${headline}\n\n${body}`);
 }

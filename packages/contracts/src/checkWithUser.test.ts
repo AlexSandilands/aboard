@@ -74,7 +74,8 @@ describe("when a task checks with the user", () => {
       PICK_STEP,
       "Wait for the user to choose",
       "Get the user's pick",
-      "Pick a mockup version with them",
+      "Wait for the owner's choice",
+      "User chooses one of the mockups",
       "Owner's choice of direction",
     ]) {
       expect(hasPickStep(plan("Draw it", title))).toBe(true);
@@ -86,5 +87,26 @@ describe("when a task checks with the user", () => {
     const picked = plan("Draw it", PICK_STEP);
     picked.phases[0]!.steps[1]!.status = "done";
     expect(pickIsMade(picked)).toBe(true);
+  });
+
+  it("doesn't take a build step for it, also once the pick is made", () => {
+    for (const title of [
+      "Build the picked version",
+      "Build the panel from the picked design",
+      "Let the user choose the theme in Settings",
+      "Store the user's choice",
+      "Remember the user's chosen slot",
+    ]) {
+      expect(hasPickStep(plan("Draw it", title))).toBe(false);
+      const building = plan(PICK_STEP, title);
+      building.phases[0]!.steps[0]!.status = "done";
+      expect(pickIsMade(building)).toBe(true);
+      const currentStep = { id: "s", title, phaseTitle: "Build", status: "blocked" as const, index: "2.1" };
+      expect(waitsForPick({ status: "in_progress", mockupFirst: true, currentStep })).toBe(false);
+    }
+    // One that does read like it leaves the step titled so to say it.
+    const both = plan("Let the user pick a design in Settings", PICK_STEP);
+    both.phases[0]!.steps[1]!.status = "done";
+    expect(pickIsMade(both)).toBe(true);
   });
 });

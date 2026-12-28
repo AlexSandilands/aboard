@@ -622,6 +622,8 @@ export function labelHint(task: TaskDetail, labelsInUse: ReadonlyArray<LabelUsag
 export function captureStepHint(task: TaskDetail): string | null {
   if (!isUiTask(task) || task.kind === "epic" || task.manual || task.progress.total === 0) return null;
   if (task.resolution || task.archivedAt || task.status === "review" || task.status === "done") return null;
+  // Its build steps, this one among them, are added once the user has picked.
+  if (checkChoice(task) === "mockup_first" && !pickIsMade(task)) return null;
   const mentioned = task.phases.some((p) =>
     p.steps.some((s) => CAPTURE_WORDS.test(s.title) || CAPTURE_WORDS.test(s.notes ?? "")),
   );
@@ -648,8 +650,11 @@ export function pickStepHint(task: TaskDetail): string | null {
   );
 }
 
-/** When the task checks with the user, with what that asks of the agent working on it; null where there is no choice. */
-function checkLine(task: TaskDetail): string | null {
+/**
+ * When the task checks with the user; null where there is no choice. What a Mockup first task asks of its agent is said to
+ * one at work on it (`working`), as a planner is to implement nothing and a mutation's result comes back at every step.
+ */
+function checkLine(task: TaskDetail, working: boolean): string | null {
   if (!hasCheckChoice(task) || task.status === "done" || task.archivedAt) return null;
   const text: Record<CheckChoice, string> = {
     never:
@@ -666,7 +671,9 @@ function checkLine(task: TaskDetail): string | null {
               ? "Its PR then merges into the epic's branch without them"
               : "They then look at its PR and merge it"
           }`
-        : `mockup first. ${MOCKUP_FIRST_WORK}`,
+        : working && task.status === "in_progress"
+          ? `mockup first. ${MOCKUP_FIRST_WORK} A subagent doesn't ask the user: it leaves the link in the step's note, stops and reports it to its orchestrator`
+          : `mockup first. The user picks a version of a mockup, at the step "${PICK_STEP}", before it is built`,
   };
   return `Check with the user: ${text[checkChoice(task)]}`;
 }
@@ -1064,6 +1071,8 @@ export function renderTaskDetail(
     captureHint?: boolean;
     /** Asks for the step at which the user picks when a Mockup first task's plan has none (pickStepHint). */
     pickHint?: boolean;
+    /** The caller may be at work on the task, or about to be: says all that a Mockup first one asks of its agent. */
+    working?: boolean;
     /** The harness calling, when it is one that can link its own session; the Missing links hint asks for it. */
     sessionHarness?: AgentHarness | null;
     /** The caller is starting work on the task: tell it how to link itself, whatever is linked already. */
@@ -1164,7 +1173,7 @@ export function renderTaskDetail(
     const which = operationModels.map(([op, choice]) => `${TASK_OPERATION_LABELS[op]} on ${how(choice)}`);
     lines.push(`Sail models: ${which.join(", ")} (set on this task)`);
   }
-  const check = checkLine(task);
+  const check = checkLine(task, opts.working ?? false);
   if (check) lines.push(check);
   // An epic's task may have one with no flag: it merges into the epic's branch without.
   if (task.notMerging) lines.push(notMergingLine(task.notMerging, taskTarget(task).source === "epic"));
@@ -1391,6 +1400,7 @@ export function renderTaskShort(
     modelHint?: boolean;
     captureHint?: boolean;
     pickHint?: boolean;
+    working?: boolean;
     sailHint?: boolean;
     deliveryHint?: string | null;
     progress?: { now: number; closing?: boolean };

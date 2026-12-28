@@ -326,7 +326,7 @@ Use only what suits the task. A one-line backlog item stays one line.
 A task set to `mockup_first` stops once, for the user to pick a version of a mockup, and is then built in the same session.
 
 **Planning it:** give the plan a Mockup phase whose last step is "The user picks a version", and only outline the build in the
-plan context: its steps are added after the pick. Suggest the model tier for the build, as the same session does both. A result
+plan context: its steps, a Screen capture step among them, are added after the pick. Suggest the model tier for the build, as the same session does both. A result
 that says **Missing step for the user's pick** wants that step.
 
 **Working on it:**
@@ -336,7 +336,8 @@ that says **Missing step for the user's pick** wants that step.
    task in In Progress: a mockup isn't moved to `review`, and gets no review round and no pull request.
 3. The user answers in your session, for as many rounds as they like. Change the mockup and ask again.
 4. Once they pick: `request_attention(task, clear: true)`, mark the step `done`, save what was decided in the plan context
-   (`update_task` with `planContext`), and add the build steps with `add_steps`.
+   (`update_task` with `planContext`), and add the build steps with `add_steps`, with a
+   **Screen capture** step when it changes what the user sees.
 5. Start a clean branch from the task's target branch, so that none of the mockup's files reach the pull request, and build it
    in the same session. Move the task to `review` once, with the code.
 

@@ -46,8 +46,8 @@ so ask there only about a mockup. Plan each one as it is set:
 - **Before it merges:** they look at the pull request and merge it. A check only they can do goes last, after the PR
   step.
 - **Mockup first:** the plan starts with a Mockup phase whose last step is "The user picks a version". Don't get the
-  pick while planning. Outline the build in the plan context only: the agent adds its steps after the pick, in the
-  same session. So the suggested tier is the one the build needs. The mockup gets no review or PR step.
+  pick while planning. Outline the build in the plan context only: the agent adds its steps, the Screen capture
+  step below among them, after the pick, in the same session. So the suggested tier is the one the build needs. The mockup gets no review or PR step.
 
 ## UI tasks need a screen capture step
 

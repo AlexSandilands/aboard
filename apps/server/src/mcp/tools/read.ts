@@ -382,6 +382,7 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           sessionHarness: harnessOfClient(tc.passedOn?.client),
           progress: { now: Date.now() },
           pickHint: true,
+          working: true,
           autoReview: services.reviews.effectiveAutoReview(task.id),
           // For a machine's agent, which can't sign in here: names the machine fetches each by and puts its file's
           // path in place of (ADR 0042).

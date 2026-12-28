@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CallToolReply, type CarriedFile } from "@repo/contracts";
+import { CallToolReply, type CarriedFile, PICK_STEP } from "@repo/contracts";
 import { asRequester } from "../services/requester.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { asOwner } from "../test/signIn.ts";
@@ -172,6 +172,13 @@ describe("MCP on a cloud server", () => {
       expect((await plan("#1", ["Build the menu", "Screen capture of each state"])).text).not.toContain(
         "Missing screen capture step",
       );
+
+      // A Mockup first task gets it with its build steps, after the pick.
+      await call("add_to_backlog", { repository, title: "Panel", labels: ["ui"], checkWithUser: "mockup_first" });
+      expect((await plan("#3", ["Draw it", PICK_STEP])).text).not.toContain("Missing screen capture step");
+      await passedOn("update_step", { task: "#3", step: "1.2", status: "done" });
+      const build = { task: "#3", phases: [{ phase: "1", title: "Mock it up" }] };
+      expect((await passedOn("update_plan", build)).text).toContain("Missing screen capture step:");
 
       const toReview = (task: string) => passedOn("move_task", { task, status: "review" });
       const moved = await toReview("#1");

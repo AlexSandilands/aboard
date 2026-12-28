@@ -130,7 +130,7 @@ the agent takes it in a browser, and it keeps its place before any review or PR 
 
 A choice later steps build on (a UI direction from a mockup, say) can't go last. A task set to
 [Mockup first](task-lifecycle.md#check-with-me) stops for it itself: its plan has a Mockup phase that ends with "The user
-picks a version", and the build steps are added after the pick. When the user is there and wants to settle it now, the
+picks a version", and the build steps, a Screen capture step among them, are added after the pick. When the user is there and wants to settle it now, the
 planning agent publishes the mockup and gets the pick while planning, and puts the pick and the mockup link in the plan
 context. A task set to Never may have no step that waits for the user.
 

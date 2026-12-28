@@ -496,7 +496,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
             closing: summary.kind !== "epic" && summary.status === "done" && !wasDone,
             passedOn,
             ...(summary.status === "in_progress" && args.status === "in_progress"
-              ? { selfLink: `Implementing ${taskLabel(summary)}` }
+              ? { working: true, selfLink: `Implementing ${taskLabel(summary)}` }
               : {}),
           });
         },

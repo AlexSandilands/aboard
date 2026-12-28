@@ -549,7 +549,7 @@ describe("merge_task_pr", () => {
     const line = (text: string) => /^Check with the user: .*$/m.exec(text)?.[0];
     expect(line((await call("get_task", { task: ref })).text)).toContain("the user hasn't chosen");
     expect(line(await set({ checkWithUser: "never" }))).toMatch(/: never\. merge_task_pr/);
-    expect(line(await set({ checkWithUser: "mockup_first" }))).toContain(MOCKUP_FIRST_WORK);
+    expect(line(await set({ checkWithUser: "mockup_first" }))).toMatch(/: mockup first\. The user picks a version/);
     expect(line(await set({ checkWithUser: "before_merge" }))).toBe(
       "Check with the user: before it merges. They look at its PR and merge it",
     );
@@ -611,14 +611,18 @@ describe("merge_task_pr", () => {
     expect((await call("update_step", { task, step: "1.1", status: "in_progress" })).text).not.toContain(HINT);
     await call("move_task", { task, status: "review" });
     expect((await call("get_task", { task })).text).not.toContain(HINT);
-    await call("move_task", { task, status: "in_progress" });
+    // What it asks of its agent is said to one that starts on it or reads it at work, not to a planner or at every step.
+    expect(made.text).not.toContain(MOCKUP_FIRST_WORK);
+    expect((await call("move_task", { task, status: "in_progress" })).text).toContain(MOCKUP_FIRST_WORK);
+    expect((await call("get_task", { task })).text).toContain(MOCKUP_FIRST_WORK);
+    expect((await call("update_step", { task, step: "1.1", status: "done" })).text).not.toContain(MOCKUP_FIRST_WORK);
 
     const set = await call("set_plan", { task, phases: plan("Draw", PICK_STEP), allowDeletes: true });
     expect(set.text).not.toContain(HINT);
     // Once they have picked, the text says to build it rather than to stop.
     const picked = await call("update_step", { task, step: "1.2", status: "done" });
     expect(picked.text).toContain("The pick is made");
-    expect(picked.text).not.toContain(MOCKUP_FIRST_WORK);
+    expect((await call("get_task", { task })).text).not.toContain(MOCKUP_FIRST_WORK);
     expect((await call("update_task", { task, checkWithUser: "never", planContext: "x" })).text).not.toContain(HINT);
   });
 });
