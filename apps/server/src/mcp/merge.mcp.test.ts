@@ -617,6 +617,8 @@ describe("merge_task_pr", () => {
     expect((await call("get_task", { task })).text).toContain(MOCKUP_FIRST_WORK);
     expect((await call("update_step", { task, step: "1.1", status: "done" })).text).not.toContain(MOCKUP_FIRST_WORK);
 
+    const other = await call("set_plan", { task, phases: plan("Draw", "The user picks a layout"), allowDeletes: true });
+    expect(other.text).toContain("rename it with update_step");
     const set = await call("set_plan", { task, phases: plan("Draw", PICK_STEP), allowDeletes: true });
     expect(set.text).not.toContain(HINT);
     // Once they have picked, the text says to build it rather than to stop.

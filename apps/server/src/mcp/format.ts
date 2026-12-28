@@ -643,7 +643,8 @@ export function pickStepHint(task: TaskDetail): string | null {
   if (checkChoice(task) !== "mockup_first" || task.progress.total === 0 || hasPickStep(task)) return null;
   if (task.resolution || task.archivedAt || task.status === "review" || task.status === "done") return null;
   return (
-    "This task is set to Mockup first, but no plan step waits for the user's pick. Its agent stops there, so give the plan " +
+    `This task is set to Mockup first, but no plan step is titled "${PICK_STEP}". Its agent stops there. If a step waits for ` +
+    "the pick under another title, rename it with update_step(step, title). Otherwise give the plan " +
     `a Mockup phase whose last step is "${PICK_STEP}" (add_steps(task: "${taskLabel(task)}", newPhase or phase, steps), then ` +
     "update_plan to move it ahead of the build), and only outline the build in the plan context: its steps are added after " +
     "the pick."

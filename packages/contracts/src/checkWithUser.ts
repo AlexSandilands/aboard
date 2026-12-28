@@ -57,20 +57,13 @@ export const CHECK_CHOICES: Record<CheckChoice, { label: string; hint: string }>
 /** The step's title, as every text that asks for it writes it. */
 export const PICK_STEP = "The user picks a version";
 
-/**
- * Titles an agent may write instead: the user picks something a mockup has versions of, or is waited for or asked. Strict,
- * as build steps speak of picks and choices too ("Build the picked version", "Store the user's choice").
- */
-const PICK_WORDS =
-  /\b(?:user|owner)\b.*\b(?:pick|choos|chose|choice).*\b(?:version|mock-?up|design|direction)s?\b|^(?:wait for|get|ask for)\b.*\b(?:user|owner)\b.*\b(?:pick|choose|choice)$/i;
+/** Only that title counts, as build steps speak of picks too ("Build the user's chosen design"). pickStepHint asks for it. */
+const isPickTitle = (title: string): boolean =>
+  title.trim().replace(/\.$/, "").toLowerCase() === PICK_STEP.toLowerCase();
 
-const isPickTitle = (title: string): boolean => title.trim() === PICK_STEP || PICK_WORDS.test(title.trim());
-
-/** The step at which the user picks: the one titled so, else the first that reads like it. A build step never is, once there is one. */
-function pickStep(task: Pick<TaskDetail, "phases">) {
-  const steps = task.phases.flatMap((phase) => phase.steps);
-  return steps.find((step) => step.title.trim() === PICK_STEP) ?? steps.find((step) => isPickTitle(step.title));
-}
+/** The step at which the user picks. */
+const pickStep = (task: Pick<TaskDetail, "phases">) =>
+  task.phases.flatMap((phase) => phase.steps).find((step) => isPickTitle(step.title));
 
 /** Whether a Mockup first task's plan has the step at which its agent stops for the user's pick. */
 export const hasPickStep = (task: Pick<TaskDetail, "phases">): boolean => pickStep(task) !== undefined;

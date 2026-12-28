@@ -246,7 +246,9 @@ Deleted ${deleted.length} step(s): ${shown.join(", ")}${more > 0 ? `, and ${more
           })),
           who,
         );
-        return taskResult(ctx, id, `Added ${args.steps.length} step(s).`, { passedOn });
+        // A Mockup first task gets its build steps here, after the pick, so set_plan couldn't ask for the capture.
+        const captureHint = services.tasks.summary(id).mockupFirst;
+        return taskResult(ctx, id, `Added ${args.steps.length} step(s).`, { passedOn, captureHint });
       }),
   );
 

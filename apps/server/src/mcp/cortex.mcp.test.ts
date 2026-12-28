@@ -177,8 +177,10 @@ describe("MCP on a cloud server", () => {
       await call("add_to_backlog", { repository, title: "Panel", labels: ["ui"], checkWithUser: "mockup_first" });
       expect((await plan("#3", ["Draw it", PICK_STEP])).text).not.toContain("Missing screen capture step");
       await passedOn("update_step", { task: "#3", step: "1.2", status: "done" });
-      const build = { task: "#3", phases: [{ phase: "1", title: "Mock it up" }] };
-      expect((await passedOn("update_plan", build)).text).toContain("Missing screen capture step:");
+      const add = (...titles: string[]) =>
+        passedOn("add_steps", { task: "#3", newPhase: "Build", steps: titles.map((title) => ({ title })) });
+      expect((await add("Build it")).text).toContain("Missing screen capture step:");
+      expect((await add("Screen capture: the panel")).text).not.toContain("Missing screen capture step");
 
       const toReview = (task: string) => passedOn("move_task", { task, status: "review" });
       const moved = await toReview("#1");

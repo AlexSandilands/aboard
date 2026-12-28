@@ -327,7 +327,8 @@ A task set to `mockup_first` stops once, for the user to pick a version of a moc
 
 **Planning it:** give the plan a Mockup phase whose last step is "The user picks a version", and only outline the build in the
 plan context: its steps, a Screen capture step among them, are added after the pick. Suggest the model tier for the build, as the same session does both. A result
-that says **Missing step for the user's pick** wants that step.
+that says **Missing step for the user's pick** wants a step with exactly that title: rename one
+that has another.
 
 **Working on it:**
 
