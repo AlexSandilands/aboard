@@ -250,13 +250,18 @@ export function taskWorkMachine(
   const target = taskTarget(task);
   const early = folderWait(services, task.projectId);
   if (early) return { machine: null, wait: early };
-  // A folder on a machine is worked on there only, whatever the task ran on before it was pointed there.
+  const where = taskRunsOn(services, taskId);
+  // A folder on a machine is worked on there only, whatever the task ran on before it was pointed there. A task or an epic
+  // moved here keeps its list, which may leave that machine out: then it is worked on nowhere.
   const { onMachine } = services.projects.get(task.projectId);
   if (onMachine) {
-    const there = { machineId: onMachine.machineId, any: false };
-    return machineFor(services, fleet, there, task.projectId, needsAgent, now, automation, target);
+    const { machineId } = onMachine;
+    if (!listAllows(where.list, machineId)) {
+      const detail = folderLeftOut(services.fleet.get(machineId).name, "task");
+      return { machine: null, wait: { reason: "left-out", detail } };
+    }
+    return machineFor(services, fleet, { machineId, any: false }, task.projectId, needsAgent, now, automation, target);
   }
-  const where = taskRunsOn(services, taskId);
   const ranOn = task.ranOn?.machineId;
   const before = where.source === "task" ? undefined : services.fleet.list().find((m) => m.id === ranOn);
   const goesBack = before && listAllows(where.list, before.id) && !leftOut(services, before, where);

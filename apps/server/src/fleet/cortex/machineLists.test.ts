@@ -189,6 +189,42 @@ describe("saving a list", () => {
 });
 
 describe("work that isn't a task's start", () => {
+  it("stays off a folder's machine that the list of a task or an epic moved there leaves out", () => {
+    const { s, bridge, engine, shuttle, fleet, add, runOn, only, except } = setup();
+    const notes = asOwner(() =>
+      s.projects.create({ title: "Notes", onMachine: { machineId: shuttle, folder: "/srv/notes" } }),
+    );
+    const detail = "Its folder is on shuttle, which this task isn't allowed to run on";
+    const move = (id: string) => asOwner(() => s.tasks.update(id, { projectId: notes.id }, "user"));
+    for (const [list, allowed] of [
+      [only(bridge, engine), false],
+      [except(shuttle), false],
+      [only(engine, shuttle), true],
+      [except(engine), true],
+    ] as const) {
+      const [task, epic] = [add(), add({ kind: "epic" })];
+      const child = add({ epicId: epic });
+      runOn(task, list);
+      runOn(epic, list);
+      for (const id of [task, epic]) move(id);
+      for (const id of [task, child]) {
+        expect(s.tasks.summary(id).projectId).toBe(notes.id);
+        expect(taskRunsOn(s, id).list).toBeDefined();
+        expect(taskWorkMachine(s, fleet, id, true)).toMatchObject(
+          allowed ? { machine: { id: shuttle }, wait: null } : { machine: null, wait: { reason: "left-out", detail } },
+        );
+      }
+      // The owner can still set the task to the folder's machine.
+      if (!allowed) runOn(task, shuttle);
+      expect(taskWorkMachine(s, fleet, task, true)).toMatchObject({ machine: { id: shuttle } });
+    }
+    // One machine picked by itself still gives way to the folder's.
+    const pinned = add();
+    runOn(pinned, engine);
+    move(pinned);
+    expect(taskWorkMachine(s, fleet, pinned, true)).toMatchObject({ machine: { id: shuttle } });
+  });
+
   it("keeps to the project's list: Orchestrate, and an operation in the project", () => {
     const { s, bridge, engine, shuttle, project, fleet, offline, projectOn, only, work } = setup();
     projectOn(only(engine, shuttle));

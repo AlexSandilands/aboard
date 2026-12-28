@@ -1069,8 +1069,9 @@ automation's own machine as much as a project's, an epic's or a task's. `service
 run is recorded and the Automations page says **Choose a machine**. A project with neither a repository address nor
 [a folder on a machine](#projects-by-machine-and-folder), such as General, has none to choose, as no machine can clone it; a
 folder project's work, a task's included, goes to the folder's machine whichever machine was chosen, Any machine too. A list
-of the automation's own that leaves that machine out is kept to: nothing runs there (`left-out`), and the Automations page and
-the [request for a yes](#automations-agents-write) say so.
+of the automation's own that leaves that machine out is kept to, and so is the one a task or its epic brought along when it was
+moved there: nothing runs there (`left-out`). For an automation's own, the Automations page and
+the [request for a yes](#automations-agents-write) say why.
 
 **Any machine picks per run**, as the run is recorded, with the [same pick](fleet.md#any-machine) as a task's (`pickForWork`,
 `pickMachine`): a machine that can do project work there now, with room by its limit, not nearly full; then always on first, the most
