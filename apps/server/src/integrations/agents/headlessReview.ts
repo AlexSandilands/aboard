@@ -9,7 +9,14 @@ import {
   requestLockdown,
 } from "@repo/contracts";
 import { z } from "zod";
-import { READ_ONLY_TOOLS, type RunAgent } from "./headlessAgent.ts";
+import { RUN_SERVER_NAME } from "../../mcp/runTokens.ts";
+import {
+  type AgentArgsInput,
+  ISOLATED_TOOLS,
+  isolationArgs,
+  READ_ONLY_DENIED,
+  type RunAgent,
+} from "./headlessAgent.ts";
 import { asHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
 import { runStructured } from "./structuredRun.ts";
 
@@ -48,6 +55,8 @@ export function headlessArgs(
   effort: CliEffort | null = null,
   /** Folders outside the checkout the reviewer may read, such as the task's screenshots. */
   addDirs: readonly string[] = [],
+  /** The board's folder tools, where its git history comes from: it has no shell. */
+  runTools: AgentArgsInput["runTools"] | null = null,
 ): string[] {
   return [
     "-p",
@@ -60,14 +69,13 @@ export function headlessArgs(
     "--permission-mode",
     "dontAsk",
     "--allowedTools",
-    ...READ_ONLY_TOOLS,
+    ...ISOLATED_TOOLS,
+    ...(runTools ? [`mcp__${RUN_SERVER_NAME}`] : []),
     "--disallowedTools",
-    "Edit",
-    "Write",
-    "NotebookEdit",
+    ...READ_ONLY_DENIED,
     ...(addDirs.length ? ["--add-dir", ...addDirs] : []),
-    // No MCP servers: the user's config may register this board, and the reviewer must not record twice.
-    "--strict-mcp-config",
+    // None of the user's MCP servers: their config may register this board, and the reviewer must not record twice.
+    ...isolationArgs(runTools),
     "--no-session-persistence",
   ];
 }
@@ -96,7 +104,7 @@ export function headlessPrompt({
   const base = baseRef ?? "origin/HEAD (fall back to origin/main or main)";
   return [
     `Review the changes for task #${taskNumber}, review round ${round}. You are working in the task's checkout.`,
-    // Only plain git commands are allowed: `$(...)` substitutions are denied, so the fork point is its own step.
+    // No CLI here takes a `$(...)` substitution (some call a tool per git command), so the fork point is its own step.
     `Find where the branch forked with \`git merge-base HEAD ${base}\`, then read the changes with \`git diff <that commit>\` and \`git status\` for uncommitted work. Run each git command on its own. Don't edit any files.`,
     ...(hasImages
       ? [
@@ -184,8 +192,8 @@ export type RunHeadless = (job: HeadlessJob) => Promise<HeadlessReview>;
 
 /**
  * The headless review on the job's provider, through the headless executor seam. Claude Code keeps its own argv
- * (headlessArgs: its read-only tool list, and extra folders from readDirs; no `--setting-sources user`,
- * push deny rules or `--session-id`). Any other driver runs read-only and isolated (no writes, no network, none of
+ * (headlessArgs: extra folders from readDirs, no push deny rules or `--session-id`), held to reading by the same flags
+ * as a PR review (isolationArgs). Any other driver runs read-only and isolated (no writes, no network, none of
  * the user's MCP servers), with no session kept, and still receives `readDirs` for the task's screenshot folders.
  */
 export function createHeadlessReviewer(executor?: HeadlessExecutor | RunAgent): RunHeadless {
@@ -210,8 +218,9 @@ export function createHeadlessReviewer(executor?: HeadlessExecutor | RunAgent): 
         defaultBranch: null,
         outputSchema: REVIEW_OUTPUT_SCHEMA,
       },
-      // Keep Claude Code's reviewer argv byte-for-byte, deriving `--add-dir` from the job's readDirs.
-      ...(provider === "claude-code" ? { args: (_input, readDirs) => headlessArgs(model, effort, readDirs) } : {}),
+      ...(provider === "claude-code"
+        ? { args: (input, readDirs) => headlessArgs(model, effort, readDirs, input.runTools) }
+        : {}),
       schema: ReviewOutput,
       what: "review",
     });

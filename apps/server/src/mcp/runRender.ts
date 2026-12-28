@@ -115,13 +115,13 @@ export function sincePage(
   return `${notes}\n\n${render(changes.files)}`;
 }
 
-/** One page of a PR's comments and reviews, oldest first. */
-export function commentsPage(comments: readonly HostComment[], page: number, next: string): string {
-  if (comments.length === 0) return "No comments or reviews yet.";
+/** One page of a PR's comments and reviews, oldest first. `note`: what was left out of them, if anything. */
+export function commentsPage(comments: readonly HostComment[], page: number, next: string, note = ""): string {
+  if (comments.length === 0) return note ? `No comments or reviews to show. ${note}` : "No comments or reviews yet.";
   const blocks = comments.map((c) => ({
     lines: [commentHead(c), ...(c.body.trim() ? c.body.trim().split(/\r?\n/) : ["(no text)"]), ""],
     continued: `${commentHead(c)} (continued)`,
   }));
   const picked = pickPage(packPages(blocks), page, "The comments");
-  return `${comments.length} comment${comments.length === 1 ? "" : "s"}, page ${picked.page} of ${picked.pages}. ${UNTRUSTED}\n\n${picked.text}${more(picked.page, picked.pages, next)}`;
+  return `${comments.length} comment${comments.length === 1 ? "" : "s"}, page ${picked.page} of ${picked.pages}. ${note ? `${note} ` : ""}${UNTRUSTED}\n\n${picked.text}${more(picked.page, picked.pages, next)}`;
 }

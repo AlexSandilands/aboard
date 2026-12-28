@@ -219,7 +219,7 @@ async function openBoard(browser: Browser, url: string, board: Board, fleet: Fle
   await dressPage(page, board, fleet);
   await fakeSessions(page, board);
   await page.goto(url);
-  // The noise in the app's surfaces is too faint to see here, but a GIF would have to carry all of it.
+  // The noise in the app's surfaces is too faint to see here, but the film would have to carry all of it.
   await page.addStyleTag({ content: ":root,.dark{--surface-grain:none!important}" });
   await page.locator("[data-task-card]").first().waitFor();
   await page.waitForTimeout(1500);
@@ -344,14 +344,16 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
   await hand.glide(await hand.at(button("Open the large map")), 900);
   await hand.click(await hand.at(button("Open the large map")), 50);
 
-  // The large map, from as near as the small one was, then all of it but the bar over it.
+  // The large map, from as near as the small one was, then as much of it as fills the film, without the window around it.
   await page.addStyleTag({ content: ".cortex-stage [data-fixed]{display:none!important}" });
   await hand.settle(300);
   const large = await circle();
   hand.cut(small, large);
-  const map: Box = { x: 0, y: 50, width: APP.width, height: APP.height - 50 };
-  const all = around(large, map.height / HEIGHT, map);
-  hand.look(all, 1200);
+  const allAround = async (cortex: Point) => {
+    const map = (await page.locator(".cortex-stage").boundingBox())!;
+    return around(cortex, Math.min(map.width, map.height / HEIGHT), map);
+  };
+  hand.look(await allAround(large), 1200);
   await hand.glide({ x: 1330, y: 520 }, 900);
   await hand.wait(900);
 
@@ -367,7 +369,8 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
   }
   if (crowded.y === large.y) throw new Error("the machines did not join the map");
   hand.cut(large, crowded);
-  hand.look(all, 1400);
+  // The window's bar is taller now that it has a search in it.
+  hand.look(await allAround(crowded), 1400);
   await hand.wait(3700);
   await page.context().close();
   return hand.take;

@@ -177,8 +177,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
 
   async function runJob(driver: HeadlessDriver, job: HeadlessRunJob): Promise<AgentOutcome> {
     const readDirs = job.readDirs ?? job.input.readDirs ?? [];
-    const conversation = driver.run !== undefined;
-    const scope = conversation ? withServedTools(driver, job, readDirs) : (job.runTools?.scope ?? null);
+    const scope = withServedTools(driver, job, readDirs);
     const runId = job.runTools?.runId ?? randomUUID();
     const tools = scope ? await mintRunTools(runId, scope, job.timeoutMs) : null;
     const { runTools: minter } = deps;
@@ -196,7 +195,15 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
       const argsInput: AgentArgsInput = {
         ...job.input,
         ...(readDirs.length > 0 ? { readDirs } : {}),
-        ...(tools ? { runTools: { url: tools.url, configPath: tools.configPath } } : {}),
+        ...(tools
+          ? {
+              runTools: {
+                url: tools.url,
+                configPath: tools.configPath,
+                ...(scope?.workspace ? { workspace: true } : {}),
+              },
+            }
+          : {}),
         ...(own ? { ownMcp: own.ownMcp } : {}),
       };
       // The user's other entries for a board, switched off so the run has exactly one.
@@ -220,7 +227,7 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
         ...(own?.token && driver.runTokenFromEnv ? { [BOARD_TOKEN_ENV]: own.token } : {}),
       };
 
-      if (conversation && driver.run) {
+      if (driver.run) {
         const outcome = await driver.run({
           cli: job.cli,
           cwd: job.cwd,
@@ -307,9 +314,8 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
 }
 
 /**
- * The run tools of a job its driver runs as a conversation: what the job asked for, plus what the driver has the board
- * serve in place of its CLI's own (`HeadlessDriver.serves`): the run's folder for a read-only run, and the result tool
- * for a run with an output schema. A no-tools run gets the result tool alone, nothing it asked for beyond it. Null when
+ * The run tools of a job: what it asked for, plus what the driver has the board serve in place of its CLI's own
+ * (`HeadlessDriver.serves`): the run's folder for a read-only run, and the result tool for a run with an output schema. A no-tools run gets the result tool alone, nothing it asked for beyond it. Null when
  * that leaves nothing to serve.
  */
 export function withServedTools(
@@ -318,7 +324,12 @@ export function withServedTools(
   readDirs: readonly string[],
 ): RunToolScope | null {
   const scope: RunToolScope = job.input.access === "none" ? {} : { ...job.runTools?.scope };
-  if (driver.serves?.workspace && job.input.access === "read-only") scope.workspace = { root: job.cwd, readDirs };
+  const isolated = Boolean(job.input.isolated) && !job.input.untrusted;
+  if (
+    job.input.access === "read-only" &&
+    (driver.serves?.workspace === "isolated" ? isolated : driver.serves?.workspace)
+  )
+    scope.workspace = { root: job.cwd, readDirs, ...(isolated ? { outerRepo: true } : {}) };
   if (driver.serves?.result && job.input.outputSchema) {
     scope.result = { schema: job.input.outputSchema, box: { value: undefined, calls: 0 } };
   }

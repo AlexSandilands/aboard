@@ -41,30 +41,6 @@ const soft = (p: number) => p * p * (3 - 2 * p);
 
 const sameView = (a: View, b: View) => a.x === b.x && a.y === b.y && a.width === b.width;
 
-/**
- * The stretches of film the encoder takes on their own, each with colours of its own: a new one wherever a scene of the
- * take starts, and wherever the camera sets off or arrives. While it moves nobody can tell a colour that is a little
- * off, and exact ones cost the most.
- */
-export function shotsOf(take: Take): { first: number; look: "app" | "space" | "move" }[] {
-  const shots: ReturnType<typeof shotsOf> = [];
-  let moved = false;
-  take.frames.forEach(({ view }, n) => {
-    const moves = n > 0 && !sameView(view, take.frames[n - 1]!.view);
-    const scene = take.scenes.findLast((s) => s.at <= n)!;
-    if (moves !== moved || scene.at === n) shots.push({ first: n, look: moves ? "move" : scene.look });
-    moved = moves;
-  });
-  // The end card, and the board again.
-  const end = take.frames.length;
-  return [
-    ...shots,
-    { first: end, look: "move" },
-    { first: end + CARD_IN - 1, look: "app" },
-    { first: end + CARD - 1, look: "app" },
-  ];
-}
-
 function pictureAt(n: number, take: Take): Picture {
   const last = take.frames.length - 1;
   const { view, pointer } = take.frames[Math.min(n, last)]!;

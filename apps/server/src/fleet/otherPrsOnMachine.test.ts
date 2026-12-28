@@ -66,6 +66,7 @@ function github() {
   const change = (number: number, next: Partial<RepoPr>) => pulls.set(number, { ...pulls.get(number)!, ...next });
   const host: GitHostActions = {
     ...NO_GIT_HOSTS,
+    ownAccounts: async () => ["me"],
     listOpenPrs: async () => {
       read.lists += 1;
       return [...pulls.values()]
@@ -193,7 +194,7 @@ describe("other people's PRs in a cloud server's project", () => {
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatchObject({
       access: "read-only",
-      untrustedInput: true,
+      isolated: true,
       repo: runner.services.projects.list()[0]!.workspaceRoot,
       checkout: { branch: "feat/42" },
     });

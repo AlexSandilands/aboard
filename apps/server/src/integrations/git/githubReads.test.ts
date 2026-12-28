@@ -187,6 +187,41 @@ describe("createGithubHost", () => {
       ["conversation", 3],
     ]);
     expect(comments[1]).toMatchObject({ path: "src/a.ts", line: 4, reviewId: 11, inReplyTo: null });
+    // GitHub saying nothing of who wrote it isn't access.
+    expect(comments[2]).toMatchObject({ trusted: false, bot: false, own: false });
+  });
+
+  it("says whose each comment is: repository access, a bot by its account type, the board's own accounts", async () => {
+    const by = (id: number, user: { login: string; type: string } | null, author_association: string) => ({
+      id,
+      user,
+      body: "Hi",
+      created_at: `2026-01-0${id}T00:00:00Z`,
+      author_association,
+    });
+    const { api } = fakeRest({
+      "/repos/acme/widgets/issues/7/comments": [
+        by(1, { login: "carol", type: "User" }, "COLLABORATOR"),
+        by(2, { login: "past", type: "User" }, "CONTRIBUTOR"),
+        by(3, { login: "renovate[bot]", type: "Bot" }, "NONE"),
+        by(4, { login: "Me", type: "User" }, "NONE"),
+        by(5, null, "NONE"),
+      ],
+      "/repos/acme/widgets/pulls/7/reviews": [
+        { ...by(6, { login: "boss", type: "User" }, "OWNER"), state: "APPROVED" },
+      ],
+      "/repos/acme/widgets/pulls/7/comments": [by(7, { login: "mate", type: "User" }, "MEMBER")],
+    });
+    const comments = await createGithubReads(api, async () => ["me"]).getComments(ref);
+    expect(comments.map(({ author, trusted, bot, own }) => [author, trusted, bot, own])).toEqual([
+      ["carol", true, false, false],
+      ["past", false, false, false],
+      ["renovate[bot]", false, true, false],
+      ["Me", false, false, true],
+      [null, false, false, false],
+      ["boss", true, false, false],
+      ["mate", true, false, false],
+    ]);
   });
 
   it("reads an issue with its labels", async () => {
