@@ -289,7 +289,7 @@ export function PartHeading({
 
 /** "+ Add link" and the like, as the last row of a list. */
 export const ADD_ROW =
-  "-mx-2 grid min-h-8 w-[calc(100%+1rem)] cursor-pointer grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2 rounded-lg px-2 text-start text-sm text-muted-foreground outline-none hover:bg-foreground/4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4";
+  "-mx-2 grid min-h-8 w-[calc(100%+1rem)] cursor-pointer grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2 rounded-lg px-2 text-start text-sm text-muted-foreground outline-none hover:bg-foreground/4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64 [&_svg]:size-4";
 
 /** A dot and a word: how something that runs is doing. */
 export function StateWord({ dot, tone, children }: { dot: string; tone: string; children: ReactNode }) {

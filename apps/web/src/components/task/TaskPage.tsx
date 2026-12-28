@@ -8,11 +8,9 @@ import { cn } from "~/lib/utils";
 import { useSettingsSelect } from "~/state/queries";
 import { useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
 import { EpicChildren } from "./EpicChildren";
-import { ImportCallout } from "./ImportCallout";
 import { hasNoStep, NowCard } from "./NowCard";
 import { isFolded, isGroup, PART_TITLES, shownBlocks, type ShownBlock } from "./pageLayout.logic";
 import type { PlanEditorMode } from "./PlanEditor";
-import { ResolutionCallout } from "./ResolutionCallout";
 import {
   NAV_ATTRIBUTE,
   NAV_TOP,
@@ -74,8 +72,6 @@ export function TaskPage({
       <div className="px-1 sm:px-2">
         <TaskTitle task={task} project={projects.find((p) => p.id === task.projectId)} actions={titleActions} />
       </div>
-      <ImportCallout task={task} />
-      <ResolutionCallout task={task} />
       <NowCard task={task} actions={actions} onWritePlan={onOpenEditor} />
       {task.kind === "epic" ? (
         <EpicChildren task={task} boardFilter={boardEpicFilter} onFilter={(epicId) => void setEpicFilter(epicId)} />

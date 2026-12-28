@@ -70,7 +70,7 @@ export function EpicChildren({
       </div>
       <CardGroup>
         {rollup ? (
-          <div className="flex min-h-11 items-center gap-3 px-3 sm:px-4">
+          <div className="flex min-h-11 py-2 items-center gap-3 px-3 sm:px-4">
             <EpicRollupBar rollup={rollup} className="w-28 shrink-0" />
             <span className="min-w-0 text-xs text-muted-foreground">{describeEpicRollup(rollup)}</span>
           </div>

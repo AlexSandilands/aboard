@@ -1256,7 +1256,7 @@ export const offersHandOver = (kind: string): boolean => STUCK_PR_FLAGS.has(kind
  * The task panel's note while the machine holding the task can't be reached: what that means, how to go on without it,
  * and whether to offer Try now. An archived board refuses the check and every reassignment, so it offers neither.
  */
-export function offlineCallout(
+export function offlineNote(
   placement: Extract<Placement, { state: "held" }>,
   { archived }: { archived: boolean },
 ): { text: string; retry: boolean } {

@@ -20,7 +20,7 @@ import { createPortal } from "react-dom";
 import { Button } from "~/components/ui/button";
 import { AddingRows } from "./AddingRows";
 import { useAdding } from "./useAdding";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
+import { OneRow } from "~/components/shared/OneRow";
 import { Input } from "~/components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import {
@@ -90,30 +90,24 @@ export function PlanTimeline({
           <PlanPhases task={task} actions={actions} />
         </div>
       ) : (
-        <Empty size="compact">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <ListTodoIcon />
-            </EmptyMedia>
-            <EmptyTitle>No plan yet</EmptyTitle>
-            <EmptyDescription>
-              Plans turn a backlog task into steps. Write one here or let an agent create it.
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
+        // Only on a task that needs no plan: for any other, Now offers to write one and this card isn't shown.
+        <OneRow
+          icon={<ListTodoIcon />}
+          name="No plan"
+          detail={task.resolution ? "It was closed without one." : "A task for a person needs none."}
+          className="px-3 py-1 sm:px-4"
+          end={
             <EditingControls>
-              <div className="flex gap-2">
-                <Button size="sm" onClick={() => onOpenEditor("outline")}>
-                  Write plan
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => onOpenEditor("paste")}>
-                  <ClipboardPasteIcon />
-                  Paste plan
-                </Button>
-              </div>
+              <Button size="xs" variant="ghost-muted" onClick={() => onOpenEditor("paste")}>
+                <ClipboardPasteIcon />
+                Paste plan
+              </Button>
+              <Button size="xs" variant="outline" onClick={() => onOpenEditor("outline")}>
+                Write plan
+              </Button>
             </EditingControls>
-          </EmptyContent>
-        </Empty>
+          }
+        />
       )}
     </TaskSection>
   );
@@ -263,7 +257,7 @@ function AddPhaseRow({ taskId, onAdd }: { taskId: string; onAdd: (title: string)
       <button
         type="button"
         onClick={() => setAdding(true)}
-        className="flex h-8 w-full items-center gap-2 rounded-lg ps-2 text-left text-sm text-muted-foreground outline-none hover:bg-black/[0.035] hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.04]"
+        className="flex h-8 w-full items-center gap-2 rounded-lg ps-2 text-left text-sm text-muted-foreground outline-none hover:bg-black/[0.035] hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64 dark:hover:bg-white/[0.04]"
       >
         <PlusIcon className="size-4" />
         Add phase

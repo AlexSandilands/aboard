@@ -11,7 +11,6 @@ import {
   rowSource,
   tokenMix,
   usageSummary,
-  usageSummaryParts,
   usageTotalDetail,
   priceSourceText,
 } from "./usage.logic";
@@ -81,20 +80,13 @@ describe("usage formatting", () => {
     expect(rowCost(row({ untracked: true }))).toBe("—");
   });
 
-  it("summarises a collapsed section as cost, tokens and the cache-read share", () => {
-    expect(usageSummary(usage())).toBe("~$5.03 · 2.79M tok · 72% of input cached");
+  it("sums a folded section up as its cost, or its tokens when nothing had a price", () => {
+    expect(usageSummary(usage())).toBe("~$5.03");
+    expect(usageSummary(usage({ costUsd: null, costSource: "unknown" }))).toBe("2.79M tok");
     expect(usageSummary(null)).toBe("None");
     expect(usageSummary(usage({ rows: [row({ untracked: true })], tokens: EMPTY_TOKEN_USAGE, costUsd: null }))).toBe(
       "Not tracked",
     );
-  });
-
-  it("puts the cost in the collapsed header's pill, or the tokens when nothing had a price", () => {
-    expect(usageSummaryParts(usage())).toEqual({ headline: "~$5.03", rest: ["2.79M tok", "72% of input cached"] });
-    expect(usageSummaryParts(usage({ costUsd: null, costSource: "unknown" }))?.headline).toBe("2.79M tok");
-    expect(
-      usageSummaryParts(usage({ rows: [row({ untracked: true })], tokens: EMPTY_TOKEN_USAGE, costUsd: null })),
-    ).toBeNull();
   });
 
   it("says what the total leaves out", () => {

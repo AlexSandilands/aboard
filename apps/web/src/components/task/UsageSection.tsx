@@ -20,7 +20,6 @@ import {
   rowName,
   rowSource,
   tokenMix,
-  usageSummaryParts,
   usageTotalDetail,
   formatCost,
 } from "./usage.logic";
@@ -42,10 +41,8 @@ export function UsageSection({ task }: { task: TaskDetail }) {
   const usage = task.usage;
   const catalogue = useSailOverview().data?.automations ?? [];
   const automationTitle = (key: string) => automationTitleOf(catalogue, key);
-  // Without a cost or tokens ("Not tracked", "None") the header's plain text says it.
-  const summary = usageSummaryParts(usage);
   return (
-    <TaskSection title="Usage" summary={summary ? <span className="tabular-nums">{summary.headline}</span> : null}>
+    <TaskSection title="Usage">
       {!usage ? (
         <p className="py-1 ps-6 text-xs text-muted-foreground">No tokens read yet</p>
       ) : (

@@ -16,6 +16,8 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "~/components/ui/skeleton";
 import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth, type ResizableWidthHandlers } from "~/hooks/useResizableWidth";
 import { taskGone } from "./taskGone.logic";
+import { CardGroup } from "~/components/shared/CardGroup";
+import { cn } from "~/lib/utils";
 import { boardTransitionRunning } from "~/lib/boardMotion";
 import { slideDuration, slideOffset, slidesOn, startSlide } from "~/lib/slide";
 import { useReadOnly } from "~/state/connection";
@@ -42,7 +44,6 @@ import { ClosePanelButton, PANEL_TOP_BAR_CLASS, TaskPanelHeader, WINDOW_TOP_BAR_
 import { TaskSectionNavSkeleton } from "./TaskSectionNav";
 import { usePlanActions } from "./usePlanActions";
 import { SECTION_IDS, sectionApplies, type SectionId, type TaskPanelLayout } from "./sections.logic";
-import { MachineNeedCallout, MachineOfflineCallout, MovingLine, useRunOn } from "./RunOn";
 
 const MIN_WIDTH = 380;
 const DEFAULT_WIDTH = 540;
@@ -285,9 +286,6 @@ export function TaskPanelContent({
         onDock={onDock}
         onOpenPlanEditor={openPlanEditor}
       />
-      <HeldOfflineCallout task={task} />
-      <MovingLine task={task} className="shrink-0 px-3 pt-2" />
-      <MachineNeedCallout task={task} />
       <div className="min-h-0 flex-1">
         <PanelTaskLinksProvider>
           <AttachmentSourceProvider
@@ -397,6 +395,13 @@ function TaskPanelBody({
   );
 }
 
+/** Now, Description and Plan as they load: a card each, with the widths of its lines. */
+const SKELETON_CARDS = [
+  ["w-4/5", "w-1/2"],
+  ["w-2/3", "w-2/5"],
+  ["w-4/5", "w-1/2", "w-2/3", "w-2/5"],
+];
+
 function PanelSkeleton({ layout, onClose }: { layout: TaskPanelLayout; onClose: () => void }) {
   return (
     <div aria-busy className="flex min-h-0 flex-1 flex-col">
@@ -406,34 +411,24 @@ function PanelSkeleton({ layout, onClose }: { layout: TaskPanelLayout; onClose: 
         <Skeleton className="h-6 w-24" />
       </div>
       <div className="flex min-h-0 flex-1">
-        <div className="@container flex min-w-0 flex-1 flex-col gap-3 px-4 pt-4">
-          <div className="flex items-start gap-2">
+        <div className={cn("flex min-w-0 flex-1 flex-col gap-6 px-3 pt-4", layout === "window" && "sm:px-6 sm:pt-6")}>
+          <div className="flex flex-col gap-3 px-1 sm:px-2">
             <Skeleton className="h-6 w-3/4" />
-            <Skeleton className="ms-auto hidden size-6 shrink-0 @min-[460px]:block" />
+            <Skeleton className="h-4 w-40" />
           </div>
-          <Skeleton className="h-4 w-40" />
-          <Skeleton shape="card" className="mt-1 h-28 w-full" />
-          <Skeleton className="mt-3 h-4 w-16" />
-          <Skeleton className="h-8 w-full" />
-          <Skeleton className="h-8 w-full" />
-          <Skeleton className="mt-3 h-4 w-16" />
-          {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-6 w-full" />
+          {SKELETON_CARDS.map((lines) => (
+            <div key={lines.join()} className="space-y-2.5">
+              <Skeleton className="mx-3 h-4 w-20 sm:mx-4" />
+              <CardGroup className="flex flex-col gap-3 px-3 py-3.5 sm:px-4">
+                {lines.map((width) => (
+                  <Skeleton key={width} className={cn("h-4", width)} />
+                ))}
+              </CardGroup>
+            </div>
           ))}
         </div>
         <TaskSectionNavSkeleton />
       </div>
-    </div>
-  );
-}
-
-/** Under the header while the machine holding the task can't be reached (MachineOfflineCallout). */
-function HeldOfflineCallout({ task }: { task: TaskDetail }) {
-  const { placement } = useRunOn(task);
-  if (placement.state !== "held" || !placement.offline) return null;
-  return (
-    <div className="shrink-0 px-3 pt-2">
-      <MachineOfflineCallout placement={placement} />
     </div>
   );
 }

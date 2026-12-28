@@ -209,7 +209,7 @@ function AddStepRow({
           type="button"
           onClick={() => onAddingChange(true)}
           className={cn(
-            "flex h-8 w-full items-center gap-1.5 rounded-lg ps-7 text-left text-sm text-muted-foreground outline-none hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            "flex h-8 w-full items-center gap-1.5 rounded-lg ps-7 text-left text-sm text-muted-foreground outline-none hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64",
             HOVER_SURFACE,
           )}
         >

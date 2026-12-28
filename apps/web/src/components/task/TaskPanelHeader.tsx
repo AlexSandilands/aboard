@@ -10,14 +10,11 @@ import { useShortcutLabel } from "~/components/layout/useKeybindings";
 import { Kbd } from "~/components/ui/kbd";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Separator } from "~/components/ui/separator";
-import { Spinner } from "~/components/ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useSetTaskExpanded } from "~/components/board/boardNavigation";
 import { useUpdateTask } from "~/state/mutations";
 import { EpicDeliveryButton, OnBranchChip } from "./EpicDelivery";
 import { EpicRunOnChip, RunOnChip } from "./RunOn";
-import { importPendingLabel } from "./import.logic";
-import { resolutionLabel } from "./resolution.logic";
 import type { TaskPanelLayout } from "./sections.logic";
 import { SectionsMenu } from "./SectionsMenu";
 import { useSetTaskStatus } from "./useSetTaskStatus";
@@ -114,8 +111,6 @@ export function TaskPanelHeader({
   const inWindow = layout === "window";
   const expandShortcut = useShortcutLabel("panel.expand");
   const setStatus = useSetTaskStatus(task, onOpenPlanEditor);
-  const resolution = resolutionLabel(task);
-  const fetching = importPendingLabel(task);
   const hasPlan = task.progress.total > 0;
   const archived = task.archivedAt !== null;
 
@@ -169,11 +164,6 @@ export function TaskPanelHeader({
           </Select>
         </EditingControls>
       )}
-      {resolution ? (
-        <Badge variant="secondary" size="sm">
-          {resolution}
-        </Badge>
-      ) : null}
       <OnBranchChip task={task} />
       <EditingControls>
         {task.kind === "epic" ? <EpicRunOnChip task={task} /> : <RunOnChip task={task} />}
@@ -182,13 +172,6 @@ export function TaskPanelHeader({
         <Badge variant="warning" size="sm">
           Archived
         </Badge>
-      ) : null}
-      {fetching ? (
-        // It names the machine, so on a phone it gives way first: the callout below says it in full.
-        <span className="flex min-w-0 shrink-[100] items-center gap-1.5 text-xs text-muted-foreground" title={fetching}>
-          <Spinner size="xs" className="shrink-0" />
-          <span className="truncate">{fetching}</span>
-        </span>
       ) : null}
       <div className="ms-auto flex shrink-0 items-center gap-1.5">
         <EditingControls>

@@ -41,6 +41,7 @@ import { offersHandOver } from "./runOn.logic";
 import { NAV_ATTRIBUTE, PR_ATTENTION, type SectionId } from "./sections.logic";
 import { StepSegments, StepStatusGlyph } from "./StepVisuals";
 import type { PlanActions } from "./usePlanActions";
+import { useTaskStates } from "./useTaskStates";
 
 /** Dismiss is on every flag, so it is the quiet button beside the one that does something. */
 function DismissButton({ title, onClick }: { title: string; onClick: () => void }) {
@@ -67,8 +68,8 @@ export const hasNoStep = (task: TaskDetail) =>
 type WritePlan = (mode: PlanEditorMode) => void;
 
 /**
- * The first card of the page: what needs the user, the step the task is at, its pull requests and the last handover, so
- * coming back to a task needs no digging. Renders nothing when there is none of those.
+ * The first card of the page: what needs the user, what the task is in (closed, moving, importing), its step, its pull
+ * requests and the last handover, so coming back to a task needs no digging. Renders nothing when there is none of those.
  */
 export function NowCard({
   task,
@@ -90,7 +91,16 @@ export function NowCard({
   const notice = gateNotice(task);
   const noStep = hasNoStep(task);
   const remove = useRemoveTaskLink(task.id);
-  if (!request && !flags.length && noStep && !prs.length && !task.lastNote && !task.dismissedAttention.length)
+  const states = useTaskStates(task);
+  if (
+    !request &&
+    !flags.length &&
+    !states.length &&
+    noStep &&
+    !prs.length &&
+    !task.lastNote &&
+    !task.dismissedAttention.length
+  )
     return null;
   return (
     <section aria-label="Now" className="space-y-2.5">
@@ -155,6 +165,7 @@ export function NowCard({
             ) : null}
           </NowRow>
         ))}
+        {states}
         {noStep ? null : <StepRow task={task} actions={actions} onWritePlan={onWritePlan} />}
         {prs.map((link) => (
           <PullRequestRow key={link.id} task={task} link={link} onRemove={() => remove(link.id)} />

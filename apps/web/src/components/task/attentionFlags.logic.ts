@@ -3,14 +3,14 @@ import type { AttentionReason } from "@repo/contracts";
 import { PR_ATTENTION, SECTION_ATTENTION, SECTION_TITLES, type SectionId } from "./sections.logic";
 
 /**
- * Reasons Now has no flag row for: those with a row or callout of their own, which says more and has their Dismiss, and
+ * Reasons Now has no flag row for: those with a row of their own, which says more and has their Dismiss, and
  * choosing a machine, which the header's Run on is for.
  */
-const OWN_CALLOUT: ReadonlySet<AttentionReason["kind"]> = new Set(["agent_request", "import_failed", "choose_machine"]);
+const OWN_ROW: ReadonlySet<AttentionReason["kind"]> = new Set(["agent_request", "import_failed", "choose_machine"]);
 
 /** The reasons Now lists as flags: every one but those shown elsewhere on the page. */
 export function stripFlags<T extends Pick<AttentionReason, "kind">>(reasons: ReadonlyArray<T>): T[] {
-  return reasons.filter((r) => !OWN_CALLOUT.has(r.kind));
+  return reasons.filter((r) => !OWN_ROW.has(r.kind));
 }
 
 /** Where a flag comes from ("Sessions", "Pull request"), so its row says where to look; null for none. */

@@ -31,7 +31,7 @@ import {
   retryTitle,
   runStatusLabel,
   runStatusVariant,
-  summaryRun,
+  dismissableRun,
   visibleRuns,
 } from "./sail.logic";
 import { RunReviewerLabel } from "./RunReviewerLabel";
@@ -39,7 +39,7 @@ import { EditingControls } from "~/components/layout/OfflineBanner";
 import { useReadOnly } from "~/state/connection";
 
 /**
- * The task's one Sail section: what Sail may do with it (SailFlags), the flag it put on the task, and
+ * The task's one Sail section: what Sail may do with it (SailFlags), its approval, and
  * the runs it has made, newest first: what it did, how it ran, where to follow it and what it cost. An epic has no
  * flags of its own, and neither does a task for a person, so their panels show the section only once Sail has
  * run on them (`sectionApplies`).
@@ -49,8 +49,7 @@ export function SailSection({ task }: { task: TaskDetail }) {
   const overview = useSailOverview().data;
   const automations = overview?.automations ?? [];
   const epic = task.kind === "epic";
-  // Newest first. The run Dismiss belongs to is what the card and the collapsed header point at, so it is shown first.
-  const { flagged } = summaryRun(runs, task.attention);
+  const flagged = dismissableRun(runs, task.attention) !== null;
   const notice = gateNotice(task);
   const approved = notice && !notice.needed ? notice : null;
   return (
