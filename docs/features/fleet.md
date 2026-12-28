@@ -539,7 +539,8 @@ which machine has its task. It is a hue, 0 to 359, and the theme sets the rest.
 
 - **It gets one as it joins**: the first of the 12 swatches that no other machine has (`nextHue`, which boards use too), and
   after 12 they repeat. It keeps it when it joins again, and when [a new install takes its place](#replacing-a-machine).
-- **The owner picks another** under **Colour** (`PATCH /api/fleet/:id`), from the swatches labels and boards have. Two machines
+- **The owner picks another** under **Colour** (`PATCH /api/fleet/:id`): a button with the machine's letter as its cards have it
+  opens the swatches labels and boards have. Two machines
   may share one.
 - **It shows** on [a card's number](board-layout.md#where-a-task-runs-on-the-card-and-panel) and on the "on Engine" label of
   sessions, threads, Sail runs and usage (`MachineLabel`). A session's or thread's link has the install's id
