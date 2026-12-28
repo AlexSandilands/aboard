@@ -514,7 +514,7 @@ match dim. The funnel, off at first, takes them off it instead.
 - **Status** (`MachineStatus.tsx`): how it is in one line, then only what needs the user ([Ready for](#ready-for)), its
   version when there is something to say of it ([updates](#updates)), and whether it may be a new install of a machine that
   is gone ([replacing](#replacing-a-machine)).
-- **Settings**: Name; Note; **Takes new work** ([Yes, Only tasks I pick it for or No, for every board](#a-machine-for-several-boards)); **Agents at
+- **Settings**: Name; [Colour](#a-machines-colour); Note; **Takes new work** ([Yes, Only tasks I pick it for or No, for every board](#a-machine-for-several-boards)); **Agents at
   once**, once there are two machines or it has a number of its own ([limits](#sail-on-the-machine)); **Tasks its agents create**, which is its
   [trust](cortex.md#machine-trust), except on this computer's own runner; **Agents here can pass on your yes**
   ([a yes passed on](cortex.md#a-yes-passed-on)); **Share session history**
@@ -531,6 +531,22 @@ match dim. The funnel, off at first, takes them off it instead.
 
 The server's sentences are shown as they are (`error`, a login's `detail`), so what the user is told to do is written
 once, where the cause is known.
+
+#### A machine's colour
+
+Every machine has a colour (`machines.color` in `server.sqlite`, `Machine.color`), the same on every board, so a card shows
+which machine has its task. It is a hue, 0 to 359, and the theme sets the rest.
+
+- **It gets one as it joins**: the first of the 12 swatches that no other machine has (`nextHue`, which boards use too), and
+  after 12 they repeat. It keeps it when it joins again, and when [a new install takes its place](#replacing-a-machine).
+- **The owner picks another** under **Colour** (`PATCH /api/fleet/:id`): a button with the machine's letter as its cards have it
+  opens the swatches labels and boards have. Two machines
+  may share one.
+- **It shows** on [a card's number](board-layout.md#where-a-task-runs-on-the-card-and-panel) and on the "on Engine" label of
+  Sail runs and usage (`MachineLabel`). Sessions and threads name their machine in plain words, as
+  [the task's page](../reference/style.md) keeps colour for what needs you. A usage row keeps only the machine's name, so it is found by that,
+  if only one machine has it.
+- **Violet** stands for a machine the board no longer has. **Neutral** is any machine's mark until the machines have loaded. The map stays in one colour, so what needs attention stands out.
 
 #### The large map
 
@@ -1584,7 +1600,8 @@ hold ([project moves](project-moves.md)).
 
 A task keeps the last machine that held it (`tasks.ran_on_machine_id`, `_name`, `_prefix`; `TaskSummary.ranOn`),
 written as the hold is placed and never cleared by a release. The card's number keeps the machine's letter as history
-once nothing holds it (the web's `ran` placement: the letter in a softer violet, no pill), unless it is about to start
+once nothing holds it (the web's `ran` placement: the letter in [the machine's colour](#a-machines-colour), faded, no pill), unless it is
+about to start
 on a machine, and the panel's chip reads "Ran on devbox" as plain text while the task can't be pointed elsewhere. The
 name and prefix are copied, so the history reads the same after the machine is removed; a backup leaves out only the
 machine's id, which means nothing on another server.

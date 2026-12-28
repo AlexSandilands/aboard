@@ -121,6 +121,10 @@ describe("fleet", () => {
       set: () => {
         throw new AppError("CONFLICT", "not on the list");
       },
+      color: () => null,
+      setColor: () => {
+        throw new AppError("CONFLICT", "not on the list");
+      },
     });
     const engine = fleet.add({ instanceId: randomUUID(), name: "engine", routes });
     expect(() => fleet.update(engine.id, { name: "renamed", shareSessions: false })).toThrow(

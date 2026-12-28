@@ -176,8 +176,10 @@ export function automationChoices(
  * The machine a run ran on, and how it got there: a connected machine's own Sail made it, or this server sent it there
  * (work without a task, ADR 0044). Null when it says neither.
  */
-export function runMachineOf(run: Pick<SailRun, "machine" | "sentTo">): { name: string; how: string } | null {
-  if (run.machine) return { name: run.machine.name, how: "by its own Sail" };
-  if (run.sentTo) return { name: run.sentTo.name, how: "sent there by the board" };
+export function runMachineOf(
+  run: Pick<SailRun, "machine" | "sentTo">,
+): { id: string; name: string; how: string } | null {
+  if (run.machine) return { id: run.machine.id, name: run.machine.name, how: "by its own Sail" };
+  if (run.sentTo) return { id: run.sentTo.id, name: run.sentTo.name, how: "sent there by the board" };
   return null;
 }

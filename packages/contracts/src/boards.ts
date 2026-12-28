@@ -130,9 +130,3 @@ export type DeleteBoardInput = z.infer<typeof DeleteBoardInput>;
 
 /** Whether what was typed is the board's name: every letter of it, though not the spaces around it. */
 export const typedBoardName = (typed: string, name: string): boolean => typed.trim() === name;
-
-/** The hues the web app suggests, in an order that keeps them apart: a new board gets the first nobody has, else the next. */
-const BOARD_HUES = [210, 150, 25, 275, 330, 180, 85, 355, 250, 55, 300, 125] as const;
-
-export const nextBoardColor = (taken: readonly number[]): number =>
-  BOARD_HUES.find((hue) => !taken.includes(hue)) ?? BOARD_HUES[taken.length % BOARD_HUES.length]!;

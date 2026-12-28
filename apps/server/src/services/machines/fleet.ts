@@ -93,29 +93,36 @@ export interface FleetService {
   sharesSessions(id: string): boolean;
   /** Takes new work: what Cortex sends the machine that is new, for any board. */
   takesWork(id: string): TakesWork;
+  /** Its colour, as a hue, for every board; null for one that isn't on the server's list. */
+  color(id: string): number | null;
 }
 
-const SWITCH_LABELS: Record<keyof MachineSettings, string> = {
+const SWITCH_LABELS: Record<keyof MachineSettings | "color", string> = {
+  color: "its colour",
   shareSessions: "Share session history",
   takesWork: "Takes new work",
 };
 
-/** Why one of a machine's switches can't change: the server's list doesn't have the machine (`settable`). */
-export const notListed = (key: keyof MachineSettings): string =>
+/** Why one of a machine's switches, or its colour, can't change: the server's list doesn't have the machine (`settable`). */
+export const notListed = (key: keyof MachineSettings | "color"): string =>
   `This machine isn't on the server's list of machines, so ${SWITCH_LABELS[key]} can't be changed for it`;
 
-/** Where a machine's switches are kept: the server's list of machines, as they are the machine's for every board. */
+/** Where a machine's switches and its colour are kept: the server's list of machines, as they are the machine's for every board. */
 export interface MachineSwitches {
   get<K extends keyof MachineSettings>(machineId: string, key: K): MachineSettings[K];
   /** Throws CONFLICT when the machine can't be switched (`settable`). */
   set<K extends keyof MachineSettings>(machineId: string, key: K, value: MachineSettings[K]): void;
   /** Whether `set` will take the machine once its row is written, so an update can refuse before it writes anything. */
   settable(machineId: string): boolean;
+  color(machineId: string): number | null;
+  /** Throws CONFLICT as `set` does. */
+  setColor(machineId: string, hue: number): void;
 }
 
 /** A board with no server around it (a test of one board) keeps them in memory. */
 function switchesInMemory(): MachineSwitches {
   const kept = new Map<string, MachineSettings>();
+  const colors = new Map<string, number>();
   const of = (machineId: string): MachineSettings => kept.get(machineId) ?? { shareSessions: true, takesWork: "yes" };
   return {
     get: (machineId, key) => of(machineId)[key],
@@ -123,6 +130,8 @@ function switchesInMemory(): MachineSwitches {
     set(machineId, key, value) {
       kept.set(machineId, { ...of(machineId), [key]: value });
     },
+    color: (machineId) => colors.get(machineId) ?? null,
+    setColor: (machineId, hue) => void colors.set(machineId, hue),
   };
 }
 
@@ -268,7 +277,7 @@ export function createFleetService(
 
     update(id, input) {
       // Refused before the write, so a rename sent with it isn't saved under an error.
-      const switched = (["shareSessions", "takesWork"] as const).find((key) => input[key] !== undefined);
+      const switched = (["shareSessions", "takesWork", "color"] as const).find((key) => input[key] !== undefined);
       if (switched && !switches.settable(id)) throw new AppError("CONFLICT", notListed(switched));
       const updated = core.write(() => {
         const machine = get(id);
@@ -294,11 +303,13 @@ export function createFleetService(
       // After the row's write, which puts a machine new to the server's list on it.
       if (input.shareSessions !== undefined) switches.set(id, "shareSessions", input.shareSessions);
       if (input.takesWork !== undefined) switches.set(id, "takesWork", input.takesWork);
+      if (input.color !== undefined) switches.setColor(id, input.color);
       return updated;
     },
 
     sharesSessions: (id) => switches.get(id, "shareSessions"),
     takesWork: (id) => switches.get(id, "takesWork"),
+    color: (id) => switches.color(id),
 
     remove(id) {
       core.write((fx) => {

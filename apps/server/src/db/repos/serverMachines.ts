@@ -1,4 +1,4 @@
-import { OwnSailLimits, type TakesWork } from "@repo/contracts";
+import { nextHue, OwnSailLimits, type TakesWork } from "@repo/contracts";
 import { parseJson } from "../database.ts";
 import { routesOf, type MachineRecord } from "./fleet.ts";
 import type { Sql } from "./sql.ts";
@@ -99,17 +99,22 @@ export function createServerMachinesRepo(sql: Sql) {
       const row = sql.get<Row>("SELECT * FROM machines WHERE instance_id = ?", instanceId);
       return row ? recordOf(row) : null;
     },
-    /** Inserts it, or writes it over the one with its id; the id it knows the server by and its first prefix stay. */
+    /**
+     * Inserts it, with a colour no other has, or writes it over the one with its id; the id it knows the server by, its
+     * first prefix and its colour stay.
+     */
     put(machine: ServerMachineRecord): void {
       const row = rowOf(machine);
       const cols = Object.keys(row) as Array<keyof Row>;
+      const taken = sql.all<{ color: number | null }>("SELECT color FROM machines").flatMap((m) => m.color ?? []);
       sql.run(
-        `INSERT INTO machines (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})
+        `INSERT INTO machines (${cols.join(", ")}, color) VALUES (${cols.map(() => "?").join(", ")}, ?)
          ON CONFLICT(id) DO UPDATE SET ${cols
            .filter((c) => c !== "id" && c !== "known_as" && c !== "prefix")
            .map((c) => `${c} = excluded.${c}`)
            .join(", ")}`,
         ...cols.map((c) => row[c]),
+        nextHue(taken),
       );
     },
     /** The id the machine knows the server by: another install took its place, which joined with another board. */
@@ -130,6 +135,14 @@ export function createServerMachinesRepo(sql: Sql) {
     set<K extends keyof MachineSettings>(machineId: string, key: K, value: MachineSettings[K]): void {
       const { column, values } = SETTINGS[key];
       sql.run(`UPDATE machines SET ${column} = ? WHERE id = ?`, values.find(([of]) => of === value)![1], machineId);
+    },
+
+    /** Its colour, as a hue; null for a machine that isn't on the list. */
+    color(machineId: string): number | null {
+      return sql.get<{ color: number | null }>("SELECT color FROM machines WHERE id = ?", machineId)?.color ?? null;
+    },
+    setColor(machineId: string, hue: number): void {
+      sql.run("UPDATE machines SET color = ? WHERE id = ?", hue, machineId);
     },
 
     /** The limits set for the machine, for all boards together; null while it has none of its own. */

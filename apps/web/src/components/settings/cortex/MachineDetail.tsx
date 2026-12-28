@@ -3,11 +3,14 @@
 import { type Machine, MACHINE_NOTE_MAX, MachineTrust, shareSessionsCommand, TakesWork } from "@repo/contracts";
 import { ArrowRightIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { HueSwatches } from "~/components/labels/HueSwatches";
+import { machineTone } from "~/components/sessions/machineTone";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
+import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+import { Select, SelectButton, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
 import {
   machineAnchor,
@@ -19,6 +22,7 @@ import {
 } from "~/state/fleet";
 import { useDevices, useSetCanManage } from "~/state/devices";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
+import { cn } from "~/lib/utils";
 import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
 import { DetailBody, DetailHeader, DetailSection } from "../agents/SplitCard";
 import { confirmsTrust, plural, removeMachineText, t3Line, TRUST_LEVELS } from "../fleet/fleet.logic";
@@ -94,6 +98,42 @@ export function MachineDetail({
 
 // --- Its settings ---
 
+/** The machine's letter as its cards have it, which opens the swatches. */
+function ColorPicker({ machine, onPick }: { machine: Machine; onPick: (hue: number) => void }) {
+  const [open, setOpen] = useState(false);
+  const tone = machineTone(machine.color);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={<SelectButton size="sm" className="w-auto min-w-0" aria-label={`Colour of ${machine.name}`} />}
+      >
+        <span
+          aria-hidden
+          style={tone.style}
+          className={cn(
+            "flex h-4.5 w-fit items-center rounded-[5px] px-1.5 font-mono text-xs font-bold",
+            tone.fill,
+            tone.ink,
+          )}
+        >
+          {machine.prefix}
+        </span>
+      </PopoverTrigger>
+      <PopoverPopup align="end" padding="compact">
+        <div className="w-52 py-1">
+          <HueSwatches
+            hue={machine.color}
+            onPick={(hue) => {
+              onPick(hue);
+              setOpen(false);
+            }}
+          />
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
 function MachineSettings({ machine, several, here }: { machine: Machine; several: boolean; here: boolean }) {
   const update = useUpdateMachine();
   const save = (change: Omit<Parameters<typeof update.mutate>[0], "id">) =>
@@ -114,6 +154,11 @@ function MachineSettings({ machine, several, here }: { machine: Machine; several
             onSave={(name) => (name.trim() ? saveText({ name: name.trim() }) : false)}
           />
         }
+      />
+      <SettingsRow
+        title="Colour"
+        description="Marks its tasks on the board, and its Sail runs and usage."
+        control={<ColorPicker machine={machine} onPick={(color) => save({ color })} />}
       />
       <SettingsRow
         title="Note"

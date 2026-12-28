@@ -19,9 +19,11 @@ the task card's thread and session chips and start button ([epics.md](epics.md#o
 
 A task that runs on a connected machine ([fleet.md](fleet.md#choosing-a-machine-on-cortex)) shows the
 machine's prefix in its card's number, `D182`, on the full card and the compact line (`MachineNumber` in
-`components/task/RunOn.tsx`), instead of a badge: the top row is full on busy epic cards. Outlined: it will start there;
-tinted: it runs there; greyed and struck through: the machine can't be reached; a softer violet letter with no fill: it
-ran there and is back. Its title says it in words. In the panel the chip beside Status (`RunOnChip`) picks the machine
+`components/task/RunOn.tsx`), instead of a badge: the top row is full on busy epic cards. The colour is
+[the machine's](fleet.md#a-machines-colour), the shape says the state. Outlined: it will start there; filled: it runs there;
+either one greyed and struck through: the machine can't be reached; a faded letter with no fill: it ran there and is back. Its title
+says it in words. The number reads its machine through `useFleetSelect`, so another machine's change doesn't draw it again. In the
+panel the chip beside Status (`RunOnChip`) picks the machine
 before the task starts and shows the hold after; a row in [Now](#now) says when the machine can't be reached.
 The panel sits above the board's sticky column headers, which it covers when the window is narrower than the panel's
 minimum width: its `<aside>` carries `z-20`. It is on the aside, not the contents, because the aside's always-on
