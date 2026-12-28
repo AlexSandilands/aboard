@@ -32,7 +32,13 @@ async function start(config: Partial<Config>, overrides: IntegrationOverrides = 
     full,
     withoutProcesses({
       log: quiet,
-      runnerHost: { outward: { fileCheckMs: 50, retryDelay: (failures) => (failures > 100 ? 60_000 : 100) } },
+      runnerHost: {
+        outward: {
+          fileCheckMs: 50,
+          retryDelay: (failures) => (failures > 100 ? 60_000 : 100),
+          hold: { callMs: 2_000 },
+        },
+      },
       ...overrides,
     }),
   );
@@ -550,11 +556,9 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     const outward = runner.ctx.outward!;
     const ask = outward.ask.bind(outward);
     // The call itself is made on Cortex, and its answer lost; the ask for which task the reference names isn't.
-    let loseCall = true;
     const lost = vi.spyOn(outward, "ask").mockImplementation(async (...args: Parameters<typeof ask>) => {
       const answer = await ask(...args);
-      if (args[1] !== "callTool" || !loseCall) return answer;
-      loseCall = false;
+      if (args[1] !== "callTool") return answer;
       throw new CortexUnreachableError("the connection closed before it answered", true);
     });
     const link = {
@@ -567,7 +571,7 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
       },
     };
 
-    // The answer is lost: the terminal is only looked up, so the call can be made again.
+    // The answer is lost, the second time too: the terminal is only looked up, so the call can be made again.
     expect(await agent.call("link", link)).toMatchObject({ isError: true });
     expect(found.mock.calls.map(([, opts]) => opts)).toEqual([{ keep: true }]);
     lost.mockRestore();

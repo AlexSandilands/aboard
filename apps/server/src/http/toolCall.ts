@@ -92,6 +92,16 @@ export async function toolCallOf(request: Request): Promise<ToolCall | "batch" |
   };
 }
 
+/** The id of the call `request` says its agent no longer waits for (`notifications/cancelled`); null for anything else. */
+export async function cancelledCallOf(request: Request): Promise<unknown> {
+  try {
+    const sent = JSON.parse(await request.clone().text()) as JsonRpcCall | null;
+    return sent?.method === "notifications/cancelled" ? (sent.params?.requestId ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Whether `request` asks what the tools are or how to use them, which an agent does as it connects. */
 export async function describesTools(request: Request): Promise<boolean> {
   try {
@@ -106,7 +116,7 @@ interface JsonRpcCall {
   jsonrpc?: unknown;
   id?: unknown;
   method?: unknown;
-  params?: { name?: unknown; arguments?: unknown };
+  params?: { name?: unknown; arguments?: unknown; requestId?: unknown };
 }
 
 /**

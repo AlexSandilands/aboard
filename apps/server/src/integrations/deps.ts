@@ -197,7 +197,7 @@ export interface IntegrationOverrides {
     update?: Partial<SelfUpdateDeps>;
     clone?: CloneRepo;
     /** The timing of the connection it opens to its board (server.ts). */
-    outward?: Pick<OutwardDeps, "fileCheckMs" | "pingEveryMs" | "heartbeatEveryMs" | "retryDelay">;
+    outward?: Pick<OutwardDeps, "fileCheckMs" | "pingEveryMs" | "heartbeatEveryMs" | "retryDelay" | "hold">;
     /** The operations task-less jobs may name, instead of machineOperations'. */
     operations?: readonly MachineOperation[];
     /** The folder machine-wide operations run in, instead of the user's home. */
