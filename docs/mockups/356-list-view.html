@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Task list view</title>
-<meta name="claude:search" content="Clickable mockup of a task list view for a kanban board, in a phone and a computer size. Three versions to compare: one long list, a page of what needs you first, and one status at a time. Switch version, state, size and light or dark in the bar on top. Example tasks only.">
+<meta name="claude:search" content="Clickable mockup of a task list view for a kanban board, in a phone and a computer size. Four versions to compare: one long list, a page of what needs you first, one status at a time, and a lighter take on that one. Switch version, state, size and light or dark in the bar on top. Example tasks only.">
 <style>
 /* The board's own colours (its default theme, resolved), type and spacing: apps/web/src/index.css, docs/reference/style.md */
 :root, :root[data-theme="dark"] {
@@ -243,6 +243,21 @@ td .go { font-weight: 500; font-size: 14px; width: 100%; } .tcell { display: fle
 .pick:hover { border-color: var(--input); background: var(--accent); } .pick .ic { font-size: 13px; color: var(--muted-fg); }
 .pick .st { width: 16px; height: 16px; }
 
+/* ── D: C, lighter ──────────────────────────────────────────────────────── */
+.d-card { position: relative; } .d-card .go { padding: 11px 14px 12px; gap: 5px; } .d-card .first { padding-right: 32px; min-height: 21px; }
+.d-card > .ib, .d-line > .ib { border-radius: 12px; } .d-card > .ib { position: absolute; top: 0; right: 2px; }
+.d-card .ask { padding: 0 14px 12px; } .d-card .ask .btn { height: 38px; }
+.d-line { display: flex; align-items: stretch; margin: 0 -12px; border-bottom: 1px solid var(--border); } .d-line:first-child { margin-top: -12px; }
+.d-line .go { flex: 1; display: grid; gap: 2px; align-content: center; min-height: 58px; padding: 8px 0 9px 16px; } .d-line > .ib { height: auto; width: 46px; }
+.d-line .t { font-size: 16px; font-weight: 500; } .d-line .r { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.d-table { table-layout: fixed; font-size: 13px; } .d-table td:first-child { padding: 0 4px 0 16px; } .d-table td:nth-child(2) { padding: 0; } .d-table .stbtn .st { width: 17px; height: 17px; }
+.d-table .wide { width: 270px; } @container (max-width: 1120px) { .d-table .wide { width: 226px; } }
+.d-table td > .tag, .d-table td > .live, .d-table td > .pr, .d-table td > span > .lock { vertical-align: middle; } .d-table.compact td { height: 36px; } .d-table.compact .stbtn { height: 28px; }
+.d-table .prog { display: flex; align-items: center; gap: 7px; } .d-table .labs .prog { gap: 4px; }
+.d-table .grp, .d-table .grp:hover { background: var(--raised); cursor: default; } .d-table .grp th { top: 34px; z-index: 1; padding: 0; background: var(--raised); color: inherit; height: 36px; } .d-table .grp td { height: 36px; position: sticky; top: 34px; background: var(--raised); } .d-table .grp th { box-shadow: none; border-bottom: 1px solid var(--border); } .d-table .grp .chev { margin-left: 0; }
+.d-table .grp .gh { position: static; background: none; height: 36px; padding: 0 20px 0 22px; } .d-table .grp .gh .st { width: 17px; height: 17px; }
+.d-table .nil td { color: var(--muted-fg); padding: 0 0 0 106px; height: 40px; } .d-table .nil:hover { background: none; } .d-table .nil { cursor: default; }
+
 /* ── The board, simplified ──────────────────────────────────────────────── */
 .board { display: flex; gap: 12px; padding: 4px 20px 20px; overflow: auto; flex: 1; align-items: flex-start; }
 .phone .board { padding: 4px 16px 20px; }
@@ -302,6 +317,7 @@ td .go { font-weight: 500; font-size: 14px; width: 100%; } .tcell { display: fle
   .bar { flex-wrap: nowrap; padding: 6px 8px; gap: 6px; overflow-x: auto; } .bar h1, .bar label > span, .bar .long, .only-wide { display: none; } .bar .right { gap: 6px; }
   .seg { flex: none; } .seg button { height: 36px; width: 36px; padding: 0; justify-content: center; } .bar label { flex: 0 1 118px; min-width: 0; } .bar select { height: 40px; width: 100%; min-width: 0; } #about { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 9px; font-weight: 600; }
   .stage, .stage.phone { padding: 0; gap: 0; grid-template-columns: minmax(0, 1fr); } .device.phone { border-radius: 0; box-shadow: none; }
+  #b-theme [aria-pressed="true"] { display: none; }
   .notes { display: none; padding: 20px 16px 40px; } .show-notes .notes { display: block; } .show-notes .fit { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
@@ -368,6 +384,8 @@ const ICONS = {
 };
 ICONS["circle-alert"] = "<circle cx='12' cy='12' r='10'/><path d='M12 8v4'/><path d='M12 16h.01'/>";
 ICONS["triangle-alert"] = "<path d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/><path d='M12 9v4'/><path d='M12 17h.01'/>";
+
+ICONS["rows-4"] = "<rect width='18' height='18' x='3' y='3' rx='2'/><path d='M21 7.5H3'/><path d='M21 12H3'/><path d='M21 16.5H3'/>";
 
 const STATUSES = [
   { id: "backlog", name: "Backlog" },
@@ -444,7 +462,7 @@ const MANY = Object.entries(EXTRA).flatMap(([s, titles]) =>
 
 const VERSIONS = {
   a: {
-    name: "One list", lead: "The whole project in one scroll, in the order of the columns. My pick.",
+    name: "One list", lead: "The whole project in one scroll, in the order of the columns.",
     points: [
       ["What a phone shows first", "The list of the project you had open. One bar on top says how many tasks need you, in every project, and opens them."],
       ["What a row shows", "Status, title, number, progress and the current step. When a task needs you, the reason takes a line of its own. Labels, ticket, pull request and sessions are left for the panel. On a computer a row is one line: it adds the pull request, and shows what is wrong without the reason."],
@@ -476,6 +494,18 @@ const VERSIONS = {
       ["What it costs", "You never see the whole project at once on a phone. On a computer it becomes a table, which does show it all."],
     ],
   },
+  d: {
+    name: "One status, lighter", lead: "C after the first feedback. Still one status at a time on a phone; one grouped table on a computer.",
+    points: [
+      ["What a phone shows first", "In Progress, as in C. A dot on a status says something in it needs you."],
+      ["What a row shows", "Title, number, labels, pull request, progress and the current step. The ticket and the epic's name are left for the panel. On a computer the current step gets the room the status button took."],
+      ["Changing a status", "On a phone, the three dots on a card. On a computer, the round mark before the title. The same menu is in the open task."],
+      ["Buttons on a card", "Only when a task needs you, and only for that: Approve, Answer, See the checks."],
+      ["Done", "On a phone, a page like the others. On a computer it is folded, and every status folds."],
+      ["Row height", "The button with lines switches between the usual rows and compact ones on a computer. On a phone the same choice is under Filter, and compact turns the cards into plain rows, where the button is in the open task. Each device remembers it."],
+      ["What it costs", "Moving a task on a phone takes two taps instead of one. You still never see the whole project at once there."],
+    ],
+  },
 };
 const STATES = [["usual", "A usual day"], ["many", "Many tasks"], ["none", "No tasks"], ["need", "What needs you"], ["epic", "One epic"], ["search", "A search"]];
 
@@ -484,7 +514,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const narrow = matchMedia("(max-width: 560px)");
 const root = document.documentElement;
-const S = { ver: "a", state: "usual", size: "phone", theme: "dark" };
+const S = { ver: "d", state: "usual", size: "phone", theme: "dark", compact: false };
 let tasks = [];
 let U = {}; // what the person has done inside the mockup
 let seen = {}; // what was open before, so only something new slides in
@@ -492,7 +522,9 @@ let drawn; // the project last drawn
 let toastTimer;
 
 function readHash() {
-  for (const part of location.hash.slice(1).split("-")) {
+  const parts = location.hash.slice(1).split("-");
+  S.compact = parts.includes("compact");
+  for (const part of parts) {
     if (VERSIONS[part]) S.ver = part;
     if (STATES.some(([id]) => id === part)) S.state = part;
     if (part === "phone" || part === "computer") S.size = part === "phone" ? "phone" : "desk";
@@ -500,7 +532,7 @@ function readHash() {
   }
 }
 function writeHash() {
-  try { history.replaceState(null, "", `#${S.ver}-${S.state}-${S.size === "phone" ? "phone" : "computer"}-${S.theme}`); } catch {}
+  try { history.replaceState(null, "", `#${S.ver}-${S.state}-${S.size === "phone" ? "phone" : "computer"}-${S.theme}${S.compact ? "-compact" : ""}`); } catch {}
 }
 const isPhone = () => narrow.matches || S.size === "phone";
 
@@ -508,6 +540,8 @@ const isPhone = () => narrow.matches || S.size === "phone";
 function start() {
   clearTimeout(toastTimer);
   tasks = structuredClone(S.state === "many" ? [...TASKS, ...MANY] : TASKS);
+  // Only D shows a task that waits for a yes, as its button is what D is about.
+  if (S.ver === "d") tasks.find((t) => t.n === 2).need = { tone: "warning", label: "Needs approval", why: "An agent added it", act: "Approve" };
   // Done is newest first. The other statuses keep the order somebody gave them.
   const age = (t) => parseInt(t.up) * { m: 1, h: 60, d: 1440 }[t.up.at(-1)];
   tasks = [...tasks.filter((t) => t.s !== "done"), ...tasks.filter((t) => t.s === "done").sort((x, y) => age(x) - age(y))];
@@ -603,6 +637,7 @@ function header() {
   if (phone) bits.push(`<button type="button" class="ib" ${act("view", view)} aria-label="Show as a ${view}" title="Show as a ${view}">${ic(view === "board" ? "columns-3" : "list")}</button>`);
   else bits.push(`<div class="seg" role="group" aria-label="View"><button type="button" aria-pressed="${U.view === "list"}" ${act("view", "list")}>${ic("list")}List</button><button type="button" aria-pressed="${U.view === "board"}" ${act("view", "board")}>${ic("columns-3")}Board</button></div>`);
   if (!(phone && (S.ver === "b" || (S.ver === "a" && U.view === "list" && needBar())))) bits.push(`<button type="button" class="ib" ${act("needs")} aria-label="${count} tasks need you">${ic("bell")}${count ? `<b>${count}</b>` : ""}</button>`);
+  if (!phone && S.ver === "d" && U.view === "list") bits.push(`<button type="button" class="ib ${S.compact ? "on" : ""}" ${act("compact")} aria-pressed="${S.compact}" aria-label="Compact rows" title="Compact rows">${ic("rows-4")}</button>`);
   bits.push(`<button type="button" class="ib ${on ? "on" : ""}" ${act("filter")} aria-haspopup="menu" aria-label="Filter${on ? `, ${on} on` : ""}">${ic("list-filter")}</button>`);
   if (phone) { if (S.ver !== "b") bits.push(`<button type="button" class="ib" ${act("search-on")} aria-label="Search">${ic("search")}</button>`); }
   else bits.push(field());
@@ -702,17 +737,48 @@ function phoneB() {
 }
 
 /* ── C: one status at a time ───────────────────────────────────────────── */
-function cardC(t, other) {
+function cardOfC(t, other) {
   const next = nextOf(t.s); const need = t.need && t.s !== "done" ? t.need.tone : ""; const step = stepText(t);
   return `<article class="c-card ${need}"><button type="button" class="go" ${act("open", t.n)}><span class="r">${U.q.trim() ? `${st(t.s)}<span class="sr">${nameOf(t.s)}</span>` : ""}<span class="num">#${t.n}</span>${t.ticket ? `<span class="tick">${t.ticket}</span>` : ""}${star(t)}${lock(t)}${pr(t)}${other ? `<span class="tag">${pic(t.p)}${t.p}</span>` : ""}<span class="num push">${t.up}</span></span><span class="t">${title(t)}</span>
     ${needTag(t, true)}${t.labels?.length || t.epic ? `<span class="r">${labels(t)}${t.epic && !U.epic ? `<span class="tag quiet cut">${ic("group")}<span class="cut">${esc(byN(t.epic).t)}</span></span>` : ""}</span>` : ""}
     ${t.plan || step ? `<span class="r">${segs(t)}<span class="quiet cut">${step}</span>${t.agent && t.s === "in_progress" ? `<span class="push">${live(t)}</span>` : ""}</span>` : ""}</button>
     <div class="foot">${noPlan(t) ? `<button type="button" class="next" ${act("say", "In the app this opens the plan's editor. A task needs a plan to leave Backlog.")}>${ic("list-todo")}Write a plan</button>` : next ? `<button type="button" class="next" ${act("move", `${t.n}:${next}`)}>${ic("arrow-right")}Move to ${nameOf(next)}</button>` : ""}<button type="button" class="other" style="${next ? "" : "flex:1;border:0"}" ${act("status", t.n)} aria-haspopup="menu">Move…</button></div></article>`;
 }
+/* ── D: C, lighter ─────────────────────────────────────────────────────── */
+function cardD(t, other) {
+  const need = t.need && t.s !== "done" ? t.need.tone : ""; const step = noPlan(t) ? "" : stepText(t); const found = U.q.trim() ? `${st(t.s)}<span class="sr">${nameOf(t.s)}</span>` : "";
+  const from = other ? `<span class="tag">${pic(t.p)}${t.p}</span>` : "";
+  const epic = t.epic && !U.epic ? `<span class="quiet" title="${esc(byN(t.epic).t)}">${ic("group")}<span class="sr">In the epic ${esc(byN(t.epic).t)}</span></span>` : "";
+  const dots = `<button type="button" class="ib" ${act("status", t.n)} aria-haspopup="menu" aria-label="Move #${t.n}">${ic("ellipsis")}</button>`;
+  const working = t.agent && t.s === "in_progress";
+  if (S.compact)
+    return `<article class="d-line"><button type="button" class="go" ${act("open", t.n)}><span class="t cut">${title(t)}</span><span class="r">${found}<span class="num">#${t.n}</span>${star(t)}${lock(t)}${from}${segs(t)}${needTag(t) || (working ? `<span class="live"><i></i><span class="sr">Working</span></span>` : "")}${need ? "" : `<span class="quiet cut">${step}</span>`}<span class="num push">${t.up}</span></span></button>${dots}</article>`;
+  return `<article class="c-card d-card ${need}"><button type="button" class="go" ${act("open", t.n)}><span class="r first">${found}<span class="num">#${t.n}</span>${star(t)}${lock(t)}${epic}${from || labels(t)}${pr(t)}<span class="num push">${t.up}</span></span><span class="t">${title(t)}</span>
+    ${needTag(t, true)}${t.plan || step ? `<span class="r">${segs(t)}<span class="quiet cut">${step}</span>${working ? `<span class="push">${live(t)}</span>` : ""}</span>` : ""}</button>${dots}${need ? `<div class="ask"><button type="button" class="btn" ${act("do", t.n)}>${esc(t.need.act)}</button></div>` : ""}</article>`;
+}
+function deskD() {
+  const all = here(); const list = all.filter((t) => U.page === "all" || t.s === U.page); const other = elsewhere(); const tight = !!U.open; const narrowed = !!U.q.trim() || filtersOn();
+  const widths = tight ? [50, 46, "", 132] : [50, 46, "", 0, 158, 112, 74, 76];
+  const cols = `<colgroup>${widths.map((w) => w === 0 ? '<col class="wide">' : `<col${w ? ` style="width:${w}px"` : ""}${w === 112 ? ' class="labs"' : ""}>`).join("")}</colgroup>`;
+  const head = `<thead><tr>${["Status", "Number", "Task", "Progress", ...(tight ? [] : ["Now", "Labels", "PR", "Updated"])].map((x, i) => `<th${x === "Labels" ? ' class="labs"' : ""}>${i < 2 ? `<span class="sr">${x}</span>` : x}</th>`).join("")}</tr></thead>`;
+  const tr = (t, o) => `<tr class="${U.open === t.n ? "sel" : ""}" ${act("open", t.n)}><td>${statusBtn(t)}</td><td><span class="num">#${t.n}</span></td><td><span class="tcell">${o ? `<span title="${t.p}">${pic(t.p)}<span class="sr">${t.p}</span></span>` : ""}<button type="button" class="go cut">${title(t)}</button>${star(t)}${tight ? needIcon(t) || (live(t) ? `<span class="live"><i></i><span class="sr">Working</span></span>` : "") || lock(t) : ""}</span></td><td><span class="prog">${segs(t)}${tight ? "" : `<span class="cut quiet">${o ? t.p : noPlan(t) ? "" : stepText(t)}</span>`}</span></td>${tight ? "" : `<td>${needTag(t) || live(t) || lock(t)}</td><td class="labs"><span class="prog">${labels(t)}</span></td><td>${pr(t)}</td><td><span class="num">${t.up}</span></td>`}</tr>`;
+  // The labels' column can be hidden, so a full row spans the others and has a cell of its own for it.
+  const span = tight ? 4 : 7; const rest = tight ? "" : '<td class="labs"></td>';
+  const group = ({ id }) => {
+    const l = list.filter((t) => t.s === id); if (!l.length && narrowed) return "";
+    const open = !(U.fold[id] ?? (id === "done" && !narrowed));
+    return `<tbody><tr class="grp"><th colspan="${span}" scope="rowgroup">${groupHead(id, l.length, open)}</th>${rest}</tr>${!open ? "" : l.map((t) => tr(t)).join("") || `<tr class="nil"><td colspan="${span}">Nothing here</td>${rest}</tr>`}</tbody>`;
+  };
+  const table = (body, top) => `<table class="d-table ${S.compact ? "compact" : ""}">${cols}${top}${body}</table>`;
+  const body = U.page === "all" ? STATUSES.map(group).join("") : `<tbody>${list.map((t) => tr(t)).join("")}</tbody>`;
+  const empty = all.length && U.page !== "all" ? `<div class="empty">${st(U.page)}<b>Nothing in ${nameOf(U.page)}</b></div>` : nothing();
+  return `${chips()}${epicHead()}${statusTabs(true)}<div class="scroll" data-keep="table">${list.length ? table(body, head) : all.length || !other.length ? empty : ""}${other.length ? `<div style="height:12px"></div>${otherHead(other.length)}${table(`<tbody>${other.map((t) => tr(t, true)).join("")}</tbody>`, "")}` : ""}<div style="height:20px"></div></div>`;
+}
+
 const statusTabs = (all) => { const list = here(); const tab = (id, text, l) => { const tones = l.filter((t) => t.need && t.s !== "done").map((t) => t.need.tone); return `<button type="button" role="tab" id="tab-${id}" aria-selected="${U.page === id}" ${act("page", id)}>${text}<span class="n">${l.length}</span>${tones.length ? `<u class="${tones.includes("error") ? "error" : ""}"><span class="sr">needs you</span></u>` : ""}</button>`; };
   return `<div class="stabs" role="tablist" data-keep="stabs">${all ? tab("all", "All", list) : ""}${STATUSES.map((s) => tab(s.id, s.name, list.filter((t) => t.s === s.id))).join("")}</div>`; };
 function phoneC() {
-  const list = here();
+  const list = here(); const cardC = S.ver === "d" ? cardD : cardOfC;
   if (U.q.trim()) return `${chips()}${epicHead()}<div class="page" data-keep="cs" style="flex:1">${list.map((t) => cardC(t)).join("") || nothing()}${elsewhere().length ? `${otherHead(elsewhere().length)}${elsewhere().map((t) => cardC(t, true)).join("")}` : ""}</div>`;
   if (!list.length && !filtersOn()) return `${epicHead()}<div class="scroll">${nothing()}</div>`;
   return `${chips()}${epicHead()}${statusTabs(false)}<div class="pages" id="pages">${STATUSES.map((s) => { const l = list.filter((t) => t.s === s.id); return `<div class="page" role="tabpanel" aria-labelledby="tab-${s.id}" data-keep="p-${s.id}" data-page="${s.id}">${l.map((t) => cardC(t)).join("") || `<div class="empty">${st(s.id)}<b>Nothing in ${s.name}</b></div>`}</div>`; }).join("")}</div>`;
@@ -767,7 +833,7 @@ function sheet() {
     label = "Filter"; const epics = tasks.filter((t) => t.kind === "epic" && t.p === U.proj); const used = [...new Set(cards().filter((t) => t.p === U.proj).flatMap((t) => t.labels ?? []))].sort();
     html = `<h2>Show only</h2>${Object.entries(ONLY).map(([k, text]) => `<button type="button" class="opt" aria-pressed="${U.only.has(k)}" ${act("only", k)}>${text}${U.only.has(k) ? ic("check", "end") : ""}</button>`).join("")}
       ${epics.length ? `<hr><h2>Epic</h2>${epics.map((e) => `<button type="button" class="opt" aria-pressed="${U.epic === e.n}" ${act("epic", U.epic === e.n ? "" : e.n)}>${ic("group", "quiet")}${esc(e.t)}${U.epic === e.n ? ic("check", "end") : ""}</button>`).join("")}` : ""}
-      ${used.length ? `<hr><h2>Labels</h2><div class="wrap">${used.map((l) => lab(l, `role="button" tabindex="0" aria-pressed="${U.labels.has(l)}" ${act("label", l)}`)).join("")}</div>` : ""}${filtersOn() ? `<hr><button type="button" class="opt" ${act("reset")}>Clear the filters</button>` : ""}`;
+      ${used.length ? `<hr><h2>Labels</h2><div class="wrap">${used.map((l) => lab(l, `role="button" tabindex="0" aria-pressed="${U.labels.has(l)}" ${act("label", l)}`)).join("")}</div>` : ""}${filtersOn() ? `<hr><button type="button" class="opt" ${act("reset")}>Clear the filters</button>` : ""}${isPhone() && S.ver === "d" ? `<hr><h2>Show tasks as</h2>${[["", "Cards"], ["1", "Compact rows"]].map(([v, text]) => `<button type="button" class="opt" aria-pressed="${S.compact === !!v}" ${act("compact", v || "0")}>${text}${S.compact === !!v ? ic("check", "end") : ""}</button>`).join("")}` : ""}`;
   }
   const pos = isPhone() ? "" : `style="left:${s.x ?? 700}px;top:${s.y ?? 52}px"`;
   return `<div class="scrim" ${act("sheet-off")}></div><div class="sheet ${seen.sheet === s.kind ? "" : "new"}" role="dialog" aria-label="${label}" data-keep="sheet-${s.kind}" ${pos}>${html}</div>`;
@@ -782,7 +848,7 @@ function render() {
   if (phone && S.ver === "b") main = `<div class="main">${phoneB()}</div>`;
   else if (U.view === "board") main = `<div class="main">${header()}${chips()}${epicHead()}${board()}</div>`;
   else if (S.ver === "a") main = `<div class="main">${header()}${listA()}</div>`;
-  else if (S.ver === "c") main = `<div class="main">${header()}${phone ? phoneC() : deskC()}</div>`;
+  else if (S.ver === "c" || S.ver === "d") main = `<div class="main">${header()}${phone ? phoneC() : S.ver === "d" ? deskD() : deskC()}</div>`;
   else main = `<div class="main">${header()}<div style="flex:1;display:flex;min-height:0"><div class="b-list">${chips()}${epicHead()}<div class="scroll" data-keep="b">${groupsB()}<div style="height:16px"></div></div></div>${U.open ? panel(true) : `<div class="scroll" data-keep="home" style="padding-top:18px">${home()}</div>`}</div></div>`;
   const beside = U.open && !(S.ver === "b" && !phone && U.view === "list") ? panel(false) : "";
   const toast = U.toast ? `<div class="toast ${phone && S.ver === "b" && !U.open ? "lift" : ""}" role="status">${esc(U.toast.text)}${U.toast.undo ? `<button type="button" class="textbtn" ${act("undo")}>Undo</button>` : '<span style="width:6px"></span>'}</div>` : "";
@@ -831,7 +897,7 @@ function say(text, undo) { U.toast = { text, undo }; clearTimeout(toastTimer); t
 function move(n, to) {
   const t = byN(n); U.sheet = null;
   if (t.s === to) return;
-  if (noPlan(t)) { say(`#${t.n} needs a plan first. The app opens its editor.`); return; }
+  if (noPlan(t)) { say(S.ver === "d" ? `#${t.n} can't move yet. An agent has to plan it first.` : `#${t.n} needs a plan first. The app opens its editor.`); return; }
   const { s: from, up } = t; const at = tasks.indexOf(t); t.s = to; t.up = "1m";
   tasks.splice(at, 1); tasks.unshift(t);
   say(`#${t.n} moved to ${nameOf(to)}`, () => { t.s = from; t.up = up; tasks.splice(tasks.indexOf(t), 1); tasks.splice(at, 0, t); });
@@ -862,11 +928,12 @@ const ACTS = {
   only: (v) => toggle(U.only, v),
   label: (v) => toggle(U.labels, v),
   unfilter: (v) => { const [k, x] = v.split(":"); (k === "only" ? U.only : U.labels).delete(x); },
+  compact: (v) => { S.compact = v ? v === "1" : !S.compact; U.sheet = null; writeHash(); },
   reset: () => { U.only.clear(); U.labels.clear(); U.epic = null; U.sheet = null; },
   "search-on": () => { U.searching = true; U.focus = true; U.view = "list"; },
   "search-off": () => { U.searching = false; U.q = ""; },
   page: (v) => { U.page = v; if ($("#pages")) { showPage(true); return true; } },
-  do: (v) => { const t = byN(v); if (t.need.label === "Blocked") U.open = t.n; else say(`In the app this is where you ${{ Sail: "let Sail try again", "Checks failing": "read the failing checks", "Changes requested": "read the review", "Needs input": "answer the agent" }[t.need.label]}`); },
+  do: (v) => { const t = byN(v); if (t.need.act === "Approve") { const { need } = t; delete t.need; say(`#${t.n} approved. An agent can start on it.`, () => { t.need = need; }); } else if (t.need.label === "Blocked") U.open = t.n; else say(`In the app this is where you ${{ Sail: "let Sail try again", "Checks failing": "read the failing checks", "Changes requested": "read the review", "Needs input": "answer the agent" }[t.need.label]}`); },
   say: (v) => say(v),
 };
 let swiped = false;
