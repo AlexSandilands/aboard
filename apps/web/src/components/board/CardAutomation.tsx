@@ -1,7 +1,7 @@
 import { CHECK_CHOICES, checkChoice, taskLabel, type TaskSummary } from "@repo/contracts";
 import type { ReactNode } from "react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
-import { SailLitIcon, SailUnlitIcon } from "~/components/sail/SailIcon";
+import { SailIcon, SailLitIcon } from "~/components/sail/SailIcon";
 import { automationUpdate, type AutomationChange } from "~/components/task/automation.logic";
 import { CHECK_WITH_ME, CheckWithMeSelect } from "~/components/task/CheckWithMe";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
@@ -9,27 +9,20 @@ import { Switch } from "~/components/ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useUpdateTask } from "~/state/mutations";
-import { approvalHint, cardAutomation, cardAutomationText, type CardAutomationState } from "./cardAutomation.logic";
+import {
+  approvalHint,
+  automationTone,
+  boosterLit,
+  cardAutomation,
+  cardAutomationText,
+  type CardAutomationState,
+} from "./cardAutomation.logic";
 import { chipClassName, linkHandlers } from "./CardLinks";
 
-/** The spaceship, with its booster fire lit when the task merges by itself. */
+/** The spaceship, with its booster lit when Sail starts the task and it merges by itself (`boosterLit`). */
 export function AutomationIcon({ state }: { state: CardAutomationState }) {
-  const Icon = state.merges ? SailLitIcon : SailUnlitIcon;
+  const Icon = boosterLit(state) ? SailLitIcon : SailIcon;
   return <Icon aria-hidden className="size-3.5 shrink-0" />;
-}
-
-/** Fades the drawing as a whole: a see-through colour would show where its lines cross. */
-const FAINT = "[&>svg]:opacity-60 hover:[&>svg]:opacity-100 data-popup-open:[&>svg]:opacity-100";
-
-/** In colour when both are on, faint while nothing starts it, and with neither only there on a card you point at. */
-export function automationTone({ starts, merges }: CardAutomationState): string {
-  if (starts) return merges ? "text-primary hover:text-primary [--sail-fire:var(--color-orange-500)]" : "";
-  if (merges) return FAINT;
-  return cn(
-    FAINT,
-    "opacity-0 group-hover/card:opacity-100 group-focus-visible/card:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100",
-    "[@media(hover:none)]:opacity-100",
-  );
 }
 
 /** Whether Sail starts the task and whether it merges by itself, in one icon; a click changes both. */
