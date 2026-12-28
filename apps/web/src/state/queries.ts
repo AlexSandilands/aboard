@@ -63,6 +63,7 @@ import {
 } from "~/components/settings/shell/settingsScope.logic";
 import { ApiError, api, boardReady, eventsUrl } from "~/lib/api";
 import { boardKnown } from "~/lib/boardAddress";
+import { earlyBoardRevision, takeEarlyBoard } from "~/lib/earlyBoard";
 import { clockOf, type BoardClock } from "~/lib/boardClock.logic";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import { applyBoardEvent, eventMovesCards, shareBoardData } from "./boardReducer";
@@ -234,7 +235,8 @@ export function useBoard() {
 
 const boardQuery = {
   queryKey: queryKeys.board,
-  queryFn: ({ signal }: { signal: AbortSignal }) => api<BoardSnapshot>("/api/board", { signal }),
+  queryFn: async ({ signal }: { signal: AbortSignal }) =>
+    (await takeEarlyBoard()) ?? api<BoardSnapshot>("/api/board", { signal }),
   structuralSharing: shareBoardData,
 };
 
@@ -772,7 +774,7 @@ export function useBoardEvents() {
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
     let silenceTimer: ReturnType<typeof setTimeout> | undefined;
     const connection = useConnection.getState();
-    const boardReads = followBoardReads(queryClient);
+    const boardReads = followBoardReads(queryClient, earlyBoardRevision);
     const deviceReads = followDeviceReads(queryClient);
     const missed = new MissedEvents();
 
@@ -797,7 +799,7 @@ export function useBoardEvents() {
       // also ends when its board is archived, restored or deleted, which the boards list says.
       else refetch(RECONNECT_REFETCHES);
     };
-    const onReady = () => {
+    const onReady = (message: MessageEvent) => {
       failures = 0;
       clearTimeout(graceTimer);
       graceTimer = undefined;
@@ -813,6 +815,7 @@ export function useBoardEvents() {
         } else readMissed(gap);
       } else {
         deviceReads.connected();
+        boardReads.connected((JSON.parse(message.data as string) as { revision?: string }).revision ?? null);
       }
       connectedOnce = true;
     };

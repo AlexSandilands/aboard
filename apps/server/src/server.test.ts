@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } f
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { BRAND, FLEET_CONNECT_PATH, SIGN_IN_PAGE_PATH } from "@repo/contracts";
+import { brotliCompressSync, gzipSync } from "node:zlib";
+import { BOARD_REVISION_HEADER, BRAND, FLEET_CONNECT_PATH, SIGN_IN_PAGE_PATH, type BoardList } from "@repo/contracts";
 import { afterEach, describe, expect, inject, it } from "vitest";
 import type { Config } from "./config.ts";
 import { serveSocketPath } from "./integrations/signIn/serveSocket.ts";
@@ -239,5 +240,114 @@ describe("startServer", { timeout: 20_000 }, () => {
     expect(await cacheControl("/assets/app-abc.js")).toBe("public, max-age=31536000, immutable");
     expect((await cacheControl("/api/health")) ?? "").not.toContain("immutable");
     await server.close();
+  });
+
+  describe("sending less", () => {
+    const script = "console.log(1);".repeat(200);
+
+    /** A server with a built web app, whose script has compressed copies beside it as the build makes them. */
+    async function withWebApp() {
+      const webDist = mkdtempSync(join(tmpdir(), `${BRAND.id}-web-`));
+      dirs.push(webDist);
+      writeFileSync(join(webDist, "index.html"), '<!doctype html><meta name="board" content="" /><title>board</title>');
+      mkdirSync(join(webDist, "assets"));
+      const path = join(webDist, "assets", "app-abc.js");
+      writeFileSync(path, script);
+      writeFileSync(`${path}.br`, brotliCompressSync(script));
+      writeFileSync(`${path}.gz`, gzipSync(script));
+      return startServer(localConfig({ webDist }), withoutProcesses());
+    }
+    /** What goes over the wire: `fetch` would undo the encoding, but its headers say which it was. */
+    const get = (url: string, encoding: string) => fetch(url, { headers: { "accept-encoding": encoding } });
+
+    it("sends the web app's files as the client takes them, with the same type and cache headers", async () => {
+      const server = await withWebApp();
+      for (const [accepts, encoding] of [
+        ["gzip, deflate, br", "br"],
+        ["gzip", "gzip"],
+        ["identity", null],
+      ] as const) {
+        const response = await get(`${server.url}/assets/app-abc.js`, accepts);
+        expect(response.headers.get("content-encoding")).toBe(encoding);
+        expect(response.headers.get("content-type")).toContain("text/javascript");
+        expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+        expect(response.headers.get("vary")).toBe("Accept-Encoding");
+        expect(await response.text()).toBe(script);
+      }
+      await server.close();
+    });
+
+    it("compresses a large answer of the API for a client that takes it, and no small one", async () => {
+      const server = await withWebApp();
+      // Long enough to be worth it.
+      const description = "A task ".repeat(500);
+      const made = await fetch(`${server.url}/api/projects`);
+      const [project] = (await made.json()) as Array<{ id: string }>;
+      const created = await fetch(`${server.url}/api/tasks`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: server.url },
+        body: JSON.stringify({ projectId: project!.id, title: "Long", description }),
+      });
+      expect(created.status).toBe(201);
+      const { id } = (await created.json()) as { id: string };
+      const zipped = await get(`${server.url}/api/tasks/${id}`, "gzip, br");
+      const plain = await get(`${server.url}/api/tasks/${id}`, "gzip;q=0, identity");
+      expect(zipped.headers.get("content-encoding")).toBe("gzip");
+      expect(plain.headers.get("content-encoding")).toBeNull();
+      for (const response of [zipped, plain]) {
+        expect(response.headers.get("content-type")).toContain("application/json");
+        expect(response.headers.get("vary")).toBe("Accept-Encoding");
+        expect(((await response.json()) as { description: string }).description).toBe(description);
+      }
+      const small = await get(`${server.url}/api/projects`, "gzip");
+      expect(small.headers.get("content-encoding")).toBeNull();
+      expect(await small.json()).toHaveLength(1);
+      await server.close();
+    });
+
+    it("streams events uncompressed and at once, from the revision the board was read at", async () => {
+      const server = await withWebApp();
+      const board = await get(`${server.url}/api/board`, "gzip");
+      const revision = board.headers.get(BOARD_REVISION_HEADER);
+      expect(board.headers.get("server-timing")).toMatch(/^read;dur=[\d.]+, json;dur=[\d.]+$/);
+      const events = await get(`${server.url}/events`, "gzip, br");
+      expect(events.headers.get("content-encoding")).toBeNull();
+      const reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
+      const next = async () => (await reader.read()).value;
+      expect(await next()).toContain(`event: ready\ndata: ${JSON.stringify({ revision })}`);
+      const [project] = (await (await fetch(`${server.url}/api/projects`)).json()) as Array<{ id: string }>;
+      await fetch(`${server.url}/api/projects/${project!.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json", origin: server.url },
+        body: JSON.stringify({ title: "Renamed" }),
+      });
+      expect(await next()).toContain("project.upserted");
+      // A page that read the board before that change can tell.
+      const after = (await get(`${server.url}/api/board`, "gzip")).headers.get(BOARD_REVISION_HEADER);
+      expect(after).not.toBe(revision);
+      await reader.cancel();
+      await server.close();
+    });
+
+    it("writes the board of its address in every page", async () => {
+      const server = await withWebApp();
+      const boardOf = async (path: string) =>
+        /name="board" content="([^"]*)"/.exec(await (await fetch(`${server.url}${path}`)).text())?.[1];
+      const list = async () => (await (await fetch(`${server.url}/api/boards`)).json()) as BoardList;
+      const first = (await list()).current;
+      const made = await fetch(`${server.url}/api/boards`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: server.url },
+        body: JSON.stringify({ name: "Second", color: 25 }),
+      });
+      const { id: second } = (await made.json()) as { id: string };
+      for (const path of ["/", "/index.html", "/settings/providers", "/?task=1"])
+        expect(await boardOf(path)).toBe(first);
+      expect(await boardOf(`/b/${second}/`)).toBe(second);
+      expect(await boardOf(`/b/${second}/settings`)).toBe(second);
+      // No board to ask for: the page finds out what is wrong from the list.
+      expect(await boardOf("/b/zzzzzzzz/")).toBe("");
+      await server.close();
+    });
   });
 });

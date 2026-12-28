@@ -40,7 +40,7 @@ import {
   shell,
 } from "electron";
 import { TRAY_ICON_STYLES, readPrefs, writePrefs, type DesktopPrefs, type TrayIconStyle } from "./desktopPrefs.ts";
-import { checkCortexAddress, cortexSignedIn, reachCortex, readBoards, type ServerFetch } from "./boardServers.ts";
+import { askCortex, checkCortexAddress, cortexSignedIn, readBoards, type ServerFetch } from "./boardServers.ts";
 import {
   boardPageUrl,
   choiceOfUrl,
@@ -689,23 +689,17 @@ async function loadShown(): Promise<void> {
   const cortexUrl = prefs.cortexUrl;
   const pages = cortexPages();
   if (!cortexUrl || !pages) return;
-  const reach = await reachCortex(cortexUrl, plainFetch);
+  const asked = await askCortex(cortexUrl, cortexFetch, plainFetch);
   if (load !== loads) return;
-  if (!reach.ok) {
-    boardList = emptyList("unreachable", reach.error);
-    showShellPage({ kind: "unreachable", cortexUrl, error: reach.error, canChoose });
+  if (asked.state === "unreachable") {
+    boardList = emptyList("unreachable", asked.error);
+    showShellPage({ kind: "unreachable", cortexUrl, error: asked.error, canChoose });
     return;
   }
   startLog.reached("server");
-  const signedIn = await cortexSignedIn(cortexUrl, cortexFetch);
-  if (load !== loads) return;
-  if (signedIn === "no") {
+  if (asked.state === "signed-out") {
     showShellPage({ kind: "sign-in", cortexUrl, status: signIn.status, error: signIn.error, canChoose });
     void refreshBoards();
-    return;
-  }
-  if (signedIn === "unreachable") {
-    showShellPage({ kind: "unreachable", cortexUrl, error: null, canChoose });
     return;
   }
   startLog.reached("signed-in");
