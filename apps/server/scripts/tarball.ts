@@ -21,6 +21,7 @@ import {
   serverReleaseName,
   type ServerPlatform,
 } from "../../../packages/contracts/src/fleet/runnerInstall.ts";
+import { RESTART_EXIT_CODE, TRIAL_FILE, TRIAL_START, TRIAL_STARTS } from "../src/updates/trial.ts";
 
 /** The licences of the packages in the bundle, which esbuild puts beside it. */
 const LEGAL_FILE = "server.mjs.LEGAL.txt";
@@ -35,12 +36,39 @@ const NODE_SHA256: Record<ServerPlatform, string> = {
   "darwin-arm64": "ff6e17d4874b76d272212b908cc020d6e815fba5a6c7eaaa06add725840307fd",
 };
 
+/** Names the trial's file to `TRIAL_GUARD`, which takes it out again: nothing the server starts gets it. */
+const TRIAL_ENV = brandEnv("TRIAL");
+
+/**
+ * Loaded before any of a server on trial. The service isn't started again after an exit that says all is well, so one
+ * nobody asked for says otherwise while the trial goes on, wherever the new version came to its end.
+ */
+const TRIAL_GUARD = `
+import { existsSync } from "node:fs";
+const trial = process.env.${TRIAL_ENV};
+delete process.env.${TRIAL_ENV};
+let stopping = false;
+if (trial) {
+  for (const signal of ["SIGTERM", "SIGINT"]) {
+    process.on(signal, () => {
+      stopping = true;
+      if (process.listenerCount(signal) === 1) process.exit(0);
+    });
+  }
+  process.on("exit", (code) => {
+    if (code === 0 && !stopping && existsSync(trial)) process.exitCode = ${RESTART_EXIT_CODE};
+  });
+}`;
+
 /**
  * `bin/<id>-server`: runs the bundled server on the bundled Node. It follows a symlink to itself (one in
  * `~/.local/bin`, say) to find `lib/`, and passes the path it was started by to the server as `<ID>_LAUNCHER`, so a
  * service installed through a stable symlink keeps pointing at it when the release behind it changes.
+ *
+ * It is also what brings the version before back when a new one can't start or hangs (ADR 0057), as it needs nothing of
+ * the new one to work. Both releases have to agree on how, see `src/updates/trial.ts`. The options are a test's.
  */
-export function launcherScript(): string {
+export function launcherScript({ everySeconds = 5, looks = 180 } = {}): string {
   const launcherEnv = brandEnv("LAUNCHER");
   return `#!/bin/sh
 # Starts the ${BRAND.name} server on the Node runtime shipped beside it.
@@ -63,7 +91,40 @@ export ${launcherEnv}
 # node:sqlite prints an experimental warning on every start.
 NODE_NO_WARNINGS="\${NODE_NO_WARNINGS:-1}"
 export NODE_NO_WARNINGS
-exec "$lib/node" ${SERVER_NODE_FLAGS.join(" ")} "$lib/server.mjs" "$@"
+guard=""
+if [ "$1" = "--service" ]; then
+  # A new version on trial after Cortex's update (${TRIAL_FILE}: the old release, the new one, a line for each start).
+  # It may never get as far as deciding that it doesn't work, so that is counted and timed here.
+  release="$(cd "$lib/.." && pwd -P)"
+  releases="$(dirname "$release")"
+  trial="$(dirname "$releases")/${TRIAL_FILE}"
+  if [ -f "$trial" ] && [ "$(sed -n 2p "$trial")" = "$(basename "$release")" ]; then
+    old="$releases/$(sed -n 1p "$trial")/bin/${LAUNCHER_NAME}"
+    if [ -x "$old" ]; then
+      starts="$(grep -c "^${TRIAL_START}$" "$trial" || :)"
+      # One that can't be counted would go on for ever.
+      if [ "$starts" -ge ${TRIAL_STARTS} ] || ! echo ${TRIAL_START} >>"$trial"; then
+        echo "[update] this version didn't start; starting the one before" >&2
+        exec "$old" "$@"
+      fi
+      ${TRIAL_ENV}="$trial"
+      export ${TRIAL_ENV}
+      guard="--import=data:text/javascript,${encodeURIComponent(TRIAL_GUARD)}"
+      # exec keeps the process id, so this ends the server when it hangs before the trial is over.
+      (
+        (
+          look=0
+          while [ -f "$trial" ] && kill -0 $$; do
+            [ "$look" -lt ${looks} ] || kill -9 $$
+            look=$((look + 1))
+            sleep ${everySeconds}
+          done
+        ) </dev/null >/dev/null 2>&1 &
+      )
+    fi
+  fi
+fi
+exec "$lib/node" ${SERVER_NODE_FLAGS.join(" ")} \${guard:+"$guard"} "$lib/server.mjs" "$@"
 `;
 }
 

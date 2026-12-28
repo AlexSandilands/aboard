@@ -10,7 +10,7 @@ import { isNamedTarget, type TaskTarget } from "../delivery.ts";
 /**
  * `not-taking-work`: Takes new work is No for it. `offline`: not connected. `update`: too old. `not-set-up`: no folder for the project. `signed-out`: no agent works
  * there. `t3`: T3 Code, the only provider in use, can't start threads there. `no-provider`: the board uses none, so no
- * machine can start anything.
+ * machine can start anything. `updating`: Cortex is about to update itself, and the machine is in its process.
  */
 export type MachineWaitReason =
   | "not-taking-work"
@@ -19,7 +19,8 @@ export type MachineWaitReason =
   | "not-set-up"
   | "signed-out"
   | "t3"
-  | "no-provider";
+  | "no-provider"
+  | "updating";
 
 export interface MachineWait {
   reason: MachineWaitReason;
@@ -31,7 +32,7 @@ export type WaitMachine = Pick<
   Machine,
   "name" | "connection" | "logins" | "t3" | "readiness" | "runsSail" | "projectsSetUp"
 > &
-  Partial<Pick<Machine, "takesWork" | "id" | "knowsTargetBranches">>;
+  Partial<Pick<Machine, "takesWork" | "id" | "knowsTargetBranches" | "heldForUpdate">>;
 
 /** What machineWait reads of a project. */
 export interface WaitProject {
@@ -48,6 +49,10 @@ export const otherMachinesFolder = (title: string): string =>
 /** Why a machine from before target branches gets no work on a task that has one: it would start it from the default. */
 export const needsUpdateForTarget = (name: string, branch: string | null): string =>
   `${name} needs an update first: it doesn't know target branches, so it could start work for ${branch} from the wrong branch`;
+
+/** Why this computer starts nothing while Cortex waits to update itself (ADR 0057). */
+export const heldForUpdateReason = (name: string): string =>
+  `${name} starts nothing new until Cortex has updated itself`;
 
 /**
  * Why `machine` can't start a task now, or null when it can. With `project`, also whether that project has a folder
@@ -85,6 +90,8 @@ export function machineWait(
   if (project?.repository && machine.projectsSetUp && !machine.projectsSetUp.includes(project.id)) {
     return { reason: "not-set-up", detail: `${project.title} isn't set up on ${name}` };
   }
+  // Before what only an agent needs: work without one leaves those reasons out, and must still wait for the update.
+  if (machine.heldForUpdate) return { reason: "updating", detail: heldForUpdateReason(name) };
   // Every run would fail on it: the machine goes by the board's providers, not by what is installed there.
   if (providersInUse?.length === 0) {
     return { reason: "no-provider", detail: "No provider is switched on in Settings → Providers" };

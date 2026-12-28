@@ -28,6 +28,17 @@ describe("why a machine can't take a task now", () => {
     expect(reasonOf({ takesWork: "picked" })).toBeNull();
   });
 
+  it("says that Cortex is about to update before what only an agent needs, which other work doesn't wait for", () => {
+    expect(reasonOf({ heldForUpdate: true })).toBe("updating");
+    expect(reasonOf({ heldForUpdate: true, projectsSetUp: [] })).toBe("not-set-up");
+    const loggedOut = [{ name: "claude" as const, state: "logged-out" as const, detail: null }];
+    expect(reasonOf({ heldForUpdate: true, logins: loggedOut })).toBe("updating");
+    for (const inUse of [[], ["t3-code"]] satisfies ProviderId[][]) {
+      const machine = { ...engine, heldForUpdate: true, logins: loggedOut };
+      expect(machineWait(machine, app, inUse)?.reason).toBe("updating");
+    }
+  });
+
   it("names what is missing, its connection first", () => {
     const out = { logins: [{ name: "claude" as const, state: "logged-out" as const, detail: null }] };
     expect(reasonOf({ connection: "unreachable", ...out, projectsSetUp: [] })).toBe("offline");

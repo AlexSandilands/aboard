@@ -549,7 +549,7 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "server.updates.version",
     "Version",
     "Cortex's version, whether a newer one is out, its release notes and how to update.",
-    ["update", "upgrade", "new version", "release notes", "docker", "railway", "pre-release"],
+    ["update", "update now", "upgrade", "new version", "release notes", "docker", "railway", "pre-release"],
   ),
   draft(
     "server.updates.check",

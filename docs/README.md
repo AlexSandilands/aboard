@@ -158,6 +158,7 @@ files under each app.
 - [0054 A task can run on some machines, or on any but some](decisions/0054-a-task-can-run-on-some-machines-or-on-any-but-some.md)
 - [0055 PR reviewers read everything, but not strangers' comments](decisions/0055-pr-reviewers-read-everything-but-strangers-comments.md)
 - [0056 An agent on a machine may pass on the owner's yes, where the owner switched it on](decisions/0056-an-agent-on-a-machine-may-pass-on-the-owners-yes.md)
+- [0057 Cortex updates itself as a service, and comes back by itself when the new version doesn't start](decisions/0057-cortex-updates-itself-and-comes-back-by-itself.md)
 
 ### Reference
 

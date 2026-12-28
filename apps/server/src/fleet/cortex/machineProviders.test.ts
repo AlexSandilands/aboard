@@ -267,6 +267,32 @@ describe("the settings Ask on Cortex", () => {
     expect(net.sent.some((r) => r.path.endsWith("/fleet/jobs"))).toBe(true);
   });
 
+  it("starts nothing on a machine that waits for Cortex to update itself, named or not", async () => {
+    const { board, machine, net } = await pair();
+    const held = vi.spyOn(board.services.fleet, "heldForUpdate").mockReturnValue(true);
+    net.sent.length = 0;
+    const ask = (input: Parameters<typeof board.integrations.machineProviders.askSettings>[0]) =>
+      board.integrations.machineProviders.askSettings(input);
+    const error = "engine starts nothing new until Cortex has updated itself.";
+    expect(await ask(question)).toEqual({ ok: false, error });
+    expect(await ask({ ...question, machineId: machine.id })).toEqual({ ok: false, error });
+    expect(net.sent).toEqual([]);
+    held.mockReturnValue(false);
+    expect(await ask(question)).toEqual({ ok: false, error: "Claude Code is not available in tests" });
+  });
+
+  it("goes to another machine than one that waits for Cortex to update itself", async () => {
+    const { board, machine } = await pair();
+    const other = board.services.fleet.add({
+      instanceId: "forge-1",
+      name: "forge",
+      routes: [{ kind: "socket", deviceId: "d" }],
+    });
+    vi.spyOn(board.services.fleet, "heldForUpdate").mockImplementation((id) => id === machine.id);
+    const answer = await board.integrations.machineProviders.askSettings(question);
+    expect(answer).toMatchObject({ ok: false, error: expect.stringContaining(other.name) });
+  });
+
   it("says so when no machine is connected", async () => {
     const { board, machine } = await pair();
     board.services.disconnects.disconnected(machine.id);

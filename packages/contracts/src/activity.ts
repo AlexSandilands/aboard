@@ -38,6 +38,7 @@ export type ActivityThread = z.infer<typeof ActivityThread>;
 
 export const ACTIVITY_READ_OPERATION = defineMachineOperation({
   id: "activity.read",
+  whileUpdating: true,
   scopes: ["project"],
   args: z.object({
     /**

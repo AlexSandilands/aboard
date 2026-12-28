@@ -57,6 +57,7 @@ import {
   isNamedTarget,
   needsUpdateForTarget,
   taskTarget,
+  heldForUpdateReason,
 } from "@repo/contracts";
 import type { z } from "zod";
 import { effectiveRunner, notingHeadless, readRunnerOptions } from "../../sail/runnerOptions.ts";
@@ -206,7 +207,8 @@ export interface RemoteWork {
    * Runs one of the machine's operations, for no task (docs/features/fleet.md#jobs-without-a-task): in the
    * machine user's home, or in its checkout of a project. Checks the machine can and the arguments first, then reads
    * the job to its end and answers its result. Throws an AppError saying so for a machine too old for it, one that
-   * hasn't answered yet, a project it has no checkout of, a timeout and a cancel (`opts.signal`).
+   * hasn't answered yet, one that waits for Cortex to update itself (unless `spec.whileUpdating`), a project it has no
+   * checkout of, a timeout and a cancel (`opts.signal`).
    */
   taskless<Args extends z.ZodType>(
     machineId: string,
@@ -215,6 +217,8 @@ export interface RemoteWork {
     args: z.input<Args>,
     opts?: TasklessOptions,
   ): Promise<unknown>;
+  /** How many of those are going on a machine that are for no task, the ones still on their way to it too. */
+  tasklessNow(machineId: string): number;
   /** The task as a job to the machine carries it, its project named as the machine finds its folder (ADR 0042). */
   carried(taskId: string, machineId: string): Promise<CarriedTask>;
   /**
@@ -731,7 +735,36 @@ export function createRemoteWork(deps: {
   const jobId = (kind: MachineJobKind | MachineProjectJobKind | typeof MACHINE_OPERATION_KIND) =>
     `${kind}-${crypto.randomUUID()}`;
 
+  /** What starts there now would be cut off halfway: this computer starts nothing until Cortex has updated (ADR 0057). */
+  const notUpdating = (machine: { id: string; name: string }): void => {
+    if (services().fleet.heldForUpdate(machine.id)) throw new AppError("CONFLICT", heldForUpdateReason(machine.name));
+  };
+
+  /** By machine, the jobs for no task from the moment they were let through, which the machine may not know of yet. */
+  const tasklessGoing = new Map<string, number>();
+
   const taskless: RemoteWork["taskless"] = async (machineId, target, spec, args, opts = {}) => {
+    // A task's review was let through, and is counted, where the review began.
+    const counted = !opts.taskId;
+    if (counted && !spec.whileUpdating) {
+      notUpdating({ id: machineId, name: services().fleet.get(machineId).name });
+    }
+    const add = (n: number) => tasklessGoing.set(machineId, (tasklessGoing.get(machineId) ?? 0) + n);
+    if (counted) add(1);
+    try {
+      return await sendTaskless(machineId, target, spec, args, opts);
+    } finally {
+      if (counted) add(-1);
+    }
+  };
+
+  const sendTaskless = async <Args extends z.ZodType>(
+    machineId: string,
+    target: MachineOperationTarget,
+    spec: MachineOperationSpec<Args>,
+    args: z.input<Args>,
+    opts: TasklessOptions,
+  ): Promise<unknown> => {
     const machine = { id: machineId, name: services().fleet.get(machineId).name };
     const can = deps.fleet.can(machineId, "tasklessJobs");
     if (can !== true) {
@@ -1352,6 +1385,7 @@ export function createRemoteWork(deps: {
       if (!machine) return null;
       return (async () => {
         const starts = request.op === "start" || request.op === "launch" || request.op === "message";
+        if (starts && request.op !== "message") notUpdating(machine);
         if (starts) notMoving(taskId, machine);
         const bound = starts ? userStart(machine, taskId) : null;
         // A machine keeps no copy (ADR 0042): the task goes with the request, and a thread started is linked here.
@@ -1387,15 +1421,17 @@ export function createRemoteWork(deps: {
         return answer;
       })();
     },
-    t3Before: (machine, request) =>
-      askNow(
+    t3Before: async (machine, request) => {
+      notUpdating(machine);
+      return askNow(
         machine,
         "launchHandOver",
         "start a T3 Code thread for a task it doesn't hold yet",
         FLEET_T3_PATH,
         { ...request, ...folderTarget(services().projects.get(request.projectId), machine.id) },
         `${machine.name} can't be reached`,
-      ),
+      );
+    },
     t3Catalog: async (machine) =>
       T3ModelCatalog.parse(
         await askNow(
@@ -1411,6 +1447,7 @@ export function createRemoteWork(deps: {
       const machine = holderOf(taskId);
       if (!machine) return null;
       return (async () => {
+        notUpdating(machine);
         notMoving(taskId, machine);
         const bound = userStart(machine, taskId);
         const carried = await carriedToStart(machine, taskId);
@@ -1458,6 +1495,7 @@ export function createRemoteWork(deps: {
         );
       }
       // Reopening resumes an ended session: a start like any other the user asks for.
+      notUpdating(machine);
       notMoving(taskId, machine);
       const bound = userStart(machine, taskId);
       const carried = await carriedOf(machine, taskId);
@@ -1491,6 +1529,7 @@ export function createRemoteWork(deps: {
     shell: (request) => command<ShellResult>("shell", request),
     script: (request) => command<ScriptResult>("script", request),
     taskless,
+    tasklessNow: (machineId) => tasklessGoing.get(machineId) ?? 0,
     carried: (taskId, machineId) =>
       carriedToStart({ id: machineId, name: services().fleet.get(machineId).name }, taskId),
     async codeState(taskId) {

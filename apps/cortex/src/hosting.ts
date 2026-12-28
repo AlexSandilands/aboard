@@ -27,6 +27,16 @@ const DATA_DIR = "/data";
 /** A variable's value, or undefined when it is unset or blank, as Compose and Railway leave one nobody filled in. */
 const read = (env: Env, name: string): string | undefined => env[name]?.trim() || undefined;
 
+/** The service's page on Railway, by the ids it gives every deployment: where the owner updates it. */
+function railwayPage(env: Env): string | undefined {
+  const [project, service, environment] = ["PROJECT", "SERVICE", "ENVIRONMENT"].map((of) =>
+    read(env, `RAILWAY_${of}_ID`),
+  );
+  if (!project || !service || !environment) return undefined;
+  const ids = [project, service, environment].map(encodeURIComponent);
+  return `https://railway.com/project/${ids[0]}/service/${ids[1]}?environmentId=${ids[2]}`;
+}
+
 /**
  * The server's environment in the image: its data on the volume, listening beyond the container, and on Railway what
  * Railway already says (its proxy, the port it calls and the public address). Anything set by hand wins.
@@ -40,6 +50,7 @@ export function serverEnv(env: Env): Env {
     PROXY: read(env, "RAILWAY_PROJECT_ID") && "railway",
     // How it is updated (docs/features/cortex.md#new-versions).
     RUN_BY: read(env, "RAILWAY_PROJECT_ID") ? "railway" : "docker",
+    HOST_PAGE: railwayPage(env),
     // Not beside a redirect URL set by hand, which may name another address of the server, and gives it its own. No
     // redirect URL by default: WorkOS's comes from this address, and one of Railway's own would refuse a `PUBLIC_URL`
     // set by hand for a domain of the user's.

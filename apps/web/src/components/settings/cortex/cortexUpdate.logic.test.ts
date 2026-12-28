@@ -1,7 +1,14 @@
 import type { CortexRunBy, CortexUpdate, DesktopUpdateState } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { updateStatusView } from "~/components/desktop/desktopUpdate.logic";
-import { appUpdateOffer, cortexUpdateView, updateSteps } from "./cortexUpdate.logic";
+import {
+  appUpdateOffer,
+  cortexUpdateView,
+  pageIsOld,
+  updateOutcomeView,
+  updateProgressView,
+  updateSteps,
+} from "./cortexUpdate.logic";
 
 const NOW = Date.parse("2026-12-27T12:00:00Z");
 const release = (version: string) => ({
@@ -16,6 +23,10 @@ const update = (over: Partial<CortexUpdate> = {}): CortexUpdate => ({
   checkedAt: "2026-12-27T09:00:00Z",
   release: release("1.5.0"),
   installCommand: null,
+  updatesItself: false,
+  progress: null,
+  outcome: null,
+  hostUrl: null,
   ...over,
 });
 const view = (over: Partial<CortexUpdate>, { on = true, checking = false } = {}) => {
@@ -126,4 +137,65 @@ describe("appUpdateOffer", () => {
     }
     expect(appUpdateOffer(app({ mode: "disabled" }))).toBeNull();
   });
+});
+
+describe("updateProgressView", () => {
+  const at = (state: "downloading" | "waiting" | "restarting", waitingFor: string[] = [], away = false) =>
+    updateProgressView(update({ progress: { state, version: "1.5.0", waitingFor } }), away)!;
+
+  it("names what it waits for, and can be cancelled until it restarts", () => {
+    expect(updateProgressView(update(), true)).toBeNull();
+    expect(at("downloading")).toMatchObject({ title: "Downloading v1.5.0…", canCancel: true });
+    expect(at("waiting", ["#1 One"])).toMatchObject({ title: "Waiting for 1 run to end", waitingFor: ["#1 One"] });
+    expect(at("waiting", ["#1 One", "#2 Two"])).toMatchObject({ title: "Waiting for 2 runs to end", canCancel: true });
+    expect(at("waiting").title).toBe("Installing v1.5.0…");
+    expect(at("restarting")).toMatchObject({ title: "Restarting with v1.5.0…", canCancel: false });
+  });
+
+  it("takes a server that doesn't answer for the restart, whatever it said last", () => {
+    expect(at("waiting", ["#1 One"], true)).toEqual(at("restarting"));
+    expect(at("restarting").text).toContain("v1.4.2 comes back");
+  });
+});
+
+describe("updateOutcomeView", () => {
+  const outcome = {
+    result: "failed" as const,
+    from: "1.4.2",
+    to: "1.5.0",
+    at: "2026-12-24T12:00:00Z",
+    why: "it broke",
+    cameBack: true,
+  };
+  it("says what runs now and why, until it is tried again", () => {
+    expect(updateOutcomeView(update(), NOW)).toBeNull();
+    expect(updateOutcomeView(update({ outcome }), NOW)).toEqual({
+      tone: "error",
+      title: "The update to v1.5.0 didn't work. v1.4.2 is back, with your data from before it.",
+      text: "It broke",
+    });
+    const early = updateOutcomeView(update({ outcome: { ...outcome, cameBack: false } }), NOW);
+    expect(early?.title).toContain("Nothing has changed");
+    const without = updateOutcomeView(update({ outcome: { ...outcome, dataLeft: true } }), NOW);
+    expect(without?.title).toContain("v1.4.2 is back, but not your data from before it.");
+  });
+
+  it("says for a day that one worked", () => {
+    const done = { ...outcome, result: "done" as const, why: null, cameBack: false };
+    expect(updateOutcomeView(update({ outcome: done }), NOW)).toBeNull();
+    const now = { ...done, at: "2026-12-27T11:00:00Z" };
+    expect(updateOutcomeView(update({ outcome: now }), NOW)?.title).toBe("Updated from v1.4.2 to v1.5.0.");
+  });
+});
+
+it("knows a page that was open through an update, but not one built from source", () => {
+  expect(pageIsOld(update({ version: "1.5.0" }), "1.4.2")).toBe(true);
+  expect(pageIsOld(update({ version: "1.5.0" }), "1.5.0")).toBe(false);
+  expect(pageIsOld(update({ version: "1.5.0" }), "0.0.0")).toBe(false);
+});
+
+it("links to the service on Railway when it is known", () => {
+  const railway = { runBy: "railway" as const, hostUrl: "https://railway.com/project/p/service/s" };
+  expect(updateSteps(update(railway))[0]?.link?.href).toBe(railway.hostUrl);
+  expect(updateSteps(update({ ...railway, hostUrl: null }))[0]).not.toHaveProperty("link");
 });

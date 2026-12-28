@@ -68,6 +68,7 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   trust: "ask",
   passesOnYes: false,
   thisComputer: false,
+  heldForUpdate: false,
   ...over,
 });
 

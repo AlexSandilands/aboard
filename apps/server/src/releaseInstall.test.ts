@@ -1,0 +1,108 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { BRAND, SERVER_CHECKSUMS, SERVER_LAUNCHER_NAME, brandEnv, serverReleaseName } from "@repo/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { releaseInstall } from "./releaseInstall.ts";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const OLD = "1.0.0";
+const NEW = "1.1.0";
+const nameOf = (version: string) => serverReleaseName(version, "linux-x64");
+
+/** An install on `OLD`, and a release `NEW` to download whose launcher is `script`. */
+function installed(script: string, probeMs?: number) {
+  const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-install-`));
+  dirs.push(dir);
+  const root = join(dir, "share");
+  const release = (at: string, text: string) => {
+    mkdirSync(join(at, "bin"), { recursive: true });
+    writeFileSync(join(at, "bin", SERVER_LAUNCHER_NAME), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
+  };
+  release(join(root, "releases", nameOf(OLD)), `echo ${OLD}`);
+  symlinkSync(join("releases", nameOf(OLD)), join(root, "current"));
+
+  const published = join(dir, "published");
+  const pid = join(dir, "pid");
+  const publish = (text: string) => {
+    rmSync(published, { recursive: true, force: true });
+    release(join(published, nameOf(NEW)), text.replaceAll("$PID_FILE", pid));
+    const tarball = join(published, `${nameOf(NEW)}.tar.gz`);
+    spawnSync("tar", ["-czf", tarball, "-C", published, nameOf(NEW)]);
+    const sum = createHash("sha256").update(readFileSync(tarball)).digest("hex");
+    writeFileSync(join(published, SERVER_CHECKSUMS), `${sum}  ${nameOf(NEW)}.tar.gz\n`);
+  };
+  publish(script);
+  const install = releaseInstall({
+    env: {
+      [brandEnv("LAUNCHER")]: join(root, "current", "bin", SERVER_LAUNCHER_NAME),
+      [brandEnv("SERVICE")]: "1",
+      [brandEnv("RELEASE_URL")]: pathToFileURL(published).href,
+    },
+    platform: "linux",
+    arch: "x64",
+    log: { warn() {} },
+    ...(probeMs ? { probeMs } : {}),
+  })!;
+  const started = () => existsSync(pid) && readFileSync(pid, "utf8").endsWith("\n");
+  const alive = () => {
+    try {
+      process.kill(Number(readFileSync(pid, "utf8")), 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return { install, publish, started, alive, here: () => existsSync(join(root, "releases", nameOf(NEW))) };
+}
+
+/** One that says nothing, with a program of its own that would go on after it. */
+const HANGS = "sleep 60 & echo $! > $PID_FILE; wait";
+
+describe.skipIf(process.platform === "win32")("putting a release in place", () => {
+  it("downloads, checks and tries it", async () => {
+    const { install, here } = installed(`echo ${NEW}`);
+    await install.fetch(NEW);
+    expect(here()).toBe(true);
+  });
+
+  it("gives up on a release that never says its version, ends all it started and removes it", async () => {
+    const { install, publish, started, alive, here } = installed(HANGS, 1_000);
+    await expect(install.fetch(NEW)).rejects.toThrow("didn't answer in 1 seconds");
+    expect(started()).toBe(true);
+    await vi.waitFor(() => expect(alive()).toBe(false));
+    expect(here()).toBe(false);
+    publish(`echo ${NEW}`);
+    await install.fetch(NEW);
+    expect(here()).toBe(true);
+  });
+
+  it("ends what it runs when it is cancelled, before another try begins on the same release", async () => {
+    // Hangs the first time it is run only.
+    const { install, started, alive, here } = installed(`[ ! -f $PID_FILE ] || exec echo ${NEW}; ${HANGS}`);
+    const cancel = new AbortController();
+    const first = install.fetch(NEW, cancel.signal).catch((error: Error) => error.message);
+    await vi.waitFor(() => expect(started()).toBe(true), { timeout: 10_000 });
+    cancel.abort();
+    let over = false;
+    const again = install.fetch(NEW).then(() => (over = true));
+    expect(await first).toContain("cancelled");
+    expect(over).toBe(false);
+    await again;
+    expect(alive()).toBe(false);
+    expect(here()).toBe(true);
+  });
+
+  it("starts nothing for one that was cancelled before its turn", async () => {
+    const { install, here } = installed(`echo ${NEW}`);
+    await expect(install.fetch(NEW, AbortSignal.abort(new Error("cancelled")))).rejects.toThrow("cancelled");
+    expect(here()).toBe(false);
+  });
+});

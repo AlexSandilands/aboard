@@ -30,6 +30,8 @@ import { defaultRunGit } from "../integrations/backup/backup.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { createSharedGitLogins } from "../integrations/index.ts";
 import { createUpdateCheck, type UpdateCheck } from "../integrations/updateCheck.ts";
+import type { CortexUpdateHere } from "../server.ts";
+import { createCortexUpdater, workOn, type CortexUpdater } from "../updates/updater.ts";
 import { newPriceList } from "../integrations/usage/modelPrices.ts";
 import { logInfo, messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
@@ -92,6 +94,10 @@ export interface BoardHostDeps {
   ownRunner?: () => string | null;
   /** A Cortex's: the id of the credential this computer's runner connects with (services/machines/machineTrust.ts). */
   ownRunnerDevice?: () => string | null;
+  /** A Cortex's, in a background service that can put a release in place: how it updates itself (ADR 0057). */
+  updateHere?: CortexUpdateHere | null;
+  /** How much of the work of this computer's runner is going. */
+  workHere?: () => number;
 }
 
 export interface BoardHost extends Boards {
@@ -126,6 +132,8 @@ export interface BoardHost extends Boards {
   backup: CortexBackup | null;
   /** A Cortex's: whether a newer version of it is out. */
   updates: UpdateCheck | null;
+  /** A Cortex's: its update of itself, where it can. */
+  updater: CortexUpdater | null;
 }
 
 /**
@@ -323,6 +331,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
 
   const machineBoards = (): MachineBoard[] => running().map(({ record, ctx }) => ({ id: record.id, ctx }));
   const machines = createSharedMachines({
+    pollers: config.pollers,
     store,
     running: machineBoards,
     boards: () => host,
@@ -448,6 +457,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     bringing: () => host.bringing,
     backup: () => host.backup,
     updates: () => host.updates,
+    updater: () => host.updater,
     used() {
       const now = Date.now();
       if (now - (usedAt.get(id) ?? 0) < USED_EVERY_MS || store.boards.get(id)?.archivedAt !== null) return;
@@ -512,11 +522,15 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     runtime.stop = null;
     runtime.ctx = null;
     ctx.bus.end();
-    if (!later) return ctx.db.close();
+    const end = () => {
+      ctx.bus.close();
+      ctx.db.close();
+    };
+    if (!later) return end();
     const close = () => {
       clearTimeout(timer);
       closing.delete(close);
-      ctx.db.close();
+      end();
     };
     const timer = setTimeout(close, CLOSE_AFTER_MS).unref();
     closing.add(close);
@@ -909,6 +923,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     bringing: null,
     backup: null,
     updates: null,
+    updater: null,
     projectMoves: null as unknown as ProjectMoves,
     store,
     config,
@@ -1137,6 +1152,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         copies?.start();
         host.backup?.start();
         host.updates?.start();
+        host.updater?.start();
       }
       host.serverMoves?.start();
       const bringing = host.bringing;
@@ -1154,12 +1170,14 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       host.serverMoves?.close();
       host.backup?.stop();
       host.updates?.stop();
+      host.updater?.stop();
       clearInterval(sweepTimer);
       copies?.stop();
       mirror.flush();
       for (const close of closing) close();
       for (const runtime of runtimes.values()) shut(runtime);
       machines.connections.close();
+      mirror.stop();
       store.close();
     },
   };
@@ -1196,6 +1214,58 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       log,
       ...(overrides?.appVersion ? { version: overrides.appVersion } : {}),
     });
+    const ownMachine = (): string | null => {
+      const instanceId = deps.ownRunner?.();
+      return instanceId ? (store.machines.byInstance(instanceId)?.id ?? null) : null;
+    };
+    host.updater = createCortexUpdater({
+      here: deps.updateHere ?? null,
+      hold: (on) => machines.holdForUpdate(on ? ownMachine() : null),
+      running: () => {
+        const boards = host.readable().filter((board) => !board.archived);
+        const lines = boards.flatMap((b) => workOn(b.ctx, ownMachine(), boards.length > 1 ? b.name : null));
+        // What no board shows as a run: a look at a folder, a provider asked for its models.
+        // One on its way there counts too: that computer doesn't know of it yet.
+        const machine = ownMachine();
+        const going = boards.map((b) => (machine ? b.ctx.integrations.remoteWork.tasklessNow(machine) : 0));
+        const others = Math.max(
+          (deps.workHere?.() ?? 0) - lines.length,
+          going.reduce((sum, n) => sum + n, 0),
+        );
+        return others > 0 ? [...lines, `${others} other short ${others === 1 ? "job" : "jobs"}`] : lines;
+      },
+      refusal: () =>
+        host.serverMoves?.leaving() || host.serverMoves?.receiver.waiting()
+          ? "The server is moving to or from another host. Finish that first."
+          : host.bringing?.underWay()
+            ? "Boards are being brought in. Wait until that has finished."
+            : null,
+      tell: ({ from, to, why, cameBack, dataLeft, at }) => {
+        const board = host.readable().find((b) => b.id === host.defaultId());
+        if (!board || board.archived) return false;
+        try {
+          board.ctx.services.notifications.notify({
+            kind: "cortex_update",
+            title: `Cortex is still on ${from}`,
+            body:
+              `The update to ${to} didn't work: ${why}. ` +
+              (!cameBack
+                ? "Nothing has changed."
+                : dataLeft
+                  ? `${from} is back, but not your data from before the update.`
+                  : `${from} and your data from before the update are back.`),
+            dedupeKey: `cortex_update:${to}:${at}`,
+          });
+          return true;
+        } catch (error) {
+          log.warn(`[update] couldn't tell ${board.name} about the update that failed: ${messageOf(error)}`);
+          return false;
+        }
+      },
+      ...(overrides?.appVersion ? { version: overrides.appVersion } : {}),
+      now,
+      log,
+    });
   }
   host.projectMoves = createProjectMoves(host, {
     log,
@@ -1209,6 +1279,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     host.projectMoves.recover();
   } catch (error) {
     for (const runtime of runtimes.values()) shut(runtime);
+    mirror.stop();
     store.close();
     throw error;
   }

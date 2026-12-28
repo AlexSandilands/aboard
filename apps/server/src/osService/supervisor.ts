@@ -8,13 +8,14 @@ import {
   type ServiceSwitches,
 } from "@repo/contracts";
 import { listeningOn, type Config } from "../config.ts";
-import { unknownMigrations } from "../db/database.ts";
-import { SERVER_DB_FILE } from "../boards/onDisk.ts";
-import { serverDatabaseIsNewer } from "../db/serverDatabase.ts";
+import type { BoardSummary } from "../boards/types.ts";
+import { DataFolderInUseError, dataFolderInUse, dataIsNewer } from "../dataFolder.ts";
 import { messageOf } from "../integrations/util.ts";
 import { withLogPrefix } from "../logging.ts";
 import type { RunningServer, ServiceParts } from "../server.ts";
 import { runningServer } from "../serverFile.ts";
+import { noteTakenUp } from "../updates/copy.ts";
+import type { ServiceUpdate } from "../updates/service.ts";
 import { readSwitches, writeSwitches } from "./switches.ts";
 
 // The machine's background service (docs/features/fleet.md#the-service, ADR 0027): one process holding the runner and
@@ -25,14 +26,21 @@ import { readSwitches, writeSwitches } from "./switches.ts";
 const CHECK_MS = 2_000;
 /** How long a server that couldn't start waits for another try: its port may be the desktop app's for now. */
 const RETRY_MS = 15_000;
+/** A new version on trial goes back after this many failed starts of Cortex: one may only have met a busy port. */
+const TRIAL_TRIES = 3;
+const TRIAL_RETRY_MS = 5_000;
 
 export interface SupervisorDeps {
   runner: Config;
   /** This computer's Cortex. Read when it is first switched on, as that makes its data dir. */
   cortex: () => Config;
   start(config: Config, parts: ServiceParts): Promise<RunningServer>;
-  /** The runner has put a new release in place: the process has to start again. */
+  /** `current` points at another release (the runner's update, or Cortex's): the process has to start again. */
   onRestart: () => void;
+  /** How Cortex updates itself (ADR 0057); null where the service can't put a release in place. */
+  update?: ServiceUpdate | null;
+  /** How long a new version on trial waits between its tries. */
+  trialRetryMs?: number;
   checkMs?: number;
   retryMs?: number;
   log?: Pick<Console, "info" | "warn">;
@@ -59,10 +67,6 @@ const runsOf = ({ ctx, localRunner }: RunningServer): number =>
 const wanted = (switches: ServiceSwitches, part: ServicePart): boolean =>
   part === "runner" ? standaloneRunner(switches) : switches[part];
 
-/** Whether a newer version used the data in `homeDir` last. A board other than the first says so at its own address. */
-export const dataIsNewer = ({ dbPath, homeDir }: Pick<Config, "dbPath" | "homeDir">): boolean =>
-  unknownMigrations(dbPath).length > 0 || serverDatabaseIsNewer(join(homeDir, SERVER_DB_FILE));
-
 export function createSupervisor(deps: SupervisorDeps): Supervisor {
   const log = deps.log ?? console;
   const running: Record<ServicePart, RunningServer | null> = { runner: null, cortex: null };
@@ -74,8 +78,29 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   let closed = false;
   // One check at a time: starting or stopping a server takes longer than the interval.
   let queue: Promise<void> = Promise.resolve();
+  const update = deps.update ?? null;
+  /**
+   * What this start still has to do about an update: `settling` until it was asked, `trying` while this new version has yet
+   * to show that it works, `leaving` while the process ends for another release.
+   */
+  let updating: "settling" | "trying" | "leaving" | "no" = update ? "settling" : "no";
+  let failedTries = 0;
 
   const parts: ServiceParts = {
+    update: update && {
+      install: update.install,
+      shortOfRoom: update.shortOfRoom,
+      outcome: update.outcome,
+      told: update.told,
+      apply: (version) => enqueueUpdate(update, version),
+    },
+    opened: (boards) => {
+      if (updating === "trying") update!.checkBoards(boards.all());
+    },
+    onTrial: () => updating === "trying",
+    started: () => {
+      if (updating === "trying") update!.succeeded();
+    },
     runner: () => running.runner,
     cortexConfig: () => deps.cortex(),
     switchToCortex: () => {
@@ -107,31 +132,153 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       return;
     }
     try {
-      const config = part === "runner" ? deps.runner : deps.cortex();
-      // Two servers on one database would fight. The desktop app may be running its own here: this one takes over when
-      // it ends.
-      const other = await runningServer(config.homeDir);
-      if (other) throw new Error(`another one is running on its data dir, at ${other.url}`);
-      // The app updates by itself and this service by its runner, so the app may have left the data at a newer version.
-      if (part !== "runner" && dataIsNewer(config)) {
-        throw new Error(
-          "its data was last used by a newer version, which this one could damage. Update the service: run the " +
-            "install command again",
-        );
-      }
-      const started = await withLogPrefix(`[${part}]`, () => deps.start(config, parts));
-      running[part] = started;
-      said[part] = null;
-      if (part === "runner") started.onRestart(deps.onRestart);
-      if (part === "cortex") started.onServerMove(serverMoveHooks());
-      log.info(
-        `[service] the ${NAMES[part]} is listening on ${listeningOn(config, started.port)}  (data: ${config.homeDir})`,
-      );
+      await openPart(part);
     } catch (error) {
       retryAt[part] = Date.now() + (deps.retryMs ?? RETRY_MS);
       say(part, `the ${NAMES[part]} can't start yet: ${messageOf(error)}`);
     }
   }
+
+  async function openPart(part: ServicePart): Promise<void> {
+    const config = part === "runner" ? deps.runner : deps.cortex();
+    // Two servers on one database would fight. The desktop app may be running its own here: this one takes over when
+    // it ends.
+    const other = await runningServer(config.homeDir);
+    if (other) throw new DataFolderInUseError(`another one is running on its data dir, at ${other.url}`);
+    // The app updates by itself and this service by its runner, so the app may have left the data at a newer version.
+    if (part !== "runner" && dataIsNewer(config)) {
+      throw new Error(
+        "its data was last used by a newer version, which this one could damage. Update the service: run the " +
+          "install command again",
+      );
+    }
+    const started = await withLogPrefix(`[${part}]`, () => deps.start(config, parts));
+    running[part] = started;
+    said[part] = null;
+    if (part === "runner") started.onRestart(deps.onRestart);
+    if (part === "cortex") started.onServerMove(serverMoveHooks());
+    log.info(
+      `[service] the ${NAMES[part]} is listening on ${listeningOn(config, started.port)}  (data: ${config.homeDir})`,
+    );
+  }
+
+  /**
+   * An update that is under way as this process starts (ADR 0057), before anything opens the data: the way back, or this new
+   * version's trial, whether Cortex is switched on or not. True once the service can go on as ever. Never throws.
+   */
+  async function settleUpdate(): Promise<boolean> {
+    if (!update || updating === "no") return true;
+    if (updating === "leaving" || Date.now() < retryAt.cortex) return false;
+    try {
+      const under = updating === "settling" ? update.underWay() : null;
+      // Whatever the copy would replace, or the trial would run on, is another server's now.
+      if (under && (dataFolderInUse(under.cortex) || (await runningServer(under.cortex)))) update.leaveToOther();
+      // One of a version that doesn't say so itself. What it writes there is its own, and Cortex goes back without it.
+      else if (under?.putsBack && (await runningServer(under.runner))) noteTakenUp(under.runner);
+      if (updating === "settling") {
+        const next = update.atStart();
+        if (next === "leave") return leave();
+        updating = next === "try" ? "trying" : "no";
+        if (updating === "no") return true;
+        log.info("[service] trying the new version");
+      }
+    } catch (error) {
+      // Cortex isn't started on data that may be half put back.
+      retryAt.cortex = Date.now() + (deps.retryMs ?? RETRY_MS);
+      say("cortex", `the local Cortex can't start until its update is undone: ${messageOf(error)}`);
+      return false;
+    }
+    try {
+      await openPart("cortex");
+    } catch (error) {
+      if (error instanceof DataFolderInUseError) {
+        update.leaveToOther();
+        updating = "no";
+        return true;
+      }
+      failedTries += 1;
+      retryAt.cortex = Date.now() + (deps.trialRetryMs ?? TRIAL_RETRY_MS);
+      say("cortex", `the new version of the local Cortex didn't start: ${messageOf(error)}`);
+      if (failedTries < TRIAL_TRIES) {
+        try {
+          update.didntStart(messageOf(error));
+        } catch (cause) {
+          log.warn(`[service] couldn't write down why the new version didn't start: ${messageOf(cause)}`);
+        }
+        return false;
+      }
+      try {
+        update.goBack(messageOf(error));
+      } catch (cause) {
+        say("cortex", `the local Cortex can't go back to the version before: ${messageOf(cause)}`);
+        return false;
+      }
+      return leave();
+    }
+    updating = "no";
+    return true;
+  }
+
+  /** Throws, naming it, when a runner runs on this computer's runner folder that isn't in `cortex`. */
+  const requireNoRunner = async (home: string, cortex: RunningServer | null = null): Promise<void> => {
+    const own = cortex?.localRunner?.server()?.url;
+    const other = await runningServer(home);
+    // One too busy to answer has the folder all the same.
+    if (other ? other.url === own : own || !dataFolderInUse(home)) return;
+    throw new Error(
+      `another runner runs${other ? ` at ${other.url}` : ""} on this computer's runner folder (${home}), whose data an update copies ` +
+        "and may have to put back. Stop that one first",
+    );
+  };
+
+  const leave = (): false => {
+    updating = "leaving";
+    deps.onRestart();
+    return false;
+  };
+
+  /** Runs once no check does. Cortex has asked for it, and it stops first, so nothing it writes is missing from the copy. */
+  const enqueueUpdate = (here: ServiceUpdate, version: string): Promise<void> => {
+    // Settled as it begins: Cortex, which asked, is gone by the time it ends.
+    let begun!: () => void;
+    let refused!: (error: unknown) => void;
+    const asked = new Promise<void>((resolve, reject) => {
+      begun = resolve;
+      refused = reject;
+    });
+    const work = enqueue(async () => {
+      const cortex = running.cortex;
+      let boards: BoardSummary[];
+      try {
+        if (closed || updating !== "no" || !cortex?.boards) throw new Error("the service is stopping or starting");
+        await requireNoRunner(deps.runner.homeDir, cortex);
+        boards = cortex.boards.all();
+        here.begin(version, boards);
+      } catch (error) {
+        refused(error);
+        return;
+      }
+      begun();
+      updating = "leaving";
+      try {
+        await stopPart("cortex", true);
+        // Again, as one may have started since.
+        await requireNoRunner(deps.runner.homeDir);
+        await here.copyAndSwitch(boards);
+        deps.onRestart();
+      } catch (error) {
+        // Nothing has changed: this version goes on, and says at its start why it is still the one.
+        // Should that fail too, the next check goes by what was written down, as a start of the service does.
+        updating = "settling";
+        here.abandon(messageOf(error));
+        updating = "no";
+        retryAt.cortex = 0;
+        await startPart("cortex");
+      }
+    });
+    work.catch((error: unknown) => log.warn(`[service] the update couldn't be undone yet: ${messageOf(error)}`));
+    return asked;
+  };
 
   /**
    * A server move of the local Cortex (ADR 0043): it starts again to switch to the copy, and once the server moved away
@@ -168,7 +315,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
   }
 
   async function check(): Promise<void> {
-    if (closed) return;
+    if (closed || !(await settleUpdate())) return;
     const was = switches;
     switches = readFile();
     for (const part of PARTS) {

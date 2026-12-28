@@ -27,6 +27,7 @@ import {
   serverReleaseName,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
+import { systemdUnit } from "../src/osService/definitions.ts";
 
 // The install script run for real, against a folder standing in for the release. The "runner" in the tarball is a
 // stub that records how it was called, so nothing is installed on the machine running the tests.
@@ -58,7 +59,7 @@ function published(options: Release = {}) {
   writeFileSync(
     join(release, name, "bin", SERVER_LAUNCHER_NAME),
     // It says which version it is, as the real launcher does, without counting that as a call.
-    `#!/bin/sh\nif [ "$1" = --version ]; then echo ${version}; exit 0; fi\necho "$* bind=\${${bind}:-} path=$PATH" >> "$HOME/calls"\n` +
+    `#!/bin/sh\nif [ "$1" = --version ]; then echo ${version}; exit 0; fi\necho "$* bind=\${${bind}:-} path=$PATH self=$0" >> "$HOME/calls"\n` +
       // Joining is told apart from the service's install by the command, and checking from joining by its flag.
       `[ "$1" = ${JOIN_HERE_COMMAND} ] || exit 0\n[ "$2" = --check ] && exit ${options.check ?? 0}\nexit ${options.joins ?? 0}\n`,
     { mode: 0o755 },
@@ -71,18 +72,19 @@ function published(options: Release = {}) {
   writeFileSync(join(release, SERVER_CHECKSUMS), `${sum}  ${name}.tar.gz\n`);
   const home = join(dir, "home");
   mkdirSync(home);
+  const dataHome = { is: "" };
   const run = (...args: string[]) =>
     spawnSync("sh", ["-s", "--", "--version", version, "--base-url", pathToFileURL(release).href, ...args], {
       input: runnerInstallScript("1.0.0"),
       encoding: "utf8",
       // A login shell that adds to PATH, as the user's own would.
-      env: { HOME: home, PATH: process.env.PATH, SHELL: "/bin/sh", ENV: "", XDG_DATA_HOME: "" },
+      env: { HOME: home, PATH: process.env.PATH, SHELL: "/bin/sh", ENV: "", XDG_DATA_HOME: dataHome.is },
     });
   const root = join(home, ".local", "share", SERVER_LAUNCHER_NAME);
   const calls = () => (existsSync(join(home, "calls")) ? readFileSync(join(home, "calls"), "utf8") : "");
   /** The arguments of each call, one a line. */
   const asked = () => [...calls().matchAll(/^(.*) bind=/gm)].map(([, args]) => args);
-  return { run, root, home, name, calls, asked };
+  return { run, root, home, name, calls, asked, dataHome };
 }
 
 const BOARD = "https://board.example.com/b/k3f9x2ab";
@@ -103,6 +105,23 @@ describe.skipIf(platform === null)("install-runner.sh", () => {
     );
     // Listening on this machine only: the machine connects out to its board.
     expect(calls().trim().split("\n")).toEqual([expect.stringMatching(/^service install bind= path=/)]);
+  });
+
+  // docs/features/backup.md#the-copy-an-update-makes: the way back by hand starts from the service file alone.
+  it("can be found again from the service file, wherever the data home is", () => {
+    const { run, home, name, calls, dataHome } = published();
+    dataHome.is = join(home, "my data");
+    expect(run().status).toBe(0);
+    // The service runs the path its launcher was started by.
+    const command = /self=(.*)$/m.exec(calls())![1]!;
+    const unit = systemdUnit({ command: [command, "--service"], environment: {}, logFile: "" }, home).contents;
+    const link = /^ExecStart="([^"]+)"/m.exec(unit)![1]!;
+    expect(link).not.toContain("/current/bin/");
+    const target = spawnSync("readlink", [link], { encoding: "utf8" }).stdout.trim();
+    const [folder, rest] = target.split("/current/bin/");
+    expect([folder, rest]).toEqual([join(dataHome.is, SERVER_LAUNCHER_NAME), SERVER_LAUNCHER_NAME]);
+    const old = join(folder!, "releases", name, "bin", SERVER_LAUNCHER_NAME);
+    expect(spawnSync(old, ["--version"], { encoding: "utf8" }).stdout.trim()).toBe(VERSION);
   });
 
   it("installs over what is there without downloading again", () => {

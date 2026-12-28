@@ -31,6 +31,11 @@ export class EventBus {
     return () => this.endings.delete(ending);
   }
 
+  /** Its database is closed: a listener that is told of something after that could only fail. */
+  close(): void {
+    this.listeners.clear();
+  }
+
   publish(event: BoardEvent): void {
     this.published += 1;
     // What follows a change runs here and now, in the middle of whatever made it.

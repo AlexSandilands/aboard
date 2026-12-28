@@ -21,11 +21,21 @@ export const NotificationKind = z.enum([
   "start_request",
   "yes_passed_on",
   "backup_notice",
+  "cortex_update",
 ]);
 export type NotificationKind = z.infer<typeof NotificationKind>;
 
 /** The inbox filter's chips: related kinds share one, so the row stays short however many kinds there are. */
-export const NOTIFICATION_GROUPS = ["agents", "tasks", "prs", "reviews", "sail", "suggestions", "backup"] as const;
+export const NOTIFICATION_GROUPS = [
+  "agents",
+  "tasks",
+  "prs",
+  "reviews",
+  "sail",
+  "suggestions",
+  "backup",
+  "updates",
+] as const;
 export type NotificationGroup = (typeof NOTIFICATION_GROUPS)[number];
 
 export const NOTIFICATION_GROUP_LABELS: Record<NotificationGroup, string> = {
@@ -36,6 +46,7 @@ export const NOTIFICATION_GROUP_LABELS: Record<NotificationGroup, string> = {
   sail: "Sail",
   suggestions: "Suggestions",
   backup: "Backup",
+  updates: "Updates",
 };
 
 /** Exhaustive on purpose: a new kind has to pick its group. */
@@ -57,6 +68,7 @@ export const NOTIFICATION_KIND_GROUP: Record<NotificationKind, NotificationGroup
   yes_passed_on: "sail",
   suggestion: "suggestions",
   backup_notice: "backup",
+  cortex_update: "updates",
 };
 
 /** One of several tasks a notification is about, as it was then: it may have been renamed, moved or deleted since. */
@@ -143,6 +155,8 @@ export const NOTIFICATION_KIND_SWITCH: Record<NotificationKind, NotificationSwit
   yes_passed_on: null,
   // Rare, and about the only copy of the user's data.
   backup_notice: null,
+  // An update the owner started and that didn't happen, maybe long after they left the page.
+  cortex_update: null,
 };
 
 /** A switch per group. */

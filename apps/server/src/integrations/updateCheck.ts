@@ -37,9 +37,12 @@ const CHECK_EVERY_MS = 60 * 60_000;
 const CacheFile = z.object({ fetchedAt: z.iso.datetime(), releases: z.array(ServerRelease) });
 type Kept = z.infer<typeof CacheFile>;
 
+/** What the check knows; how an update goes is the updater's to say (updates/updater.ts). */
+export type ReleaseCheck = Omit<CortexUpdate, "updatesItself" | "progress" | "outcome">;
+
 export interface UpdateCheck {
-  /** `insiders`: count pre-releases also when the running version isn't one. */
-  state(options?: { insiders?: boolean }): CortexUpdate;
+  /** `insiders`: count pre-releases also when the running version isn't one. The sandbox's example is whole. */
+  state(options?: { insiders?: boolean }): ReleaseCheck | CortexUpdate;
   /** Fetches when the list is a day old and this server may ask; calls already in flight are shared. */
   refresh(): Promise<void>;
   /** Resolves once no fetch is in flight. */
@@ -48,10 +51,15 @@ export interface UpdateCheck {
   stop(): void;
   /** The sandbox's: what to say instead; null says the truth again. */
   demo(update: CortexUpdate | null): void;
+  /** The sandbox's example, or null. */
+  example(): CortexUpdate | null;
 }
 
 export function createUpdateCheck(deps: {
-  config: Pick<Config, "role" | "homeDir" | "pollers" | "demo" | "startedBy" | "serviceEnv" | "releaseUrl">;
+  config: Pick<
+    Config,
+    "role" | "homeDir" | "pollers" | "demo" | "startedBy" | "serviceEnv" | "releaseUrl" | "hostPage"
+  >;
   /** Whether the user lets it ask (Settings → Cortex, Check for new versions). */
   wanted: () => boolean;
   fetch: FetchFn;
@@ -154,6 +162,7 @@ export function createUpdateCheck(deps: {
           release && runBy === "service"
             ? runnerInstallCommand(release.version, { baseUrl: config.releaseUrl, env: config.serviceEnv })
             : null,
+        hostUrl: runBy === "railway" ? (config.hostPage ?? null) : null,
       };
     },
     refresh,
@@ -172,5 +181,6 @@ export function createUpdateCheck(deps: {
     demo(update) {
       demo = update;
     },
+    example: () => demo,
   };
 }

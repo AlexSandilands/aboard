@@ -76,6 +76,7 @@ describe("the check for new versions", () => {
         publishedAt: new Date(T0 - 24 * HOUR).toISOString(),
       },
       installCommand: null,
+      hostUrl: null,
     });
     await vi.advanceTimersByTimeAsync(23 * HOUR);
     expect(s.calls).toHaveLength(1);

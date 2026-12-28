@@ -114,6 +114,7 @@ function computer(state: Computer = {}) {
     readFile: (path) => files.get(path) ?? null,
     runnerUrl: async () => (runner ? RUNNER : null),
     runnerPid: async () => (runner ? (runner.service ? 100 : 200) : null),
+    update: () => null,
     cortexUrl: async () => (state.cortex ? "http://127.0.0.1:4319" : null),
     switches: () => switches,
     setSwitches: (next) => {

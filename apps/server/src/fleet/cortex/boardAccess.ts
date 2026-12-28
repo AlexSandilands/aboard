@@ -4,6 +4,7 @@ import {
   BoardConnectResult,
   boardSwitchedOff,
   CLOUD_MCP_NAME,
+  heldForUpdateReason,
   type MachineBoardAccess,
   mcpCommand,
   PROVIDERS,
@@ -43,7 +44,10 @@ export interface BoardAccesses {
    * there is in the provider's `error`. Throws CONFLICT where it can't be asked.
    */
   connect(machineId: string, provider: ProviderId): Promise<MachineBoardAccess>;
-  /** The machine is connected: what it missed is done, and what failed there is tried again. */
+  /**
+   * The machine is connected, or takes work again after an update of Cortex was cancelled: what it missed is done, and
+   * what failed there is tried again.
+   */
   connected(machineId: string): void;
   /** The providers switched on changed, or what a machine has: only that machine when it is named. */
   changed(machineId?: string): void;
@@ -90,7 +94,10 @@ export function createBoardAccesses(deps: {
       .filter((m) => m.replacedAt === null);
   const isConnected = (machineId: string) =>
     deps.fleet.list().machines.some((m) => m.id === machineId && m.connection === "connected");
-  const canAsk = (machineId: string) => deps.fleet.can(machineId, "boardAccess") === true && isConnected(machineId);
+  /** One that starts nothing until Cortex has updated itself: `connected` is called for it once it is let go. */
+  const held = (machineId: string) => deps.services().fleet.heldForUpdate(machineId);
+  const canAsk = (machineId: string) =>
+    deps.fleet.can(machineId, "boardAccess") === true && isConnected(machineId) && !held(machineId);
 
   const reported = (machineId: string) => {
     const part = deps.services().fleet.report(machineId).providers;
@@ -153,6 +160,8 @@ export function createBoardAccesses(deps: {
         next = await work(row);
       } catch (error) {
         const said = messageOf(error);
+        // Held back between the look and the send: nothing was asked there, so nothing is kept of it.
+        if (said === heldForUpdateReason(machine.name)) throw error;
         next = {
           state: action === "connect" ? "failed" : "leaving",
           added: row?.added ?? null,
@@ -254,6 +263,7 @@ export function createBoardAccesses(deps: {
         throw new AppError("CONFLICT", `${machine.name} runs a version that can't connect ${label}; update it first`);
       }
       if (!isConnected(machineId)) throw new AppError("CONFLICT", `${machine.name} isn't connected`);
+      if (held(machineId)) throw new AppError("CONFLICT", heldForUpdateReason(machine.name));
       await connectOn(machine, provider);
       return viewOf(machine);
     },
@@ -268,7 +278,8 @@ export function createBoardAccesses(deps: {
     },
 
     async idle() {
-      while (running().jobs.size > 0) await Promise.all([...running().jobs.values()].map((job) => job.done));
+      while (running().jobs.size > 0)
+        await Promise.all([...running().jobs.values()].map((job) => job.done.catch(() => {})));
     },
 
     stop() {

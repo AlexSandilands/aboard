@@ -63,6 +63,8 @@ export function notificationTarget({
     // One whose only task was deleted since names none: then where the machine that passed on the yes is let or stopped.
     case "yes_passed_on":
       return tasks ? { open: "approved_tasks", tasks } : { open: "settings", target: "server.fleet" };
+    case "cortex_update":
+      return { open: "settings", target: "server.updates" };
     case "backup_notice":
       return { open: "settings", target: "backups" };
     default:

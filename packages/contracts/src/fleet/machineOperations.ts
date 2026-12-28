@@ -73,6 +73,11 @@ export interface MachineOperationSpec<Args extends z.ZodType = z.ZodType> {
    * starts and as it ends.
    */
   agent?: true;
+  /**
+   * Taken by a machine that starts nothing new until Cortex has updated itself (ADR 0057): only for a short look, which
+   * changes nothing there, holds the update up for a moment and loses nothing when cut off.
+   */
+  whileUpdating?: true;
 }
 
 export const defineMachineOperation = <Args extends z.ZodType>(

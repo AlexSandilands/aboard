@@ -129,6 +129,7 @@ export type SkillsSyncResult = z.infer<typeof SkillsSyncResult>;
  */
 export const SKILL_READ_OPERATION = defineMachineOperation({
   id: "skill.read",
+  whileUpdating: true,
   scopes: ["machine"],
   args: z.object({ name: SkillName, harness: SkillSyncHarness.optional() }),
   timeoutMs: 15_000,

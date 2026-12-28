@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { BRAND, FLEET_DESCRIPTOR_PATH, type Machine, type MachineDescriptor } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "./config.ts";
+import { dataFolderInUse, takeDataFolder } from "./dataFolder.ts";
 import { createConnectionFile } from "./fleet/runner/connectionFile.ts";
 import { boardAddress } from "./fleet/shared/addresses.ts";
 import type { IntegrationOverrides } from "./integrations/deps.ts";
@@ -181,6 +182,37 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
     expect(cortex.localRunner!.server()).toBeNull();
     expect(runnerDevices(cortex)).toEqual([]);
     expect(createConnectionFile(homes.runner).read()?.board.instanceId).toBe(elsewhere);
+    // Nor does it keep that runner from starting.
+    expect(dataFolderInUse(homes.runner)).toBe(false);
+  });
+
+  it("changes nothing of the connection of a runner too busy to answer, whose folder it is", async () => {
+    const homes = dirs();
+    const first = await startCortex(homes);
+    await connected(first);
+    const [device] = runnerDevices(first);
+    await first.close();
+    const file = createConnectionFile(homes.runner);
+    const connection = file.read()!;
+    // As a runner in another process has it, with no answer to a health request.
+    const letGo = takeDataFolder(homes.runner);
+    cleanups.push(letGo);
+
+    // Its credential works: only the address would be written again.
+    const second = await startCortex(homes);
+    await until(() => expect(second.localRunner!.status().state).toBe("failed"));
+    expect(second.localRunner!.status().error).toContain(`another server is using ${homes.runner}`);
+    expect(file.read()).toEqual(connection);
+    // And revoked, as in a Cortex from before it joined: the file would be removed.
+    second.ctx.services.devices.revoke(device!.id);
+    await second.close();
+    const third = await startCortex(homes);
+    await until(() => expect(third.localRunner!.status().state).toBe("failed"));
+    expect(file.read()).toEqual(connection);
+    await third.close();
+
+    letGo();
+    await connected(await startCortex(homes));
   });
 
   it("starts none beside a runner that already runs in its data dir", async () => {
@@ -208,6 +240,7 @@ describe("this computer's runner when joining Cortex fails", () => {
       boardInstanceIds: () => [],
       verifiesHere: () => false,
       joinCodes: () => ({ create: () => ({ code: "ABCD-EFGH" }) }) as unknown as JoinCodesService,
+      take: () => () => {},
       start: (config) => {
         listening += 1;
         return Promise.resolve({
@@ -255,6 +288,7 @@ describe("where this computer's runner reaches Cortex", () => {
       boardInstanceIds: () => [],
       verifiesHere: () => false,
       joinCodes: () => ({ create: () => ({ code: "ABCD-EFGH" }) }) as unknown as JoinCodesService,
+      take: () => () => {},
       start: (config) =>
         Promise.resolve({
           url: "http://127.0.0.1:4318",

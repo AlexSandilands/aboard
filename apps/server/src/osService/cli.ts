@@ -16,7 +16,9 @@ import {
   type ServiceSwitches,
 } from "@repo/contracts";
 import { defaultHomeDir, serviceRunnerHome } from "../config.ts";
+import { installRoot } from "../releaseInstall.ts";
 import { runningServer } from "../serverFile.ts";
+import { updateLine } from "../updates/mark.ts";
 import { LAUNCHD_LABEL, type ServiceFile, type ServiceSpec } from "./definitions.ts";
 import { serviceFileOf, withServiceSettings } from "./installedService.ts";
 import { keptEnv } from "./keptEnv.ts";
@@ -55,6 +57,8 @@ export interface ServiceDeps {
   runnerUrl(): Promise<string | null>;
   /** The process that runner is in, or null when none answers. */
   runnerPid(): Promise<number | null>;
+  /** How far Cortex's update of itself is, or how the last one ended (ADR 0057); null when there was none. */
+  update(): string | null;
   /** The URL of the Cortex answering on this computer's Cortex data dir, whoever started it, or null. */
   cortexUrl(): Promise<string | null>;
   switches(): ServiceSwitches;
@@ -421,6 +425,8 @@ async function status(deps: ServiceDeps): Promise<number> {
       if (installed) deps.out(`The service is installed but the ${NAMES[part]} isn't answering; ${where(deps)}.`);
     }
   }
+  const update = deps.update();
+  if (update) deps.out(`Update of Cortex: ${update}`);
   return healthy ? 0 : 1;
 }
 
@@ -517,6 +523,10 @@ export function defaultDeps(env: NodeJS.ProcessEnv = process.env): ServiceDeps {
     readFile: readIfThere,
     runnerUrl: async () => (await answering(dataDir, "runner"))?.url ?? null,
     runnerPid: async () => (await answering(dataDir, "runner"))?.pid ?? null,
+    update: () => {
+      const root = installRoot(env[brandEnv("LAUNCHER")]);
+      return root && updateLine(root);
+    },
     cortexUrl: async () => (await answering(cortexDir, "cortex"))?.url ?? null,
     switches: () => readSwitches(dataDir),
     setSwitches: (switches) => writeSwitches(dataDir, switches),
