@@ -172,7 +172,7 @@ describe("updateOutcomeView", () => {
     expect(updateOutcomeView(update({ outcome }), NOW)).toEqual({
       tone: "error",
       title: "The update to v1.5.0 didn't work. v1.4.2 is back, with your data from before it.",
-      text: "it broke",
+      text: "It broke",
     });
     const early = updateOutcomeView(update({ outcome: { ...outcome, cameBack: false } }), NOW);
     expect(early?.title).toContain("Nothing has changed");

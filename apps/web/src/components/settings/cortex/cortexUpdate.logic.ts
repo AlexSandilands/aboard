@@ -95,7 +95,8 @@ export function updateOutcomeView(
     title: cameBack
       ? `The update to v${to} didn't work. v${from} is back, with your data from before it.`
       : `The update to v${to} didn't work. Nothing has changed.`,
-    text: why,
+    // The server writes it to go on after a colon.
+    text: why && why.charAt(0).toUpperCase() + why.slice(1),
   };
 }
 
