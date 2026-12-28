@@ -126,8 +126,8 @@ one on **Skills**.
 version says it needs an update.
 
 Every provider you switch on runs every job it can. Where one keeps a safeguard only in part, its page says so. Codex can't
-confine its file reads, so text anyone can write (a pull request, an issue, a repository's files) could make it copy a local
-file into what it returns, such as a review the board posts.
+confine its file reads, so text anyone can write (an issue, a pull request's comments, a repository's files) could make it copy a local
+file into what it returns.
 
 ## Models
 

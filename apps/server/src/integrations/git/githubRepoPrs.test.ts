@@ -237,6 +237,54 @@ describe("mapRepoPr", () => {
     ]);
   });
 
+  it("says whose each thread comment is, the board's own by the account and not by Sail's mark", () => {
+    const marked = `${reviewMarker({ finding: "" })}\nMine`;
+    let databaseId = 0;
+    const comment = (author: { __typename: string; login: string } | null, authorAssociation: string, body = "Hi") => ({
+      databaseId: ++databaseId,
+      authorAssociation,
+      author,
+      body,
+      createdAt: "2026-11-07T07:00:00Z",
+      path: "a.ts",
+      line: 1,
+    });
+    const raw = {
+      ...recorded({
+        reviewThreads: {
+          nodes: [
+            {
+              id: "T1",
+              isResolved: false,
+              viewerCanResolve: true,
+              comments: {
+                nodes: [
+                  comment({ __typename: "Bot", login: "board" }, "NONE", marked),
+                  comment({ __typename: "User", login: "Alex" }, "NONE", "By hand"),
+                  comment({ __typename: "User", login: "board" }, "NONE", marked),
+                  comment({ __typename: "Bot", login: "copilot" }, "NONE"),
+                  comment({ __typename: "User", login: "carol" }, "MEMBER"),
+                  comment(null, "NONE"),
+                ],
+              },
+            },
+          ],
+        },
+      }),
+      viewer: { login: "board[bot]" },
+    };
+    const own = { users: new Set(["alex"]), bots: new Set<string>() };
+    const [thread] = mapRepoPr(raw, "acme/app", [], own).threads;
+    expect(thread!.comments.map(({ author, trusted, bot, own: ours }) => [author, trusted, bot, ours])).toEqual([
+      ["board[bot]", false, true, true],
+      ["alex", false, false, true],
+      ["board", false, false, false],
+      ["copilot", false, true, false],
+      ["carol", true, false, false],
+      [null, false, false, false],
+    ]);
+  });
+
   it("counts classic branch protection's required checks, so one that never reported fails", () => {
     const raw = recorded({
       baseRef: { branchProtectionRule: { requiredStatusCheckContexts: ["test", "deploy-preview"] } },

@@ -447,7 +447,13 @@ export function createGithubHost(
   const login = deps.login ?? ghOnly();
   const api: GithubApi = createGithubApi({ login, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
   const repoPrs = createGithubRepoPrs(api);
-  const reads = createGithubReads(api);
+  const ownAccounts = async (host: string): Promise<string[]> => {
+    const { status, ownLogins } = login();
+    await status.ensure();
+    const signedIn = status.signedInHosts().flatMap((a) => (a.host === host.toLowerCase() && a.login ? [a.login] : []));
+    return [...new Set([...signedIn, ...ownLogins().users].map((l) => l.toLowerCase()))];
+  };
+  const reads = createGithubReads(api, ownAccounts);
   const ci = createGithubCi(api);
   const timers = deps.timers ?? createSharedTimers();
   let leaveTimer: (() => void) | null = null;
@@ -638,6 +644,7 @@ export function createGithubHost(
     claims,
     reaches: (host) => login().status.signedInTo(host.toLowerCase()),
     requireSignedIn,
+    ownAccounts,
     async mergeAllowed(at) {
       const { canMerge } = login();
       return canMerge ? ((await canMerge(at.repo)) ?? false) : null;

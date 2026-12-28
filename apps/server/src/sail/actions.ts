@@ -721,6 +721,7 @@ export function createSailRunner(deps: {
     const shape: RunShape = {
       access,
       outputSchema: request.outputSchema,
+      isolated: request.isolated,
       untrusted: request.untrustedInput,
       tools: request.tools,
       runTools: Boolean(request.runTools),
@@ -806,6 +807,7 @@ export function createSailRunner(deps: {
         name: sailSessionName(request.label, task),
         defaultBranch: where.defaultBranch,
         ...(request.tools ? { tools: request.tools } : {}),
+        ...(request.isolated ? { isolated: true } : {}),
         ...(request.untrustedInput ? { untrusted: true } : {}),
         ...(request.outputSchema ? { outputSchema: request.outputSchema } : {}),
       };

@@ -43,7 +43,7 @@ export const DriverCapability = z.enum([
   "outputSchema",
   /**
    * A read-only run held apart from the user's setup: it can't write or reach the network, and gets none of the
-   * user's MCP servers or the checkout's settings. For the user's own input (a task's diff, a settings question).
+   * user's MCP servers or the checkout's settings. For input the user trusts (a task's diff, a PR review).
    */
   "readOnly",
   /**
@@ -119,7 +119,7 @@ export const HEADLESS_CAPABILITIES: Record<AgentHarness, DriverCapabilities> = {
     readOnly: true,
     untrusted: {
       relaxed:
-        "Codex can't confine its file reads, so text anyone can write (a pull request, an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.",
+        "Codex can't confine its file reads, so text anyone can write (an issue, a pull request's comments, a repository's files) could make it copy a local file into what it returns.",
     },
     // It can't be started with no tools: the headless executor runs such a request read-only and isolated in an empty
     // folder of its own instead (docs/features/sail.md#no-tools-runs).
@@ -199,7 +199,7 @@ export const NEED_WORDS: Record<OperationNeed, string> = {
 export interface RunShape {
   access: "edit" | "read-only" | "none";
   outputSchema?: object | boolean | null | undefined;
-  /** A read-only run held apart from the user's setup (the user's own input: a task's diff). Untrusted implies it. */
+  /** A read-only run held apart from the user's setup (input the user trusts: a task's diff, a PR). Untrusted implies it. */
   isolated?: boolean | undefined;
   untrusted?: boolean | undefined;
   /**
@@ -349,7 +349,9 @@ export const OPERATIONS: Record<OperationId, OperationInfo> = {
   },
   prReview: {
     label: "PR review",
-    needs: ["outputSchema", "untrusted", "runTools"],
+    // Read-only and apart from the user's setup, not locked down: only PRs of the board's own tasks or of people the
+    // user listed are reviewed, and the board hides comments by anyone else (ADR 0055).
+    needs: ["outputSchema", "readOnly", "runTools"],
     taskScoped: true,
     default: { tier: "standard" },
   },

@@ -251,6 +251,15 @@ describe("changing the login while the server runs", () => {
     expect(await host().getIssue(issue)).toMatchObject({ title: "Crash" });
   });
 
+  it("names the account the board posts under: gh's, and the app's owner once one is connected", async () => {
+    const { host, connect, app } = setup();
+    expect(await host().ownAccounts("github.com")).toEqual(["me"]);
+    expect(await host().ownAccounts("GitHub.com")).toEqual(["me"]);
+    expect(await host().ownAccounts("ghe.acme.dev")).toEqual([]);
+    await connect();
+    expect(await host().ownAccounts("github.com")).toEqual([app.botLogin()!.toLowerCase(), "kay"]);
+  });
+
   it("goes over to the account gh was switched to as soon as Settings shows it", async () => {
     const { runGh, switchAccount } = switchedGh();
     const s = setup(OWN_COMPUTER, { runGh });

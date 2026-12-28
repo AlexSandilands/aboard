@@ -16,6 +16,8 @@ const PR: RunToolScope = {
   pr: { host: "github.com", repo: "acme/widgets", number: 7 },
 };
 
+const BY_BOT = { trusted: false, bot: true, own: false };
+
 const patchOf = (name: string, n: number) =>
   [`@@ -0,0 +1,${n} @@`, ...Array.from({ length: n }, (_, i) => `+${name} line ${i + 1}`)].join("\n");
 
@@ -80,6 +82,7 @@ function fakeHost(files: HostPrFile[], changes?: HostPrChanges) {
           createdAt: "2026-01-01",
           url: null,
           state: "COMMENTED",
+          ...BY_BOT,
         },
         {
           id: 20,
@@ -92,6 +95,7 @@ function fakeHost(files: HostPrFile[], changes?: HostPrChanges) {
           line: 3,
           inReplyTo: null,
           reviewId: 10,
+          ...BY_BOT,
         },
       ];
     },

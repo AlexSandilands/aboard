@@ -662,26 +662,28 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       writeFileSync(join(sub, "inner.txt"), "inner\n");
       writeFileSync(join(sub, "node_modules", "dep", "index.js"), "dep\n");
       writeFileSync(join(repo, ".gitignore"), "node_modules\n");
-      const log = join(base, `log-${++n}.jsonl`);
-      await executor.run(antigravityDriver, {
-        cli: agent.cli,
-        cwd: sub,
-        prompt: "x",
-        input: input(),
-        timeoutMs: 20_000,
-        env: fakeAcpEnv(
-          {
-            turns: [
-              [
-                { mcp: { tool: "git_show", args: { ref: "HEAD:README.md" } } },
-                { mcp: { tool: "git_log", args: {} } },
-                { mcp: { tool: "list_files", args: {} } },
+      let log = join(base, `log-${++n}.jsonl`);
+      const run = (over: Partial<AgentArgsInput>) =>
+        executor.run(antigravityDriver, {
+          cli: agent.cli,
+          cwd: sub,
+          prompt: "x",
+          input: input(over),
+          timeoutMs: 20_000,
+          env: fakeAcpEnv(
+            {
+              turns: [
+                [
+                  { mcp: { tool: "git_show", args: { ref: "HEAD:README.md" } } },
+                  { mcp: { tool: "git_log", args: {} } },
+                  { mcp: { tool: "list_files", args: {} } },
+                ],
               ],
-            ],
-          },
-          log,
-        ),
-      });
+            },
+            log,
+          ),
+        });
+      await run({ untrusted: true });
       const results = events(readLog(log), "mcp") as Array<{ tool: string; isError: boolean; text: string }>;
       expect(results[0]).toMatchObject({ isError: true });
       expect(results[0]!.text).not.toContain("probe repo");
@@ -690,6 +692,10 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       expect(results[2]!.text).toContain("inner.txt");
       expect(results[2]!.text).not.toContain("README.md");
       expect(results[2]!.text).not.toContain("node_modules");
+      // An isolated run on trusted input reads any file, so it gets the history of a project inside a monorepo.
+      log = join(base, `log-${++n}.jsonl`);
+      await run({ untrusted: false, isolated: true });
+      expect(events(readLog(log), "mcp")[1]).toMatchObject({ isError: false, text: expect.stringContaining("first") });
     });
 
     it("walks a folder that the checkout around it ignores", async () => {

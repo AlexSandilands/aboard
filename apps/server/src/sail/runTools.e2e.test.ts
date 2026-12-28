@@ -187,8 +187,13 @@ describe("a run on the board's run tools", { timeout: PROCESS_TEST_TIMEOUT }, ()
     let diff = "";
     const { h, runner, run, minted } = setup(async (job, app) => {
       const args = job.args;
-      // Locked down to the run's server and nothing else.
+      // Held to the run's server and nothing else.
       expect(args).toContain("--strict-mcp-config");
+      // Trusted to read any file, but with no shell: git's history is among the run's tools.
+      expect(args[args.indexOf("--tools") + 1]).toBe("Read,Grep,Glob");
+      expect(args.filter((a) => a.startsWith("Bash") && args.indexOf(a) < args.indexOf("--disallowedTools"))).toEqual(
+        [],
+      );
       configPath = args[args.indexOf("--mcp-config") + 1]!;
       expect(args[args.indexOf("--mcp-config") + 2]).toBe("--setting-sources");
       // The config sits outside the worktree the agent's file tools reach, readable by the user alone.
@@ -209,6 +214,13 @@ describe("a run on the board's run tools", { timeout: PROCESS_TEST_TIMEOUT }, ()
           "pr_files",
           "pr_diff",
           "pr_comments",
+          "list_files",
+          "search_files",
+          "git_status",
+          "git_merge_base",
+          "git_diff",
+          "git_log",
+          "git_show",
         ]);
         diff = await readWholeDiff(client);
       } finally {
@@ -227,9 +239,10 @@ describe("a run on the board's run tools", { timeout: PROCESS_TEST_TIMEOUT }, ()
         run,
         prompt: "Review it",
         operation: "prReview",
+        shape: "prReview",
         options: { runner: "headless" },
         access: "read-only",
-        untrustedInput: true,
+        isolated: true,
         outputSchema: PR_REVIEW_OUTPUT_SCHEMA,
         runTools: SCOPE,
         workspace: { branch: "feature" },

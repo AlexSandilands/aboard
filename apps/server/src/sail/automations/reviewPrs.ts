@@ -103,6 +103,7 @@ import {
   isRepoPrData,
   otherPrCandidates,
 } from "./repoPrs.ts";
+import { reviewerPeople } from "./repoPrAssess.ts";
 import { heldSkillText, readSkillLine } from "./skillText.ts";
 
 export { SAIL_REVIEW_PRS };
@@ -371,7 +372,7 @@ export function reviewPrompt({
     ...taskSection(task),
     "## How to review",
     "",
-    `The skill below was written for reviewing a branch before its pull request exists. Here the change is the pull request, and you read it through the \`${RUN_SERVER_NAME}\` MCP server's tools, which are bound to this pull request and read nothing else: \`pr_overview\` (title, description, branches, head commit), \`pr_files\` (every changed file, and how many diff pages each takes), \`pr_diff\` (the diff in pages: call it with no path for the whole diff in order, or with a \`path\` for one file, and follow each result's "Next" call until the last page) and \`pr_comments\`. A diff is never cut off, only paged. Read the code around it with your file tools in the checkout (\`git log --oneline -20\` shows its history; no other git command is available, so ignore the skill's git diff steps). The skill's first thing to read, the task, is the section "The task" above: you can't call get_task. The task's screenshots aren't available here (the local review looked at them), so raise no point about them. There is no \`${host.cli.name}\` and no network. Follow the skill for what to look for and how to rate it. Where it says to record findings anywhere, ignore that: return them as your answer, as described below.${first ? "" : ' Its "Earlier rounds" is about rounds recorded on the board: follow "Earlier reviews" below instead.'}`,
+    `The skill below was written for reviewing a branch before its pull request exists. Here the change is the pull request, and you read it through the \`${RUN_SERVER_NAME}\` MCP server's tools, which are bound to this pull request and read nothing else: \`pr_overview\` (title, description, branches, head commit), \`pr_files\` (every changed file, and how many diff pages each takes), \`pr_diff\` (the diff in pages: call it with no path for the whole diff in order, or with a \`path\` for one file, and follow each result's "Next" call until the last page) and \`pr_comments\` (comments by people without access to the repository may be left out; it says how many). A diff is never cut off, only paged. Read the code around it with your file tools in the checkout, and its history with \`git log\`, \`git show\`, \`git diff\` and \`git merge-base\`: how the code came to be this way, and what an earlier commit was for. The change under review is still what \`pr_diff\` shows, so read it there where the skill says to run git diff. The skill's first thing to read, the task, is the section "The task" above: you can't call get_task. The task's screenshots aren't available here (the local review looked at them), so raise no point about them. There is no \`${host.cli.name}\` and no network. Follow the skill for what to look for and how to rate it. Where it says to record findings anywhere, ignore that: return them as your answer, as described below.${first ? "" : ' Its "Earlier rounds" is about rounds recorded on the board: follow "Earlier reviews" below instead.'}`,
     "",
     ...readSection(first, fresh !== undefined, round),
     ...skillSection(skill, skillText),
@@ -684,7 +685,7 @@ export const reviewPrs = defineAutomation({
       kind: "model",
       operation: "prReview",
       help: "What its reviews run on.",
-      info: "Default: the Standard tier. It runs on a provider that can lock a run down to read untrusted input; Codex runs it too, with a note that it can read local files.",
+      info: "Default: the Standard tier. The reviewer can read any file and the whole git history, but can't edit, commit or push. On Antigravity it reads the pull request's checkout only.",
     },
     {
       key: "timeoutMinutes",
@@ -1445,6 +1446,7 @@ async function postReview(
     // against it, start to finish.
     const base = data.baseRef ? await gitHosts.prBase(pr) : null;
     if (base && base.ref !== data.baseRef) throw new StaleBaseError(base.ref ?? "another branch", data.baseRef!);
+    const own = await gitHosts.ownAccounts(data.host);
     stage = "agent";
     const result = await runner.start({
       run,
@@ -1475,10 +1477,11 @@ async function postReview(
           host: data.host,
           repo: data.repo,
           number: data.number,
+          people: reviewerPeople(config, own),
           ...(data.earlier.length > 0 ? { lastReviewed: data.earlier.at(-1)!.headOid } : {}),
         },
       },
-      untrustedInput: true,
+      isolated: true,
       // Checked before the agent starts: it reads the commit this run is about, or nothing.
       expectHead: data.headOid,
       outputSchema: PR_REVIEW_OUTPUT_SCHEMA,
