@@ -1,5 +1,8 @@
 /// <reference lib="dom" />
-/** Makes the film from the take, in a page: what the camera sees, the pointer and the keys, and the name at the end. */
+/**
+ * Makes the film from the take, in a page: what the camera sees, the pointer and the keys, all in a frame with a line of
+ * text below, and the name at the end.
+ */
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -7,7 +10,15 @@ import type { Browser } from "playwright";
 import { BRAND } from "../../packages/contracts/src/brand.ts";
 import { APP, FPS, type Take, type View } from "./take.ts";
 
-export const FRAME = { width: 1280, height: 768 };
+/** The app in the film. Around it is the background, with more room below for the line that says what is happening. */
+const SCREEN = { width: 1200, height: 720 };
+const EDGE = { side: 40, top: 40, bottom: 72 };
+export const FRAME = {
+  width: SCREEN.width + 2 * EDGE.side,
+  height: EDGE.top + SCREEN.height + EDGE.bottom,
+};
+/** In frames: how long a line takes to come or go. */
+const LINE_FADE = 0.25 * FPS;
 
 /** In frames: how long the end card comes, stays and gives way. */
 const CARD_IN = 0.6 * FPS;
@@ -31,6 +42,7 @@ interface Picture {
   /** Rings where a button was pressed, from 0 as it was to 1 as they are gone. */
   clicks: { x: number; y: number; progress: number }[];
   key: { label: string; alpha: number; drop: number } | null;
+  line: { text: string; alpha: number };
   /** The end card, and how much of the app's first frame has come over it. */
   card: number;
   loop: number;
@@ -41,13 +53,24 @@ const soft = (p: number) => p * p * (3 - 2 * p);
 
 const sameView = (a: View, b: View) => a.x === b.x && a.y === b.y && a.width === b.width;
 
+/** The line of a scene goes before the next one comes, and is away while the end card is there. */
+function lineAt(n: number, lines: Take["lines"], card: number, loop: number): Picture["line"] {
+  if (loop > 0) return { text: lines[0]!.text, alpha: loop };
+  const i = lines.findLastIndex((l) => l.at <= n);
+  const { at, text } = lines[i]!;
+  const next = lines[i + 1];
+  const comes = i === 0 ? 1 : clamp((n - at + 1) / LINE_FADE);
+  const goes = next ? clamp((next.at - n - 1) / LINE_FADE) : 1;
+  return { text, alpha: soft(Math.min(comes, goes)) * (1 - card) };
+}
+
 function pictureAt(n: number, take: Take): Picture {
   const last = take.frames.length - 1;
   const { view, pointer } = take.frames[Math.min(n, last)]!;
   const start = take.frames[0]!;
   const inFilm = (x: number, y: number, seen = view) => ({
-    x: ((x - seen.x) / seen.width) * FRAME.width + FRAME.width / 2,
-    y: ((y - seen.y) / seen.width) * FRAME.width + FRAME.height / 2,
+    x: ((x - seen.x) / seen.width) * SCREEN.width + SCREEN.width / 2,
+    y: ((y - seen.y) / seen.width) * SCREEN.width + SCREEN.height / 2,
   });
   // The map never rests, so where the camera does every other frame of it is enough.
   const rests = n > 0 && n <= last && sameView(view, take.frames[n - 1]!.view);
@@ -88,6 +111,7 @@ function pictureAt(n: number, take: Take): Picture {
             drop: 8 * (1 - Math.min(1, held / 0.12)),
           }
         : null,
+    line: lineAt(n, take.lines, card, loop),
     card,
     loop,
   };
@@ -103,8 +127,16 @@ const icon = () => {
 
 const html = () => `<!doctype html><html style="color-scheme:dark"><head><meta charset="utf-8"><style>
 *{margin:0;box-sizing:border-box}
-body{width:${FRAME.width}px;height:${FRAME.height}px;overflow:hidden;position:relative;color:#fff;background:#0a0a0a;
+body{width:${FRAME.width}px;height:${FRAME.height}px;overflow:hidden;position:relative;color:#fff;
+  background:radial-gradient(90% 110% at 12% 0%,#4b46b8 0%,transparent 62%),radial-gradient(80% 100% at 100% 100%,#1f5f86 0%,transparent 60%),#1d1b3f;
   font-family:ui-sans-serif,system-ui,sans-serif}
+#screen{position:absolute;left:${EDGE.side}px;top:${EDGE.top}px;width:${SCREEN.width}px;height:${SCREEN.height}px;
+  overflow:hidden;border-radius:14px;background:#0a0a0a}
+/* Under the app, which would cut its own shadow off. */
+#shadow{position:absolute;left:${EDGE.side}px;top:${EDGE.top}px;width:${SCREEN.width}px;height:${SCREEN.height}px;border-radius:14px;
+  box-shadow:0 0 0 1px rgb(255 255 255 / .14),0 14px 36px rgb(0 0 0 / .45)}
+#line{position:absolute;right:${EDGE.side + 4}px;bottom:0;height:${EDGE.bottom}px;display:flex;align-items:center;
+  font-size:23px;font-weight:500;color:rgb(255 255 255 / .92)}
 .app{position:absolute;left:0;top:0;width:${APP.width}px;height:${APP.height}px;max-width:none;transform-origin:0 0}
 #shot{position:absolute;inset:0}
 #pointer{position:absolute;left:0;top:0;width:26px;height:26px;filter:drop-shadow(0 2px 3px rgb(0 0 0 / .45))}
@@ -115,25 +147,25 @@ body{width:${FRAME.width}px;height:${FRAME.height}px;overflow:hidden;position:re
 #card{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;
   background:rgb(10 10 14 / .55);font-weight:700;font-size:76px;line-height:1;letter-spacing:-.02em}
 #card svg{width:112px;height:112px;filter:drop-shadow(0 10px 30px rgb(0 0 0 / .5))}
-</style></head><body><div id="shot"><img class="app"><img class="app"></div><div id="clicks"></div>
+</style></head><body><div id="shadow"></div><div id="screen"><div id="shot"><img class="app"><img class="app"></div><div id="clicks"></div>
 <div id="key"></div><div id="card">${icon()}<div id="name"></div></div><img class="app" id="first">
-<svg id="pointer" viewBox="0 0 26 26"><path d="M4 2.5v18.2l4.6-4.4 3 7 3.2-1.4-3-6.9h6.5z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg></body></html>`;
+<svg id="pointer" viewBox="0 0 26 26"><path d="M4 2.5v18.2l4.6-4.4 3 7 3.2-1.4-3-6.9h6.5z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg></div><div id="line"></div></body></html>`;
 
 /** Runs in the page: draws one picture, its images decoded before it returns. */
-async function draw({ picture, frame, app }: { picture: Picture; frame: typeof FRAME; app: typeof APP }) {
+async function draw({ picture, screen, app }: { picture: Picture; screen: typeof SCREEN; app: typeof APP }) {
   const el = (selector: string) => document.querySelector<HTMLElement>(selector)!;
   const show = async (img: HTMLImageElement, layer: Layer | undefined) => {
     img.style.opacity = String(layer?.alpha ?? 0);
     if (!layer) return;
     const { view } = layer;
-    const scale = frame.width / view.width;
-    img.style.transform = `translate(${frame.width / 2 - view.x * scale}px,${frame.height / 2 - view.y * scale}px) scale(${scale})`;
+    const scale = screen.width / view.width;
+    img.style.transform = `translate(${screen.width / 2 - view.x * scale}px,${screen.height / 2 - view.y * scale}px) scale(${scale})`;
     const src = `/${String(layer.frame).padStart(5, "0")}.png`;
     if (img.getAttribute("src") === src) return;
     img.src = src;
     await img.decode();
   };
-  const { layers, pointer, clicks, key, card, loop } = picture;
+  const { layers, pointer, clicks, key, line, card, loop } = picture;
   const whole = { x: app.width / 2, y: app.height / 2, width: app.width };
   const [under, over] = document.querySelectorAll<HTMLImageElement>("#shot img");
   await Promise.all([
@@ -159,6 +191,8 @@ async function draw({ picture, frame, app }: { picture: Picture; frame: typeof F
       return ring;
     }),
   );
+  el("#line").textContent = line.text;
+  el("#line").style.opacity = String(line.alpha);
   el("#key").textContent = key?.label ?? "";
   el("#key").style.opacity = String(key?.alpha ?? 0);
   el("#key").style.transform = `translate(-50%,${key?.drop ?? 0}px)`;
@@ -200,7 +234,7 @@ export async function assemble(browser: Browser, takeDir: string, take: Take, di
     // How it ended says why; what was still on its way to it does not.
     scaler.stdin.on("error", () => {});
     for (const n of mine) {
-      await stage.evaluate(draw, { picture: pictureAt(n, take), frame: FRAME, app: APP });
+      await stage.evaluate(draw, { picture: pictureAt(n, take), screen: SCREEN, app: APP });
       const { data } = await cdp.send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true });
       if (!scaler.stdin.write(Buffer.from(data, "base64"))) {
         await Promise.race([done, new Promise((r) => scaler.stdin.once("drain", r))]);

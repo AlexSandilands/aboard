@@ -36,7 +36,7 @@ function encode(dir: string) {
       // The colours are converted as they are labelled, or a browser would guess and show them slightly off. Ten bits a
       // channel keep the dark gradients from banding, and cost next to nothing.
       .concat(["-vf", `scale=out_color_matrix=bt709:out_range=tv,format=yuv420p10le,setparams=${LABELS}`])
-      .concat(["-c:v", ENCODER, "-crf", "26", "-preset", "6", "-loop", "0", "-f", "avif", out]),
+      .concat(["-c:v", ENCODER, "-crf", "28", "-preset", "6", "-loop", "0", "-f", "avif", out]),
     { stdio: ["ignore", "inherit", "inherit"] },
   );
   if (status !== 0) throw new Error(`ffmpeg ended with ${status}`);
