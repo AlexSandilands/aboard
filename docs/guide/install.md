@@ -22,6 +22,9 @@ started inside it on port 4318. Agents on this computer use the runner's address
 **On Windows**, there's no background service, so Cortex runs while the app is open, in the tray. For work that runs
 overnight, put Cortex on a machine that is always on: one in the cloud, or another computer of yours.
 
+**On Linux**, Cortex or this computer's connection to it also stops when you quit the app, unless you tick **Keep this computer
+connected when the app is closed**. You can [change it later](#keep-this-computer-connected).
+
 Pick one and click **Continue**. The picture beside the choices shows what each one sets up.
 
 **Had a board on this computer before Cortex?** The first run says so. Its data in `~/.aboard` isn't touched: it stays
@@ -44,6 +47,28 @@ through what that needs:
 
 You can skip any step and close the guide at any time. While much is missing, the board's top bar (the sidebar on a phone) has a **Set up** button;
 its × removes it for good. To run the guide again, or to change who starts your agents, open **Settings → General**.
+
+### Keep this computer connected
+
+On Linux, a background service can take over from the app, so that this computer goes on working when you quit it: tasks start and
+go on here, and if Cortex runs on this computer, your boards stay available to every device that uses them.
+
+Open **Settings → Cortex** in the app, pick this computer, and turn on **Keep this computer connected when the app is closed**. The
+app asks once, downloads the server and hands over to it.
+
+- **It stays the same machine**, with its name, folders and tasks.
+- **Running tasks finish first.** The page says how many it waits for, and nothing new starts here meanwhile. **Cancel** leaves
+  things as they are.
+- **After you log out**, it goes on if your system allows that. If not, the page says it stays connected until you log out, with
+  one command to run to change that. The app never asks for your password.
+- **Turning it off** brings back the app's own. The background service stays installed, switched off. To remove it, run
+  `aboard-server service uninstall` in a terminal.
+- If it can't be switched, nothing changes and the page says why.
+
+The service then updates apart from the app ([how](fleet.md#version-and-updates)). If it gets ahead of the app, update the app
+before you turn the switch off.
+
+The switch isn't there on Windows, or in an app you built yourself.
 
 ### Choosing again
 
