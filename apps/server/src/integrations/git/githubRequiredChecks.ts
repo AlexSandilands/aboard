@@ -26,6 +26,8 @@ const BranchJson = z.object({
 export const REQUIRED_CHECKS_TTL_MS = 5 * 60_000;
 /** How long a failure is, so a repository whose rules can't be read isn't asked at every poll. */
 export const REQUIRED_CHECKS_RETRY_MS = 60_000;
+/** How long the last good answer stands in while GitHub can't be asked: as long as an allowance takes to reset. */
+export const REQUIRED_CHECKS_LAST_MS = 60 * 60_000;
 
 /**
  * Reads the checks a branch requires, by its rulesets and by classic branch protection. Anyone who can read the
@@ -33,6 +35,8 @@ export const REQUIRED_CHECKS_RETRY_MS = 60_000;
  */
 export function createGithubRequiredChecks(api: GithubApi, now: () => number = Date.now) {
   const kept = new Map<string, { until: number; names: Promise<string[]> }>();
+  const good = new Map<string, { until: number; names: string[] }>();
+  const keyOf = (host: string, repo: string, branch: string) => `${host}/${repo}`.toLowerCase() + `\n${branch}`;
 
   const read = async (at: GithubAt & { repo: string }, branch: string): Promise<string[]> => {
     const path = `/repos/${repoPath(at.repo)}`;
@@ -59,19 +63,30 @@ export function createGithubRequiredChecks(api: GithubApi, now: () => number = D
     ];
   };
 
-  return (host: string, repo: string, branch: string): Promise<string[]> => {
+  const requiredChecks = (host: string, repo: string, branch: string): Promise<string[]> => {
     const at = now();
     for (const [key, entry] of kept) if (entry.until <= at) kept.delete(key);
-    const key = `${host}/${repo}`.toLowerCase() + `\n${branch}`;
+    const key = keyOf(host, repo, branch);
     const found = kept.get(key);
     if (found) return found.names;
     const entry = { until: at + REQUIRED_CHECKS_TTL_MS, names: read({ host, repo }, branch) };
     kept.set(key, entry);
-    entry.names.catch(() => {
-      entry.until = now() + REQUIRED_CHECKS_RETRY_MS;
-    });
+    entry.names.then(
+      (names) => good.set(key, { until: now() + REQUIRED_CHECKS_LAST_MS, names }),
+      () => {
+        entry.until = now() + REQUIRED_CHECKS_RETRY_MS;
+      },
+    );
     return entry.names;
   };
+
+  /** The branch's last good answer, without a request, or null when there is none of the last hour. */
+  const last = (host: string, repo: string, branch: string): string[] | null => {
+    const at = now();
+    for (const [key, entry] of good) if (entry.until <= at) good.delete(key);
+    return good.get(keyOf(host, repo, branch))?.names ?? null;
+  };
+  return Object.assign(requiredChecks, { last });
 }
 export type ReadRequiredChecks = ReturnType<typeof createGithubRequiredChecks>;
 
@@ -81,14 +96,17 @@ export const missingChecks = (required: Iterable<string>, reported: Iterable<str
   return [...new Set(required)].filter((name) => !seen.has(name));
 };
 
-/** Whether a required check that isn't listed could change the verdict: only then are the branch's rules worth reading. */
+/**
+ * Whether a required check that isn't listed could change the verdict: only then are the branch's rules worth reading.
+ * GitHub answers `unknown` until it has worked the merge out, as it does just after another PR merged.
+ */
 export const mayMissRequired = (s: PrSnapshot): boolean =>
-  s.state === "open" && s.checks === "passing" && s.mergeState === "blocked";
+  s.state === "open" && s.checks === "passing" && (s.mergeState === "blocked" || s.mergeState === "unknown");
 
 /**
  * The snapshot of a PR `mayMissRequired` is about, with `checks` pending while a required check hasn't reported.
  * `reported` is null when GitHub listed only some of the checks, `required` when the rules couldn't be read. Then other
- * checks still running are taken as what blocks the merge, unless a review is.
+ * checks still running are taken as what blocks the merge, if GitHub says it is blocked and no review is why.
  */
 export function withMissingRequired(
   snapshot: PrSnapshot,
@@ -98,7 +116,8 @@ export function withMissingRequired(
   const missing =
     reported && required
       ? missingChecks(required, reported).length > 0
-      : (snapshot.optionalChecks?.pending ?? 0) > 0 &&
+      : snapshot.mergeState === "blocked" &&
+        (snapshot.optionalChecks?.pending ?? 0) > 0 &&
         snapshot.reviewDecision !== "review_required" &&
         snapshot.reviewDecision !== "changes_requested";
   return missing ? { ...snapshot, checks: "pending" } : snapshot;

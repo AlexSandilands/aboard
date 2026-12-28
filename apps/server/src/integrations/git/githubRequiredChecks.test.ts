@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFakeGithub, fakePr, type FakePr } from "../../test/fakeGithub.ts";
 import { createGithubHost } from "./githubHost.ts";
 import { createGhLogins, type GithubLogin } from "./githubLogins.ts";
-import { REQUIRED_CHECKS_RETRY_MS, REQUIRED_CHECKS_TTL_MS } from "./githubRequiredChecks.ts";
+import { REQUIRED_CHECKS_LAST_MS, REQUIRED_CHECKS_RETRY_MS, REQUIRED_CHECKS_TTL_MS } from "./githubRequiredChecks.ts";
 import { createGhStatus } from "./githubStatus.ts";
 import { prTier } from "./prPolling.ts";
 
@@ -33,9 +33,10 @@ const setup = (pr: FakePr, required: string[] | "fail" = REQUIRED, low = false) 
   github.prs.set("o/r#7", pr);
   github.requiredChecks.set("o/r@main", required === "fail" ? "fail" : { rulesets: required });
   const gh = createGhLogins({ runGh: github.runGh, status: createGhStatus(github.runGh) });
+  const allowance = { low };
   const login = (): GithubLogin => {
     const inUse = gh();
-    return low ? { ...inUse, rateLimits: { ...inUse.rateLimits, low: (_, kind) => kind === "rest" } } : inUse;
+    return allowance.low ? { ...inUse, rateLimits: { ...inUse.rateLimits, low: (_, kind) => kind === "rest" } } : inUse;
   };
   const host = createGithubHost({ login, fetch: github.fetch, log: { warn: () => {} } });
   const read = async () => {
@@ -44,7 +45,7 @@ const setup = (pr: FakePr, required: string[] | "fail" = REQUIRED, low = false) 
     return snapshot;
   };
   const lookups = () => github.requests.filter((r) => r.operation.startsWith("Branch")).length;
-  return { github, host, read, lookups };
+  return { github, host, read, lookups, allowance };
 };
 
 afterEach(() => vi.useRealTimers());
@@ -120,7 +121,18 @@ describe("required checks that haven't reported", () => {
     expect((await read()).checks).toBe("passing");
   });
 
-  it("reads the rules only for an open PR that would be passing while GitHub says it is blocked", async () => {
+  it("stays pending while GitHub hasn't worked the merge out yet, as after another PR merged", async () => {
+    const { github, read, lookups } = setup(blocked(waiting));
+    expect((await read()).checks).toBe("pending");
+    github.prs.set("o/r#7", blocked({ ...waiting, polledMergeState: "UNKNOWN" }));
+    expect(await read()).toMatchObject({ checks: "pending", mergeState: "unknown" });
+    expect(lookups()).toBe(2);
+    // Nothing says that running checks block it, so without the rules the verdict stays.
+    const unread = setup(blocked({ ...waiting, polledMergeState: "UNKNOWN" }), "fail");
+    expect((await unread.read()).checks).toBe("passing");
+  });
+
+  it("reads the rules only for an open PR that would be passing while GitHub may be blocking it", async () => {
     const { github, read, lookups } = setup(blocked(waiting));
     for (const over of [{ polledMergeState: "UNSTABLE" }, { isDraft: true }, { state: "MERGED" }, { commits: null }]) {
       github.prs.set("o/r#7", blocked({ ...waiting, ...over }));
@@ -163,6 +175,19 @@ describe("required checks that haven't reported", () => {
       const { read } = setup(blocked(checks(...reported, ...windows("SUCCESS"))), "fail");
       expect((await read()).checks).toBe("passing");
     });
+  });
+
+  it.each(["low", "fail"])("goes by the last good answer for an hour when it can't ask again: %s", async (why) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { github, read, lookups, allowance } = setup(blocked(checks(...reported, ...windows("SUCCESS"))));
+    expect((await read()).checks).toBe("pending");
+    if (why === "low") allowance.low = true;
+    else github.requiredChecks.set("o/r@main", "fail");
+    vi.setSystemTime(Date.now() + REQUIRED_CHECKS_TTL_MS);
+    expect((await read()).checks).toBe("pending");
+    expect(lookups()).toBe(why === "low" ? 2 : 4);
+    vi.setSystemTime(Date.now() + REQUIRED_CHECKS_LAST_MS);
+    expect((await read()).checks).toBe("passing");
   });
 
   it("doesn't read them while the allowance runs low, nor for more checks than one page", async () => {

@@ -211,11 +211,12 @@ failed still wins (`integrations/git/githubRequiredChecks.ts`).
 - The names come from REST: the branch's rulesets (`rules/branches/<base>`) and its classic branch protection
   (`branches/<base>`, which any reader gets; GraphQL's `branchProtectionRule` is null for anyone but an admin). Sail's
   [Review PRs](sail.md#other-peoples-prs) reads them the same way, through the same cache.
-- The poll reads them only for an open PR that would be `passing` while its `mergeState` is `blocked`, and not while the REST
-  allowance runs low. A branch's answer is kept for 5 minutes and a failure for 1, so the poll costs at most two requests
+- The poll reads them only for an open PR that would be `passing` while its `mergeState` is `blocked`, or `unknown` as just
+  after another PR merged, and not while the REST allowance runs low. A branch's answer is kept for 5 minutes and a failure for 1, so the poll costs at most two requests
   per branch in that time.
-- When they can't be read, or the PR has 100 checks or more (the poll reads one page), other checks still running count
-  as what blocks the merge, unless a review does (`review_required`, `changes_requested`). A failure never costs the
+- While the allowance is low or a read fails, the branch's last good answer stands in for up to an hour.
+- With no such answer, or when the PR has 100 checks or more (the poll reads one page), other checks still running count
+  as what blocks a `blocked` merge, unless a review does (`review_required`, `changes_requested`). A failure never costs the
   poll its snapshot.
 
 With every required check in, `checks` is `passing` though GitHub may block the merge for another rule: the row and the

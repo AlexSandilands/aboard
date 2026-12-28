@@ -513,15 +513,18 @@ export function createGithubHost(
   /**
    * One PR as the poll read it, with `checks` pending while a check its base branch requires hasn't reported
    * (githubRequiredChecks.ts). The branch's rules are read only for a PR that would be passing while GitHub says it is
-   * blocked, and not while the allowance runs low. A failure never costs the poll its snapshot.
+   * blocked, or can't say yet, and not while the allowance runs low. Then, and when they can't be read, their last good
+   * answer stands in. A failure never costs the poll its snapshot.
    */
   const snapshotFrom = async (host: string, repo: string, pr: GraphqlPr, repository: GraphqlRepo) => {
     const snapshot = mapPrSnapshot(pr, repository, login().ownLogins());
     if (!mayMissRequired(snapshot)) return snapshot;
     const reported = reportedChecks(pr);
     let required: string[] | null = null;
-    if (reported && snapshot.baseRef && !login().rateLimits.low(host, "rest")) {
-      required = await requiredChecks(host, repo, snapshot.baseRef).catch(() => null);
+    if (reported && snapshot.baseRef) {
+      const branch = snapshot.baseRef;
+      const last = () => requiredChecks.last(host, repo, branch);
+      required = login().rateLimits.low(host, "rest") ? last() : await requiredChecks(host, repo, branch).catch(last);
     }
     return withMissingRequired(snapshot, reported, required);
   };
