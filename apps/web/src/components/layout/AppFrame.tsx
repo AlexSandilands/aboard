@@ -11,6 +11,7 @@ import { useProjectScope } from "~/state/ui";
 import { useCloseTask, useProjectFilter, useSelectedTaskId, useTaskExpanded } from "~/components/board/boardNavigation";
 import { useSettingsBack } from "~/components/settings/shell/settingsNavigation";
 import { RunsWindow } from "~/components/sail/RunsWindow";
+import { OpensItself } from "~/components/setup/OpensItself";
 import { useInSocial, useLeaveSocial } from "~/components/social/useSocialNavigation";
 import { useSidebar } from "~/components/ui/sidebar";
 import { AppLayout } from "./AppLayout";
@@ -65,6 +66,7 @@ function OpenBoard() {
       {showsBoard(pathname) ? <AppLayout /> : null}
       <Outlet />
       <RunsWindow />
+      <OpensItself />
     </AppShell>
   );
 }

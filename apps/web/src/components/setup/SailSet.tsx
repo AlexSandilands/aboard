@@ -1,13 +1,12 @@
 // How much Sail does, for the setup guide: the two sets, how many agents at once, and the list behind a set.
 import { AUTOMATION_SET_IDS, AUTOMATION_SETS, type AutomationSetId } from "@repo/contracts";
 import { ChevronRightIcon } from "lucide-react";
-import type { ListedAutomation } from "~/components/sail/AutomationsSplit";
 import { AgentsAtOnce } from "~/components/sail/SailSettingsSection";
 import { SettingsGroup } from "~/components/settings/shell/settingsLayout";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { cn } from "~/lib/utils";
 import { useSailOverview } from "~/state/queries";
-import { alsoOn } from "./sailSet.logic";
+import { alsoOn, type Item } from "./sailSet.logic";
 
 const SETS = [...AUTOMATION_SET_IDS].reverse();
 
@@ -18,7 +17,7 @@ export function SailSet({
 }: {
   set: AutomationSetId;
   onSet: (next: AutomationSetId) => void;
-  items: readonly ListedAutomation[];
+  items: readonly Item[];
 }) {
   const engine = useSailOverview().data?.engine;
   const listed = AUTOMATION_SETS[set].items;

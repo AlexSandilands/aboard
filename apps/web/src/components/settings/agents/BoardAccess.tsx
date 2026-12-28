@@ -122,7 +122,7 @@ function Connect({ id, standing, needsUpdate }: { id: ProviderId; standing: Stan
 }
 
 /** Why it isn't connected, and the same thing by hand, for whoever wants to see what Connect runs. */
-function NotConnected({ standing, needsUpdate }: { standing: Standing; needsUpdate: boolean }) {
+export function NotConnected({ standing, needsUpdate }: { standing: Standing; needsUpdate: boolean }) {
   const [open, setOpen] = useState(false);
   const { access, machine } = standing;
   if (!access || access.state === "connected" || access.state === "connecting") return null;

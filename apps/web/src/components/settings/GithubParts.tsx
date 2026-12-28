@@ -72,16 +72,18 @@ export function ConnectGithubButton({
   label,
   from,
   variant = "default",
+  size = "sm",
 }: {
   label: string;
   from?: typeof FROM_SETUP;
   variant?: "default" | "outline";
+  size?: "sm" | "default";
 }) {
   const offline = useOffline();
   const path = from ? `${GITHUB_APP_CONNECT_PATH}?from=${from}` : GITHUB_APP_CONNECT_PATH;
   return (
     <Button
-      size="sm"
+      size={size}
       variant={variant}
       // A link isn't switched off with the settings around it, and offline it would leave for a page nobody serves.
       disabled={offline}

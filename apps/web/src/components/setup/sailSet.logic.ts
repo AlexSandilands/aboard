@@ -3,7 +3,8 @@ import { AUTOMATION_SET_IDS, AUTOMATION_SETS, type AutomationSetId } from "@repo
 import type { ListedAutomation } from "~/components/sail/AutomationsSplit";
 import { pickedKeys } from "~/components/sail/turnOn.logic";
 
-type Item = {
+/** What the step reads of an automation. */
+export type Item = {
   automation: Pick<ListedAutomation["automation"], "key" | "title" | "description" | "alwaysOn" | "blocked">;
   entry: Pick<ListedAutomation["entry"], "mode">;
 };

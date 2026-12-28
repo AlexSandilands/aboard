@@ -5,16 +5,13 @@ import { RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Button } from "~/components/ui/button";
-import { Input } from "~/components/ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
-import { machineAnchor, useConnectMachineT3, useSetMachineCliPath } from "~/state/fleet";
+import { useSetMachineCliPath } from "~/state/fleet";
 import { useUpdateProviders, useUpdateSettings } from "~/state/mutations";
 import { useSkillSync } from "~/state/skills";
 import { useSettingsNav } from "~/state/ui";
-import { PairingHelp } from "../cortex/ConnectT3Dialog";
-import { asSentence } from "../fleet/fleet.logic";
 import { cliPathRowId, patchProvider, providerNotes, withProvider } from "../providers.logic";
 import { BlurInput } from "../shell/BlurInput";
 import {
@@ -45,6 +42,7 @@ import {
 } from "./providersPage.logic";
 import { DetailBody, DetailHeader, DetailSection, SplitBack, SplitCard, SplitList, SplitListItem } from "./SplitCard";
 import { useSplitDetail } from "./useSplitScroll";
+import { RowStatus, T3Row } from "./T3Row";
 import { useLookAgain, useStandings } from "./useStandings";
 
 /** What the Providers section reads, so a change elsewhere doesn't re-render it. */
@@ -269,7 +267,12 @@ function ProviderDetail({
           <MachineRows all={rows} rows={rows} search={search}>
             {({ standing: s }) =>
               t3 ? (
-                <T3Row key={s.machine.id} standing={s} only={only !== null} primary={s === list[0]} />
+                <T3Row
+                  key={s.machine.id}
+                  standing={s}
+                  title={only ? "T3 Code app" : s.machine.name}
+                  primary={s === list[0]}
+                />
               ) : (
                 // A link to the provider's command (`agents.providers.codex.cli-path`) opens the first machine's.
                 <CliRow key={s.machine.id} id={id} standing={s} only={only !== null} primary={s === list[0]} />
@@ -294,19 +297,6 @@ function ProviderDetail({
   );
 }
 
-/** How a provider stands on a machine, with what there is to know or do about it under it. */
-const rowStatus = (s: Standing) => (
-  <>
-    <StatusText line={{ tone: s.tone, text: [s.line, s.version].filter(Boolean).join(" · ") }} />
-    {s.note ? <span className="mt-1 block max-w-xl break-words">{s.note}</span> : null}
-    {s.machine.connection === "needs-update" ? (
-      <span className="mt-1 block">
-        <SettingsLink to={machineAnchor(s.machine.id)}>Update {s.machine.name}</SettingsLink>
-      </span>
-    ) : null}
-  </>
-);
-
 function CliRow({
   id,
   standing: s,
@@ -324,7 +314,7 @@ function CliRow({
     <SettingsRow
       id={cliPathRowId(id, machine.id, primary)}
       title={only ? "Command" : machine.name}
-      status={rowStatus(s)}
+      status={<RowStatus standing={s} />}
       control={
         <BlurInput
           size="sm"
@@ -343,75 +333,6 @@ function CliRow({
           <p className="text-xs text-muted-foreground">Sign in on {machine.name}, then Rescan:</p>
           <CommandSnippet command={s.signIn} />
         </div>
-      ) : null}
-    </SettingsRow>
-  );
-}
-
-function T3Row({ standing: s, only, primary }: { standing: Standing; only: boolean; primary: boolean }) {
-  const connect = useConnectMachineT3();
-  const { machine } = s;
-  const [asking, setAsking] = useState(false);
-  const [link, setLink] = useState("");
-  const [warning, setWarning] = useState<string | null>(null);
-  const submit = () => {
-    const value = link.trim();
-    if (!value || connect.isPending) return;
-    setWarning(null);
-    connect.mutate(
-      { id: machine.id, value },
-      {
-        // The link is single use: it is cleared whether or not it worked.
-        onSettled: () => setLink(""),
-        onSuccess: (result) => {
-          setWarning(result.warning);
-          setAsking(false);
-        },
-      },
-    );
-  };
-  const said = connect.error?.message ?? warning;
-  return (
-    <SettingsRow
-      // Where links and search lead, as to a CLI's command.
-      {...(primary ? { id: "agents.providers.t3-code.connection" } : {})}
-      title={only ? "T3 Code app" : machine.name}
-      info={<PairingHelp name={machine.name} />}
-      infoLabel="How to get a pairing link"
-      status={rowStatus(s)}
-      control={
-        s.blocked !== null ? undefined : asking || !s.ready ? (
-          <>
-            <Input
-              size="sm"
-              type="password"
-              spellCheck={false}
-              autoComplete="off"
-              className={SETTINGS_TEXT_WIDTH}
-              placeholder="Pairing link"
-              aria-label={`Pairing link for ${machine.name}`}
-              value={link}
-              onChange={(e) => setLink(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && submit()}
-            />
-            <Button size="sm" variant="outline" disabled={!link.trim() || connect.isPending} onClick={submit}>
-              {connect.isPending ? "Connecting…" : "Connect"}
-            </Button>
-          </>
-        ) : (
-          <Button size="sm" variant="outline" onClick={() => setAsking(true)}>
-            Reconnect
-          </Button>
-        )
-      }
-    >
-      {said ? (
-        <p
-          role="status"
-          className={cn("mt-2 max-w-xl text-xs break-words", connect.error ? "text-destructive" : "text-warning")}
-        >
-          {asSentence(said)}
-        </p>
       ) : null}
     </SettingsRow>
   );
