@@ -3,6 +3,7 @@
 import { type Machine, MACHINE_NOTE_MAX, MachineTrust, shareSessionsCommand, TakesWork } from "@repo/contracts";
 import { ArrowRightIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { HueSwatches } from "~/components/labels/HueSwatches";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
 import { Badge } from "~/components/ui/badge";
@@ -19,6 +20,7 @@ import {
 } from "~/state/fleet";
 import { useDevices, useSetCanManage } from "~/state/devices";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
+import { cn } from "~/lib/utils";
 import { useSailMachines, useUpdateMachineLimits } from "~/state/sailFleet";
 import { DetailBody, DetailHeader, DetailSection } from "../agents/SplitCard";
 import { confirmsTrust, plural, removeMachineText, t3Line, TRUST_LEVELS } from "../fleet/fleet.logic";
@@ -113,6 +115,15 @@ function MachineSettings({ machine, several, here }: { machine: Machine; several
             value={machine.name}
             onSave={(name) => (name.trim() ? saveText({ name: name.trim() }) : false)}
           />
+        }
+      />
+      <SettingsRow
+        title="Colour"
+        description="Marks its tasks on the board, and its sessions and runs."
+        control={
+          <div className={cn("w-full", SETTINGS_TEXT_WIDTH)}>
+            <HueSwatches hue={machine.color} onPick={(color) => save({ color })} />
+          </div>
         }
       />
       <SettingsRow

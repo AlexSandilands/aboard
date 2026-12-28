@@ -288,6 +288,13 @@ describe("the Fleet API", () => {
     expect(await checked.json()).toMatchObject({ connection: "connected" });
     const renamed = await owner.request(`/api/fleet/${id}`, { method: "PATCH", json: { prefix: "x9" } });
     expect(await renamed.json()).toMatchObject({ prefix: "X9" });
+    // Its colour too, from an agent least of all: a hue, and nothing else.
+    const colored = (from: typeof owner | typeof board, color: unknown) =>
+      from.request(`/api/fleet/${id}`, { method: "PATCH", json: { color } });
+    expect(await (await colored(owner, 300)).json()).toMatchObject({ color: 300 });
+    expect((await colored(board, 25)).status).toBe(403);
+    expect([(await colored(owner, 360)).status, (await colored(owner, "red")).status]).toEqual([400, 400]);
+    expect(await (await colored(owner, 300)).json()).toMatchObject({ color: 300 });
     // Share session history goes to the machine with the board's settings at once.
     net.sent.length = 0;
     const unshared = await owner.request(`/api/fleet/${id}`, { method: "PATCH", json: { shareSessions: false } });

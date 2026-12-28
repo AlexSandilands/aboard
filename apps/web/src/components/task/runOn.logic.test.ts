@@ -93,6 +93,17 @@ describe("where a task back from its machine ran", () => {
     });
   });
 
+  it("keeps the colour of a machine the board still has, and none for one it doesn't", () => {
+    const colored = [{ ...engine, color: 210 }];
+    expect(placementOf(task({ status: "done", ranOn }), project, colored)).toMatchObject({ color: 210 });
+    expect(placementOf(task({ status: "done", ranOn }), project, [])).not.toHaveProperty("color");
+    // Held or about to start, it is the machine's own.
+    expect(placementOf(task({ status: "in_progress", hold: hold() }), project, colored)).toMatchObject({
+      machine: { color: 210 },
+    });
+    expect(placementOf(task({ runOn: "engine" }), project, colored)).toMatchObject({ machine: { color: 210 } });
+  });
+
   it("keeps the name and letter it ran under for a machine the board no longer has", () => {
     expect(
       placementOf(

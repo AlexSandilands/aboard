@@ -114,6 +114,8 @@ Under each machine's name is how it is:
 ### Its settings
 
 - **Name** is yours to change.
+- **Colour** marks the machine's tasks on the board, and its sessions and runs. Each machine gets one of its own when you add
+  it; pick another from the swatches. Two machines can have the same one.
 - **Note** says what the machine is good for, such as "strong GPU". It shows where you pick a machine, and agents can read
   it. It doesn't change where anything runs.
 - **Takes new work** counts for every board. Which machine a project's tasks run on is the project's own
@@ -285,11 +287,12 @@ says more about these, and about what the waiting marks mean.
   there and the task goes to it straight away.
 
 A task set to run on a machine shows the machine's letter in front of its number on the card, outlined: **E**182 starts
-on the machine whose prefix is E.
+on the machine whose prefix is E. The letter is in the [machine's colour](#its-settings).
 
 ## Tasks a machine holds
 
-A task that has started on a machine is worked on there. Its card's number carries the machine's letter (**D**182), and
+A task that has started on a machine is worked on there. Its card's number carries the machine's letter (**D**182),
+filled in with its colour, and
 its panel says where it is: **On devbox**.
 
 - **The task stays on the board.** The machine keeps no copy: it gets the task with each piece of work, and an agent
@@ -329,7 +332,7 @@ A task the machine holds is let go **by itself** once it is Done (its PR merged,
 and nothing is working on it there any more: no Sail run and no busy session. There is nothing to click. If the machine
 can't be reached at that moment, it happens once it can.
 
-- **The card keeps the machine's letter**, quieter, as a note of where the task ran: **D**182 in a softer colour,
+- **The card keeps the machine's letter**, quieter, as a note of where the task ran: **D**182 with the letter faded,
   with no pill. The panel says **Ran on devbox**.
 - **The Logbook says so in one line**: "devbox handed this back: done".
 - **The machine tidies up after it.** It removes the task's worktrees that have nothing to lose. A worktree with

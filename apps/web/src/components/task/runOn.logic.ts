@@ -57,7 +57,7 @@ export const runsOnMachines = (
 /** What the Run on menu says of a machine other than the one a project's folder is on. */
 export const OTHER_MACHINES_FOLDER = "The project's folder is on another machine";
 type MachineLike = Pick<Machine, "id" | "name" | "prefix" | "connection" | "lastSeenAt"> &
-  Partial<Pick<Machine, "readiness" | "t3" | "note" | "takesWork">>;
+  Partial<Pick<Machine, "readiness" | "t3" | "note" | "takesWork" | "color">>;
 
 /** A machine that can't be worked with now; `connecting` is only the link coming up, so it isn't counted. */
 export function machineOffline(machine: Pick<Machine, "connection">): boolean {
@@ -103,7 +103,7 @@ export type Placement =
       pickedWhy?: string;
     }
   /** Back on this board after a machine held it: the card keeps the machine's letter as history. */
-  | { state: "ran"; machineName: string; prefix: string };
+  | { state: "ran"; machineName: string; prefix: string; color?: number | null };
 
 /** How a list of machines reads (fleet.md#several-machines). */
 export interface ListWords {
@@ -145,11 +145,13 @@ export function placementOf(
     };
   }
   // Where it last ran, unless it is about to start somewhere: the machine's current name, if the board still has it.
+  const ranThere = task.ranOn ? machines.find((m) => m.id === task.ranOn!.machineId) : undefined;
   const ran: Placement = task.ranOn
     ? {
         state: "ran",
-        machineName: machines.find((m) => m.id === task.ranOn!.machineId)?.name ?? task.ranOn.machineName,
+        machineName: ranThere?.name ?? task.ranOn.machineName,
         prefix: task.ranOn.prefix || task.ranOn.machineName.slice(0, 1).toUpperCase(),
+        ...(ranThere ? { color: ranThere.color } : {}),
       }
     : { state: "here" };
   // A task that started stays where it is, whatever it was set to.

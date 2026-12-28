@@ -414,6 +414,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       update: update && update.state !== "idle" ? update : null,
       versionState: order === null ? null : order < 0 ? "older" : order > 0 ? "newer" : "same",
       note: record.note,
+      color: fleet().color(record.id),
       runsSail: entry?.capabilities?.includes("sail") ?? null,
       knowsTargetBranches: entry?.capabilities?.includes("targetBranch") ?? null,
       // A project it never had isn't in its report, and isn't set up there either. A board's own runner clones instead.

@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ComposerControl } from "~/components/handoff/T3LaunchPickers";
-import { MACHINE_FILL, MACHINE_INK } from "~/components/sessions/machineTone";
+import { machineTone } from "~/components/sessions/machineTone";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
@@ -836,9 +836,9 @@ export function EpicRunOnChip({ task }: { task: RunOnTask }) {
 }
 
 /**
- * The card's number, with the machine's letter in front when the task runs on one: dashed before it starts, an amber
- * dot while edits made here wait for the machine, greyed and struck through while the machine can't be reached. Once
- * the task is back from its machine the letter stays as history, in a softer violet with no fill.
+ * The card's number, with the machine's letter in front when the task runs on one, in the machine's colour: outlined
+ * before it starts, filled while it runs there, greyed and struck through while the machine can't be reached. Once the
+ * task is back from its machine the letter stays as history, faded and with no fill.
  */
 export function MachineNumber({ task, placement }: { task: RunOnTask; placement: Placement }) {
   const number = taskLabel(task);
@@ -846,14 +846,16 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
     return <span className="shrink-0 font-mono tabular-nums text-muted-foreground/70">{number}</span>;
   }
   const { letter, rest } = machineNumberParts(task, placement);
+  const tone = machineTone(placement.state === "ran" ? placement.color : placement.machine?.color);
   if (placement.state === "ran") {
     return (
       <span
+        style={tone.style}
         title={placementTitle(placement) ?? undefined}
         data-machine-number="ran"
         className="inline-flex shrink-0 items-center gap-0.5 font-mono text-xs tabular-nums text-muted-foreground/70"
       >
-        <b className="font-bold text-violet-700/60 dark:text-violet-300/60">{letter}</b>
+        <b className={cn("font-bold", tone.ran)}>{letter}</b>
         {rest}
         <span className="sr-only">{placementTitle(placement)}</span>
       </span>
@@ -863,17 +865,18 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
   return (
     <span
       title={placementTitle(placement) ?? undefined}
+      style={tone.style}
       data-machine-number={placement.state}
       className={cn(
         "relative inline-flex h-4.5 shrink-0 items-center gap-0.5 rounded-[5px] px-1 font-mono text-xs tabular-nums",
         placement.state === "will"
-          ? "text-muted-foreground shadow-[inset_0_0_0_1px] shadow-violet-500/45"
+          ? cn("text-muted-foreground shadow-[inset_0_0_0_1px]", tone.outline)
           : offline
             ? "bg-muted text-muted-foreground"
-            : cn(MACHINE_FILL, "text-foreground/80"),
+            : cn(tone.fill, "text-foreground/80"),
       )}
     >
-      <b className={cn("font-bold", offline ? "line-through" : MACHINE_INK)}>{letter}</b>
+      <b className={cn("font-bold", offline ? "line-through" : tone.ink)}>{letter}</b>
       {rest}
       <span className="sr-only">{placementTitle(placement)}</span>
     </span>

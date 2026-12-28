@@ -45,6 +45,7 @@ import {
 } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { checklistInput, type ChecklistEdit } from "~/components/settings/projects/projectChecklist.logic";
+import { machineColorOf } from "~/components/sessions/machineTone";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
 import { type AtOnce, changeItem, serverCopyOf, shownIn, withValues } from "./optimistic";
@@ -58,6 +59,7 @@ import { useAtOnce } from "./useAtOnce";
  */
 
 const enc = encodeURIComponent;
+const NO_MACHINES: readonly Machine[] = [];
 
 export const fleetQuery = {
   queryKey: queryKeys.fleet,
@@ -68,6 +70,16 @@ export const fleetQuery = {
 export function useFleet(enabled = true) {
   return useQuery({ ...fleetQuery, enabled });
 }
+
+/** What `select` makes of the machines, for what is on every card or row: it draws again only when that changes. */
+export function useFleetSelect<T>(select: (machines: readonly Machine[]) => T): T {
+  const { data } = useQuery({ ...fleetQuery, select: (fleet) => select(fleet.machines) });
+  return data ?? select(NO_MACHINES);
+}
+
+/** A machine's colour (`machineColorOf`); null for `id` null, which is no machine of the board's. */
+export const useMachineColor = (id: string | null | undefined, name: string): number | null =>
+  useFleetSelect((machines) => (id === null ? null : machineColorOf(machines, { id, name })));
 
 /**
  * Whether T3 Code is ready for the board's model pickers: the board has no T3 Code of its own, so it is when a connected
