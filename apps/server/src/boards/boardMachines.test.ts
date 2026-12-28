@@ -525,7 +525,16 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     );
     await server.boards!.archive(shelf);
 
+    // Each has a colour of its own from when it joined.
+    const { machines: listOf } = (server.boards as BoardHost).store;
+    const { color } = main.integrations.fleet.update(old.machine.id, { color: 300 });
+    expect(color).toBe(300);
+    expect(new Set([fresh.machine.id, spare.id, old.machine.id].map((id) => listOf.color(id))).size).toBe(3);
+
     main.integrations.fleet.replace(old.machine.id, { id: fresh.machine.id, instanceId }, "user");
+    // The place keeps the colour it had, on every board.
+    expect(machinesOn(main).find((m) => m.id === old.machine.id)?.color).toBe(300);
+    expect(machinesOn(other).find((m) => m.id === old.machine.id)?.color).toBe(300);
     // The side board has the old record, now of the new install, and what the old install held for it still runs there:
     // the new install has the machine's id, and nothing of the task was kept on the old one (ADR 0042).
     expect(other.services.fleet.list().map((m) => [m.id, m.instanceId])).toEqual([
@@ -616,6 +625,37 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
         id: machine.id,
         takesWork: "no",
       }),
+    );
+  });
+
+  it("gives a machine the next colour no other has, which stays its own until the owner picks another", async () => {
+    const server = await start({});
+    const main = boardCtx(server, server.boards!.defaultId());
+    const other = boardCtx(server, (await server.boards!.create({ name: "Side", color: 3 })).id);
+    const joins = (name: string) =>
+      main.services.fleet.add({ instanceId: randomUUID(), name, routes: [{ kind: "socket", deviceId: name }] }).id;
+    const colorOn = (ctx: AppContext, id: string) => machinesOn(ctx).find((m) => m.id === id)?.color;
+    const before = machinesOn(main).map((m) => m.color);
+    const [engine, bridge] = [joins("engine"), joins("bridge")];
+    const first = colorOn(main, engine);
+    expect(first).toEqual(expect.any(Number));
+    expect(before).not.toContain(first);
+    expect(colorOn(main, bridge)).not.toBe(first);
+
+    // Connecting again with a new credential, a rename: the same machine, in its colour.
+    main.services.fleet.update(engine, { name: "Engine", routes: [{ kind: "socket", deviceId: "engine-again" }] });
+    expect(colorOn(main, engine)).toBe(first);
+
+    // The machine's, so set on one board it is so on every other, and two may share one.
+    other.integrations.fleet.update(bridge, { color: first! });
+    expect([colorOn(main, bridge), colorOn(other, bridge), colorOn(other, engine)]).toEqual([first, first, first]);
+
+    // One that is removed leaves its colour to the next.
+    main.services.fleet.remove(engine);
+    main.integrations.fleet.update(bridge, { color: 300 });
+    expect(colorOn(main, joins("studio"))).toBe(first);
+    expect(() => server.ctx.server!.machines.switches.setColor("not-listed", 25)).toThrow(
+      "isn't on the server's list of machines",
     );
   });
 

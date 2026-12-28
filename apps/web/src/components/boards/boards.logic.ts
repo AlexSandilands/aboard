@@ -1,5 +1,5 @@
 // What the web app makes of the server's boards (docs/features/boards.md#the-web-app).
-import { nextBoardColor, type BoardList, type BoardMove, type ListedBoard } from "@repo/contracts";
+import { nextHue, type BoardList, type BoardMove, type ListedBoard } from "@repo/contracts";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { dayLabel } from "../settings/devices/devices.logic";
 
@@ -155,4 +155,4 @@ export function nameProblem(
 }
 
 export const newBoardColor = ({ boards }: { boards: readonly Pick<ListedBoard, "color">[] }): number =>
-  nextBoardColor(boards.map(({ color }) => color));
+  nextHue(boards.map(({ color }) => color));

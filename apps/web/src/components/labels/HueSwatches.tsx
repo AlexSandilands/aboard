@@ -1,13 +1,13 @@
 import { cn } from "~/lib/utils";
 import { SUGGESTED_HUES, labelStyle } from "./labels.logic";
 
-/** The suggested colours to pick from, for a label or a board. `hue` can be one that isn't among them. */
+/** The suggested colours to pick from, for a label, a board or a machine. `hue` can be one that isn't among them, or null for none. */
 export function HueSwatches({
   hue,
   onPick,
   disabled = false,
 }: {
-  hue: number;
+  hue: number | null;
   onPick: (hue: number) => void;
   disabled?: boolean;
 }) {

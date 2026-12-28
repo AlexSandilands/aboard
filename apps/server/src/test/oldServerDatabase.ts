@@ -1,5 +1,8 @@
-/** Takes the server's database back to before the last migration that changed a table: no agent could pass on a yes. */
-const BEFORE_PASSES_ON_YES = "ALTER TABLE devices DROP COLUMN passes_on_yes;";
+/** Takes the server's database back to before the last migration that changed a table: machines had no colours. */
+export const BEFORE_MACHINE_COLORS = "ALTER TABLE machines DROP COLUMN color;";
+
+/** Back to when no agent could pass on a yes too, the one before it. */
+const BEFORE_PASSES_ON_YES = [BEFORE_MACHINE_COLORS, "ALTER TABLE devices DROP COLUMN passes_on_yes;"].join("\n");
 
 /** Back to when a switch had when it went off too, the one before it. */
 export const BEFORE_NO_LAST_PLACES = [

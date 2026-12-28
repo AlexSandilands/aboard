@@ -1,7 +1,7 @@
 import { taskLabel } from "@repo/contracts";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import type { Machine, Project, TaskSummary } from "@repo/contracts";
+import type { Project, TaskSummary } from "@repo/contracts";
 import { ArchiveIcon, ImageIcon, LockIcon, StarIcon } from "lucide-react";
 import { memo, useCallback, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { SailBadge } from "~/components/sail/SailBadge";
@@ -18,7 +18,7 @@ import { resolutionLabel } from "~/components/task/resolution.logic";
 import { OnBranchChip } from "~/components/task/EpicDelivery";
 import { MachineNeedLine, MachineNumber, MovingLine } from "~/components/task/RunOn";
 import { placementOf, type Placement } from "~/components/task/runOn.logic";
-import { useFleet } from "~/state/fleet";
+import { useFleetSelect } from "~/state/fleet";
 import { Spinner } from "~/components/ui/spinner";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
@@ -38,8 +38,6 @@ import { ReviewBadge } from "~/components/review/ReviewBadge";
 import { usePrefetchTaskDetail } from "~/state/queries";
 import type { DragData } from "./dnd.logic";
 import { TaskProgressLine } from "./TaskProgress";
-
-const NO_MACHINES: Machine[] = [];
 
 /** Card surface: settings-group card with sidebar-row selection; attention adds a tinted ring. */
 export function taskCardClassName(task: TaskSummary, selected: boolean) {
@@ -72,7 +70,6 @@ export const TaskCardContent = memo(function TaskCardContent({
   const fetching = importPendingLabel(task);
   const ticketKey = ticketKeys(task)[0];
   const { t3, settings, projects } = useBoardContext();
-  const machines = useFleet().data?.machines ?? NO_MACHINES;
   const project = showProject ? projects.find((p) => p.id === task.projectId) : undefined;
   const handoff = showHandoffActions(task);
   const startT3 =
@@ -83,10 +80,12 @@ export const TaskCardContent = memo(function TaskCardContent({
       t3,
       settings,
     );
-  const placement = placementOf(
-    task,
-    projects.find((p) => p.id === task.projectId),
-    machines,
+  const placement = useFleetSelect((machines) =>
+    placementOf(
+      task,
+      projects.find((p) => p.id === task.projectId),
+      machines,
+    ),
   );
   if (compact)
     return (

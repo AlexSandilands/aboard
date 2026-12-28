@@ -4,7 +4,7 @@ import {
   BackupManifest,
   BoardName,
   LabelHue,
-  nextBoardColor,
+  nextHue,
   repositoryAddressOf,
   type BackedUpBoard,
   type BackupDiff,
@@ -99,7 +99,7 @@ function shownOf(folder: string, manifest: BackupManifest | null, colors: readon
   const { name, color, archived, tasks } = manifest?.board ?? {};
   return {
     name: BoardName.safeParse(name).data ?? BoardName.safeParse(folder).data ?? "Board",
-    color: LabelHue.safeParse(color).data ?? nextBoardColor(colors),
+    color: LabelHue.safeParse(color).data ?? nextHue(colors),
     archived: archived ?? false,
     tasks: tasks ?? manifest?.counts.tasks ?? 0,
   };
