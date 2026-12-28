@@ -167,7 +167,7 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
         </p>
       )}
       {controls.settings ? (
-        <EditingControls>
+        <>
           <div aria-hidden className="ms-6 mt-2 mb-1.5 border-t border-border/50" />
           <SettingRow
             name="Auto-review"
@@ -187,7 +187,7 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
           >
             <ReviewModelPicker task={task} onChange={(model) => change({ setting: "reviewModel", model })} />
           </SettingRow>
-        </EditingControls>
+        </>
       ) : null}
     </TaskSection>
   );

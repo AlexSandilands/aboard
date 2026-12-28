@@ -291,8 +291,9 @@ an epic's Plan and Local review, Local review on a closed task or one for a pers
 or a task for a person that it never ran on. So is Plan while Now offers to write one.
 
 **Customize sections** (`SectionsMenu`, `SectionsList`), in the panel's top bar, lays the page out. The cards and whole
-groups are dragged among each other, and sections within their group or into another one; each has a switch that hides
-it. It also folds or opens everything, and resets. The page then ends with how many are hidden, and **Show**.
+groups are dragged among each other, and sections within their group or into another one; Escape puts the layout back as
+it was before the drag. Each has a switch that hides it. The menu also folds or opens everything, and resets. The page
+then ends with how many are hidden, and **Show**.
 `pageLayout.logic.ts` holds the layout and every move in it. A stored one is checked again when it is read
 (`normalizeSectionLayout`): unknown ids are dropped, and a section or group it lacks is put where it is by default.
 

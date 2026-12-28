@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { flagSection, flagText, stripFlags } from "./attentionFlags.logic";
+import { flagSection, flagText, prFlags, stripFlags } from "./attentionFlags.logic";
 
 describe("stripFlags", () => {
   it("leaves the agent's request and a failed import to their own callouts", () => {
@@ -11,6 +11,18 @@ describe("stripFlags", () => {
   // code-web-astra R5: the card and the sidebar say Choose a machine, and the panel's Run on is where to do it.
   it("leaves choosing a machine to the Run on chip", () => {
     expect(stripFlags([{ kind: "choose_machine" as const }])).toEqual([]);
+  });
+});
+
+describe("prFlags", () => {
+  it("gives a pull request its own flags, not another's", () => {
+    const flags = [
+      { kind: "pr_checks_failing", key: "pr:a:checks" },
+      { kind: "pr_conflict", key: "pr:b:conflict" },
+      { kind: "session_failed", key: "session:a" },
+    ] as const;
+    expect(prFlags(flags, "a")).toEqual([flags[0]]);
+    expect(prFlags(flags, "b")).toEqual([flags[1]]);
   });
 });
 

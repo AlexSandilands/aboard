@@ -10,7 +10,14 @@ import { useUpdateTask } from "~/state/mutations";
 import { useBoardProject, useProjectBranches } from "~/state/queries";
 import { cn } from "~/lib/utils";
 import { QUIET_CONTROL, SettingRow, valueInk } from "~/components/shared/OneRow";
-import { branchChoices, followedTarget, prElsewhere, targetGone, targetLabel } from "./targetBranch.logic";
+import {
+  branchChoices,
+  DEFAULT_BRANCH_LABEL,
+  followedTarget,
+  prElsewhere,
+  targetGone,
+  targetLabel,
+} from "./targetBranch.logic";
 
 const TYPING_MS = 250;
 
@@ -197,7 +204,7 @@ export function TargetBranchField({ task }: { task: TaskDetail }) {
         name="Target branch"
         info="The branch this task starts from, is reviewed against and opens its pull request into"
         // "Default branch" is the repository's: only a branch from elsewhere needs its source said.
-        detail={task.targetBranch || task.parent ? from : null}
+        detail={branch === DEFAULT_BRANCH_LABEL ? null : from}
       >
         <TargetBranchPicker
           projectId={task.projectId}

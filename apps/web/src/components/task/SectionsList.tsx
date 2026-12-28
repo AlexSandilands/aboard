@@ -14,7 +14,7 @@ import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowLeftToLineIcon, ArrowRightToLineIcon, GripVerticalIcon } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { useId, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "~/components/ui/button";
@@ -23,7 +23,16 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useSortableSensors } from "~/hooks/useSortableSensors";
 import { cn } from "~/lib/utils";
 import { useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
-import { groupOf, isGroup, PART_TITLES, type BlockId, type GroupId, type PartId, type RowId } from "./pageLayout.logic";
+import {
+  groupOf,
+  isGroup,
+  PART_TITLES,
+  type BlockId,
+  type GroupId,
+  type PartId,
+  type RowId,
+  type SectionLayout,
+} from "./pageLayout.logic";
 import { SECTION_COLUMN_TITLES, type SectionColumn } from "./sections.logic";
 
 type Dragged =
@@ -54,19 +63,28 @@ const collisionDetection: CollisionDetection = (args) => {
  * The page's parts as they are laid out, each with a switch to hide it: drag a card or a whole group, or a section
  * within or between groups. In the task window they are listed by column, and a block can cross to the other one.
  */
-export function SectionsList({ inWindow }: { inWindow: boolean }) {
+export function SectionsList({
+  inWindow,
+  beforeRef,
+}: {
+  inWindow: boolean;
+  /** The layout a drag started from, while there is one: Escape goes back to it. */
+  beforeRef: RefObject<SectionLayout | null>;
+}) {
   const layout = useSectionLayout();
   const moveBlock = useTaskPanelPrefs((s) => s.moveBlock);
   const moveBlockToColumn = useTaskPanelPrefs((s) => s.moveBlockToColumn);
   const moveRow = useTaskPanelPrefs((s) => s.moveRow);
   const moveRowToGroup = useTaskPanelPrefs((s) => s.moveRowToGroup);
+  const restoreSections = useTaskPanelPrefs((s) => s.restoreSections);
   const sensors = useSortableSensors();
 
   // Crossing into another column or group moves it there as it goes, so that list makes room for it.
   const onDragOver = ({ active, over }: DragOverEvent) => {
     const from = read(active);
     const to = read(over);
-    if (!from || !to || from.id === to.id) return;
+    // A cancelled drag can still report where it was over.
+    if (!beforeRef.current || !from || !to || from.id === to.id) return;
     if (from.type === "block" && inWindow) {
       const column = to.type === "column" ? to.id : to.type === "block" ? layout.columns[to.id] : null;
       if (column && column !== layout.columns[from.id])
@@ -79,6 +97,7 @@ export function SectionsList({ inWindow }: { inWindow: boolean }) {
     }
   };
   const onDragEnd = ({ active, over }: DragEndEvent) => {
+    beforeRef.current = null;
     const from = read(active);
     const to = read(over);
     if (!from || !to || from.id === to.id) return;
@@ -92,8 +111,16 @@ export function SectionsList({ inWindow }: { inWindow: boolean }) {
       collisionDetection={collisionDetection}
       modifiers={modifiers}
       measuring={measuring}
+      onDragStart={() => {
+        beforeRef.current = layout;
+      }}
       onDragOver={onDragOver}
       onDragEnd={onDragEnd}
+      // What was dragged may have crossed over already.
+      onDragCancel={() => {
+        if (beforeRef.current) restoreSections(beforeRef.current);
+        beforeRef.current = null;
+      }}
     >
       {inWindow ? (
         (["main", "rail"] as const).map((column) => (

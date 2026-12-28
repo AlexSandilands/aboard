@@ -13,6 +13,14 @@ export function stripFlags<T extends Pick<AttentionReason, "kind">>(reasons: Rea
   return reasons.filter((r) => !OWN_ROW.has(r.kind));
 }
 
+/** The flags about one pull request of the task, for its own row: the server keys each by its link (derive.ts). */
+export function prFlags<T extends Pick<AttentionReason, "kind" | "key">>(
+  reasons: ReadonlyArray<T>,
+  linkId: string,
+): T[] {
+  return reasons.filter((r) => PR_ATTENTION.includes(r.kind) && r.key.startsWith(`pr:${linkId}:`));
+}
+
 /** Where a flag comes from ("Sessions", "Pull request"), so its row says where to look; null for none. */
 export function flagSection(kind: AttentionReason["kind"]): string | null {
   if (PR_ATTENTION.includes(kind)) return "Pull request";

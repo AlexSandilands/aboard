@@ -243,6 +243,8 @@ interface TaskPanelPrefsState {
   moveBlockToColumn: (id: BlockId, column: SectionColumn, over?: BlockId) => void;
   moveRow: (id: RowId, over: RowId) => void;
   moveRowToGroup: (id: RowId, group: GroupId, over?: RowId) => void;
+  /** Puts back the order, groups and columns of `layout`: a drag that was cancelled. */
+  restoreSections: (layout: SectionLayout) => void;
   setPartHidden: (id: PartId, hidden: boolean) => void;
   showAllSections: () => void;
   resetSections: () => void;
@@ -291,6 +293,7 @@ export const useTaskPanelPrefs = create<TaskPanelPrefsState>()(
         moveBlockToColumn: (id, column, over) => updateSections((l) => moveBlockToColumn(l, id, column, over)),
         moveRow: (id, over) => updateSections((l) => moveRow(l, id, over)),
         moveRowToGroup: (id, group, over) => updateSections((l) => moveRowToGroup(l, id, group, over)),
+        restoreSections: ({ blocks, columns, rows }) => updateSections(() => ({ blocks, columns, rows })),
         setPartHidden: (id, hidden) =>
           updateSections((l) => ({ hidden: hidden ? [...l.hidden, id] : l.hidden.filter((h) => h !== id) })),
         showAllSections: () => updateSections(() => ({ hidden: [] })),

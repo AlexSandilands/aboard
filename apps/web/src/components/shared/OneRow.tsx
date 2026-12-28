@@ -1,6 +1,7 @@
 import { ChevronRightIcon, TriangleAlertIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { cn } from "~/lib/utils";
 import { InfoHover } from "./InfoHover";
 
@@ -179,7 +180,10 @@ export function OneRow({
   );
 }
 
-/** One setting: its name, what is true of it on this task, and its control. What it does is behind the info button. */
+/**
+ * One setting: its name, what is true of it on this task, and its control. What it does is behind the info button. On a
+ * read-only board only the control is off, so the rest can still be read.
+ */
 export function SettingRow({
   name,
   info,
@@ -213,7 +217,7 @@ export function SettingRow({
         )
       }
       detail={detail}
-      end={children}
+      end={<EditingControls>{children}</EditingControls>}
     >
       {below}
     </OneRow>

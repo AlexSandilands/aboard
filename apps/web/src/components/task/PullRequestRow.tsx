@@ -26,12 +26,12 @@ import { cn } from "~/lib/utils";
 import { useReadOnly } from "~/state/connection";
 import { useDismissAttention, useMergePr, useRefreshLink } from "~/state/mutations";
 import { useDialogs } from "~/state/ui";
+import { prFlags } from "./attentionFlags.logic";
 import { copyToClipboard } from "./InlineInput";
 import { checkedAgoLabel, CHECKS_WAIT_WHY, hostnameOf, prReviewLine } from "./links.logic";
 import { PR_STATE, RemoveItem } from "./LinksSection";
 import { NowRow } from "./NowRow";
 import { NotMergingText } from "./SailFlags";
-import { PR_ATTENTION } from "./sections.logic";
 
 export type PrLink = Extract<TaskLink, { kind: "pr" }>;
 
@@ -61,7 +61,7 @@ export function PullRequestRow({ task, link, onRemove }: { task: TaskDetail; lin
   const checkedAgo = checkedAgoLabel(link.syncedAt, useNow(5_000).getTime());
   const state = snapshot ? PR_STATE[snapshot.state] : null;
   const title = snapshot?.title ?? link.label ?? (link.ref ? link.ref.repo : (hostnameOf(link.url) ?? link.url));
-  const flags = task.attention.filter((f) => PR_ATTENTION.includes(f.kind));
+  const flags = prFlags(task.attention, link.id);
   const live = snapshot?.state === "open" || snapshot?.state === "draft";
   const optional = snapshot?.optionalChecks?.failing
     ? ` (${snapshot.optionalChecks.failing} optional failing)`
@@ -111,34 +111,36 @@ export function PullRequestRow({ task, link, onRemove }: { task: TaskDetail; lin
         </>
       }
       actions={
-        <EditingControls>
-          {primary?.kind === "merge" ? (
-            <Button size="xs" variant="outline" onClick={() => openMergePr(task.id, link.id)}>
-              <GitMergeIcon />
-              {mergeButtonLabel(primary.action)}
-            </Button>
-          ) : primary?.kind === "fix" ? (
-            <Menu>
-              <MenuTrigger
-                render={<Button size="xs" variant="outline" title="Start a session to fix this pull request" />}
+        <>
+          <EditingControls>
+            {primary?.kind === "merge" ? (
+              <Button size="xs" variant="outline" onClick={() => openMergePr(task.id, link.id)}>
+                <GitMergeIcon />
+                {mergeButtonLabel(primary.action)}
+              </Button>
+            ) : primary?.kind === "fix" ? (
+              <Menu>
+                <MenuTrigger
+                  render={<Button size="xs" variant="outline" title="Start a session to fix this pull request" />}
+                >
+                  <WrenchIcon />
+                  Fix in
+                  <ChevronDownIcon className="size-3" />
+                </MenuTrigger>
+                <MenuPopup align="end">
+                  <FixInMenuItems task={task} link={link} />
+                </MenuPopup>
+              </Menu>
+            ) : primary?.kind === "sail" ? (
+              <Badge
+                variant={primary.state === "fixing" ? "info" : "warning"}
+                size="sm"
+                title={PR_SAIL_TITLE[primary.state]}
               >
-                <WrenchIcon />
-                Fix in
-                <ChevronDownIcon className="size-3" />
-              </MenuTrigger>
-              <MenuPopup align="end">
-                <FixInMenuItems task={task} link={link} />
-              </MenuPopup>
-            </Menu>
-          ) : primary?.kind === "sail" ? (
-            <Badge
-              variant={primary.state === "fixing" ? "info" : "warning"}
-              size="sm"
-              title={PR_SAIL_TITLE[primary.state]}
-            >
-              {PR_SAIL_LABEL[primary.state]}
-            </Badge>
-          ) : null}
+                {PR_SAIL_LABEL[primary.state]}
+              </Badge>
+            ) : null}
+          </EditingControls>
           <span className="-me-1.5 flex items-center">
             <Menu>
               <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label="Pull request actions" />}>
@@ -183,7 +185,7 @@ export function PullRequestRow({ task, link, onRemove }: { task: TaskDetail; lin
                   </MenuItem>
                 ))}
                 {link.ref ? (
-                  <MenuItem closeOnClick={false} disabled={refreshing} onClick={() => refresh(link.id)}>
+                  <MenuItem closeOnClick={false} disabled={refreshing || readOnly} onClick={() => refresh(link.id)}>
                     <RefreshCwIcon className={cn(refreshing && "animate-spin")} />
                     {checkedAgo ? `Refresh, ${checkedAgo}` : "Refresh"}
                   </MenuItem>
@@ -196,7 +198,7 @@ export function PullRequestRow({ task, link, onRemove }: { task: TaskDetail; lin
               </MenuPopup>
             </Menu>
           </span>
-        </EditingControls>
+        </>
       }
     >
       {/* When the line above already says what is wrong, saying it again helps nobody; Sail's "may merge it" has it. */}

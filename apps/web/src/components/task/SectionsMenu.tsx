@@ -1,11 +1,12 @@
 import { ChevronsDownUpIcon, ChevronsUpDownIcon, PanelTopIcon, RotateCcwIcon } from "lucide-react";
-import { useId } from "react";
+import { useId, useRef } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Switch } from "~/components/ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useTaskPanelPrefs } from "~/state/ui";
+import type { SectionLayout } from "./pageLayout.logic";
 import type { TaskPanelLayout } from "./sections.logic";
 import { SectionsList } from "./SectionsList";
 
@@ -14,8 +15,17 @@ export function SectionsMenu({ layout = "panel" }: { layout?: TaskPanelLayout })
   const setAllCollapsed = useTaskPanelPrefs((s) => s.setAllSectionsCollapsed);
   const reset = useTaskPanelPrefs((s) => s.resetSections);
   const inWindow = layout === "window";
+  const beforeRef = useRef<SectionLayout | null>(null);
   return (
-    <Popover>
+    <Popover
+      // Escape during a drag cancels the drag, which listens at the document, and closes nothing.
+      onOpenChange={(open, details) => {
+        if (open || !beforeRef.current) return;
+        details.cancel();
+        details.allowPropagation();
+        details.event.preventDefault();
+      }}
+    >
       <Tooltip>
         <TooltipTrigger
           render={<PopoverTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Customize sections" />} />}
@@ -26,7 +36,7 @@ export function SectionsMenu({ layout = "panel" }: { layout?: TaskPanelLayout })
       </Tooltip>
       <PopoverPopup align="end" width="sm" padding="compact">
         <div className="flex flex-col gap-2">
-          <SectionsList inWindow={inWindow} />
+          <SectionsList inWindow={inWindow} beforeRef={beforeRef} />
           <SideNavRow />
           <div className="flex flex-wrap items-center gap-1 border-t border-border/65 pt-2">
             <Button variant="ghost" size="xs" onClick={() => setAllCollapsed(true)}>

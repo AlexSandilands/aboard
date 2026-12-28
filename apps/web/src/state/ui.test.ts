@@ -44,6 +44,14 @@ describe("the page's layout", () => {
     prefs().resetSections();
     expect(layout()).toEqual(DEFAULT_LAYOUT);
   });
+
+  it("puts a cancelled drag back, and nothing else", () => {
+    const before = layout();
+    prefs().moveRowToGroup("logbook", "work", "links");
+    prefs().setPartHidden("usage", true);
+    prefs().restoreSections(before);
+    expect(layout()).toEqual({ ...DEFAULT_LAYOUT, hidden: ["usage"] });
+  });
 });
 
 describe("sections a jump opened", () => {

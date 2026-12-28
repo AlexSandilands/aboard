@@ -35,7 +35,6 @@ import {
   visibleRuns,
 } from "./sail.logic";
 import { RunReviewerLabel } from "./RunReviewerLabel";
-import { EditingControls } from "~/components/layout/OfflineBanner";
 import { useReadOnly } from "~/state/connection";
 
 /**
@@ -74,11 +73,7 @@ export function SailSection({ task }: { task: TaskDetail }) {
           {notice.listed ? <ShowWaitingButton /> : null}
         </OneRow>
       ) : null}
-      {epic || task.manual ? null : (
-        <EditingControls>
-          <SailFlags task={task} />
-        </EditingControls>
-      )}
+      {epic || task.manual ? null : <SailFlags task={task} />}
       {runs.length === 0 ? null : (
         <RunList
           key={task.id}
