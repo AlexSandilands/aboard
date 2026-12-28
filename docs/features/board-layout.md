@@ -432,8 +432,8 @@ task drops it (`withClosedTask`).
   (`cardClickOpens`): a plain click opens the docked panel at once, as before, and the second click of a double-click
   (`event.detail === 2`, no `dblclick`, so single clicks wait for nothing) expands the task the _first_ click opened
   (Board remembers it by id), whichever card is under the pointer by then. While the board narrows for the panel its
-  View Transition snapshot takes that second click, which lands on `<html>`; a window listener in `Board`
-  (`useDoubleClickOutsideCards`) catches it there. Alt+click opens the window in one step; an Alt or repeated press
+  View Transition snapshot takes that second click, which lands on `<html>`, or in Firefox on whatever is under the
+  pointer by then; a window listener (`useDoubleClickOutsideCards`) catches it, unless it lands on a control. Alt+click opens the window in one step; an Alt or repeated press
   starts no drag and selects no text (`isWindowPress`). Shift is left alone: holding it shows the full dependency
   chains. Some Linux window managers take Alt+click; double-click, the menu and `f` cover them.
 - **Closing.** The dock button, `f` (`dockTaskWindow`) and the browser's Back dock the task again. Esc (the `back`

@@ -6,7 +6,7 @@ import { useSettings } from "~/state/queries";
 import { usePanel } from "~/state/ui";
 import type { BoardContextValue } from "./BoardContext";
 import { useOpenTask } from "./boardNavigation";
-import { cardClickOpens } from "./boardSelection.logic";
+import { cardClickOpens, isPickClick } from "./boardSelection.logic";
 
 /** The task a plain click on a card opened, and whether the docked panel was already open then. */
 interface LastClicked {
@@ -24,10 +24,14 @@ const doubleClickSource = (last: LastClicked | null) => (last && !last.panelWasO
 /** How soon after a card's click a second one still counts as its double-click, landing off the card. */
 const DOUBLE_CLICK_MS = 600;
 
+/** What a click is meant for itself, wherever the double-click before it began. */
+const CONTROLS = "a, button, input, textarea, select, [contenteditable], [role^=menuitem]";
+
 /**
- * The second click of a double-click on a card, when it lands off every card: while the board narrows for the panel,
- * the View Transition puts its snapshot over the page and the click goes to the root. It still expands the task the
- * first click opened. A second click on a card is the card's own (`cardClickOpens`).
+ * The second click of a double-click on a card, when it lands off every card: the board narrows for the panel, and
+ * meanwhile the click goes to the page's root (the View Transition's snapshot lies over the page) or, in Firefox, to
+ * whatever is under the pointer by then. It still expands the task the first click opened. A second click on a card is
+ * the card's own (`cardClickOpens`), which forgets the first one.
  */
 function useDoubleClickOutsideCards(
   lastClickedRef: RefObject<LastClicked | null>,
@@ -35,8 +39,10 @@ function useDoubleClickOutsideCards(
 ) {
   const onClick = useEffectEvent((event: MouseEvent) => {
     const last = lastClickedRef.current;
-    if (event.detail !== 2 || event.altKey || !last || performance.now() - last.at > DOUBLE_CLICK_MS) return;
-    if (event.target instanceof Element && event.target !== document.documentElement) return;
+    if (event.detail !== 2 || event.altKey || isPickClick(event)) return;
+    if (!last || performance.now() - last.at > DOUBLE_CLICK_MS) return;
+    if (event.target instanceof Element && event.target.closest(CONTROLS)) return;
+    lastClickedRef.current = null;
     expand(last);
   });
   useEffect(() => {
@@ -67,14 +73,13 @@ export function useCardContext(board: BoardSnapshot, view: TasksView): BoardCont
             return void openTask(id, { reveal: false, expanded: false });
           case "window":
             return void openTask(id, { reveal: false, expanded: true });
-          case "expand":
+          case "expand": {
             // The task the first click opened, by id: its navigation may not have landed yet, and the card under
             // this click may be another one, moved there as the board narrowed.
-            return void openTask(lastClickedRef.current?.id ?? id, {
-              reveal: false,
-              expanded: true,
-              from: doubleClickSource(lastClickedRef.current),
-            });
+            const last = lastClickedRef.current;
+            lastClickedRef.current = null;
+            return void openTask(last?.id ?? id, { reveal: false, expanded: true, from: doubleClickSource(last) });
+          }
           case "none":
             return;
         }
