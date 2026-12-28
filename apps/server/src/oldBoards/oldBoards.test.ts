@@ -46,7 +46,7 @@ import { dumpBoard } from "../services/backup/dump.ts";
 import { restoreBoardLive } from "../services/backup/restore.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
-import { computer, freePort, ownerBrowser, PNG, type MovingContext } from "../test/moves.ts";
+import { computer, onFreePort, ownerBrowser, PNG, type MovingContext } from "../test/moves.ts";
 import { startServer } from "../server.ts";
 import { serverConfig } from "../test/serverConfig.ts";
 import { addBoardTask, addUnsentChange, projectOnlyBoard, releasedRunner } from "../test/releasedRunner.ts";
@@ -60,6 +60,7 @@ import { patchBackupState } from "../cortexBackup/state.ts";
 import { AppError } from "../errors.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { DISK_TEST_TIMEOUT, PROCESS_TEST_TIMEOUT, SERVER_WAIT } from "../test/timeouts.ts";
+import { ownFetch } from "../test/ownFetch.ts";
 
 // Bringing an old board server's boards into Cortex by reading its data folder, and board files (#410): the folder is
 // written by a real board server, then read with that server stopped.
@@ -342,15 +343,7 @@ async function oldFolder({
 }
 
 async function cortexOn(oldBoardHome: string, overrides: IntegrationOverrides = {}): Promise<BoardsServer> {
-  return boardsServer(
-    {
-      role: "cortex",
-      signIn: TEST_SIGN_IN,
-      port: await freePort(),
-      oldBoardHome,
-    },
-    overrides,
-  );
+  return onFreePort((port) => boardsServer({ role: "cortex", signIn: TEST_SIGN_IN, port, oldBoardHome }, overrides));
 }
 
 /** The boards Cortex has besides its own first one, by name. */
@@ -1202,7 +1195,7 @@ describe("bringing the old folder's boards into a Cortex on this computer", { ti
     // Only the owner at a browser: an agent on the computer, or curl, is refused.
     expect(
       (
-        await fetch(`${cloud.server.url}${OLD_BOARDS_PATH}/bring`, {
+        await ownFetch(`${cloud.server.url}${OLD_BOARDS_PATH}/bring`, {
           method: "POST",
         })
       ).status,
@@ -1415,7 +1408,7 @@ describe("the report of a bring", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     expect(nothing.status).toBe(409);
     expect(await nothing.text()).toMatch(/nothing to dismiss/);
     // Only the owner at a browser.
-    expect((await fetch(`${none.server.url}${OLD_BOARDS_PATH}/dismiss`, { method: "POST" })).status).toBe(401);
+    expect((await ownFetch(`${none.server.url}${OLD_BOARDS_PATH}/dismiss`, { method: "POST" })).status).toBe(401);
   });
 
   it("loses a folder's sentence once the sweep sets it, and says why one is refused", async () => {

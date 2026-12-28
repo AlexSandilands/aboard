@@ -8,6 +8,7 @@ import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts"
 import { TEST_SIGN_IN } from "../test/harness.ts";
 import { NAMELESS_TOOLS, READ_TOOLS } from "./boardRouting.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
+import { ownFetch } from "../test/ownFetch.ts";
 
 // Which board a tool call is for (docs/features/mcp.md#several-boards).
 
@@ -26,7 +27,7 @@ interface Listed {
 }
 
 async function rpc<T>(s: BoardsServer, method: string, params: unknown, at: string, headers = {}): Promise<T> {
-  const res = await fetch(`${s.server.url}${at}`, {
+  const res = await ownFetch(`${s.server.url}${at}`, {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
     body: JSON.stringify({ jsonrpc: "2.0", id: 7, method, params }),
@@ -346,9 +347,9 @@ describe("a server with several boards", TIMEOUT, () => {
     );
     expect(made).toMatch(/Board: Personal$/);
     expect(made).toContain("needs the user's approval");
-    const refused = await fetch(`${s.server.url}/mcp`, { method: "POST", body: "{}" });
+    const refused = await ownFetch(`${s.server.url}/mcp`, { method: "POST", body: "{}" });
     expect(refused.status).toBe(401);
-    expect((await fetch(`${s.server.url}${DEVICES_PATH}`, { headers })).status).toBe(403);
+    expect((await ownFetch(`${s.server.url}${DEVICES_PATH}`, { headers })).status).toBe(403);
   });
 
   it("has the app the user talks to name the board of every change, since each board has a #1", async () => {

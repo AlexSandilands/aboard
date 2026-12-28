@@ -29,6 +29,7 @@ import { MOVED_TABLES } from "./collect.ts";
 import { SimulatedCrash, type MovePoint } from "./index.ts";
 import { pointerOf } from "./pointers.ts";
 import { TABLE_RULES } from "./tables.ts";
+import { ownFetch } from "../test/ownFetch.ts";
 
 const TIMEOUT = { timeout: 60_000 };
 const quiet = { log: { warn: () => {}, info: () => {} } };
@@ -1366,7 +1367,7 @@ describe("a moved project and the backup", () => {
 
 /** A tool's answer over the server's `/mcp`; a refusal starts with "! ". */
 async function tool(s: BoardsServer, name: string, args: Record<string, unknown>): Promise<string> {
-  const res = await fetch(`${s.server.url}/mcp`, {
+  const res = await ownFetch(`${s.server.url}/mcp`, {
     method: "POST",
     headers: {
       "content-type": "application/json",

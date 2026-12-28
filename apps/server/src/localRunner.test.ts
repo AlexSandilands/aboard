@@ -13,6 +13,7 @@ import { startServer, type RunningServer } from "./server.ts";
 import type { JoinCodesService } from "./services/machines/joinCodes.ts";
 import { withoutProcesses } from "./test/harness.ts";
 import { localCortexConfig, serverConfig } from "./test/serverConfig.ts";
+import { ownFetch } from "./test/ownFetch.ts";
 
 // Real servers on real sockets: a Cortex on this computer, and this computer's runner inside it (ADR 0041).
 
@@ -80,7 +81,7 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
     expect(createConnectionFile(homes.runner).read()?.board.instanceId).toBe(cortex.ctx.instanceId);
     expect(runnerDevices(cortex)).toHaveLength(1);
     // A normal runner, with the folders the user chooses, that updates with the app it is part of.
-    const descriptor = (await (await fetch(`${runner.url}${FLEET_DESCRIPTOR_PATH}`)).json()) as MachineDescriptor;
+    const descriptor = (await (await ownFetch(`${runner.url}${FLEET_DESCRIPTOR_PATH}`)).json()) as MachineDescriptor;
     expect(descriptor).toMatchObject({ role: "runner", updatesWithApp: true });
     expect(descriptor.capabilities).toContain("checkouts");
     // So it isn't taken for a board's own runner of an older version, which cloned its projects and used that board's
@@ -143,7 +144,7 @@ describe("this computer's runner inside a Cortex", { timeout: 30_000 }, () => {
   it("lets agents on this computer use Cortex's MCP over loopback, with no credential", async () => {
     const cortex = await startCortex(dirs(), { runner: false });
     const call = (method: string, params: object = {}) =>
-      fetch(`${cortex.url}/mcp`, {
+      ownFetch(`${cortex.url}/mcp`, {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),

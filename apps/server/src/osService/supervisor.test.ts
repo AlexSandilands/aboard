@@ -13,6 +13,7 @@ import { localCortexConfig, serverConfig } from "../test/serverConfig.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { createSupervisor, type SupervisorDeps } from "./supervisor.ts";
 import { writeSwitches } from "./switches.ts";
+import { ownFetch } from "../test/ownFetch.ts";
 
 // The background service with its real servers: the runner, and this computer's Cortex with a runner inside it.
 
@@ -65,7 +66,7 @@ function service(
 }
 
 const healthOf = async (server: RunningServer | null) =>
-  server ? (((await (await fetch(`${server.url}/api/health`)).json()) as { role: string }).role ?? null) : null;
+  server ? (((await (await ownFetch(`${server.url}/api/health`)).json()) as { role: string }).role ?? null) : null;
 
 describe("the background service", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("logs that a private runner listens on every interface, and records the address callers here use", async () => {
@@ -88,7 +89,7 @@ describe("the background service", { timeout: PROCESS_TEST_TIMEOUT }, () => {
 
     set({ runner: false });
     await vi.waitFor(() => expect(supervisor.runner()).toBeNull(), START_WAIT);
-    await expect(fetch(`${runner!.url}/api/health`)).rejects.toThrow("fetch failed");
+    await expect(ownFetch(`${runner!.url}/api/health`)).rejects.toThrow("ECONNREFUSED");
   });
 
   it("runs this computer's Cortex in the runner's place, with the runner inside it, and the runner again after", async () => {
@@ -99,7 +100,7 @@ describe("the background service", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     set({ runner: true, cortex: true });
     await vi.waitFor(async () => expect(await healthOf(supervisor.cortex())).toBe("cortex"), START_WAIT);
     expect(supervisor.runner()).toBeNull();
-    await expect(fetch(`${alone.url}/api/health`)).rejects.toThrow("fetch failed");
+    await expect(ownFetch(`${alone.url}/api/health`)).rejects.toThrow("ECONNREFUSED");
     // The runner inside it is on the service runner's data dir, and Cortex joined it to itself.
     const inside = supervisor.cortex()!.localRunner!;
     await vi.waitFor(() => expect(inside.status().state).toBe("running"), START_WAIT);

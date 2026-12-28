@@ -26,6 +26,7 @@ import { defaultRunGit } from "../integrations/backup/backup.ts";
 import { createTestHarness, TEST_SIGN_IN } from "../test/harness.ts";
 import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { UNPUSHED_FOLDER } from "./unpushed.ts";
+import { ownFetch } from "../test/ownFetch.ts";
 
 // Every board in one repository, in a folder of its own, in one commit (docs/features/backup.md).
 
@@ -916,7 +917,7 @@ describe("connecting a repository", { timeout: PROCESS_TEST_TIMEOUT }, () => {
     const { s } = await backupServer();
     // As an agent on this computer calls it: no page of the server sent it.
     const status = async (path: string, method = "GET") =>
-      (await fetch(`${s.server.url}${BACKUPS_PATH}${path}`, { method })).status;
+      (await ownFetch(`${s.server.url}${BACKUPS_PATH}${path}`, { method })).status;
     for (const path of ["", "/boards", "/history?folder=main"]) expect(await status(path)).toBe(403);
     for (const path of ["/run", "/key", "/restore-tasks", "/bring-back"]) expect(await status(path, "POST")).toBe(403);
     const runner = createTestHarness({ role: "runner" });

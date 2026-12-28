@@ -29,6 +29,7 @@ import type { BoardHost } from "./host.ts";
 import type { Db } from "../db/database.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { askedBoard, type MachineBoard } from "./boardMachines.ts";
+import { ownFetch } from "../test/ownFetch.ts";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 
 // The machines of a server with several boards (ADR 0038): one list, one connection, a store for each board there.
@@ -75,7 +76,7 @@ async function start(config: Partial<Config>, overrides: IntegrationOverrides = 
 }
 
 async function credential(board: RunningServer, name = "engine", at = ""): Promise<AddDeviceResult> {
-  const res = await fetch(`${board.url}${at}${DEVICES_PATH}`, {
+  const res = await ownFetch(`${board.url}${at}${DEVICES_PATH}`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: board.url },
     body: JSON.stringify({ kind: "runner", name }),
@@ -308,8 +309,10 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     const stores = [null, side].map((id) => storeOf(runner, id).services.sail);
     const counted = stores.map((sail) => vi.spyOn(sail, "activeCount"));
     const read = stores.map((sail) => vi.spyOn(sail, "status"));
+    // All in one turn, so nothing else reads beside it.
     runner.ctx.integrations.runnerHost.machineInFlight();
     for (const spy of counted) expect(spy).toHaveBeenCalledTimes(1);
+    for (const spy of read) expect(spy).not.toHaveBeenCalled();
     // A board's read of the machine's log, which does read the settings, can end beside one check, but not beside each.
     await until(async () => {
       for (const spy of [...counted, ...read]) spy.mockClear();
@@ -374,7 +377,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     await server.boards!.archive(side);
     // Its own view of the machine stops with it; the server's connection doesn't.
     const listed = async (at: string) => {
-      const res = await fetch(`${server.url}${at}${DEVICES_PATH}`, { headers: { origin: server.url } });
+      const res = await ownFetch(`${server.url}${at}${DEVICES_PATH}`, { headers: { origin: server.url } });
       expect(res.status).toBe(200);
       const { devices } = (await res.json()) as { devices: Array<{ id: string; machine: unknown }> };
       return devices.find((d) => d.id === made.device.id)?.machine;
@@ -742,7 +745,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     const project = other.services.projects.create({ title: "Errands" });
     const task = asOwner(() => other.services.tasks.create({ projectId: project.id, title: "Side task", plan }));
     const tool = async (name: string, args: Record<string, unknown>) => {
-      const res = await fetch(`${runner.url}/mcp`, {
+      const res = await ownFetch(`${runner.url}/mcp`, {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } }),
@@ -840,7 +843,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     await server.boards!.archive(side);
     // The machine keeps its store of the archived board, which has no tasks to find: the number is the home board's.
     expect(storeOf(runner, side)).toBeDefined();
-    const res = await fetch(`${runner.url}/mcp`, {
+    const res = await ownFetch(`${runner.url}/mcp`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
       body: JSON.stringify({
@@ -1028,7 +1031,7 @@ describe("a machine's trust lowered on a server with several boards (M40)", { ti
     await until(() => expect(machinesOn(other)[0]).toMatchObject({ id: machine.id, connection: "connected" }));
 
     const put = (trust: string) =>
-      fetch(`${server.url}/b/${side}/api/fleet/${machine.id}/trust`, {
+      ownFetch(`${server.url}/b/${side}/api/fleet/${machine.id}/trust`, {
         method: "PUT",
         headers: { origin: server.url, "content-type": "application/json" },
         body: JSON.stringify({ trust }),
@@ -1085,7 +1088,7 @@ describe("a machine's trust lowered on a server with several boards (M40)", { ti
     expect(approved(main, a.id)).toBe(false);
 
     main.services.tasks.delete([c.id], {}, actor);
-    const res = await fetch(`${server.url}${DEVICES_PATH}/${deviceId}`, {
+    const res = await ownFetch(`${server.url}${DEVICES_PATH}/${deviceId}`, {
       method: "DELETE",
       headers: { origin: server.url },
     });
@@ -1102,7 +1105,7 @@ describe("a machine's trust lowered on a server with several boards (M40)", { ti
       const owners = asOwner(() => main.services.tasks.create({ title: "Mine", projectId: task.projectId, plan }));
       const dump = main.services.backup.dump();
       const revoke = () =>
-        fetch(`${server.url}${DEVICES_PATH}/${deviceId}`, { method: "DELETE", headers: { origin: server.url } });
+        ownFetch(`${server.url}${DEVICES_PATH}/${deviceId}`, { method: "DELETE", headers: { origin: server.url } });
       const statuses =
         change === "lowered" ? [(await put("ask")).status, (await put("full")).status] : [(await revoke()).status];
       expect(statuses).toEqual(change === "lowered" ? [200, 200] : [204]);
@@ -1146,7 +1149,7 @@ describe("a machine's trust lowered on a server with several boards (M40)", { ti
   it("is withdrawn on every board when its credential is revoked with an archived board first", async () => {
     const { server, home, other, b, a, approved, deviceId } = await twoBoards();
     await server.boards!.archive(home);
-    const res = await fetch(`${server.url}${DEVICES_PATH}/${deviceId}`, {
+    const res = await ownFetch(`${server.url}${DEVICES_PATH}/${deviceId}`, {
       method: "DELETE",
       headers: { origin: server.url },
     });

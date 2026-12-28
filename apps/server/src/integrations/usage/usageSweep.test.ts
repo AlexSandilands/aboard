@@ -55,6 +55,8 @@ describe("the usage sweeps of a runner's boards", () => {
     expect(did).toEqual(["a starts", "b stops", "a ends", "a starts"]);
     a.end();
     a.stop();
-    expect(vi.getTimerCount()).toBe(0);
+    const before = [...did];
+    await vi.advanceTimersByTimeAsync(USAGE_SWEEP_MS * 2);
+    expect(did).toEqual(before);
   });
 });

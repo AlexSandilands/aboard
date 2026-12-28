@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -21,7 +21,7 @@ const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
 describe("a board review of a task on a machine", () => {
   it("ends its reviewer when the task is stopped", async () => {
     const folder = mkdtempSync(join(tmpdir(), "review-stop-"));
-    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    stops.push(() => removeFolder(folder));
     let active = false;
     let finish!: () => void;
     const finished = new Promise<void>((resolve) => (finish = resolve));
@@ -123,7 +123,7 @@ describe("a board review of a task on a machine", () => {
 
   it("answers no review of a task stopped after its machine finished reviewing it", async () => {
     const folder = mkdtempSync(join(tmpdir(), "review-stop-"));
-    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    stops.push(() => removeFolder(folder));
     let stop = (): void => {};
     // The reviewer finishes as the stop is made: nothing is left on the machine for the stop to end.
     const runHeadless = () => {
@@ -162,7 +162,7 @@ describe("a board review of a task on a machine", () => {
 
   it("never starts when the task was stopped while it was on its way to the machine", async () => {
     const folder = mkdtempSync(join(tmpdir(), "review-stop-"));
-    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    stops.push(() => removeFolder(folder));
     let started = 0;
     const runHeadless = () => {
       started++;
@@ -218,7 +218,7 @@ describe("a board review of a task on a machine", () => {
 
   it("isn't sent to a machine the task was taken back from while the board read what that machine refuses", async () => {
     const folder = mkdtempSync(join(tmpdir(), "review-take-"));
-    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    stops.push(() => removeFolder(folder));
     let started = 0;
     const runHeadless = () => {
       started++;
@@ -273,7 +273,7 @@ describe("a board review of a task on a machine", () => {
 
   it("isn't sent again once the task was stopped while its machine couldn't be reached", async () => {
     const folder = mkdtempSync(join(tmpdir(), "review-stop-"));
-    stops.push(() => rmSync(folder, { recursive: true, force: true }));
+    stops.push(() => removeFolder(folder));
     let started = 0;
     const runHeadless = () => {
       started++;
