@@ -184,6 +184,28 @@ describe("a server with several boards", TIMEOUT, () => {
     expect(t.work.tasks.summaries()).toHaveLength(1);
   });
 
+  it("finds the board of a list of tasks to approve, each named beside its version", async () => {
+    const s = await boardsServer({ role: "cortex", signIn: TEST_SIGN_IN });
+    const { id } = await s.host.create({ name: "Personal", color: 1 });
+    const [work, home] = [s.server.ctx.services, servicesOf(s, id)];
+    const add = (services: Services, title: string) => {
+      const projectId = services.projects.create({ title, repository: `github.com/o/${title}` }).id;
+      return ["A", "B"].map((name) => {
+        const task = services.tasks.create({ projectId, title: `${title} ${name}` });
+        return { task: task.id, version: services.tasks.summary(task.id).gate!.version! };
+      });
+    };
+    const [atWork, atHome] = [add(work, "work"), add(home, "home")];
+    const { token } = work.devices.add({ kind: "connector", name: "Phone app" });
+    const say = (tasks: unknown) => tool(s, "approve_task", { tasks }, "/mcp", { authorization: `Bearer ${token}` });
+    expect(await say([atWork[0], atHome[0]])).toContain("! CONFLICT: This call names tasks on different boards");
+    const done = await say(atHome);
+    expect(done).toContain("2 of 2 tasks are approved.");
+    expect(done).toMatch(/Board: Personal$/);
+    expect(home.tasks.summaries().map((task) => task.gate!.needed)).toEqual([false, false]);
+    expect(work.tasks.summaries().map((task) => task.gate!.needed)).toEqual([true, true]);
+  });
+
   it("asks which of two boards with the same repository is meant", async () => {
     const t = await twoBoards();
     t.home.projects.create({ repository: t.workRepo, title: "Work too" });

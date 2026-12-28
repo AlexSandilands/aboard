@@ -689,6 +689,8 @@ export const Machine = z.object({
   machineSharesSessions: z.boolean().nullable(),
   /** How far the owner trusts its agents, from its credential (ADR 0046); `self` for this computer's own runner. */
   trust: CallerTrust.default("ask"),
+  /** Whether agents on it may pass on the owner's yes to a task (approve_task, ADR 0056). */
+  passesOnYes: z.boolean().default(false),
   /** This computer's runner, inside the Cortex on it (ADR 0041). */
   thisComputer: z.boolean().default(false),
 });

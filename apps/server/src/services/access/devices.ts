@@ -85,6 +85,10 @@ export interface DevicesService {
   trustOf(id: string): MachineTrust | null;
   /** Throws NOT_FOUND for a credential that is gone, VALIDATION for one that isn't a machine's. */
   setTrust(id: string, trust: MachineTrust): void;
+  /** Whether agents on the machine with this credential may pass on the owner's yes (ADR 0056); false once it is gone. */
+  passesOnYes(id: string): boolean;
+  /** Throws as `setTrust` does. */
+  setPassesOnYes(id: string, on: boolean): void;
   /** The number of the last lowering of any machine's trust, which an approval records: 0 before the first. */
   lastLowering(): number;
   /** The lowest level a machine's trust was lowered to after the lowering numbered `seq`, or null when it wasn't. */
@@ -172,6 +176,7 @@ export function createDevicesService(
         instanceId: instanceId ?? null,
         boardId: kind === "runner" ? boardId : null,
         trust: "ask",
+        passesOnYes: false,
         replaces,
         canManage: false,
         askedAt: null,
@@ -311,6 +316,18 @@ export function createDevicesService(
         repo.setTrust(id, trust);
         if (trustRank(trust) < trustRank(record.trust)) repo.addLowering(id, trust, core.now().toISOString());
       });
+    },
+
+    passesOnYes(id) {
+      const record = repo.get(id);
+      return current(record) && record.passesOnYes;
+    },
+
+    setPassesOnYes(id, on) {
+      const record = repo.get(id);
+      if (!current(record)) throw notFound("Device", id);
+      if (record.kind !== "runner") throw new AppError("VALIDATION", "Only a machine's agents pass on a yes");
+      write(() => repo.setPassesOnYes(id, on));
     },
 
     lastLowering: () => repo.lastLowering(),

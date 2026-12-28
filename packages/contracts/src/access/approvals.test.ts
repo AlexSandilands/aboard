@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { approvingFrom, approvingWith, waitsToStart, type TaskApproval, type TaskGate } from "./approvals.ts";
+import {
+  approvalText,
+  approvingFrom,
+  approvingWith,
+  waitsToStart,
+  type TaskApproval,
+  type TaskGate,
+  yesPassedOn,
+} from "./approvals.ts";
 
 describe("approvingFrom", () => {
   it("follows the machine a dialog shows, and never a text changed since it opened", () => {
@@ -74,5 +82,26 @@ describe("waitsToStart", () => {
     expect(waitsToStart({ ...task, kind: "epic" })).toBe(false);
     expect(waitsToStart({ ...task, manual: true })).toBe(false);
     expect(waitsToStart({ ...task, archivedAt: "2026-01-02" })).toBe(false);
+  });
+});
+
+describe("a yes passed on", () => {
+  const approval = { how: "passed_on", by: { kind: "runner", id: "m1", name: "shuttle" }, trust: null } as const;
+
+  it("names the agent and its machine, to the owner and to an agent", () => {
+    const named = { ...approval, agent: "Claude Code" };
+    expect(approvalText(named)).toBe("with your yes, passed on by Claude Code on shuttle");
+    expect(approvalText(named, "the user")).toBe("with the user's yes, passed on by Claude Code on shuttle");
+    expect(approvalText(approval)).toBe("with your yes, passed on by an agent on shuttle");
+  });
+
+  it("is the owner's own yes, as one through the connector is, and trust isn't", () => {
+    expect((["passed_on", "spoken", "trusted", "own"] as const).map((how) => yesPassedOn({ how }))).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect(yesPassedOn(null)).toBe(false);
   });
 });

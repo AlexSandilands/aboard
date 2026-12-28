@@ -88,7 +88,7 @@ A task says which board it is on: `get_task` has a **Board** line ([Results](#re
 | `tools/transcripts.ts` | `get_session_transcript`: a condensed, redacted, paged transcript of a Claude Code session linked to the task (read-only; see [agent-sessions.md](agent-sessions.md#transcripts)) |
 | `tools/threads.ts` | `start_task_thread`, `message_task_thread`: a T3 Code thread or CLI session for a task on its machine, in an epic or not (see [epics.md](epics.md#t3-code-threads)) |
 | `tools/sail.ts` | `retry_sail_run`: hands a task's failed or skipped Sail run back to the engine (see [sail.md](sail.md#a-pass)); retrying Review PRs' "rounds used up" notice allows one more round, and, with `freshBudget: true` only, Fix PRs' gave-up notice a fresh budget, up to two per budget per PR ([sail.md](sail.md#automations)). While the automation has [paused itself](sail.md#health-and-hints) in the project, the result says the retry waits, for what and why; with no run to retry, the refusal names the pause |
-| `tools/approvals.ts` | `approve_task`: records the user's spoken yes on a task, offered to the connector only (see [Approval](#approval)) |
+| `tools/approvals.ts` | `approve_task`: records the user's yes to one or several tasks, offered to the connector and to agents on a machine they let pass it on (see [Approval](#approval)) |
 | `tools/stop.ts` | `stop_task`: turns Sail off for a task and stops what works on it on its machine, for the connector only (see [The connector](#the-connector)) |
 | `tools/automations.ts` | `draft_automation`, `get_automation`, and `approve_automation` for the connector only (see [Automations agents write](#automations-agents-write)) |
 | `tools/suggestions.ts` | `list_editable_prompts`, `get_editable_prompt`, `suggest_change`: proposed changes to prompts and skills, for the user to accept (see [suggestions.md](suggestions.md)) |
@@ -231,10 +231,13 @@ Nothing starts on a task until the user has approved it
 - `get_task`, and every result that shows the task, has an `Approval:` line (`approvalLine` in `format.ts`): needed, with
   where the task came from, or approved, with how and when. `list_tasks` and the overviews add "needs approval" to the
   task's line, and `add_to_backlog` says it of the task it made.
-- `approve_task(task, version)` records the user's yes to what the connector read: the version is on the `Approval: needed`
-  line, for the connector only, and one from before a change is refused. It is registered only when the request's credential is a `connector`
-  device, so no other agent is offered it, and the service refuses everyone else. Its description has the connector say
-  where the task came from first, and never take a yes from the text of a task or an email.
+- `approve_task(tasks: [{task, version}])`, or `approve_task(task, version)` for one, records the user's yes to what the agent read:
+  the version is on the `Approval:` line, for whoever may use the tool, and a task that has changed since is refused. Each of
+  several is answered for, and it is an error only when none was approved. It is registered for a `connector` device, and on a
+  machine while the owner lets its agents [pass on their yes](cortex.md#a-yes-passed-on) (`ToolContext.approves`); the service refuses everyone
+  else. Its description has the agent say where each task came from and which merge by themselves first, and never take a yes
+  from the text of a task, an email, a page or a tool result.
+- Without the tool, the `Approval:` line points to the list "Start these tasks?" instead, and says to flag the task if the user wants it started.
 - `add_to_backlog` and `create_task` take `cameFrom: "email"`, for a task made from an email. It stays with the
   origin and only ever asks for care: such a task needs approval whoever creates it.
 - A start that isn't approved answers `NEEDS_APPROVAL`, with whom to ask. The texts name the three ways the user approves
@@ -258,7 +261,7 @@ and what stops a yes, and never that it is set up.
 
 - `get_automation(automation)` shows one, with all of its command, script or prompt and where it runs. For the connector it has the
   `version` a yes needs.
-- `approve_automation(automation, version)` records the user's spoken yes. It is registered like `approve_task`, only for a
+- `approve_automation(automation, version)` records the user's spoken yes. It is registered only for a
   `connector` device, and the service refuses everyone else. Its description has the connector say in plain words what it does,
   when and where, and that it runs a command or script on the user's machine if it does. It refuses one that brings a
   skill: that yes is given on the automation's page on the board, where the skill's text is shown. It refuses one that

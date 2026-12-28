@@ -9,6 +9,7 @@
     "start": "node scripts/launch.ts",
     "package": "node scripts/package.ts",
     "quit-check": "node scripts/quit-check.ts",
+    "start-timing": "node scripts/start-timing.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },

@@ -848,17 +848,19 @@ export function createRemoteWork(deps: {
     const cliPaths = services().fleet.cliPaths(machineId);
     // The machine's own Share session history, which it checks before it serves a transcript.
     const shareSessions = services().fleet.sharesSessions(machineId);
+    // Whether it offers its agents approve_task.
+    const passesOnYes = services().machineTrust.passesOnYes(services().fleet.get(machineId));
     // Of everything sent that the machine keeps and runs by, not of what it ends up with (it keeps its own CLI paths
     // where none is set, and skips what it can't read): one that reports another revision with its log has other
-    // settings, CLI paths or sharing than these, and is sent them again.
+    // settings, CLI paths or switches than these, and is sent them again.
     const revision = createHash("sha256")
-      .update(JSON.stringify([settings, cliPaths, shareSessions]))
+      .update(JSON.stringify([settings, cliPaths, shareSessions, passesOnYes]))
       .digest("base64url")
       .slice(0, 16);
     const text = `${instanceId}\n${version ?? ""}\n${revision}\n${configuredProviders.join(",")}`;
     // Also when a machine that says what it has has something else: its database was replaced at the same version.
     const lost = heldSettings.has(machineId) && heldSettings.get(machineId) !== revision;
-    return { settings, configuredProviders, cliPaths, shareSessions, revision, text, lost };
+    return { settings, configuredProviders, cliPaths, shareSessions, passesOnYes, revision, text, lost };
   };
 
   /**
@@ -877,7 +879,8 @@ export function createRemoteWork(deps: {
   };
 
   const sendSettingsNow = async (machineId: string): Promise<void> => {
-    const { settings, configuredProviders, cliPaths, shareSessions, revision, text, lost } = settingsNow(machineId);
+    const toSend = settingsNow(machineId);
+    const { settings, configuredProviders, cliPaths, shareSessions, passesOnYes, revision, text, lost } = toSend;
     if (sentSettings.get(machineId) === text && !lost) return;
     // Until it answers, what the machine has is unknown: a PUT whose answer is lost may still have landed, so the next
     // sync sends again whatever these are by then.
@@ -887,7 +890,14 @@ export function createRemoteWork(deps: {
     const res = await deps.fleet.request(
       machineId,
       FLEET_SETTINGS_PATH,
-      json("PUT", { settings, revision, configuredProviders, shareSessions, ...(cliPaths ? { cliPaths } : {}) }),
+      json("PUT", {
+        settings,
+        revision,
+        configuredProviders,
+        shareSessions,
+        passesOnYes,
+        ...(cliPaths ? { cliPaths } : {}),
+      }),
     );
     const name = services().fleet.get(machineId).name;
     // Said, not swallowed: a run sent after it would start on the settings the machine had before.

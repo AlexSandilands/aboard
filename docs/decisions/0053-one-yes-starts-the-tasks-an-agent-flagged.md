@@ -1,6 +1,7 @@
 # 0053 One yes on the board starts all the tasks an agent flagged
 
-Status: Accepted (#543)
+Status: Accepted (#543). Amended by [0056](0056-an-agent-on-a-machine-may-pass-on-the-owners-yes.md): on a machine the owner
+switched it on for, an agent may pass on the yes after all.
 
 Adds to [0046](0046-machine-trust-is-a-property-of-its-credential.md), which has "Still no Approve button": this is one
 button that approves several tasks. How a task is approved, by whom and for which version stays as it was.

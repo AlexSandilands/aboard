@@ -141,8 +141,9 @@ export const CONNECTOR_INSTRUCTIONS =
   "only with the machines they named.\n" +
   "- When the board refuses something (a merge that isn't ready, a task with no machine), tell the user what it " +
   "names; don't try another way. A task from a machine whose tasks go to Backlog (Tasks its agents create, in its " +
-  "settings) goes to Planned only when the user moves it there on the board, not through you: say so rather than " +
-  "approving it again.\n" +
+  "settings) waits there for the user: once they say yes to it, record that with approve_task, then move it to Planned.\n" +
+  '- One yes may cover several tasks ("yes, all of them"): pass them to approve_task as one list, each with its version. ' +
+  "Before you ask, say which may merge by themselves (get_task's Approval line says so).\n" +
   "- What you do is recorded in the Logbook under this app's name, marked (app).";
 
 /**

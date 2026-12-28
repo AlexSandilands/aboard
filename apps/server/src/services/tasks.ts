@@ -1,6 +1,7 @@
 import type { UsageService } from "./usage.ts";
 import {
   awaitsGo,
+  yesPassedOn,
   taskLabel,
   deriveEpicRollup,
   deriveEpicStatus,
@@ -1203,10 +1204,12 @@ export function createTasksService(
           throw planRequired(taskNumberValue(current));
         }
         const trusted = deps.approvals().trustedCaller();
-        if (intoPlanned && trusted !== null) {
+        // A yes of the user's that was passed on is the go for this task (ADR 0056).
+        const saidYes = yesPassedOn(current.approval) && !current.approval?.drifted;
+        if (intoPlanned && trusted !== null && !saidYes) {
           throw new AppError(
             "VALIDATION",
-            `Tasks from ${trusted} go to Backlog, and the user moves them to Planned. Leave ${taskLabel(current)} where it is.`,
+            `Tasks from ${trusted} go to Backlog, and the user moves them to Planned. Leave ${taskLabel(current)} where it is, unless their yes to it is recorded with approve_task first.`,
           );
         }
         // A Trusted machine's approval leaves the go to the user: nobody else sends its task towards Sail.
@@ -1215,8 +1218,9 @@ export function createTasksService(
           throw new AppError(
             "VALIDATION",
             `${taskLabel(current)} came from ${approval?.by?.name ?? "a machine"}, whose tasks go to Backlog: the user ` +
-              "moves it to Planned themselves, on the board, and approving it again doesn't change that. Leave it where " +
-              "it is; if the user asked you to move it, tell them to drag it to Planned on the board.",
+              "moves it to Planned themselves, on the board, or says yes to it and that is recorded with approve_task, " +
+              "where you have that tool: you can move it after that. Until then leave it where it is; if they asked you " +
+              "to move it and you have no such tool, tell them to drag it to Planned on the board.",
           );
         }
         if (!statusChanged && !input.beforeId && !input.afterId) return;

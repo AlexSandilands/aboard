@@ -1,12 +1,16 @@
 import {
   badgeText,
   type DesktopNotification,
+  howToStop,
   type ManageAsk,
   NOTIFICATION_GROUPS,
   NOTIFICATION_KIND_GROUP,
   type InboxNotification,
   type NotificationGroup,
   type NotificationList,
+  type NotifiedTask,
+  taskLabel,
+  type TaskSummary,
 } from "@repo/contracts";
 
 /** The inbox keeps this many in the cache, the same as the server's default page. */
@@ -37,10 +41,15 @@ export type NotificationTarget =
   | { open: "task"; taskId: string }
   | { open: "settings"; target: string }
   | { open: "start_tasks" }
+  | { open: "approved_tasks"; tasks: NotifiedTask[] }
   | null;
 
 /** Where a notification leads, from the bell and from its pop-up alike; null when there is nothing to show for it. */
-export function notificationTarget({ taskId, kind }: Pick<InboxNotification, "taskId" | "kind">): NotificationTarget {
+export function notificationTarget({
+  taskId,
+  kind,
+  tasks,
+}: Pick<InboxNotification, "taskId" | "kind" | "tasks">): NotificationTarget {
   if (taskId) return { open: "task", taskId };
   switch (kind) {
     case "start_request":
@@ -51,11 +60,41 @@ export function notificationTarget({ taskId, kind }: Pick<InboxNotification, "ta
     case "automation_draft":
     case "pr_ready":
       return { open: "settings", target: "sail.automations.needs-you" };
+    // One whose only task was deleted since names none: then where the machine that passed on the yes is let or stopped.
+    case "yes_passed_on":
+      return tasks ? { open: "approved_tasks", tasks } : { open: "settings", target: "server.fleet" };
     case "backup_notice":
       return { open: "settings", target: "backups" };
     default:
       return null;
   }
+}
+
+export interface ApprovedRow {
+  id: string;
+  label: string;
+  title: string;
+  /** What the owner does if the yes wasn't theirs, by where the task is now. */
+  advice: string;
+}
+
+/**
+ * The tasks of a yes to several that an agent passed on: every one the notification named, as the board has it now, or by
+ * the name it had when it isn't on the board any more. None is left out, as this is where the owner checks them.
+ */
+export function approvedRows(tasks: readonly NotifiedTask[], board: readonly TaskSummary[]): ApprovedRow[] {
+  const now = new Map(board.map((task) => [task.id, task]));
+  return tasks.map(({ id, label, title }) => {
+    const task = now.get(id);
+    if (!task) return { id, label, title, advice: "It isn't on this board any more." };
+    const stop = howToStop(task);
+    return {
+      id,
+      label: taskLabel(task),
+      title: task.title,
+      advice: stop ? `To stop it, ${stop}.` : "It is finished or archived.",
+    };
+  });
 }
 
 /**

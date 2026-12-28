@@ -13,6 +13,7 @@ import { registerApiRoutes } from "./http/routes.ts";
 import { createMachineToolCaller, registerMcp } from "./mcp/server.ts";
 import { registerRunMcp } from "./mcp/runTools.ts";
 import { createRunCaller } from "./mcp/sentRunTools.ts";
+import { compressAnswers } from "./http/compressAnswers.ts";
 import { guard } from "./http/guard.ts";
 import { deviceOf, isLocalOwner } from "./http/caller.ts";
 import { asRequester, requesterOf } from "./services/requester.ts";
@@ -105,6 +106,7 @@ export function guardedApp({ config, devices, connectorAccess }: GuardedBy): Hon
     // It is made to be reached from anywhere, so it never runs on the localhost guard.
     if (!signIn) throw new Error("A cloud server needs sign-in");
     app.use("*", publicGuard({ config, signIn, devices, connections: connectorAccess }));
+    app.use("/api/*", compressAnswers);
     // What a request changes is put down to its credential, whatever name it gives itself (cortex.md#approval).
     app.use("*", (c, next) => asRequester(internalRequester(c.req.raw) ?? requesterOf(deviceOf(c)), next));
   } else {

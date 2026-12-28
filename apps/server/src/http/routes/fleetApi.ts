@@ -486,7 +486,7 @@ export function registerFleetApiRoutes(
   app.put(
     FLEET_SETTINGS_PATH,
     handle(async (c) => {
-      const { settings, revision, configuredProviders, cliPaths, shareSessions } = await parseBody(
+      const { settings, revision, configuredProviders, cliPaths, shareSessions, passesOnYes } = await parseBody(
         c,
         MachineSettingsInput,
       );
@@ -494,6 +494,12 @@ export function registerFleetApiRoutes(
       readiness.setConfiguredProviders(configuredProviders);
       // Only this store's copy of Cortex's switch: the machine's own is a file its owner writes, which nothing sent here can.
       if (shareSessions !== undefined) copies.setSessionsShared(shareSessions);
+      if (passesOnYes !== undefined) {
+        // The machine's credential is one for every board, so each store takes it: one that hears of it later must not
+        // keep the tool listed.
+        for (const store of runner?.stores() ?? [{ services }])
+          store.services.workingCopies.setPassesOnYes(passesOnYes);
+      }
       if (revision !== undefined) copies.setSettingsRevision(revision);
       logInfo(console, "fleet", `took the board's settings${revision === undefined ? "" : ` (revision ${revision})`}`);
       return noContent(c);

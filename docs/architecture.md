@@ -42,7 +42,7 @@ data dir and the REST actor header (`ACTOR_HEADER`) are all derived from it.
   and MCP routes, with an `index.html` fallback for client routes. Vite's hashed `/assets/*` are sent with
   `Cache-Control: public, max-age=31536000, immutable`; everything else it serves from there (`index.html`, the
   fallback, favicons) with `no-cache`, so a browser asks again on each load and an update's new page is never
-  hidden behind a cached old one (`staticCacheControl` in `server.ts`).
+  hidden behind a cached old one (`staticHeaders` in `http/webApp.ts`).
 - `pnpm sandbox`: this checkout's Cortex the same way, on free ports with a throwaway data dir and seeded data
   (`apps/server/scripts/sandbox.ts`).
 - Desktop: the Electron main process attaches to a server already on the port, or runs the esbuild
@@ -310,7 +310,7 @@ Of it, a board's backup has only what every board shares: the settings, automati
 | Table | Holds |
 | ----- | ----- |
 | `boards`, `deleted_boards` | The list of boards: name, colour, archive, which is the first, where one a server move archived went (`moved_json`); and boards deleted whose files or bucket copies are still to be removed ([Boards](features/boards.md)) |
-| `devices` | A credential per browser, app, agent and machine, as a SHA-256 hash, with its kind, name, last use, whether it can manage Cortex (`can_manage`) and since when it asks to (`asked_at`), a machine's `instance_id` and `trust`, and the credential it `replaces` ([Cortex](features/cortex.md#devices), [ADR 0046](decisions/0046-machine-trust-is-a-property-of-its-credential.md)) |
+| `devices` | A credential per browser, app, agent and machine, as a SHA-256 hash, with its kind, name, last use, whether it can manage Cortex (`can_manage`) and since when it asks to (`asked_at`), a machine's `instance_id`, `trust` and whether its agents may pass on the owner's yes (`passes_on_yes`, [ADR 0056](decisions/0056-an-agent-on-a-machine-may-pass-on-the-owners-yes.md)), and the credential it `replaces` ([Cortex](features/cortex.md#devices), [ADR 0046](decisions/0046-machine-trust-is-a-property-of-its-credential.md)) |
 | `trust_lowerings` | Each time the owner lowered a machine's trust, so an approval from before it stays withdrawn on every board |
 | `oauth_clients`, `oauth_codes`, `connector_grants`, `connector_tokens` | [Apps connected by signing in](features/cortex.md#connecting-an-app): the apps that registered, codes waiting to be traded, each connection's grant, and its keys, all keys and codes as SHA-256 hashes |
 | `passkeys`, `passkey_setup_codes` | The owner's passkeys, and the one-time links that add one ([sign-in](features/cortex.md#sign-in-and-devices)) |
@@ -442,6 +442,35 @@ pnpm sandbox:measure --profile idle.cpuprofile --heap idle.heapsnapshot
 `--seed large` with `--boards` makes two boards the size of ones in use for months (`dev/largeSeed.ts`), and `--bundle`
 runs what the releases run. Processor time and waits depend on what else the computer does: compare two checkouts at the
 same time, never with a number from another day.
+
+## Starting the app
+
+What the desktop app waits for, from its process starting to the first cards, when Cortex is on another computer: who is
+signed in, the page, its script and styles, and the board's tasks. Three things keep that short:
+
+- **Compressed.** The web app's build writes a brotli and a gzip copy beside each of its files (`compressedCopies` in
+  `apps/web/vite.config.ts`), so everything that ships the build ships them, and the server sends them as they are
+  (`http/webApp.ts`). The script and styles are 0.65 MB instead of 2.8 MB. JSON that Cortex's `/api` answers a read
+  with is gzipped as it is sent, off the event loop, from 2 KB up (`http/compressAnswers.ts`). `/events`, `/mcp` and the machines'
+  connections aren't compressed: they are streams of small messages.
+- **Asked for early.** The page asks for its tasks before its script has loaded
+  ([live sync](features/live-sync.md#the-first-load)).
+- **Fewer requests in a row.** One request says both that the server is up and who is signed in
+  ([desktop](features/desktop.md#how-long-a-start-takes)).
+
+Medians in ms since the app's process began, with the large seed (420 tasks), December 2026. A first start has nothing in the browser's cache, as
+after an update:
+
+| Connection, start              | Tasks, before | Tasks, after | First cards, before | First cards, after |
+| ------------------------------ | ------------- | ------------ | ------------------- | ------------------ |
+| 10 Mbit/s, 40 ms each way, first  | 6221       | 2381         | 7390                | 4233               |
+| 10 Mbit/s, 40 ms each way, second | 4192       | 1959         | 5441                | 3542               |
+| This computer, first           | 2543          | 1676         | 4113                | 3739               |
+| This computer, second          | 2409          | 1595         | 3630                | 3481               |
+
+They come from `pnpm --filter @repo/desktop start-timing` (after `pnpm desktop:build`; Linux only), run on both builds in turn, five
+rounds before and four after, on a computer busy with other work: a quiet one shows the first cards in about two seconds. What is
+left is mostly Electron starting and the script running, which this doesn't change.
 
 ## Memory
 

@@ -9,6 +9,8 @@ export interface DeviceRecord extends Device {
   boardId: string | null;
   /** A machine's credential's: how far the owner trusts its agents (ADR 0046). `ask` for every other kind. */
   trust: MachineTrust;
+  /** A machine's credential's: whether its agents may pass on the owner's yes (ADR 0056). False for every other kind. */
+  passesOnYes: boolean;
   /** A machine's credential a join code gave: the one the join proved the install has, which this may replace. */
   replaces: string | null;
   /** When a browser that can't manage Cortex asked to (ADR 0051); null while it doesn't ask. */
@@ -31,6 +33,7 @@ interface DeviceRow {
   /** Only in the server's table (db/serverDatabase.ts). */
   board_id?: string | null;
   trust: string;
+  passes_on_yes: number;
   replaces: string | null;
   can_manage: number;
   asked_at: string | null;
@@ -50,6 +53,7 @@ const recordOf = (r: DeviceRow): DeviceRecord => ({
   boardId: r.board_id ?? null,
   // Read as `ask` unless it is one this version knows: a level it can't read gives nothing.
   trust: MachineTrust.safeParse(r.trust).data ?? "ask",
+  passesOnYes: r.kind === "runner" && r.passes_on_yes === 1,
   replaces: r.replaces,
   // No other kind ever can, whatever its row says: a board's table has it on by default.
   canManage: r.kind === "browser" && r.can_manage === 1,
@@ -82,6 +86,7 @@ export function createDevicesRepo(sql: Sql, { inServer = false }: { inServer?: b
         expires_at: d.expiresAt,
         instance_id: d.instanceId,
         trust: d.trust,
+        passes_on_yes: d.passesOnYes ? 1 : 0,
         replaces: d.replaces,
         can_manage: d.canManage ? 1 : 0,
         asked_at: d.askedAt,
@@ -95,6 +100,9 @@ export function createDevicesRepo(sql: Sql, { inServer = false }: { inServer?: b
     },
     setTrust(id: string, trust: MachineTrust): void {
       sql.run("UPDATE devices SET trust = ? WHERE id = ?", trust, id);
+    },
+    setPassesOnYes(id: string, on: boolean): void {
+      sql.run("UPDATE devices SET passes_on_yes = ? WHERE id = ?", on ? 1 : 0, id);
     },
     /** What it asked for is answered with it. */
     setCanManage(id: string, canManage: boolean): void {

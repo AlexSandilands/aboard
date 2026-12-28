@@ -70,7 +70,7 @@ describe("followBoardReads", () => {
   const quietEvent = { type: "notifications.changed" } as BoardEvent;
 
   /** A board query with an observer, as the page has, whose reads the test answers one by one. */
-  function board(initial?: string) {
+  function board(initial?: string, earlyRevision?: () => string | null) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
     if (initial !== undefined) client.setQueryData(queryKeys.board, initial);
     const reads: Array<(value: string) => void> = [];
@@ -79,7 +79,7 @@ describe("followBoardReads", () => {
       queryFn: () => new Promise<string>((resolve) => reads.push(resolve)),
     });
     const unsubscribe = observer.subscribe(() => {});
-    const follow = followBoardReads(client);
+    const follow = followBoardReads(client, earlyRevision);
     const done = () => {
       follow.stop();
       unsubscribe();
@@ -136,6 +136,43 @@ describe("followBoardReads", () => {
     expect(client.getQueryData(queryKeys.board)).toBe("after the move");
     expect(reads).toHaveLength(2);
     done();
+  });
+
+  // The page asks for the board before its script runs, so the stream can open seconds after it was answered.
+  it.each([
+    ["the stream opens first", true],
+    ["the board lands first", false],
+  ])("reads an early board once more when it changed before the stream opened: %s", async (_, streamFirst) => {
+    let early: string | null = null;
+    const { client, reads, follow, done } = board(undefined, () => early);
+    const land = async () => {
+      early = "a-1";
+      reads[0]!("before the change");
+      await settle();
+    };
+    if (streamFirst) follow.connected("a-2");
+    await land();
+    if (!streamFirst) follow.connected("a-2");
+    await settle();
+    expect(client.getQueryData(queryKeys.board)).toBe("before the change");
+    expect(reads).toHaveLength(2);
+    reads[1]!("after the change");
+    await settle();
+    expect(client.getQueryData(queryKeys.board)).toBe("after the change");
+    expect(reads).toHaveLength(2);
+    done();
+  });
+
+  it("reads an early board once when nothing changed since, or when it wasn't early", async () => {
+    for (const early of ["a-2", null]) {
+      const { reads, follow, done } = board(undefined, () => early);
+      reads[0]!("the board");
+      await settle();
+      follow.connected("a-2");
+      await settle();
+      expect(reads).toHaveLength(1);
+      done();
+    }
   });
 
   it("doesn't add a read for a reconnect once the board is loaded: its own read is new", async () => {

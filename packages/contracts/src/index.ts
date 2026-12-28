@@ -86,6 +86,7 @@ export * from "./providers/providerLimits.ts";
 export * from "./access/devices.ts";
 export * from "./access/connectors.ts";
 export * from "./access/approvals.ts";
+export * from "./access/takeBack.ts";
 export * from "./fleet/fleet.ts";
 export * from "./fleet/fleetConnection.ts";
 export * from "./fleet/fleetJoin.ts";

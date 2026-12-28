@@ -45,6 +45,22 @@ export const handle =
     }
   };
 
+/**
+ * Answers with what `read` returns, and how long reading it and writing it as JSON took in `Server-Timing`, which a
+ * browser's network panel shows beside the rest of the wait.
+ */
+export function timedJson(c: Context, read: () => unknown): Response {
+  const start = performance.now();
+  const body = read();
+  const readAt = performance.now();
+  const text = JSON.stringify(body);
+  c.header(
+    "server-timing",
+    `read;dur=${(readAt - start).toFixed(1)}, json;dur=${(performance.now() - readAt).toFixed(1)}`,
+  );
+  return c.body(text, 200, { "content-type": "application/json" });
+}
+
 /** Parses the JSON body with `schema`; malformed JSON or schema mismatch → VALIDATION. */
 export async function parseBody<S extends z.ZodType>(c: Context, schema: S): Promise<z.infer<S>> {
   let raw: unknown;

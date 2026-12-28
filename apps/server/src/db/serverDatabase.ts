@@ -389,6 +389,10 @@ const MIGRATIONS: readonly string[] = [
   DELETE FROM settings WHERE key = 'sailLastPlaces';
   ALTER TABLE sail_settings DROP COLUMN last_on_at;
   `,
+  // Whether agents on a machine may pass on the owner's yes to a task (ADR 0056), on its credential as its trust is.
+  `
+  ALTER TABLE devices ADD COLUMN passes_on_yes INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 /** The schema this version writes: a copy from a newer one can't be read (a server move, ADR 0043). */

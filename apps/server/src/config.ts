@@ -166,6 +166,18 @@ export const boardMcpUrl = ({
   basePath = "",
 }: Pick<Config, "port"> & Partial<Pick<Config, "basePath">>): string => `http://127.0.0.1:${port}${basePath}/mcp`;
 
+/** Marks the MCP endpoint of a run Sail starts without a thread, whose agent nobody talks to (`forRun`). */
+const RUN_PARAM = "run";
+
+/**
+ * The endpoint for a run started without a thread, marked so that it isn't offered approve_task (ADR 0056). It only keeps the
+ * tool out of the way: an agent with a shell can call the endpoint without the mark.
+ */
+export const forRun = (mcpUrl: string): string => `${mcpUrl}?${RUN_PARAM}=1`;
+/** The same endpoint as a user would register it: with the mark, none of their chats would be offered the tool. */
+export const withoutRunMark = (mcpUrl: string): string => mcpUrl.replace(`?${RUN_PARAM}=1`, "");
+export const isForRun = (url: string): boolean => new URL(url).searchParams.has(RUN_PARAM);
+
 /** `~/.<id>-<role>`: with its own data dir (and port), a runner beside a Cortex on one computer shares neither. */
 export function defaultHomeDir(role: ServerRole, home = homedir()): string {
   return join(home, `.${BRAND.id}-${role}`);

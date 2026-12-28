@@ -179,7 +179,15 @@ export function NotificationRow({
             {formatRelativeTimeLabel(n.createdAt)}
           </time>
         </span>
-        <span className="mt-0.5 line-clamp-2 text-xs whitespace-pre-line text-muted-foreground">{n.body}</span>
+        <span
+          className={cn(
+            "mt-0.5 text-xs whitespace-pre-line text-muted-foreground",
+            // How to stop a task the owner never said yes to has to be readable here.
+            n.kind === "yes_passed_on" ? "line-clamp-4" : "line-clamp-2",
+          )}
+        >
+          {n.body}
+        </span>
       </span>
     </button>
   );
