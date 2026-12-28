@@ -295,7 +295,8 @@ its panel says where it is: **On devbox**.
 - **The task stays on the board.** The machine keeps no copy: it gets the task with each piece of work, and an agent
   there reads and changes the task on the board itself. You can edit it as usual, also while the machine is off. Tasks
   an agent there files get the board's numbers, and the Logbook says which machine it was on ("claude-code on devbox").
-  While the board can't be reached, the agent is told so and keeps working on the code.
+  While the board restarts, an agent's call waits for it, up to 45 seconds. When the board stays away longer, the agent
+  is told so and keeps working on the code.
 - **Sail decides, the machine runs.** The board's Sail starts the task's runs, reviews, fixes and merges, and sends each
   to the machine. Its runs show with **on devbox**. The agent works in a worktree there, from what is on GitHub, with the
   machine's own logins. An automation set to T3 Code (or Auto) starts a thread in the machine's own T3 Code, which shows

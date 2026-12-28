@@ -200,10 +200,11 @@ export function createOutward(deps: OutwardDeps): Outward {
 
   const fail = (cause: unknown) => {
     const refused = cause instanceof RefusedError;
+    // The tries made for held calls come close together, and must not make the ones after them rarer.
+    const forCalls = held.size > 0;
     failed = { at: Date.now(), refused };
     letGo(false, (call) => refused || call.late);
-    // The tries made for held calls come close together, and must not make the ones after them rarer.
-    if (held.size === 0 || failures === 0) failures += 1;
+    if (!forCalls || failures === 0) failures += 1;
     error = messageOf(cause);
     since = null;
     state = "waiting";

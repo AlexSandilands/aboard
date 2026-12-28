@@ -4,7 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { AppError } from "../errors.ts";
 import { packPages, pickPage, type HostCheck, type HostCiRun } from "../integrations/git/gitHost.ts";
 import type { Services } from "../services/types.ts";
-import { run, textResult } from "./shared.ts";
+import { errorResult, run as runTool, textResult } from "./shared.ts";
 import type { BridgeChannel } from "../fleet/runner/bridgeChannel.ts";
 import type { HostSlice, RunGrant } from "./runTokens.ts";
 import { cached, commentsPage, diffPage, filesPage, more, pageField } from "./runRender.ts";
@@ -183,7 +183,18 @@ export function registerHostSlice(
   services: Services,
   hostFor: (host: string) => RunHost | null,
   bridge: Pick<BridgeChannel, "requestHeld">,
+  unanswered: (error: unknown) => string | null,
 ): void {
+  const run = (body: Parameters<typeof runTool>[0]) =>
+    runTool(async () => {
+      try {
+        return await body();
+      } catch (error) {
+        const refusal = unanswered(error);
+        if (refusal === null) throw error;
+        return errorResult(refusal);
+      }
+    });
   const readOnly = { readOnlyHint: true, openWorldHint: false };
 
   /** The PR `value` names, and the host that serves it. */

@@ -29,7 +29,7 @@ import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import { withLogPrefix } from "../../logging.ts";
 import type { MachinePairing } from "./outward.ts";
 import { ASK_WITHIN_MS, CortexUnreachableError, unavailable, type CortexLink } from "./cortexLink.ts";
-import { asAgentCall, askHeld } from "./heldAsk.ts";
+import { asAgentCall, askHeld, untilReady } from "./heldAsk.ts";
 import { severalBoards } from "./agentBoards.ts";
 import { namedFolder } from "./namedFolder.ts";
 import { createSessionSharingFile } from "./sessionSharing.ts";
@@ -503,6 +503,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     const wanted = call && boardNamedBy(call);
     const cortex = first.runner?.cortex() ?? null;
     if (!wanted || wanted.toLowerCase() === boardId || !cortex) return null;
+    await untilReady(cortex);
     if (cortex.choosesBoard() === false) return refusedCall(call.id, cantTakeBoard(cortex.board.name));
     const route = await chosenByCortex(cortex, call, callNames(call.args));
     if (route.to !== "store") return refusedCall(call.id, route.message);
@@ -537,7 +538,8 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       if (boards !== null) severalBoards.set(request, { names: boards });
       return null;
     }
-    // Null while it is down, which the ask then says.
+    // Known once it is back, if it is away for a short time; null while it stays down, which the ask then says.
+    if (cortex) await untilReady(cortex);
     const chooses = cortex !== null && cortex.choosesBoard() !== false;
     // What the stores have says nothing of a board's name, and the call would lose it on the way.
     if (cortex && !chooses) {

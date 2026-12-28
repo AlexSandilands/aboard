@@ -63,6 +63,13 @@ export async function asAgentCall<T>(request: Request, answer: () => Promise<T>)
   }
 }
 
+/** Holds the call being answered until Cortex can be asked, or it isn't worth waiting for any longer (`CortexLink.ready`). */
+export function untilReady(link: Pick<CortexLink, "ready">): Promise<boolean> {
+  const { startedAt, signal } = current.getStore() ?? { startedAt: Date.now(), signal: undefined };
+  // Outside the call: the connection it has the runner open is everybody's, and lasts longer.
+  return current.exit(() => link.ready(startedAt, signal));
+}
+
 /**
  * Asks Cortex for an agent, holding the ask while Cortex is away for a short time. `repeat`: asking twice changes nothing
  * more than asking once, so an ask whose answer was lost is made once more. Rejects as `CortexLink.ask` does.
@@ -76,7 +83,7 @@ export async function askHeld(
   const { startedAt, signal } = current.getStore() ?? { startedAt: Date.now(), signal: undefined };
   let lost: CortexUnreachableError | null = null;
   for (;;) {
-    const ready = await link.ready(startedAt, signal);
+    const ready = await untilReady(link);
     if (lost && !ready) throw lost;
     if (signal?.aborted) throw new CortexUnreachableError("the agent stopped waiting for the call before it was sent");
     // One that may take minutes on Cortex keeps its time: the user has given such calls longer in the agent's settings.

@@ -534,6 +534,15 @@ function boundToProject(server: McpServer, services: Services, projectId: string
     })) as typeof server.registerTool;
 }
 
+/** What a run's agent is told when Cortex didn't answer; null for any other error. */
+const unansweredOn =
+  (app: AppContext) =>
+  (error: unknown): string | null => {
+    const cortex = app.runner?.cortex();
+    if (!cortex || !(error instanceof CortexUnreachableError)) return null;
+    return unanswered(cortex, app.services.settings.get().machineName, error);
+  };
+
 /**
  * Sends every call of the tools registered on `server` after this to the cloud server the run came from, naming only
  * the run: what it may call, on which project, and whether it is still going are the server's to judge (ADR 0032).
@@ -550,11 +559,7 @@ function askingServer(server: McpServer, grant: RunGrant, app: AppContext): void
         );
         return reply.isError ? errorResult(reply.text) : textResult(reply.text);
       } catch (error) {
-        const cortex = app.runner?.cortex();
-        if (cortex && error instanceof CortexUnreachableError) {
-          return errorResult(unanswered(cortex, app.services.settings.get().machineName, error));
-        }
-        return errorResult(`CONFLICT: ${messageOf(error)}`);
+        return errorResult(unansweredOn(app)(error) ?? `CONFLICT: ${messageOf(error)}`);
       }
     })) as typeof server.registerTool;
 }
@@ -631,7 +636,7 @@ function createRunServer(grant: RunGrant, app: AppContext, prHost: RunHost | nul
   }
   if (grant.host) {
     const { runTools, runnerHost } = app.integrations;
-    registerHostSlice(server, grant, grant.host, app.services, runTools.gitHost, runnerHost.bridge);
+    registerHostSlice(server, grant, grant.host, app.services, runTools.gitHost, runnerHost.bridge, unansweredOn(app));
   }
   if (grant.workspace) registerWorkspaceTools(server, grant.workspace);
   if (grant.result) registerResultTool(server, grant.result);
