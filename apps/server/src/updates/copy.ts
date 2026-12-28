@@ -1,0 +1,207 @@
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statfsSync,
+  statSync,
+} from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { backup, DatabaseSync } from "node:sqlite";
+import { z } from "zod";
+import { BOARD_DB_FILE, BOARDS_FOLDER, SERVER_DB_FILE, boardDatabase, boardsOnDisk } from "../boards/onDisk.ts";
+import { messageOf } from "../integrations/util.ts";
+import { flush, readJson, writeDurably } from "./files.ts";
+
+// The copy of the data an update of Cortex makes, and how it comes back (ADR 0057): every database of Cortex and of this
+// computer's runner, which the new version changes as it opens them. It is made while neither runs. Each data folder's
+// copy is inside it, on the same disk, so putting it back is a rename for each database, which can be cut short anywhere
+// and done again.
+
+/** The folder in a data folder with its copy. */
+export const COPY_FOLDER = "update-copy";
+/** What a copy holds. Written last, so a copy without it isn't whole. */
+const LIST_FILE = "copy.json";
+
+/** How many pages SQLite copies at a time: 40 MB, as nothing else needs the thread or the database meanwhile. */
+const PAGES_AT_ONCE = 10_000;
+
+const CopiedDatabase = z.object({
+  /** In the data folder, and in the copy. */
+  path: z.string(),
+  /** Its `-wal` was copied too: only for a database that couldn't be read, which is copied as the files it is. */
+  wal: z.boolean(),
+});
+const CopyList = z.object({ databases: z.array(CopiedDatabase) });
+
+export interface DataDatabase {
+  /** The data folder it is in. */
+  home: string;
+  path: string;
+}
+
+const sizeOf = (path: string): number => {
+  try {
+    return statSync(path).size;
+  } catch {
+    return 0;
+  }
+};
+
+/** Every database of the Cortex and the runner in these data folders, archived boards' too. One without a file is left out. */
+export function databasesOf(homes: { cortex: string; runner: string }): DataDatabase[] {
+  const cortex = [
+    join(homes.cortex, SERVER_DB_FILE),
+    ...(boardsOnDisk(homes.cortex) ?? []).map((board) => boardDatabase(homes.cortex, board)),
+  ].map((path) => ({ home: homes.cortex, path: relative(homes.cortex, path) }));
+  const folders = join(homes.runner, BOARDS_FOLDER);
+  const stores = existsSync(folders) ? readdirSync(folders) : [];
+  const runner = [BOARD_DB_FILE, ...stores.map((id) => join(BOARDS_FOLDER, id, BOARD_DB_FILE))].map((path) => ({
+    home: homes.runner,
+    path,
+  }));
+  return [...cortex, ...runner].filter(({ home, path }) => existsSync(join(home, path)));
+}
+
+const bytesOf = ({ home, path }: DataDatabase): number => sizeOf(join(home, path)) + sizeOf(join(home, `${path}-wal`));
+
+/** Room an update needs on one disk, and what is free there. */
+export interface DiskRoom {
+  /** A folder on it. */
+  folder: string;
+  needed: number;
+  free: number;
+}
+
+/**
+ * The disks without the room for an update: for a copy of `databases`, the same again for the new version to rewrite
+ * them, and `also` (the release). What the last update's copy takes counts as free, as it makes way for this one.
+ */
+export function shortOfRoom(
+  databases: readonly DataDatabase[],
+  also: ReadonlyArray<{ folder: string; bytes: number }> = [],
+  freeAt: (folder: string) => number = (folder) => {
+    const { bavail, bsize } = statfsSync(folder);
+    return bavail * bsize;
+  },
+): DiskRoom[] {
+  const disks = new Map<number, DiskRoom>();
+  const add = (folder: string, needed: number, freed = 0) => {
+    const { dev } = statSync(folder);
+    const disk = disks.get(dev) ?? { folder, needed: 0, free: freeAt(folder) };
+    disks.set(dev, { ...disk, needed: disk.needed + needed, free: disk.free + freed });
+  };
+  for (const { folder, bytes } of also) add(folder, bytes);
+  for (const home of new Set(databases.map((db) => db.home))) add(home, 0, copyBytes(home));
+  for (const database of databases) add(dirname(join(database.home, database.path)), 2 * bytesOf(database));
+  return [...disks.values()].filter((disk) => disk.needed > disk.free);
+}
+
+/** What the copy in a data folder takes. */
+export function copyBytes(home: string): number {
+  const folder = join(home, COPY_FOLDER);
+  if (!existsSync(folder)) return 0;
+  return readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .reduce((sum, entry) => sum + sizeOf(join(entry.parentPath, entry.name)), 0);
+}
+
+function check(path: string): void {
+  const db = new DatabaseSync(path);
+  try {
+    const rows = db.prepare("PRAGMA quick_check").all() as Array<{ quick_check: string }>;
+    if (rows.length !== 1 || rows[0]!.quick_check !== "ok") throw new Error(rows[0]?.quick_check ?? "no answer");
+  } finally {
+    db.close();
+  }
+}
+
+/** One database, consistent, whether or not its last changes are still in its `-wal`; then opened and checked. */
+async function copyWhole(from: string, to: string): Promise<void> {
+  const db = new DatabaseSync(from);
+  try {
+    await backup(db, to, { rate: PAGES_AT_ONCE });
+  } finally {
+    db.close();
+  }
+  check(to);
+}
+
+/**
+ * Copies every database of these data folders, in place of the last update's copies, and flushes them to disk. One in `unreadable` (a board
+ * that didn't open before the update) is copied as the files it is when it can't be copied as a database. Throws when any
+ * other can't be copied whole, with what stood in the way.
+ */
+export async function makeCopy(
+  homes: readonly string[],
+  databases: readonly DataDatabase[],
+  unreadable: ReadonlySet<string> = new Set(),
+): Promise<void> {
+  // Also for a folder with nothing to copy: its empty list says so, where none would say that its copy is gone.
+  const copied = new Map(homes.map((home) => [home, [] as Array<z.infer<typeof CopiedDatabase>>]));
+  for (const home of homes) {
+    const folder = join(home, COPY_FOLDER);
+    rmSync(folder, { recursive: true, force: true });
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+  }
+  for (const { home, path } of databases) {
+    const from = join(home, path);
+    const to = join(home, COPY_FOLDER, path);
+    mkdirSync(dirname(to), { recursive: true });
+    let wal = false;
+    try {
+      await copyWhole(from, to);
+    } catch (error) {
+      if (!unreadable.has(from)) throw new Error(`${from} can't be copied: ${messageOf(error)}`, { cause: error });
+      for (const suffix of ["", "-wal", "-shm"]) rmSync(`${to}${suffix}`, { force: true });
+      copyFileSync(from, to);
+      wal = existsSync(`${from}-wal`);
+      if (wal) copyFileSync(`${from}-wal`, `${to}-wal`);
+    }
+    chmodSync(to, statSync(from).mode);
+    for (const file of [to, ...(wal ? [`${to}-wal`] : []), dirname(to)]) flush(file);
+    copied.get(home)!.push({ path, wal });
+  }
+  for (const [home, list] of copied) {
+    writeDurably(join(home, COPY_FOLDER, LIST_FILE), `${JSON.stringify({ databases: list }, null, 2)}\n`);
+    flush(home);
+  }
+}
+
+/** Whether the folder holds a whole copy. */
+const copyIn = (home: string): z.infer<typeof CopyList> | null =>
+  CopyList.nullable().parse(readJson(join(home, COPY_FOLDER, LIST_FILE)));
+
+/**
+ * Puts the copies in these data folders back in the place of what the new version made of the databases. Nothing may
+ * have them open. Done again after it was cut short, it goes on: a database that is gone from the copy is back already.
+ * The copy stays, empty but for its list, until `dropCopy`. False for a folder without a copy.
+ */
+export function restoreCopy(homes: readonly string[]): boolean {
+  // All asked first: with one folder's copy gone, the other's alone would leave the two at different versions.
+  const lists = homes.map((home) => ({ home, list: copyIn(home) }));
+  if (lists.some(({ list }) => !list)) return false;
+  for (const { home, list } of lists) {
+    for (const { path, wal } of list?.databases ?? []) {
+      const copy = join(home, COPY_FOLDER, path);
+      const live = join(home, path);
+      if (!existsSync(copy)) continue;
+      mkdirSync(dirname(live), { recursive: true });
+      // What the new version wrote to them belongs to its database, and would be played into the old one.
+      rmSync(`${live}-shm`, { force: true });
+      if (!wal) rmSync(`${live}-wal`, { force: true });
+      else if (existsSync(`${copy}-wal`)) renameSync(`${copy}-wal`, `${live}-wal`);
+      flush(dirname(live));
+      renameSync(copy, live);
+      flush(dirname(live));
+    }
+  }
+  return true;
+}
+
+export function dropCopy(homes: readonly string[]): void {
+  for (const home of homes) rmSync(join(home, COPY_FOLDER), { recursive: true, force: true });
+}

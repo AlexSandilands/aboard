@@ -1,0 +1,109 @@
+# 0057 Cortex updates itself as a service, and comes back by itself when the new version doesn't start
+
+Status: Accepted. Decided with the owner on 2026-12-28 (Alex): when the new version doesn't start, the old version and the
+data come back by themselves, and Cortex says why (#541)
+
+Builds on [0024](0024-sail-fleet-logbook.md), under which a runner updates itself when its board asks, and on
+[0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md), which put this computer's runner inside Cortex.
+
+## Context
+
+Cortex says when a newer version is out (#517) and leaves the rest to the owner: run the install command again. A runner
+already updates itself when its board asks. It can do so lightly, as it holds little that matters: a failed update leaves a
+machine to install again.
+
+Cortex holds every board. A new version changes their databases as it opens them, and migrations only go forward: once it
+has, the old version refuses them. So a version that turns out not to start can't be undone by pointing `current` back.
+
+## Decision
+
+**Update now** is offered where Cortex can put a release in place and be started again: installed by the install script and
+run by its service. Railway gets a link to where it is done, everything else keeps its instructions. Only a device that may
+manage Cortex sees it, and no agent can use it.
+
+### The order
+
+1. **Download and check.** The release is unpacked beside the running one, checked against its SHA-256, and its launcher has
+   to answer `--version`. It is what a runner's update does, in the same code (`releaseInstall.ts`).
+2. **Wait.** This computer starts no new work, and the update waits for what runs here. Other machines go on. The page names
+   what it waits for, with **Cancel**. There is no "update anyway". The hold is in memory only, so a restart lets go of it.
+3. **Mark, stop, copy.** The mark is written, Cortex stops, and every database is copied: `server.sqlite`, each board
+   (archived ones too) and this computer's runner's, which the new version changes as well. Stopping first is what makes the copy
+   as late as it can be: nothing can be written after it that a way back would lose. Each copy is opened and checked.
+4. **Switch.** The mark says the new version is on trial, `current` is pointed at it, and the process exits for its
+   service to start it.
+5. **Decide.** The new version has made it once Cortex is up and every board that opened before the update opens again. Then
+   the mark goes, and the copy stays until the next update. Otherwise the mark says to go back, `current` is pointed at the
+   old release, and the process exits. The old release puts the copy back before it opens anything, says why on the
+   page and in a notification, and clears the mark.
+
+The old version restores its own data, rather than the new one: it is the version known to work here, and the only one that
+runs when the new one can't.
+
+### What brings the old version back
+
+| What happens                                              | What notices                                                                          |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| The copy fails, or the disk fills up while copying        | The old version, which starts Cortex again on data nothing has changed                |
+| Cortex doesn't start, or a board that opened no longer does | The new version, after three tries                                                   |
+| The new version ends before it can decide                 | The launcher, a shell script: it counts the starts and runs the old release at the fourth |
+| The new version hangs                                     | The launcher's watcher, which ends it after 15 minutes; that counts as a start too      |
+| A crash or a power cut                                    | Whichever version starts next, from the mark                                          |
+
+The launcher is the check outside our own code. It reads one small text file, `update/trial`, and needs no Node.
+
+### Never a mix, never in circles
+
+The mark is one file, `update/mark.json` in the install's folder, replaced in one step and flushed to disk before what it
+announces. What a start does follows from the mark and from which release is running:
+
+| Mark      | Old release running                                   | New release running            |
+| --------- | ----------------------------------------------------- | ------------------------------ |
+| `copying` | Nothing had changed: drop the copy, say it was cut short | Can't be                     |
+| `trying`  | Put the copy back, say why                            | Try, at most three times over  |
+| `back`    | Put the copy back, say why                            | Point `current` back and exit  |
+
+Putting the copy back is a rename per database, and one that is gone from the copy has been put back already, so it can be cut
+short anywhere and done again. Cortex isn't started on data that is half put back. An update that went back isn't
+tried again by itself.
+
+A release put in place by hand meanwhile is neither of the two: it clears the mark and leaves the copy where it is.
+
+### Defaults
+
+- **One copy**, the last update's. It is in the data folder, on the same disk, so putting it back is a rename. It isn't a
+  backup: it goes with the disk.
+- **Pasted images aren't in it.** They are files a version adds to and doesn't rewrite.
+- **The space is asked first**, for the release, the copy, and as much again for the new version to rewrite the data. Too
+  little is refused before anything starts, with how much is needed.
+- **T3 Code threads and terminal sessions aren't waited for.** They run outside the service and go on; they can't reach
+  the board while it restarts. The page says so.
+- **No automatic updates.**
+
+## What this doesn't cover
+
+- **A version that opens every board and is broken in another way.** The trial is over when Cortex is up. What was done
+  since would be lost with the copy put back, so that is the owner's to decide, by hand ([backup.md](../features/backup.md)).
+- **This computer's runner not starting inside the new version.** Cortex is up then, and says so on the machine's page.
+- **A launcher that can't run**, or a disk that fails. The release answered `--version` through the same launcher here.
+- **What changed outside the databases**: a skill the new version installed, or a file it wrote, stays.
+- **A service switched off or removed halfway.** The update goes on, or back, at the next start.
+
+## Consequences
+
+- The formats of the mark and of `trial` are read by another version than the one that wrote them. They are only ever added to.
+- Every release from this one on carries the check in its launcher. An update from an older version is the install command.
+- `current` changes only while no server of ours has a database open.
+- A board that didn't open before the update doesn't stop it, and is copied as it is.
+
+## Alternatives considered
+
+| Option                                               | Why not chosen                                                                                              |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Copy while Cortex runs, as a server move does        | Whatever is written between the copy and the stop is lost on the way back                                   |
+| Let the new version put the copy back                | It is the version that doesn't work                                                                         |
+| Migrations that go back                              | Each would have to be written and tested, and a version that fails halfway through one still leaves a mix   |
+| Start the new version beside the old on a copy       | It would act twice: Sail, GitHub and the machines' connections can't tell a trial from the real one          |
+| Count the starts in systemd (`StartLimitBurst`)      | launchd has no such thing, and it stops the service instead of bringing the old version back                |
+| Copy without asking what space there is              | A disk that fills up halfway also stops the boards that run                                                 |
+| Keep a Railway token and redeploy from here          | A credential that can delete the server, kept to save one click                                             |
