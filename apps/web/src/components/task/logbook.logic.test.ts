@@ -193,6 +193,9 @@ describe("describeEvent", () => {
     expect(describeEvent(event("updated", { fields: ["operationModels", "prReviewers"] }), ctx).text).toBe(
       "edited the Sail models, PR reviewers",
     );
+    expect(describeEvent(event("updated", { fields: ["autoMerge", "mockupFirst"] }), ctx).text).toBe(
+      "edited the Check with me setting",
+    );
   });
 
   it("falls back to the event name for unknown types", () => {

@@ -1,12 +1,12 @@
 import { taskTarget, type TaskSummary } from "@repo/contracts";
 
-/** What Merge ready PRs' detail shows from the board: the epics that deliver through a branch, and the flagged tasks. */
+/** What Merge ready PRs' detail shows from the board: the epics that deliver through a branch, and the tasks that never check with the user. */
 export interface MergeTargetsInfo {
   /** Open epics with an integration branch, by number. */
   epics: Array<{ number: number; title: string; branch: string }>;
-  /** Unfinished tasks flagged for auto-merge that go into a target branch somebody named, by number. */
+  /** Unfinished tasks set to Never (Check with me) that go into a target branch somebody named, by number. */
   targeted: Array<{ number: number; title: string }>;
-  /** Unfinished tasks flagged for auto-merge that go to main, as no branch was named and no epic has one, by number. */
+  /** Unfinished tasks set to Never that go to main, as no branch was named and no epic has one, by number. */
   flagged: Array<{ number: number; title: string }>;
 }
 
@@ -55,9 +55,9 @@ export function epicsStatus(info: MergeTargetsInfo): string {
   return `${n === 1 ? "1 epic" : `${n} epics`}: ${refList(info.epics)}`;
 }
 
-/** The status under Target branches and Main, one fact: which tasks that go there are flagged Auto-merge. */
+/** The status under Target branches and Main, one fact: which tasks that go there never check with the user. */
 export function flaggedStatus(flagged: MergeTargetsInfo["flagged"]): string {
   const n = flagged.length;
-  if (n === 0) return "No task that goes there is flagged Auto-merge";
-  return `${n} flagged: ${refList(flagged)}`;
+  if (n === 0) return "No task that goes there is set to Never";
+  return `${n} set to Never: ${refList(flagged)}`;
 }

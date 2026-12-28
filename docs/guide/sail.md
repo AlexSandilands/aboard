@@ -401,7 +401,7 @@ a notification; nothing retries. Move the task out of Planned and back in to try
 ## Merge ready PRs
 
 **Merge ready PRs** merges a task's pull request once it is ready: into its epic's branch if the epic has one, or, if you
-turned **Sail may merge it** on for the task, into its [target branch](using-the-board.md#target-branch), or into main with **Into main** on. It needs no agent, so it costs nothing.
+set the task's [**Check with me**](using-the-board.md#check-with-me) to **Never**, into its [target branch](using-the-board.md#target-branch), or into main with **Into main** on. It needs no agent, so it costs nothing.
 Ready means all of these hold:
 
 - you have approved the task. An agent's change to it before work begins, its target branch included, waits for you again;
@@ -430,14 +430,14 @@ It has three targets:
 - **Into epic branches** is on whenever the automation is on. A task in an epic with its own branch merges into that
   branch, never into main. Example: #12 Card vault is in epic #5, which delivers through `epic/5-one-page-checkout`;
   when #12's pull request is ready it merges there, and the epic's own pull request into main stays yours.
-- **Into target branches** is on whenever the automation is on, but only for tasks with **Sail may merge it** on: a task whose
+- **Into target branches** is on whenever the automation is on, but only for tasks with **Check with me** set to **Never**: a task whose
   own target, or its project's, is another branch than the default one merges there. Example: #9 Backport the
-  fix has the target `release/2` and is flagged; once its pull request is ready it merges into `release/2`.
-- **Into main** is off unless you switch it on. Only tasks you flagged (**Sail may merge it** in the task panel's
+  fix has the target `release/2` and is set to Never; once its pull request is ready it merges into `release/2`.
+- **Into main** is off unless you switch it on. Only tasks you set to **Never** (**Check with me** in the task panel's
   Sail section) merge into main, also when `main` was picked as their target branch, through the same check the `merge_task_pr` tool uses. It merges one pull
   request at a time per repository and reads the others again after each merge, so a pull request that conflicts
-  with the one that just landed waits for a fix instead of merging. Example: #4 Fix currency rounding is flagged
-  Auto-merge; once its pull request is ready it merges into main and #4 goes to Done.
+  with the one that just landed waits for a fix instead of merging. Example: #4 Fix currency rounding is set
+  to Never; once its pull request is ready it merges into main and #4 goes to Done.
 
 Switch it on for all projects, one project or an epic in **Settings → Automations → Merge ready PRs**, and **Into main** there
 too.
@@ -483,11 +483,11 @@ start means the epic stops every time a task is done. An epic can instead delive
 
 Switch **Merge ready PRs** on for the epic (or its project).
 
-## Auto-merge into the default branch
+## Merging without you
 
-A task's pull request reaches the default branch, or a [target branch](using-the-board.md#target-branch) of its own, without you only when you've allowed it on that task: turn on
-**Sail may merge it** in the task panel's Sail section, or tell an agent to turn it on (`update_task` with
-`autoMerge: "on"`). The board can't tell an agent from you, so any agent with the board's tools could set it; agents
+A task's pull request reaches the default branch, or a [target branch](using-the-board.md#target-branch) of its own, without you only when you've allowed it on that task: set
+[**Check with me**](using-the-board.md#check-with-me) to **Never** in the task panel's Sail section, or tell an agent to (`update_task` with
+`checkWithUser: "never"`). The board can't tell an agent from you, so any agent with the board's tools could set it; agents
 are told to only when you ask. Then two things may merge it, both through the same check (ready, above), and only at
 the commit it checked:
 
@@ -495,9 +495,9 @@ the commit it checked:
 - an agent you run (one orchestrating an epic, say), with the `merge_task_pr` tool. The agent picks the order, so the
   tasks' pull requests don't conflict.
 
-Without the flag both refuse and the merge stays yours.
+With any other choice both refuse and the merge stays yours.
 
-While a flagged task's pull request is open and Sail isn't merging it, the reason shows under **Sail may merge it** and on the pull request: its checks are
+While such a task's pull request is open and Sail isn't merging it, the reason shows under **Check with me** and on the pull request: its checks are
 still running, it goes into another branch than the task's target, that branch is gone, **Into main** is off, and so on. When a setting stops it, a
 link beside the reason opens that setting. Agents see the same reason.
 
@@ -509,8 +509,8 @@ its work moving, like a T3 Code thread you'd leave watching the board:
 - it nudges a task's thread that has gone quiet, or starts one when the task has none working;
 - it retries a Sail run that failed or was cut short (a review lost to a board restart, say);
 - it tells a thread to fix failing checks or conflicts, and re-runs a flaky CI job once;
-- it picks up a pull request that is green but not approved and has review threads nobody answered, flagged for
-  auto-merge or not: it reads the threads, then retries Fix PRs (with a fresh set of attempts when the points look
+- it picks up a pull request that is green but not approved and has review threads nobody answered, whether or
+  not Sail may merge it: it reads the threads, then retries Fix PRs (with a fresh set of attempts when the points look
   fair), asks the task's thread to fix or decline each one, or, for reviewers without access to the repository, asks
   you;
 - it lists the pull requests that look ready to merge. It never merges: [Merge ready PRs](#merge-ready-prs) does that;

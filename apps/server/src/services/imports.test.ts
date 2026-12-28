@@ -227,6 +227,16 @@ describe("importing a milestone", () => {
     ]);
   });
 
+  it("becomes an epic whatever it was told about checking with the user, and gives none of its tasks that", () => {
+    const { s, project } = setup();
+    const task = s.tasks.create({ projectId: project.id, sourceUrl: milestone, autoMerge: true });
+    expect(s.imports.complete(task.id, result([gh(1), gh(2)])).childImports).toHaveLength(2);
+    const epic = s.tasks.detail(task.id);
+    expect(epic).toMatchObject({ kind: "epic", autoMerge: null });
+    expect(epic.children.map((child) => child.autoMerge)).toEqual([null, null]);
+    expect(notes(epic)).toEqual([expect.stringContaining('was set to check with the user "Never"')]);
+  });
+
   it("stays a task with a note when the task can't become an epic", () => {
     const { s, project } = setup();
     const task = s.tasks.create({ projectId: project.id, sourceUrl: milestone });

@@ -288,7 +288,15 @@ describe("summarizeSection", () => {
   it("sail says what it may do with the task", () => {
     expect(summarizeSection("sail", task())).toBe("Not automated");
     expect(summarizeSection("sail", task({ sail: true, autoMerge: false, priority: true }))).toBe("May start");
-    expect(summarizeSection("sail", task({ sail: true, autoReview: true, autoMerge: true }))).toBe("May start, merge");
+    expect(summarizeSection("sail", task({ sail: true, autoReview: true, autoMerge: true }))).toBe(
+      "May start · Never checks with you",
+    );
+    expect(summarizeSection("sail", task({ autoMerge: true }))).toBe("Never checks with you");
+    expect(summarizeSection("sail", task({ mockupFirst: true }))).toBe("Not automated · Mockup first");
+    // Into its epic's branch it goes without asking anyway.
+    expect(summarizeSection("sail", task({ sail: true, autoMerge: true, integrationBranch: "epic/9-x" }))).toBe(
+      "May start",
+    );
     // An explicit Off reads like Default: nothing is on. Auto-review and the reviewer are Local review's.
     expect(summarizeSection("sail", task({ sail: false, autoReview: false }))).toBe("Not automated");
     expect(summarizeSection("sail", task({ autoReview: true, reviewModel: { tier: "deep" } }), NOW, true)).toBe(

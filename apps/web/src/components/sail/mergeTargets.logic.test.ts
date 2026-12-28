@@ -46,7 +46,7 @@ describe("the statuses", () => {
     expect(
       epicsStatus({ epics: [{ number: 5, title: "Checkout", branch: "epic/5" }], targeted: [], flagged: [] }),
     ).toBe("1 epic: #5 Checkout");
-    expect(flaggedStatus([])).toBe("No task that goes there is flagged Auto-merge");
-    expect(flaggedStatus(items.slice(0, 2))).toBe("2 flagged: #1 T1 and #2 T2");
+    expect(flaggedStatus([])).toBe("No task that goes there is set to Never");
+    expect(flaggedStatus(items.slice(0, 2))).toBe("2 set to Never: #1 T1 and #2 T2");
   });
 });

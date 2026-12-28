@@ -1,4 +1,6 @@
 import {
+  checkFlags,
+  PICK_STEP,
   taskLabel,
   sailSessionName,
   BOARD_REVIEWER,
@@ -2098,7 +2100,7 @@ const moving: Scenario = (s) => {
 
 /**
  * The showcase board with 19 planned tasks an agent flagged for Sail, which wait for the owner's yes in "Start these
- * tasks?" (ADR 0053): one changed after an earlier yes, one from an email, two Sail may merge by itself, and some on a
+ * tasks?" (ADR 0053): one changed after an earlier yes, one from an email, two that never check with the user, one Mockup first, and some on a
  * made-up machine. One more is flagged in Backlog, so it isn't in the list yet. With `--pollers` the notification
  * follows 30 seconds after the start.
  */
@@ -2156,7 +2158,8 @@ const starting: Scenario = (s, opts) => {
   );
   const [changed, ...others] = flagged;
   for (const id of others.slice(4, 9)) s.tasks.setRunOn(id, buildServer.id, "user");
-  for (const id of others.slice(0, 2)) s.tasks.update(id, { autoMerge: true }, "user");
+  for (const id of others.slice(0, 2)) s.tasks.update(id, checkFlags("never"), "user");
+  s.tasks.update(others[2]!, checkFlags("mockup_first"), "user");
   // The owner said yes to this one, and then an agent rewrote it.
   s.tasks.update(changed!, { sail: true, approving: s.tasks.summary(changed!).gate!.version! }, "user");
   asAgent(() => s.tasks.update(changed!, { description: "Keep it for a week, and for guests too." }, AGENT));
@@ -2169,7 +2172,8 @@ const starting: Scenario = (s, opts) => {
 /**
  * Pull requests ready to merge in each way the server's Merge treats them (ADR 0034): a plain one, one an agent is at
  * work on (the dialog warns), one stuck on a conflict and a failing check, which a cloud board offers to hand to a
- * machine, and three GitHub holds back. And tasks flagged "merge it", for the reason beside the chip: Into main is off in one project and on in
+ * machine, and three GitHub holds back. A Mockup first task that waits for the user's pick. And tasks that never check with
+ * the user, for the reason under Check with me that each isn't merging: Into main is off in one project and on in
  * another, whose PRs wait for something or for nothing (the sandbox's pollers are off, so that one isn't merged). A
  * third project's work goes into `develop`, with tasks whose target branch is set at each level and each reason a PR
  * isn't merged into one.
@@ -2234,6 +2238,24 @@ const merging: Scenario = (s) => {
   });
   withPr("Sort orders by total", held);
   withPr("Remember the last used address", { ...held, unresolvedThreads: 2 });
+  const drawn = addTask(s, project.id, {
+    title: "Redesign the product page",
+    status: "in_progress",
+    labels: ["ui"],
+    plan: {
+      phases: [
+        {
+          title: "Mockup",
+          steps: [
+            { title: "Draw three versions", status: "done" },
+            { title: PICK_STEP, status: "blocked", notes: "Waiting for a pick: https://example.com/product-page" },
+          ],
+        },
+      ],
+    },
+  });
+  s.tasks.update(drawn, checkFlags("mockup_first"), "user");
+  s.attention.request(drawn, "Pick a version of the product page: https://example.com/product-page", AGENT);
 
   const billing = s.projects.create({ title: "Billing", repository: acme("billing") });
   const intoMain = (projectId: string, on: boolean) =>

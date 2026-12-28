@@ -1,5 +1,12 @@
 import { asOwner } from "../../test/signIn.ts";
-import { NO_CHECKS_WAIT_MS, NO_CI_WAIT_MS, SAIL_MERGE_EPIC_PRS, type PrSnapshot, type TaskLink } from "@repo/contracts";
+import {
+  checkFlags,
+  NO_CHECKS_WAIT_MS,
+  NO_CI_WAIT_MS,
+  SAIL_MERGE_EPIC_PRS,
+  type PrSnapshot,
+  type TaskLink,
+} from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../../errors.ts";
 import type { TargetMergeInput } from "../../integrations/git/gitHost.ts";
@@ -160,7 +167,7 @@ describe("Merge ready PRs: Into main", () => {
     });
     expect(s.tasks.summary(task.id).status).toBe("done");
     const notes = s.tasks.detail(task.id).events.filter((e) => e.type === "note");
-    expect(JSON.stringify(notes)).toContain("with Sail's Merge ready PRs: auto-merge is on for this task");
+    expect(JSON.stringify(notes)).toContain("with Sail's Merge ready PRs: this task never checks with the user");
     await pass();
     expect(merged).toHaveLength(1);
   });
@@ -190,14 +197,21 @@ describe("Merge ready PRs: Into main", () => {
     expect(merged).toHaveLength(1);
   });
 
-  it("never merges a task that isn't flagged Auto-merge", async () => {
-    const { flaggedTask, setPr, pass, turnOn, runs, merged } = setup();
+  it("merges only a task that never checks with the user, as the choice is when it is ready", async () => {
+    const { s, flaggedTask, setPr, pass, turnOn, runs, merged } = setup();
     const task = flaggedTask(4, { autoMerge: false });
     setPr(task.id);
     turnOn();
+    for (const choice of ["before_merge", "mockup_first", "with_epic"] as const) {
+      s.tasks.update(task.id, checkFlags(choice), "user");
+      await pass();
+      expect(merged).toEqual([]);
+      expect(runs(task.id)).toEqual([]);
+    }
+    // After the pick, the user may let the build merge by itself.
+    s.tasks.update(task.id, checkFlags("never"), "user");
     await pass();
-    expect(merged).toEqual([]);
-    expect(runs(task.id)).toEqual([]);
+    expect(merged).toHaveLength(1);
   });
 
   it("merges a PR without checks as its 10 minutes end, not at the next tick", async () => {

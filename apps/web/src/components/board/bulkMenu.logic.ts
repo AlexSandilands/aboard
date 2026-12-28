@@ -1,4 +1,13 @@
-import { needsApproval, taskLabel, LABELS_PER_TASK_MAX, type TaskStatus, type TaskSummary } from "@repo/contracts";
+import {
+  checkChoice,
+  checkChoices,
+  needsApproval,
+  taskLabel,
+  LABELS_PER_TASK_MAX,
+  type CheckChoice,
+  type TaskStatus,
+  type TaskSummary,
+} from "@repo/contracts";
 
 // What the card menu's bulk actions do with several picked cards: which of them each action applies to, so items that
 // apply to none are disabled and the summary toast can say how many were skipped.
@@ -57,9 +66,32 @@ export const automationEligible = (t: TaskSummary): boolean => isOpenTask(t) && 
 export const bulkSail = (tasks: readonly TaskSummary[], on: boolean): TaskSummary[] =>
   tasks.filter((t) => automationEligible(t) && ((t.sail === true) !== on || (on && needsApproval(t))));
 
-/** Tasks whose auto-merge flag isn't `on` (Default and Off both don't merge). */
-export const bulkAutoMerge = (tasks: readonly TaskSummary[], on: boolean): TaskSummary[] =>
-  tasks.filter((t) => automationEligible(t) && (t.autoMerge === true) !== on);
+/** One choice of when the picked cards check with the user (Check with me). */
+export interface BulkCheck {
+  choice: CheckChoice;
+  /** The cards it changes. */
+  change: TaskSummary[];
+  /** The cards that don't have this choice, and so stay as they are; `why` says what makes them so. */
+  refused: TaskSummary[];
+  why: string;
+  /** Every card that has the setting is on it already. */
+  chosen: boolean;
+}
+
+const CHECK_ORDER: readonly CheckChoice[] = ["never", "before_merge", "with_epic", "mockup_first"];
+
+/** The choices any of the picked cards has, in the order the drop-down lists them; none when no card has the setting. */
+export function bulkChecks(tasks: readonly TaskSummary[]): BulkCheck[] {
+  const eligible = tasks.filter(automationEligible);
+  const offers = (t: TaskSummary, choice: CheckChoice) => checkChoices(t).includes(choice);
+  return CHECK_ORDER.filter((choice) => eligible.some((t) => offers(t, choice))).map((choice) => ({
+    choice,
+    change: eligible.filter((t) => offers(t, choice) && checkChoice(t) !== choice),
+    refused: eligible.filter((t) => !offers(t, choice)),
+    why: choice === "with_epic" ? "not going into an epic's branch" : "going into an epic's branch",
+    chosen: eligible.every((t) => checkChoice(t) === choice),
+  }));
+}
 
 /** The effective auto-review: the task's own setting, else the board's. */
 export const effectiveAutoReview = (t: TaskSummary, globalReview: boolean): boolean => t.autoReview ?? globalReview;

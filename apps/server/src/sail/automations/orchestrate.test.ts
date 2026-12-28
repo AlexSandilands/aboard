@@ -507,7 +507,7 @@ describe("orchestratePrompt", () => {
     const prompt = orchestratePrompt({ project, instructions: "", handover: null });
     expect(prompt).toContain("a green PR stuck on unanswered review threads (below)");
     expect(prompt).toContain("**Green PR stuck on review threads:**");
-    expect(prompt).toContain("whether or not it is flagged for auto-merge");
+    expect(prompt).toContain("whether or not Sail may merge it");
     expect(prompt).toContain("A thread whose newest comment is the user's is answered");
     expect(prompt).toContain(
       "Leave the PR alone while a Fix PRs run on it is going, or while one that succeeded started on its current head commit less than a run's interval ago",

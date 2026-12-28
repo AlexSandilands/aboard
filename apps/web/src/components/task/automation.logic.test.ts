@@ -1,33 +1,32 @@
+import type { CheckChoice } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { automationUpdate, mayState, moveUpdate, sailUpdate } from "./automation.logic";
 
 describe("mayState", () => {
-  it("reads Default as off for start and merge, and follows the board for review", () => {
-    const none = { sail: null, autoReview: null, autoMerge: null };
-    expect(mayState(none, false)).toEqual({ start: false, review: false, merge: false });
-    expect(mayState(none, true)).toEqual({ start: false, review: true, merge: false });
+  it("reads Default as off for start, and follows the board for review", () => {
+    const none = { sail: null, autoReview: null };
+    expect(mayState(none, false)).toEqual({ start: false, review: false });
+    expect(mayState(none, true)).toEqual({ start: false, review: true });
   });
 
   it("shows an explicit On as on and an explicit Off as off", () => {
-    expect(mayState({ sail: true, autoReview: false, autoMerge: true }, true)).toEqual({
-      start: true,
-      review: false,
-      merge: true,
-    });
-    expect(mayState({ sail: false, autoReview: null, autoMerge: false }, false)).toEqual({
-      start: false,
-      review: false,
-      merge: false,
-    });
+    expect(mayState({ sail: true, autoReview: false }, true)).toEqual({ start: true, review: false });
+    expect(mayState({ sail: false, autoReview: null }, false)).toEqual({ start: false, review: false });
   });
 });
 
 describe("automationUpdate", () => {
-  it("turns start and merge on, and off back to Default", () => {
+  it("turns start on, and off back to Default", () => {
     expect(automationUpdate({ setting: "may", flag: "start", on: true }, false)).toEqual({ sail: true });
     expect(automationUpdate({ setting: "may", flag: "start", on: false }, false)).toEqual({ sail: null });
-    expect(automationUpdate({ setting: "may", flag: "merge", on: true }, false)).toEqual({ autoMerge: true });
-    expect(automationUpdate({ setting: "may", flag: "merge", on: false }, false)).toEqual({ autoMerge: null });
+  });
+
+  it("writes both flags for when it checks with the user, so nothing of the choice before is left", () => {
+    const flagsFor = (choice: CheckChoice) => automationUpdate({ setting: "check", choice }, false);
+    expect(flagsFor("never")).toEqual({ autoMerge: true, mockupFirst: false });
+    expect(flagsFor("before_merge")).toEqual({ autoMerge: false, mockupFirst: false });
+    expect(flagsFor("mockup_first")).toEqual({ autoMerge: null, mockupFirst: true });
+    expect(flagsFor("with_epic")).toEqual({ autoMerge: null, mockupFirst: false });
   });
 
   it("stores review only when it differs from the board's setting", () => {
@@ -72,7 +71,7 @@ describe("what the owner's Sail-on and move into Planned approve", () => {
       sail: true,
       approving: "text.engine",
     });
-    expect(automationUpdate({ setting: "may", flag: "merge", on: true }, false, waiting)).toEqual({ autoMerge: true });
+    expect(automationUpdate({ setting: "check", choice: "never" }, false, waiting)).not.toHaveProperty("approving");
   });
 
   it("sends it with a move into Planned only", () => {

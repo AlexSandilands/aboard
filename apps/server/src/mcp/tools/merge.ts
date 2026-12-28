@@ -13,7 +13,7 @@ export const registerMergeTools: ToolRegistrar = (server, { services, ctx, actor
       title: "Merge a task's pull request into its target branch",
       description:
         "Merge the one open pull request linked to a task into the task's target branch (get_task's Target line, else the " +
-        "repository's default branch), then move the task to Done. Only for a task the user flagged for auto-merge (update_task autoMerge: on, set only once the user has " +
+        "repository's default branch), then move the task to Done. Only for a task that never checks with the user (update_task checkWithUser: never, set only once the user has " +
         "said so). The board refuses, with the reason, unless the user has approved the task, it is in Review and its PR is open, in the project's own repository, goes into " +
         "that branch, has no local review still going or blocking/major findings open, no Sail review or fix " +
         "running and none of Sail's review points left to fix, no changes requested, checks passing, and merges " +
@@ -25,7 +25,7 @@ export const registerMergeTools: ToolRegistrar = (server, { services, ctx, actor
         "merged meanwhile from elsewhere just moves the task to Done. A refusal is not an error to work " +
         "around: fix what it names, wait, or leave the merge to the user. Never merge with gh or git instead. You choose which task's PR to merge and when: merge one at a time and let " +
         "the others catch up, so they don't conflict. Where the user has switched on Sail's Merge ready PRs, " +
-        "Sail merges flagged tasks by itself once this same check passes, those that go into the default branch only " +
+        "Sail merges those tasks by itself once this same check passes, those that go into the default branch only " +
         "with Into main on too, so you needn't call it. An integration epic's tasks aren't merged with this: Sail merges " +
         "them into the epic's branch. " +
         "method defaults to one the repository allows.",

@@ -178,11 +178,38 @@ or clear the tier from the menu there.
 
 ## Sail flag
 
-Each task has two switches in the panel's Sail section: **Sail may start it** and **Sail may merge it**. Whether a
+Each task has a **Sail may start it** switch in the panel's Sail section. Under it you choose when the task
+[checks with you](#check-with-me). Whether a
 local review opens when it moves to Review is the **Auto-review** switch in its Local review section.
 Sail only starts tasks you turn **Sail may start it** on for, so a task without it is never started. When Start planned tasks is switched on for a
 project, agents that plan a task ask you whether to flag it, and only set it after you answer. They can
 flag tasks but never change Sail's own settings.
+
+## Check with me
+
+**Check with me** says when a task's agent stops for you:
+
+- **Never**: Sail merges its pull request once it's reviewed and the checks pass, where you switched on
+  [Merge ready PRs](sail.md#merge-ready-prs).
+- **Before it merges**, unless you choose something else: you look at the pull request and merge it.
+- **Mockup first**: you pick a version of a mockup before it's built, and look again before it merges.
+
+Set it in the task panel's Sail section, under the description when you create a task from the command palette, or for one or several
+cards from [the card menu](#the-card-menu). You can change it at any time. Agents that plan a task ask you when it isn't set. An epic
+and a manual task don't have it.
+
+A task in an epic with [its own branch](sail.md#integration-branches) merges into that branch without asking, and you check the epic's pull
+request. It offers **With the epic** and **Mockup first** instead.
+
+### How a Mockup first task runs
+
+1. The agent makes the mockup and sends you a notification with the link. The task stays in **In Progress** and waits for you, and Sail goes on with
+   other tasks.
+2. Open the task's thread or session and answer there. Ask for as many changes as you like.
+3. Once you pick a version, the agent writes your choice in the plan, adds the steps to build it and goes on in the same
+   thread. You don't have to approve the task again.
+4. The task goes to **Review** once, with the code. You look at it and merge it. If one look was enough, set Check with me to
+   **Never** after you pick, and it can merge by itself.
 
 ## Priority
 
@@ -205,7 +232,7 @@ To see only what is in progress, tick **In progress, all projects** in the filte
 Some work isn't code: asking for access, getting a sign-off, a call to make. Turn on **For a person** in the task
 panel's Properties section, or with the switch under the description when you create a task from the command
 palette, and the card gets a **Manual** badge. A manual task needs no plan, so you can drag it to any column, and
-agents and Sail leave it alone: no hand-off menu, no review round, no Sail or auto-merge flag. It can
+agents and Sail leave it alone: no hand-off menu, no review round, no Sail switch and no Check with me. It can
 still sit in an epic and block a code task, and Sail still tells you when finishing it unblocks one. Agents
 can add one too, say for something only you can do that their work waits on.
 
@@ -240,7 +267,7 @@ the task [wait for that one](#blocking) instead.
   doesn't merge it until you change its base on GitHub.
 - **Done** means merged into the target. The card then shows **on `develop`**, say, until that branch is merged into the default
   one by a pull request.
-- **Sail merges into a target branch** only the tasks with **Sail may merge it** on, and into the default branch only with
+- **Sail merges into a target branch** only the tasks with **Check with me** set to **Never**, and into the default branch only with
   **Into main** on as well, even if you pick that branch by name ([Merge ready PRs](sail.md#merge-ready-prs)).
 - **Changing the project's repository address** keeps the targets, as a renamed repository still has the branches. The board
   tells you which of them the new address doesn't have; removing the address removes the project's target. It can't tell a
@@ -341,16 +368,16 @@ provider switched on, and able to start on the task's machine. Epics don't offer
 ## The card menu
 
 Right-click a card or an epic's header (or press the Menu key or Shift+F10 on it) for its menu: **Move to** a column,
-**Turn Sail on**, **Turn auto-merge on** and **Turn auto-review on** (or off, whichever would change something; not
+**Turn Sail on** and **Turn auto-review on** (or off, whichever would change something), [**Check with me**](#check-with-me) (none of these
 for epics or manual tasks), and everything in the task panel's **More actions** menu, so you don't have to open the
 panel first. **Copy link** copies a short link to the task, such as `http://127.0.0.1:4319/?task=42`, that you can open in the
 browser or paste to an agent.
 
 To act on several tasks at once, Ctrl-click (⌘-click on a Mac) their cards to pick them, then right-click one of the
-picked cards. The menu is headed "3 tasks" and offers **Move to**, **Mark as priority**, the Sail, auto-merge and auto-review switches, **Close as** (Won't do, or done
+picked cards. The menu is headed "3 tasks" and offers **Move to**, **Mark as priority**, the Sail and auto-review switches, **Check with me**, **Close as** (Won't do, or done
 by one other task), **Archive**, **Labels**, **Copy references** and **Plan with an agent**. Each applies to the picked
 cards it fits and only shows when it fits one of them (pick a priority and a non-priority task and you get both Mark
-and Remove priority), and tells you in one message what it did and what it skipped (a task without a plan can't leave Backlog).
+and Remove priority), and tells you in one message what it did and what it skipped (a task without a plan can't leave Backlog, and one in an epic with its own branch can't be set to Never).
 Esc or a plain click drops the pick.
 
 ## Planning several tasks at once

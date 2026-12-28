@@ -1,18 +1,27 @@
 import type { TaskSummary } from "@repo/contracts";
-import { GitMergeIcon, ScanSearchIcon } from "lucide-react";
+import { HandIcon, ScanSearchIcon } from "lucide-react";
 import { Fragment } from "react";
 
 import { SailIcon } from "~/components/sail/SailIcon";
-import { MenuItem } from "~/components/ui/menu";
+import { CHECK_WITH_ME, CheckChoiceText } from "~/components/task/CheckWithMe";
+import {
+  MenuItem,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRadioItemIndicator,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+} from "~/components/ui/menu";
 import { useBoardContext } from "./BoardContext";
 import { useBulkActions } from "./bulkActions";
-import { bulkAutoMerge, bulkSail, bulkAutoReview } from "./bulkMenu.logic";
+import { bulkChecks, bulkSail, bulkAutoReview } from "./bulkMenu.logic";
 
 /**
- * "Turn Sail / auto-merge / auto-review on / off" for one card or several picked ones. Each item applies to the
- * cards it would change and is left out when that is none, so a card shows only the item that does something and a
+ * "Turn Sail / auto-review on / off" and Check with me, for one card or several picked ones. A switch's item applies to
+ * the cards it would change and is left out when that is none, so a card shows only the item that does something and a
  * mixed pick shows both. Epics, manual and archived cards never match (see `automationEligible`), so the items
- * disappear for them. Labels follow the chips in the panel's Sail section.
+ * disappear for them. Labels follow the panel's Sail section.
  */
 export function AutomationMenuItems({ tasks }: { tasks: readonly TaskSummary[] }) {
   const actions = useBulkActions();
@@ -24,13 +33,6 @@ export function AutomationMenuItems({ tasks }: { tasks: readonly TaskSummary[] }
       on: bulkSail(tasks, true),
       off: bulkSail(tasks, false),
       set: actions.setSail,
-    },
-    {
-      name: "auto-merge",
-      icon: <GitMergeIcon />,
-      on: bulkAutoMerge(tasks, true),
-      off: bulkAutoMerge(tasks, false),
-      set: actions.setAutoMerge,
     },
     {
       name: "auto-review",
@@ -58,6 +60,43 @@ export function AutomationMenuItems({ tasks }: { tasks: readonly TaskSummary[] }
           ) : null}
         </Fragment>
       ))}
+      <CheckWithMeMenu tasks={tasks} />
     </>
+  );
+}
+
+/** The choices of Check with me, the one that every picked card is on ticked. */
+function CheckWithMeMenu({ tasks }: { tasks: readonly TaskSummary[] }) {
+  const { setCheck } = useBulkActions();
+  const checks = bulkChecks(tasks);
+  if (checks.length === 0) return null;
+  return (
+    <MenuSub>
+      <MenuSubTrigger>
+        <HandIcon />
+        {CHECK_WITH_ME}
+      </MenuSubTrigger>
+      <MenuSubPopup>
+        <MenuRadioGroup
+          value={checks.find((check) => check.chosen)?.choice ?? null}
+          onValueChange={(choice) => {
+            const check = checks.find((c) => c.choice === choice);
+            if (check?.change.length) void setCheck(check);
+          }}
+        >
+          {checks.map(({ choice, change, refused, chosen }) => (
+            <MenuRadioItem key={choice} value={choice} closeOnClick disabled={!chosen && change.length === 0}>
+              <span className="flex items-center gap-3">
+                <CheckChoiceText choice={choice} />
+                {refused.length ? (
+                  <span className="ms-auto shrink-0 text-xs text-muted-foreground">{refused.length} can&apos;t</span>
+                ) : null}
+                <MenuRadioItemIndicator className="ms-auto" />
+              </span>
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuSubPopup>
+    </MenuSub>
   );
 }

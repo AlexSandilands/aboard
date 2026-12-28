@@ -176,7 +176,7 @@ number from before the move is answered with where the task is now and its uuid.
 
    A task can be a **manual task** (\`manual: true\` on \`create_task\` / \`add_to_backlog\` / \`update_task\`): a to-do
    for a person rather than code, such as an access request or a sign-off. It needs no plan, can't be flagged for
-   Sail or auto-merge, and agents and Sail leave it alone: never work on one, hand it off or link a
+   Sail or merge by itself, and agents and Sail leave it alone: never work on one, hand it off or link a
    session or thread to it (\`get_task\` shows **Manual task: yes**, \`list_tasks\` tags it \`[manual]\`). When your work waits on
    something only a person can do, add it as a manual task and pass it as \`blockedBy\` on your task.
 
@@ -192,18 +192,30 @@ number from before the move is answered with where the task is now and its uuid.
    open task's own branch: use \`blockedBy\` to build on that task. An approved task needs approving again when you change it,
    and once the task has started only the user can. The board never moves a pull request to a new target.
 
-   And it can be allowed **auto-merge** (\`autoMerge: "on"\` on \`create_task\` / \`add_to_backlog\` / \`update_task\`;
-   \`"off"\` or \`"default"\` takes it back): then \`merge_task_pr(task)\` may merge its one open PR into its target
-   branch. Set it only when the user says so. The board refuses the merge, with the reason, until the user has approved the task, it is in
+   A task says when it **checks with the user** (\`checkWithUser\` on \`create_task\` / \`add_to_backlog\` / \`update_task\`; \`get_task\`
+   shows it as **Check with the user**). Set it only when the user has said so; when \`get_task\` says they haven't chosen, ask
+   while you plan, and set the answer before you save the plan.
+
+   | \`checkWithUser\` | What happens                                                                                                   |
+   | --------------- | -------------------------------------------------------------------------------------------------------------- |
+   | \`never\`         | Its pull request may merge without them (below). No step of its plan may wait for them                         |
+   | \`before_merge\`  | The default: they look at its pull request and merge it                                                        |
+   | \`mockup_first\`  | They pick a version of a mockup before it is built, and merge the pull request ([Mockup first](#mockup-first)) |
+
+   A task whose epic has its own branch merges into that without them whatever it says, so there only \`mockup_first\` changes
+   anything. Epics and manual tasks have no such choice. \`autoMerge\` is the older form: \`"on"\` is \`never\`.
+
+   For a task that is \`never\`, \`merge_task_pr(task)\` may merge its one open PR into its target
+   branch. The board refuses the merge, with the reason, until the user has approved the task, it is in
    Review, its local review and Sail's reviews (every reviewer's) are finished and clean, nobody requested changes, its checks pass
    and it merges cleanly, and while another agent, a Sail run or a hand-over to a machine is still at work on the task
    (it names which).
    Pass \`self\` with every id you linked yourself by (your session id and, in T3 Code, your thread id), or your own
    turn counts as an agent at work. Only ever your own ids.
-   Fix what it names or wait; never merge with \`gh\` or \`git\` instead. When several flagged
+   Fix what it names or wait; never merge with \`gh\` or \`git\` instead. When several such
    tasks are ready, merge one at a time so the rest don't conflict. Where the user has switched on Sail's
-   **Merge ready PRs**, Sail merges flagged tasks by itself once they pass that same check (those that go into the default
-   branch only with **Into main** on too), so you needn't call it. \`get_task\` says under **Auto-merge** why Sail isn't merging a flagged task's open PR yet.
+   **Merge ready PRs**, Sail merges them by itself once they pass that same check (those that go into the default
+   branch only with **Into main** on too), so you needn't call it. \`get_task\` says **Not merging yet** and why while Sail isn't merging one's open PR.
 
    When a Sail run on a task failed or was cut short (a review or a start a board restart interrupted),
    \`retry_sail_run(task)\` hands it back to Sail, which acts again on its next pass if there is still
@@ -313,6 +325,30 @@ gives them room. Where a description or context has more than a few lines, some 
 - \`#N\` links to task N, and footnotes (\`[^1]\`).
 
 Use only what suits the task. A one-line backlog item stays one line.
+
+## Mockup first
+
+A task set to \`mockup_first\` stops once, for the user to pick a version of a mockup, and is then built in the same session.
+
+**Planning it:** give the plan a Mockup phase whose last step is "The user picks a version", and only outline the build in the
+plan context: its steps, a Screen capture step among them, are added after the pick. Suggest the model tier for the build, as the same session does both. A result
+that says **Missing step for the user's pick** wants a step with exactly that title: rename one
+that has another, or do what it says to put a Mockup phase ahead of a build that is already planned.
+
+**Working on it:**
+
+1. Make only the mockup, and publish it as a page the user can open from any device.
+2. At the pick step, mark it \`blocked\` with a note, call \`request_attention(task, message)\` with the link, and stop. Leave the
+   task in In Progress: a mockup isn't moved to \`review\`, and gets no review round and no pull request.
+3. The user answers in your session, for as many rounds as they like. Change the mockup and ask again.
+4. Once they pick: \`request_attention(task, clear: true)\`, mark the step \`done\`, save what was decided in the plan context
+   (\`update_task\` with \`planContext\`), and add the build steps with \`add_steps\`, with a
+   **Screen capture** step when it changes what the user sees.
+5. Start a clean branch from the task's target branch, so that none of the mockup's files reach the pull request, and build it
+   in the same session. Move the task to \`review\` once, with the code.
+
+A subagent can't ask the user: it stops at the pick step, reports the link back, and the orchestrator gets the pick. When you
+orchestrate, that pick is always the user's: never answer it yourself.
 
 ## Epics
 
@@ -1025,7 +1061,8 @@ Track work on the user's task board (Backlog → Planned → In Progress → Rev
 - **Due date:** \`update_task(dueDate: "YYYY-MM-DD" | null)\`. Set it only when the user gives a date.
 - **Priority:** \`priority: true | false\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` puts a task in the lane above every project, and Sail starts it first. Set it only when the user asks.
 - **Target branch:** \`get_task\`'s Delivery or Target line names the branch to start from and open your PR against (\`gh pr create --base <branch>\`); without one it is the default branch. When planning work for a branch that exists (\`develop\`, a release branch), set \`targetBranch\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` instead of writing it in the plan. Once the task has started only the user changes it.
-- **Auto-merge:** \`autoMerge: "on"\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` lets \`merge_task_pr(task)\` merge the task's PR into its target branch once it's reviewed, green and mergeable and nothing else is at work on it (the board refuses, with the reason, until then; pass \`self\` with every id you linked yourself by, session and T3 thread, so your own turn isn't counted); with Sail's Merge ready PRs on, Sail merges it by itself (into the default branch only with Into main on too). Set it only when the user says so; never merge with \`gh\`/\`git\` instead. A failed or interrupted Sail run on a task: \`retry_sail_run(task)\`, never an empty commit.
+- **Check with the user:** \`checkWithUser\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` says when a task stops for them; set it only when they say so, and ask while planning when \`get_task\` says they haven't chosen. \`"before_merge"\` (default): they merge its PR. \`"never"\`: \`merge_task_pr(task)\` may merge it into its target branch once it's reviewed, green and mergeable and nothing else is at work on it (the board refuses, with the reason, until then; pass \`self\` with every id you linked yourself by, session and T3 thread, so your own turn isn't counted); with Sail's Merge ready PRs on, Sail merges it by itself (into the default branch only with Into main on too). Plan no step that waits for them, and never merge with \`gh\`/\`git\` instead. A failed or interrupted Sail run on a task: \`retry_sail_run(task)\`, never an empty commit.
+- **Mockup first** (\`checkWithUser: "mockup_first"\`): the plan has a Mockup phase ending in the step "The user picks a version", with the build only outlined in the plan context. At that step publish the mockup, mark the step \`blocked\`, \`request_attention\` with the link and stop; the task stays in In Progress, with no review round and no PR. Once they pick, in the same session: clear the request, mark the step done, save the decisions in the plan context, \`add_steps\` the build (with a Screen capture step for UI work), and build it on a clean branch without the mockup's files. Move to \`review\` once, with the code.
 - **Keep steps current:** \`update_step\` → \`in_progress\` when starting, \`done\` when finished, one call per step the moment it changes, never saved up for the end of a phase (if steps can only be verified together, still mark each \`in_progress\` as you start it and \`done\` once written, with testing as its own step); \`blocked\` + \`appendNotes\` when stuck or before asking the user a question and waiting (say what you need; back to \`in_progress\` once answered). \`add_steps\` for new work, \`update_plan\` to change many steps at once (notes, moves, phase renames), not to catch up on statuses. \`set_plan\` REPLACES the whole plan (steps not passed back with their id are deleted, status and notes too): only for writing or rewriting a plan, never to update a few steps.
 - **UI changes need a screen capture:** a task that changes what the user sees (components, styles, layout, \`ui\` label) has a Screen capture step in its plan (\`add_steps\` one if it doesn't, then \`update_plan\` it ahead of any review or PR step). Open the changed surface in a real browser in each state you introduced (menus open, warnings showing, narrow phone width where relevant), save JPEG/WebP screenshots (each under 5 MB), look at every one, fix what's wrong, then attach them with \`update_step(step, status: "done", images: [absolute paths], captions: [what each shows])\` before moving to \`review\`. Through your machine's runner only: calling Cortex directly, put them in the PR instead.
 - **Links:** link the task's ticket when the task is created (\`links\` on \`create_task\` / \`add_to_backlog\`, or \`link\`); keys in the title may be linked automatically, and \`unlink\` removes a wrong link. \`link\` PRs once they're open (with auto-review on, only after the review loop ends, see Local review).

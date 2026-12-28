@@ -4,6 +4,7 @@ import {
   SAIL_START_PLANNED,
   ReviewSkillRef,
   activeWorkingBranch,
+  MOCKUP_FIRST_UNATTENDED,
   ranWhere,
   taskHandoffPrompt,
   type SailField,
@@ -86,7 +87,7 @@ const FIELDS: SailField[] = [
 ];
 
 /** Appended to the work prompt: nobody is there to answer, and where the agent's own skill comes from. */
-function unattendedNote(skill: ReviewSkillRef, text: string | null): string {
+function unattendedNote(task: TaskSummary, skill: ReviewSkillRef, text: string | null): string {
   const lines = [
     "",
     "You were started by Sail and nobody is watching this session, so you can't ask the user anything, " +
@@ -94,6 +95,7 @@ function unattendedNote(skill: ReviewSkillRef, text: string | null): string {
       "stop; Sail reads a task still in Planned as not started. If you need an answer, mark the current step " +
       "blocked with a note saying what you need, and stop. Move the task to review when the work is done.",
   ];
+  if (task.mockupFirst) lines.push(MOCKUP_FIRST_UNATTENDED);
   if (skill.source !== "builtin") {
     lines.push(
       text === null
@@ -326,7 +328,7 @@ export const startPlanned = defineAutomation({
 
     const prompt = [
       taskHandoffPrompt({ task, boardUrl, mode: "work", linkedThread: true }),
-      unattendedNote(config.skill, heldSkillText(services, config.skill)),
+      unattendedNote(task, config.skill, heldSkillText(services, config.skill)),
     ].join("\n");
     const working = activeWorkingBranch(task);
     const target = taskTarget(task).branch;

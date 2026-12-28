@@ -4,8 +4,8 @@ import { sailUpdate } from "~/components/task/automation.logic";
 import {
   automationEligible,
   bulkArchive,
-  bulkAutoMerge,
   bulkAutoReview,
+  bulkChecks,
   bulkSail,
   bulkCloseable,
   bulkLabel,
@@ -156,20 +156,47 @@ describe("bulk automation", () => {
   it("offers automation to open, non-manual tasks only", () => {
     expect(all.filter(automationEligible).map((t) => t.number)).toEqual([1]);
     expect(bulkSail(all, true).map((t) => t.number)).toEqual([1]);
-    expect(bulkAutoMerge(all, true).map((t) => t.number)).toEqual([1]);
+    expect(bulkChecks(all).map((c) => [c.choice, c.change.map((t) => t.number), c.refused.length])).toEqual([
+      ["never", [1], 0],
+      ["before_merge", [], 0],
+      ["mockup_first", [1], 0],
+    ]);
+    expect(bulkChecks([epic, manual, archived])).toEqual([]);
     expect(bulkAutoReview(all, true, false).map((t) => t.number)).toEqual([1]);
   });
 
-  it("treats Default and Off alike for Sail and auto-merge", () => {
-    const tasks = [
-      task({ number: 1, sail: null, autoMerge: null }),
-      task({ number: 2, sail: false, autoMerge: false }),
-      task({ number: 3, sail: true, autoMerge: true }),
-    ];
+  it("treats Default and Off alike for Sail", () => {
+    const tasks = [task({ number: 1, sail: null }), task({ number: 2, sail: false }), task({ number: 3, sail: true })];
     expect(bulkSail(tasks, true).map((t) => t.number)).toEqual([1, 2]);
     expect(bulkSail(tasks, false).map((t) => t.number)).toEqual([3]);
-    expect(bulkAutoMerge(tasks, true).map((t) => t.number)).toEqual([1, 2]);
-    expect(bulkAutoMerge(tasks, false).map((t) => t.number)).toEqual([3]);
+  });
+
+  it("ticks when a task checks with the user only where every card says the same", () => {
+    const ticked = (tasks: TaskSummary[]) => bulkChecks(tasks).find((c) => c.chosen)?.choice ?? null;
+    const asked = task({ number: 1, autoMerge: false });
+    const never = task({ number: 2, autoMerge: true });
+    expect(ticked([task({ number: 3 }), asked])).toBe("before_merge");
+    expect(ticked([never])).toBe("never");
+    expect(ticked([asked, never])).toBeNull();
+    // An epic picked along has no such setting, so it doesn't count.
+    expect(ticked([never, epic])).toBe("never");
+    expect(bulkChecks([asked, never]).map((c) => c.change.map((t) => t.number))).toEqual([[1], [2], [1, 2]]);
+  });
+
+  it("offers each card's choices, and says which cards don't have one", () => {
+    const inEpic = task({ number: 5, integrationBranch: "epic/9-checkout" });
+    const rows = bulkChecks([plain, inEpic]).map((c) => [
+      c.choice,
+      c.change.map((t) => t.number),
+      c.refused.map((t) => t.number),
+    ]);
+    expect(rows).toEqual([
+      ["never", [1], [5]],
+      ["before_merge", [], [5]],
+      ["with_epic", [], [1]],
+      ["mockup_first", [1, 5], []],
+    ]);
+    expect(bulkChecks([inEpic]).map((c) => c.choice)).toEqual(["with_epic", "mockup_first"]);
   });
 
   it("turns Sail on again for the flagged ones that still need approval, each as it was shown", () => {

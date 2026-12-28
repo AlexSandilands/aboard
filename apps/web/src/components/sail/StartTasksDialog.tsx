@@ -24,6 +24,7 @@ import { useUpdateTask } from "~/state/mutations";
 import { useBoard } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
 import {
+  checkText,
   dontStartResult,
   fromText,
   looksOnOpen,
@@ -255,7 +256,7 @@ export function StartTasksDialog() {
 }
 
 function Row({
-  row: { task, merges, ticked, mark },
+  row,
   project,
   machines,
   disabled,
@@ -269,11 +270,12 @@ function Row({
   onTick: (on: boolean) => void;
   onRead: () => void;
 }) {
+  const { task, ticked, mark } = row;
   const detailId = useId();
   const facts = [
     fromText(task.gate),
     machineText(machines ? placementOf(task, project, machines) : null),
-    merges ? "Sail may merge it" : "You merge it",
+    checkText(row),
   ].filter((fact) => fact !== null);
   return (
     <li className="flex items-start">

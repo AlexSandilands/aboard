@@ -1,5 +1,7 @@
 import {
   approvingWith,
+  checkFlags,
+  type CheckChoice,
   type ModelChoice,
   type TaskGate,
   type TaskOperationChoice,
@@ -9,35 +11,27 @@ import {
 } from "@repo/contracts";
 
 /**
- * What may happen to a task without a person: Sail starts it (Start planned tasks), a local review round opens
- * when it moves to Review (Auto-review, a switch in the Local review section), and its PR merges (merge_task_pr).
+ * What may happen to a task without a person, as a switch: Sail starts it (Start planned tasks, in the Sail section), and
+ * a local review round opens when it moves to Review (Auto-review, in the Local review section). Whether it merges
+ * without one is a choice of its own (Check with me).
  */
-export type MayFlag = "start" | "review" | "merge";
-
-/** The switches of the Sail section: Auto-review lives with Local review. */
-export const MAY_FLAGS: ReadonlyArray<{ flag: Exclude<MayFlag, "review">; label: string; hint: string }> = [
-  { flag: "start", label: "Sail may start it", hint: "Start planned tasks may start this task once it is planned" },
-  {
-    flag: "merge",
-    label: "Sail may merge it",
-    hint: "This task's pull request may merge into main without you: by Sail's Merge ready PRs (with Into main on) or an agent's merge_task_pr",
-  },
-];
+export type MayFlag = "start" | "review";
 
 /**
- * Which switches are on. Start and merge are on only when the task says so: their Default never acts, so it reads as off.
- * Review follows the board's Auto-review setting while the task doesn't say.
+ * Which switches are on. Start is on only when the task says so: its Default never acts, so it reads as off. Review
+ * follows the board's Auto-review setting while the task doesn't say.
  */
 export function mayState(
-  task: { sail: boolean | null; autoReview: boolean | null; autoMerge: boolean | null },
+  task: { sail: boolean | null; autoReview: boolean | null },
   globalReview: boolean,
 ): Record<MayFlag, boolean> {
-  return { start: task.sail === true, review: task.autoReview ?? globalReview, merge: task.autoMerge === true };
+  return { start: task.sail === true, review: task.autoReview ?? globalReview };
 }
 
 /** The update a change in the Sail or Local review section sends, so each control writes its own field. */
 export type AutomationChange =
   | { setting: "may"; flag: MayFlag; on: boolean }
+  | { setting: "check"; choice: CheckChoice }
   | { setting: "reviewModel"; model: ModelChoice | null }
   | { setting: "operationModel"; op: TaskOperationId; choice: TaskOperationChoice | null };
 
@@ -62,8 +56,6 @@ function mayUpdate(flag: MayFlag, on: boolean, globalReview: boolean, task: Seen
   switch (flag) {
     case "start":
       return sailUpdate(task, on);
-    case "merge":
-      return { autoMerge: on ? true : null };
     case "review":
       return { autoReview: on === globalReview ? null : on };
   }
@@ -71,8 +63,7 @@ function mayUpdate(flag: MayFlag, on: boolean, globalReview: boolean, task: Seen
 
 /**
  * The task fields a change writes. The data keeps its Default / On / Off, but the switches show only on and off: turning
- * one off goes back to Default (null), which acts the same as Off for start and merge and follows the board for
- * review. Review is stored as an explicit choice only when it differs from the board's setting.
+ * one off goes back to Default (null), which acts the same as Off for start and follows the board for review. Review is stored as an explicit choice only when it differs from the board's setting.
  */
 export function automationUpdate(
   change: AutomationChange,
@@ -80,13 +71,15 @@ export function automationUpdate(
   task: Seen = {},
 ):
   | { sail: boolean | null; approving?: string }
-  | { autoMerge: boolean | null }
+  | ReturnType<typeof checkFlags>
   | { autoReview: boolean | null }
   | { reviewModel: ModelChoice | null }
   | { operationModels: TaskOperationModelsInput } {
   switch (change.setting) {
     case "may":
       return mayUpdate(change.flag, change.on, globalReview, task);
+    case "check":
+      return checkFlags(change.choice);
     case "reviewModel":
       return { reviewModel: change.model };
     case "operationModel":

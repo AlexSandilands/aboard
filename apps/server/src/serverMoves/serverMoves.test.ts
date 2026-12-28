@@ -92,6 +92,7 @@ async function seed(server: BoardsServer) {
   const task = ctx.services.tasks.create({
     projectId: project.id,
     title: "Do it",
+    mockupFirst: true,
     plan: { context: "Why", phases: [{ title: "One", steps: [{ title: "First" }] }] },
   });
   ctx.services.attachments.upload({ taskId: task.id, filename: "shot.png", mime: "image/png", bytes: PNG });
@@ -188,7 +189,7 @@ describe("moving the whole server to another Cortex", () => {
       oldBoards.map((b) => [b.id, "open"]).toSorted(byId),
     );
     const first = now.host.moving.contextOf(now.host.defaultId())!;
-    expect(first.services.tasks.detail(task.id).title).toBe("Do it");
+    expect(first.services.tasks.detail(task.id)).toMatchObject({ title: "Do it", mockupFirst: true });
     expect(first.services.secrets.get("github-token")).toEqual({ state: "ok", value: "a board's secret" });
     const images = join(now.config.homeDir, "attachments");
     expect(readdirSync(images, { recursive: true }).some((name) => String(name).endsWith(".png"))).toBe(true);

@@ -1,8 +1,10 @@
 // Pure helpers for the command palette. Path handling adapted from T3 Code's
 // client-runtime browse helpers (MIT) — see NOTICE.
 import {
+  checkFlags,
   taskLabel,
   parseImportSource,
+  type CheckChoice,
   type FsBrowseResult,
   type MovedAwayNow,
   type MovedFrom,
@@ -209,7 +211,24 @@ export interface IssueImportRow {
   /** The row's title: "Import PROJ-123 from <System>". */
   title: string;
   description: string;
+  /** It becomes an epic, as a milestone does. A ticket or issue may turn out to be one too, which only its import finds. */
+  epic: boolean;
 }
+
+/** What the new-task view makes: `issue` is the import its title box offers, if any. */
+interface NewTaskKind {
+  flow: "backlog" | "planned" | "epic";
+  manual: boolean;
+  issue: IssueImportRow | null;
+}
+
+/** Whether the new-task view shows Check with me: an epic and a manual task have no such choice. */
+export const asksWhenToCheck = ({ flow, manual, issue }: NewTaskKind): boolean =>
+  flow !== "epic" && !manual && !issue?.epic;
+
+/** What to send for the choice. One made before the view stopped showing it isn't sent: it may let a task merge unasked. */
+export const newTaskCheckFlags = (check: CheckChoice | null, kind: NewTaskKind) =>
+  check && asksWhenToCheck(kind) ? checkFlags(check) : {};
 
 /**
  * Recognises a pasted ticket key or URL of a configured system, or a GitHub issue or milestone URL, in the title box. Only for tasks that land in Backlog:
@@ -234,5 +253,6 @@ export function issueImportRow(
       source.kind === "milestone"
         ? "Imports it as an epic of its open issues in the background"
         : "Fills in the title, description and labels from the issue in the background",
+    epic: source.kind === "milestone",
   };
 }

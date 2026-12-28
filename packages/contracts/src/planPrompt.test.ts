@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { AGENT_HARNESSES } from "./providers/agentSessions.ts";
 import { OFFERED_HARNESSES } from "./providers/providers.ts";
 import { BRAND } from "./brand.ts";
+import { PICK_STEP } from "./checkWithUser.ts";
 import { BUILTIN_PLAN_SKILL_BODY, planningSessionLabel, planTasksPrompt, taskNumberList } from "./planPrompt.ts";
 
 const project = { id: "p-1", title: "Billing API" };
@@ -23,6 +24,18 @@ describe("planTasksPrompt", () => {
     expect(prompt).toContain('label: "Planning #3, #4, #7"');
     for (const { idEnvVar } of OFFERED_HARNESSES.map((h) => AGENT_HARNESSES[h]))
       expect(prompt).toContain(`$${idEnvVar}`);
+  });
+
+  it("says on a task's own line what its Check with me asks of the plan, whichever skill is used", () => {
+    const skill = { source: "project" as const, name: "plan-it", path: "/x/SKILL.md" };
+    const [first, second, third] = tasks;
+    const set = [{ ...first!, mockupFirst: true }, { ...second!, autoMerge: true }, third!];
+    const lines = planTasksPrompt({ project, tasks: set, skill, boardUrl: "x" }).split("\n");
+    expect(lines.find((l) => l.startsWith("- #3"))).toContain(
+      'a Mockup phase whose last step is "The user picks a version"',
+    );
+    expect(lines.find((l) => l.startsWith("- #4"))).toContain("no step may wait for me");
+    expect(lines.find((l) => l.startsWith("- #7"))).toBe('- #7 "Export CSV": get_task("t-7")');
   });
 
   it("points at a chosen skill instead of embedding the built-in one", () => {
@@ -51,6 +64,22 @@ describe("planning helpers", () => {
     expect(BUILTIN_PLAN_SKILL_BODY).toContain("restate what was saved");
   });
 
+  it("asks when the task checks with the user, and plans each choice its own way", () => {
+    const flat = BUILTIN_PLAN_SKILL_BODY.replace(/\s+/g, " ");
+    expect(flat).toContain('checkWithUser: "never" | "before_merge" | "mockup_first"');
+    expect(flat).toContain("no step may wait for them");
+    expect(flat).toContain(`a Mockup phase whose last step is "${PICK_STEP}"`);
+  });
+
+  it("saves when the task checks with the user before its plan, and moves it to Planned after both", () => {
+    const saving = BUILTIN_PLAN_SKILL_BODY.split("## Saving")[1]!;
+    const at = ["checkWithUser)", "`set_plan(", "`update_task(task, labels)`", '`move_task(task, "planned")`'].map(
+      (text) => saving.indexOf(text),
+    );
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
   it("puts a step only the user can do last, after the PR step, and keeps Screen capture out of that", () => {
     // The body is hard-wrapped, so compare it with line breaks collapsed.
     const flat = BUILTIN_PLAN_SKILL_BODY.replace(/\s+/g, " ");
@@ -59,8 +88,9 @@ describe("planning helpers", () => {
     expect(flat).toContain("put it last, after the PR step, as a check for the user");
     expect(flat).toContain("A Screen capture step isn't one; the agent takes it in a browser");
     expect(flat).toContain(
-      "A choice later steps build on (a UI direction from a mockup, say) can't go last: publish the mockup and " +
-        "get the user's pick while planning, and put the pick and the mockup link in the plan context.",
+      "A choice later steps build on (a UI direction from a mockup, say) can't go last: set the task to Mockup first " +
+        "(below), or, when the user is there and wants to settle it now, publish the mockup and get their pick while " +
+        "planning, and put the pick and the mockup link in the plan context.",
     );
   });
 

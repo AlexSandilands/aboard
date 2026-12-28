@@ -464,6 +464,7 @@ function assemble(repos: Repos, records: readonly TaskRecord[]): Map<string, Ass
       operationModels: record.operationModels,
       sail: record.sail,
       autoMerge: record.autoMerge,
+      mockupFirst: record.mockupFirst,
       priority: record.priority,
       manual: record.manual,
       dueDate: record.dueDate,

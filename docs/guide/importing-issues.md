@@ -10,7 +10,7 @@ connected. Until one is, the task waits and says why, and the import starts by i
 1. Open the command palette (**Ctrl/Cmd K**, or press **N**) and choose **New task…** and a project.
 2. Paste a ticket key or URL (`PROJ-123`), a GitHub issue URL (`https://github.com/owner/repo/issues/45`) or a GitHub
    milestone URL (`https://github.com/owner/repo/milestone/7`). The description box turns into an **Import** row that
-   says where it reads from.
+   says where it reads from. [Check with me](using-the-board.md#check-with-me) stays under it, except for a milestone.
 3. Press **Enter**. The task lands in Backlog and its panel opens, showing "Importing on <machine>" for a few
    seconds, or "Waiting for a machine" with the reason when none can read a ticket now.
 
@@ -26,7 +26,8 @@ moves into the epic instead of being created twice; one that is already in anoth
 say so. An epic brings in at most 50 tasks; its notes say when the issue has more.
 
 The task stays a task, with a note saying why, if it can't be an epic by the time the import finishes: you gave
-it a plan, put it in an epic, flagged it for Sail or marked it a priority.
+it a plan, put it in an epic, flagged it for Sail or marked it a priority. If you chose when it checks with you, the epic's
+notes say that its tasks didn't get that choice, as an epic has none.
 
 ## Milestones
 

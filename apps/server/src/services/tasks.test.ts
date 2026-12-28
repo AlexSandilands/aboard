@@ -1,4 +1,10 @@
-import { attachmentToken, type CreateTaskInput, type PlanInput, type UpdateTaskInput } from "@repo/contracts";
+import {
+  attachmentToken,
+  checkFlags,
+  type CreateTaskInput,
+  type PlanInput,
+  type UpdateTaskInput,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { AppError } from "../errors.ts";
 import { TEST_JIRA } from "../test/fixtures.ts";
@@ -747,6 +753,15 @@ describe("priority, due date and the auto-merge and Sail flags", () => {
       epicAccepted: null,
     },
     {
+      field: "mockupFirst",
+      initial: false,
+      onCreate: [true],
+      set: true,
+      clears: [false],
+      epicRefused: true,
+      epicAccepted: false,
+    },
+    {
       field: "sail",
       initial: null,
       onCreate: [true],
@@ -795,6 +810,49 @@ describe("priority, due date and the auto-merge and Sail flags", () => {
   );
 });
 
+describe("when a task checks with the user", () => {
+  it("keeps one of auto-merge and Mockup first on: setting either clears the other", () => {
+    const { s, project } = setup();
+    const { id } = s.tasks.create({ projectId: project.id, title: "Work", autoMerge: true });
+    const set = (input: UpdateTaskInput) => {
+      const { autoMerge, mockupFirst, events } = s.tasks.update(id, input, "user");
+      return { autoMerge, mockupFirst, logged: events.findLast((e) => e.type === "updated")?.payload };
+    };
+    const both = { fields: ["autoMerge", "mockupFirst"] };
+    expect(set({ mockupFirst: true })).toEqual({ autoMerge: null, mockupFirst: true, logged: both });
+    expect(set({ autoMerge: true })).toEqual({ autoMerge: true, mockupFirst: false, logged: both });
+    // The drop-down names both, so each choice leaves nothing of the one before.
+    expect(set(checkFlags("mockup_first"))).toMatchObject({ autoMerge: null, mockupFirst: true });
+    expect(set(checkFlags("never"))).toMatchObject({ autoMerge: true, mockupFirst: false });
+    expect(set(checkFlags("before_merge"))).toMatchObject({ autoMerge: false, mockupFirst: false });
+    // An agent that only knows auto-merge turns it off: that is no word on the mockup.
+    set({ mockupFirst: true });
+    expect(set({ autoMerge: false })).toMatchObject({ autoMerge: false, mockupFirst: true });
+  });
+
+  it("refuses both at once, and changes nothing", () => {
+    const { s, project } = setup();
+    const both = { autoMerge: true, mockupFirst: true };
+    expectCode(() => s.tasks.create({ projectId: project.id, title: "Work", ...both }), "VALIDATION");
+    const { id } = s.tasks.create({ projectId: project.id, title: "Work" });
+    expectCode(() => s.tasks.update(id, both, "user"), "VALIDATION");
+    expect(s.tasks.summary(id)).toMatchObject({ autoMerge: null, mockupFirst: false });
+  });
+
+  it("isn't a choice of an epic, and a task made into one loses it", () => {
+    const { s, project } = setup();
+    expectCode(
+      () => s.tasks.create({ projectId: project.id, title: "E", kind: "epic", mockupFirst: true }),
+      "VALIDATION",
+    );
+    for (const choice of ["never", "mockup_first"] as const) {
+      const task = s.tasks.create({ projectId: project.id, title: "T", ...checkFlags(choice) });
+      expect(s.tasks.makeEpic(task.id, "user")).toBeNull();
+      expect(s.tasks.summary(task.id)).toMatchObject({ kind: "epic", autoMerge: null, mockupFirst: false });
+    }
+  });
+});
+
 describe("manual tasks", () => {
   it("leave Backlog and go anywhere without a plan", () => {
     const { s, project } = setup();
@@ -832,6 +890,17 @@ describe("manual tasks", () => {
     });
     expectCode(() => s.tasks.update(flagged.id, { sail: true }, "user"), "VALIDATION");
     expectCode(() => s.tasks.update(flagged.id, { autoMerge: true }, "user"), "VALIDATION");
+  });
+
+  it("refuse a mockup first, and turning manual clears it", () => {
+    const { s, project } = setup();
+    expectCode(
+      () => s.tasks.create({ projectId: project.id, title: "M", manual: true, mockupFirst: true }),
+      "VALIDATION",
+    );
+    const task = s.tasks.create({ projectId: project.id, title: "F", mockupFirst: true });
+    expect(s.tasks.update(task.id, { manual: true }, "user")).toMatchObject({ manual: true, mockupFirst: false });
+    expectCode(() => s.tasks.update(task.id, { mockupFirst: true }, "user"), "VALIDATION");
   });
 
   it("are refused on epics, and an epic can't be made from one", () => {
