@@ -1,31 +1,43 @@
 import type { AppSettings, SetupGuide, SetupItem, SetupStatus } from "@repo/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { useCallback } from "react";
-import { useReadOnly } from "~/state/connection";
+import { useCallback, useMemo } from "react";
+import { useConnection } from "~/state/connection";
 import { useUpdateSettings } from "~/state/mutations";
-import { useSettingsSelect } from "~/state/queries";
+import { useCanManage, useSettingsSelect } from "~/state/queries";
 import { useSetupStatus } from "~/state/setup";
-import { type GuideFrom, type GuidePlace, missingItems, resumeAt } from "./setup.logic";
+import type { SettingsPageId } from "~/components/settings/shell/settingsNav.logic";
+import { type GuideFrom, type GuidePlace, missingItems, resumeAt, SETUP_ITEM_IDS, SETUP_ITEMS } from "./setup.logic";
 
 const selectGuide = (settings: AppSettings) => settings.setupGuide;
 
 export interface Setup {
   guide: SetupGuide;
-  status: SetupStatus;
+  /** Undefined until the server has said what is there. */
+  status: SetupStatus | undefined;
   /** What Settings marks. */
   missing: SetupItem[];
 }
 
 /**
- * What of the setup guide this device shows: null for one that can't manage Cortex, on a board that takes no edits, and
- * until the server has said what is there.
+ * What of the setup guide this device shows; null for one that can't manage Cortex, and on an archived board. Not for a
+ * lost connection: what reminds of the guide would come and go with it.
  */
 export function useSetup(): Setup | null {
   const status = useSetupStatus();
   const guide = useSettingsSelect(selectGuide);
-  const readOnly = useReadOnly();
-  if (!status || !guide || readOnly) return null;
+  const manages = useCanManage() === true;
+  const archived = useConnection((s) => s.archived);
+  if (!manages || !guide || archived) return null;
   return { guide, status, missing: missingItems(guide, status) };
+}
+
+/** The settings pages with something missing on them, which get a dot. */
+export function useNotSetUpPages(): ReadonlySet<SettingsPageId> {
+  const items = useSetup()?.missing.join() ?? "";
+  return useMemo(
+    () => new Set(SETUP_ITEM_IDS.filter((id) => items.split(",").includes(id)).map((id) => SETUP_ITEMS[id].page)),
+    [items],
+  );
 }
 
 /** Opens the guide where it was left, or at `place`; `from`: that step alone, which then goes back there. */
@@ -54,4 +66,10 @@ export function useResumeGuide() {
 export function useSaveGuide() {
   const { mutate } = useUpdateSettings("Couldn't save the setup guide");
   return useCallback((setupGuide: Partial<SetupGuide>) => mutate({ setupGuide }), [mutate]);
+}
+
+/** Stops reminding of one thing that isn't set up: its dot and its line in Settings go. */
+export function useSilence() {
+  const save = useSaveGuide();
+  return useCallback((item: SetupItem) => save({ quiet: { [item]: true } }), [save]);
 }

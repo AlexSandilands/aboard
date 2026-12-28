@@ -5,6 +5,7 @@ import { useBackups } from "~/state/backups";
 import { useOldBoards } from "~/state/boardFiles";
 import { useBoards } from "~/state/boards";
 import { useCortexUpdate } from "~/state/cortexUpdate";
+import { useConnection } from "~/state/connection";
 import { useDevices } from "~/state/devices";
 import { useBoardAccess, useFleet } from "~/state/fleet";
 import { useGithubStatus } from "~/state/githubApp";
@@ -14,6 +15,7 @@ import { useThisComputerLineShown } from "../fleet/thisComputer";
 import { absentSettings } from "./absentSettings.logic";
 import { projectKept } from "./settingsNav.logic";
 
+const selectGuideStarted = ({ setupGuide }: AppSettings) => setupGuide.path !== null;
 const selectProviders = ({ providers }: AppSettings) => providers;
 
 /** The settings the pages don't show now (`absentSettings`). Asks the server only while `enabled`: something is typed. */
@@ -35,6 +37,9 @@ export function useAbsentSettings(enabled: boolean): ReadonlySet<string> {
   const project = usePageProject(useLocation({ select: (location) => projectKept("projects", location) }));
   const boards = useBoards().data;
   const thisComputer = useThisComputerLineShown(asks);
+  const archived = useConnection((s) => s.archived);
+  const guideStarted = useSettingsSelect(selectGuideStarted) ?? false;
+  const hasGuide = asks && !archived;
   return useMemo(
     () =>
       absentSettings({
@@ -51,6 +56,7 @@ export function useAbsentSettings(enabled: boolean): ReadonlySet<string> {
         project,
         boards,
         thisComputer,
+        setupGuide: hasGuide ? { started: guideStarted } : null,
       }),
     [
       signIn,
@@ -68,6 +74,8 @@ export function useAbsentSettings(enabled: boolean): ReadonlySet<string> {
       project,
       boards,
       thisComputer,
+      hasGuide,
+      guideStarted,
     ],
   );
 }

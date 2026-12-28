@@ -6,6 +6,8 @@ import { SailLimits } from "~/components/sail/SailSettingsSection";
 import { DesktopAppSection } from "~/components/desktop/DesktopAppSection";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { NotificationsSection } from "~/components/notifications/NotificationsSection";
+import { NotSetUp } from "~/components/setup/NotSetUp";
+import { SetupSection } from "~/components/setup/SetupSection";
 import { VersionAndSocial } from "~/components/social/SocialSettings";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { useManageState, useSessionInfo, useSettings, useSettingsSelect } from "~/state/queries";
@@ -57,7 +59,10 @@ function PlainPage({ page }: { page: ContentPage }) {
   return (
     <>
       <SettingsTopBar page={page} />
-      <SettingsScroller>{pageContent(page)}</SettingsScroller>
+      <SettingsScroller>
+        <NotSetUp page={page} />
+        {pageContent(page)}
+      </SettingsScroller>
     </>
   );
 }
@@ -96,6 +101,7 @@ function pageContent(page: ContentPage): ReactNode {
     case "general":
       return (
         <EditingControls className="space-y-8">
+          <SetupSection />
           <SettingsSubsection id="board.view">
             <BoardSection />
           </SettingsSubsection>

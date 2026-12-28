@@ -90,6 +90,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
         id: "general",
         label: "General",
         sections: [
+          section("board.setup", "Setup", ["setup guide", "get started", "onboarding", "first steps", "wizard"]),
           section(
             "board.view",
             "Board",

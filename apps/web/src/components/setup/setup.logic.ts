@@ -43,6 +43,8 @@ export const SETUP_ITEMS: Record<SetupItem, Item> = {
   backup: { name: "Backup", page: "backups", without: () => "Your boards aren't backed up." },
 };
 
+export const SETUP_ITEM_IDS = Object.keys(SETUP_ITEMS) as SetupItem[];
+
 /** The path, as Settings names it. */
 export const PATH_NAMES: Record<SetupPath, string> = { me: "You start your agents", sail: "Sail starts your agents" };
 

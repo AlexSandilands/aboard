@@ -8,6 +8,7 @@ import { labelCounts, toggleLabel } from "~/components/labels/labels.logic";
 import { BookmarkIcon, GroupIcon, InboxIcon, ListFilterIcon, SearchIcon, XIcon } from "lucide-react";
 import { NotificationsBell } from "~/components/notifications/NotificationsBell";
 import { EditingControls } from "~/components/layout/OfflineBanner";
+import { SetUpButton } from "~/components/setup/SetUpButton";
 import { BoardSwitcher } from "~/components/boards/BoardSwitcher";
 import { Button } from "~/components/ui/button";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
@@ -97,6 +98,7 @@ export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scope
       </div>
       <div data-vt-move className="ms-auto flex items-center gap-1.5 max-sm:gap-0.5">
         <EditingControls hideWhenArchived>
+          <SetUpButton />
           <Tooltip>
             <TooltipTrigger
               render={

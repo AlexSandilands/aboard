@@ -22,6 +22,7 @@ import {
   PlusIcon,
   SearchIcon,
   SettingsIcon,
+  ListChecksIcon,
   SunMoonIcon,
   BarChart3Icon,
 } from "lucide-react";
@@ -47,6 +48,7 @@ import {
   isTargetShown,
   settingsPaletteEntries,
 } from "~/components/settings/shell/settingsNav.logic";
+import { useResumeGuide, useSetup } from "~/components/setup/useSetupGuide";
 import { useSettingsSetup } from "~/components/settings/shell/useSettingsSetup";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
@@ -273,6 +275,8 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const setLastProjectId = usePalette((s) => s.setLastProjectId);
   const openSettingsPage = useOpenSettings();
   const settingsSetup = useSettingsSetup();
+  const setupGuide = useSetup();
+  const resumeGuide = useResumeGuide();
   const openStats = useOpenStats();
   const newTaskShortcut = useShortcutLabel("idea.new");
   const settingsShortcut = useShortcutLabel("settings.open");
@@ -627,6 +631,30 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
               void openStats();
             },
           },
+          ...(setupGuide
+            ? [
+                {
+                  value: "action:setup-guide",
+                  title: "Open the setup guide",
+                  searchTerms: [
+                    "setup",
+                    "set up",
+                    "get started",
+                    "onboarding",
+                    "first steps",
+                    "wizard",
+                    "connect",
+                    "agents",
+                    "github",
+                  ],
+                  icon: <ListChecksIcon className={ITEM_ICON_CLASS} />,
+                  run: () => {
+                    closePalette();
+                    void resumeGuide(setupGuide);
+                  },
+                } satisfies PaletteItem,
+              ]
+            : []),
           {
             value: "action:toggle-theme",
             title: "Toggle theme",
@@ -640,6 +668,8 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
           // Sections only once the user types, so the list without a query stays short.
           ...settingsPaletteEntries()
             .filter((entry) => isTargetShown(entry.page, entry.isPage, settingsSetup) && (entry.isPage || query.trim()))
+            // The guide has an action of its own.
+            .filter((entry) => entry.target !== "board.setup")
             .filter((entry) => desktopBridge() || !DESKTOP_ONLY_SECTIONS.has(entry.target))
             .map((entry): PaletteItem => ({
               value: `settings:${entry.target}`,
