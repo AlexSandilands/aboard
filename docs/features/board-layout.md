@@ -600,8 +600,10 @@ One icon left of the hand-off button says whether Sail starts the task and wheth
 
 - **Merges by itself** is `mergesUnasked`: **Never** in Check with me, and any task that goes into its epic's own branch.
 - **In words too.** The tooltip and the button's name say both ("Sail starts it · Merges by itself"), so colour is never the
-  only sign. A task Sail is on for that still needs approval says "Sail waits for your approval". The fire stands still, as
-  movement means that Sail is at work.
+  only sign. A task Sail is on for that still needs approval says "Sail waits for your approval"; with Sail off, one that
+  merges by itself says "Merges by itself once you approve it", as the merge waits for the approval too. The fire shows the
+  setting either way, and the popover says how to approve (`approvalHint`). The fire stands still, as movement means that Sail is
+  at work.
 - **A click** opens a popover with **Sail may start it** and **Check with me**, the panel's controls. Turning Sail on approves
   the task as it is shown (`sailUpdate`). Its contents mount only while it is open, and nothing in it reaches the card: no
   click, drag, key, right-click or long press.

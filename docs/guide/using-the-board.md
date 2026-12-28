@@ -212,7 +212,7 @@ The spaceship beside a card's hand-off button shows both settings:
 - **Nothing**, until you point at the card: neither.
 
 Point at it to read the same in words. Click it to change **Sail may start it** and **Check with me** there. Turning Sail on
-approves the task as it is. You can move the icon or take it off under
+approves the task as it is; until you approve a task, it doesn't merge by itself either. You can move the icon or take it off under
 [What a task card shows](settings.md#what-a-task-card-shows). Done, archived and manual tasks don't have it.
 
 ### How a Mockup first task runs

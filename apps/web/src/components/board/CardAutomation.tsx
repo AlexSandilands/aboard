@@ -1,7 +1,6 @@
-import { CHECK_CHOICES, checkChoice, isUnapproved, taskLabel, type TaskSummary } from "@repo/contracts";
+import { CHECK_CHOICES, checkChoice, taskLabel, type TaskSummary } from "@repo/contracts";
 import type { ReactNode } from "react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
-import { gateNotice } from "~/components/sail/gate.logic";
 import { SailLitIcon, SailUnlitIcon } from "~/components/sail/SailIcon";
 import { automationUpdate, type AutomationChange } from "~/components/task/automation.logic";
 import { CHECK_WITH_ME, CheckWithMeSelect } from "~/components/task/CheckWithMe";
@@ -10,7 +9,7 @@ import { Switch } from "~/components/ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useUpdateTask } from "~/state/mutations";
-import { cardAutomation, cardAutomationText, type CardAutomationState } from "./cardAutomation.logic";
+import { approvalHint, cardAutomation, cardAutomationText, type CardAutomationState } from "./cardAutomation.logic";
 import { chipClassName, linkHandlers } from "./CardLinks";
 
 /** The spaceship, with its booster fire lit when the task merges by itself. */
@@ -79,18 +78,14 @@ export function CardAutomation({ task }: { task: TaskSummary }) {
   );
 }
 
-/** Why nothing starts it though Sail is on. The task panel says who added or changed it. */
-const APPROVE_HERE = "It waits for your approval. Turn this off and on again to approve the task as it is now.";
-
 /** The two settings, named as in the task panel's Sail section (SailFlags). Mounted while the popover is open. */
 function AutomationSettings({ task }: { task: TaskSummary }) {
   const { mutate: updateTask } = useUpdateTask();
   // The board's auto-review setting only matters to a change of that.
   const change = (next: AutomationChange) => updateTask({ id: task.id, ...automationUpdate(next, false, task) });
-  const gate = task.sail === true && isUnapproved(task) ? gateNotice(task) : null;
   return (
     <div className="flex flex-col gap-2">
-      <Setting name="Sail may start it" hint={gate && (gate.needed ? APPROVE_HERE : gate.go)}>
+      <Setting name="Sail may start it" hint={approvalHint(task)}>
         <Switch
           size="sm"
           checked={task.sail === true}

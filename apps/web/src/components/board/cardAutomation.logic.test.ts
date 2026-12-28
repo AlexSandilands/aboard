@@ -1,6 +1,6 @@
 import type { TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { cardAutomation, cardAutomationText, showsCardAutomation } from "./cardAutomation.logic";
+import { approvalHint, cardAutomation, cardAutomationText, showsCardAutomation } from "./cardAutomation.logic";
 
 const task = (over: Partial<TaskSummary> = {}) =>
   ({
@@ -16,6 +16,7 @@ const task = (over: Partial<TaskSummary> = {}) =>
     ...over,
   }) as TaskSummary;
 
+const waits = { needed: true, version: "v1", approval: null, origin: null } as TaskSummary["gate"];
 const inEpic = { integrationBranch: "epic/5-checkout" };
 
 describe("cardAutomation", () => {
@@ -52,9 +53,38 @@ describe("cardAutomationText", () => {
   });
 
   it("doesn't promise a start that still needs the user's approval", () => {
-    const gate = { needed: true, version: "v1", approval: null, origin: null } as TaskSummary["gate"];
-    expect(cardAutomationText(task({ sail: true, gate }))).toBe("Sail waits for your approval · You merge it");
-    expect(cardAutomationText(task({ gate }))).toBe("Sail doesn't start it · You merge it");
+    expect(cardAutomationText(task({ sail: true, gate: waits }))).toBe("Sail waits for your approval · You merge it");
+    expect(cardAutomationText(task({ gate: waits }))).toBe("Sail doesn't start it · You merge it");
+  });
+
+  it("doesn't promise a merge that still needs the user's approval, with Sail off", () => {
+    const inReview = { status: "review", gate: waits } as const;
+    expect(cardAutomationText(task({ ...inReview, autoMerge: true }))).toBe(
+      "Sail off · Merges by itself once you approve it",
+    );
+    expect(cardAutomationText(task({ ...inReview, ...inEpic }))).toBe(
+      "Sail off · Merges into the epic's branch by itself once you approve it",
+    );
+    expect(cardAutomationText(task({ ...inReview, sail: true, autoMerge: true }))).toBe(
+      "Sail waits for your approval · Merges by itself",
+    );
+  });
+});
+
+describe("approvalHint", () => {
+  it("says how to approve a task whose start or merge waits for it", () => {
+    const inReview = { status: "review", gate: waits } as const;
+    expect(approvalHint(task({ ...inReview, autoMerge: true }))).toContain(
+      "doesn't merge until you approve it. Turn this on",
+    );
+    expect(approvalHint(task({ ...inReview, ...inEpic }))).toContain("Turn this on");
+    expect(approvalHint(task({ ...inReview, sail: true, autoMerge: true }))).toContain("Turn this off and on again");
+  });
+
+  it("says nothing when nothing waits", () => {
+    expect(approvalHint(task({ status: "review", gate: waits }))).toBeNull();
+    expect(approvalHint(task({ status: "review", autoMerge: true }))).toBeNull();
+    expect(approvalHint(task({ sail: true }))).toBeNull();
   });
 });
 

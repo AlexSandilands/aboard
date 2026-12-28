@@ -1,4 +1,5 @@
 import { checkChoice, isUnapproved, mergesUnasked, type TaskSummary } from "@repo/contracts";
+import { gateNotice } from "~/components/sail/gate.logic";
 import { automationEligible } from "./bulkMenu.logic";
 
 // What the Sail icon on a task card says (CardAutomation.tsx): whether Sail starts the task, and whether its pull request
@@ -47,5 +48,20 @@ function mergeWords(task: Fields): string {
   }
 }
 
+/** Whether only the merge waits for the user's approval: with Sail on, the words for the start say it already. */
+const mergeWaits = (task: Fields): boolean => task.sail !== true && isUnapproved(task) && mergesUnasked(task) !== null;
+
 /** Both settings in words, for the tooltip and screen readers. */
-export const cardAutomationText = (task: Fields): string => `${startWords(task)} · ${mergeWords(task)}`;
+export const cardAutomationText = (task: Fields): string =>
+  `${startWords(task)} · ${mergeWords(task)}${mergeWaits(task) ? " once you approve it" : ""}`;
+
+/** Why a task Sail is on for doesn't start, or one that merges by itself doesn't merge; null when neither waits. */
+export function approvalHint(task: TaskSummary): string | null {
+  if (mergeWaits(task)) return "It doesn't merge until you approve it. Turn this on to approve the task as it is now.";
+  const gate = task.sail === true && isUnapproved(task) ? gateNotice(task) : null;
+  if (!gate) return null;
+  // The task panel says who added or changed it.
+  return gate.needed
+    ? "It waits for your approval. Turn this off and on again to approve the task as it is now."
+    : gate.go;
+}
