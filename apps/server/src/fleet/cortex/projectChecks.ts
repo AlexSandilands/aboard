@@ -121,6 +121,9 @@ export function createProjectChecks(deps: {
   const reachable = (project: Project) =>
     setUpOn(project).filter((m) => m.connection === "connected" && deps.fleet.can(m.id, "tasklessJobs") !== false);
 
+  /** One that starts nothing until Cortex has updated itself: a run nobody asked for waits, rather than fail there. */
+  const held = (machineId: string) => deps.services().fleet.heldForUpdate(machineId);
+
   const run = (machineId: string, project: Project): Promise<void> => {
     const entry = entryOf(machineId, project.id);
     if (entry.running) {
@@ -166,10 +169,8 @@ export function createProjectChecks(deps: {
         // board closed, which ends the run quietly too: nobody waits on it to catch).
         let current: Project | undefined;
         try {
-          current = deps
-            .services()
-            .projects.list()
-            .find((p) => p.id === project.id);
+          const { projects } = deps.services();
+          if (!held(machineId)) current = projects.list().find((p) => p.id === project.id);
         } catch (error) {
           log.warn(`[checklist] ${project.title}: didn't run the checks again: ${messageOf(error)}`);
         }
@@ -234,6 +235,7 @@ export function createProjectChecks(deps: {
     for (const project of deps.services().projects.list()) {
       if (runnableChecks(project.checklist).length === 0) continue;
       for (const machine of reachable(project)) {
+        if (held(machine.id)) continue;
         const entry = entries.get(key(machine.id, project.id));
         if (entry?.running || (entry && at - entry.triedAt < PROJECT_CHECKS_INTERVAL_MS)) continue;
         void run(machine.id, project);
@@ -292,7 +294,7 @@ export function createProjectChecks(deps: {
           log.warn(`[checklist] ${project.title}: ${messageOf(error)}`);
         }
       }
-      if (reachable(project).some((m) => m.id === machineId)) void run(machineId, project);
+      if (!held(machineId) && reachable(project).some((m) => m.id === machineId)) void run(machineId, project);
     },
 
     start() {

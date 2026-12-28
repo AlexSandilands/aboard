@@ -3,6 +3,7 @@ import {
   FIX_WITH_AGENT_OPERATION,
   fixOffer,
   fixTitle,
+  heldForUpdateReason,
   machineReadiness,
   MachineFixResult,
   T3_LINKS_FIX,
@@ -83,6 +84,7 @@ export function createMachineFixes(deps: {
     if (!machine.fixes) {
       throw new AppError("CONFLICT", `${machine.name} runs a version that can't fix things itself; update it first`);
     }
+    if (machine.heldForUpdate) throw new AppError("CONFLICT", heldForUpdateReason(machine.name));
     // Every provider: what is offered doesn't depend on which are in use, only on the row being there.
     const row = machineReadiness(machine, undefined)
       .groups.flatMap((g) => g.missing)

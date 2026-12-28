@@ -1407,8 +1407,8 @@ project's. No machine owns a task before it starts; the pick only says where it 
 ### Waiting for a machine
 
 `machineWait` in contracts says why a machine can't take a task of a project now, from what it last reported: it is
-offline (or no longer works for the board), it is Cortex's own computer and [Cortex is about to update
-itself](cortex.md#cortex-updating-itself), it needs an update first, the project isn't set up there, the board has no
+offline (or no longer works for the board), it needs an update first, the project isn't set up there, it is Cortex's own
+computer and [Cortex is about to update itself](cortex.md#cortex-updating-itself), the board has no
 provider switched on, or every provider the board uses is known not to work on it (`noProviderWorks`: a login out, a
 CLI missing, T3 Code not connected). What the machine hasn't reported stops nothing. Null means it is ready. Free slots
 are not part of it: a task that only waits for room is an ordinary Planned one (below). One function answers Sail, the

@@ -90,6 +90,8 @@ export function machineWait(
   if (project?.repository && machine.projectsSetUp && !machine.projectsSetUp.includes(project.id)) {
     return { reason: "not-set-up", detail: `${project.title} isn't set up on ${name}` };
   }
+  // Before what only an agent needs: work without one leaves those reasons out, and must still wait for the update.
+  if (machine.heldForUpdate) return { reason: "updating", detail: heldForUpdateReason(name) };
   // Every run would fail on it: the machine goes by the board's providers, not by what is installed there.
   if (providersInUse?.length === 0) {
     return { reason: "no-provider", detail: "No provider is switched on in Settings → Providers" };
@@ -100,6 +102,5 @@ export function machineWait(
     if (t3) return { reason: "t3", detail: t3 };
     return { reason: "signed-out", detail: `No agent is signed in on ${name}` };
   }
-  if (machine.heldForUpdate) return { reason: "updating", detail: heldForUpdateReason(name) };
   return null;
 }

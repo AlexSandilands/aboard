@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defineMachineOperation } from "@repo/contracts";
+import { defineMachineOperation, heldForUpdateReason } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
@@ -48,6 +48,14 @@ const REFUSED = defineMachineOperation({
   args: z.object({}),
   timeoutMs: 30_000,
 });
+/** A short look, which a machine takes while Cortex waits to update itself. */
+const LOOK = defineMachineOperation({
+  id: "test.look",
+  whileUpdating: true,
+  scopes: ["machine"],
+  args: z.object({}),
+  timeoutMs: 30_000,
+});
 /** Known to the board, not to the machine's version. */
 const NEWER = defineMachineOperation({ id: "test.newer", scopes: ["machine"], args: z.object({}), timeoutMs: 1_000 });
 
@@ -68,6 +76,7 @@ const OPERATIONS: MachineOperation[] = [
     run: () =>
       new Promise((resolve, reject) => (endAgent = (failure) => (failure ? reject(failure) : resolve({ ok: true })))),
   }),
+  defineOperation({ spec: LOOK, run: () => Promise.resolve({ seen: true }) }),
   defineOperation({ spec: WHERE, run: ({ cwd }) => Promise.resolve({ cwd }) }),
   defineOperation({
     spec: REFUSED,
@@ -265,6 +274,36 @@ describe("a job on a machine without a task", () => {
     const checked = vi.spyOn(fleet, "agentsChanged");
     await work.taskless(machine.id, { scope: "machine" }, ECHO, { text: "hi" });
     expect(checked).not.toHaveBeenCalled();
+  });
+
+  it("starts nothing but a short look on a machine that waits for Cortex to update itself", async () => {
+    const { board, machine, work, net } = await setup();
+    const held = vi.spyOn(board.services.fleet, "heldForUpdate").mockImplementation((id) => id === machine.id);
+    net.sent.length = 0;
+    await expect(work.taskless(machine.id, { scope: "machine" }, ECHO, { text: "hi" })).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: heldForUpdateReason("engine"),
+    });
+    expect(net.sent).toEqual([]);
+    expect(await work.taskless(machine.id, { scope: "machine" }, LOOK, {})).toEqual({ seen: true });
+    // Another machine's update, or this one's cancelled.
+    held.mockImplementation((id) => id === "another");
+    expect(await work.taskless(machine.id, { scope: "machine" }, ECHO, { text: "hi" })).toMatchObject({ exitCode: 0 });
+  });
+
+  it("counts one from before the machine knows of it until it has ended, however it ends", async () => {
+    const { machine, work, net } = await setup();
+    let arrive = () => {};
+    const arriving = new Promise<void>((resolve) => (arrive = resolve));
+    net.arriving = () => arriving;
+    const going = work.taskless(machine.id, { scope: "machine" }, LOOK, {});
+    expect([work.tasklessNow(machine.id), work.tasklessNow("another")]).toEqual([1, 0]);
+    net.arriving = null;
+    arrive();
+    await going;
+    expect(work.tasklessNow(machine.id)).toBe(0);
+    await expect(work.taskless(machine.id, { scope: "machine" }, NEWER, {})).rejects.toThrow("doesn't know");
+    expect(work.tasklessNow(machine.id)).toBe(0);
   });
 
   it("refuses an operation the machine's version doesn't know, and arguments the operation can't take", async () => {

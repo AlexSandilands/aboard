@@ -248,6 +248,19 @@ describe("a fix's error", () => {
 });
 
 describe("following a fix on the board", () => {
+  it("starts none on a machine that waits for Cortex to update itself, and does once it is let go", async () => {
+    const { board, start, fixes, net } = await withStandIns("waits");
+    const held = vi.spyOn(board.services.fleet, "heldForUpdate").mockReturnValue(true);
+    net.sent.length = 0;
+    const refused = await start({ fix: "install-codex", mode: "command" });
+    expect(refused.status).toBe(409);
+    expect(await refused.text()).toContain("starts nothing new until Cortex has updated itself");
+    expect(net.sent.filter((r) => r.path === "/fleet/jobs")).toEqual([]);
+    expect(await fixes()).toEqual([]);
+    held.mockReturnValue(false);
+    expect((await start({ fix: "install-codex", mode: "command" })).status).toBe(202);
+  });
+
   it("stops a fix still running, cancelling its job on the machine", async () => {
     const { machine, owner, start, fixes, net } = await withStandIns("waits");
     expect((await start({ fix: "install-codex", mode: "command" })).status).toBe(202);

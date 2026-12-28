@@ -207,7 +207,8 @@ export interface RemoteWork {
    * Runs one of the machine's operations, for no task (docs/features/fleet.md#jobs-without-a-task): in the
    * machine user's home, or in its checkout of a project. Checks the machine can and the arguments first, then reads
    * the job to its end and answers its result. Throws an AppError saying so for a machine too old for it, one that
-   * hasn't answered yet, a project it has no checkout of, a timeout and a cancel (`opts.signal`).
+   * hasn't answered yet, one that waits for Cortex to update itself (unless `spec.whileUpdating`), a project it has no
+   * checkout of, a timeout and a cancel (`opts.signal`).
    */
   taskless<Args extends z.ZodType>(
     machineId: string,
@@ -216,6 +217,8 @@ export interface RemoteWork {
     args: z.input<Args>,
     opts?: TasklessOptions,
   ): Promise<unknown>;
+  /** How many of those are going on a machine that are for no task, the ones still on their way to it too. */
+  tasklessNow(machineId: string): number;
   /** The task as a job to the machine carries it, its project named as the machine finds its folder (ADR 0042). */
   carried(taskId: string, machineId: string): Promise<CarriedTask>;
   /**
@@ -732,7 +735,36 @@ export function createRemoteWork(deps: {
   const jobId = (kind: MachineJobKind | MachineProjectJobKind | typeof MACHINE_OPERATION_KIND) =>
     `${kind}-${crypto.randomUUID()}`;
 
+  /** What starts there now would be cut off halfway: this computer starts nothing until Cortex has updated (ADR 0057). */
+  const notUpdating = (machine: { id: string; name: string }): void => {
+    if (services().fleet.heldForUpdate(machine.id)) throw new AppError("CONFLICT", heldForUpdateReason(machine.name));
+  };
+
+  /** By machine, the jobs for no task from the moment they were let through, which the machine may not know of yet. */
+  const tasklessGoing = new Map<string, number>();
+
   const taskless: RemoteWork["taskless"] = async (machineId, target, spec, args, opts = {}) => {
+    // A task's review was let through, and is counted, where the review began.
+    const counted = !opts.taskId;
+    if (counted && !spec.whileUpdating) {
+      notUpdating({ id: machineId, name: services().fleet.get(machineId).name });
+    }
+    const add = (n: number) => tasklessGoing.set(machineId, (tasklessGoing.get(machineId) ?? 0) + n);
+    if (counted) add(1);
+    try {
+      return await sendTaskless(machineId, target, spec, args, opts);
+    } finally {
+      if (counted) add(-1);
+    }
+  };
+
+  const sendTaskless = async <Args extends z.ZodType>(
+    machineId: string,
+    target: MachineOperationTarget,
+    spec: MachineOperationSpec<Args>,
+    args: z.input<Args>,
+    opts: TasklessOptions,
+  ): Promise<unknown> => {
     const machine = { id: machineId, name: services().fleet.get(machineId).name };
     const can = deps.fleet.can(machineId, "tasklessJobs");
     if (can !== true) {
@@ -1345,11 +1377,6 @@ export function createRemoteWork(deps: {
     };
   };
 
-  /** A thread or session the user starts would be cut off halfway: this computer starts nothing now (ADR 0057). */
-  const notUpdating = (machine: { id: string; name: string }): void => {
-    if (services().fleet.heldForUpdate(machine.id)) throw new AppError("CONFLICT", heldForUpdateReason(machine.name));
-  };
-
   return {
     holder: holderOf,
     can: (machineId, capability) => deps.fleet.can(machineId, capability),
@@ -1502,6 +1529,7 @@ export function createRemoteWork(deps: {
     shell: (request) => command<ShellResult>("shell", request),
     script: (request) => command<ScriptResult>("script", request),
     taskless,
+    tasklessNow: (machineId) => tasklessGoing.get(machineId) ?? 0,
     carried: (taskId, machineId) =>
       carriedToStart({ id: machineId, name: services().fleet.get(machineId).name }, taskId),
     async codeState(taskId) {

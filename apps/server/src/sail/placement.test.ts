@@ -1,5 +1,7 @@
+import { machineWait } from "@repo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { createRepos } from "../db/repos/index.ts";
+import { machineWorkWait } from "../fleet/cortex/workWait.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { reviewPrs } from "./automations/reviewPrs.ts";
 import { cloudPlacement } from "./placement.ts";
@@ -52,6 +54,38 @@ describe("Review PRs on a cloud server", () => {
 });
 
 describe("a task on a machine that Cortex's update holds back", () => {
+  it("gets no work without an agent either, where none is signed in", () => {
+    const s = createTestHarness().services;
+    const project = s.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const waitOf = (heldForUpdate: boolean) =>
+      machineWorkWait(
+        s,
+        {
+          can: () => true,
+          waitFor: (_id, of, inUse) =>
+            machineWait(
+              {
+                name: "engine",
+                connection: "connected",
+                logins: [{ name: "claude", state: "logged-out", detail: null }],
+                t3: null,
+                readiness: null,
+                runsSail: true,
+                projectsSetUp: [project.id],
+                heldForUpdate,
+              },
+              of,
+              inUse ?? ["claude-code"],
+            ),
+        },
+        ENGINE.id,
+        project.id,
+        false,
+      );
+    expect(waitOf(false)).toBeNull();
+    expect(waitOf(true)?.reason).toBe("updating");
+  });
+
   it("gets no run that starts something there, until the machine is let go", () => {
     const h = createTestHarness();
     const s = h.services;

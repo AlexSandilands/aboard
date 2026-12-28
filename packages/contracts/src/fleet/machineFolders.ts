@@ -35,6 +35,7 @@ export type ProjectFolder = z.infer<typeof ProjectFolder>;
  */
 export const FS_BROWSE_OPERATION = defineMachineOperation({
   id: "fs.browse",
+  whileUpdating: true,
   scopes: ["machine"],
   args: z.object({ path: z.string().max(4096).optional() }),
   timeoutMs: 15_000,
@@ -55,6 +56,7 @@ export const PROJECT_ICON_CANDIDATES_MAX = 40;
  */
 export const PROJECT_ICONS_OPERATION = defineMachineOperation({
   id: "project.icons",
+  whileUpdating: true,
   scopes: ["project"],
   args: z.object({}),
   timeoutMs: 30_000,

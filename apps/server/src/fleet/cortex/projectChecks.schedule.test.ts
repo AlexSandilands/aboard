@@ -25,9 +25,12 @@ const check = (id: string, accepted = true): ProjectCheck => ({
 const removed = { yes: false };
 /** Set to have the board's database closed, as a board stopping does. */
 const closed = { yes: false };
+/** Set to have the machine start nothing until Cortex has updated itself. */
+const held = { yes: false };
 function setup() {
   removed.yes = false;
   closed.yes = false;
+  held.yes = false;
   const clock = { now: 0 };
   const project = {
     id: "p",
@@ -50,6 +53,7 @@ function setup() {
         if (removed.yes) throw new Error("Machine not found");
         return machine;
       },
+      heldForUpdate: () => held.yes,
     },
   } as unknown as Services;
   const fleet = {
@@ -65,6 +69,7 @@ function setup() {
   };
   const work = {
     taskless: async (_m: string, _t: unknown, _s: unknown, args: { checks: Array<{ id: string }> }) => {
+      if (held.yes) throw new Error("engine starts nothing new");
       sent.push(args.checks.map((c) => c.id));
       await gate.open;
       return {
@@ -152,6 +157,27 @@ describe("the board running a project's checks", () => {
       ["a", "ok"],
       ["b", "ok"],
     ]);
+  });
+
+  it("waits by itself on a machine Cortex's update holds back, and says why when asked", async () => {
+    const { clock, sent, checks } = setup();
+    held.yes = true;
+    checks.start();
+    checks.checkoutSet("m", "p");
+    await checks.idle();
+    expect(checks.forMachine("m", "p")).toMatchObject({ error: null, checkedAt: null });
+    held.yes = false;
+    clock.now = minutes(1);
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    await checks.idle();
+    expect(sent).toEqual([["a"]]);
+
+    held.yes = true;
+    checks.runNow("p");
+    await checks.idle();
+    expect(checks.forMachine("m", "p")?.error).toContain("engine starts nothing new");
+    expect(sent).toHaveLength(1);
+    checks.stop();
   });
 
   it("runs every project's checks on a machine for its card's Check now", async () => {

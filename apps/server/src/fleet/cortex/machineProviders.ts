@@ -1,6 +1,7 @@
 import {
   ASK_SETTINGS_OPERATION,
   AskSettingsResult,
+  heldForUpdateReason,
   limitProviders,
   PARTS_ON_CONNECT,
   PROVIDER_REPORT_FRESH_MS,
@@ -335,13 +336,15 @@ export function createMachineProviders(deps: {
     },
 
     async askSettings({ machineId, ...question }) {
+      const connected = fleet()
+        .list()
+        .filter((m) => m.replacedAt === null && m.disconnectedAt === null);
       const machine = machineId
         ? fleet().get(machineId)
-        : fleet()
-            .list()
-            .find((m) => m.replacedAt === null && m.disconnectedAt === null);
+        : (connected.find((m) => !fleet().heldForUpdate(m.id)) ?? connected[0]);
       if (!machine) return { ok: false, error: "Ask runs on one of your machines, and none is connected." };
       if (machine.disconnectedAt !== null) return { ok: false, error: `${machine.name} isn't connected.` };
+      if (fleet().heldForUpdate(machine.id)) return { ok: false, error: `${heldForUpdateReason(machine.name)}.` };
       // Its CLIs and the Ask's model as the board has them now, not as they were at the machine's last sync: never
       // run by the ones it had.
       const failed = await sendSettings(machine.id);
