@@ -393,6 +393,15 @@ const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE devices ADD COLUMN passes_on_yes INTEGER NOT NULL DEFAULT 0;
   `,
+  // A machine's colour, as a hue. Those there are get one each in the order they joined, from the list a new one's is
+  // from (`nextHue` in contracts' labels.ts), as it was then.
+  `
+  ALTER TABLE machines ADD COLUMN color INTEGER;
+  UPDATE machines SET color = json_extract('[210,150,25,275,330,180,85,355,250,55,300,125]', '$[' || (
+    SELECT COUNT(*) % 12 FROM machines m
+    WHERE m.created_at < machines.created_at OR (m.created_at = machines.created_at AND m.rowid < machines.rowid)
+  ) || ']');
+  `,
 ];
 
 /** The schema this version writes: a copy from a newer one can't be read (a server move, ADR 0043). */

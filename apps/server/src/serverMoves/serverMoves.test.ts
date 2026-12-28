@@ -115,6 +115,7 @@ async function seed(server: BoardsServer) {
       knownAs: server.server.ctx.instanceId,
     }),
   );
+  server.host.store.write(() => server.host.store.machines.setColor("m-engine", 300));
   return { task, second };
 }
 
@@ -201,6 +202,7 @@ describe("moving the whole server to another Cortex", () => {
       .map((d) => [d.id, d.secretHash]);
     expect(now.host.store.devices.list().map((d) => [d.id, d.secretHash])).toEqual(oldDevices);
     expect(now.host.store.machines.all().map((m) => m.name)).toEqual(["engine"]);
+    expect(now.host.store.machines.color("m-engine")).toBe(300);
     // What the new Cortex had before is kept apart, not deleted.
     expect(existsSync(join(now.config.homeDir, "server-moves"))).toBe(true);
     // The old host's browser could manage Cortex there, and has no cookie here: the first to sign in here can (ADR 0051).

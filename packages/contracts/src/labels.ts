@@ -40,6 +40,15 @@ export function normalizeLabels(raw: readonly string[]): string[] {
 /** Hue in degrees for a label colour override. */
 export const LabelHue = z.number().int().min(0).max(359);
 
+/**
+ * The hues the web app suggests, in an order that keeps them apart: a new board or machine gets the first that no other
+ * has, else the next.
+ */
+const HUES_APART = [210, 150, 25, 275, 330, 180, 85, 355, 250, 55, 300, 125] as const;
+
+export const nextHue = (taken: readonly number[]): number =>
+  HUES_APART.find((hue) => !taken.includes(hue)) ?? HUES_APART[taken.length % HUES_APART.length]!;
+
 export const SetLabelColorInput = z.object({ hue: LabelHue });
 export type SetLabelColorInput = z.infer<typeof SetLabelColorInput>;
 
