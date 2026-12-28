@@ -83,9 +83,11 @@ async function start(profile: string, env: NodeJS.ProcessEnv): Promise<Map<strin
   let output = "";
   for (const stream of [app.stdout, app.stderr]) stream.on("data", (chunk: Buffer) => (output += chunk.toString()));
   try {
-    const line = await until("the app's start.log", START_TIMEOUT_MS, () =>
-      existsSync(log) ? readFileSync(log, "utf8").trim() : null,
-    );
+    const line = await until("the app's start.log", START_TIMEOUT_MS, () => {
+      if (existsSync(log)) return readFileSync(log, "utf8").trim();
+      if (app.exitCode !== null) throw new Error(`The app ended with code ${app.exitCode} before it showed the board`);
+      return null;
+    });
     const stages = [...line.matchAll(/(?:start: |, )([^,]+?) (\d+) ms/g)];
     if (!line.includes("first cards")) throw new Error(`The board didn't show: ${line}`);
     return new Map(stages.map(([, stage, ms]) => [stage!, Number(ms)]));
