@@ -12,9 +12,9 @@ export const PROCESS_TEST_TIMEOUT = 120_000;
 export const PROCESS_WAIT = { timeout: 15_000, interval: 100 } as const;
 
 /**
- * Timeout for a test that writes real database files: each one it opens runs every migration on disk, which on a
- * busy Windows runner has taken longer than the default 15s (CI 614, 629). Like the others, it only matters when
- * something hangs.
+ * Timeout for a test that writes real database files: each one it opens runs every migration on disk, or is flushed to
+ * it (an update's copy), which on a busy Windows runner has taken longer than the default 15s (CI 614, 629, #405). Like
+ * the others, it only matters when something hangs.
  */
 export const DISK_TEST_TIMEOUT = 60_000;
 
