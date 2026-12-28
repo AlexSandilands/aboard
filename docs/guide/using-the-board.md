@@ -117,7 +117,8 @@ In the task panel, PRs are under **Now**, at the top. Sessions (T3 threads, CLI 
 three sessions, **Show N more** reveals the rest. When the task has one T3 thread, its Claude Code sessions are in
 the thread's **…** menu instead of rows of their own.
 
-A card shows every PR but only one thread or session: one that is waiting for you, else the most recently active. An
+A card shows every PR but only one thread or session: one that is waiting for you, else the most recently active. You can
+[choose what else it shows, and where](settings.md#what-a-task-card-shows). An
 epic's header shows as many as fit, with a **+N** that lists the rest.
 
 Failing checks, requested changes, blocked steps, requests from agents ("please review the plans") and tasks on a
@@ -316,7 +317,8 @@ included in backups.
 
 ## Handing a task to an agent
 
-Every open task has a hand-off menu. **Copy prompt** copies a ready-to-paste prompt for any agent
+Every task has a hand-off menu, except archived ones and [manual ones](#manual-tasks). On a finished task it offers **Copy
+follow-up prompt**, to ask about the work. On an open one, **Copy prompt** copies a ready-to-paste prompt for any agent
 (Claude Code, Codex, …), with a planning variant for tasks that have no plan yet. With [T3 Code](t3-code.md) connected on the task's
 machine, **New T3 Code thread…** starts a thread for the task there directly.
 
@@ -369,7 +371,8 @@ provider switched on, and able to start on the task's machine. Epics don't offer
 
 Right-click a card or an epic's header (or press the Menu key or Shift+F10 on it) for its menu: **Move to** a column,
 **Turn Sail on** and **Turn auto-review on** (or off, whichever would change something), [**Check with me**](#check-with-me) (none of these
-for epics or manual tasks), and everything in the task panel's **More actions** menu, so you don't have to open the
+for epics or manual tasks), **Hand off** (the [hand-off menu](#handing-a-task-to-an-agent), where the task has one; for an
+epic it's the button on its header), and everything in the task panel's **More actions** menu, so you don't have to open the
 panel first. **Copy link** copies a short link to the task, such as `http://127.0.0.1:4319/?task=42`, that you can open in the
 browser or paste to an agent.
 

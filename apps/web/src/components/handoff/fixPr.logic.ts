@@ -53,6 +53,14 @@ export const PR_SAIL_LABEL: Record<PrSailState, string> = {
   gave_up: "Sail gave up",
 };
 
+/** What the card's Fix, an icon, says. `number` says which PR it is of, on a task with several. */
+export function fixChipLabel(sail: PrSailState | null, number?: number): string {
+  const pr = number === undefined ? "" : ` #${number}`;
+  if (sail === "fixing") return `${PR_SAIL_LABEL.fixing}${pr}: fix it in a session instead`;
+  if (sail === "gave_up") return `${PR_SAIL_LABEL.gave_up}${pr && ` on${pr}`}: fix it in a session instead`;
+  return `Fix${pr} in a session`;
+}
+
 export const PR_SAIL_TITLE: Record<PrSailState, string> = {
   fixing: "Sail's Fix PRs is working on this pull request",
   gave_up: "Sail's Fix PRs gave up on this pull request: see the task's Needs attention",

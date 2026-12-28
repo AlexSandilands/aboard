@@ -412,6 +412,8 @@ describe("settings paths", () => {
     expect(editorListSection("/settings/automations/custom/new")).toBe("automations");
     expect(editorListSection("/settings/automations/recurring/r1")).toBe("sail.automations.recurring");
     expect(sectionOf("sail.automations.recurring")?.id).toBe("sail.automations");
+    expect(editorListSection("/settings/appearance/card")).toBe("board.appearance.card");
+    expect(sectionOf("board.appearance.card")?.id).toBe("board.appearance");
   });
 
   it("counts the run history as a page, not an editor", () => {

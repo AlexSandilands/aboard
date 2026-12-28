@@ -1289,6 +1289,113 @@ html[data-theme-id] [data-app-sidebar] {
 /* Range inputs on the settings page (components/ui/slider.tsx), from T3 Code. The filled part of
    the track comes from --settings-slider-progress, which the component sets. */
 @layer components {
+  /*
+   * A line of a task card (CardLines.tsx). Its boxes give up their room one at a time by flex-shrink (lineBoxes). A run
+   * of chips leaves off whole chips, the last first: one that doesn't fit wraps to a row below, which is cut off. The
+   * zero-width ::before lets the first chip wrap too.
+   */
+  .card-line {
+    --card-gap: 0.375rem;
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: var(--card-gap);
+  }
+
+  .card-line[data-area="bottom"] {
+    --card-gap: 0.25rem;
+  }
+
+  /* Taller than the line, and with room at its end, so a button's hover and focus ring aren't cut off. */
+  .card-run {
+    box-sizing: border-box;
+    display: flex;
+    min-width: 0;
+    height: 1.75rem;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    row-gap: 0.25rem;
+    margin-block: -0.25rem;
+    margin-inline: calc(var(--card-gap) * -1) -0.25rem;
+    padding-block: 0.125rem;
+    padding-inline-end: 0.25rem;
+    overflow: hidden;
+  }
+
+  .card-run::before {
+    width: 0;
+    height: 1.5rem;
+    content: "";
+  }
+
+  .card-run > * {
+    display: flex;
+    height: 1.5rem;
+    align-items: center;
+    margin-inline-start: var(--card-gap);
+  }
+
+  /*
+   * A text of a task card starts at its narrowest and grows up to all of it. With less room than its narrowest it goes
+   * as a whole. In .card-fold that is a length: what it holds moves out of its cut-off box once the box is smaller. In
+   * .card-drop it is what the text can't do without, on one row: that wraps out of the box like a chip.
+   */
+  .card-fold,
+  .card-drop {
+    display: flex;
+    min-width: 0;
+    max-width: max-content;
+    margin-inline-start: calc(var(--card-gap) * -1);
+    overflow: hidden;
+  }
+
+  .card-fold > *,
+  .card-drop > * {
+    margin-inline-start: var(--card-gap);
+  }
+
+  .card-fold {
+    flex-basis: calc(var(--narrowest) + var(--card-gap));
+  }
+
+  .card-fold > * {
+    position: relative;
+    /* A pixel short of it is a rounding. */
+    inset-inline-start: min(0px, (100% - var(--card-gap) - var(--narrowest) + 1px) * 1000);
+    display: flex;
+    min-width: var(--narrowest);
+    flex: 0 1 auto;
+  }
+
+  .card-drop {
+    width: min-content;
+    height: 1rem;
+    flex-wrap: wrap;
+    align-content: flex-start;
+  }
+
+  .card-drop::before {
+    width: 0;
+    height: 1rem;
+    content: "";
+  }
+
+  .card-drop > * {
+    min-width: min-content;
+    flex: 1 0 calc(100% - var(--card-gap));
+  }
+
+  /* A space in the card editor (CardEditor.tsx), hatched so it can be seen. */
+  .card-editor-space {
+    outline: 1px dashed color-mix(in oklab, var(--foreground) 28%, transparent);
+    outline-offset: -1px;
+    background: repeating-linear-gradient(
+      135deg,
+      color-mix(in oklab, var(--foreground) 14%, transparent) 0 1px,
+      transparent 1px 5px
+    );
+  }
+
   .settings-slider {
     --settings-slider-progress: 0%;
     --settings-slider-fill-offset: 0.5rem;

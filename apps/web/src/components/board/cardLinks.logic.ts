@@ -1,8 +1,8 @@
-import { isRunningSession, isWaitingSession, type TaskLink } from "@repo/contracts";
+import { isRunningSession, isWaitingSession, prRowSlot, type TaskLink, type TaskSummary } from "@repo/contracts";
 import { groupLinks, isActiveThread } from "~/components/task/links.logic";
 import { isSettledSession } from "~/components/sessions/sessions.logic";
 
-type ActivityLink = Extract<TaskLink, { kind: "t3_thread" | "agent_session" }>;
+export type ActivityLink = Extract<TaskLink, { kind: "t3_thread" | "agent_session" }>;
 
 /** Asking the user something. A failed thread isn't: once the task was restarted, the new thread is the one to open. */
 export const isWaiting = (link: ActivityLink): boolean =>
@@ -54,6 +54,21 @@ export function activityLinks(links: ReadonlyArray<TaskLink>): ActivityLink[] {
 export function cardLinks(links: ReadonlyArray<TaskLink>): TaskLink[] {
   return [...links.filter((link) => link.kind === "pr"), ...activityLinks(links).slice(0, 1)];
 }
+
+export type PrLink = Extract<TaskLink, { kind: "pr" }>;
+
+/** Whether "Fix in →" can work on a PR of the task: an epic's sessions start from its tasks. */
+export const canFixPr = (task: Pick<TaskSummary, "kind" | "archivedAt">, link: PrLink): boolean =>
+  !!link.ref && task.kind !== "epic" && task.archivedAt === null;
+
+/** The PRs that offer Merge or Fix, which stay on the card when its pull requests are taken off it. */
+export const prsWithAction = (task: Pick<TaskSummary, "kind" | "archivedAt" | "status" | "links">): PrLink[] =>
+  task.links.filter((link): link is PrLink => {
+    if (link.kind !== "pr") return false;
+    // What Sail is doing changes which action it is, not whether there is one.
+    const canFix = canFixPr(task, link);
+    return prRowSlot({ taskStatus: task.status, snapshot: link.snapshot, canFix, sail: null }).primary !== null;
+  });
 
 /** Rem taken by a thread's or session's chip, and by the "+N" button, in an epic's header; both have fixed widths. */
 export const EPIC_CHIP_REM = 2.125;

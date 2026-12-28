@@ -1,6 +1,6 @@
-import type { AgentSessionSnapshot, T3ThreadSnapshot, TaskLink } from "@repo/contracts";
+import type { AgentSessionSnapshot, PrSnapshot, T3ThreadSnapshot, TaskLink } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { activityLinks, cardLinks, chipsWidthRem, fittingChips } from "./cardLinks.logic";
+import { activityLinks, cardLinks, chipsWidthRem, fittingChips, prsWithAction } from "./cardLinks.logic";
 
 const base = { taskId: "t", label: null, syncedAt: null, createdAt: "" };
 
@@ -205,5 +205,35 @@ describe("fittingChips", () => {
 
   it("allows for sub-pixel rounding", () => {
     expect(fittingChips(3, chipsWidthRem(3) - 0.005)).toBe(3);
+  });
+});
+
+describe("prsWithAction", () => {
+  const open = (id: string, snapshot: Partial<PrSnapshot>): TaskLink => ({
+    ...base,
+    id,
+    kind: "pr",
+    url: `https://github.com/o/r/pull/${id}`,
+    ref: { host: "github.com", repo: "o/r", number: Number(id) },
+    snapshot: { state: "open", mergeable: "mergeable", checks: "passing", ...snapshot } as PrSnapshot,
+  });
+  const ready = open("1", { canMerge: true, mergeMethods: ["squash"] });
+  const failing = open("2", { checks: "failing", headRef: "work", headOid: "abc" });
+  const waiting = open("3", { checks: "pending" });
+  const task = { kind: "task", archivedAt: null, status: "review", links: [ready, failing, waiting] } as const;
+
+  it("keeps a PR to merge or fix, and lets go of one that offers neither", () => {
+    expect(ids(prsWithAction({ ...task, links: [...task.links, thread("t", {})] }))).toEqual(["1", "2"]);
+    expect(prsWithAction({ ...task, links: [pr("4")] })).toEqual([]);
+  });
+
+  it("offers Merge in Review only, and nothing once the task is done", () => {
+    expect(ids(prsWithAction({ ...task, links: [...task.links], status: "in_progress" }))).toEqual(["2"]);
+    expect(prsWithAction({ ...task, links: [...task.links], status: "done" })).toEqual([]);
+  });
+
+  it("offers no fix on an epic or an archived task", () => {
+    expect(ids(prsWithAction({ ...task, links: [failing], kind: "epic" }))).toEqual([]);
+    expect(ids(prsWithAction({ ...task, links: [failing], archivedAt: "2026-01-01T00:00:00Z" }))).toEqual([]);
   });
 });

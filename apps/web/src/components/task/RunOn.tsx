@@ -23,6 +23,7 @@ import {
   Undo2Icon,
   WifiOffIcon,
 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { ComposerControl } from "~/components/handoff/T3LaunchPickers";
 import { machineTone } from "~/components/sessions/machineTone";
@@ -31,7 +32,14 @@ import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, Me
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
-import { useFleet, useFleetLoaded, useMachineProjects, useProjectCheckouts } from "~/state/fleet";
+import {
+  fleetQuery,
+  useFleet,
+  useFleetLoaded,
+  useFleetSelect,
+  useMachineProjects,
+  useProjectCheckouts,
+} from "~/state/fleet";
 import { useHandOver, usePullBack, useReassign, useSetRunOn } from "~/state/mutations";
 import { useReadOnly } from "~/state/connection";
 import { useBoardProject, useMachinePickPreview, useTaskActiveRun } from "~/state/queries";
@@ -323,6 +331,31 @@ export function MovingLine({ task }: { task: Pick<TaskSummary, "hold" | "moving"
       <span className="truncate">{text}</span>
     </p>
   );
+}
+
+/**
+ * Whether the card has a machine line: MachineNeedLine's or MovingLine's. It says only that, so a card draws again when
+ * that changes and not with every change to a machine. With `wanted` false, the line was taken off and nothing is asked.
+ */
+export function useMachineLineShows(
+  task: Parameters<typeof useMachineNeed>[0] & Pick<TaskSummary, "moving">,
+  wanted: boolean,
+): boolean {
+  const project = useBoardProject(task.projectId);
+  const now = useNow(15_000, wanted && Boolean(task.moving));
+  const pickBy = useFleetSelect((machines) =>
+    wanted && task.status === "planned" ? boardPicksBy(placementOf(task, project, machines)) : null,
+  );
+  const preview = useMachinePickPreview(task.id, pickBy).data;
+  const { data: waits = false } = useQuery({
+    ...fleetQuery,
+    select: ({ machines, providersInUse }) =>
+      wanted &&
+      (machineNeed(task, project, machines, providersInUse) !== null ||
+        anyMachineNeed(task, project, machines, preview) !== null ||
+        cardListWords(placementOf(task, project, machines)) !== null),
+  });
+  return wanted && (waits || movingText(task, now.getTime()) !== null);
 }
 
 /**

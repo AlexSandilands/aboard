@@ -1,7 +1,9 @@
 import { TASK_STATUSES, type TaskSummary } from "@repo/contracts";
-import { CheckIcon, MoveRightIcon } from "lucide-react";
+import { CheckIcon, MoveRightIcon, TerminalIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { canStartT3Thread, showHandoffActions } from "~/components/handoff/handoff.logic";
+import { HandoffMenuItems } from "~/components/handoff/HandoffActions";
 import { announceMoved } from "~/components/list/announceMoved";
 import { TaskMenuItems } from "~/components/task/TaskMenuItems";
 import { useSetTaskStatus } from "~/components/task/useSetTaskStatus";
@@ -45,7 +47,7 @@ function CardMenuItems({ task }: { task: TaskSummary }) {
 }
 
 function SingleMenuItems({ task }: { task: TaskSummary }) {
-  const { openPlanEditor, projects, view } = useBoardContext();
+  const { openPlanEditor, projects, view, t3, settings } = useBoardContext();
   const closeTask = useCloseTask();
   const selectedTaskId = useSelectedTaskId();
   const setStatus = useSetTaskStatus(
@@ -84,6 +86,25 @@ function SingleMenuItems({ task }: { task: TaskSummary }) {
                 ))}
               </MenuSubPopup>
             </MenuSub>
+            {showHandoffActions(task) ? (
+              <MenuSub>
+                <MenuSubTrigger>
+                  <TerminalIcon />
+                  Hand off
+                </MenuSubTrigger>
+                <MenuSubPopup>
+                  <HandoffMenuItems
+                    task={task}
+                    canStartT3={canStartT3Thread(
+                      task,
+                      projects.find((p) => p.id === task.projectId),
+                      t3,
+                      settings,
+                    )}
+                  />
+                </MenuSubPopup>
+              </MenuSub>
+            ) : null}
             <AutomationMenuItems tasks={[task]} />
             <MenuSeparator />
           </>

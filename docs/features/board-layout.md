@@ -29,12 +29,60 @@ The panel sits above the board's sticky column headers, which it covers when the
 minimum width: its `<aside>` carries `z-20`. It is on the aside, not the contents, because the aside's always-on
 `view-transition-name` makes it a stacking context, so a z-index on the contents only counts inside it.
 
-### Card title height
+### What a task card shows
+
+A full card (`TaskCardLines` in `TaskCard.tsx`) is drawn from a **layout** (`CardLayout` in `cardLayout.logic.ts`): the
+line above the title, any number of lines under it, and the bottom line, each a plain list of parts and spaces. The user
+changes it in [the card editor](#the-card-editor). `DEFAULT_CARD_LAYOUT` is the standard card. Compact cards, finished
+epics and the [list view](list-view.md) don't use it.
+
+- **Parts** are the table `CARD_PARTS`: each has a name, when it shows, and what it does on a full line. A part that is on
+  still shows only when it applies (`shownLines`); one that is off isn't mounted. To add a part, add it there and to
+  `DEFAULT_CARD_LAYOUT`, and draw it in `TaskCard.tsx` and in the editor's `exampleCard.tsx`: the types ask for the last
+  two. Saved layouts get it beside the part it follows on the standard card (`normalizeCardLayout`).
+- **Always on** (`locked`): the number, the "needs you" mark, the blocked lock, the import spinner and Archived or Moved.
+  They can move, but not leave. The title is no part: it is always under the first line. **Merge** and **Fix in** also
+  stay when the pull requests are taken off (`prsWithAction`), as they are what the task waits for.
+- **Spaces.** A small one sets two parts apart and goes when the part before it isn't showing. A filling one (`wide`)
+  takes the rest of its line, so what follows sits at the right edge, and stays when nothing is before it. The standard card
+  has two: before the time, star and archive button, and before the hand-off button. There are no fixed slots on the right.
+- **A full line leaves parts off**, so a card keeps its height: text (the current step, then labels and the project) gets
+  narrower first, then chips go whole, the last before the filling space first and those at the right edge last. When
+  that isn't enough, the project, the machine and the progress go whole too. Locked parts stay, but the importing and
+  moved texts shorten to their mark, and a pull request may lose its number and keep its Merge or Fix (whose label then
+  says which PR it is of, when there are several). A new part that never leaves has to be narrow, or be a `text` with a
+  mark, so that all of them fit on the narrowest card. It is CSS alone (`lineBoxes`, and `.card-line`, `.card-run`,
+  `.card-fold` and `.card-drop` in `index.css`), so no card is measured: a text starts at its narrowest and grows into the
+  room there is, and what doesn't fit moves or wraps out of a cut-off box. A line with the pull requests is the exception
+  on height: it wraps, as every Merge has to be reachable.
+
+What can be taken off is still in the card's [right-click menu](#the-card-menu): the hand-offs, the priority and archiving.
+
+#### The card editor
+
+**Settings → Appearance → Cards** has a row whose button is a picture of the card. It opens the editor on a screen of its
+own, `/settings/appearance/card` (`CardEditorPage`), with example cards under it that change along (`ExampleCard`), and
+**Back to Appearance** at the top (`useLeaveEditor`, as Escape does). The example is drawn from fixed data: a real card would send requests and depend on what is on the board.
+
+- **Dragging** (`CardEditor.tsx`) shows a ghost of the part where it will land, while the part follows the pointer. A part
+  can go on any line, or between two for a line of its own. `cardEditor.logic.ts` picks the nearest place; dnd-kit is only
+  used for its sensors, since the lines change under a sortable. Lines keep their height until the drop, or what you aim at
+  would move away. `autoScroll` is off with `layoutShiftCompensation` too: dnd-kit scrolls the page otherwise when a part
+  leaves its line. The editor scrolls at the window's edge itself.
+- **Off the card** is a box below it (`Tray`). Dropping a part there, its **×** or Delete takes it off, and a click there
+  puts it back where it was. A space can always be dragged out of the box. The **Merge** and **Fix** that stay of pull
+  requests that are off can't be moved themselves, but parts go on either side of them (`hasSpot`, `data-stays`).
+- **Clicking a space** makes it fill its line, and again makes it small.
+- **Keyboard:** Enter lifts a part (or switches a space between small and filling), the arrows move it, Enter puts it
+  down, Escape puts it back. Space lifts a space.
+- **Reset** goes back to the standard card. There are no ready-made looks to pick from.
+
+#### Card title height
 
 Full task cards reserve two lines for their titles (`min-h-[2lh]` alongside `line-clamp-2`).
 Titles can re-wrap as the panel or sidebar slides or the window narrows without changing the card
-height and shifting the lanes below it. One-line titles keep the same reserved space. The header
-has a fixed height and labels clip rather than wrap. Compact cards keep a single truncated title line.
+height and shifting the lanes below it. One-line titles keep the same reserved space. The card's lines have a fixed
+height and leave parts off rather than wrap. Compact cards keep a single truncated title line.
 
 In Review, the header of a full card and the end of a compact one show an image mark with the number of
 [screenshots](attachments.md#the-screenshots-section) (`ScreenshotsMark`).
@@ -580,8 +628,8 @@ chain. The overlay and its rules are in [relations.md](relations.md#on-the-board
 
 ### Links on cards
 
-The card's link row shows every PR and **one** thread or session (`cardLinks`), so a task that was restarted a few times
-doesn't fill its card. The one shown is the first of `activityLinks`:
+A card shows every PR and **one** thread or session, so a task that was restarted a few times doesn't fill its card. Where
+they sit is up to [the card's layout](#what-a-task-card-shows); on the standard card they share the bottom line. The one shown is the first of `activityLinks`:
 
 1. One waiting for the user (input or approval), even when another was active since: it is what needs a click.
 2. Else the most recently active, whatever machine it runs on. A failed thread isn't "waiting", so the thread that
@@ -593,7 +641,7 @@ A thread with no snapshot yet counts as active, since it may be. On a task
 with a T3 thread, a CLI session shows only when it is known to be open outside T3 Code, and is then ranked with the
 threads. Left off are the Claude sessions [folded into a thread](#the-sessions-section) and a Codex one T3 Code holds
 (`inApp`), which the thread runs underneath; one whose status is unknown, which may be the same (a Codex session off
-Linux always is); and those that have stopped. The row wraps when several PRs need
+Linux always is); and those that have stopped. Their line wraps when several PRs need
 it, each PR staying beside its button. An epic's header shows more of them ([epics](epics.md#on-the-board)). The first ticket key shows as a badge in the card's
 top row. The other sessions, settled and archived threads, other ticket keys and plain URLs appear in the panel only, where
 inactive threads are dimmed.
@@ -612,7 +660,8 @@ normally ends. The panel's PR row puts the same text in a hint on **Review requi
 Right-click, the Menu key or Shift+F10 on a card (or an epic's header, in its band or as a finished epic's card) opens its menu: **Move to**
 (the statuses, through `useSetTaskStatus`, so the plan gate still opens the plan editor; not offered for an epic, whose
 status follows its tasks), the **Turn Sail / auto-review on / off** items and **Check with me** (`AutomationMenuItems`;
-see below), then the panel's More menu without **Jump to card** (the card is in view; a click opens it), which starts
+see below), **Hand off** (the card's [hand-off menu](agent-handoff.md#when-the-menu-appears), on a task that offers one; an epic's is only
+the button on its header), then the panel's More menu without **Jump to card** (the card is in view; a click opens it), which starts
 with **Open in window** ([the task window](#the-task-window)). The two share their items (`TaskMenuItems` in `components/task`),
 which take a `TaskSummary`, since a card has no more. Pin toggles are the panel's only. `CardContextMenu` wraps the card in a `ContextMenu`
 (`components/ui/context-menu.tsx`, Base UI) whose trigger draws no box (`display: contents`) and whose items mount only
@@ -742,7 +791,8 @@ The models of the reviewer, the backup reviewer and issue import are set beside 
 in **Planning and review** with the planning skill and the [local review](local-review.md#the-loop) settings, and on Source control &
 issues, in **Importing issues** (`IssueImportSection`). A built-in automation's is on its own page (`OwnModelRow`). The editors are sub-routes: `automations/custom/<id>` and
 `automations/recurring/<id>`, with `new` for one not saved yet. Leaving a rule's editor returns to the Recurring tasks
-automation (`editorListSection`). Its `?project=` is the rule's project.
+automation (`editorListSection`). Its `?project=` is the rule's project. The [card editor](#the-card-editor) is one too,
+`appearance/card`, and leads back to its row in Appearance.
 
 **Old links still land.** Section and row ids say nothing about the page they are on: they are those from before the
 pages were split, and new code keeps them. A target is a page, a section or a row, and `parseSettingsTarget` finds the
@@ -1003,6 +1053,9 @@ They live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
   has no per-column equivalent, and renames version 1's `idea` collapse keys to `backlog`; version 4 drops the switches that are gone
   (the priority lane and the Sail countdown, which are on for everyone).
 - `list-view` holds the list view: whether it is shown, its folded sections and the row height ([list-view.md](list-view.md#choosing-the-view)).
+- `card-layout` holds [what a task card shows](#what-a-task-card-shows), one layout for every board. The standard card is saved as
+  `null`, so a later version's standard card reaches whoever hasn't changed theirs. It is read through
+  `normalizeCardLayout`, which drops ids it doesn't know and repeats, and puts back any part that is missing.
 - `appearance` holds the sidebar banner, `scrollToTask`, and the contrast, glass, panel animation and font prefs
   ([appearance.md](appearance.md); the theme itself has its own keys there).
 - `task-panel` holds the pinned actions, the page's layout, whether runs are folded and the side nav's switch. Read the
@@ -1026,6 +1079,10 @@ They live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
   the groups, so they were dropped rather than guessed at. Pinned actions mean the same thing, so they were kept.
 - **Browser preferences, not server settings.** Layout is per device and per person; storing it on the
   server would push one window's layout to every other.
+- **The card is edited on the card** (#555). A list of switches beside a preview was mocked up and turned down, as was a set of
+  ready-made looks. Fixed slots on the right went too: a space that fills its line does the same, on any line.
+- **A full line leaves parts off instead of wrapping** (#555), so a card's height doesn't depend on its width or on what it
+  holds. Before, a full top line ran past the card's edge.
 - **Only active threads on cards.** Cards have little room, and finished threads are history, which the
   panel keeps.
 
@@ -1041,6 +1098,8 @@ They live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 | `apps/web/src/components/board/PriorityLane.tsx`, `dnd.logic.ts`                                                                                                     | The priority lane, and the drop rules in and out of it (tested)                                                                                                                                      |
 | `apps/web/src/components/board/useStuck.ts`, `stuck.logic.ts`                                                                                                        | Whether the pinned lane is stuck, how far it has folded, and keeping its footprint (`stuckHeight` is tested)                                                                                         |
 | `apps/web/src/components/board/cardLinks.logic.ts`                                                                                                                   | Which links a card shows (tested)                                                                                                                                                                    |
+| `apps/web/src/components/board/cardLayout.logic.ts`, `CardLines.tsx` | The parts of a task card, its layout, the editor's moves, what a line leaves off, reading a saved one (tested), and drawing the lines |
+| `apps/web/src/components/settings/card/` | The card editor: its page, the editor, the example cards, and where a dragged part lands (`cardEditor.logic.ts`, tested) |
 | `apps/web/src/components/board/CardContextMenu.tsx`, `BulkMenuItems.tsx`, `bulkActions.ts`, `bulkMenu.logic.ts`                                                      | The card menu, its bulk variant, the bulk mutations and which cards each item fits (`bulkMenu.logic.ts` is tested)                                                                                   |
 | `apps/web/src/components/task/TaskMenuItems.tsx`, `TaskMenuDialogs.tsx`                                                                                              | The items shared by the panel's More menu and the card menu, and their dialogs                                                                                                                       |
 | `apps/web/src/components/task/TaskWindow.tsx`, `taskWindowExit.ts`, `taskLayout.ts`, `board/taskWindow.logic.ts` (tested)                                            | The task window, how it is left (dock or close), the layout context its parts read, and its URL state                                                                                                |

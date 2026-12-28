@@ -43,28 +43,53 @@ export function TaskSegments({
   );
 }
 
+/** Whether a card has the line below: a plan, or a hint that one is missing. */
+export const hasProgressLine = (task: TaskSummary): boolean =>
+  task.progress.total > 0 || (task.status === "backlog" && !task.manual);
+
 /**
- * Card line 3: segments, `done/total` and the current step, or a hint that a backlog task has no plan (not on a
+ * The plan's line: segments, `done/total` and the current step, or a hint that a backlog task has no plan (not on a
  * manual task, which needs none).
  */
 export function TaskProgressLine({ task }: { task: TaskSummary }) {
-  if (task.progress.total === 0) {
-    return task.status === "backlog" && !task.manual ? (
-      <div className="text-xs text-muted-foreground/60">No plan yet</div>
-    ) : null;
-  }
+  if (!hasProgressLine(task)) return null;
+  if (task.progress.total === 0) return <div className="truncate text-xs text-muted-foreground/60">No plan yet</div>;
+  const step = task.currentStep;
+  return (
+    <ProgressLine
+      steps={task.stepStatuses}
+      {...task.progress}
+      step={step?.title}
+      hint={step ? `${step.phaseTitle} › ${step.title}` : undefined}
+    />
+  );
+}
+
+/** The line itself, for a task or an example of one. */
+export function ProgressLine({
+  steps,
+  done,
+  total,
+  step,
+  hint,
+}: {
+  steps: ReadonlyArray<StepStatus>;
+  done: number;
+  total: number;
+  step?: string | undefined;
+  hint?: string | undefined;
+}) {
   return (
     <div className="flex h-4 min-w-0 items-center gap-1.5 text-xs">
-      <TaskSegments steps={task.stepStatuses} done={task.progress.done} total={task.progress.total} />
+      <TaskSegments steps={steps} done={done} total={total} />
       <span className="shrink-0 tabular-nums text-muted-foreground">
-        {task.progress.done}/{task.progress.total}
+        {done}/{total}
       </span>
-      {task.currentStep ? (
-        <span
-          className="min-w-0 flex-1 truncate text-secondary-label"
-          title={`${task.currentStep.phaseTitle} › ${task.currentStep.title}`}
-        >
-          {task.currentStep.title}
+      {step ? (
+        // Not `truncate`, whose text counts in full towards the narrowest this can be: beside other parts of a card it
+        // gets as narrow as the bar and the count, and no narrower.
+        <span className="line-clamp-1 min-w-0 flex-1 break-all text-secondary-label" title={hint}>
+          {step}
         </span>
       ) : null}
     </div>

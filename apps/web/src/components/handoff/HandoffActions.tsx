@@ -216,21 +216,8 @@ export function copyTaskReference(task: Pick<TaskSummary, "id" | "number" | "tit
   copyPrompt(taskReferenceLine({ task, boardUrl: boardUrl(), mcpName: pastedMcpName() }), `${BRAND.id} link`);
 }
 
-/**
- * Hands a task to an agent: starts a T3 Code thread (when `canStartT3`, see canStartT3Thread), a Claude Code or
- * Copilot CLI session in a terminal (when the CLI is installed; an epic's orchestrates its tasks), one of the user's
- * custom hand-offs (CustomHandoffItems), or copies a ready-to-paste prompt for any harness.
- */
-export function HandoffMenu({
-  task,
-  variant,
-  canStartT3,
-}: {
-  task: TaskSummary;
-  variant: Variant;
-  canStartT3: boolean;
-}) {
-  const suggested = defaultHandoffMode(task);
+/** What HandoffMenu offers for a task, and where a session on it would start. */
+function useHandoffOffer(task: TaskSummary, canStartT3: boolean, ask: boolean) {
   const modelSettings = useSettings().data;
   // A thread or session on a task a machine holds, or that a Backlog task is handed to at launch, starts on that machine:
   // its T3 Code and its CLIs (ADR 0020).
@@ -247,12 +234,41 @@ export function HandoffMenu({
   const heldT3On = sessionOn && t3Menus ? sessionOn : null;
   // The panel asks the machine whether its T3 Code can start the thread; a card only reads an answer already cached
   // (its open menu asks, through HeldT3Item).
-  const heldT3 = useHeldT3Entry({ hold: heldT3On, projectId: task.projectId }, variant === "panel");
+  const heldT3 = useHeldT3Entry({ hold: heldT3On, projectId: task.projectId }, ask);
   // The dialogs this menu offers, which are the ones loaded ahead of a click.
   const offered = offeredLaunchDialogs({ canStartT3, heldT3: heldT3On ? heldT3 : null, sessionClis });
+  return {
+    modelSettings,
+    runOn,
+    anyPick,
+    sessionOn,
+    taskClis,
+    machine,
+    sessionClis,
+    t3Menus,
+    heldT3On,
+    heldT3,
+    offered,
+  };
+}
+
+/**
+ * Hands a task to an agent: starts a T3 Code thread (when `canStartT3`, see canStartT3Thread), a Claude Code or
+ * Copilot CLI session in a terminal (when the CLI is installed; an epic's orchestrates its tasks), one of the user's
+ * custom hand-offs (CustomHandoffItems), or copies a ready-to-paste prompt for any harness.
+ */
+export function HandoffMenu({
+  task,
+  variant,
+  canStartT3,
+}: {
+  task: TaskSummary;
+  variant: Variant;
+  canStartT3: boolean;
+}) {
+  const { offered } = useHandoffOffer(task, canStartT3, variant === "panel");
   useKeepLaunchOptionsWarm(task.id, offered, variant === "panel");
   const hoverPrefetch = usePrefetchLaunchOptionsOnHover(task.id, offered);
-  const codeBranch = useFollowupCodeBranch(task);
   return (
     <Menu>
       <Tooltip>
@@ -280,70 +296,94 @@ export function HandoffMenu({
         <TooltipPopup>Hand off to an agent</TooltipPopup>
       </Tooltip>
       <MenuPopup align={variant === "card" ? "start" : "end"} {...cardHandlers}>
-        {offered.session ? <PrefetchSessionLaunchOptions taskId={task.id} /> : null}
-        {heldT3On ? (
-          <HeldT3Item task={task} on={heldT3On} />
-        ) : canStartT3 ? (
-          <>
-            <PrefetchT3LaunchOptions taskId={task.id} />
-            <MenuItem onClick={() => useDialogs.getState().openT3Launch(task.id)}>
-              <T3Icon className="size-4.5 sm:size-4" />
-              New T3 Code thread…
-            </MenuItem>
-          </>
-        ) : t3Menus ? (
-          <UnavailableItem icon={<T3Icon className="size-4.5 sm:size-4" />} label="New T3 Code thread…" />
-        ) : null}
-        {!sessionOn ? (
-          <>
-            <UnavailableItem icon={<SquareTerminalIcon />} label="New CLI session…" />
-            <HandoffHint hint={cloudThreadHint(task, runOn.project, runOn.machines, anyPick)} />
-          </>
-        ) : null}
-        <SessionLaunchItems
-          clis={taskClis}
-          machine={machine}
-          label={(harness) => `New ${AGENT_HARNESSES[harness].label} session…`}
-          onPick={(harness) => useDialogs.getState().openSessionLaunch(task.id, harness)}
-        />
-        <CustomHandoffItems
-          task={task}
-          starts={customHandoffStarts({ heldT3, clis: sessionClis })}
-          popupProps={cardHandlers}
-        />
-        <MenuSeparator />
-        {suggested === "orchestrate" ? (
-          // An epic has one prompt: the one that starts its tasks.
-          <MenuItem onClick={() => copyHandoffPrompt(task, "orchestrate", modelSettings)}>
-            <ClipboardCopyIcon />
-            Copy prompt to start its tasks
-          </MenuItem>
-        ) : suggested === "followup" ? (
-          // A Done task's work is finished: a session on it asks about it, never plans or reopens it.
-          <MenuItem onClick={() => copyHandoffPrompt(task, "followup", modelSettings, codeBranch)}>
-            <ClipboardCopyIcon />
-            Copy follow-up prompt
-          </MenuItem>
-        ) : (
-          <>
-            <MenuItem onClick={() => copyHandoffPrompt(task, "work", modelSettings)}>
-              <ClipboardCopyIcon />
-              Copy prompt
-              {suggested === "work" ? (
-                <span className="ms-auto ps-3 text-xs text-muted-foreground">Suggested</span>
-              ) : null}
-            </MenuItem>
-            <MenuItem onClick={() => copyHandoffPrompt(task, "plan", modelSettings)}>
-              <LightbulbIcon />
-              Copy planning prompt
-              {suggested === "plan" ? (
-                <span className="ms-auto ps-3 text-xs text-muted-foreground">Suggested</span>
-              ) : null}
-            </MenuItem>
-          </>
-        )}
+        <HandoffMenuItems task={task} canStartT3={canStartT3} />
       </MenuPopup>
     </Menu>
+  );
+}
+
+/** The menu's items, which a card's right-click menu has too. Mounted while a menu is open. */
+export function HandoffMenuItems({ task, canStartT3 }: { task: TaskSummary; canStartT3: boolean }) {
+  const suggested = defaultHandoffMode(task);
+  const {
+    modelSettings,
+    runOn,
+    anyPick,
+    sessionOn,
+    taskClis,
+    machine,
+    sessionClis,
+    t3Menus,
+    heldT3On,
+    heldT3,
+    offered,
+  } = useHandoffOffer(task, canStartT3, false);
+  const codeBranch = useFollowupCodeBranch(task);
+  return (
+    <>
+      {offered.session ? <PrefetchSessionLaunchOptions taskId={task.id} /> : null}
+      {heldT3On ? (
+        <HeldT3Item task={task} on={heldT3On} />
+      ) : canStartT3 ? (
+        <>
+          <PrefetchT3LaunchOptions taskId={task.id} />
+          <MenuItem onClick={() => useDialogs.getState().openT3Launch(task.id)}>
+            <T3Icon className="size-4.5 sm:size-4" />
+            New T3 Code thread…
+          </MenuItem>
+        </>
+      ) : t3Menus ? (
+        <UnavailableItem icon={<T3Icon className="size-4.5 sm:size-4" />} label="New T3 Code thread…" />
+      ) : null}
+      {!sessionOn ? (
+        <>
+          <UnavailableItem icon={<SquareTerminalIcon />} label="New CLI session…" />
+          <HandoffHint hint={cloudThreadHint(task, runOn.project, runOn.machines, anyPick)} />
+        </>
+      ) : null}
+      <SessionLaunchItems
+        clis={taskClis}
+        machine={machine}
+        label={(harness) => `New ${AGENT_HARNESSES[harness].label} session…`}
+        onPick={(harness) => useDialogs.getState().openSessionLaunch(task.id, harness)}
+      />
+      <CustomHandoffItems
+        task={task}
+        starts={customHandoffStarts({ heldT3, clis: sessionClis })}
+        popupProps={cardHandlers}
+      />
+      <MenuSeparator />
+      {suggested === "orchestrate" ? (
+        // An epic has one prompt: the one that starts its tasks.
+        <MenuItem onClick={() => copyHandoffPrompt(task, "orchestrate", modelSettings)}>
+          <ClipboardCopyIcon />
+          Copy prompt to start its tasks
+        </MenuItem>
+      ) : suggested === "followup" ? (
+        // A Done task's work is finished: a session on it asks about it, never plans or reopens it.
+        <MenuItem onClick={() => copyHandoffPrompt(task, "followup", modelSettings, codeBranch)}>
+          <ClipboardCopyIcon />
+          Copy follow-up prompt
+        </MenuItem>
+      ) : (
+        <>
+          <MenuItem onClick={() => copyHandoffPrompt(task, "work", modelSettings)}>
+            <ClipboardCopyIcon />
+            Copy prompt
+            {suggested === "work" ? (
+              <span className="ms-auto ps-3 text-xs text-muted-foreground">Suggested</span>
+            ) : null}
+          </MenuItem>
+          <MenuItem onClick={() => copyHandoffPrompt(task, "plan", modelSettings)}>
+            <LightbulbIcon />
+            Copy planning prompt
+            {suggested === "plan" ? (
+              <span className="ms-auto ps-3 text-xs text-muted-foreground">Suggested</span>
+            ) : null}
+          </MenuItem>
+        </>
+      )}
+    </>
   );
 }
 

@@ -783,9 +783,13 @@ export function editorListSection(pathname: string): string | null {
   // A recurring rule is listed in the Recurring tasks automation.
   if (page === "automations" && kind === "recurring") return RECURRING_LIST;
   if (page === "automations" && kind === "custom") return "automations";
+  if (page === "appearance" && kind === "card") return CARD_SETTING;
   return null;
 }
 export const RECURRING_LIST = `sail.automations.${SAIL_RECURRING}`;
+
+/** Appearance's row for the task card, whose button opens its editor. */
+export const CARD_SETTING = "board.appearance.card";
 
 /** Whether a settings path is an editor sub-page (`/settings/automations/custom/new`) rather than a page. */
 export const isEditorPath = (pathname: string): boolean => editorListSection(pathname) !== null;

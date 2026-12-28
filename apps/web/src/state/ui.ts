@@ -16,6 +16,12 @@ import type { BoardSearch } from "~/router";
 import { persist } from "zustand/middleware";
 import type { PickResolution } from "~/components/task/CloseTaskDialog";
 import { togglePicked } from "~/components/board/boardSelection.logic";
+import {
+  DEFAULT_CARD_LAYOUT,
+  normalizeCardLayout,
+  sameCardLayout,
+  type CardLayout,
+} from "~/components/board/cardLayout.logic";
 import { toggleCell, toggleColumn, type CollapseState } from "~/components/board/columnCollapse.logic";
 import { defaultColumnSort, type ColumnSort, type ColumnSorts } from "~/components/board/columnSort.logic";
 import {
@@ -717,6 +723,30 @@ export const useNeedsYouFold = create<NeedsYouFoldState>()(
         open: (persisted as Partial<NeedsYouFoldState> | undefined)?.open === true,
       }),
       partialize: ({ open }) => ({ open }),
+    },
+  ),
+);
+
+/** What a task card shows and where, on every board: Settings › Appearance › Task card. */
+interface CardLayoutState {
+  layout: CardLayout;
+  setLayout: (layout: CardLayout) => void;
+}
+
+export const useCardLayout = create<CardLayoutState>()(
+  persist(
+    (set) => ({
+      layout: DEFAULT_CARD_LAYOUT,
+      setLayout: (layout) => set({ layout }),
+    }),
+    {
+      name: storageKey("card-layout"),
+      merge: (persisted, current) => ({
+        ...current,
+        layout: normalizeCardLayout((persisted as Partial<CardLayoutState> | undefined)?.layout),
+      }),
+      // The standard card isn't saved, so a later version's reaches whoever hasn't changed theirs.
+      partialize: ({ layout }) => ({ layout: sameCardLayout(layout, DEFAULT_CARD_LAYOUT) ? null : layout }),
     },
   ),
 );

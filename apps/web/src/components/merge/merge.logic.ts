@@ -47,3 +47,11 @@ export const mergeBusyWarning = (busy: string): string =>
 /** Label of the panel row's merge button. */
 export const mergeButtonLabel = (action: Exclude<PrMergeAction, "armed">): string =>
   action === "auto" ? "Enable auto-merge" : "Merge";
+
+/** The card's Merge, which is an icon. `number` says which PR it is of, on a task with several. */
+export const mergeChipLabel = (action: Exclude<PrMergeAction, "armed">, number?: number): string =>
+  number === undefined
+    ? mergeButtonLabel(action)
+    : action === "auto"
+      ? `Enable auto-merge for #${number}`
+      : `Merge #${number}`;
