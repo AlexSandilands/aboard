@@ -332,10 +332,8 @@ function ProjectStep() {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-foreground">{name}</span>
                     <span className="block text-xs text-muted-foreground">
-                      {added
-                        ? "Added already"
-                        : (repository ??
-                          (sail ? "No git repository, so Sail works in the folder itself, one task at a time" : "No git repository"))}
+                      {added ? "Added already" : (repository ?? "No git repository")}
+                      {sail && !repository ? ". Sail works in the folder itself, one task at a time" : ""}
                       {board && !added ? ` · On your ${board} board` : ""}
                     </span>
                   </span>

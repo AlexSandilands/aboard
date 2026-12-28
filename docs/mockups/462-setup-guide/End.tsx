@@ -3,18 +3,22 @@ import { ArrowRightIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { CommandSnippet, SettingsGroup, SettingsRow, StatusDot } from "~/components/settings/shell/settingsLayout";
 import { Button } from "~/components/ui/button";
+import { repositoryOf } from "./boards";
 import { missing, type Mock, openStep, setMock, stepsOf, useMock } from "./state";
 import { AGENTS, STEPS } from "./steps";
 
 /** What to paste first. Only Hands-off starts work, so only there is a flag any use. */
 const starts = ({ autos }: Mock) => autos.includes("Start planned tasks");
 
+/** A first project without git: Sail works in the folder itself, one task at a time, and there is no pull request. */
+const plain = ({ projects: [first] }: Mock) => first !== undefined && !repositoryOf(first);
+
 export const firstPrompt = (mock: Mock) =>
   mock.path !== "sail"
     ? "Add what we're working on to the board, with a plan, and keep it up to date as you go."
     : starts(mock)
       ? "Plan a task on the board with me: … Once I'm happy with the plan, flag it for Sail."
-      : "Plan a task on the board with me, then build it and open a pull request: …";
+      : `Plan a task on the board with me, then build it${plain(mock) ? "" : " and open a pull request"}: …`;
 
 export function End() {
   const mock = useMock();
@@ -63,16 +67,20 @@ export function End() {
                       {!project
                         ? " once you've added a project."
                         : starts(mock)
-                          ? `, and up to ${atOnce} ${atOnce === 1 ? "agent works" : "agents work"} at once.`
+                          ? plain(mock)
+                            ? `, and it does one task at a time in ${project}.`
+                            : `, and up to ${atOnce} ${atOnce === 1 ? "agent works" : "agents work"} at once.`
                           : "."}
                     </>
                   ) : starts(mock) ? (
                     project ? (
-                      `Sail starts it within a minute. It has up to ${atOnce} ${atOnce === 1 ? "agent" : "agents"} going at once.`
+                      plain(mock)
+                        ? `Sail starts it within a minute. It does one task at a time in ${project}, as that has no git repository.`
+                        : `Sail starts it within a minute. It has up to ${atOnce} ${atOnce === 1 ? "agent" : "agents"} going at once.`
                     ) : (
                       "Sail starts it once you've added its project."
                     )
-                  ) : autos.includes("Review PRs") ? (
+                  ) : autos.includes("Review PRs") && !plain(mock) ? (
                     `Your agent does the work, and Sail reviews its pull request${autos.includes("Fix PRs") ? " and fixes what it finds" : ""}.`
                   ) : (
                     "Your agent does the work itself, until Sail may start tasks."
