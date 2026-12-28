@@ -75,9 +75,10 @@ const originOf = (url: string | null): string | null => {
 /** The last line `connect` printed, which says why it didn't. */
 const lastLine = (output: string): string => output.split("\n").findLast(Boolean) ?? "The runner couldn't join.";
 
-const stopped = (error: string): DesktopThisComputer => ({
+const stopped = (error: string, instanceId: string | null): DesktopThisComputer => ({
   status: "stopped",
-  instanceId: null,
+  // Which of the machines it is stays known while its server restarts, which its page may be showing.
+  instanceId,
   name: null,
   board: null,
   notConnected: null,
@@ -118,7 +119,7 @@ export function createOwnRunner(deps: OwnRunnerDeps): OwnRunner {
 
   async function read(): Promise<DesktopThisComputer> {
     const asked = await connection();
-    return asked.ok ? ownRunnerView(asked.status, deps.instanceId()) : stopped(asked.error);
+    return asked.ok ? ownRunnerView(asked.status, deps.instanceId()) : stopped(asked.error, deps.instanceId());
   }
 
   async function join(cortexUrl: string, code: string): Promise<{ ok: true } | { ok: false; error: string }> {

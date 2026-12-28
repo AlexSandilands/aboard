@@ -37,6 +37,7 @@ import {
   SettingsRow,
 } from "../shell/settingsLayout";
 import { ConnectT3Dialog } from "./ConnectT3Dialog";
+import { KeepConnectedSection } from "./KeepConnectedSection";
 import { MachineTile } from "./look";
 import { foldersLine, osName, signedInLine, TAKES_WORK } from "./machines.logic";
 import { MachineStatus } from "./MachineStatus";
@@ -83,6 +84,7 @@ export function MachineDetail({
         <EditingControls>
           <MachineSettings machine={machine} several={several} here={here} />
         </EditingControls>
+        {here ? <KeepConnectedSection /> : null}
         <OnThisMachine machine={machine} server={server} onConnectT3={() => onConnectT3(true)} />
         {/* This computer's own runner is part of the server: it would join again as the server next starts. */}
         {machine.trust === "self" ? null : (
