@@ -1,5 +1,4 @@
 import type { TaskDetail } from "@repo/contracts";
-import { LEGACY_SECTION_ORDER } from "./sections.logic";
 
 /**
  * More-menu actions that can be pinned beside the title, in menu order. Submenus (move, close as)
@@ -26,44 +25,20 @@ export const DEFAULT_PINS: PinnableAction[] = ["jump"];
 
 /**
  * Upgrades the stored task panel prefs. Version 0 predates the jump action, so it gets it pinned like a new browser
- * does (it can be unpinned again). Versions before 2 had no say in the default section order, which then changed (#3):
- * a layout without a saved order keeps the old one, so only a first-time install gets the new default. Versions before 3
- * named the Sail and Logbook sections "autopilot" and "activity" (ADR 0024).
+ * does (it can be unpinned again). Versions before 4 laid out the sections of another panel: everyone starts with the
+ * page as it is by default, and without the side nav, which it doesn't need. The pins stay.
  */
 export function migrateTaskPanelPrefs(persisted: unknown, version: number): Record<string, unknown> {
-  const old = (typeof persisted === "object" && persisted !== null ? persisted : {}) as Record<string, unknown>;
-  let next = old;
+  const next = { ...(typeof persisted === "object" && persisted !== null ? persisted : {}) } as Record<string, unknown>;
   if (version < 1) {
-    const pins = Array.isArray(old.pinnedActions) ? old.pinnedActions : [];
-    next = { ...next, pinnedActions: normalizePins([...pins, "jump"]) };
+    const pins = Array.isArray(next.pinnedActions) ? next.pinnedActions : [];
+    next.pinnedActions = normalizePins([...pins, "jump"]);
   }
-  if (version < 2) {
-    const sections = asRecord(old.sections);
-    const hasOrder = Array.isArray(sections.order) && sections.order.length > 0;
-    if (!hasOrder) next = { ...next, sections: { ...sections, order: [...LEGACY_SECTION_ORDER] } };
+  if (version < 4) {
+    delete next.sections;
+    next.showSideNav = false;
   }
-  if (version < 3 && next.sections) next = { ...next, sections: renameSections(asRecord(next.sections)) };
   return next;
-}
-
-const asRecord = (value: unknown) =>
-  (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
-
-const RENAMED_SECTIONS: Record<string, string> = { autopilot: "sail", activity: "logbook" };
-
-/** A saved layout's section ids, in its lists (order, hidden) and as its keys (collapsed, columns). */
-function renameSections(sections: Record<string, unknown>): Record<string, unknown> {
-  const renamed = (id: unknown) => (typeof id === "string" ? (RENAMED_SECTIONS[id] ?? id) : id);
-  return Object.fromEntries(
-    Object.entries(sections).map(([name, value]) => [
-      name,
-      Array.isArray(value)
-        ? value.map(renamed)
-        : typeof value === "object" && value !== null
-          ? Object.fromEntries(Object.entries(value).map(([id, choice]) => [renamed(id), choice]))
-          : value,
-    ]),
-  );
 }
 
 /** Pinnable actions the More menu lists for this task. */

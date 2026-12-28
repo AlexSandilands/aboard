@@ -112,7 +112,7 @@ runner, on a made-up machine "Workstation" that never connects.
   minutes after the start, so look straight away.
 - `merging`: pull requests ready to merge in each way the server's Merge treats them: a plain one, one with an agent at
   work (the merge dialog warns), and one stuck on a conflict and a failing check (the Cortex offers to hand it to a
-  machine). And tasks flagged **merge it**, for why each isn't merging (under the chip in its Sail section).
+  machine). And tasks flagged for auto-merge, for why each isn't merging (under **Sail may merge it** in its Sail section).
 - `starting`: the showcase board with 19 planned tasks an agent flagged for Sail, waiting for the owner's yes in "Start
   these tasks?" (Needs attention): one changed after an earlier yes, two Sail may merge by itself, some on a made-up
   machine. Add `--pollers` for its notification, 30 seconds after the start.

@@ -1,6 +1,6 @@
 import { ChevronRightIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { SettingsGroup } from "~/components/settings/shell/settingsLayout";
+import { CardGroup } from "~/components/shared/CardGroup";
 import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 import { useNeedsYouFold, useSettingsNav } from "~/state/ui";
@@ -22,7 +22,7 @@ export function NeedsYouCard({ counts, children }: { counts: NeedsYouCounts; chi
   const shown = open || linked;
   const { problems, approvals, suggestions } = counts;
   return (
-    <SettingsGroup id={TARGET} className="scroll-mt-4 overflow-hidden">
+    <CardGroup id={TARGET} className="scroll-mt-4 overflow-hidden">
       <button
         type="button"
         aria-expanded={shown}
@@ -49,6 +49,6 @@ export function NeedsYouCard({ counts, children }: { counts: NeedsYouCounts; chi
         <span className="min-w-0 truncate text-xs text-muted-foreground">{needsYouLine(counts)}</span>
       </button>
       {shown ? children : null}
-    </SettingsGroup>
+    </CardGroup>
   );
 }

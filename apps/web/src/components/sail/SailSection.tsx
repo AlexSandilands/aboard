@@ -1,38 +1,44 @@
-import { canRetryRun, needsApproval, type AttentionReason, type SailRun, type TaskDetail } from "@repo/contracts";
-import { ChevronRightIcon, RotateCwIcon, XIcon } from "lucide-react";
-import { useId, useState } from "react";
-import { AttentionIcon } from "~/components/board/attention";
+import { canRetryRun, type SailRun, type TaskDetail } from "@repo/contracts";
+import {
+  CircleCheckIcon,
+  CircleDashedIcon,
+  CircleSlashIcon,
+  CircleXIcon,
+  ClockIcon,
+  RotateCwIcon,
+  ShieldAlertIcon,
+} from "lucide-react";
+import { Fragment, useId, useState, type ReactNode } from "react";
 import { isWebUrl } from "~/components/task/links.logic";
+import { ADD_ROW, IN_LINE, OneRow, PartHeading, type RowTone } from "~/components/shared/OneRow";
 import { SailFlags } from "~/components/task/SailFlags";
 import { TaskSection } from "~/components/task/TaskSection";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import { formatElapsedDurationLabel, formatRelativeTimeLabel } from "~/lib/timestampFormat";
-import { useDismissSailRun, useRetrySailRun } from "~/state/mutations";
+import { useRetrySailRun } from "~/state/mutations";
 import { useSailOverview, useSailRuns } from "~/state/queries";
-import { useDialogs, useTaskPanelPrefs } from "~/state/ui";
-import { FlagRetryButton } from "./FlagRetryButton";
+import { useTaskPanelPrefs } from "~/state/ui";
 import { gateNotice } from "./gate.logic";
+import { ShowWaitingButton } from "./ShowWaitingButton";
 import { pausedForRun } from "./health.logic";
 import { DetailLink, RunMachineBadge, SessionValue } from "./RunHistoryRow";
 import { threadLinkLabel } from "./runHistory.logic";
 import {
   automationTitle,
-  dismissableRun,
   formatCost,
   retryTitle,
   runStatusLabel,
   runStatusVariant,
-  summaryRun,
+  dismissableRun,
   visibleRuns,
 } from "./sail.logic";
 import { RunReviewerLabel } from "./RunReviewerLabel";
-import { EditingControls } from "~/components/layout/OfflineBanner";
 import { useReadOnly } from "~/state/connection";
 
 /**
- * The task's one Sail section: what Sail may do with it (SailFlags), the flag it put on the task, and
+ * The task's one Sail section: what Sail may do with it (SailFlags), its approval, and
  * the runs it has made, newest first: what it did, how it ran, where to follow it and what it cost. An epic has no
  * flags of its own, and neither does a task for a person, so their panels show the section only once Sail has
  * run on them (`sectionApplies`).
@@ -42,95 +48,63 @@ export function SailSection({ task }: { task: TaskDetail }) {
   const overview = useSailOverview().data;
   const automations = overview?.automations ?? [];
   const epic = task.kind === "epic";
-  // Newest first. The run Dismiss belongs to is what the card and the collapsed header point at, so it is shown first.
-  const { run: shown, flagged: shownFlagged } = summaryRun(runs, task.attention);
-  const flag = dismissableRun(runs, task.attention);
-  const flagged = task.attention.find((a) => a.kind === "sail");
+  const flagged = dismissableRun(runs, task.attention) !== null;
+  const notice = gateNotice(task);
+  const approved = notice && !notice.needed ? notice : null;
   return (
     <TaskSection
       title="Sail"
-      summary={
-        shown ? (
-          <Badge
-            variant={shownFlagged ? (flagged?.severity ?? "warning") : runStatusVariant(shown.status, shown.deferred)}
-            size="sm"
-            title={automationTitle(automations, shown.automation)}
+      summary={flagged ? "Needs attention" : notice?.needed ? "Needs approval" : null}
+      actions={
+        approved ? (
+          <span
+            className="flex items-center gap-1 pe-1.5 text-xs"
+            title={`${approved.text}, ${new Date(approved.at).toLocaleString()}`}
           >
-            {shownFlagged ? "Needs attention" : runStatusLabel(shown)}
-          </Badge>
-        ) : needsApproval(task) ? (
-          <Badge variant="warning" size="sm">
-            Needs approval
-          </Badge>
-        ) : undefined
+            <CircleCheckIcon aria-hidden className="size-3.5 text-success" />
+            Approved <time dateTime={approved.at}>{formatRelativeTimeLabel(approved.at)}</time>
+            <span className="sr-only">{approved.text}</span>
+          </span>
+        ) : null
       }
     >
-      <Approval task={task} />
-      {epic || task.manual ? null : (
-        <EditingControls>
-          <SailFlags task={task} />
-        </EditingControls>
-      )}
-      {flag && flagged ? <FlagNotice task={task} runId={flag.id} reason={flagged} /> : null}
+      {notice?.needed ? (
+        <OneRow icon={<ShieldAlertIcon />} tone="warning" name="Needs approval" detail={notice.text}>
+          {notice.listed ? <ShowWaitingButton /> : null}
+        </OneRow>
+      ) : null}
+      {epic || task.manual ? null : <SailFlags task={task} />}
       {runs.length === 0 ? null : (
-        // Keyed by task, so Show older starts closed on each task while the fold choice carries over.
         <RunList
           key={task.id}
           runs={runs}
+          first={epic || task.manual}
           attention={task.attention}
           title={(run) => automationTitle(automations, run.automation)}
           retryable={(run) => canRetryRun(run, runs) && !pausedForRun(overview?.autoPaused, run)}
         />
       )}
+      {(epic || task.manual) && runs.length === 0 ? <p className={cn(IN_LINE, "text-xs")}>No runs</p> : null}
     </TaskSection>
   );
 }
 
-/**
- * That the task needs approval and where it came from, or how it was approved. There is no button for it: turning Sail
- * on, moving it to Planned or starting it is what approves it. One Sail is already on for links to the window that lists
- * it with the others that wait (ADR 0053).
- */
-function Approval({ task }: { task: TaskDetail }) {
-  const notice = gateNotice(task);
-  if (!notice) return null;
-  if (!notice.needed) {
-    return (
-      <p className="px-1.5 pb-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-        {notice.text},{" "}
-        <time dateTime={notice.at} title={new Date(notice.at).toLocaleString()}>
-          {formatRelativeTimeLabel(notice.at)}
-        </time>
-        {notice.go && `. ${notice.go}`}
-      </p>
-    );
-  }
-  return (
-    <div className="mx-1.5 mb-1.5 flex min-w-0 flex-col items-start gap-1 rounded-md border border-warning/30 bg-warning/6 p-2 text-xs">
-      <Badge variant="warning" size="sm">
-        Needs approval
-      </Badge>
-      <p className="text-muted-foreground [overflow-wrap:anywhere]">{notice.text}</p>
-      {notice.listed ? (
-        <Button size="xs" variant="outline" onClick={() => useDialogs.getState().openStartTasks()}>
-          Show tasks waiting to start
-        </Button>
-      ) : null}
-    </div>
-  );
-}
+/** Web URLs and T3 Code deep links; a runner's thread URL is shown as a link only if it is one of those. */
+const isOpenable = (url: string) => isWebUrl(url) || url.startsWith("t3code://");
 
 /**
- * The runs under a "Runs · N" toggle that folds them away (for every task), and capped at the latest few until Show
- * older. Runs that need you, in flight or behind the flag, show either way.
+ * The runs under a "Runs" heading that folds them away (for every task), and capped at the latest few until Show older.
+ * Runs that need you, in flight or behind the flag, show either way.
  */
 function RunList({
   runs,
+  first,
   attention,
   title,
   retryable,
 }: {
   runs: SailRun[];
+  first: boolean;
   attention: TaskDetail["attention"];
   title: (run: SailRun) => string;
   retryable: (run: SailRun) => boolean;
@@ -140,133 +114,125 @@ function RunList({
   const [expanded, setExpanded] = useState(false);
   const listId = useId();
   const { shown, hiddenCount, olderCount } = visibleRuns(runs, attention, { folded, expanded });
-  const toggleLabel = expanded ? "Show fewer" : `Show ${hiddenCount} older`;
   return (
-    <div className="flex flex-col px-1.5">
-      <button
-        type="button"
-        aria-expanded={!folded}
-        aria-controls={listId}
-        title={folded ? "Show the runs" : "Fold the runs away; runs that need you still show"}
-        onClick={() => setFolded(!folded)}
-        className="flex h-6 w-fit cursor-pointer items-center gap-1 rounded-md px-1 text-2xs font-medium tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <ChevronRightIcon aria-hidden className={cn("size-3 shrink-0 transition-transform", !folded && "rotate-90")} />
-        Runs
-        <span className="tabular-nums text-muted-foreground/70">· {runs.length}</span>
-        {folded && hiddenCount > 0 ? (
-          <span className="normal-case tracking-normal text-muted-foreground/70">({hiddenCount} hidden)</span>
-        ) : null}
-      </button>
-      <ul id={listId} className="flex flex-col gap-1">
+    <>
+      <PartHeading
+        title="Runs"
+        count={runs.length}
+        first={first}
+        open={!folded}
+        onToggle={() => setFolded(!folded)}
+        controls={listId}
+        end={folded && hiddenCount > 0 && shown.length > 0 ? <span>{hiddenCount} folded away</span> : null}
+      />
+      <ul id={listId}>
         {shown.map((run) => (
-          <RunRow key={run.id} run={run} title={title(run)} retryable={retryable(run)} />
+          <li key={run.id}>
+            <RunRow run={run} title={title(run)} retryable={retryable(run)} />
+          </li>
         ))}
       </ul>
       {!folded && olderCount > 0 ? (
-        <Button
-          size="xs"
-          variant="ghost"
-          className="w-fit text-muted-foreground"
-          aria-controls={listId}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {toggleLabel}
-        </Button>
+        <button type="button" aria-controls={listId} onClick={() => setExpanded(!expanded)} className={ADD_ROW}>
+          <span className="col-start-2 text-xs">{expanded ? "Show fewer" : `Show ${hiddenCount} older`}</span>
+        </button>
       ) : null}
-    </div>
+    </>
   );
 }
 
-/**
- * The flag Sail put on the task, with Retry when its run can be tried again (as on the flag at the top of the
- * panel) and a Dismiss for when the user has dealt with it. Unlike Retry, Dismiss redoes nothing: the run stays as it
- * was, so it can't repeat an action that already took effect.
- */
-function FlagNotice({ task, runId, reason }: { task: TaskDetail; runId: string; reason: AttentionReason }) {
-  const { mutate: dismiss } = useDismissSailRun(task.id);
-  const readOnly = useReadOnly();
-  return (
-    <div className="mx-1.5 mb-1.5 flex min-w-0 items-start gap-2 rounded-md border border-border/60 bg-card/40 p-2 text-xs">
-      <AttentionIcon severity={reason.severity} className="mt-0.5" />
-      <span className="min-w-0 flex-1 text-muted-foreground [overflow-wrap:anywhere]">{reason.message}</span>
-      <FlagRetryButton task={task} />
-      <Button
-        size="xs"
-        variant="outline"
-        disabled={readOnly}
-        title="Clear this flag without retrying: nothing is redone"
-        onClick={() => dismiss(runId)}
-      >
-        <XIcon />
-        Dismiss
-      </Button>
-    </div>
-  );
+function runLook(run: SailRun): { icon: ReactNode; tone: RowTone } {
+  switch (runStatusVariant(run.status, run.deferred)) {
+    case "error":
+      return { icon: <CircleXIcon />, tone: "error" };
+    case "success":
+      return { icon: <CircleCheckIcon />, tone: "success" };
+    case "warning":
+      return { icon: <ClockIcon />, tone: "warning" };
+    case "info":
+      return run.status === "running"
+        ? { icon: <Spinner size="sm" />, tone: "info" }
+        : { icon: <CircleDashedIcon />, tone: "info" };
+    default:
+      return { icon: <CircleSlashIcon />, tone: "muted" };
+  }
 }
 
-/** Web URLs and T3 Code deep links; a runner's thread URL is shown as a link only if it is one of those. */
-const isOpenable = (url: string) => isWebUrl(url) || url.startsWith("t3code://");
-
+/** One run. What the row leaves out (cost, session, output) opens under it. */
 function RunRow({ run, title, retryable }: { run: SailRun; title: string; retryable: boolean }) {
-  const cost = formatCost(run.costUsd);
-  const at = run.finishedAt ?? run.startedAt ?? run.createdAt;
-  return (
-    <li className="flex flex-col gap-0.5 rounded-md px-1 py-1">
-      <div className="flex min-w-0 items-center gap-1.5 text-xs">
-        <Badge variant={runStatusVariant(run.status, run.deferred)} size="sm">
-          {runStatusLabel(run)}
-        </Badge>
-        <span className="min-w-0 truncate font-medium text-foreground/90">{title}</span>
-        <RunReviewerLabel run={run} />
-        <RunMachineBadge run={run} />
-        <span className="ms-auto shrink-0 tabular-nums text-secondary-label" title={new Date(at).toLocaleString()}>
-          {formatElapsedDurationLabel(at)}
-        </span>
-        {/* What you can do sits on the header line, as in Runs; what it can open is a link on the line below. */}
-        {retryable ? <RetryButton runId={run.id} title={retryTitle(run)} /> : null}
-      </div>
-      {run.summary ? <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{run.summary}</p> : null}
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-2xs text-muted-foreground">
-        {run.runner ? <span>{run.runner}</span> : null}
-        {run.threadUrl && isOpenable(run.threadUrl) ? (
-          <DetailLink href={run.threadUrl} label={threadLinkLabel(run.threadUrl)} />
-        ) : null}
-        {run.sessionId ? <SessionValue sessionId={run.sessionId} /> : null}
-        {cost ? <span className="tabular-nums">{cost}</span> : null}
-        {run.exitCode !== null ? <span className="tabular-nums">exit {run.exitCode}</span> : null}
-      </div>
-      {run.error ? <p className="text-xs text-destructive-foreground [overflow-wrap:anywhere]">{run.error}</p> : null}
-      {run.detail ? (
-        <details className="text-2xs text-muted-foreground">
-          <summary className="w-fit cursor-pointer rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-            {run.dryRun ? "What it would run" : "Output"}
-          </summary>
-          <pre className="mt-1 max-h-48 overflow-auto rounded-md bg-muted/60 px-2 py-1.5 font-mono whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground/85">
-            {run.detail}
-          </pre>
-        </details>
-      ) : null}
-    </li>
-  );
-}
-
-/** Frees the run's work for the engine's next pass, which acts again if there is still work to do. */
-function RetryButton({ runId, title }: { runId: string; title: string }) {
   const retry = useRetrySailRun();
   const readOnly = useReadOnly();
+  const [open, setOpen] = useState(false);
+  const at = run.finishedAt ?? run.startedAt ?? run.createdAt;
+  const cost = formatCost(run.costUsd);
+  const label = runStatusLabel(run);
+  // Done and Failed are what the icon says; any other state is said in words too.
+  const plain = label === "Done" || label === "Failed";
+  const facts: Array<[string, ReactNode]> = [["Status", label]];
+  if (run.error && run.summary) facts.push(["Doing", run.summary]);
+  if (run.runner) facts.push(["Runner", run.runner]);
+  if (cost) facts.push(["Cost", cost]);
+  if (run.exitCode !== null) facts.push(["Exit code", run.exitCode]);
+  if (run.sessionId) facts.push(["Session", <SessionValue key="session" sessionId={run.sessionId} />]);
+  if (run.threadUrl && isOpenable(run.threadUrl))
+    facts.push(["Thread", <DetailLink key="thread" href={run.threadUrl} label={threadLinkLabel(run.threadUrl)} />]);
+  facts.push(["When", new Date(at).toLocaleString()]);
   return (
-    <Button
-      size="xs"
-      variant="ghost"
-      className="-my-0.5 shrink-0"
-      busy={retry.isPending}
-      disabled={readOnly}
-      title={title}
-      onClick={() => retry.mutate(runId)}
+    <OneRow
+      {...runLook(run)}
+      name={
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="sr-only">{label}: </span>
+          {title}
+          <RunReviewerLabel run={run} />
+          <RunMachineBadge run={run} />
+        </span>
+      }
+      detail={run.error ?? [plain ? null : label, run.summary].filter(Boolean).join(" · ")}
+      detailTone={run.error ? "error" : "muted"}
+      expanded={open}
+      target={{ onClick: () => setOpen(!open) }}
+      end={
+        <>
+          {retryable ? (
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={`Retry ${title}`}
+              busy={retry.isPending}
+              disabled={readOnly}
+              title={retryTitle(run)}
+              onClick={() => retry.mutate(run.id)}
+            >
+              <RotateCwIcon />
+            </Button>
+          ) : null}
+          <span className="tabular-nums" title={new Date(at).toLocaleString()}>
+            {formatElapsedDurationLabel(at)}
+          </span>
+        </>
+      }
     >
-      <RotateCwIcon />
-      Retry
-    </Button>
+      {open ? (
+        <div className="space-y-2 pt-0.5 text-xs text-muted-foreground">
+          <dl className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-1">
+            {facts.map(([term, value]) => (
+              <Fragment key={term}>
+                <dt>{term}</dt>
+                <dd className="text-foreground/85 wrap-anywhere">{value}</dd>
+              </Fragment>
+            ))}
+          </dl>
+          {run.detail ? (
+            <pre
+              aria-label={run.dryRun ? "What it would run" : "Output"}
+              className="max-h-48 overflow-auto rounded-md bg-muted/60 px-2 py-1.5 font-mono whitespace-pre-wrap wrap-anywhere text-foreground/85"
+            >
+              {run.detail}
+            </pre>
+          ) : null}
+        </div>
+      ) : null}
+    </OneRow>
   );
 }

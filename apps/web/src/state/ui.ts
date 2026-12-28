@@ -30,15 +30,20 @@ import {
   type StageBannerChoice,
 } from "~/components/stage/stageBanner.logic";
 import {
-  moveSection,
-  moveSectionToColumn,
+  foldedByDefault,
+  isFolded,
+  moveBlock,
+  moveBlockToColumn,
+  moveRow,
+  moveRowToGroup,
   normalizeSectionLayout,
-  SECTION_IDS,
-  type SectionColumn,
-  type SectionId,
+  type BlockId,
+  type GroupId,
+  type PartId,
+  type RowId,
   type SectionLayout,
-  withCollapseChoice,
-} from "~/components/task/sections.logic";
+} from "~/components/task/pageLayout.logic";
+import { SECTION_IDS, type SectionColumn, type SectionId } from "~/components/task/sections.logic";
 import {
   DEFAULT_PINS,
   migrateTaskPanelPrefs,
@@ -221,7 +226,7 @@ interface TaskPanelPrefsState {
   /** More-menu actions pinned beside the title. Stored values are re-validated by normalizePins. */
   pinnedActions: PinnableAction[];
   togglePinnedAction: (id: PinnableAction) => void;
-  /** Section order, hidden sections, collapse choices and window columns. Read through useSectionLayout, which re-validates them. */
+  /** The page's order, groups, hidden parts, folding and window columns. Read through useSectionLayout, which re-validates them. */
   sections: Partial<SectionLayout>;
   /**
    * Collapsed sections the side nav opened by jumping to them, for as long as the task stays open. Not persisted: the
@@ -230,17 +235,17 @@ interface TaskPanelPrefsState {
   openedForVisit: SectionId[];
   openForVisit: (id: SectionId) => void;
   endVisit: () => void;
-  /**
-   * The section's header: opens or collapses it. `byDefault` is whether it is collapsed without a saved choice;
-   * choosing that default clears the choice, so the smart default applies again. Collapsing one a jump opened only
-   * takes the jump back.
-   */
-  toggleSection: (id: SectionId, byDefault: boolean) => void;
+  /** The section's header: opens or folds it. Folding one a jump opened only takes the jump back. */
+  toggleSection: (id: SectionId) => void;
   setAllSectionsCollapsed: (collapsed: boolean) => void;
-  moveSection: (id: SectionId, overId: SectionId) => void;
-  /** Puts a section in the task window's other column, at `overId`'s place or after the column's last section. */
-  moveSectionToColumn: (id: SectionId, column: SectionColumn, overId?: SectionId) => void;
-  setSectionHidden: (id: SectionId, hidden: boolean) => void;
+  moveBlock: (id: BlockId, over: BlockId) => void;
+  /** Puts a block in the task window's other column, at `over`'s place or after the column's last block. */
+  moveBlockToColumn: (id: BlockId, column: SectionColumn, over?: BlockId) => void;
+  moveRow: (id: RowId, over: RowId) => void;
+  moveRowToGroup: (id: RowId, group: GroupId, over?: RowId) => void;
+  /** Puts back the order, groups and columns of `layout`: a drag that was cancelled. */
+  restoreSections: (layout: SectionLayout) => void;
+  setPartHidden: (id: PartId, hidden: boolean) => void;
   showAllSections: () => void;
   resetSections: () => void;
   /** The Sail section's run list folded to the runs that need you, on every task. */
@@ -267,39 +272,43 @@ export const useTaskPanelPrefs = create<TaskPanelPrefsState>()(
         openForVisit: (id) =>
           set((s) => (s.openedForVisit.includes(id) ? s : { openedForVisit: [...s.openedForVisit, id] })),
         endVisit: () => set((s) => (s.openedForVisit.length ? { openedForVisit: [] } : s)),
-        toggleSection: (id, byDefault) =>
+        toggleSection: (id) =>
           set((s) => {
             const layout = normalizeSectionLayout(s.sections);
-            const collapsed = layout.collapsed[id] ?? byDefault;
+            const folded = isFolded(layout, id);
             const opened = s.openedForVisit.includes(id);
             const openedForVisit = opened ? s.openedForVisit.filter((o) => o !== id) : s.openedForVisit;
-            if (opened && collapsed) return { openedForVisit };
-            return {
-              openedForVisit,
-              sections: { ...layout, collapsed: withCollapseChoice(layout.collapsed, id, !collapsed, byDefault) },
-            };
+            if (opened && folded) return { openedForVisit };
+            const collapsed = { ...layout.collapsed };
+            // Going back to the default clears the choice, so a later change to the default still reaches it.
+            if (!folded === foldedByDefault(id)) delete collapsed[id];
+            else collapsed[id] = !folded;
+            return { openedForVisit, sections: { ...layout, collapsed } };
           }),
         setAllSectionsCollapsed: (collapsed) => {
           set({ openedForVisit: [] });
           updateSections(() => ({ collapsed: Object.fromEntries(SECTION_IDS.map((id) => [id, collapsed])) }));
         },
-        moveSection: (id, overId) => updateSections((l) => ({ order: moveSection(l.order, id, overId) })),
-        moveSectionToColumn: (id, column, overId) => updateSections((l) => moveSectionToColumn(l, id, column, overId)),
-        setSectionHidden: (id, hidden) =>
+        moveBlock: (id, over) => updateSections((l) => moveBlock(l, id, over)),
+        moveBlockToColumn: (id, column, over) => updateSections((l) => moveBlockToColumn(l, id, column, over)),
+        moveRow: (id, over) => updateSections((l) => moveRow(l, id, over)),
+        moveRowToGroup: (id, group, over) => updateSections((l) => moveRowToGroup(l, id, group, over)),
+        restoreSections: ({ blocks, columns, rows }) => updateSections(() => ({ blocks, columns, rows })),
+        setPartHidden: (id, hidden) =>
           updateSections((l) => ({ hidden: hidden ? [...l.hidden, id] : l.hidden.filter((h) => h !== id) })),
         showAllSections: () => updateSections(() => ({ hidden: [] })),
         resetSections: () => set({ sections: {}, openedForVisit: [] }),
         runsFolded: false,
         setRunsFolded: (runsFolded) => set({ runsFolded }),
-        showSideNav: true,
+        showSideNav: false,
         setShowSideNav: (showSideNav) => set({ showSideNav }),
       };
     },
     {
       name: storageKey("task-panel"),
-      version: 3,
+      version: 4,
       migrate: migrateTaskPanelPrefs,
-      // A store saved before runsFolded or showSideNav existed merges over the defaults: unfolded, and shown.
+      // A store saved before runsFolded existed merges over the defaults: unfolded.
       partialize: ({ pinnedActions, sections, runsFolded, showSideNav }) => ({
         pinnedActions,
         sections,
@@ -311,9 +320,11 @@ export const useTaskPanelPrefs = create<TaskPanelPrefsState>()(
 );
 
 /** The validated section layout. Memoised on the stored object so selectors stay referentially stable. */
+const NO_LAYOUT = {};
 const layoutCache = new WeakMap<object, SectionLayout>();
 export function useSectionLayout(): SectionLayout {
-  const stored = useTaskPanelPrefs((s) => s.sections);
+  // A damaged save can hold anything here.
+  const stored = useTaskPanelPrefs((s) => (s.sections && typeof s.sections === "object" ? s.sections : NO_LAYOUT));
   let layout = layoutCache.get(stored);
   if (!layout) {
     layout = normalizeSectionLayout(stored);

@@ -200,7 +200,7 @@ Not imported: closed issues, the due date, and anything added to the milestone l
 
 ### Progress
 
-The panel's import callout shows "Importing the epic's tasks: 12 of 30" while any child import is pending
+The panel's import row, in Now, shows "Importing the epic's tasks: 12 of 30" while any child import is pending
 (`epicImportProgress`). The board needs nothing new: the epic's `task.upserted` carries `kind: "epic"`, so the card
 becomes a band, and each child's upsert puts it in the band.
 
@@ -245,12 +245,11 @@ instructions are the user's own configuration, fenced the same way and described
 `task_imports` holds one row per imported task: `pending`, `failed` (with the reason) or `done`. It stays
 after success so the task still says where it came from.
 
-- **Pending.** The card and the panel header show "Importing on engine" once it is sent to a machine (before that,
-  "Fetching details…"), or "Waiting for a machine" while none can read a ticket, and the panel a callout with the
-  reason. `get_task` says the same. A run is
+- **Pending.** The card and a row in the panel's Now show "Importing on engine" once it is sent to a machine (before that,
+  "Fetching details…"), or "Waiting for a machine" while none can read a ticket; the row has the reason too. `get_task` says the same. A run is
   counted when it starts (`claim`), so an import interrupted by restarts is picked up again at startup
   (`resumeImports`, whether or not the pollers run) and gives up after three runs. One left pending with
-  nothing running it (its task was archived over a restart) can be started again with the callout's Retry,
+  nothing running it (its task was archived over a restart) can be started again with the row's Retry,
   which a running import ignores.
 - **Failed.** The card shows the warning icon, from the `import_failed` attention reason, which also lists
   the task under "Needs attention". The panel says why and has **Retry** (`POST /api/tasks/:id/import/retry`,
@@ -356,6 +355,6 @@ over as that model on Claude Code; an install that never saved one now runs the 
 | `apps/server/src/db/migrations/095_import_machine.sql` | `machine_name` and `waiting` on `task_imports`              |
 | `apps/server/src/db/migrations/099_import_machine_id.sql` | `machine_id` on `task_imports`                          |
 | `apps/web/src/components/command/palette.logic.ts` | `issueImportRow`                                                |
-| `apps/web/src/components/task/ImportCallout.tsx`   | Pending and failed states in the panel; an epic's progress      |
+| `apps/web/src/components/task/useTaskStates.tsx`   | Pending and failed states in the panel; an epic's progress      |
 | `apps/web/src/components/settings/issueImport.logic.ts` | `parseToolList`, a ticket system's import tools as typed     |
 | `apps/web/src/components/settings/IssueImportSection.tsx` | Settings → Source control & issues → Importing issues                       |

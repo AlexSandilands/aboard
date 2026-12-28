@@ -86,7 +86,6 @@ describe("describeEvent", () => {
     const passedOn = event("approved", { how: "passed_on", agent: "Claude Code", machine: "shuttle" });
     expect(describeEvent(passedOn, ctx)).toMatchObject({
       text: "approved this with your yes, passed on by Claude Code on shuttle",
-      whole: true,
     });
     expect(text("approval_cancelled")).toBe("changed this, so approve it again");
     expect(text("approved", { how: "sail" })).toBe("approved this by turning Sail on");

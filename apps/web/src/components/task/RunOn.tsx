@@ -31,9 +31,9 @@ import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, Me
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
-import { useCheckMachine, useMachineProjects, useFleet, useProjectCheckouts } from "~/state/fleet";
+import { useMachineProjects, useFleet, useProjectCheckouts } from "~/state/fleet";
 import { useHandOver, usePullBack, useReassign, useSetRunOn } from "~/state/mutations";
-import { useConnection, useReadOnly } from "~/state/connection";
+import { useReadOnly } from "~/state/connection";
 import { useBoardProject, useMachinePickPreview, useTaskActiveRun } from "~/state/queries";
 import {
   anyMachineNeed,
@@ -70,7 +70,6 @@ import {
   stripShowsMachine,
   machineNumberParts,
   withFolder,
-  offlineCallout,
   type Placement,
   type RunOnMenuOpened,
   type RunOnOption,
@@ -80,7 +79,7 @@ import { useSeveralMachines } from "./SeveralMachinesDialog";
 import { useNow } from "~/hooks/useNow";
 
 // Where a task runs (docs/features/fleet.md#choosing-the-machine): the chip in the task panel's header,
-// the control in the hand-off window, the card's number and the callout for a machine that can't be reached.
+// the control in the hand-off window and the card's number.
 
 type RunOnTask = Pick<
   TaskSummary,
@@ -256,32 +255,17 @@ export function useMachineNeed(task: RunOnTask) {
   );
 }
 
-/** In the panel of a Planned task: it needs a machine chosen, or waits for the one it runs on. */
-export function MachineNeedCallout({ task }: { task: RunOnTask & Pick<TaskSummary, "attention"> }) {
-  const need = useMachineNeed(task);
-  // A task with no machine says so on its card and the Run on chip; nothing more to say here.
-  if (!need || need.kind === "choose") return null;
-  const Icon = ClockIcon;
-  return (
-    <div className="shrink-0 px-3 pt-2">
-      <div
-        role="status"
-        className="flex items-start gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs leading-relaxed text-foreground/85"
-      >
-        <Icon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-        <p>
-          <span className="font-medium text-foreground">{need.title}.</span> {need.detail}
-        </p>
-      </div>
-    </div>
-  );
-}
-
 /**
- * On a stuck PR's flag (stuckPrHandOver): Hand to the machine the task is set to run on, or a pick of the ones that
+ * On a stuck PR's row (stuckPrHandOver): Hand to the machine the task is set to run on, or a pick of the ones that
  * can take it. Only when the user asks: the server never hands a task over for this by itself.
  */
-export function StuckHandOverButton({ task }: { task: RunOnTask & Pick<TaskSummary, "id" | "attention" | "gate"> }) {
+export function StuckHandOverButton({
+  task,
+  className,
+}: {
+  task: RunOnTask & Pick<TaskSummary, "id" | "attention" | "gate">;
+  className?: string;
+}) {
   const fleet = useFleet().data;
   const project = useBoardProject(task.projectId);
   const handOver = useHandOver(task.id);
@@ -293,14 +277,23 @@ export function StuckHandOverButton({ task }: { task: RunOnTask & Pick<TaskSumma
   const [machine] = machines;
   if (machine && machines.length === 1) {
     return (
-      <Button size="xs" variant="outline" title={title} busy={handOver.isPending} onClick={() => give(machine.id)}>
+      <Button
+        size="xs"
+        variant="outline"
+        className={className}
+        title={title}
+        busy={handOver.isPending}
+        onClick={() => give(machine.id)}
+      >
         Hand to {machine.name}
       </Button>
     );
   }
   return (
     <Menu>
-      <MenuTrigger render={<Button size="xs" variant="outline" title={title} busy={handOver.isPending} />}>
+      <MenuTrigger
+        render={<Button size="xs" variant="outline" className={className} title={title} busy={handOver.isPending} />}
+      >
         Hand to a machine
       </MenuTrigger>
       <MenuPopup align="end">
@@ -316,19 +309,15 @@ export function StuckHandOverButton({ task }: { task: RunOnTask & Pick<TaskSumma
 }
 
 /**
- * While the task waits for a machine it moved from, which may still start it (fleet.md#the-start-lease): one line,
+ * On a card while the task waits for a machine it moved from, which may still start it (fleet.md#the-start-lease): one line,
  * gone once that machine answers (the board says so) or its time runs out (this clock does).
  */
-export function MovingLine({ task, className }: { task: Pick<TaskSummary, "hold" | "moving">; className?: string }) {
+export function MovingLine({ task }: { task: Pick<TaskSummary, "hold" | "moving"> }) {
   const now = useNow(15_000, Boolean(task.moving));
   const text = movingText(task, now.getTime());
   if (!text) return null;
   return (
-    <p
-      role="status"
-      title={text}
-      className={cn("flex min-w-0 items-center gap-1 text-2xs text-muted-foreground", className)}
-    >
+    <p role="status" title={text} className="flex min-w-0 items-center gap-1 text-2xs text-muted-foreground">
       <ClockIcon aria-hidden className="size-3 shrink-0" />
       <span className="truncate">{text}</span>
     </p>
@@ -459,10 +448,10 @@ export function RunOnChip({ task }: { task: RunOnTask }) {
     return (
       <span
         title={placementTitle(placement) ?? undefined}
-        className="inline-flex h-6 shrink-0 items-center gap-1 px-1 text-xs text-muted-foreground [&_svg]:size-3.5 [&_svg]:shrink-0"
+        className="inline-flex h-6 min-w-0 items-center gap-1 px-1 text-xs text-muted-foreground [&_svg]:size-3.5 [&_svg]:shrink-0"
       >
         <HistoryIcon aria-hidden />
-        {ranLabel(placement)}
+        <span className="truncate">{ranLabel(placement)}</span>
       </span>
     );
   }
@@ -812,7 +801,8 @@ export function EpicRunOnChip({ task }: { task: RunOnTask }) {
         }
       >
         <Icon className="text-muted-foreground" />
-        <span className="max-w-44 min-w-0 truncate">
+        {/* Beside the other buttons of an epic there is no room for a word in the narrowest panel. */}
+        <span className="max-w-44 min-w-0 truncate @max-[26rem]/bar:hidden">
           <span className="max-sm:hidden">{chip.full}</span>
           <span className="sm:hidden">{chip.short}</span>
         </span>
@@ -877,33 +867,6 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
       {rest}
       <span className="sr-only">{placementTitle(placement)}</span>
     </span>
-  );
-}
-
-/** In the task panel while the machine holding the task can't be reached: what that means, and Try now. */
-export function MachineOfflineCallout({ placement }: { placement: Placement }) {
-  const check = useCheckMachine();
-  const archived = useConnection((state) => state.archived);
-  if (placement.state !== "held" || !placement.offline || !placement.machine) return null;
-  const { machineName, machine } = placement;
-  const { text, retry } = offlineCallout(placement, { archived });
-  return (
-    <div
-      role="status"
-      className="space-y-1.5 rounded-lg bg-muted/60 px-3 py-2 text-xs leading-relaxed text-foreground/85"
-    >
-      <p>
-        <span className="font-medium text-foreground">
-          {machineName} {sinceText(machine.lastSeenAt)}.
-        </span>{" "}
-        {text}
-      </p>
-      {retry ? (
-        <Button variant="outline" size="xs" busy={check.isPending} onClick={() => check.mutate(machine.id)}>
-          Try now
-        </Button>
-      ) : null}
-    </div>
   );
 }
 

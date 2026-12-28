@@ -3,7 +3,7 @@ import { Badge } from "~/components/ui/badge";
 import { reviewBadgeVariant } from "./review.logic";
 
 /** Describes the badge for its tooltip: the label alone hides how many rounds it took. */
-function reviewTitle(summary: TaskReviewSummary): string {
+export function reviewTitle(summary: TaskReviewSummary): string {
   const open = Object.entries(summary.open)
     .filter(([, n]) => n > 0)
     .map(([severity, n]) => `${n} ${severity}`);

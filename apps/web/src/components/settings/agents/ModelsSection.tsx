@@ -55,13 +55,8 @@ import {
   type TierChange,
   type TierProvider,
 } from "../modelTiers.logic";
-import {
-  SETTINGS_PICKER_WIDTH,
-  SettingsLink,
-  SettingsRow,
-  SettingsSectionHeader,
-  SettingsSubsection,
-} from "../shell/settingsLayout";
+import { CardHeading } from "~/components/shared/CardGroup";
+import { SETTINGS_PICKER_WIDTH, SettingsLink, SettingsRow, SettingsSubsection } from "../shell/settingsLayout";
 import {
   modelItemOfTarget,
   modelSummary,
@@ -168,7 +163,7 @@ export function ModelsSection({ settings }: { settings: ModelsSettings }) {
   return (
     <SettingsSubsection id="agents.models">
       <section className="space-y-2.5">
-        <SettingsSectionHeader
+        <CardHeading
           title="Models"
           headerAction={
             anyCli ? (

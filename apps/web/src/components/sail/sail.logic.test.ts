@@ -23,11 +23,9 @@ import {
   pillState,
   pillTooltip,
   projectActiveRuns,
-  runsSummary,
   runStatusLabel,
   scheduledAgentRuns,
   scheduledAnswerOf,
-  summaryRun,
   taskActiveRun,
   taskActiveRuns,
   withConfigValue,
@@ -275,17 +273,6 @@ describe("runs", () => {
     expect(automationTitle([], "fix_pr_findings")).toBe("Fix PR findings");
     expect(automationTitle([], "gone_away")).toBe("Gone away");
   });
-
-  it("summarizes a task's runs", () => {
-    expect(runsSummary([])).toBe("No runs");
-    expect(runsSummary([{ status: "succeeded", needsAttention: false }])).toBe("1 run");
-    expect(
-      runsSummary([
-        { status: "running", needsAttention: false },
-        { status: "failed", needsAttention: true },
-      ]),
-    ).toBe("2 runs · 1 running · 1 needs attention");
-  });
 });
 
 describe("dismissableRun", () => {
@@ -401,35 +388,6 @@ describe("retryTitle", () => {
     expect(retryTitle(review(null))).toBe(generic);
     expect(retryTitle(review({ retry: true }))).toBe(generic);
     expect(retryTitle({ automation: "fix_prs", dedupeKey: "fix:pr:l1:abc", output: null })).toBe(generic);
-  });
-});
-
-describe("summaryRun", () => {
-  const flaggedRun = (id: string, patch: Partial<SailRun> = {}) => ({
-    id,
-    needsAttention: true,
-    dismissedAt: null,
-    dryRun: false,
-    ...patch,
-  });
-  const plain = (id: string) => flaggedRun(id, { needsAttention: false });
-  const flagged = [{ kind: "sail" }];
-
-  it("shows the run the Dismiss belongs to as flagged, ahead of a newer one", () => {
-    const shown = summaryRun([plain("newest"), flaggedRun("old")], flagged);
-    expect(shown.run?.id).toBe("old");
-    expect(shown.flagged).toBe(true);
-  });
-
-  it("falls back to the newest run when the task no longer carries the flag", () => {
-    const shown = summaryRun([plain("newest"), flaggedRun("stale")], []);
-    expect(shown.run?.id).toBe("newest");
-    expect(shown.flagged).toBe(false);
-  });
-
-  it("does not flag a dry or dismissed run, which has no Dismiss", () => {
-    const runs = [flaggedRun("dry", { dryRun: true }), flaggedRun("done", { dismissedAt: "2026-10-18T00:00:00.000Z" })];
-    expect(summaryRun(runs, flagged)).toEqual({ run: runs[0], flagged: false });
   });
 });
 
