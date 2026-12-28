@@ -10,6 +10,7 @@ import { cardLinks } from "~/components/board/cardLinks.logic";
 import { linkHandlers, PrStatusChip } from "~/components/board/CardLinks";
 import { blockedLabel } from "~/components/board/dependencies.logic";
 import { DueChip } from "~/components/board/TaskCard";
+import { Elapsed } from "~/components/board/Elapsed";
 import { TaskSegments } from "~/components/board/TaskProgress";
 import { LabelChip } from "~/components/labels/LabelChip";
 import { EditingControls } from "~/components/layout/OfflineBanner";
@@ -21,7 +22,6 @@ import { placementOf } from "~/components/task/runOn.logic";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
-import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useFleet } from "~/state/fleet";
 import { useBoardPick, useDialogs } from "~/state/ui";
@@ -79,44 +79,47 @@ export const PhoneCard = memo(function PhoneCard({ task, showProject, showStatus
           picked && "bg-primary/8 ring-2 ring-primary/70 ring-inset",
         )}
       >
-        <div className="flex h-6 min-w-0 items-center gap-1.5 pe-9 text-[13px]">
-          {showStatus ? <Status task={task} /> : null}
-          <MachineNumber task={task} placement={placementOf(task, project, machines)} />
-          <PriorityStar task={task} />
-          <Lock task={task} />
-          {task.parent && !inEpicView ? (
-            <span title={`In the epic ${task.parent.title}`} className="flex shrink-0 text-muted-foreground">
-              <GroupIcon aria-hidden className="size-3.5" />
-              <span className="sr-only">In the epic {task.parent.title}</span>
-            </span>
-          ) : null}
-          {showProject && project ? (
-            <span className="flex min-w-0 shrink items-center gap-1 text-xs">
-              <ProjectFavicon title={project.title} icon={project.icon} className="size-3.5 shrink-0" />
-              <span className="truncate">{project.title}</span>
-            </span>
-          ) : null}
-          {task.manual ? (
-            <Badge variant="outline" size="sm">
-              Manual
-            </Badge>
-          ) : null}
-          {task.archivedAt ? (
-            <Badge variant="secondary" size="sm">
-              Archived
-            </Badge>
-          ) : null}
-          {task.labels.slice(0, labelLimit(showProject)).map((label) => (
-            <LabelChip key={label} label={label} colors={labelColors} className="max-w-24 min-w-0 shrink" />
-          ))}
-          {pr ? <PrStatusChip link={pr} /> : null}
-          {fetching ? (
-            <span title={fetching} className="flex shrink-0 text-muted-foreground">
-              <Spinner size="xs" />
-              <span className="sr-only">{fetching}</span>
-            </span>
-          ) : null}
-          <span className="ms-auto flex shrink-0 items-center gap-1.5">
+        {/* What doesn't fit goes on a line below: the ⋯ button's corner stays free. */}
+        <div className="flex min-w-0 items-start gap-1.5 pe-9 text-[13px]">
+          <div className="flex min-h-6 min-w-0 flex-1 flex-wrap content-center items-center gap-x-1.5 gap-y-1 py-0.5">
+            {showStatus ? <Status task={task} /> : null}
+            <MachineNumber task={task} placement={placementOf(task, project, machines)} />
+            <PriorityStar task={task} />
+            <Lock task={task} />
+            {task.parent && !inEpicView ? (
+              <span title={`In the epic ${task.parent.title}`} className="flex shrink-0 text-muted-foreground">
+                <GroupIcon aria-hidden className="size-3.5" />
+                <span className="sr-only">In the epic {task.parent.title}</span>
+              </span>
+            ) : null}
+            {showProject && project ? (
+              <span className="flex max-w-36 min-w-0 shrink items-center gap-1 text-xs">
+                <ProjectFavicon title={project.title} icon={project.icon} className="size-3.5 shrink-0" />
+                <span className="truncate">{project.title}</span>
+              </span>
+            ) : null}
+            {task.manual ? (
+              <Badge variant="outline" size="sm">
+                Manual
+              </Badge>
+            ) : null}
+            {task.archivedAt ? (
+              <Badge variant="secondary" size="sm">
+                Archived
+              </Badge>
+            ) : null}
+            {task.labels.slice(0, labelLimit(showProject)).map((label) => (
+              <LabelChip key={label} label={label} colors={labelColors} className="max-w-24 min-w-0 shrink" />
+            ))}
+            {pr ? <PrStatusChip link={pr} /> : null}
+            {fetching ? (
+              <span title={fetching} className="flex shrink-0 text-muted-foreground">
+                <Spinner size="xs" />
+                <span className="sr-only">{fetching}</span>
+              </span>
+            ) : null}
+          </div>
+          <span className="flex h-6 shrink-0 items-center gap-1.5">
             {task.dueDate && task.status !== "done" ? <DueChip dueDate={task.dueDate} /> : null}
             <Updated task={task} />
           </span>
@@ -240,7 +243,7 @@ function Progress({ task, done, total }: { task: TaskSummary; done: number; tota
 function Updated({ task }: { task: TaskSummary }) {
   return (
     <span title={new Date(task.updatedAt).toLocaleString()} className="text-[13px] text-secondary-label tabular-nums">
-      {formatElapsedDurationLabel(task.updatedAt)}
+      <Elapsed since={task.updatedAt} />
     </span>
   );
 }

@@ -1,9 +1,9 @@
 import { InboxIcon, PauseIcon, PlayIcon, TerminalIcon } from "lucide-react";
+import { useId } from "react";
 import { useNewGeneralTask } from "~/components/command/useNewGeneralTask";
 import { EditingControls } from "~/components/layout/OfflineBanner";
+import { usePauseSail } from "~/components/sail/usePauseSail";
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
-import { useSetSailPaused } from "~/state/mutations";
-import { useSailOverview, useSailStatus } from "~/state/queries";
 import { usePalette } from "~/state/ui";
 
 /** What the board's top bar has on a computer and has no room for on a phone. */
@@ -51,18 +51,26 @@ function NewGeneralTaskItem({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** Pause Sail as a row (see `PauseSailButton`). Hidden while there are no automations to pause. */
+/** Pause Sail as a row (see `PauseSailButton`), with what the button says in its tooltip in full: a phone has no hover. */
 function PauseSailItem() {
-  const automations = useSailOverview().data?.automations.length ?? 0;
-  const paused = useSailStatus()?.paused ?? false;
-  const { mutate } = useSetSailPaused();
-  if (!paused && automations === 0) return null;
+  const { shown, paused, delivery, toggle } = usePauseSail();
+  const deliveryId = useId();
+  if (!shown) return null;
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton onClick={() => mutate(!paused)} className={paused ? "text-warning-foreground" : undefined}>
+      <SidebarMenuButton
+        onClick={toggle}
+        aria-describedby={delivery ? deliveryId : undefined}
+        className={paused ? "text-warning-foreground" : undefined}
+      >
         {paused ? <PlayIcon /> : <PauseIcon />}
         <span>{paused ? "Sail paused · Resume" : "Pause Sail"}</span>
       </SidebarMenuButton>
+      {delivery ? (
+        <p id={deliveryId} className="px-2 pt-0.5 pb-1.5 text-sm text-warning-foreground">
+          {delivery}
+        </p>
+      ) : null}
     </SidebarMenuItem>
   );
 }

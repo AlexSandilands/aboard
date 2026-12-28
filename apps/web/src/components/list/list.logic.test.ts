@@ -17,6 +17,7 @@ import {
   needAction,
   needsPlanToMove,
   otherProjectMatches,
+  othersUnder,
   pageAt,
   placeInList,
   readListView,
@@ -262,17 +263,30 @@ describe("isNarrowed", () => {
 describe("emptyBecause", () => {
   const none = { backlog: [], planned: [], in_progress: [], review: [], done: [] };
   it("blames the filters only when they leave nothing in any status", () => {
-    expect(emptyBecause(none, true)).toBe("filters");
-    expect(emptyBecause({ ...none, review: [task("a")] }, true)).toBe("status");
-    expect(emptyBecause(none, false)).toBe("status");
+    expect(emptyBecause(none, [], true)).toBe("filters");
+    expect(emptyBecause({ ...none, review: [task("a")] }, [], true)).toBe("status");
+    expect(emptyBecause(none, [], false)).toBe("status");
+  });
+
+  it("doesn't blame them while another project has a match", () => {
+    expect(emptyBecause(none, [task("a", { projectId: "q" })], true)).toBe("status");
+  });
+});
+
+describe("othersUnder", () => {
+  const others = [task("a", { projectId: "q" }), task("b", { projectId: "r", status: "done" })];
+  it("keeps other projects' matches to the tab's status", () => {
+    expect(ids(othersUnder(others, "all"))).toEqual(["a", "b"]);
+    expect(ids(othersUnder(others, "done"))).toEqual(["b"]);
+    expect(othersUnder(others, "in_progress")).toEqual([]);
   });
 });
 
 describe("placeInList", () => {
   it("says where a task is", () => {
     const groups = groupsOf([task("a", { status: "review" })]);
-    expect(placeInList(groups, [], "a")).toBe("review");
-    expect(placeInList(groups, [task("b")], "b")).toBe("others");
+    expect(placeInList(groups, [], "a")).toEqual({ status: "review", other: false });
+    expect(placeInList(groups, [task("b")], "b")).toEqual({ status: "backlog", other: true });
     expect(placeInList(groups, [], "b")).toBeNull();
     expect(flattenGroups(groups)).toHaveLength(1);
   });
@@ -316,7 +330,13 @@ describe("tabAfterKey", () => {
 });
 
 describe("listRevealStep", () => {
-  const input = { age: 0, place: "review" as const, showing: () => true, turned: false, drawn: () => true };
+  const input = {
+    age: 0,
+    place: { status: "review" as const, other: false },
+    showing: () => true,
+    turned: false,
+    drawn: () => true,
+  };
 
   it("scrolls once the row is drawn, and waits until then", () => {
     expect(listRevealStep(input)).toEqual({ kind: "scroll" });
@@ -324,12 +344,14 @@ describe("listRevealStep", () => {
   });
 
   it("turns to the task's status first, once", () => {
-    expect(listRevealStep({ ...input, showing: () => false })).toEqual({ kind: "turn", status: "review" });
+    expect(listRevealStep({ ...input, showing: () => false })).toEqual({ kind: "turn", place: input.place });
     expect(listRevealStep({ ...input, showing: () => false, turned: true })).toEqual({ kind: "wait" });
   });
 
-  it("shows another project's match where it is: it has no section to unfold", () => {
-    expect(listRevealStep({ ...input, place: "others", showing: () => false })).toEqual({ kind: "scroll" });
+  it("turns to another project's match too, which is only under All and its own status", () => {
+    const place = { status: "done" as const, other: true };
+    expect(listRevealStep({ ...input, place, showing: () => false })).toEqual({ kind: "turn", place });
+    expect(listRevealStep({ ...input, place, showing: ({ other }) => other })).toEqual({ kind: "scroll" });
   });
 
   it("gives up on a task the filters hide, and on an old request", () => {

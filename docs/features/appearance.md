@@ -373,7 +373,8 @@ Only the task window: Settings and Stats have no source and keep the fade. The c
   window opens) starts from the transform the window has and runs for the share already covered, at least 40%.
 - **Board transitions.** A View Transition shows snapshots, and the window is in none, so it would be unseen until the
   transition ended. A task opened straight into the window therefore starts no `panel-open` transition
-  (`panelTransitionType`): its panel appears in place and the board is at its new width at once. Under a double-click
+  (`panelTransitionType`): its panel appears in place and the board is at its new width at once. On a phone, where every task opens in the window,
+  opening and closing one never start a transition. Under a double-click
   the first click has started one; the zoom waits for it and measures the card where it ended up.
 - **Off** when the switch is off, with Panel animations at 0 and under reduced motion (`data-panel-animations`): the
   window then fades and scales in place. The switch is disabled with a note in the last two cases.

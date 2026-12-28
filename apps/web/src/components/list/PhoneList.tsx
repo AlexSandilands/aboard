@@ -93,8 +93,8 @@ function Pages({ groups, others, narrowed, showProject, search }: PhoneListProps
   useListReveal({
     groups,
     others,
-    showing: (status) => status === page && status === settled,
-    turnTo: (status) => {
+    showing: ({ status }) => status === page && status === settled,
+    turnTo: ({ status }) => {
       setPage(status);
       setSettled(status);
       scrollTo(status, "instant");
@@ -113,7 +113,7 @@ function Pages({ groups, others, narrowed, showProject, search }: PhoneListProps
       })),
     [groups],
   );
-  const because = emptyBecause(groups, narrowed);
+  const because = emptyBecause(groups, others, narrowed);
   return (
     <>
       <StatusTabs tabs={tabs} active={page} onPick={goTo} panelId={panelId} className="h-11.5 px-1" />

@@ -1,4 +1,4 @@
-import type { TaskStatus, TaskSummary } from "@repo/contracts";
+import type { TaskSummary } from "@repo/contracts";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { revealHiddenMessage } from "~/components/board/reveal.logic";
 import { revealCard } from "~/components/board/revealCard";
@@ -6,7 +6,7 @@ import { toastManager } from "~/components/ui/toast";
 import { afterSlides } from "~/lib/slide";
 import { useBoard } from "~/state/queries";
 import { useReveal } from "~/state/ui";
-import { listRevealStep, placeInList, type ListGroups } from "./list.logic";
+import { listRevealStep, placeInList, type ListGroups, type ListPlace } from "./list.logic";
 
 /**
  * Brings a task opened from outside the list (search, a link, a notification), or jumped to, into view: turns to the
@@ -23,9 +23,9 @@ export function useListReveal({
 }: {
   groups: ListGroups;
   others: ReadonlyArray<TaskSummary>;
-  /** Whether a status's tasks are on screen now. */
-  showing: (status: TaskStatus) => boolean;
-  turnTo: (status: TaskStatus) => void;
+  /** Whether the tasks of a place are on screen now. */
+  showing: (place: ListPlace) => boolean;
+  turnTo: (place: ListPlace) => void;
   /** The box to scroll, once the task's status is showing. */
   scroller: () => HTMLElement | null;
   /** How much of its top is under what sticks there. */
@@ -65,7 +65,7 @@ export function useListReveal({
       }
       case "turn":
         turnedFor.current = request.nonce;
-        turnTo(step.status);
+        turnTo(step.place);
         return;
       case "scroll":
         // Once the panel is in place: until then the list gets narrower.

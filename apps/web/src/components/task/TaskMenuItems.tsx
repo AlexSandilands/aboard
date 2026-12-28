@@ -25,10 +25,10 @@ import {
 } from "lucide-react";
 import type { ReactNode, SyntheticEvent } from "react";
 
-import { closeTaskWindow, dockTaskWindow } from "./taskWindowExit";
+import { dockTaskWindow } from "./taskWindowExit";
 import { useTasksView } from "~/components/list/useTasksView";
-import { isMobileNow, useIsMobile } from "~/hooks/useMediaQuery";
-import { useJumpToTask, useOpenTask, useSelectedTaskId, useTaskExpanded } from "~/components/board/boardNavigation";
+import { useIsMobile } from "~/hooks/useMediaQuery";
+import { useOpenTask, useSelectedTaskId, useTaskExpanded } from "~/components/board/boardNavigation";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import {
@@ -48,6 +48,7 @@ import { epicOptions } from "./epic.logic";
 import { epicOpenTasks } from "./resolution.logic";
 import { copyToClipboard } from "./InlineInput";
 import { menuActions, type PinnableAction } from "./taskActions.logic";
+import { useJumpToOpenTask } from "./useJumpToOpenTask";
 import { useSetTaskStatus } from "./useSetTaskStatus";
 
 export interface ActionDef {
@@ -63,7 +64,7 @@ export function useTaskMenuActions(task: TaskSummary, onOpenPlanEditor: () => vo
   const { mutate: updateTask } = useUpdateTask();
   const { mutate: reopenEpic } = useReopenEpic();
   const setStatus = useSetTaskStatus(task, onOpenPlanEditor);
-  const jumpToTask = useJumpToTask();
+  const jumpToTask = useJumpToOpenTask();
   const inList = useTasksView() === "list";
   const jumpShortcut = useShortcutLabel("task.reveal");
   const hasPlan = task.progress.total > 0;
@@ -72,11 +73,7 @@ export function useTaskMenuActions(task: TaskSummary, onOpenPlanEditor: () => vo
     jump: {
       label: inList ? "Show in list" : "Jump to card",
       icon: LocateFixedIcon,
-      run: () => {
-        // On a phone the task covers the whole screen, its card too.
-        if (isMobileNow()) closeTaskWindow();
-        jumpToTask(task.id);
-      },
+      run: () => jumpToTask(task.id),
       shortcut: jumpShortcut,
     },
     plan: { label: hasPlan ? "Edit plan" : "Write plan", icon: ListTodoIcon, run: onOpenPlanEditor },

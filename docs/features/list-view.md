@@ -27,8 +27,9 @@ column's own sort applies. A sort made by hand only means something within a pro
 each other in lane order. With more than one project in the list, each row shows its project.
 
 A search also lists what it finds outside the chosen projects, under **In other projects**, with the other filters
-applied. Titles mark what matched. A status with nothing says so, and on a computer it leads to the other statuses' matches; only when no
-status has any are the search and the filters blamed (`emptyBecause`).
+applied; a status's tab lists only those with that status (`othersUnder`). Titles mark what matched. A status with nothing
+says so, and on a computer it leads to the other statuses' matches, other projects' included; only when no status has any are the
+search and the filters blamed (`emptyBecause`).
 
 ### On a computer
 
@@ -45,7 +46,7 @@ narrow the list; empty sections are left out then.
 | Now      | One thing (`taskNow`): what needs the user, else Working (not for Codex and Copilot, which only say that a session is open), else a lock. Also how a Done task was closed, and the due date |
 | Labels   | Two, then **+N**                                                                                       |
 | PR       | The first, then **+N**                                                                                 |
-| Updated  | How long ago                                                                                           |
+| Updated  | How long ago, kept up to date ([Speed](#speed))                                                        |
 | Hand off | The menu a board's card has ([agent-handoff.md](agent-handoff.md))                                     |
 
 The columns follow the list's own width (`@container/list`), as the sidebar and an open task take from it. Labels go first;
@@ -63,7 +64,8 @@ The tab changes once a page is more than half in view, and the swipe is over whe
 Safari versions have no `scrollend`. Each page keeps its own scroll position. While something is searched for there is one
 list of results instead, with each task's status.
 
-Tasks are cards, or two-line rows with **Compact rows** in the filter menu. **⋯** moves the task. A card has a button only
+Tasks are cards, or two-line rows with **Compact rows** in the filter menu. **⋯** moves the task; what doesn't fit beside it on
+a card's first line goes on a line below. A card has a button only
 when the app can do something about what the task needs (`needAction`):
 
 | The task needs                                 | Button               | Does                                 |
@@ -73,8 +75,13 @@ when the app can do something about what the task needs (`needAction`):
 | Work on its PR (checks, changes, a conflict)   | See the pull request | Opens it on the Git host             |
 
 `PhoneHeader` is the top bar over both views: the project button (one project, all, or another board), the view, notifications,
-the filter menu and a search that filters in place. New general task, Pause Sail and the command palette are in the
-sidebar there (`SidebarPhoneActions`). A task opens in the full-screen
+the filter menu and a search that filters in place. The search field takes the bar's place while it is used. **Done** and Enter
+close it and keep the search, which then shows as a chip under the bar (`ActiveSearch`: a tap opens the field again, × ends the
+search), so the project, the view and the filters can be changed while searching. Escape ends the search. One that comes
+from a link or a saved view starts as the chip.
+
+New general task, Pause Sail and the command palette are in the sidebar there (`SidebarPhoneActions`). A machine that Pause Sail
+hasn't reached is named under its row, where a computer has it in the button's tooltip (`usePauseSail` serves both). A task opens in the full-screen
 [task window](board-layout.md#the-task-window), and Back returns to the same page at the same place.
 
 ### Moving a task
@@ -85,14 +92,15 @@ editor. The task leaves the section or page it was in, so a message says where i
 ### Revealing a task
 
 `useListReveal` answers the same requests as the board ([board-layout.md](board-layout.md#revealing-a-task)). It turns to the
-task's tab or page, or unfolds its section, then scrolls to it and flashes it. The panel's action reads **Show in list**.
+task's tab or page, or unfolds its section, then scrolls to it and flashes it. Another project's match is looked for under
+**In other projects** (`placeInList`). The panel's action reads **Show in list**.
 An epic has no row, and a message says so. In the sidebar, a click on a project shows that project alone, as there is no lane to
 scroll to, and a second click shows all of them again.
 
 ### Keyboard and screen readers
 
-The table is a grid of `div`s with table roles. The title is a button: Enter opens the task, Ctrl/⌘+Enter picks it, and ↑ and ↓ go to
-the title above or below. The tabs take the arrow keys, Home and End. When a task leaves its section, `useKeepFocus`
+The table is a grid of `div`s with table roles. The title is a button: Enter opens the task, Ctrl/⌘+Enter picks it, Delete offers
+to delete it (also while another task is open), and ↑ and ↓ go to the title above or below. The tabs take the arrow keys, Home and End. When a task leaves its section, `useKeepFocus`
 gives the focus that was in its row to the row that took its place, instead of letting it fall to the top of the page. A
 button that goes as it is pressed, such as **Clear the filters**, gives it to the open tab. It forgets the place once the focus goes elsewhere, except into a menu or window, which gives it back. On
 a phone the pages beside the open one are `inert`.
@@ -100,7 +108,8 @@ a phone the pages beside the open one are `inert`.
 ### Speed
 
 Rows and cards are memoized on their task object, and `reuseUnchangedGroups` keeps the list of a status whose tasks are the same, so
-an update draws one row. `content-visibility` skips the ones off screen, which it can't do for a real `<table>`'s rows. The
+an update draws one row. The Updated times and due dates follow one shared timer (`useClock.ts`), which stops while the page is hidden,
+and each redraws only when its text changes. `content-visibility` skips the ones off screen, which it can't do for a real `<table>`'s rows. The
 list is a script of its own ([what loads when](board-layout.md#what-loads-when)), loaded by `LazyListView`: when that fails the
 top bar stays, with Try again below it.
 
@@ -130,3 +139,4 @@ All under `apps/web/src/components/`.
 | `list/useTaskPress.ts`, `useListReveal.ts`, `useKeepFocus.ts` | Opening and picking, revealing, keeping the keyboard's place          |
 | `board/useBoardLanes.ts`, `useCardContext.ts`               | What both views get: the lanes and what a card can do                   |
 | `board/PhoneHeader.tsx`, `sidebar/SidebarPhoneActions.tsx`  | The top bar on a phone, and what moved to the sidebar                   |
+| `board/Elapsed.tsx`, `../hooks/useClock.ts`, `clock.logic.ts` | Times that stay up to date (tested)                                   |

@@ -183,6 +183,10 @@ archived tasks too: with Show archived on their card is on the board, and the re
 In the list view `useListReveal` acts on the request instead ([list-view.md](list-view.md#revealing-a-task)), and the action
 reads **Show in list**.
 
+Both go through `useJumpToOpenTask`, as the task window would cover the card: it docks first, and on a phone, where there is
+no side to dock to, it closes. The task is then no longer the open one, so a collapsed cell that hides its card past the
+preview is expanded (`expand-cell`).
+
 `BoardContent` acts on the request as the board changes, one step at a time (`revealStep` in `reveal.logic.ts`):
 expand the project lane or folded epic band hiding the card (each once per request), wait for the task to be the open
 one (which keeps its card in a collapsed column) and for a panel sliding in to be in place (`afterSlides` in
@@ -440,8 +444,8 @@ task drops it (`withClosedTask`).
   whose first click counts as before it, Open in window on a bare board) the window closes onto the card, and the task
   has no panel behind its window either (`AppLayout`), so the board is at full width under it. A `#N` link followed
   in the window inherits its record (`noteTaskOpened`); docking makes the panel the task's home, and a URL restored
-  on load has no record and docks. The window's **×**, a delete and `panel.toggle` close the task (`closeTaskWindow`). Docking and closing play the window's out-animation first, then navigate. `j` (`task.reveal`) docks and jumps
-  to the card.
+  on load has no record and docks. The window's **×**, a delete and `panel.toggle` close the task (`closeTaskWindow`). Docking and closing play the window's out-animation first, then navigate. `j` (`task.reveal`) and
+  **Jump to card** dock and jump to the card; on a phone they close the window.
 - **Zoom.** The window grows out of the docked panel when that is open, otherwise out of the task's card, and shrinks
   back into the panel when it docks or onto the card when the task closes; with the card off screen it fades. It is
   the **Zoom windows from their source** setting ([appearance.md](appearance.md#window-zoom)). A task opened straight

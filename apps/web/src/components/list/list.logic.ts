@@ -109,9 +109,19 @@ export const isNarrowed = (filters: FilterState): boolean => activeFilterCount({
 /** The same without the search: what an empty result can be blamed on. */
 export const hasFiltersBesidesSearch = (filters: FilterState): boolean => isNarrowed({ ...filters, text: "" });
 
-/** Why a status shows no tasks: the filters are to blame only where they leave nothing in any status. */
-export const emptyBecause = (groups: ListGroups, narrowed: boolean): "status" | "filters" =>
-  narrowed && groupsCount(groups) === 0 ? "filters" : "status";
+/** Other projects' matches that a tab shows: its own status's. */
+export const othersUnder = (others: ReadonlyArray<TaskSummary>, tab: ListTab): ReadonlyArray<TaskSummary> =>
+  tab === "all" ? others : others.filter((task) => task.status === tab);
+
+/**
+ * Why a status shows no tasks: the filters are to blame only where they leave nothing in any status, of the chosen
+ * projects or of the others a search looks in.
+ */
+export const emptyBecause = (
+  groups: ListGroups,
+  others: ReadonlyArray<TaskSummary>,
+  narrowed: boolean,
+): "status" | "filters" => (narrowed && groupsCount(groups) + others.length === 0 ? "filters" : "status");
 
 /** `text` cut at every place `search` occurs, whatever its case. */
 export function splitMatches(text: string, search: string): Array<{ text: string; match: boolean }> {
@@ -271,14 +281,18 @@ export function tabAfterKey<Id extends string>(ids: ReadonlyArray<Id>, current: 
   return ids[to] ?? null;
 }
 
-/** Where a task is in the list: in a status, among another project's matches, or left out by the filters. */
-export function placeInList(
-  groups: ListGroups,
-  others: ReadonlyArray<TaskSummary>,
-  taskId: string,
-): TaskStatus | "others" | null {
-  for (const status of STATUS_ORDER) if (groups[status].some((task) => task.id === taskId)) return status;
-  return others.some((task) => task.id === taskId) ? "others" : null;
+/** Where a task is in the list: its status, and whether it is among the other projects' matches. */
+export interface ListPlace {
+  status: TaskStatus;
+  other: boolean;
+}
+
+/** Null when the filters leave the task out. */
+export function placeInList(groups: ListGroups, others: ReadonlyArray<TaskSummary>, taskId: string): ListPlace | null {
+  for (const status of STATUS_ORDER)
+    if (groups[status].some((task) => task.id === taskId)) return { status, other: false };
+  const found = others.find((task) => task.id === taskId);
+  return found ? { status: found.status, other: true } : null;
 }
 
 /** What the list does next to bring a task into view. */
@@ -288,26 +302,25 @@ export type ListRevealStep =
   /** Finished without a scroll: too late, or the task isn't in the list (the filters hide it, or it is archived). */
   | { kind: "drop"; reason: "expired" | "hidden" }
   /** Its tab, section or page isn't showing: turn to it. */
-  | { kind: "turn"; status: TaskStatus }
+  | { kind: "turn"; place: ListPlace }
   | { kind: "scroll" };
 
 /**
- * The next step for a request to reveal a task (`useReveal`). `showing` says whether a status is on screen (its tab or
+ * The next step for a request to reveal a task (`useReveal`). `showing` says whether a place is on screen (its tab or
  * page on, its section unfolded); `turned` that the list turned to the task's status for this request already, so a list
  * that doesn't follow can't loop.
  */
 export function listRevealStep(input: {
   /** Milliseconds since the request was made. */
   age: number;
-  place: ReturnType<typeof placeInList>;
-  showing: (status: TaskStatus) => boolean;
+  place: ListPlace | null;
+  showing: (place: ListPlace) => boolean;
   turned: boolean;
   drawn: () => boolean;
 }): ListRevealStep {
   if (input.age > REVEAL_EXPIRY_MS) return { kind: "drop", reason: "expired" };
   if (input.place === null) return { kind: "drop", reason: "hidden" };
-  if (input.place !== "others" && !input.showing(input.place))
-    return input.turned ? { kind: "wait" } : { kind: "turn", status: input.place };
+  if (!input.showing(input.place)) return input.turned ? { kind: "wait" } : { kind: "turn", place: input.place };
   return input.drawn() ? { kind: "scroll" } : { kind: "wait" };
 }
 

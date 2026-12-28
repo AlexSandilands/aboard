@@ -47,7 +47,7 @@ import {
 import { Skeleton } from "~/components/ui/skeleton";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { useIsMobile } from "~/hooks/useMediaQuery";
+import { isMobileNow, useIsMobile } from "~/hooks/useMediaQuery";
 import { reportStart } from "~/lib/startReport";
 import { afterSlides, finishSlides } from "~/lib/slide";
 import { cn } from "~/lib/utils";
@@ -71,7 +71,7 @@ import { BoardContext } from "./BoardContext";
 import { BoardLoadError, NoProjects } from "./BoardEmpty";
 import { BoardHeader } from "./BoardHeader";
 import { BOARD_GRID_CLASS_NAME, BoardLane } from "./BoardLane";
-import { PhoneFilters, PhoneHeader } from "./PhoneHeader";
+import { PhoneHeader } from "./PhoneHeader";
 import { PriorityLane } from "./PriorityLane";
 import { useBoardFilters, useProjectFilter, useSelectedTaskId } from "./boardNavigation";
 import { dropAnimation, snapshotCardRects, useBoardFlip } from "./cardMotion";
@@ -90,6 +90,7 @@ import {
 import {
   canDropIn,
   cellDroppableId,
+  cellKey,
   homeRowId,
   containersAroundStuckLane,
   hitsAroundStuckLane,
@@ -222,8 +223,7 @@ export function Board() {
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {isMobile ? (
         <>
-          <PhoneHeader scopedProjects={scopedProjects} />
-          <PhoneFilters inList={view === "list"} />
+          <PhoneHeader scopedProjects={scopedProjects} inList={view === "list"} />
         </>
       ) : (
         <BoardHeader scopedProjects={scopedProjects} />
@@ -663,6 +663,8 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
       collapsedEpics,
       expanded: ids,
       selectedTaskId,
+      taskCloses: reveal.explicit && isMobileNow(),
+      isCollapsed: (rowId, status) => isCellCollapsed({ collapsedColumns, cellOverrides }, rowId, status),
       cardDrawn: () => !!scrollRef.current?.querySelector(cardSelector),
     });
     switch (action.kind) {
@@ -686,6 +688,10 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
         ids.add(action.epicId);
         useBoardView.getState().toggleEpicCollapsed(action.epicId);
         return;
+      case "expand-cell":
+        ids.add(cellKey(action.rowId, action.status));
+        useBoardView.getState().toggleCellCollapsed(action.rowId, action.status);
+        return;
       case "scroll":
         // Once the panel is in place: until then the board gets narrower, and may push a card that is in view out of it.
         return afterSlides(() => {
@@ -695,7 +701,16 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
           if (card) revealCard(scrollRef.current!, columnHeaderRef.current?.offsetHeight ?? 0, card);
         });
     }
-  }, [reveal, lanes, collapsedEpics, selectedTaskId, handleToggleCollapsed, tasksById]);
+  }, [
+    reveal,
+    lanes,
+    collapsedEpics,
+    collapsedColumns,
+    cellOverrides,
+    selectedTaskId,
+    handleToggleCollapsed,
+    tasksById,
+  ]);
 
   if (board.projects.length === 0) return <NoProjects />;
 

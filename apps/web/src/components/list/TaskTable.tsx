@@ -9,6 +9,7 @@ import {
   flattenGroups,
   groupsCount,
   isFolded,
+  othersUnder,
   type ListGroups,
   type ListTab,
 } from "./list.logic";
@@ -64,10 +65,11 @@ export function TaskTable({
   useListReveal({
     groups,
     others,
-    showing: (status) => tab === status || (tab === "all" && !isFolded(folded, status, narrowed)),
-    turnTo: (status) => {
+    // The other projects' matches have one section, which doesn't fold.
+    showing: ({ status, other }) => tab === status || (tab === "all" && (other || !isFolded(folded, status, narrowed))),
+    turnTo: ({ status, other }) => {
       if (tab !== "all" && tab !== status) setTab("all");
-      setFolded(status, false, narrowed);
+      if (!other) setFolded(status, false, narrowed);
     },
     scroller: () => scroller.current,
     covered: tab === "all" ? HEADER_HEIGHT + BAR_HEIGHT : HEADER_HEIGHT,
@@ -80,9 +82,11 @@ export function TaskTable({
   const row = { selectedTaskId, compact, search };
   const shown = tab === "all" ? TASK_STATUSES.filter((s) => !narrowed || groups[s.value].length > 0) : [];
   const empty = tab === "all" ? shown.length === 0 : groups[tab].length === 0;
-  const because = emptyBecause(groups, narrowed);
+  const otherRows = useMemo(() => othersUnder(others, tab), [others, tab]);
+  const because = emptyBecause(groups, others, narrowed);
   // Other projects' matches need no word about these ones having none, unless another tab has some.
-  const quiet = others.length > 0 && because === "filters";
+  const quiet = otherRows.length > 0 && groupsCount(groups) === 0;
+  const elsewhere = narrowed ? groupsCount(groups) + others.length - otherRows.length : 0;
   return (
     <>
       <StatusTabs
@@ -103,9 +107,9 @@ export function TaskTable({
         {!empty || quiet ? null : because === "filters" ? (
           <ListEmpty />
         ) : (
-          <NothingHere elsewhere={narrowed ? groupsCount(groups) : 0} onShowAll={() => pickTab("all")} />
+          <NothingHere elsewhere={elsewhere} onShowAll={() => pickTab("all")} />
         )}
-        {empty && others.length === 0 ? null : (
+        {empty && otherRows.length === 0 ? null : (
           <div role="table" aria-label="Tasks" className="pb-6">
             <ColumnHeader />
             {tab === "all" ? (
@@ -125,15 +129,15 @@ export function TaskTable({
             ) : (
               <Rows tasks={groups[tab]} showProject={showProject} {...row} />
             )}
-            {others.length > 0 ? (
+            {otherRows.length > 0 ? (
               <div role="rowgroup" aria-label="In other projects">
                 <div role="row" className={BAR}>
                   <div role="cell" className="flex items-center gap-2 ps-[22px]">
                     <h2 className="font-semibold">In other projects</h2>
-                    <span className="text-muted-foreground tabular-nums">{others.length}</span>
+                    <span className="text-muted-foreground tabular-nums">{otherRows.length}</span>
                   </div>
                 </div>
-                <Rows tasks={others} showProject {...row} />
+                <Rows tasks={otherRows} showProject {...row} />
               </div>
             ) : null}
           </div>

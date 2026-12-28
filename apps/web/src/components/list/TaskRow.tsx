@@ -5,6 +5,7 @@ import { CardContextMenu } from "~/components/board/CardContextMenu";
 import { cardLinks } from "~/components/board/cardLinks.logic";
 import { PrStatusChip } from "~/components/board/CardLinks";
 import { DueChip, ResolutionChip } from "~/components/board/TaskCard";
+import { Elapsed } from "~/components/board/Elapsed";
 import { TaskSegments } from "~/components/board/TaskProgress";
 import { canStartT3Thread, showHandoffActions } from "~/components/handoff/handoff.logic";
 import { HandoffMenu } from "~/components/handoff/HandoffActions";
@@ -17,7 +18,6 @@ import { placementOf } from "~/components/task/runOn.logic";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
-import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useFleet } from "~/state/fleet";
 import { useBoardPick } from "~/state/ui";
@@ -218,7 +218,7 @@ export const TaskRow = memo(function TaskRow({
           title={new Date(task.updatedAt).toLocaleString()}
           className={cn("text-xs text-secondary-label tabular-nums", WIDE_CELL)}
         >
-          {formatElapsedDurationLabel(task.updatedAt)}
+          <Elapsed since={task.updatedAt} />
         </div>
         <div role="cell" className={cn("flex", WIDE_CELL)}>
           <HandOff task={task} />

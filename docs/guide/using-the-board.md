@@ -22,7 +22,8 @@ needs you, its card says why, and has a button if there is something to do right
 **See the pull request**. Tap a card to open the task on the whole screen; Back brings you back to where you were.
 
 Tap the project's name in the top bar to see another project, or all of them. **Compact rows**, under the filter button,
-swaps the cards for shorter rows. New general task, Pause Sail and the command palette are in the sidebar.
+swaps the cards for shorter rows. The magnifying glass searches: **Done** closes the field and keeps the search as a chip under the
+top bar, where × ends it. New general task, Pause Sail and the command palette are in the sidebar.
 
 ## The General project
 
