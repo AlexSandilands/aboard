@@ -8,7 +8,7 @@ export const SAIL_FIRE_VARIABLE = "--sail-fire";
 const ORANGE: ThemeOklch = { L: 0.705, C: 0.213, h: 47.604 };
 const GOLD: ThemeOklch = { L: 0.87, C: 0.18, h: 92 };
 /** The bright gold is too pale on a light card. */
-const DEEP_GOLD: ThemeOklch = { L: 0.78, C: 0.165, h: 78 };
+const DEEP_GOLD: ThemeOklch = { L: 0.8, C: 0.165, h: 90 };
 /** For a ship that is itself gold or amber. */
 const RED: ThemeOklch = { L: 0.63, C: 0.24, h: 27 };
 

@@ -14,7 +14,7 @@ import { fireDistance, sailFire } from "./sailFire";
 
 const ORANGE = "oklch(0.705 0.213 47.604)";
 const GOLD = "oklch(0.87 0.18 92)";
-const DEEP_GOLD = "oklch(0.78 0.165 78)";
+const DEEP_GOLD = "oklch(0.8 0.165 90)";
 const RED = "oklch(0.63 0.24 27)";
 
 const oklch = (value: string) => parseThemeColor(value)!.color;
@@ -38,13 +38,26 @@ describe("sailFire", () => {
 
   it("works out a custom theme's fire from its colours", () => {
     const dark = "#141414";
-    expect(sailFire({ messageAction: "#ff6900", surface: dark })).toBe(GOLD);
-    expect(sailFire({ messageAction: "#ff6900", surface: "#ffffff" })).toBe(DEEP_GOLD);
-    expect(sailFire({ messageAction: "#dc2626", surface: dark })).toBe(GOLD);
-    // Amber is too close to both orange and gold.
-    expect(sailFire({ messageAction: "oklch(0.77 0.17 70)", surface: dark })).toBe(RED);
-    // Yellow gold is as far from orange as Grove's.
-    expect(sailFire({ messageAction: "oklch(0.87 0.18 92)", surface: dark })).toBe(ORANGE);
+    const light = "#ffffff";
+    const cases = [
+      ["#ff6900", dark, GOLD],
+      ["#ff6900", light, DEEP_GOLD],
+      ["#f97316", light, DEEP_GOLD],
+      ["#dc2626", dark, GOLD],
+      // Amber is too close to both orange and gold.
+      ["oklch(0.77 0.17 70)", dark, RED],
+      ["oklch(0.77 0.17 70)", light, RED],
+      // Yellow gold is as far from orange as Grove's.
+      ["oklch(0.87 0.18 92)", dark, ORANGE],
+    ] as const;
+    for (const [messageAction, surface, fire] of cases) {
+      expect({ messageAction, surface, fire: sailFire({ messageAction, surface }) }).toEqual({
+        messageAction,
+        surface,
+        fire,
+      });
+      expect(fireDistance(oklch(fire), oklch(messageAction))).toBeGreaterThan(0.127);
+    }
     // An orange card, whatever the ship.
     expect(sailFire({ messageAction: "#1b4ed8", surface: "#ff6900" })).not.toBe(ORANGE);
   });
