@@ -141,7 +141,7 @@ plans a task suggests a **model tier** for implementing it, and hand-offs use it
 
 - **The task stores a tier, not a model:** `suggestedModel` is `{tier: light | standard | deep, reason}` or
   null. Agents set it with `set_plan`, `create_task` or `update_task` (`null` clears it), and never need to
-  know any harness's model names. The user can change or clear it under Details in the task panel. A change
+  know any harness's model names. The user can change or clear it under Properties in the task panel, which leaves the planner's reason out. A change
   is logged as `suggested_model_changed`.
 - **Settings → Models** says what each tier means for you, one row per tier: a free-text description (e.g.
   "Sonnet 5.5, medium effort") for any harness; when T3 Code is connected, a T3 model with its effort and fast
@@ -157,7 +157,7 @@ plans a task suggests a **model tier** for implementing it, and hand-offs use it
   plus task labels. A task carrying one of a model's labels runs on it instead of its tier everywhere a model is
   picked (`resolveTaskModel`, under any choice an operation's settings make, see [Models](sail.md#models); the first model in the list wins a label several claim): the copied prompt names it
   (`Model: Codex 6.1 (…), picked by the task's label codex61.`), the T3 dialog starts on its T3 model, the session
-  dialog fills in its CLI model, the task panel's Details says "Runs on …", and `get_task` / `epic_overview` show
+  dialog fills in its CLI model, the task panel's Properties says "Runs on …", and `get_task` / `epic_overview` show
   **Runs on**. Sail uses the same rule, under an automation's own Model setting
   ([sail.md](sail.md#models)).
 - **Copied work prompts** get one line: `Suggested model: standard (Sonnet 5.5, medium effort): <reason>.
@@ -190,8 +190,8 @@ CLI doesn't accept.
 
 #### When the menu appears
 
-The hand-off menu (a terminal icon) sits at the right of the card's bottom line and in the task panel
-header. It only shows on open work: not on Done or archived tasks.
+The hand-off menu (a terminal icon) sits at the right of the card's bottom line and beside the task's title in the
+panel. It only shows on open work: not on Done or archived tasks.
 
 It offers "Copy prompt" and "Copy planning prompt", with the one that suits the task marked _Suggested_. An epic
 offers only "Copy prompt to start its tasks" (its orchestrating prompt), and its T3 dialog has no

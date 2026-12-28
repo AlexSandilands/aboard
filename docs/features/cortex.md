@@ -908,8 +908,8 @@ one part the maker says for itself, and it only ever makes a task wait.
 | `before_gate` | The task is older than the gate (migration 074)                                                                                                                              |
 | `moved`       | The task was brought in from an old board's folder ([ADR 0045](../decisions/0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md))                           |
 
-Choosing a machine before the task starts approves nothing, and neither does marking a plan step as started, as they start no agent. (The panel's
-**Up next** has no Start button while a task needs approval, so it isn't taken for one.)
+Choosing a machine before the task starts approves nothing, and neither does marking a plan step as started, as they start no agent. (The current
+step in the panel's [Now](board-layout.md#now) has no Start button while a task needs approval, so it isn't taken for one.)
 
 **A yes is for what was read.** `gate.version` names the task as it is: its text, its plan with the steps' notes and its project,
 then, after a dot, its machine. It is there only while there is something to approve. It comes back with the yes: as `approving` with
@@ -974,8 +974,8 @@ approval. A restore takes a whole dump from its caller, so its origin isn't beli
 trash included) keeps the one recorded here, and any other comes from whoever restored it (`broughtBy`), though one the
 dump says came from an email still says so. A task with rows that belong to another is refused (`assertOwnRows`), on every board.
 
-**On the board**, the task panel's Sail section says "Needs approval", where the task came from and the three ways to
-approve it, or how and when it was approved (`gate.logic.ts`). A waiting task that is flagged or in Planned says that
+**On the board**, the task panel's [Now](board-layout.md#now) and its Sail section say "Needs approval", where the task came from and
+the three ways to approve it. Once it is approved the Sail section's header says when, and how in its tooltip (`gate.logic.ts`). A waiting task that is flagged or in Planned says that
 didn't approve it: someone else did it, or it changed since. One that is flagged and in Planned links to the window below. The board has a [Needs approval filter](saved-views.md#filters-are-url-params). There is no badge on the card and no
 attention flag. Agents are told in `get_task` and the lists ([MCP](mcp.md#approval)).
 

@@ -28,11 +28,12 @@ import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useReadOnly } from "~/state/connection";
 import { useDismissAttention, useDismissAttentionRequest, useRestoreAttention } from "~/state/mutations";
-import { useTaskPanelPrefs } from "~/state/ui";
+import { useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
 import { flagText, stripFlags } from "./attentionFlags.logic";
 import { ClampedMarkdown } from "./ClampedMarkdown";
 import { useRemoveTaskLink } from "./LinksSection";
 import { NowRow } from "./NowRow";
+import { shownBlocks } from "./pageLayout.logic";
 import { usePanelTaskLinks } from "./PanelTaskLinks";
 import type { PlanEditorMode } from "./PlanEditor";
 import { PullRequestRow, type PrLink } from "./PullRequestRow";
@@ -92,6 +93,9 @@ export function NowCard({
   const noStep = hasNoStep(task);
   const remove = useRemoveTaskLink(task.id);
   const states = useTaskStates(task);
+  const layout = useSectionLayout();
+  // Hidden in Customize sections, it has nothing to show.
+  const reviewShown = shownBlocks(layout, []).some((block) => block.sections.includes("review"));
   if (
     !request &&
     !flags.length &&
@@ -146,7 +150,7 @@ export function NowCard({
             name={flagText(flag).name}
             actions={
               <>
-                {flag.kind.startsWith("review_") ? (
+                {flag.kind.startsWith("review_") && reviewShown ? (
                   <Button size="xs" variant="outline" title="Open Local review" onClick={() => showSection("review")}>
                     {flag.kind === "review_stuck" ? "Show findings" : "Show review"}
                   </Button>

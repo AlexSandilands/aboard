@@ -289,11 +289,12 @@ its fingerprint is unchanged, so a new failure brings the flag back. Nothing is 
   tell one failure from the next. The cost is that checks which pass and then fail again on the same commit stay
   dismissed. Rows cascade with the task and are part of its [backup](backup.md) bundle.
 - A dismissed waiting thread also stops the "has waited on you" reminder (`reminders.ts`).
-- In the UI, the task panel lists every standing flag under the title (`AttentionFlags.tsx`), a row each with the
-  section it comes from and **Dismiss**, plus **Dismiss all**. It is at the top rather than in each section so a flag
-  can be dismissed whether its section is open, collapsed or hidden. Under it, **N dismissed** expands to the hidden
-  flags with who dismissed each, **Restore** and **Restore all**. The agent's request and a failed import keep their
-  own callouts above it (`stripFlags` leaves them out), each with its Dismiss. **Dismiss all warnings** is also in the
+- In the UI, every standing flag is a row in the task panel's [Now](board-layout.md#now) (`NowCard.tsx`) with a **×** that
+  dismisses it, plus **Dismiss all** from two flags. It is there rather than in each section so a flag
+  can be dismissed whether its section is open, folded or hidden. A pull request's flag is on that pull request's row
+  instead, and dismissed from its menu. The last row, **N dismissed**, opens to the hidden
+  flags with who dismissed each, **Restore** and **Restore all**. The agent's request and a failed import have rows of
+  their own (`stripFlags` leaves them out). **Dismiss all warnings** is also in the
   card's right-click menu and the panel's More menu (`TaskMenuItems`), shown while the task has a flag.
 - A chip names a failed session as its message does (`attentionLabel`: "Thread failed" for T3 Code); other chips use
   the kind's label.
@@ -341,7 +342,7 @@ reliably than on instructions they read once.
 | `packages/contracts/src/schemas.ts`         | `TaskStatus`, `TaskStatusInput`, `TaskResolution`, `CloseTaskInput`, `MoveTaskInput`              |
 | `packages/contracts/src/derive.ts`          | `deriveAttention`, progress, current step                                      |
 | `packages/contracts/src/providers/sessionHealth.ts`   | `sessionHealth`: a session link's state, whatever runs it                      |
-| `apps/web/src/components/task/AttentionFlags.tsx`, `attentionFlags.logic.ts` | The panel's flags, their Dismiss, and the dismissed list |
+| `apps/web/src/components/task/NowCard.tsx`, `attentionFlags.logic.ts` | The panel's flags, their Dismiss, and the dismissed list |
 | `apps/server/src/services/attention.ts`, `db/repos/attentionDismissals.ts`, `db/migrations/051_attention_dismissals.sql` | Dismissing and restoring flags |
 | `apps/web/src/components/task/CloseTaskDialog.tsx`, `useTaskStates.tsx` | Closing and "Also resolved" in the panel           |
 | `apps/web/src/components/task/TaskMenuDialogs.tsx`, `deleteTasks.logic.ts` | The delete confirmation and its Undo toast |

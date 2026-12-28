@@ -368,7 +368,7 @@ Automations, with the link's filters (`OpenRunsWindow`), and a link in it that g
   failure), a scheduled agent's handover, and a details list of cost, model, runner, times and run id. What it can
   _open_ is a link in that list: **Thread** ("Open in T3 Code ↗" for a T3 deep link, "Open thread ↗" for a web URL)
   and **Session** (the short id, the whole one in its tooltip; no terminal here opens it). The task panel's Sail
-  section places them the same way: Retry on the run's first line, the thread link and session on the line under it.
+  section has them too: Retry on the run's row, the thread link and session in what the row opens to.
 
 - **The list.** `GET /api/sail/runs/history` (`ListSailRunsQuery`, `SailRunPage` in
   `packages/contracts/src/sail/sailRunHistory.ts`) takes `automation` (a key or `all`) and optionally `projectId`,
@@ -501,9 +501,8 @@ write: `sailRuns.attentionFor` stops reporting it once the task changes status a
 real run of the same automation on the task succeeds (for a Review PRs run, one that
 [answers it](#what-answers-a-review-run)). `standingFailures`, the Needs you list's failed runs, goes by the same rules.
 
-**Dismissing.** The user can also lift a flag they have dealt with, with **Dismiss** in the Sail section of the
-task panel (a notice with the flag's message, shown while the task carries the `sail` reason; `dismissableRun` in
-`sail.logic.ts`) or `POST /api/sail/runs/:id/dismiss` (`SailService.dismiss`). Unlike retry it redoes
+**Dismissing.** The user can also lift a flag they have dealt with, with **×** on its row in the task
+panel's [Now](board-layout.md#now) ([dismissing flags](task-lifecycle.md#dismissing-flags)) or with `POST /api/sail/runs/:id/dismiss` (`SailService.dismiss`). Unlike retry it redoes
 nothing: the run stays as it was (`failed` or `skipped`, `needs_attention` still 1, dedupe key kept, so the engine
 doesn't act on it again) and only gets `dismissed_at` (migration 032). `attentionFor` and `latestFlaggedAt` skip runs
 with it set. The service dismisses every flagged run of the task, so an older flag doesn't surface in the dismissed
@@ -512,9 +511,8 @@ longer stands (`CONFLICT`), does nothing for one already dismissed, logs a `sail
 `sail.changed` and the task so open boards refresh. REST only, no MCP tool: it is the user saying they dealt with it.
 Backups leave runs out, so the column is not in the dump.
 
-**Retry on the flag.** The flag offers **Retry** beside Dismiss, both on its row at the top of the task panel
-(`AttentionFlags`) and on the Sail section's notice, since its message often says to retry and the run's own Retry is
-further down. Both use `FlagRetryButton`, which shows it only when the run's row would (`flagRetryRun` in
+**Retry on the flag.** The flag's row in Now offers **Retry** beside its **×**, since its message often says to retry and the
+run's own Retry is folded away in the Sail section. `FlagRetryButton` shows it only when the run's row would (`flagRetryRun` in
 `sail.logic.ts`: the `dismissableRun` run, not deferred, its automation not paused in the project, and
 `canRetryRun` against the task's runs, so a notice a later run superseded offers only Dismiss). It calls the same
 retry, which lifts the flag. The tooltip says what a retry does for that automation (`retryTitle`, also used on the
@@ -533,7 +531,7 @@ past an earlier flag in that very millisecond.
 Default never auto-starts a task; only On does, so an automation that starts work (Start planned tasks) checks
 for `task.sail === true` on top of its scope being on. The flag does nothing by itself.
 
-- The user sets it in the task panel's Sail section, as the **start it** chip (On saves On; off saves Default). Agents set it with `sail: "default" | "on" | "off"`
+- The user sets it in the task panel's Sail section, with **Sail may start it** (On saves On; off saves Default). Agents set it with `sail: "default" | "on" | "off"`
   on `update_task`, `create_task` and `add_to_backlog`, and only after the user has said so. A change is logged
   as an `updated` Logbook entry naming `sail`.
 - After `set_plan` or `create_task`, when Start planned tasks resolves On for the task (its epic, project or the board)
@@ -1401,7 +1399,7 @@ of the task's own or its project's, always on with it, for tasks flagged for aut
 - **Why merge it isn't merging.** `whyNotMerging` (`automations/whyNotMerging.ts`) answers for one task what these
   checks only act on: null, or a reason, the switch behind it, and `orElse` when only
   the user merging by hand would do as it stands (the web says so; `get_task` tells the agent to leave that to the user). It is `TaskDetail.notMerging`, worked out with the
-  detail, and shown under the **merge it** chip and by `get_task`. Only for a task with `autoMerge` on and an open or
+  detail, and shown under **Sail may merge it**, on the PR's row and by `get_task`. Only for a task with `autoMerge` on and an open or
   draft PR, and, as those merge with no flag, for one in Review that goes into its epic's branch and whose PRs are all another repository's (`inOtherRepository`). In order: what no switch would help with (`yours`, the PR's base being gone or another than the task's target included), then
   the switches (Sail paused, the automation off, paused by itself, Into main off for a task that goes into the default branch, Preview;
   the reason says when it is the project's or the epic's own setting, which wins over the one for all projects), then `wait`'s reason, then what earlier tries at this head left (an approval GitHub asked for, an API rate limit Sail waits out by itself, a merge that failed). For a task whose epic
@@ -3342,7 +3340,7 @@ checked there). No agent an automation starts merges: Orchestrate is denied `mer
 ### The UI
 
 How Sail looks on the board (the lane pill, the epic button, the header pause button, the card badge and the
-task panel's Sail section) is in [board-layout.md](board-layout.md#sail-on-the-board). The settings are in
+task panel's [Sail section](board-layout.md#the-sail-section)) is in [board-layout.md](board-layout.md#sail-on-the-board). The settings are in
 `components/sail/`:
 
 **Settings → Automations** and **Agent controls** are Sail's pages:
@@ -3413,7 +3411,7 @@ task panel's Sail section) is in [board-layout.md](board-layout.md#sail-on-the-b
     **Settings**, the fields whose `tier` is `essential`; and **Advanced**, closed, with every other field.
     Its heading says how many differ from their default ("Agent, Fix skill · 2 changed", `advancedChangedCount`). A
     field without a tier is advanced. Every row has one short description line, the rest behind an info button
-    (`InfoHover`), as docs/reference/style.md asks. A custom automation's trigger and action are edited in its editor (**Edit**,
+    (`shared/InfoHover.tsx`), as docs/reference/style.md asks. A custom automation's trigger and action are edited in its editor (**Edit**,
     `/settings/automations/custom/<id>`).
   - **Turn on all…** (`TurnOnBar`, above the list) says how many are on and in Preview and opens
     [the window](#turning-several-on); with nothing on at any scope (`isOffEverywhere` for every row), `TurnOnFirst` offers the

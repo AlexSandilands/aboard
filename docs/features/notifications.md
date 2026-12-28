@@ -201,7 +201,7 @@ board state. It becomes an `agent_request` attention reason (the agent's message
 attention** list and the `attentionOnly` filters show it, and the same write sends the `agent_request` notification.
 
 - A new request replaces the standing one, and notifies again (a new `requestedAt` is a new dedupe key).
-- It stands until the user dismisses it (**Dismiss** in the task panel, `DELETE /api/tasks/:id/attention-request`) or
+- It stands until the user dismisses it (**×** on its row in the panel's [Now](board-layout.md#now), `DELETE /api/tasks/:id/attention-request`) or
   an agent calls `request_attention(task, clear: true)`. Opening the panel marks the notification read but leaves the
   flag, so a glance doesn't lose it.
 - With **An agent needs you** off the flag still shows; only the notification is skipped.
@@ -233,7 +233,7 @@ attention** list and the `attentionOnly` filters show it, and the same write sen
 | File                                                              | What it does                                                                 |
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `apps/server/src/services/attention.ts`, `mcp/tools/tasks.ts`     | `request_attention`: the request, its notification, clearing it              |
-| `apps/web/src/components/task/AttentionRequestCallout.tsx`        | The panel's callout with Dismiss                                             |
+| `apps/web/src/components/task/NowCard.tsx`                        | The request's row in the panel, with its ×                                   |
 | `packages/contracts/src/notifications.ts`                         | Kinds, `InboxNotification`, settings, `badgeText`                            |
 | `apps/server/src/db/migrations/014_notifications.sql`             | The table                                                                    |
 | `apps/server/src/db/repos/notifications.ts`                       | SQL                                                                          |

@@ -180,7 +180,7 @@ different things. Each reviewer reviews on its own and posts its own review, nam
   **Model** setting, as before. A model whose
   provider can't run a PR review can't review: that reviewer's run fails and says why, and the others go on.
 - **Reviewers per PR** (1 by default, at most 5) is how many of the list review each task's PR, from the top.
-- A task can ask for its own, under **PR reviewers** in its panel's Sail section: **Follow Review PRs**, **A
+- A task can ask for its own, under **PR reviewers** in its panel's Sail section (open **Reviewers and models** there): **Follow Review PRs**, **A
   number of them** (more or fewer of the list, top first), or **Pick models** (exactly the models it names, on Review
   PRs' rounds). An agent can set the same with `update_task`. Each pick opens the model picker beside the menu.
 - Once every reviewer has finished, the task gets one note listing their reviews, and you hear once if they gave up
@@ -306,7 +306,7 @@ Sail doesn't open runs in a terminal. An automation or a task still set to run *
 version runs headless instead. To watch an agent and step in, start the session yourself from the card's hand-off
 menu.
 
-A task can pick its own model and place for each run Sail starts on it, in its panel's Sail section:
+A task can pick its own model and place for each run Sail starts on it, in its panel's Sail section, under **Reviewers and models**:
 **Start task**, **Fix PR** and **Automations** (your custom automations). Each is the same model picker. **Inherit**
 uses the automation's model and runner, and says what that comes down to. A provider's model runs headless; a tier or custom model keeps the automation's runner. The **T3 Code** tab opens T3
 Code's own model picker in its place, with a back button: a pick there starts a T3 Code thread on that model. The
@@ -352,7 +352,7 @@ kept.
 ## Start planned tasks
 
 The one that does the work: it starts an agent on a task you've planned. Switch it on per project or for the
-board, then flag the tasks you want it to take: turn on **start it** under **Sail may** in the task panel's Sail section. A task flagged
+board, then flag the tasks you want it to take: turn on **Sail may start it** in the task panel's Sail section. A task flagged
 Default or Off is never started.
 
 A task is picked up when it's in **Planned**, flagged On, has a plan and nothing unfinished blocks it, and the
@@ -401,7 +401,7 @@ a notification; nothing retries. Move the task out of Planned and back in to try
 ## Merge ready PRs
 
 **Merge ready PRs** merges a task's pull request once it is ready: into its epic's branch if the epic has one, or, if you
-flagged the task **merge it**, into its [target branch](using-the-board.md#target-branch), or into main with **Into main** on. It needs no agent, so it costs nothing.
+turned **Sail may merge it** on for the task, into its [target branch](using-the-board.md#target-branch), or into main with **Into main** on. It needs no agent, so it costs nothing.
 Ready means all of these hold:
 
 - you have approved the task. An agent's change to it before work begins, its target branch included, waits for you again;
@@ -430,10 +430,10 @@ It has three targets:
 - **Into epic branches** is on whenever the automation is on. A task in an epic with its own branch merges into that
   branch, never into main. Example: #12 Card vault is in epic #5, which delivers through `epic/5-one-page-checkout`;
   when #12's pull request is ready it merges there, and the epic's own pull request into main stays yours.
-- **Into target branches** is on whenever the automation is on, but only for tasks you flagged **merge it**: a task whose
+- **Into target branches** is on whenever the automation is on, but only for tasks with **Sail may merge it** on: a task whose
   own target, or its project's, is another branch than the default one merges there. Example: #9 Backport the
   fix has the target `release/2` and is flagged; once its pull request is ready it merges into `release/2`.
-- **Into main** is off unless you switch it on. Only tasks you flagged **merge it** (under **Sail may** in the task panel's
+- **Into main** is off unless you switch it on. Only tasks you flagged (**Sail may merge it** in the task panel's
   Sail section) merge into main, also when `main` was picked as their target branch, through the same check the `merge_task_pr` tool uses. It merges one pull
   request at a time per repository and reads the others again after each merge, so a pull request that conflicts
   with the one that just landed waits for a fix instead of merging. Example: #4 Fix currency rounding is flagged
@@ -485,8 +485,8 @@ Switch **Merge ready PRs** on for the epic (or its project).
 
 ## Auto-merge into the default branch
 
-A task's pull request reaches the default branch, or a [target branch](using-the-board.md#target-branch) of its own, without you only when you've allowed it on that task: set
-**merge it** under **Sail may** in the task panel's Sail section, or tell an agent to turn it on (`update_task` with
+A task's pull request reaches the default branch, or a [target branch](using-the-board.md#target-branch) of its own, without you only when you've allowed it on that task: turn on
+**Sail may merge it** in the task panel's Sail section, or tell an agent to turn it on (`update_task` with
 `autoMerge: "on"`). The board can't tell an agent from you, so any agent with the board's tools could set it; agents
 are told to only when you ask. Then two things may merge it, both through the same check (ready, above), and only at
 the commit it checked:
@@ -497,7 +497,7 @@ the commit it checked:
 
 Without the flag both refuse and the merge stays yours.
 
-While a flagged task's pull request is open and Sail isn't merging it, the reason shows under **merge it**: its checks are
+While a flagged task's pull request is open and Sail isn't merging it, the reason shows under **Sail may merge it** and on the pull request: its checks are
 still running, it goes into another branch than the task's target, that branch is gone, **Into main** is off, and so on. When a setting stops it, a
 link beside the reason opens that setting. Agents see the same reason.
 
@@ -669,7 +669,7 @@ where it turns into a **Resume** button while it's set. Runs already going finis
 ## Seeing what it did
 
 A card shows a **Sail** badge while a run is working on it. The task panel's **Sail** section lists
-the task's runs: what each did, how it ran, a link to the T3 Code thread or the session, what it cost, and the
-error if it failed. A failed run puts the card under Needs attention.
+the task's runs: what each did, and the error if it failed. Click one for how it ran, a link to the T3 Code thread or
+the session, and what it cost. A failed run puts the card under Needs attention.
 
 How it works: [docs/features/sail.md](../features/sail.md).

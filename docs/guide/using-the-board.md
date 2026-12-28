@@ -78,8 +78,8 @@ A task can link to:
   [Fixing a PR](#fixing-a-pr)). Checks follow GitHub's merge box: when the base branch requires some, only those
   count, and optional ones that are still running or failing show beside the icon instead. A PR is read every
   20 seconds while its checks run, it was just linked or updated, or its task panel is open; every 2 minutes
-  otherwise; and every 30 minutes once it is merged or closed. The row says when it was last checked, and its
-  refresh button reads it now.
+  otherwise; and every 30 minutes once it is merged or closed. **Refresh** in its row's **…** menu reads it now, and
+  says when it was last checked.
 - **GitHub issues**, with their state when imported (see [Importing issues](importing-issues.md)).
 - **Tickets** from the trackers you set up in **Settings → Source control & issues**: Jira, Linear or your own.
   Each system has a key pattern (`[A-Z]+-\d+`), a URL pattern and a link template, and **Add** fills them in from
@@ -92,23 +92,22 @@ A task can link to:
   that ended.
 - **Any URL.**
 
-In the task panel, sessions (T3 threads, CLI sessions, Sail's runs) have a
-**Sessions** section of their own, above **Links**, which holds everything else: PRs first, then issues, tickets
-and other URLs. Like the other sections, each can be collapsed, moved or hidden from **Customize sections**. Past
+In the task panel, PRs are under **Now**, at the top. Sessions (T3 threads, CLI sessions, Sail's runs) have a
+**Sessions** section, and **Links** holds the rest: issues, tickets and other URLs. Past
 three sessions, **Show N more** reveals the rest. When the task has one T3 thread, its Claude Code sessions are in
-the thread's ⌄ menu instead of rows of their own.
+the thread's **…** menu instead of rows of their own.
 
 A card shows every PR but only one thread or session: one that is waiting for you, else the most recently active. An
 epic's header shows as many as fit, with a **+N** that lists the rest.
 
 Failing checks, requested changes, blocked steps, requests from agents ("please review the plans") and tasks on a
 machine that [disconnected](fleet.md#when-a-machine-disconnects) show up under
-**Needs attention** in the sidebar. An agent's request stays until you press **Dismiss** in the task panel (or the
+**Needs attention** in the sidebar. An agent's request stays until you press **×** on it in the task panel (or the
 agent clears it).
 
 A flag you have dealt with, or that no longer matters (a thread that failed in an outage, on a task that got done
-anyway), can be dismissed without unlinking anything. The task panel lists the task's flags under its title, each with
-**Dismiss**, and **Dismiss all** below them; **Dismiss all warnings** is also in the card's right-click menu and the
+anyway), can be dismissed without unlinking anything. The task panel lists the task's flags under **Now**, each with a
+**×**, and **Dismiss all** above them when there are several (a PR's is on the PR's row, and dismissed from its **…** menu); **Dismiss all warnings** is also in the card's right-click menu and the
 panel's **⋯** menu. The links stay, so their usage still counts. A dismissed flag comes back by itself when
 the thing behind it changes: the thread fails again, a new commit's checks fail, another step gets blocked. A failed
 thread also stops flagging once its task is Done. To bring one back yourself, open **N dismissed** in the task panel
@@ -125,15 +124,15 @@ filled in with what is wrong and how to read it (the failed run's log, the revie
 the PR's own branch: a CLI session in a new worktree on it (never your checkout), a T3 thread in a
 new worktree that starts from it. It is told to push its commits to the PR's branch, to fix conflicts with a merge rather
 than a rebase, and never to force-push, push to the default branch or merge. The session is linked to the task like any
-other. While something needs fixing, **Merge** moves into the row's ⌄ menu.
+other. While something needs fixing, **Merge** moves into the row's **…** menu.
 
 With [Fix PRs](sail.md#fix-prs) on for the task, the row shows **Sail is fixing** while it works on the PR, and
-**Sail gave up** once it has used its attempts; **Fix in** is in the ⌄ menu then, so you can still step in. PRs from
+**Sail gave up** once it has used its attempts; **Fix in** is in the **…** menu then, so you can still step in. PRs from
 forks, merged and closed PRs and tasks in Done have no **Fix in**, as Sail skips them too.
 
 ## Labels
 
-Tag tasks with the kind of work (`ui`, `backend`, `bug`) from the task panel, or let agents do it; they
+Tag tasks with the kind of work (`ui`, `backend`, `bug`) under the title in the task panel, or let agents do it; they
 are asked to suggest labels for tasks that have none. Filter the board by one or more labels. Each label
 gets a colour you can change.
 
@@ -154,20 +153,20 @@ each tier means in **Settings → Models**; copied prompts name it, and new T3 C
 Claude Code, Codex and Antigravity you type the model and choose how hard it thinks (its effort); new sessions and
 Sail's headless runs on that tier use both.
 
-The task panel's Details section shows the tier, the model you mapped to it and the planner's reason. Change
-or clear the tier from the dropdown there; picking one drops the planner's reason.
+The task panel's **Properties** section shows the tier and the model you mapped to it. Change
+or clear the tier from the menu there.
 
 ## Sail flag
 
-Each task has **Sail may** chips in the panel's Sail section: **start it** and **merge it**. Whether a
+Each task has two switches in the panel's Sail section: **Sail may start it** and **Sail may merge it**. Whether a
 local review opens when it moves to Review is the **Auto-review** switch in its Local review section.
-Sail only starts tasks you turn **start it** on for, so a task without it is never started. When Start planned tasks is switched on for a
+Sail only starts tasks you turn **Sail may start it** on for, so a task without it is never started. When Start planned tasks is switched on for a
 project, agents that plan a task ask you whether to flag it, and only set it after you answer. They can
 flag tasks but never change Sail's own settings.
 
 ## Priority
 
-Star a task on its card (the star shows when you hover it), choose **Mark as priority** in the panel's More menu, or turn on **Priority** in the panel's Details section, and
+Star a task on its card (the star shows when you hover it), choose **Mark as priority** in the panel's More menu, or turn on **Priority** in the panel's Properties section, and
 it moves to a **Priority** lane at the top of the board, above every project, whatever you are filtering. The lane
 shows priority tasks from all projects in their usual columns, each with its project's name; drag a card between
 columns there to change its status (finished tasks go back to their own project), or onto its own project's lane to take it off the lane. Sail starts priority
@@ -184,7 +183,7 @@ To see only what is in progress, tick **In progress, all projects** in the filte
 ## Manual tasks
 
 Some work isn't code: asking for access, getting a sign-off, a call to make. Turn on **For a person** in the task
-panel's Details section, or with the switch under the description when you create a task from the command
+panel's Properties section, or with the switch under the description when you create a task from the command
 palette, and the card gets a **Manual** badge. A manual task needs no plan, so you can drag it to any column, and
 agents and Sail leave it alone: no hand-off menu, no review round, no Sail or auto-merge flag. It can
 still sit in an epic and block a code task, and Sail still tells you when finishing it unblocks one. Agents
@@ -192,7 +191,7 @@ can add one too, say for something only you can do that their work waits on.
 
 ## Due dates
 
-A task can have an optional due date: pick one in the panel's Details section (the **Due date** row; the **×** clears it).
+A task can have an optional due date: pick one in the panel's Properties section (the **Due date** row; the **×** clears it).
 It is only a date, with no time, reminders or notifications. A card shows it only when one is set, in muted text, amber on
 the day and red once it has passed, using your computer's date. Done cards hide it. Epics don't have one. Agents can set
 it with `update_task`, but only when you give them a date.
@@ -206,7 +205,7 @@ Sail merges there.
 
 The first of these that is set counts:
 
-1. the task's own: **Target branch** in the task panel's Details section;
+1. the task's own: **Target branch** in the task panel's Properties section;
 2. its epic's branch, for an epic [delivered through one](sail.md#integration-branches);
 3. its project's: **Settings → Projects → Target branch**;
 4. the repository's default branch.
@@ -221,7 +220,7 @@ the task [wait for that one](#blocking) instead.
   doesn't merge it until you change its base on GitHub.
 - **Done** means merged into the target. The card then shows **on `develop`**, say, until that branch is merged into the default
   one by a pull request.
-- **Sail merges into a target branch** only the tasks you allowed under **merge it**, and into the default branch only with
+- **Sail merges into a target branch** only the tasks with **Sail may merge it** on, and into the default branch only with
   **Into main** on as well, even if you pick that branch by name ([Merge ready PRs](sail.md#merge-ready-prs)).
 - **Changing the project's repository address** keeps the targets, as a renamed repository still has the branches. The board
   tells you which of them the new address doesn't have; removing the address removes the project's target. It can't tell a
@@ -239,8 +238,8 @@ not shown: the panel opens and your filters stay as they are. Clicking a card on
 sliding off in Settings → General (**Scroll to a task when opening it**); with reduced motion on in your
 system, the board jumps instead.
 
-To get back to the card of the task that is open, use **Jump to card** in the panel's header (also first in its **⋯**
-menu, where the pin icon moves it in or out of the header) or press `J`. It always moves the board, whatever the
+To get back to the card of the task that is open, use **Jump to card** beside its title in the panel (also first in the **⋯**
+menu, where the pin icon moves it in or out of there) or press `J`. It always moves the board, whatever the
 setting above says. If the card isn't on the board, a message says why: a filter may hide it (your filters stay as they
 are), or it is archived and **Show archived** is off.
 
@@ -351,13 +350,13 @@ or for one project under **Settings → Projects → Planning and review**.
 A task with a long description or a big plan reads better larger. Open it in a window over the board: double-click
 its card, Alt+click it, choose **Open in window** from its right-click menu or the panel's **⋯** menu, use the expand
 button at the end of the panel's top bar, or press `F` with the task open. The window shows everything the panel does,
-with the screenshots, plan, details and Logbook in a wide column and the labels, sessions, links, relations, review and Sail
+with what needs you, the description and the plan in a wide column and the other sections folded
 beside them (one column when the window is narrow, full screen on a phone). The description and plan context read at
 document size: real headings, pasted images in place, and highlighted code.
 
 To choose what goes in the wide column and what goes beside it, open **Customize sections** in the window's top bar
-and drag a section from one list to the other, or use the arrow button on its row. A section beside the main column
-reads at panel size. Move every section to one side and the window shows a single column. **Reset** puts them back.
+and drag a card or a group from one list to the other, or use the arrow button on its row. What is beside the main column
+reads at panel size. Move everything to the main column and the window shows a single one. **Reset** puts them back.
 
 The dock button or `F` docks the task in the side panel. `Esc` or a click outside the window puts things back as they were when you opened it: if the side panel was open, the task docks there (`Esc` again closes it); if no panel was open, the window closes back onto its card.
 The window's **×** closes the task. Some Linux desktops take Alt+click for moving windows; double-click and `F` work
@@ -366,19 +365,32 @@ there.
 The window grows out of the side panel when that is open and out of the task's card otherwise, and shrinks back the
 same way. To have it fade in place instead, turn off **Zoom windows from their source** in Settings → Appearance.
 
+## The task's page
+
+Open a task and its page starts with **Now**: a question from an agent, anything that went wrong, the step it is on, its
+pull requests and the last handover. The description and the plan follow. Everything else is one line per section, in
+three groups, and says how it stands; click one to open it:
+
+- **Work**: Local review, Screenshots, Sessions, Links, Relations.
+- **Settings**: Properties (suggested model, due date, priority, target branch) and Sail.
+- **History**: Usage and the Logbook.
+
+What you open or fold stays that way for every task. Point at a setting's name for an info button that says what it does.
+
+**Customize sections**, in the panel's top bar, changes the order: drag a whole group, or a section within its group or
+into another one. Switch off what you never use. **Reset** puts everything back.
+
 ## Jumping between sections
 
-The strip of icons down the right edge of the task panel and the task window has one for each section, with **Top**
-first. Point at it to open the list with names, then click a section to jump to it. The one you're reading is marked, a dot
-means something there needs a look, and empty sections are dimmed. A collapsed section you jump to opens until you open
-another task; your own collapse choices stay as they were.
-
-To hide the strip, turn off **Show side nav** in **Customize sections**.
+Turn on **Show side nav** in **Customize sections** for a strip of icons down the right edge of the task panel and the task
+window, one for each section, with **Top** first. Point at it to open the list with names, then click a section to jump to it. The one you're reading is marked, a dot
+means something there needs a look, and empty sections are dimmed. A folded section you jump to opens until you open
+another task; what you folded yourself stays as it was.
 
 ## Your layout
 
-Collapse a column (Done starts collapsed) or just one project's cell, and collapse, reorder or hide the
-sections of the task panel. Your layout is saved per browser.
+Collapse a column (Done starts collapsed) or just one project's cell, and fold, reorder or hide the
+sections of [the task's page](#the-tasks-page). Your layout is saved per browser.
 
 Each column header has a sort button. Pick **Newest created** for Backlog and a new task shows at the top, even
 while the column is collapsed. The other orders are Oldest created, Recently updated, Needs a plan first, Number
