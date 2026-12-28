@@ -1458,13 +1458,16 @@ describe("moving back", () => {
     // The machine: its Cortex, with this computer's runner inside it, and its service's runner once that Cortex stops.
     const cortexHome = mkdtempSync(join(tmpdir(), `${BRAND.id}-cortex-`));
     const runnerHome = mkdtempSync(join(tmpdir(), `${BRAND.id}-runner-`));
-    const cortexPort = await freePort();
+    let cortexPort = 0;
     const local = (runner: boolean) =>
       localCortexConfig(
         { homeDir: cortexHome, dbPath: join(cortexHome, "data.sqlite"), port: cortexPort },
         { runner, runnerHome },
       );
-    let machineCortex: RunningServer | null = await startServer(local(true), quiet);
+    let machineCortex: RunningServer | null = await onFreePort((port) => {
+      cortexPort = port;
+      return startServer(local(true), quiet);
+    });
     let serviceRunner = null as RunningServer | null;
     const service: ServiceParts = {
       runner: () => null,

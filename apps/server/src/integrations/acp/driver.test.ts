@@ -25,6 +25,7 @@ import {
   type FakeAcpPlan,
 } from "../../test/fakeAcpAgent.ts";
 import { git } from "../../test/gitRepo.ts";
+import { ownFetch } from "../../test/ownFetch.ts";
 import { PROCESS_TEST_TIMEOUT } from "../../test/timeouts.ts";
 import type { AgentArgsInput } from "../agents/headlessAgent.ts";
 import { antigravityDriver } from "../agents/headlessDrivers.ts";
@@ -1011,7 +1012,7 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       expect(server.tokens.size()).toBe(before);
       const { token } = server.tokens.mint("r", {}, 60_000);
       const url = server.minter.mint("r", {}, 60_000).url;
-      const res = await fetch(`${url}/hook`, {
+      const res = await ownFetch(`${url}/hook`, {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: JSON.stringify({ toolCall: { name: `${RUN}git_diff`, args: {} } }),

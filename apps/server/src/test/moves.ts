@@ -45,7 +45,7 @@ export async function freePort(): Promise<number> {
 }
 
 /** A server on a free port: another test running beside this one may take the port first, and then it tries another. */
-export async function onFreePort(start: (port: number) => Promise<BoardsServer>): Promise<BoardsServer> {
+export async function onFreePort<T>(start: (port: number) => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await start(await freePort());

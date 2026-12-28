@@ -636,9 +636,12 @@ describe("issue import", () => {
     it("never fires once the board's integrations stop, as its database may be closed by then", async () => {
       const { s, importer, task, clock, sent } = await waiting();
       const pending = vi.spyOn(s.imports, "pending");
+      const fired = vi.spyOn(importer, "retryWaiting");
       importer.stop();
       clock.at += RESENT_WAIT_MS;
       vi.advanceTimersByTime(RESENT_WAIT_MS);
+      // A stopped importer ignores a recheck, so a timer left running would only show here.
+      expect(fired).not.toHaveBeenCalled();
       importer.retryWaiting();
       importer.start(task.id);
       await importer.idle();
