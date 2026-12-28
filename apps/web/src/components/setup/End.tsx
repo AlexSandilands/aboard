@@ -67,6 +67,7 @@ export function End() {
                       </span>
                     }
                     description={SETUP_ITEMS[step].without(path)}
+                    beside
                     control={
                       <Button size="sm" variant="outline" onClick={() => openStep(step, "end")}>
                         Set up

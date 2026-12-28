@@ -83,6 +83,8 @@ export function AgentsStep() {
               chosen.length === 0
                 ? "Connect agents"
                 : `Connect ${chosen.length === 1 ? PROVIDERS[chosen[0]!.id].label : `${chosen.length} agents`}`,
+            // Trying one again that failed: its row keeps saying so until its machine answers.
+            busy: connect.isPending,
             disabled: chosen.length === 0,
             onClick: connectChosen,
           };
@@ -118,7 +120,8 @@ export function AgentsStep() {
           <SettingsGroup>
             {agents.map((agent) => (
               <AgentRow
-                key={agent.id}
+                // A new row for each state: Chromium stops laying out one that gains lines under it, as with an error.
+                key={`${agent.id} ${agent.state}`}
                 agent={agent}
                 standings={standings}
                 ticked={!unticked.has(agent.id)}
@@ -188,6 +191,7 @@ function AgentRow({
     <SettingsRow
       title={<Name id={id} />}
       status={<StatusText line={line} />}
+      beside
       control={
         state === "absent" ? (
           <GetIt id={id} machines={standings.machines} />

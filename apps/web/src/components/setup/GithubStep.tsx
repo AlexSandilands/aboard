@@ -20,8 +20,13 @@ export function GithubStep() {
   const app = status?.app;
   const gh = ghInUse(status);
   const done = githubSetUp(status) === true;
-  const through = gh ? "GitHub's own command, gh" : "an app of your own on GitHub, which you make there in one step";
-  const as = gh ? "as you, " : "";
+  // Which of the two isn't known until the server has said, so the line waits with it.
+  const through = !status
+    ? ""
+    : gh
+      ? " through GitHub's own command, gh"
+      : " through an app of your own on GitHub, which you make there in one step";
+  const as = gh ? " as you," : "";
   const note = outcome && githubNote(outcome, done);
   const check = () => {
     setChecked(true);
@@ -41,8 +46,8 @@ export function GithubStep() {
       }
       line={
         path === "sail"
-          ? `Sail opens, reviews and merges pull requests ${as}through ${through}.`
-          : `So each task can show its pull request, with its checks and reviews. The board reads them ${as}through ${through}.`
+          ? `Sail opens, reviews and merges pull requests${as}${through}.`
+          : `So each task can show its pull request, with its checks and reviews. The board reads them${as}${through}.`
       }
       done={done}
       primary={

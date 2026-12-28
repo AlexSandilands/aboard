@@ -194,12 +194,15 @@ function PhonePagePicker({ page }: { page: SettingsPageId }) {
   const label = settingsPage(page).label;
   const notSetUp = useNotSetUpPages();
   return (
-    <div className="flex min-w-0 shrink-0 items-center gap-1 sm:hidden">
+    // Room is left for the window's close button, which the longest page name with a dot would push out at 320 px.
+    <div className="flex max-w-[calc(100%-2.5rem)] min-w-0 shrink-0 items-center gap-1 sm:hidden">
       <Menu>
-        <MenuTrigger render={<Button variant="outline" size="sm" aria-label={`Page: ${label}`} />}>
-          {label}
+        <MenuTrigger
+          render={<Button variant="outline" size="sm" className="min-w-0 shrink" aria-label={`Page: ${label}`} />}
+        >
+          <span className="truncate">{label}</span>
           {notSetUp.size > 0 ? <StatusDot tone="warning" label="Some pages aren't set up yet" /> : null}
-          <ChevronsUpDownIcon className="size-3.5 opacity-60" />
+          <ChevronsUpDownIcon className="size-3.5 shrink-0 opacity-60" />
         </MenuTrigger>
         <MenuPopup align="start" className="min-w-52">
           <MenuRadioGroup value={page} onValueChange={(next) => isSettingsPage(next) && openSettings(next)}>
