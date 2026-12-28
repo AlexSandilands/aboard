@@ -231,6 +231,7 @@ start: server answered 926 ms, signed in 934 ms, page loaded 1311 ms, boards 139
 - The app itself knows the first two. The page reports the rest through the bridge (`reportStart`, `lib/startReport.ts`)
   two seconds after its first cards are drawn. `boards` and `tasks` are when those answers had arrived, in whichever order.
   `first cards` is left out when the window drew no frame within ten seconds, as one hidden meanwhile doesn't.
+- A start that was quit before its board showed, or whose board couldn't be read, leaves no line.
 - A start that ends on one of the app's own pages says so instead: it couldn't reach the server, asked to sign in, or the
   server didn't start.
 - **Few requests in a row.** `askCortex` (`boardServers.ts`) asks `GET /api/session`, whose answer also says the server is
