@@ -699,6 +699,39 @@ describe("the ACP driver (Antigravity)", { timeout: PROCESS_TEST_TIMEOUT }, () =
       expect(events(readLog(log), "mcp")[1]).toMatchObject({ isError: false, text: expect.stringContaining("first") });
     });
 
+    it("says plainly that a folder is no git repository, and compares no files outside it", async () => {
+      const empty = join(base, "no-repo");
+      mkdirSync(empty);
+      writeFileSync(join(empty, "a.txt"), "a\n");
+      const secret = join(outside, "secret.txt");
+      const log = join(base, `log-${++n}.jsonl`);
+      const calls: Array<[string, Record<string, unknown>]> = [
+        ["git_status", {}],
+        ["git_log", {}],
+        ["git_show", { ref: "HEAD" }],
+        ["git_merge_base", { base: "main" }],
+        ["git_diff", {}],
+        // Outside a repository, git diff compares any two files it is given.
+        ["git_diff", { base: secret, head: join(empty, "a.txt") }],
+        ["git_diff", { base: secret, path: "a.txt" }],
+      ];
+      await executor.run(antigravityDriver, {
+        cli: agent.cli,
+        cwd: empty,
+        prompt: "x",
+        input: input(),
+        timeoutMs: 20_000,
+        env: fakeAcpEnv({ turns: [calls.map(([tool, args]) => ({ mcp: { tool, args } }))] }, log),
+      });
+      const results = events(readLog(log), "mcp") as Array<{ isError: boolean; text: string }>;
+      expect(results).toHaveLength(calls.length);
+      for (const [i, result] of results.entries()) {
+        expect(result.isError, `${calls[i]![0]} ${i}`).toBe(true);
+        expect(result.text).toContain("has no git repository of its own");
+        expect(result.text).not.toContain("outside-secret");
+      }
+    });
+
     it("walks a folder that the checkout around it ignores", async () => {
       // A home folder kept as a repository that ignores everything: git would list nothing here.
       const home = join(base, "home");
