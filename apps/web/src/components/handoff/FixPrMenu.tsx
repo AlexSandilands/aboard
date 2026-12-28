@@ -8,6 +8,7 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import { ClipboardCopyIcon } from "lucide-react";
+import { canFixPr } from "~/components/board/cardLinks.logic";
 import { T3Icon } from "~/components/sessions/SessionParts";
 import { copyPrompt } from "~/components/task/InlineInput";
 import { MenuItem } from "~/components/ui/menu";
@@ -40,7 +41,7 @@ type SlotTask = Pick<
  * Fix PRs is doing. Sail's scopes are only read while the PR has something to fix.
  */
 export function usePrSlot(task: SlotTask, link: PrLink): PrRowSlot {
-  const canFix = !!link.ref && task.kind !== "epic" && task.archivedAt === null;
+  const canFix = canFixPr(task, link);
   const needsFix = canFix && task.status !== "done" && prProblems(link.snapshot).length > 0;
   const project = useSailScope(task.projectId, needsFix);
   const epic = useSailEpicScope(task.projectId, task.parent?.id ?? "", needsFix && !!task.parent);

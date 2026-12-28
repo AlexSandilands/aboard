@@ -20,7 +20,7 @@ one to open it, and the button above it leads back.
 | Heading | Page | What is on it |
 | --- | --- | --- |
 | **App** | **General** | The [setup guide](install.md#the-setup-guide), how the board opens a task, the pinned lane's height, [notifications](notifications.md), and [the desktop app](#updating-the-desktop-app) |
-| | [**Appearance**](#appearance) | Themes, contrast, glass, motion and fonts |
+| | [**Appearance**](#appearance) | Themes, [what a task card shows](#what-a-task-card-shows), contrast, glass, motion and fonts |
 | | **Keybindings** | Your [shortcuts](using-the-board.md#keyboard) |
 | **Workflow** | [**Projects**](#settings-for-one-project) | Your projects, each with its own settings, and the archived ones |
 | | **Tasks** | [Planning](using-the-board.md#planning-several-tasks-at-once), [local review](local-review.md) and recently deleted tasks |
@@ -237,6 +237,28 @@ side by side. All of it is kept in this browser, not on the server: another brow
   font** is for code, ids and shortcuts and only takes monospaced fonts. Type a font installed on your computer and
   press Enter; a name the browser can't find is marked and not used. Leave it empty for the system font.
 - A setting you've changed has a reset button beside its name.
+
+### What a task card shows
+
+Under **Cards**, click the picture of the card to open its editor. It shows an example card with everything on it, and a
+few cards below that change as you go. Like the rest of the page, it's kept in this browser, and it counts for every board.
+
+- **Move a part** by dragging it. A faded copy shows where it will land: on any line, or between two lines to give it one
+  of its own.
+- **Take a part off** by dragging it to the box under the card, or point at it and press **×** (on a phone, tap it, then
+  **Take off**). Click it in the box to put it back where it was.
+- **Add space** by dragging **Space** from the box onto the card, as often as you like. Click a space and it fills the rest
+  of its line, which pushes what follows to the right edge; click it again and it's small.
+- **Reset** brings the standard card back.
+
+With the keyboard, Tab to a part, press Space to lift it, move it with the arrow keys, and press Space again to drop it or
+Escape to put it back. Delete takes it off, and Enter makes a space fill its line.
+
+Some things always stay on: the number and title, the marks for a task that needs you, waits for another one, is still being
+imported or is archived, and **Merge** or **Fix in** on a pull request. Everything else shows only when it applies, so a task with no
+due date has no gap for one. When a line is full, its last parts are left off and the card keeps its height. What you take
+off is still in the card's [right-click menu](using-the-board.md#the-card-menu) or the task's panel. The one-line cards and the
+[list view](using-the-board.md#the-board-as-a-list) don't change.
 
 ## Updating the desktop app
 

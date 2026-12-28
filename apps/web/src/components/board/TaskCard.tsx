@@ -12,13 +12,13 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useToday } from "~/hooks/useClock";
 import { useReadOnly } from "~/state/connection";
 import { useUpdateTask } from "~/state/mutations";
-import { useBoardPick } from "~/state/ui";
+import { useBoardPick, useCardLayout } from "~/state/ui";
 import { importPendingLabel } from "~/components/task/import.logic";
 import { dueDateLabel, dueStateClassName, dueStateOf, dueStateText } from "~/components/task/dueDate.logic";
 import { resolutionLabel } from "~/components/task/resolution.logic";
 import { OnBranchChip } from "~/components/task/EpicDelivery";
-import { MachineNeedLine, MachineNumber, MovingLine } from "~/components/task/RunOn";
-import { placementOf, type Placement } from "~/components/task/runOn.logic";
+import { MachineNeedLine, MachineNumber, MovingLine, useMachineLineShows } from "~/components/task/RunOn";
+import { placementOf } from "~/components/task/runOn.logic";
 import { useFleetSelect } from "~/state/fleet";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
@@ -29,35 +29,35 @@ import { isPickClick, isWindowPress } from "./boardSelection.logic";
 import { CardContextMenu } from "./CardContextMenu";
 import { blockedLabel } from "./dependencies.logic";
 import { Elapsed } from "./Elapsed";
-import { CardLinks, chipClassName, hasCardLinks, linkHandlers, PrStatusChip } from "./CardLinks";
-import { cardLinks } from "./cardLinks.logic";
+import { isOff } from "./cardLayout.logic";
+import { CardLines, type CardPartNodes } from "./CardLines";
+import { CardActivity, CardPrActions, CardPrs, chipClassName, linkHandlers, PrStatusChip } from "./CardLinks";
+import { activityLinks, prsWithAction } from "./cardLinks.logic";
 import { canStartT3Thread, showHandoffActions } from "~/components/handoff/handoff.logic";
 import { HandoffMenu } from "~/components/handoff/HandoffActions";
 import { LabelChip } from "~/components/labels/LabelChip";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { ReviewBadge } from "~/components/review/ReviewBadge";
-import { usePrefetchTaskDetail } from "~/state/queries";
+import { useFollowupCodeBranch, usePrefetchTaskDetail, useTaskHasRun } from "~/state/queries";
 import type { DragData } from "./dnd.logic";
-import { TaskProgressLine } from "./TaskProgress";
+import { hasProgressLine, TaskProgressLine } from "./TaskProgress";
+
+export const cardSurfaceClassName = "relative w-full select-none rounded-xl border border-border/60 text-left";
+export const cardAttentionClassName = { error: "ring-1 ring-error/40", warning: "ring-1 ring-warning/40" } as const;
 
 /** Card surface: settings-group card with sidebar-row selection; attention adds a tinted ring. */
 export function taskCardClassName(task: TaskSummary, selected: boolean) {
   const attention = topAttention(task.attention);
   return cn(
-    "relative w-full cursor-pointer select-none rounded-xl border border-border/60 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+    cardSurfaceClassName,
+    "cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
     selected ? "bg-sidebar-row-selected ring-1 ring-ring/40" : "bg-card/40 hover:bg-accent/40",
-    !selected && attention && (attention.severity === "error" ? "ring-1 ring-error/40" : "ring-1 ring-warning/40"),
+    !selected && attention && cardAttentionClassName[attention.severity],
     task.archivedAt && "opacity-60",
   );
 }
 
-/** The card's lines. Memoized on the task object, which the board reducer keeps stable. */
-export const TaskCardContent = memo(function TaskCardContent({
-  task,
-  archivable = false,
-  showProject = false,
-  compact = false,
-}: {
+interface TaskCardContentProps {
   task: TaskSummary;
   /** Shows the quick Archive button on Done cards and the priority star. Off for the drag overlay. */
   archivable?: boolean;
@@ -65,136 +65,105 @@ export const TaskCardContent = memo(function TaskCardContent({
   showProject?: boolean;
   /** One line: the pinned priority lane draws its cards like this while it is stuck under the column header. */
   compact?: boolean;
-}) {
+}
+
+/** The card's lines. Memoized on the task object, which the board reducer keeps stable. */
+export const TaskCardContent = memo(function TaskCardContent({ compact = false, ...props }: TaskCardContentProps) {
+  return compact ? <CompactCardLine {...props} /> : <TaskCardLines {...props} />;
+});
+
+/** What the card says of its task that isn't on it: its project, and the machine it runs on. */
+function useCardPlace(task: TaskSummary, showProject: boolean) {
+  const { projects } = useBoardContext();
+  const project = projects.find((p) => p.id === task.projectId);
+  const placement = useFleetSelect((machines) => placementOf(task, project, machines));
+  return { project, named: showProject ? project : undefined, placement };
+}
+
+/** Each part of the card, on the line the user's layout puts it (cardLayout.logic). */
+function TaskCardLines({ task, archivable = false, showProject = false }: Omit<TaskCardContentProps, "compact">) {
+  const { t3, settings } = useBoardContext();
+  const layout = useCardLayout((s) => s.layout);
+  const { project, named, placement } = useCardPlace(task, showProject);
+  // These parts find out for themselves whether they show, and the line has to know before it draws them.
+  const sail = useTaskHasRun(task.id);
+  const onBranch = useFollowupCodeBranch(task) !== null;
+  const onMachine = useMachineLineShows(task);
+
   const attention = topAttention(task.attention);
   const blocked = blockedLabel(task);
   const fetching = importPendingLabel(task);
   const ticketKey = ticketKeys(task)[0];
-  const { t3, settings, projects } = useBoardContext();
-  const project = showProject ? projects.find((p) => p.id === task.projectId) : undefined;
-  const handoff = showHandoffActions(task);
-  const startT3 =
-    handoff &&
-    canStartT3Thread(
-      task,
-      projects.find((p) => p.id === task.projectId),
-      t3,
-      settings,
-    );
-  const placement = useFleetSelect((machines) =>
-    placementOf(
-      task,
-      projects.find((p) => p.id === task.projectId),
-      machines,
+  const prs = isOff(layout, "prs") ? prsWithAction(task) : task.links.filter((link) => link.kind === "pr");
+  const activity = activityLinks(task.links)[0];
+  const button = archivable && !task.archivedAt;
+
+  const parts: CardPartNodes = {
+    number: <MachineNumber task={task} placement={placement} />,
+    ticket: ticketKey && (
+      <Badge variant="outline" size="sm">
+        {ticketKey}
+      </Badge>
     ),
-  );
-  if (compact)
-    return (
-      <CompactCardLine task={task} project={project} blocked={blocked} attention={attention} placement={placement} />
-    );
-  return (
-    <div className="flex flex-col gap-1 px-2.5 py-2">
-      <div className="flex h-5 min-w-0 items-center gap-1.5 text-xs">
-        <MachineNumber task={task} placement={placement} />
-        {ticketKey ? (
-          <Badge variant="outline" size="sm">
-            {ticketKey}
-          </Badge>
-        ) : null}
-        {project ? (
-          <span
-            title={project.title}
-            className="flex min-w-0 max-w-28 shrink items-center gap-1 rounded-md border border-border/60 px-1 text-2xs text-muted-foreground"
-          >
-            <ProjectFavicon title={project.title} icon={project.icon} className="size-3 shrink-0" />
-            <span className="truncate">{project.title}</span>
-          </span>
-        ) : null}
-        {task.manual ? (
-          <Badge
-            variant="outline"
-            size="sm"
-            title="Manual task: a to-do for a person, which agents and Sail leave alone"
-          >
-            Manual
-          </Badge>
-        ) : null}
-        <ResolutionChip task={task} />
-        <OnBranchChip task={task} />
-        {task.review && !task.resolution ? <ReviewBadge summary={task.review} /> : null}
-        <SailBadge task={task} />
-        {task.archivedAt ? (
-          <Badge variant="secondary" size="sm">
-            {task.movedTo ? `Moved to ${task.movedTo.machine} #${task.movedTo.number}` : "Archived"}
-          </Badge>
-        ) : null}
-        {fetching ? (
-          <span className="flex min-w-0 shrink-0 items-center gap-1 text-muted-foreground">
-            <Spinner size="xs" />
-            {fetching}
-          </span>
-        ) : null}
-        <ScreenshotsMark task={task} />
-        {blocked ? (
-          <span title={blocked} className="flex shrink-0 text-muted-foreground">
-            <LockIcon aria-hidden className="size-3.5" />
-            <span className="sr-only">{blocked}</span>
-          </span>
-        ) : null}
-        {attention ? (
-          <span title={attention.message} className="flex shrink-0">
-            <AttentionIcon severity={attention.severity} />
-            <span className="sr-only">{attentionLabel(attention)}</span>
-          </span>
-        ) : null}
-        {task.dueDate && task.status !== "done" ? <DueChip dueDate={task.dueDate} /> : null}
-        <span
-          className="ml-auto shrink-0 tabular-nums text-secondary-label"
-          title={new Date(task.updatedAt).toLocaleString()}
-        >
-          <Elapsed since={task.updatedAt} />
-        </span>
-        {archivable && task.kind !== "epic" && !task.archivedAt ? <PriorityButton task={task} /> : null}
-        {archivable && task.status === "done" && !task.archivedAt ? <ArchiveButton task={task} /> : null}
+    project: named && <ProjectChip project={named} />,
+    manual: task.manual && (
+      <Badge variant="outline" size="sm" title="Manual task: a to-do for a person, which agents and Sail leave alone">
+        Manual
+      </Badge>
+    ),
+    resolution: resolutionLabel(task) && <ResolutionChip task={task} />,
+    branch: onBranch && <OnBranchChip task={task} />,
+    review: task.review && !task.resolution && <ReviewBadge summary={task.review} />,
+    sail: sail && <SailBadge task={task} />,
+    archived: task.archivedAt && (
+      <Badge variant="secondary" size="sm">
+        {task.movedTo ? `Moved to ${task.movedTo.machine} #${task.movedTo.number}` : "Archived"}
+      </Badge>
+    ),
+    import: fetching && (
+      <span className="flex min-w-0 shrink-0 items-center gap-1 text-muted-foreground">
+        <Spinner size="xs" />
+        {fetching}
+      </span>
+    ),
+    screenshots: screenshotsLabel(task) && <ScreenshotsMark task={task} />,
+    blocked: blocked && <BlockedMark label={blocked} />,
+    attention: attention && <AttentionMark attention={attention} />,
+    due: task.dueDate && task.status !== "done" && <DueChip dueDate={task.dueDate} />,
+    time: (
+      <span className="shrink-0 tabular-nums text-secondary-label" title={new Date(task.updatedAt).toLocaleString()}>
+        <Elapsed since={task.updatedAt} />
+      </span>
+    ),
+    star: button && task.kind !== "epic" && <PriorityButton task={task} />,
+    archive: button && task.status === "done" && <ArchiveButton task={task} />,
+    labels: task.labels.length > 0 && <CardLabels labels={task.labels} />,
+    machine: onMachine && (
+      <div className="flex min-w-0 flex-col gap-1">
+        <MachineNeedLine task={task} />
+        <MovingLine task={task} />
       </div>
-      <p className="line-clamp-2 min-h-[2lh] text-sm font-medium text-foreground/90 [overflow-wrap:anywhere]">
-        {task.title}
-      </p>
-      {task.labels.length ? <CardLabels labels={task.labels} /> : null}
-      <MachineNeedLine task={task} />
-      <MovingLine task={task} />
-      <TaskProgressLine task={task} />
-      {hasCardLinks(task.links) || handoff ? (
-        <div className="flex min-w-0 items-center gap-1">
-          <CardLinks task={task} />
-          {handoff ? (
-            <div className="ms-auto flex shrink-0 items-center gap-0.5">
-              <EditingControls>
-                <HandoffMenu task={task} variant="card" canStartT3={startT3} />
-              </EditingControls>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
-  );
-});
+    ),
+    progress: hasProgressLine(task) && <TaskProgressLine task={task} />,
+    prs:
+      prs.length > 0 &&
+      (isOff(layout, "prs") ? <CardPrActions task={task} links={prs} /> : <CardPrs task={task} links={prs} />),
+    thread: activity && <CardActivity task={task} link={activity} />,
+    handoff: showHandoffActions(task) && (
+      <EditingControls>
+        <HandoffMenu task={task} variant="card" canStartT3={canStartT3Thread(task, project, t3, settings)} />
+      </EditingControls>
+    ),
+  };
+  return <CardLines layout={layout} title={task.title} parts={parts} />;
+}
 
 /** A card on one line: number, project, title and the cues that matter at a glance (a PR, blocked, needs attention). */
-function CompactCardLine({
-  task,
-  project,
-  blocked,
-  attention,
-  placement,
-}: {
-  task: TaskSummary;
-  project: Project | undefined;
-  blocked: string | null;
-  attention: ReturnType<typeof topAttention>;
-  placement: Placement;
-}) {
-  const pr = cardLinks(task.links).find((link) => link.kind === "pr");
+function CompactCardLine({ task, showProject = false }: Omit<TaskCardContentProps, "compact">) {
+  const { named: project, placement } = useCardPlace(task, showProject);
+  const attention = topAttention(task.attention);
+  const blocked = blockedLabel(task);
+  const pr = task.links.find((link) => link.kind === "pr");
   return (
     <div className="flex h-7 min-w-0 items-center gap-1.5 px-2 text-xs">
       <MachineNumber task={task} placement={placement} />
@@ -208,19 +177,39 @@ function CompactCardLine({
       <SailBadge task={task} />
       {pr ? <PrStatusChip link={pr} /> : null}
       <ScreenshotsMark task={task} />
-      {blocked ? (
-        <span title={blocked} className="flex shrink-0 text-muted-foreground">
-          <LockIcon aria-hidden className="size-3.5" />
-          <span className="sr-only">{blocked}</span>
-        </span>
-      ) : null}
-      {attention ? (
-        <span title={attention.message} className="flex shrink-0">
-          <AttentionIcon severity={attention.severity} />
-          <span className="sr-only">{attentionLabel(attention)}</span>
-        </span>
-      ) : null}
+      {blocked ? <BlockedMark label={blocked} /> : null}
+      {attention ? <AttentionMark attention={attention} /> : null}
     </div>
+  );
+}
+
+function ProjectChip({ project }: { project: Project }) {
+  return (
+    <span
+      title={project.title}
+      className="flex min-w-0 max-w-28 shrink items-center gap-1 rounded-md border border-border/60 px-1 text-2xs text-muted-foreground"
+    >
+      <ProjectFavicon title={project.title} icon={project.icon} className="size-3 shrink-0" />
+      <span className="truncate">{project.title}</span>
+    </span>
+  );
+}
+
+function BlockedMark({ label }: { label: string }) {
+  return (
+    <span title={label} className="flex shrink-0 text-muted-foreground">
+      <LockIcon aria-hidden className="size-3.5" />
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
+function AttentionMark({ attention }: { attention: NonNullable<ReturnType<typeof topAttention>> }) {
+  return (
+    <span title={attention.message} className="flex shrink-0">
+      <AttentionIcon severity={attention.severity} />
+      <span className="sr-only">{attentionLabel(attention)}</span>
+    </span>
   );
 }
 

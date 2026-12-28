@@ -203,6 +203,12 @@ const setupRoute = createRoute({
   pendingComponent: GuideWithoutPage,
 });
 
+export const cardEditorRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "appearance/card",
+  component: settingsPart((script) => script.CardEditorPage),
+});
+
 // Editors are sub-pages; "new" stands for one not saved yet.
 // A static path wins over `$customId`, so "import" never reads as an automation's id.
 export const customAutomationImportRoute = createRoute({
@@ -277,6 +283,7 @@ export const router = createRouter({
       settingsRoute.addChildren([
         settingsIndexRoute,
         settingsPageRoute,
+        cardEditorRoute,
         customAutomationImportRoute,
         customAutomationEditorRoute,
         automationRequestRoute,

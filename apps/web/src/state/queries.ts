@@ -342,6 +342,10 @@ export function useTaskActiveRuns(taskId: string): SailActiveRun[] {
   return useQuery({ ...boardQuery, select: (board) => taskActiveRuns(board.sail, taskId) }).data ?? NO_RUNS;
 }
 
+/** Whether a run is in flight on a task; re-renders only when that changes. */
+export const useTaskHasRun = (taskId: string): boolean =>
+  useBoardSelect((board) => taskActiveRuns(board.sail, taskId).length > 0) ?? false;
+
 const NO_TASKS: TaskSummary[] = [];
 
 /** These tasks, as far as the board shows them; re-renders only when one of them changes. */

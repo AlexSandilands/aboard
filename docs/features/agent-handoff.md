@@ -190,8 +190,9 @@ CLI doesn't accept.
 
 #### When the menu appears
 
-The hand-off menu (a terminal icon) sits at the right of the card's bottom line and beside the task's title in the
-panel. It only shows on open work: not on Done or archived tasks.
+The hand-off menu (a terminal icon) sits beside the task's title in the panel and on the card: at the right of its bottom
+line, unless the user [moved it or took it off](board-layout.md#what-a-task-card-shows). The card's right-click menu has the
+same items under **Hand off**. It only shows on open work: not on Done or archived tasks.
 
 It offers "Copy prompt" and "Copy planning prompt", with the one that suits the task marked _Suggested_. An epic
 offers only "Copy prompt to start its tasks" (its orchestrating prompt), and its T3 dialog has no

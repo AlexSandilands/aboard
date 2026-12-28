@@ -1,5 +1,7 @@
-import { RefreshCwIcon } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { PencilIcon, RefreshCwIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { DEFAULT_CARD_LAYOUT, sameCardLayout } from "~/components/board/cardLayout.logic";
 import { SidebarStageBackdrop } from "~/components/SidebarStageBackdrop";
 import {
   STAGE_BANNERS,
@@ -13,7 +15,7 @@ import { Slider } from "~/components/ui/slider";
 import { Switch } from "~/components/ui/switch";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
-import { useAppearance } from "~/state/ui";
+import { useAppearance, useCardLayout } from "~/state/ui";
 import {
   CONTRAST,
   DEFAULT_APPEARANCE_PREFS,
@@ -22,6 +24,8 @@ import {
   PANEL_ANIMATION_MS,
 } from "~/theme/appearance.logic";
 import { isFontFamilyAvailable, isMonospaceFamily } from "~/theme/fonts";
+import { BUSY_TASK, ExampleCard } from "../card/exampleCard";
+import { FROM_SETTINGS_LIST } from "../shell/settingsNavigation";
 import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { SettingResetButton, SettingsRow, SettingsSection } from "../shell/settingsLayout";
 import { ThemeLibrary } from "./ThemeLibrary";
@@ -36,6 +40,9 @@ export function AppearanceSection() {
         </h2>
         <ThemeLibrary />
       </section>
+      <SettingsSection title="Cards">
+        <TaskCardRow />
+      </SettingsSection>
       <SettingsSection id="board.appearance.settings" title="Interface">
         <ContrastRow />
         <GlassOpacityRow />
@@ -65,6 +72,47 @@ export function AppearanceSection() {
         />
       </SettingsSection>
     </>
+  );
+}
+
+/** Opens the task card's editor from a large preview of the card as it is now. */
+function TaskCardRow() {
+  const layout = useCardLayout((s) => s.layout);
+  const setLayout = useCardLayout((s) => s.setLayout);
+  const navigate = useNavigate();
+  return (
+    <SettingsRow
+      id="board.appearance.card"
+      title="Task card"
+      description="Choose what a card on the board shows, and where."
+      resetAction={
+        sameCardLayout(layout, DEFAULT_CARD_LAYOUT) ? null : (
+          <SettingResetButton label="the task card" onClick={() => setLayout(DEFAULT_CARD_LAYOUT)} />
+        )
+      }
+    >
+      <div className="group/preview relative mt-3 flex justify-center overflow-hidden rounded-lg border border-border/70 bg-muted/25 px-4 pt-7 pb-14 hover:border-border hover:bg-muted/40 has-focus-visible:ring-2 has-focus-visible:ring-ring sm:px-8">
+        {/* The card is a picture here: the button over it is what is clicked. */}
+        <div aria-hidden inert className="w-full max-w-72 sm:[zoom:1.35]">
+          <div className="rounded-xl bg-background shadow-md">
+            <ExampleCard task={BUSY_TASK} layout={layout} />
+          </div>
+        </div>
+        <span
+          aria-hidden
+          className="absolute end-3 bottom-3 flex items-center gap-1.5 text-xs font-medium text-muted-foreground group-hover/preview:text-foreground"
+        >
+          <PencilIcon className="size-3.5" />
+          Edit card
+        </span>
+        <button
+          type="button"
+          aria-label="Edit the task card"
+          className="absolute inset-0 cursor-pointer outline-none"
+          onClick={() => void navigate({ to: "/settings/appearance/card", search: {}, state: FROM_SETTINGS_LIST })}
+        />
+      </div>
+    </SettingsRow>
   );
 }
 

@@ -6,7 +6,8 @@ Settings → Appearance holds the same look-and-feel options as T3 Code's Appear
 themes, so the board and T3 Code can look the same side by side. You pick an appearance mode (System, Light, Dark)
 and a theme: the board's own Aboard (the default; Bridge in code), Firefly or Tide, or T3 Code, Grove, Ocean, Ember or
 Iris, for both appearances or just one. Below that are sliders
-for contrast, glass opacity and panel animations, and the interface and monospace fonts. You can also create,
+for contrast, glass opacity and panel animations, and the interface and monospace fonts, and a row that opens
+[the card editor](board-layout.md#the-card-editor), where you choose what a task card shows. You can also create,
 edit, export and import themes, from files, VS Code themes or Open VSX. Everything is kept in the browser; the server
 never sees it.
 

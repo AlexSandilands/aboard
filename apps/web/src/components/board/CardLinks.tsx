@@ -35,7 +35,7 @@ import { cn } from "~/lib/utils";
 import { useChecksWait } from "~/hooks/useChecksWait";
 import { useDialogs } from "~/state/ui";
 import { useBoardContext } from "./BoardContext";
-import { cardLinks } from "./cardLinks.logic";
+import type { ActivityLink, PrLink } from "./cardLinks.logic";
 
 // PR state colours from T3 Code's pullRequestIcons.tsx (MIT) — see NOTICE.
 const PR_STATE: Record<PrSnapshot["state"], { label: string; tone: string; Icon: LucideIcon }> = {
@@ -85,53 +85,60 @@ function RowText({ title, status, dotClass }: { title: string; status: string | 
 const stop = (event: SyntheticEvent) => event.stopPropagation();
 export const linkHandlers = { onClick: stop, onPointerDown: stop, onKeyDown: stop };
 
-export function hasCardLinks(links: ReadonlyArray<TaskLink>): boolean {
-  return cardLinks(links).length > 0;
-}
-
-/**
- * Card line 4: PR chips (with the one action the PR offers: merge, fix in a session, or Sail's state), "Open in T3
- * Code" for its thread, or its agent session, whose menu opens it in a terminal (one of them: see `cardLinks`).
- */
-export function CardLinks({ task }: { task: TaskSummary }) {
-  const { t3, settings } = useBoardContext();
+/** The task's PR chips, each with the one action it offers: merge, fix in a session, or Sail's state. */
+export function CardPrs({ task, links }: { task: TaskSummary; links: readonly PrLink[] }) {
   return (
-    // Several PRs, each with its action, can be wider than the card: they wrap rather than run under the start button.
+    // Several PRs, each with its action, can be wider than the card: they wrap rather than run past its edge.
     <div className="flex min-w-0 flex-wrap items-center gap-1">
-      {cardLinks(task.links).map((link) =>
-        link.kind === "pr" ? (
-          <PrChip key={link.id} task={task} link={link} />
-        ) : link.kind === "t3_thread" ? (
-          <ThreadButton key={link.id} link={link} t3={t3} settings={settings} />
-        ) : link.kind === "agent_session" ? (
-          <SessionChip key={link.id} taskId={task.id} link={link} />
-        ) : null,
-      )}
+      {links.map((link) => (
+        <PrChip key={link.id} task={task} link={link} />
+      ))}
     </div>
   );
 }
 
-function PrChip({ task, link }: { task: TaskSummary; link: Extract<TaskLink, { kind: "pr" }> }) {
-  const slot = usePrSlot(task, link);
-  const chip = (
-    <PrStatusChip
-      link={link}
-      mergeAction={prMergeAction(task.status, link.snapshot)}
-      checksWait={useChecksWait(task, link)}
-    />
-  );
-  const { primary } = slot;
-  if (!primary) return chip;
-  // One group, so a row that wraps never puts the action beside another PR.
+/** Merge or Fix alone, for a card that doesn't show its pull requests. */
+export function CardPrActions({ task, links }: { task: TaskSummary; links: readonly PrLink[] }) {
   return (
+    <div className="flex min-w-0 flex-wrap items-center gap-1">
+      {links.map((link) => (
+        <PrAction key={link.id} task={task} link={link} named={links.length > 1} />
+      ))}
+    </div>
+  );
+}
+
+/** "Open in T3 Code" for the task's thread, or its agent session, whose menu opens it in a terminal. */
+export function CardActivity({ task, link }: { task: TaskSummary; link: ActivityLink }) {
+  const { t3, settings } = useBoardContext();
+  return link.kind === "t3_thread" ? (
+    <ThreadButton link={link} t3={t3} settings={settings} />
+  ) : (
+    <SessionChip taskId={task.id} link={link} />
+  );
+}
+
+function PrChip({ task, link }: { task: TaskSummary; link: PrLink }) {
+  const checksWait = useChecksWait(task, link);
+  return (
+    // One group, so a row that wraps never puts the action beside another PR.
     <span className="inline-flex shrink-0 items-center gap-1">
-      {chip}
-      {primary.kind === "merge" ? (
-        <MergeChip taskId={task.id} linkId={link.id} label={mergeButtonLabel(primary.action)} />
-      ) : (
-        <FixChip task={task} link={link} slot={slot} />
-      )}
+      <PrStatusChip link={link} mergeAction={prMergeAction(task.status, link.snapshot)} checksWait={checksWait} />
+      <PrAction task={task} link={link} />
     </span>
+  );
+}
+
+/** The one action a PR offers. `named` says which PR it is of, where several stand without their numbers. */
+function PrAction({ task, link, named = false }: { task: TaskSummary; link: PrLink; named?: boolean }) {
+  const slot = usePrSlot(task, link);
+  const { primary } = slot;
+  if (!primary) return null;
+  const pr = named && link.ref ? ` #${link.ref.number}` : "";
+  return primary.kind === "merge" ? (
+    <MergeChip taskId={task.id} linkId={link.id} label={`${mergeButtonLabel(primary.action)}${pr}`} />
+  ) : (
+    <FixChip task={task} link={link} slot={slot} pr={pr} />
   );
 }
 
@@ -141,7 +148,7 @@ export function PrStatusChip({
   mergeAction,
   checksWait = null,
 }: {
-  link: Extract<TaskLink, { kind: "pr" }>;
+  link: PrLink;
   mergeAction?: ReturnType<typeof prMergeAction>;
   /** When a PR without checks starts counting as passing (`useChecksWait`), while it waits. */
   checksWait?: number | null;
@@ -179,18 +186,10 @@ export function PrStatusChip({
 }
 
 /** "Fix in →" on a card, or Sail's state with Fix in → in its menu; the menu also holds the Merge that gave way. */
-function FixChip({
-  task,
-  link,
-  slot,
-}: {
-  task: TaskSummary;
-  link: Extract<TaskLink, { kind: "pr" }>;
-  slot: PrRowSlot;
-}) {
+function FixChip({ task, link, slot, pr }: { task: TaskSummary; link: PrLink; slot: PrRowSlot; pr: string }) {
   const openMergePr = useDialogs((s) => s.openMergePr);
   const sail = slot.primary?.kind === "sail" ? slot.primary.state : null;
-  const label = sail ? `${PR_SAIL_LABEL[sail]}: fix it in a session instead` : "Fix in a session";
+  const label = sail ? `${PR_SAIL_LABEL[sail]}: fix it in a session instead` : `Fix${pr} in a session`;
   return (
     <Menu>
       <Tooltip>
