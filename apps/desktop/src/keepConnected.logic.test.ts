@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cortexBusy, createFirstRunChoice, createServiceWatch, holdRunner } from "./keepConnected.logic.ts";
-import type { TurnedOn } from "./keepConnected.ts";
+import { cortexBusy, createServiceWatch, holdRunner } from "./keepConnected.logic.ts";
 
 const answering =
   (status: number, body: unknown = {}) =>
@@ -29,60 +28,6 @@ describe("what still runs", () => {
     expect(await busy(answering(404))).toBeNull();
     expect(await busy(failing(REFUSED))).toBeNull();
     await expect(busy(answering(500))).rejects.toThrow("500");
-  });
-});
-
-describe("the first run's choice", () => {
-  function choice(turnOn: () => Promise<TurnedOn>) {
-    const now = { wanted: false, ready: true, joined: true, tries: 0 };
-    const first = createFirstRunChoice({
-      wanted: () => now.wanted,
-      save: (wanted) => (now.wanted = wanted),
-      ready: () => now.ready,
-      joined: async () => now.joined,
-      turnOn: () => {
-        now.tries += 1;
-        return turnOn();
-      },
-    });
-    return { now, first };
-  }
-
-  it("waits until this computer has joined, and is tried once", async () => {
-    for (const outcome of ["on", "failed", "cancelled"] as const) {
-      const { now, first } = choice(async () => outcome);
-      await first.tick();
-      first.chosen(true);
-      now.joined = false;
-      await first.tick();
-      expect(now).toMatchObject({ tries: 0, wanted: true });
-      now.joined = true;
-      await first.tick();
-      await first.tick();
-      expect(now).toMatchObject({ tries: 1, wanted: false });
-    }
-  });
-
-  it("is still to be done when the app itself took it back, for an update or a quit", async () => {
-    const { now, first } = choice(async () => "interrupted");
-    first.chosen(true);
-    await first.tick();
-    expect(now.wanted).toBe(true);
-    now.ready = false;
-    await first.tick();
-    expect(now.tries).toBe(1);
-  });
-
-  it("isn't lost to an older one that ends after it was made again", async () => {
-    let end = (_outcome: TurnedOn) => {};
-    const { now, first } = choice(() => new Promise((resolve) => (end = resolve)));
-    first.chosen(true);
-    const older = first.tick();
-    await new Promise((resolve) => setImmediate(resolve));
-    first.chosen(true);
-    end("failed");
-    await older;
-    expect(now.wanted).toBe(true);
   });
 });
 

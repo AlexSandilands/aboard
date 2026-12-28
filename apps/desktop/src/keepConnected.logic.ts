@@ -1,6 +1,5 @@
 import { CortexBusyReply, RunnerHoldReply } from "@repo/contracts";
 import type { ServerFetch } from "./boardServers.ts";
-import type { TurnedOn } from "./keepConnected.ts";
 
 // What Keep this computer connected when the app is closed decides beside the switch itself (keepConnected.ts):
 // docs/features/desktop.md#when-the-app-is-closed.
@@ -40,48 +39,6 @@ export async function cortexBusy(fetch: ServerFetch, url: string, timeoutMs: num
   if (!response || response.status === 404) return null;
   if (!response.ok) throw new Error(`Cortex answered ${response.status}`);
   return CortexBusyReply.parse(await response.json());
-}
-
-export interface FirstRunChoice {
-  /** The first run was gone through, with its box ticked or not; or the user has used the switch itself since. */
-  chosen: (ticked: boolean) => void;
-  /** Carries the choice out if it can be now. Called now and then. */
-  tick: () => Promise<void>;
-}
-
-/** The first run's box, which waits until this computer is one of the machines, so that it is listed under one name. */
-export function createFirstRunChoice(deps: {
-  /** What is saved: it outlives a quit. */
-  wanted: () => boolean;
-  save: (wanted: boolean) => void;
-  /** Whether where the server runs is settled, and nothing keeps the app from switching. */
-  ready: () => boolean;
-  /** Whether this computer is one of the machines of the Cortex that was chosen, and connected. */
-  joined: () => Promise<boolean>;
-  turnOn: () => Promise<TurnedOn>;
-}): FirstRunChoice {
-  let trying = false;
-  /** Counts the choices, so that one made while an older one was carried out isn't lost with it. */
-  let choice = 0;
-  return {
-    chosen(ticked) {
-      choice += 1;
-      deps.save(ticked);
-    },
-    async tick() {
-      if (!deps.wanted() || trying || !deps.ready()) return;
-      trying = true;
-      const mine = choice;
-      try {
-        if (!(await deps.joined()) || mine !== choice || !deps.ready()) return;
-        const outcome = await deps.turnOn();
-        // Done, failed or taken back by the user, it was tried. Else it is still to be done: at the next start, say.
-        if (outcome !== "interrupted" && mine === choice) deps.save(false);
-      } finally {
-        trying = false;
-      }
-    },
-  };
 }
 
 /** Looks in a row without an answer before the service's server counts as gone: a busy one answers late. */

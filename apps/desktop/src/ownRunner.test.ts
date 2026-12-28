@@ -63,18 +63,6 @@ describe("this computer's runner beside a Cortex", () => {
     });
   });
 
-  it("works for the Cortex that was chosen only once it is connected to that very one", async () => {
-    const works = (over: Partial<OutwardStatus>) => setup({ status: status(over) }).runner.worksFor(CORTEX);
-    const joined = { state: "connected", board: board("Cortex"), url: `${CORTEX}/` } as const;
-    expect(await works(joined)).toBe(true);
-    // Connected, but to the one from before the choice, or to another that the app leaves alone.
-    expect(await works({ ...joined, url: LOCAL_CORTEX })).toBe(false);
-    expect(await works({ ...joined, url: "https://other.example.com" })).toBe(false);
-    expect(await works({ ...joined, state: "waiting" })).toBe(false);
-    expect(await works({})).toBe(false);
-    expect(await setup({ url: null }).runner.worksFor(CORTEX)).toBe(false);
-  });
-
   it("joins the Cortex the app shows with a code made there, once", async () => {
     const { runner, ran } = setup();
     expect(await runner.joinCortex(CORTEX, async () => "K7P4-9QXM")).toBeNull();

@@ -88,7 +88,7 @@ import {
   SET_THEME_CHANNEL,
   UPDATE_STATE_CHANNEL,
 } from "./ipc.ts";
-import { cortexBusy, createFirstRunChoice, createServiceWatch, holdRunner } from "./keepConnected.logic.ts";
+import { cortexBusy, createServiceWatch, holdRunner } from "./keepConnected.logic.ts";
 import { createKeepConnected, type KeepConnectedDeps } from "./keepConnected.ts";
 import { keepConnectedDemo } from "./keepConnectedDemo.ts";
 import { loginItem } from "./loginItem.ts";
@@ -512,10 +512,10 @@ const keepConnectedDeps: KeepConnectedDeps = {
     const result = await startLocal({ follow: false });
     return result instanceof Error ? result.message : null;
   },
-  onFailed({ to, why, stopped }, asked) {
+  onFailed({ to, why, stopped }) {
     console.warn(`[${BRAND.id}] switching the background service ${to ? "on" : "off"} failed: ${why}`);
     // The page says it to a user who is looking.
-    if (asked && !stopped && window?.isVisible()) return;
+    if (!stopped && window?.isVisible()) return;
     showToast({
       id: `keep-connected-${Date.now()}`,
       title: stopped
@@ -534,22 +534,6 @@ const keepConnectedDeps: KeepConnectedDeps = {
 const demo = sandbox ? process.env[brandEnv("KEEP_CONNECTED_DEMO")] : undefined;
 /** Keep this computer connected when the app is closed (docs/features/desktop.md#when-the-app-is-closed). */
 const keepConnected = createKeepConnected(demo ? keepConnectedDemo(demo, askInDialog) : keepConnectedDeps);
-
-/** The first run's box, as ticked, until its choice of where the server runs is made. */
-let keepConnectedTicked = false;
-
-/** Carries out the first run's box, once this computer has joined. */
-const firstRunKeep = createFirstRunChoice({
-  wanted: () => prefs.keepConnectedNext,
-  save: (keepConnectedNext) => savePrefs({ ...prefs, keepConnectedNext }, "choice to stay connected"),
-  ready: () => !switchingSetup && !quitting && keepConnectedDeps.unavailable() === null,
-  async joined() {
-    const { cortexUrl } = prefs;
-    // It may still work for the Cortex before this choice, or for another that the app leaves alone.
-    return cortexUrl !== null && (await ownRunner.worksFor(cortexUrl)) && prefs.cortexUrl === cortexUrl;
-  },
-  turnOn: () => keepConnected.turnOn(),
-});
 
 /** Starts the app's own server when the service's, which it was attached to, was switched off outside the app. */
 const watchService = createServiceWatch({
@@ -902,7 +886,6 @@ const firstRunPage = (): Extract<ShellPage, { kind: "first-run" }> => ({
   oldBoard,
   platform: process.platform,
   back: chosenSetup() !== null,
-  offersKeep: keepConnectedDeps.offered && !serviceRuns("cortex") && !serviceRuns("runner"),
 });
 
 /**
@@ -930,7 +913,6 @@ async function runShellAction(action: ShellAction, url: string): Promise<void> {
     case "choose": {
       const choice = shellFormChoice(url);
       if (!choice) return;
-      keepConnectedTicked = choice.keep;
       // This computer with its box ticked opens at the row that brings the old boards in: the owner's click there
       // brings them, as only the owner at a page may.
       if (choice.place === "this-computer") return oneChoice(() => chooseThisComputer({ oldBoards: choice.bring }));
@@ -1098,7 +1080,7 @@ async function switchTo(setup: DesktopSetup, cortexUrl: string): Promise<void> {
   // the runner starting) would join the runner back to it, so joins wait it out, and the new choice asks for its own.
   switchingSetup = true;
   // It was asked for the server being left; one that is stopping servers already is waited for (leaveServer).
-  keepConnected.cancel("app");
+  keepConnected.cancel();
   try {
     // From the saved choice, not the running server: a runner that crashed or didn't start still has its connection file.
     const leaving = chosenSetup() === "elsewhere" ? prefs.cortexUrl : null;
@@ -1157,16 +1139,9 @@ async function chooseThisComputer({ oldBoards = false } = {}): Promise<void> {
   }
   openOldBoards = oldBoards;
   await switchTo("this-computer", localCortexUrl(process.env));
-  keepFirstRunsBox();
   forgetBoardSignals();
   showShellPage({ kind: "cortex-starting" });
   if (afterLocalStart(await startLocal(), "this-computer") === "show") await loadShown();
-}
-
-/** Remembers the box to stay connected for once this computer has joined, now that the choice it came with is made. */
-function keepFirstRunsBox(): void {
-  firstRunKeep.chosen(keepConnectedTicked);
-  keepConnectedTicked = false;
 }
 
 /** A Cortex elsewhere: check the address, keep it, start this computer's runner and go on to sign in. */
@@ -1184,7 +1159,6 @@ async function chooseElsewhere(address: string): Promise<void> {
     return;
   }
   await switchTo("elsewhere", checked.url);
-  keepFirstRunsBox();
   // The runner doesn't hold up signing in: it joins once both are done (joinChosenCortex).
   void startLocal().then(() => joinChosenCortex());
   await loadShown();
@@ -1364,7 +1338,7 @@ function openReleaseNotes(): void {
  * back and the app keeps running, with the error in Settings.
  */
 function installUpdate(): void {
-  keepConnected.cancel("app");
+  keepConnected.cancel();
   void updater.install(
     async () => {
       if (restart) await restart;
@@ -1818,7 +1792,6 @@ async function start(): Promise<void> {
   setInterval(() => {
     if (serverSetup === "this-computer" && server?.fromService) void followServiceMove();
     if (!movedServer()) void watchService();
-    void firstRunKeep.tick();
   }, SERVICE_CHECK_MS).unref();
   // An AppImage update moves the app to a file named for the new version; point Start at login at this one.
   if (process.platform === "linux" && process.env.APPIMAGE && startAtLogin.get()) startAtLogin.set(true);
@@ -1911,12 +1884,10 @@ if (app.requestSingleInstanceLock()) {
   ipcMain.handle(GET_KEEP_CONNECTED_CHANNEL, (event) => (fromBoard(event) ? keepConnected.read() : null));
   ipcMain.on(SET_KEEP_CONNECTED_CHANNEL, (event, on: unknown) => {
     if (typeof on !== "boolean" || !fromBoard(event)) return;
-    // The switch itself answers what the first run asked.
-    if (prefs.keepConnectedNext && !keepConnected.read()?.change) firstRunKeep.chosen(false);
     void keepConnected.set(on);
   });
   ipcMain.on(CANCEL_KEEP_CONNECTED_CHANNEL, (event) => {
-    if (fromBoard(event)) keepConnected.cancel("user");
+    if (fromBoard(event)) keepConnected.cancel();
   });
   nativeTheme.on("updated", () => {
     // Hidden windows catch up on "show" (see createWindow).
@@ -1926,7 +1897,7 @@ if (app.requestSingleInstanceLock()) {
   });
   app.on("before-quit", (event) => {
     quitting = true;
-    keepConnected.cancel("app");
+    keepConnected.cancel();
     recovery.stop();
     updater.stop();
     const quitAfter = (work: Promise<unknown>) => {

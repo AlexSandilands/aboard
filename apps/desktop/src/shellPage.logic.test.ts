@@ -218,19 +218,12 @@ describe("the first run", () => {
     expect(page.match(new RegExp(`href="${SHELL_ACTION_ORIGIN}/export-old-boards"`, "g"))).toHaveLength(2);
   });
 
-  it("offers to keep this computer connected only where it can, unticked", () => {
-    expect(html(firstRun())).not.toContain('name="keep"');
-    expect(html(firstRun({ offersKeep: true }))).toContain('<input type="checkbox" name="keep"><span>');
-  });
-
   it("reads the place and the box back from the form's submission, the box only with This computer", () => {
     const sent = (query: string) => shellFormChoice(`${SHELL_ACTION_ORIGIN}/choose?${query}`);
-    expect(sent("place=this-computer&bring=on")).toEqual({ place: "this-computer", bring: true, keep: false });
-    expect(sent("place=this-computer")).toEqual({ place: "this-computer", bring: false, keep: false });
-    expect(sent("place=cloud&bring=on")).toEqual({ place: "cloud", bring: false, keep: false });
-    expect(sent("place=elsewhere")).toEqual({ place: "elsewhere", bring: false, keep: false });
-    // Staying connected is about this computer, wherever the server is.
-    expect(sent("place=cloud&keep=on")).toEqual({ place: "cloud", bring: false, keep: true });
+    expect(sent("place=this-computer&bring=on")).toEqual({ place: "this-computer", bring: true });
+    expect(sent("place=this-computer")).toEqual({ place: "this-computer", bring: false });
+    expect(sent("place=cloud&bring=on")).toEqual({ place: "cloud", bring: false });
+    expect(sent("place=elsewhere")).toEqual({ place: "elsewhere", bring: false });
     expect(sent("place=mars")).toBeNull();
     expect(sent("")).toBeNull();
     expect(shellFormChoice(`${SHELL_ACTION_ORIGIN}/connect?place=cloud`)).toBeNull();

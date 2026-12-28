@@ -37,11 +37,6 @@ export interface DesktopPrefs {
   cortexUrl: string | null;
   /** The board of Cortex's last shown, which the app opens again at start. */
   shown: DesktopBoardChoice;
-  /**
-   * The first run's Keep this computer connected when the app is closed, still to be carried out: it waits until this
-   * computer is one of the machines (docs/features/desktop.md#when-the-app-is-closed). Whether it is on, only the service says.
-   */
-  keepConnectedNext: boolean;
 }
 
 const DEFAULTS: DesktopPrefs = {
@@ -55,7 +50,6 @@ const DEFAULTS: DesktopPrefs = {
   setup: null,
   cortexUrl: null,
   shown: { board: null },
-  keepConnectedNext: false,
 };
 
 const version = (value: unknown): string | null => (typeof value === "string" && value.length <= 50 ? value : null);
@@ -94,7 +88,6 @@ export function parsePrefs(value: unknown): DesktopPrefs {
     setup,
     cortexUrl: cortexUrl(raw.cortexUrl),
     shown: shown(raw.shown),
-    keepConnectedNext: raw.keepConnectedNext === true,
   };
 }
 

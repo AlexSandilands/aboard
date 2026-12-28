@@ -22,7 +22,7 @@ function computer(over: Partial<KeepConnectedDeps> = {}, part: ServicePart = "co
     cortexWork: [] as number[],
     fails: {} as Record<string, string>,
     startFails: [] as (string | null)[],
-    failures: [] as (NonNullable<DesktopKeepConnected["failed"]> & { asked: boolean })[],
+    failures: [] as NonNullable<DesktopKeepConnected["failed"]>[],
     time: 0,
     log: [] as string[],
   };
@@ -82,7 +82,7 @@ function computer(over: Partial<KeepConnectedDeps> = {}, part: ServicePart = "co
       }
       return null;
     },
-    onFailed: (failure, asked) => now.failures.push({ ...failure, asked }),
+    onFailed: (failure) => now.failures.push(failure),
     sleep: async (ms) => {
       now.time += ms;
       await new Promise((resolve) => setImmediate(resolve));
@@ -226,7 +226,7 @@ describe("turning it on", () => {
     now.fails.on = "It isn't answering.";
     await keep.set(true);
     expect(now).toMatchObject({ serviceOn: false, runs: "app", app: "own", held: false });
-    expect(now.failures).toEqual([{ to: true, why: "It isn't answering.", stopped: false, asked: true }]);
+    expect(now.failures).toEqual([{ to: true, why: "It isn't answering.", stopped: false }]);
     expect(keep.read()).toMatchObject({ on: false, change: null, failed: { to: true, why: "It isn't answering." } });
   });
 
@@ -246,7 +246,7 @@ describe("turning it on", () => {
     await keep.set(true);
     const why = "It isn't answering. This computer's server didn't start again either: The port is taken.";
     expect(keep.read()?.failed).toEqual({ to: true, why, stopped: true });
-    expect(now.failures).toEqual([{ to: true, why, stopped: true, asked: true }]);
+    expect(now.failures).toEqual([{ to: true, why, stopped: true }]);
   });
 
   it("is on after all when the service can't be switched off again and then answers", async () => {
@@ -369,14 +369,14 @@ describe("taking it back", () => {
     const downloading = download.keep.set(true);
     await settled();
     expect(download.keep.read()?.change?.stage).toBe("downloading");
-    download.keep.cancel("user");
+    download.keep.cancel();
     await downloading;
     expect(download.keep.read()).toMatchObject({ on: false, change: null, failed: null });
 
     const wait = computer({ hold: async () => ({ work: 1, agents: 1 }) });
     const waiting = wait.keep.set(true);
     await settled();
-    wait.keep.cancel("app");
+    wait.keep.cancel();
     await waiting;
     expect(wait.now).toMatchObject({ runs: "app", app: "own", held: false, failures: [] });
     expect(wait.now.log).not.toContain("stop");
@@ -387,7 +387,7 @@ describe("taking it back", () => {
     const made = computer({
       stop: async () => {
         expect(keep.read()?.change?.stage).toBe("switching");
-        keep.cancel("user");
+        keep.cancel();
         Object.assign(made.now, { runs: null, app: null });
       },
     });
@@ -406,37 +406,6 @@ describe("taking it back", () => {
     await keep.set(true);
     expect(now.log).not.toContain("stop");
     expect(now.failures).toEqual([]);
-  });
-});
-
-describe("the first run's choice", () => {
-  it("is carried out without asking again, and its failure is told as nobody watches", async () => {
-    const { now, keep } = computer();
-    expect(await keep.turnOn()).toBe("on");
-    expect(now.log).not.toContain("ask");
-    const failing = computer();
-    failing.now.fails.fetch = "No network.";
-    expect(await failing.keep.turnOn()).toBe("failed");
-    expect(failing.now.failures).toEqual([{ to: true, why: "No network.", stopped: false, asked: false }]);
-  });
-
-  it("tells the user's own cancel from the app's", async () => {
-    for (const [by, outcome] of [
-      ["user", "cancelled"],
-      ["app", "interrupted"],
-    ] as const) {
-      const { keep } = computer({ hold: async () => ({ work: 1, agents: 1 }) });
-      const turning = keep.turnOn();
-      await settled();
-      keep.cancel(by);
-      expect(await turning).toBe(outcome);
-    }
-  });
-
-  it("is done already where the service runs it", async () => {
-    const { now, keep } = connected();
-    expect(await keep.turnOn()).toBe("on");
-    expect(now.log).toEqual([]);
   });
 });
 
@@ -467,7 +436,6 @@ describe("what the page is told", () => {
     const { now, keep } = computer({ unavailable: () => "The app is being updated." });
     expect(keep.read()?.refusal).toBe("The app is being updated.");
     await keep.set(true);
-    expect(await keep.turnOn()).toBe("interrupted");
     expect(now.log).toEqual([]);
   });
 

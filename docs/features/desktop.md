@@ -60,8 +60,8 @@ versions before Cortex was the only server, reads as no choice, so the first run
   **Export the old boards to a file…**, a link in the In the cloud and Somewhere else cards, is for a Cortex there: it
   asks where to save, runs `old-boards export` from the bundle (`runBundleCommand`), which reads the folder and changes
   nothing, and shows the file on a page of its own with **Show the file**. The app never runs the old board server.
-- **Windows** has no background service, so the first run says this computer's server runs while the app is open. On Linux it has a
-  box to [keep this computer connected when the app is closed](#when-the-app-is-closed) instead, off by default.
+- **Windows** has no background service, so the first run says this computer's server runs while the app is open. On Linux the owner can
+  have it [go on without the app](#when-the-app-is-closed), in Settings.
 - **The background service.** Where it is installed (Linux), the choice is handed to it rather than run beside it, as
   two servers on the runner's home would leave Cortex without a runner (`serviceHandover`): This computer runs
   `service cortex on`, and Somewhere else, when the service runs this computer's Cortex, `service cortex off` and
@@ -371,13 +371,14 @@ Quitting the app stops the server it started, so the computer is offline and, wh
 computer connected when the app is closed** hands that server to the
 [background service](fleet.md#the-service), and back
 ([ADR 0058](../decisions/0058-one-switch-moves-this-computer-between-the-app-and-the-service.md)). It is a section of its own,
-**This computer**, on this computer's page among the machines (`KeepConnectedSection.tsx`), and a box in the first run. It isn't
+**This computer**, on this computer's page among the machines (`KeepConnectedSection.tsx`). The first run doesn't ask for it: where the server
+runs, and what becomes of the old boards, is enough for one page. It isn't
 one of the machine's settings, which are the board's: the app answers it, also while Cortex restarts.
 
 - **The same machine.** The app and the service run on the same folders, ports and settings, and the machine's id, credential,
   folders and tasks are in there. Nothing joins or is copied, and the machine is listed once.
 - **Where it is offered** (`keepConnectedDeps.offered` in `main.ts`): Linux with systemd, in a packaged release for a
-  processor that has a server release. Anywhere else the page has no section and the first run no box.
+  processor that has a server release. Anywhere else the page has no section.
 - **On is what the service does.** There is no setting: it is on when the installed service runs the part the app would
   (`serviceRuns`), whoever installed it.
 
@@ -399,7 +400,7 @@ the stage (`DesktopKeepConnected.change`):
   of the app and a quit cancel it too; once servers are being stopped, a quit waits for the end.
 - **A failure puts back what was.** The app's own server starts again, or the service does, and the page says why (`failed`)
   until the next try. When what ran before doesn't start again either (`failed.stopped`), the page says that this computer's server
-  isn't running, with both reasons, and to open the app again. A pop-up says it when that happens, when the window is hidden, or when it was the first run's choice, which nobody is watching.
+  isn't running, with both reasons, and to open the app again. A pop-up says it when that happens, or when the window is hidden.
 - **A refusal** (`refusal`) switches the switch off to clicks, with the reason: a service for another folder, which is another
   machine, or another Cortex, whichever way it is switched; one whose runner listens on another port than the app asks, as the app couldn't tell what runs there; one that runs another part; an update of Cortex under way; data that a newer version used, as the service updates itself
   and may be ahead of the app; or a server on the port that neither the app nor the service started.
@@ -409,9 +410,6 @@ the stage (`DesktopKeepConnected.change`):
   (`lingerCommand`).
 - **Switched off outside the app**, with `<id>-server service … off` say: the app, attached to it, looks every 5 seconds
   (`createServiceWatch`) and starts its own server once the service's no longer answers.
-- **The first run's box** is off by default. What was ticked waits in `prefs.json` (`keepConnectedNext`) until this computer is connected
-  to the very Cortex that was chosen (`OwnRunner.worksFor`), so that it is listed there under one name, and is then carried out without the dialog (`createFirstRunChoice`). It is
-  kept until it was done, failed or taken back by the user: after a quit or an update of the app it goes on at the next start. The box isn't shown while the service already runs this computer's server.
 
 What is done to the service, and how it is undone, is the bundle's `keep-connected` command
 ([fleet.md](fleet.md#the-apps-switch)); the app only says when. The page reaches the app through three optional methods of the bridge,
@@ -637,7 +635,7 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | `apps/web/src/components/desktop/ReleaseNotesDialog.tsx`                      | The release notes dialog; `ReleaseNotesHost` opens it after an update                                                                                                          |
 | `apps/desktop/src/icon.ts`                                                    | Window, tray and menu icon images                                                                                                                                              |
 | `apps/desktop/src/server.ts`                                                  | `connectServer`: probe, attach, spawn, stop                                                                                                                                    |
-| `apps/desktop/src/keepConnected.ts`, `keepConnected.logic.ts`, `keepConnectedDemo.ts` | Keep this computer connected when the app is closed: its stages, cancel and rollback; what still runs, the first run's choice and a service switched off elsewhere (tested); the made-up computer of a sandbox |
+| `apps/desktop/src/keepConnected.ts`, `keepConnected.logic.ts`, `keepConnectedDemo.ts` | Keep this computer connected when the app is closed: its stages, cancel and rollback; what still runs, and a service switched off elsewhere (tested); the made-up computer of a sandbox |
 | `apps/web/src/components/settings/cortex/KeepConnectedSection.tsx`, `keepConnected.logic.ts` | Its section on this computer's page, and the words for each state |
 | `apps/desktop/src/service.ts`                                                 | Whether the machine's background service runs this computer's Cortex or runner, and starting it                                                                                |
 | `apps/desktop/src/shell.logic.ts`                                             | Pure helpers (tested): health check, navigation, log tail, update mode and state                                                                                               |

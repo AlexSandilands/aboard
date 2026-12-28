@@ -78,8 +78,8 @@ switch that can't work. There is no app for the Mac.
 
 ### Defaults
 
-- **Off**, also in the first run, where it is offered as a checkbox: a program that runs while the app is closed is the
-  owner's to ask for.
+- **Off**, and only in Settings: a program that runs while the app is closed is the owner's to ask for. The first run had a box
+  for it before this shipped. Beside where the server runs and what becomes of the old boards, it was one question too many.
 - **Logging out.** systemd ends a user's services at logout unless linger is on. Turning it on may need a password, which the
   app never asks for: the switch works without it, and the page says "until you log out" with the one command to paste.
 - **On asks once, off doesn't.** On puts a program on the computer. The page on screen may be a Cortex elsewhere, so the

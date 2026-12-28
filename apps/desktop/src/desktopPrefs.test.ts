@@ -21,7 +21,6 @@ const DEFAULTS = {
   setup: null,
   cortexUrl: null,
   shown: { board: null },
-  keepConnectedNext: false,
 };
 
 describe("parsePrefs", () => {
@@ -83,7 +82,6 @@ describe("readPrefs and writePrefs", () => {
       setup: "elsewhere",
       cortexUrl: "https://cortex.example.com",
       shown: { board: "k3f9x2ab" },
-      keepConnectedNext: true,
     } as const;
     writePrefs(nested, prefs);
     expect(readPrefs(nested)).toEqual(prefs);

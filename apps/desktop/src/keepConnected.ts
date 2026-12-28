@@ -20,12 +20,6 @@ export interface KeepConnectedQuestion {
   confirm: string;
 }
 
-/**
- * How the first run's choice ended. `cancelled`: the user took it back. `interrupted`: the app did, or something else was
- * in the way, so it is still to be done.
- */
-export type TurnedOn = "on" | "failed" | "cancelled" | "interrupted";
-
 export interface KeepConnectedDeps {
   /** Whether this computer and this build of the app can have it at all. */
   offered: boolean;
@@ -53,8 +47,8 @@ export interface KeepConnectedDeps {
   stop: () => Promise<void>;
   /** Starts the app's own server, or attaches to the service's where that is on. Resolves to why it didn't, or null. */
   start: () => Promise<string | null>;
-  /** A switch came to nothing. `asked` is false for the first run's, which nobody is watching. */
-  onFailed: (failure: NonNullable<DesktopKeepConnected["failed"]>, asked: boolean) => void;
+  /** A switch came to nothing. */
+  onFailed: (failure: NonNullable<DesktopKeepConnected["failed"]>) => void;
   sleep: (ms: number) => Promise<unknown>;
   now: () => number;
 }
@@ -64,10 +58,8 @@ export interface KeepConnected {
   read: () => DesktopKeepConnected | null;
   /** Switches it, asking the user before it is turned on. Resolves once that is done, taken back or has failed. */
   set: (on: boolean) => Promise<void>;
-  /** Turns it on without asking, as the first run's choice was the answer. */
-  turnOn: () => Promise<TurnedOn>;
-  /** Takes back a switch that hasn't begun to stop servers, for the user or for something the app does. */
-  cancel: (by: "user" | "app") => void;
+  /** Takes back a switch that hasn't begun to stop servers. */
+  cancel: () => void;
 }
 
 /** How often the runner is asked what still runs, well within the time a hold lasts. */
@@ -251,7 +243,7 @@ export function createKeepConnected(deps: KeepConnectedDeps): KeepConnected {
     return goBack(part, false, why);
   }
 
-  async function switchTo(part: ServicePart, to: boolean, asked: boolean): Promise<TurnedOn> {
+  async function switchTo(part: ServicePart, to: boolean): Promise<void> {
     const cancel = new AbortController();
     const { signal } = cancel;
     cancelling = cancel;
@@ -303,12 +295,10 @@ export function createKeepConnected(deps: KeepConnectedDeps): KeepConnected {
       do await untilQuiet(part, to, signal);
       while (!(await attempt()));
       if (problem !== null) throw problem;
-      return "on";
     } catch (error) {
-      if (error instanceof Cancelled) return signal.reason === "user" ? "cancelled" : "interrupted";
+      if (error instanceof Cancelled) return;
       failed = { to, why: messageOf(error), stopped: error instanceof LeftStopped };
-      deps.onFailed(failed, asked);
-      return "failed";
+      deps.onFailed(failed);
     } finally {
       if (held) await deps.release().catch(() => {});
       cancelling = null;
@@ -330,15 +320,8 @@ export function createKeepConnected(deps: KeepConnectedDeps): KeepConnected {
       // The dialog may have been open for long.
       if (change || deps.part() !== part || deps.unavailable() !== null || deps.serviceOn(part)) return;
     }
-    await switchTo(part, on, true);
+    await switchTo(part, on);
   }
 
-  async function turnOn(): Promise<TurnedOn> {
-    if (!deps.offered) return "failed";
-    const part = deps.part();
-    if (!part || change || asking || deps.unavailable() !== null) return "interrupted";
-    return deps.serviceOn(part) ? "on" : switchTo(part, true, false);
-  }
-
-  return { read, set, turnOn, cancel: (by) => cancelling?.abort(by) };
+  return { read, set, cancel: () => cancelling?.abort() };
 }

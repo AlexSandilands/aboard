@@ -22,8 +22,8 @@ started inside it on port 4318. Agents on this computer use the runner's address
 **On Windows**, there's no background service, so Cortex runs while the app is open, in the tray. For work that runs
 overnight, put Cortex on a machine that is always on: one in the cloud, or another computer of yours.
 
-**On Linux**, Cortex or this computer's connection to it also stops when you quit the app, unless you tick **Keep this computer
-connected when the app is closed**. You can [change it later](#keep-this-computer-connected).
+**On Linux**, Cortex or this computer's connection to it also stops when you quit the app. Once you are set up, you can
+[keep this computer connected](#keep-this-computer-connected) in Settings.
 
 Pick one and click **Continue**. The picture beside the choices shows what each one sets up.
 

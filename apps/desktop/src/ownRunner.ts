@@ -24,8 +24,6 @@ export interface OwnRunnerDeps {
 export interface OwnRunner extends RunnerBackend {
   /** Its connection as it says, or why it can't be asked. */
   connection(): Promise<Asked>;
-  /** Whether it is connected to the Cortex at `cortexUrl` now. */
-  worksFor(cortexUrl: string): Promise<boolean>;
   /**
    * Joins it to the Cortex at `cortexUrl` with a code `makeCode` makes there, unless it works for it already. One that
    * works for this computer's own Cortex (after the first run's choice changed) stops doing so first; one that works for
@@ -154,12 +152,6 @@ export function createOwnRunner(deps: OwnRunnerDeps): OwnRunner {
     return joined.ok ? null : joined.error;
   }
 
-  async function worksFor(cortexUrl: string): Promise<boolean> {
-    const asked = await connection();
-    if (!asked.ok || !asked.status.board || asked.status.state !== "connected") return false;
-    return originOf(asked.status.url) === originOf(cortexUrl);
-  }
-
   /** Where the runner connects to, from its own API, or while it isn't answering from its connection file. */
   async function connectedTo(): Promise<string | null> {
     const asked = await connection();
@@ -184,5 +176,5 @@ export function createOwnRunner(deps: OwnRunnerDeps): OwnRunner {
     return url;
   }
 
-  return { read, join, connection, worksFor, joinCortex, leaveCortex, worksElsewhere };
+  return { read, join, connection, joinCortex, leaveCortex, worksElsewhere };
 }
