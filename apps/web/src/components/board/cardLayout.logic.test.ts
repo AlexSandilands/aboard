@@ -124,14 +124,14 @@ describe("stepItem", () => {
     expect(step(off, "project", "left").top.slice(0, 3)).toEqual(["project", "number", "ticket"]);
     expect(step(standard, "number", "left")).toBe(standard);
     expect(step(standard, "handoff", "right")).toBe(standard);
-    expect(step(standard, "handoff", "left").bottom).toEqual(["prs", "thread", "handoff", "space-2"]);
+    expect(step(standard, "handoff", "left").bottom).toEqual(["prs", "thread", "space-2", "handoff", "automation"]);
   });
 
   it("goes to either side of the Merge and Fix that stay of pull requests that are off", () => {
     const off = takeOff(standard, "prs");
-    expect(off.bottom).toEqual(["prs", "thread", "space-2", "handoff"]);
+    expect(off.bottom).toEqual(["prs", "thread", "space-2", "automation", "handoff"]);
     const before = step(off, "thread", "left");
-    expect(before.bottom).toEqual(["thread", "prs", "space-2", "handoff"]);
+    expect(before.bottom).toEqual(["thread", "prs", "space-2", "automation", "handoff"]);
     expect(step(before, "thread", "left")).toBe(before);
     expect(step(before, "thread", "right").bottom).toEqual(off.bottom);
     // It isn't alone on their line, so it gets one of its own first.
@@ -161,7 +161,7 @@ describe("stepItem", () => {
       "3:due",
       "bottom",
     ]);
-    expect(layout.bottom).toEqual(["prs", "thread", "due", "space-2", "handoff"]);
+    expect(layout.bottom).toEqual(["prs", "thread", "due", "space-2", "automation", "handoff"]);
     for (let i = 0; i < 8; i++) layout = stepItem(layout, "due", "up");
     expect(sameCardLayout(layout, standard)).toBe(true);
   });
@@ -296,13 +296,15 @@ describe("normalizeCardLayout", () => {
     expect(layout).toEqual({ ...standard, hidden: ["sail"] });
   });
 
+  /** As an older version saved it. */
+  const without = (part: CardPart, from = standard) => ({
+    ...from,
+    top: from.top.filter((i) => i !== part),
+    middle: from.middle.map((l) => l.filter((i) => i !== part)),
+    bottom: from.bottom.filter((i) => i !== part),
+  });
+
   it("puts a part it doesn't have beside the one it follows on the standard card", () => {
-    const without = (part: CardPart, from = standard) => ({
-      ...from,
-      top: from.top.filter((i) => i !== part),
-      middle: from.middle.map((l) => l.filter((i) => i !== part)),
-      bottom: from.bottom.filter((i) => i !== part),
-    });
     const parts = Object.keys(CARD_PARTS) as CardPart[];
     const areas = (layoutOf: (part: CardPart) => CardLayout) =>
       parts.map((part) => [part, placeOf(layoutOf(part), part)?.area]);
@@ -310,6 +312,14 @@ describe("normalizeCardLayout", () => {
     expect(normalizeCardLayout(without("machine")).middle).toEqual(standard.middle);
     const moved = placeItem(standard, "due", { area: "bottom", line: 0, before: "prs" });
     expect(normalizeCardLayout(without("thread", moved)).bottom).toEqual(moved.bottom);
+  });
+
+  it("puts a missing part at the right edge beside what follows it, not before the space", () => {
+    expect(normalizeCardLayout(without("automation")).bottom).toEqual(standard.bottom);
+    const moved = placeItem(standard, "handoff", { area: "middle", newLine: 0 });
+    expect(normalizeCardLayout(without("automation", moved)).middle[0]).toEqual(["automation", "handoff"]);
+    // Taken off, the hand-off button still keeps its place.
+    expect(normalizeCardLayout(without("automation", takeOff(standard, "handoff"))).bottom).toEqual(standard.bottom);
   });
 
   it("has every part once, whatever is saved", () => {

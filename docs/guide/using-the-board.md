@@ -196,11 +196,24 @@ flag tasks but never change Sail's own settings.
 - **Mockup first**: you pick a version of a mockup before it's built, and look again before it merges.
 
 Set it in the task panel's Sail section, under the description when you create a task from the command palette, or for one or several
-cards from [the card menu](#the-card-menu). You can change it at any time. Agents that plan a task ask you when it isn't set. An epic
+cards from [the card menu](#the-card-menu), or with [the Sail icon on a card](#the-sail-icon-on-a-card). You can change it at any time. Agents that plan a task ask you when it isn't set. An epic
 and a manual task don't have it.
 
 A task in an epic with [its own branch](sail.md#integration-branches) merges into that branch without asking, and you check the epic's pull
 request. It offers **With the epic** and **Mockup first** instead.
+
+### The Sail icon on a card
+
+The spaceship beside a card's hand-off button shows both settings:
+
+- **Grey**: Sail starts the task, and you merge it.
+- **In colour with its fire lit**: Sail starts it, and it merges without you.
+- **Faint with a grey fire**: it merges without you, but Sail doesn't start it.
+- **Nothing**, until you point at the card: neither.
+
+Point at it to read the same in words. Click it to change **Sail may start it** and **Check with me** there. Turning Sail on
+approves the task as it is; until you approve a task, it doesn't merge by itself either. You can move the icon or take it off under
+[What a task card shows](settings.md#what-a-task-card-shows). Done, archived and manual tasks don't have it.
 
 ### How a Mockup first task runs
 

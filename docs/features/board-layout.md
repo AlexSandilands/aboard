@@ -39,13 +39,14 @@ epics and the [list view](list-view.md) don't use it.
 - **Parts** are the table `CARD_PARTS`: each has a name, when it shows, and what it does on a full line. A part that is on
   still shows only when it applies (`shownLines`); one that is off isn't mounted. To add a part, add it there and to
   `DEFAULT_CARD_LAYOUT`, and draw it in `TaskCard.tsx` and in the editor's `exampleCard.tsx`: the types ask for the last
-  two. Saved layouts get it beside the part it follows on the standard card (`normalizeCardLayout`).
+  two. Saved layouts get it beside the part it follows on the standard card, or where a space is before it there, beside the
+  part that follows it (`normalizeCardLayout`).
 - **Always on** (`locked`): the number, the "needs you" mark, the blocked lock, the import spinner and Archived or Moved.
   They can move, but not leave. The title is no part: it is always under the first line. **Merge** and **Fix in** also
   stay when the pull requests are taken off (`prsWithAction`), as they are what the task waits for.
 - **Spaces.** A small one sets two parts apart and goes when the part before it isn't showing. A filling one (`wide`)
   takes the rest of its line, so what follows sits at the right edge, and stays when nothing is before it. The standard card
-  has two: before the time, star and archive button, and before the hand-off button. There are no fixed slots on the right.
+  has two: before the time, star and archive button, and before the [Sail icon](#the-cards-sail-icon) and hand-off button. There are no fixed slots on the right.
 - **A full line leaves parts off**, so a card keeps its height: text (the current step, then labels and the project) gets
   narrower first, then chips go whole, the last before the filling space first and those at the right edge last. When
   that isn't enough, the project, the machine and the progress go whole too. Locked parts stay, but the importing and
@@ -534,8 +535,8 @@ stays plain for any other language.
 
 ### Sail on the board
 
-Four things on the board show Sail, all from `BoardSnapshot.sail` (pause and the runs in flight,
-kept live by `sail.changed`) and none of them shown while the catalogue has no automations:
+Five things on the board show Sail. All but the card's icon come from `BoardSnapshot.sail` (pause and the runs in flight,
+kept live by `sail.changed`) and aren't shown while the catalogue has no automations:
 
 - **The lane's Sail pill**, after the lane's other header buttons (`SailPill`). Off (no automation
   is on for the project) is dim; on and idle is a calm ring; paused is warning-coloured with a pause icon; while
@@ -583,6 +584,31 @@ kept live by `sail.changed`) and none of them shown while the catalogue has no a
 - **The header's pause button** (`PauseSailButton`): Pause Sail, which turns into a labelled "Sail paused ·
   Resume" while set.
 - **A card badge** (`SailBadge`) with a spinner while a run is working on the task; its tooltip says what the run does.
+- **The card's Sail icon** (`CardAutomation`), [below](#the-cards-sail-icon): what Sail may do with the task, not what it is doing.
+
+#### The card's Sail icon
+
+One icon left of the hand-off button says whether Sail starts the task and whether its pull request merges without the user
+(`cardAutomation` in `cardAutomation.logic.ts`). It is the card part **Sail and merging** (`automation`).
+
+| Sail starts it | Merges by itself | Icon |
+| --- | --- | --- |
+| no | no | Faint, only on a card that is pointed at or focused, like the priority star. Always there without a hover (touch) |
+| yes | no | Grey, no fire (`SailUnlitIcon`) |
+| yes | yes | In colour, with the booster fire lit (`SailLitIcon`) |
+| no | yes | Faint, with a grey fire |
+
+- **Merges by itself** is `mergesUnasked`: **Never** in Check with me, and any task that goes into its epic's own branch.
+- **In words too.** The tooltip and the button's name say both ("Sail starts it · Merges by itself"), so colour is never the
+  only sign. A task Sail is on for that still needs approval says "Sail waits for your approval"; with Sail off, one that
+  merges by itself says "Merges by itself once you approve it", as the merge waits for the approval too. The fire shows the
+  setting either way, and the popover says how to approve (`approvalHint`). The fire stands still, as movement means that Sail is
+  at work.
+- **A click** opens a popover with **Sail may start it** and **Check with me**, the panel's controls. Turning Sail on approves
+  the task as it is shown (`sailUpdate`). Its contents mount only while it is open, and nothing in it reaches the card: no
+  click, drag, key, right-click or long press.
+- **Left out** on Done, archived, manual and epic cards, one-line cards, a dragged card and the [list view](list-view.md). On a read-only
+  board it can't be pressed.
 
 #### What Sail is doing
 

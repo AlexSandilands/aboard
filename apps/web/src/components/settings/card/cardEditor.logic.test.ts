@@ -78,15 +78,15 @@ describe("itemAfter", () => {
     const off = takeOff(DEFAULT_CARD_LAYOUT, "prs");
     const drop = (x: number) =>
       placeItem(off, "due", { area: "bottom", line: 0, before: itemAfter([{ id: "prs", box: box(0, 0) }], x, 10) });
-    expect(drop(10).bottom).toEqual(["due", "prs", "thread", "space-2", "handoff"]);
-    expect(drop(30).bottom).toEqual(["prs", "thread", "space-2", "handoff", "due"]);
+    expect(drop(10).bottom).toEqual(["due", "prs", "thread", "space-2", "automation", "handoff"]);
+    expect(drop(30).bottom).toEqual(["prs", "thread", "space-2", "automation", "handoff", "due"]);
   });
 });
 
 describe("placeWords", () => {
   it("counts what is seen on the line, the Merge and Fix that stay too", () => {
     const layout = takeOff(takeOff(DEFAULT_CARD_LAYOUT, "prs"), "ticket");
-    expect(placeWords(layout, "thread")).toBe("2 of 4 on the last line");
+    expect(placeWords(layout, "thread")).toBe("2 of 5 on the last line");
     expect(placeWords(layout, "project")).toBe("2 of 17 on the line above the title");
     expect(placeWords(takeOff(layout, "labels"), "progress")).toBe("1 of 1 on line 2 under the title");
   });
