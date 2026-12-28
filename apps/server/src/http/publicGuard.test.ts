@@ -120,6 +120,7 @@ const MANAGERS_WRITE = [
   "POST /api/sail/orchestrate/:id/run",
   "POST /api/sail/runs/delete",
   "PUT /api/devices/:id/can-manage",
+  "PUT /api/fleet/:id/pass-on-yes",
   "PUT /api/fleet/:id/trust",
   "PUT /api/sail/board/:automation",
   "PUT /api/sail/custom/:id/machine",

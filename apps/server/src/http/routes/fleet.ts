@@ -13,6 +13,7 @@ import {
   RequestMachineUpdateInput,
   UpdateMachineInput,
   SetMachineTrustInput,
+  SetPassesOnYesInput,
   MachineProvidersQuery,
   RescanMachineProvidersInput,
   SetMachineCliPathInput,
@@ -55,6 +56,23 @@ export function registerFleetRoutes(app: Hono, ctx: AppContext): void {
       if (before !== trust) {
         console.info(`[fleet] ${services.fleet.get(id).name} is trusted ${trust} (was ${before})`);
         ctx.bus.publish({ type: "fleet.changed" });
+      }
+      return c.json(fleet.list().machines.find((m) => m.id === id) ?? null);
+    }),
+  );
+  // Whether the machine's agents may pass on the owner's yes to a task (ADR 0056): the owner's alone, as the trust is.
+  app.put(
+    "/api/fleet/:id/pass-on-yes",
+    handle(async (c) => {
+      const id = idParam(c);
+      const { passesOnYes } = await parseBody(c, SetPassesOnYesInput);
+      const { before } = services.machineTrust.setPassesOnYes(id, passesOnYes);
+      if (before !== passesOnYes) {
+        const { name } = services.fleet.get(id);
+        console.info(`[fleet] agents on ${name} may ${passesOnYes ? "now" : "no longer"} pass on the user's yes`);
+        ctx.bus.publish({ type: "fleet.changed" });
+        // So the machine lists the tool, or stops, now rather than at the next round. Cortex goes by its own either way.
+        void integrations.remoteWork.syncSettings(id).catch(() => {});
       }
       return c.json(fleet.list().machines.find((m) => m.id === id) ?? null);
     }),

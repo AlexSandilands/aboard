@@ -1,12 +1,10 @@
 import { existsSync } from "node:fs";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
-import { relative, sep } from "node:path";
 import { serve } from "@hono/node-server";
 import { listenForServe } from "./integrations/signIn/serveSocket.ts";
 import { WebSocketServer } from "ws";
-import { serveStatic } from "@hono/node-server/serve-static";
-import type { Context, Hono } from "hono";
+import type { Hono } from "hono";
 import { BRAND, MAX_FLEET_FRAME_BYTES } from "@repo/contracts";
 import { createApp, type AppContext } from "./app.ts";
 import { createClosedApp, createFront } from "./boards/front.ts";
@@ -19,6 +17,7 @@ import type { IntegrationOverrides } from "./integrations/deps.ts";
 import { connectionCredentialId, createConnectionFile } from "./fleet/runner/connectionFile.ts";
 import { createOutward } from "./fleet/runner/outward.ts";
 import { acceptsPeer } from "./http/addresses.ts";
+import { serveWebApp } from "./http/webApp.ts";
 import { instanceIdOf } from "./instance.ts";
 import { createLocalRunner, type LocalRunner } from "./localRunner.ts";
 import type { ServerMoveHooks, ServerMoves } from "./serverMoves/index.ts";
@@ -29,19 +28,6 @@ import { publicOrigin } from "./signInConfig.ts";
 import { createLoadMeter } from "./fleet/runner/load.ts";
 import { freeSlotsOnMachine } from "./fleet/runner/share.ts";
 import { createRunnerStores } from "./fleet/runner/stores.ts";
-
-/**
- * Without a Cache-Control header Chromium guesses a freshness lifetime from Last-Modified and reuses its cached
- * index.html without asking, so after an update the window loads the old page and its old bundles. Vite's hashed
- * assets never change under the same name; everything else (index.html, favicons) is revalidated on each load.
- */
-function staticCacheControl(root: string) {
-  return (path: string, c: Context): void => {
-    const [dir, ...rest] = relative(root, path).split(sep);
-    const hashed = dir === "assets" && rest.length > 0;
-    c.header("Cache-Control", hashed ? "public, max-age=31536000, immutable" : "no-cache");
-  };
-}
 
 export interface RunningServer {
   /** The bound port (differs from `config.port` when that was 0). */
@@ -301,20 +287,15 @@ function serveRunner(
 /** A Cortex: every board on its list, each behind its own address (boards/front.ts). */
 function serveBoards(runtime: Config, overrides?: IntegrationOverrides): Served {
   const web = runtime.webDist && existsSync(runtime.webDist) ? runtime.webDist : null;
-  const withWeb = (app: Hono): BoardFetch => {
-    if (web) {
-      const onFound = staticCacheControl(web);
-      app.use("/*", serveStatic({ root: web, onFound }));
-      // SPA fallback for client-side routes.
-      app.get("*", serveStatic({ root: web, path: "index.html", onFound }));
-    }
+  const withWeb = (app: Hono, board: string | null = null): BoardFetch => {
+    if (web) serveWebApp(app, web, board);
     return (request, env) => app.fetch(request, env);
   };
   const runnerHere = runtime.localRunner ?? null;
   const host = openBoards({
     config: runtime,
     overrides,
-    app: (ctx) => withWeb(createApp(ctx)),
+    app: (ctx) => withWeb(createApp(ctx), ctx.server?.boardId),
     closedApp: (boards, board) => withWeb(createClosedApp(boards, board)),
     ownRunner: () => (runnerHere ? instanceIdOf(runnerHere.homeDir) : null),
     ...(runnerHere ? { ownRunnerDevice: connectionCredentialId(runnerHere.homeDir) } : {}),

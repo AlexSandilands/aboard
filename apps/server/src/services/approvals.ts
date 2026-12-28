@@ -1,10 +1,12 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   isPickedByBoard,
   awaitsGo,
   chosenRunOn,
+  howToStop,
   isGated,
   notStartedYet,
+  passedOnBy,
   RUN_HERE,
   taskLabel,
   trustRank,
@@ -14,6 +16,7 @@ import {
   type CallerTrust,
   type Requester,
   type CameFrom,
+  type NotifyInput,
   type TaskDetail,
   type TaskOrigin,
   type ServerRole,
@@ -152,7 +155,9 @@ const isHeldBack = (task: TaskRecord): boolean => isUncovered(task) || awaitsGo(
 
 /**
  * `TaskGate.version`: what a yes to the task would approve now. The steps' notes are in it too. They are where progress
- * is written, so a change to them cancels no approval, but nobody should say yes to notes they haven't seen.
+ * is written, so a change to them cancels no approval, but nobody should say yes to notes they haven't seen. Auto-merge
+ * too, as who says yes is told whether its pull request may merge without them; an epic's branch, where it merges with no
+ * flag, is in `branchPart`.
  */
 export function versionOf(
   repos: Repos,
@@ -169,6 +174,7 @@ export function versionOf(
     plan,
     task.projectId,
     ...branchPart(repos, task),
+    ...(task.autoMerge === true ? ["auto-merge"] : []),
   ];
   // Apart, so that picking a machine while reading a task doesn't take over a text changed meanwhile (approvingFrom).
   return `${fingerprint(text).slice(0, TEXT_LENGTH)}.${fingerprint(machineFor(repos, task)).slice(0, MACHINE_LENGTH)}`;
@@ -181,6 +187,17 @@ const MACHINE_LENGTH = 6;
 /** A yes just given: what it is for is filled in as it is written. */
 const UNREAD = { content: null, place: null, drifted: false, begun: false } as const;
 const UNTRUSTED = { trust: null } as const;
+/** How many tasks the notification of a yes passed on names by title. */
+const TITLES_TOLD = 3;
+
+/** Who passes on a yes from a machine: the agent's name as its app gives it, and the actor the Logbook has it as. */
+export interface YesPassedOn {
+  agent: string | null;
+  actor: string;
+}
+
+/** What became of the yes to one of several tasks. `given` is false for one that was approved already. */
+export type YesAnswer = { ref: string; task: TaskDetail; given: boolean } | { ref: string; refused: AppError };
 
 export interface ApprovalsService {
   /** Whether this server has the gate: a cloud board, and a machine of one. */
@@ -188,11 +205,18 @@ export interface ApprovalsService {
   /** What a task made now gets: where it came from, and an approval when the owner makes it themselves. */
   forNew(made: { imports: string | null; cameFrom: CameFrom | undefined }): Pick<TaskRecord, "origin" | "approval">;
   /**
-   * Records the owner's yes on a task: from the board, signed in, or passed on by the connector. Refused for
-   * every other credential, since an agent could otherwise approve what it wrote itself. `seen` is the `gate.version`
-   * they were shown: a task that has changed since throws CONFLICT.
+   * Records the owner's yes on a task: from the board, signed in, or passed on by the connector, or by an agent on a
+   * machine they let pass it on (ADR 0056), as the machine's credential is now. Refused for every other credential, since
+   * an agent could otherwise approve what it wrote itself. `seen` is the `gate.version` they were shown: a task that has
+   * changed since throws CONFLICT. It is a Trusted machine's task's go as well.
    */
-  approve(taskId: string, seen: string): TaskDetail;
+  approve(taskId: string, seen: string, passedOn?: YesPassedOn): TaskDetail;
+  /**
+   * The same for several tasks, by their references, each with the version its yes was for: one that is refused leaves the
+   * others approved. Throws only when the caller may approve nothing. The owner is told once of all an agent on a machine
+   * passed on.
+   */
+  approveAll(yeses: ReadonlyArray<{ task: string; version: string }>, passedOn?: YesPassedOn): YesAnswer[];
   /**
    * Asked before anything starts on a task. The owner's own start approves what they were looking at (`seen`, as for
    * `approve`). Anyone else may only send a task the owner approved to the machine it is set to run on (`machineId`):
@@ -259,6 +283,11 @@ export function createApprovalsService(
     lastLowering?: () => number;
     /** The lowest level a machine's credential was lowered to after the lowering numbered `seq`; null when it wasn't. */
     lowestAfter?: (deviceId: string, seq: number) => CallerTrust | null;
+    /** Whether a machine credential's agents may pass on the owner's yes, as it is now (devices.passesOnYes). */
+    passesOnYes?: (deviceId: string) => boolean;
+    /** The id of the task a reference names; throws NOT_FOUND. */
+    resolveId: (ref: string) => string;
+    notify?: (input: NotifyInput) => void;
   },
 ): ApprovalsService {
   const { repos } = core;
@@ -277,15 +306,16 @@ export function createApprovalsService(
     new AppError(
       "NEEDS_APPROVAL",
       `${taskLabel(task)} needs approval: nothing starts on it until the user has read it and approved it, by turning ` +
-        "Sail on for it, moving it to Planned or starting it on the board, or by telling their connector. Don't start " +
-        "it another way.",
+        "Sail on for it, moving it to Planned or starting it on the board, or by saying yes to an agent that has " +
+        "approve_task, which records it. Don't start it another way.",
     );
 
   const waitsForGo = (task: TaskRecord): AppError =>
     new AppError(
       "NEEDS_APPROVAL",
       `${taskLabel(task)} came from ${task.approval?.by?.name ?? "a machine"}, whose tasks go to Backlog: nothing starts ` +
-        "on it until the user moves it to Planned or starts it, on the board. Don't start it another way.",
+        "on it until the user moves it to Planned or starts it, on the board, or their yes to it is recorded with " +
+        "approve_task, where you have that tool. Don't start it another way.",
     );
 
   const ownersOnly = (what: string): AppError =>
@@ -407,13 +437,81 @@ export function createApprovalsService(
     return task;
   };
 
-  const record = (task: TaskRecord, how: ApprovalHow): void =>
+  const record = (task: TaskRecord, how: ApprovalHow, passedOn?: YesPassedOn): void =>
     core.write((fx) => {
       const by = currentRequester();
       const at = core.now().toISOString();
-      repos.tasks.setApproval(task.id, sealed(task, { how, by, at, ...UNTRUSTED, ...UNREAD }));
-      fx.log(task.id, how === "spoken" ? (by?.name ?? "user") : "user", "approved", { how });
+      const agent = how === "passed_on" && passedOn?.agent ? { agent: passedOn.agent } : {};
+      repos.tasks.setApproval(task.id, sealed(task, { how, by, at, ...agent, ...UNTRUSTED, ...UNREAD }));
+      if (how === "passed_on") {
+        const machine = by?.name ?? null;
+        fx.log(task.id, passedOn?.actor ?? machine ?? "agent", "approved", { how, ...agent, machine });
+      } else fx.log(task.id, how === "spoken" ? (by?.name ?? "user") : "user", "approved", { how });
     });
+
+  /** How a yes that `by` gives or passes on is recorded; null for a caller who may do neither. */
+  const yesOf = (by: Requester | null): ApprovalHow | null => {
+    if (by?.kind === "owner") return "start";
+    if (by?.kind === "connector") return "spoken";
+    // Asked of the credential at each call, never of what the machine was told (ADR 0056).
+    const deviceId = by?.kind === "runner" ? by.trust?.deviceId : null;
+    return deviceId && deps.passesOnYes?.(deviceId) ? "passed_on" : null;
+  };
+
+  const assertTakesYes = (): ApprovalHow => {
+    if (!inCloud) throw new AppError("VALIDATION", "Only a board in the cloud has tasks to approve");
+    const by = currentRequester();
+    const how = yesOf(by);
+    if (how) return how;
+    throw new AppError(
+      "NEEDS_APPROVAL",
+      by?.kind === "runner"
+        ? `Agents on ${by.name ?? "this machine"} can't pass on the user's yes: they haven't switched that on for it. ` +
+            'Ask them to approve it themselves: a planned task flagged for Sail waits in the list "Start these tasks?", at ' +
+            "the top of Needs attention on the board"
+        : "Only the user approves a task: signed in on the board, through their connector, or through an agent on a machine they let pass on their yes. Ask them to",
+    );
+  };
+
+  /** Records a yes to one task, and whether it gave one: said again, it stays as first recorded. */
+  const giveYes = (task: TaskRecord, seen: string, how: ApprovalHow, passedOn?: YesPassedOn): boolean => {
+    if (!isGated(task)) {
+      const why =
+        task.kind === "epic"
+          ? "is an epic: approve its tasks"
+          : task.manual
+            ? "is a manual task, which nothing starts"
+            : "is finished or archived";
+      throw new AppError("VALIDATION", `${taskLabel(task)} ${why}`);
+    }
+    // A Trusted machine's task counts as approved, and the yes is the go it waits for.
+    if (!isHeldBack(task)) return false;
+    assertSeen(task, seen);
+    record(task, how, passedOn);
+    return true;
+  };
+
+  /**
+   * Tells the owner what was approved in their name, and how to stop it. One task's opens the task. Several have a window
+   * of their own, which lists every one with how to stop it as it is by then; the text names the first few by title.
+   */
+  const tellOfYes = (tasks: readonly TaskDetail[], passedOn: YesPassedOn | undefined): void => {
+    const [first] = tasks;
+    if (!first) return;
+    const who = passedOnBy(passedOn?.agent, currentRequester()?.name);
+    const names = tasks.map((task, i) => (i < TITLES_TOLD ? `${taskLabel(task)} ${task.title}` : taskLabel(task)));
+    const one = tasks.length === 1;
+    const stop = one ? howToStop(first) : "open this for how to stop each of them";
+    deps.notify?.({
+      kind: "yes_passed_on",
+      taskId: one ? first.id : null,
+      ...(one ? {} : { tasks: tasks.map((task) => ({ id: task.id, label: taskLabel(task), title: task.title })) }),
+      title: `${one ? taskLabel(first) : `${tasks.length} tasks`} approved with your yes`,
+      // The bell cuts a long body short, so the names come last.
+      body: `Passed on by ${who}. ${stop ? `If you didn't say so, ${stop}. ` : ""}${names.join(", ")}`,
+      dedupeKey: `yes_passed_on:${randomUUID()}`,
+    });
+  };
 
   const service: ApprovalsService = {
     on,
@@ -435,31 +533,35 @@ export function createApprovalsService(
       return { origin, approval: { how: "trusted", by, at, trust, ...UNREAD } };
     },
 
-    approve(taskId, seen) {
-      const by = currentRequester();
-      if (!inCloud) throw new AppError("VALIDATION", "Only a board in the cloud has tasks to approve");
-      if (by?.kind !== "owner" && by?.kind !== "connector") {
-        throw new AppError(
-          "NEEDS_APPROVAL",
-          "Only the user approves a task, signed in on the board or through their connector. Ask them to",
-        );
-      }
-      const task = taskOf(taskId);
-      if (!isGated(task)) {
-        const why =
-          task.kind === "epic"
-            ? "is an epic: approve its tasks"
-            : task.manual
-              ? "is a manual task, which nothing starts"
-              : "is finished or archived";
-        throw new AppError("VALIDATION", `${taskLabel(task)} ${why}`);
-      }
-      // Said again, it stays as first recorded, unless the task has changed since.
-      if (isUncovered(task)) {
-        assertSeen(task, seen);
-        record(task, by.kind === "owner" ? "start" : "spoken");
-      }
-      return deps.detail(taskId);
+    approve(taskId, seen, passedOn) {
+      const [answer] = service.approveAll([{ task: taskId, version: seen }], passedOn);
+      if ("refused" in answer!) throw answer.refused;
+      return answer!.task;
+    },
+
+    approveAll(yeses, passedOn) {
+      const how = assertTakesYes();
+      // One write, so what was approved and what the owner is told of it go together.
+      return core.write(() => {
+        const answers = yeses.map(({ task: ref, version }): YesAnswer => {
+          try {
+            const task = taskOf(deps.resolveId(ref));
+            const given = giveYes(task, version, how, passedOn);
+            return { ref, task: deps.detail(task.id), given };
+          } catch (error) {
+            // Thrown before anything of it was written.
+            if (error instanceof AppError) return { ref, refused: error };
+            throw error;
+          }
+        });
+        if (how === "passed_on") {
+          tellOfYes(
+            answers.flatMap((answer) => ("task" in answer && answer.given ? [answer.task] : [])),
+            passedOn,
+          );
+        }
+        return answers;
+      });
     },
 
     start(taskId, { seen, machineId }) {

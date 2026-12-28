@@ -28,6 +28,12 @@ export const verifyFilePath = (): string => `.${BRAND.id}/verify.json`;
 /** Header REST clients use to say which agent made a write. */
 export const ACTOR_HEADER = `x-${BRAND.id}-actor`;
 
+/**
+ * On `GET /api/board`: how many changes the board had published when it was read. The event stream opens with the same
+ * count, so a page that read the board first knows whether it missed any (docs/features/live-sync.md#the-first-load).
+ */
+export const BOARD_REVISION_HEADER = `x-${BRAND.id}-revision`;
+
 /** A GitHub repository, as the desktop updater and the release workflow need it. */
 export interface GitHubRepository {
   owner: string;

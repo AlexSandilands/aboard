@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { SAIL_START_PLANNED, START_GRANT_MS, START_GRANT_SLACK_MS, type SailRun } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import type { Runner, RunPatch } from "../../sail/types.ts";
 import { WorktreeHeadError } from "../../sail/types.ts";
 import type { AgentJob } from "../../integrations/agents/headlessAgent.ts";
 import { defaultRunGit } from "../../integrations/backup/backup.ts";
+import { isForRun } from "../../config.ts";
 import { createRemoteWork } from "./remoteWork.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { asOwner } from "../../test/signIn.ts";
@@ -134,7 +135,13 @@ describe("a run for a task a machine holds", () => {
   it(
     "runs on the machine, in a worktree of its clone, and reports back what it recorded",
     async () => {
-      const { board, runner, task, jobs, patches, start, there } = await setup();
+      const configs: string[] = [];
+      const { board, runner, task, jobs, patches, start, there } = await setup({
+        agent: ({ args }) => {
+          configs.push(readFileSync(args[args.indexOf("--mcp-config") + 1]!, "utf8"));
+          return result({ result: "Done", total_cost_usd: 0.5 });
+        },
+      });
       // A run the board recorded, which the session the machine reports is linked under.
       const recorded = board.services.sail.record({
         automation: SAIL_START_PLANNED,
@@ -152,6 +159,11 @@ describe("a run for a task a machine holds", () => {
       const session = out.sessionId;
       expect(session).toMatch(/^[0-9a-f-]{36}$/);
       expect(jobs).toHaveLength(1);
+      // At the runner's endpoint as a run's, which isn't offered approve_task.
+      const { url } = Object.values(
+        (JSON.parse(configs[0]!) as { mcpServers: Record<string, { url: string }> }).mcpServers,
+      )[0]!;
+      expect(isForRun(url)).toBe(true);
       // In the machine's worktree, under its own data dir, from its clone: nothing of the board's checkout.
       expect(existsSync(jobs[0]!.cwd)).toBe(true);
       expect(jobs[0]!.cwd).toBe(out.worktreePath);
@@ -456,10 +468,11 @@ describe("the board's settings sent to a machine", () => {
     configuredProviders?: string[];
     cliPaths?: Record<string, string>;
     shareSessions?: boolean;
+    passesOnYes?: boolean;
   };
   function work(inUse: string[] = ["claude-code"]) {
     const puts: Put[] = [];
-    const machine = { cliPaths: null as Record<string, string> | null, shareSessions: true };
+    const machine = { cliPaths: null as Record<string, string> | null, shareSessions: true, passesOnYes: false };
     const remote = createRemoteWork({
       providersInUse: () => inUse as never,
       services: () =>
@@ -476,6 +489,7 @@ describe("the board's settings sent to a machine", () => {
             cliPaths: () => machine.cliPaths,
             sharesSessions: () => machine.shareSessions,
           },
+          machineTrust: { passesOnYes: () => machine.passesOnYes },
         }) as never,
       fleet: {
         request: (_id, _path, init) => {
@@ -544,6 +558,17 @@ describe("the board's settings sent to a machine", () => {
     await remote.syncSettings("m");
     expect(puts).toHaveLength(2);
     expect(puts[1]!.shareSessions).toBe(false);
+  });
+
+  it("carry whether its agents may pass on the owner's yes, and go again when that changes", async () => {
+    const { remote, puts, machine } = work();
+    remote.observeSettings("m", undefined);
+    await remote.syncSettings("m");
+    expect(puts[0]!.passesOnYes).toBe(false);
+    machine.passesOnYes = true;
+    await remote.syncSettings("m");
+    expect(puts).toHaveLength(2);
+    expect(puts[1]!.passesOnYes).toBe(true);
   });
 
   it("go to an older machine, which says nothing of them, only when they changed", async () => {

@@ -4,6 +4,7 @@ import {
   type AgentSessionSnapshot,
   type CustomHandoff,
   type MergeMethod,
+  type NotifiedTask,
   type SessionPermissions,
   type TaskResolution,
   type TaskStatus,
@@ -463,6 +464,10 @@ interface DialogsState {
   startTasks: boolean;
   openStartTasks: () => void;
   closeStartTasks: () => void;
+  /** The tasks an agent approved with one yes of the owner's, from their notification. */
+  approvedTasks: NotifiedTask[] | null;
+  openApprovedTasks: (tasks: NotifiedTask[]) => void;
+  closeApprovedTasks: () => void;
 }
 
 /** An epic about to be closed, the open tasks that close with it, and the task it is closed against, if any. */
@@ -490,7 +495,8 @@ export function anyDialogOpen(state: DialogsState): boolean {
     state.closeEpic !== null ||
     state.deleteTask !== null ||
     state.imagePreview !== null ||
-    state.startTasks
+    state.startTasks ||
+    state.approvedTasks !== null
   );
 }
 
@@ -507,6 +513,7 @@ export const useDialogs = create<DialogsState>()((set) => ({
   deleteTask: null,
   imagePreview: null,
   startTasks: false,
+  approvedTasks: null,
   openViewDialog: (viewDialog) => set({ viewDialog }),
   closeViewDialog: () => set({ viewDialog: null }),
   openReleaseNotes: (releaseNotes) => set({ releaseNotes }),
@@ -535,6 +542,8 @@ export const useDialogs = create<DialogsState>()((set) => ({
   closeImagePreview: () => set({ imagePreview: null }),
   openStartTasks: () => set({ startTasks: true }),
   closeStartTasks: () => set({ startTasks: false }),
+  openApprovedTasks: (approvedTasks) => set({ approvedTasks }),
+  closeApprovedTasks: () => set({ approvedTasks: null }),
 }));
 
 /** What the settings window's sidebar, header and page share. Not persisted. */

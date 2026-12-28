@@ -3,6 +3,7 @@ import { PlanTasksDialog } from "~/components/handoff/PlanTasksDialog";
 import { SessionLaunchDialog } from "~/components/handoff/SessionLaunchDialog";
 import { T3LaunchDialog } from "~/components/handoff/T3LaunchDialog";
 import { TaskMenuDialogs } from "~/components/task/TaskMenuDialogs";
+import { ApprovedTasksDialog } from "~/components/notifications/ApprovedTasksDialog";
 import { StartTasksDialog } from "~/components/sail/StartTasksDialog";
 import { MergePrDialog } from "~/components/merge/MergePrDialog";
 import { SessionWarningDialog } from "~/components/sessions/SessionWarningDialog";
@@ -17,6 +18,7 @@ export function AppDialogs() {
       <PlanTasksDialog />
       <MergePrDialog />
       <StartTasksDialog />
+      <ApprovedTasksDialog />
       <SessionWarningDialog />
       <ImagePreviewDialog />
       <ViewDialog />

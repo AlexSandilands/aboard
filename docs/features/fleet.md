@@ -516,7 +516,8 @@ match dim. The funnel, off at first, takes them off it instead.
   is gone ([replacing](#replacing-a-machine)).
 - **Settings**: Name; Note; **Takes new work** ([Yes, Only tasks I pick it for or No, for every board](#a-machine-for-several-boards)); **Agents at
   once**, once there are two machines or it has a number of its own ([limits](#sail-on-the-machine)); **Tasks its agents create**, which is its
-  [trust](cortex.md#machine-trust), except on this computer's own runner; **Share session history**
+  [trust](cortex.md#machine-trust), except on this computer's own runner; **Agents here can pass on your yes**
+  ([a yes passed on](cortex.md#a-yes-passed-on)); **Share session history**
   ([transcripts](#sessions-usage-and-transcripts)); and **Can manage Cortex** for each desktop app signed in on that machine
   ([who can](cortex.md#who-can-manage-cortex)). The app says which runner it is beside and nothing checks it, so the row says
   that and names the device it changes. There is no row where no app is signed in.
@@ -2711,7 +2712,9 @@ Agents on a runner call `127.0.0.1` and get the board's own tools, described as 
 of Cortex over the connection (`callTool`), whatever the tool, and Cortex runs it as `<agent> on <machine>` through
 `createMachineToolCaller` with no allow-list, as the machine's device, with the trust the owner gave it
 (`machineTrust.requester`: so its approval rules are the machine's, and this computer's runner's are the owner's under
-`local` sign-in, [machine trust](cortex.md#machine-trust)). On the
+`local` sign-in, [machine trust](cortex.md#machine-trust)). `approve_task` alone is listed only while the owner lets agents
+there [pass on their yes](cortex.md#a-yes-passed-on), which every store is told (`passes_on_yes` in `runner_state`), and the call says
+that it is (`offersApproval`), so that Cortex words its answers for it. On the
 way:
 
 - `workspacePath` and `moveToWorkspacePath` become Cortex's project (`projectId`/`repository`, `moveToProjectId`/

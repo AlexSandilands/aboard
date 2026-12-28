@@ -5,6 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { AppContext } from "../app.ts";
+import { taskRefsOf } from "../http/toolCall.ts";
 import { packPages, pickPage, type GitHost, type GitHostCi, type GitHostReads } from "../integrations/git/gitHost.ts";
 import type { Services } from "../services/types.ts";
 import { TASK_SESSION_NOTE_MAX, TASK_SESSION_REQUEST_TTL_MS } from "../services/taskSessions.ts";
@@ -372,14 +373,6 @@ const READ_TOOLS: ReadonlySet<string> = new Set([
   "get_editable_prompt",
 ]);
 
-/** The task references a call names, wherever a tool takes them. */
-function taskRefs(args: Record<string, unknown>): string[] {
-  const refs: string[] = [];
-  for (const key of ["task", "epic"]) if (typeof args[key] === "string") refs.push(args[key]);
-  if (Array.isArray(args.tasks)) refs.push(...args.tasks.filter((t): t is string => typeof t === "string"));
-  return refs;
-}
-
 const utcMinute = (iso: string): string => {
   const at = new Date(iso);
   return Number.isNaN(at.getTime()) ? iso : `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
@@ -528,7 +521,7 @@ function boundToProject(server: McpServer, services: Services, projectId: string
   server.registerTool = ((name: string, config: unknown, handler: Handler) =>
     register(name, config, (args: Record<string, unknown>, extra: unknown) => {
       if (!READ_TOOLS.has(name)) {
-        const elsewhere = taskRefs(args ?? {}).flatMap((ref) => outside(ref) ?? []);
+        const elsewhere = taskRefsOf(args ?? {}).flatMap((ref) => outside(ref) ?? []);
         if (elsewhere.length > 0) {
           const title = services.projects.get(projectId).title;
           return errorResult(

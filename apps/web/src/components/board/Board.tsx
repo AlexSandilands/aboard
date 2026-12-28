@@ -54,6 +54,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "~/components/ui/skeleton";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { reportStart } from "~/lib/startReport";
 import { afterSlides, finishSlides } from "~/lib/slide";
 import { cn } from "~/lib/utils";
 import { taskPanelOpen } from "~/lib/windowZoom";
@@ -221,6 +222,10 @@ export function Board() {
   const boardQuery = useBoard();
   const projectFilter = useProjectFilter();
   const boardTasks = boardQuery.data?.tasks;
+  const loaded = boardTasks !== undefined;
+  useEffect(() => {
+    if (loaded) reportStart();
+  }, [loaded]);
   useEffect(() => {
     if (!boardTasks) return;
     useBoardView.getState().pruneCollapsedEpics(new Set(boardTasks.filter((t) => t.kind === "epic").map((t) => t.id)));

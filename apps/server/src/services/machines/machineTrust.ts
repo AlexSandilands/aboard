@@ -7,6 +7,7 @@ import type { FleetService } from "./fleet.ts";
 
 // How far the owner trusts each machine's agents (docs/features/cortex.md#machine-trust, ADR 0046). The level is on the
 // machine's credential, never its name: revoking the credential, or joining again with a new one, starts over at `ask`.
+// Beside it, whether they may pass on the owner's yes (ADR 0056), which is off on a new credential.
 
 /** What a machine's trust is read from: its credential now, and whether it is this computer's own runner. */
 export interface TrustOfMachine {
@@ -26,6 +27,13 @@ export interface MachineTrustService {
    * cancels the approvals the higher one gave, on every board, through `lowered`. Returns the level it had.
    */
   set(machineId: string, trust: MachineTrust): { before: MachineTrust; deviceId: string };
+  /** Whether the machine's agents may pass on the owner's yes (ADR 0056), as its credential is now. */
+  passesOnYes(machine: Pick<MachineRecord, "routes">): boolean;
+  /**
+   * Lets the machine's agents pass on the owner's yes, or stops it: what was approved so stays. Any machine's, this
+   * computer's too. Only the owner calls this, as `set`. Returns what it was.
+   */
+  setPassesOnYes(machineId: string, on: boolean): { before: boolean };
 }
 
 /** The credential a machine connects with now: the one its connection names (a new join replaces it). */
@@ -63,8 +71,14 @@ export function createMachineTrustService(deps: {
     return { level: level ?? "ask", deviceId: level === null ? null : deviceId, thisComputer };
   };
 
+  const passesOnYes: MachineTrustService["passesOnYes"] = (machine) => {
+    const deviceId = deviceOfMachine(machine);
+    return deviceId !== null && deps.devices.passesOnYes(deviceId);
+  };
+
   return {
     of,
+    passesOnYes,
 
     requester(machine) {
       const { level, deviceId } = of(machine);
@@ -83,6 +97,17 @@ export function createMachineTrustService(deps: {
       const before = now.level;
       deps.devices.setTrust(now.deviceId, trust);
       return { before, deviceId: now.deviceId };
+    },
+
+    setPassesOnYes(machineId, on) {
+      const machine = deps.fleet.get(machineId);
+      const { deviceId } = of(machine);
+      if (deviceId === null) {
+        throw new AppError("CONFLICT", `${machine.name} has no credential to allow this on: join it again first`);
+      }
+      const before = passesOnYes(machine);
+      deps.devices.setPassesOnYes(deviceId, on);
+      return { before };
     },
   };
 }

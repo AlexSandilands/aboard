@@ -339,6 +339,20 @@ export interface DesktopBridge {
    * user first in a dialog of its own that names the Cortex, and joins only that address, whatever the page says.
    */
   useThisComputer?(code: string): Promise<DesktopUseThisComputerResult>;
+  /** When the page got as far as each stage of its start, for the app's `start.log`. Sent once the board shows. */
+  reportStart?(times: DesktopStartTimes): void;
+}
+
+/** When a page reached each stage of its start, in ms since the epoch; null for one it hasn't. */
+export interface DesktopStartTimes {
+  /** Its script and all it imports has run. */
+  page: number | null;
+  /** The list of boards has arrived. */
+  boards: number | null;
+  /** The board's tasks have arrived. */
+  tasks: number | null;
+  /** The first cards are on screen. */
+  cards: number | null;
 }
 
 /**

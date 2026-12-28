@@ -270,6 +270,11 @@ export const CallToolParams = z.object({
    * is: Cortex asks it to link its own session by it.
    */
   client: z.string().max(128).optional(),
+  /**
+   * The machine offers this agent approve_task, so Cortex tells it how to use it. Absent from a runner that has no such tool,
+   * and for a run Sail started without a thread. It allows nothing: the machine's credential does (ADR 0056).
+   */
+  offersApproval: z.boolean().optional(),
 });
 export type CallToolParams = z.infer<typeof CallToolParams>;
 
