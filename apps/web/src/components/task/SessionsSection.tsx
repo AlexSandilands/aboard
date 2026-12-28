@@ -178,7 +178,7 @@ function T3ThreadRow({
     </span>
   ) : null;
   const machineLabel = link.ref.machine ? (
-    <MachineLabel machineId={link.ref.machine.id} name={link.ref.machine.name} />
+    <MachineLabel instanceId={link.ref.machine.id} name={link.ref.machine.name} />
   ) : null;
   return (
     <PanelSplitGroup className={cn(dimmed && "opacity-60 hover:opacity-100 has-[[data-popup-open]]:opacity-100")}>
@@ -337,7 +337,7 @@ function SessionRow({
           <span className="flex max-w-full min-w-0 items-center gap-2.5">
             {link.ref.machine ? (
               // On a machine the folder joins its name, so the row says which checkout there it works in.
-              <MachineLabel machineId={link.ref.machine.id} name={link.ref.machine.name} folder={link.ref.cwd} />
+              <MachineLabel instanceId={link.ref.machine.id} name={link.ref.machine.name} folder={link.ref.cwd} />
             ) : movedFrom ? (
               // Left here when the task moved to a machine: said, since the task's other rows are that machine's.
               <MachineLabel machineId={null} name="This machine" folder={link.ref.cwd} />

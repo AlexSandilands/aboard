@@ -64,6 +64,10 @@ export function machineOffline(machine: Pick<Machine, "connection">): boolean {
   return machine.connection !== "connected" && machine.connection !== "connecting";
 }
 
+/** Whether the machine a task is on, or will start on, can't be worked with now: its card's number is grey and struck through. */
+export const placementOffline = (placement: Placement): boolean =>
+  placement.state === "held" ? placement.offline : placement.state === "will" && machineOffline(placement.machine);
+
 /** What the card's number and the panel's chip say about where the task is. */
 export type Placement =
   /** No machine has it or is chosen: nothing to show. */
@@ -839,6 +843,14 @@ export function ranLabel(placement: Extract<Placement, { state: "ran" }>): strin
 
 /** The sentence a hover or the card's number shows. */
 export function placementTitle(placement: Placement, now = Date.now()): string | null {
+  const title = placementWords(placement, now);
+  // A held task's words say it themselves.
+  return placement.state === "will" && placementOffline(placement)
+    ? `${title} ${placement.machine.name} can't be reached now.`
+    : title;
+}
+
+function placementWords(placement: Placement, now: number): string | null {
   switch (placement.state) {
     case "here":
       return null;

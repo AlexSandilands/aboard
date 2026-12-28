@@ -45,7 +45,7 @@ import {
 } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { checklistInput, type ChecklistEdit } from "~/components/settings/projects/projectChecklist.logic";
-import { machineColorOf } from "~/components/sessions/machineTone";
+import { machineColorOf, type NamedMachine } from "~/components/sessions/machineTone";
 import { toastManager } from "~/components/ui/toast";
 import { api } from "~/lib/api";
 import { type AtOnce, changeItem, serverCopyOf, shownIn, withValues } from "./optimistic";
@@ -81,15 +81,12 @@ export function useFleetSelect<T>(select: (machines: readonly Machine[]) => T): 
 export const useFleetLoaded = (): boolean => useQuery({ ...fleetQuery, select: () => true }).data ?? false;
 
 /**
- * A machine's colour for `machineTone` (`machineColorOf`); undefined until the machines have loaded, and for `id` null,
- * which is no machine of the board's.
+ * A machine's colour for `machineTone` (`machineColorOf`); undefined until the machines have loaded, and for `machineId`
+ * null, which is no machine of the board's.
  */
-export function useMachineColor(id: string | null | undefined, name: string): number | null | undefined {
-  const { data } = useQuery({
-    ...fleetQuery,
-    select: ({ machines }) => (id === null ? null : machineColorOf(machines, { id, name })),
-  });
-  return id === null ? undefined : data;
+export function useMachineColor(named: NamedMachine): number | null | undefined {
+  const { data } = useQuery({ ...fleetQuery, select: ({ machines }) => machineColorOf(machines, named) });
+  return named.machineId === null ? undefined : data;
 }
 
 /**

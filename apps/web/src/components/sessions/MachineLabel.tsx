@@ -1,7 +1,7 @@
 import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 import { useMachineColor } from "~/state/fleet";
-import { machineTone } from "./machineTone";
+import { machineTone, type NamedMachine } from "./machineTone";
 import { machineLabelText } from "./sessions.logic";
 
 /**
@@ -11,19 +11,17 @@ import { machineLabelText } from "./sessions.logic";
  */
 export function MachineLabel({
   machineId,
+  instanceId,
   name,
   folder,
   title,
   className,
-}: {
-  /** Left out where only the name was kept; null for what isn't a machine of the board's. */
-  machineId?: string | null;
-  name: string;
+}: NamedMachine & {
   folder?: string | null | undefined;
   title?: string;
   className?: string;
 }) {
-  const tone = machineTone(useMachineColor(machineId, name));
+  const tone = machineTone(useMachineColor({ machineId, instanceId, name }));
   const where = title ?? `Runs on ${name}`;
   return (
     <Badge

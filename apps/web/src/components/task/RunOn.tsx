@@ -55,6 +55,7 @@ import {
   stuckPrHandOver,
   boardPicksBy,
   placementOf,
+  placementOffline,
   placeNowTitle,
   placeOptions,
   ranLabel,
@@ -837,7 +838,7 @@ export function EpicRunOnChip({ task }: { task: RunOnTask }) {
 
 /**
  * The card's number, with the machine's letter in front when the task runs on one, in the machine's colour: outlined
- * before it starts, filled while it runs there, greyed and struck through while the machine can't be reached. Once the
+ * before it starts, filled while it runs there, either one greyed and struck through while the machine can't be reached. Once the
  * task is back from its machine the letter stays as history, faded and with no fill.
  */
 export function MachineNumber({ task, placement }: { task: RunOnTask; placement: Placement }) {
@@ -864,7 +865,7 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
       </span>
     );
   }
-  const offline = placement.state === "held" && placement.offline;
+  const offline = placementOffline(placement);
   return (
     <span
       title={placementTitle(placement) ?? undefined}
@@ -873,7 +874,7 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
       className={cn(
         "relative inline-flex h-4.5 shrink-0 items-center gap-0.5 rounded-[5px] px-1 font-mono text-xs tabular-nums",
         placement.state === "will"
-          ? cn("text-muted-foreground shadow-[inset_0_0_0_1px]", tone.outline)
+          ? cn("text-muted-foreground shadow-[inset_0_0_0_1px]", offline ? "shadow-border" : tone.outline)
           : offline
             ? "bg-muted text-muted-foreground"
             : cn(tone.fill, "text-foreground/80"),

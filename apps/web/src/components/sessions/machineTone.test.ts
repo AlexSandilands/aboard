@@ -52,17 +52,21 @@ describe("a machine's colour", () => {
     expect(machineTone(0)).toEqual({ ...MACHINE_TONE, style: { "--machine-hue": 0 } });
   });
 
-  it("is found by id, or by a name only one machine has", () => {
+  it("is found by either id, or by a name only one machine has", () => {
     const machines = [
-      { id: "a", name: "engine", color: 210 },
-      { id: "b", name: "bridge", color: 300 },
-      { id: "c", name: "bridge", color: 25 },
+      { id: "a", instanceId: "install-a", name: "engine", color: 210 },
+      { id: "b", instanceId: "install-b", name: "bridge", color: 300 },
+      { id: "c", instanceId: "install-c", name: "bridge", color: 25 },
     ];
-    expect(machineColorOf(machines, { id: "c", name: "its old name" })).toBe(25);
+    // A session's link has the install's id, a Sail run the board's; neither stands in for the other.
+    expect(machineColorOf(machines, { instanceId: "install-c", name: "its old name" })).toBe(25);
+    expect(machineColorOf(machines, { instanceId: "c", name: "bridge" })).toBeNull();
+    expect(machineColorOf(machines, { machineId: "install-c", name: "bridge" })).toBeNull();
+    expect(machineColorOf(machines, { machineId: "c", name: "its old name" })).toBe(25);
     expect(machineColorOf(machines, { name: "engine" })).toBe(210);
     expect(machineColorOf(machines, { name: "bridge" })).toBeNull();
     // Removed: another machine that has its name since isn't it.
-    expect(machineColorOf(machines, { id: "gone", name: "engine" })).toBeNull();
+    expect(machineColorOf(machines, { machineId: "gone", name: "engine" })).toBeNull();
     expect(machineColorOf(machines, { name: "gone" })).toBeNull();
   });
 });

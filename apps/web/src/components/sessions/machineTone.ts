@@ -49,14 +49,27 @@ export function machineTone(hue: number | null | undefined): MachineTone {
   return hue === null ? NO_COLOR : { ...MACHINE_TONE, style: { "--machine-hue": hue } as CSSProperties };
 }
 
-/**
- * The colour of a machine that something names: by its id, or by its name alone where that is all that was kept (a usage
- * row). Null when the board doesn't have it, or the name is more than one machine's.
- */
+/** How something names a machine. */
+export interface NamedMachine {
+  /** Its id on the board (a Sail run); null for what isn't a machine of the board's. */
+  machineId?: string | null | undefined;
+  /** Its install's id: what a session's or thread's link has (`LinkMachine`). */
+  instanceId?: string | undefined;
+  /** What it is found by when there is no id, as on a usage row. */
+  name: string;
+}
+
+/** The colour of a machine; null when the board doesn't have it, or only its name is known and two machines share it. */
 export function machineColorOf(
-  machines: ReadonlyArray<{ id: string; name: string; color: number | null }>,
-  { id, name }: { id?: string | undefined; name: string },
+  machines: ReadonlyArray<{ id: string; instanceId: string; name: string; color: number | null }>,
+  { machineId, instanceId, name }: NamedMachine,
 ): number | null {
-  const found = machines.filter((m) => (id === undefined ? m.name === name : m.id === id));
+  const found = machines.filter((m) =>
+    machineId !== undefined
+      ? m.id === machineId
+      : instanceId !== undefined
+        ? m.instanceId === instanceId
+        : m.name === name,
+  );
   return found.length === 1 ? found[0]!.color : null;
 }

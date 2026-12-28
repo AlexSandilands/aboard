@@ -21,7 +21,7 @@ A task that runs on a connected machine ([fleet.md](fleet.md#choosing-a-machine-
 machine's prefix in its card's number, `D182`, on the full card and the compact line (`MachineNumber` in
 `components/task/RunOn.tsx`), instead of a badge: the top row is full on busy epic cards. The colour is
 [the machine's](fleet.md#a-machines-colour), the shape says the state. Outlined: it will start there; filled: it runs there;
-greyed and struck through: the machine can't be reached; a faded letter with no fill: it ran there and is back. Its title
+either one greyed and struck through: the machine can't be reached; a faded letter with no fill: it ran there and is back. Its title
 says it in words. A card reads its machine through `useFleetSelect`, so it draws again only when that changes. In the
 panel the chip beside Status (`RunOnChip`) picks the machine
 before the task starts and shows the hold after; under the header a callout says when the machine can't be reached.
