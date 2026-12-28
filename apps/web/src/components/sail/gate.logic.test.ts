@@ -65,7 +65,7 @@ describe("gateNotice", () => {
     const waiting = { origin: origin(), approval: null, needed: true, version: "v1" };
     expect(notice(waiting, { status: "review" })?.text).toBe(
       "Added by the agent or app laptop. Nothing starts on it, and Sail doesn't merge it, until you approve it: turn " +
-        "on “start it” below, or start a thread from the hand-off menu.",
+        "on “Sail may start it”, or start a thread from the hand-off menu.",
     );
     const engine = origin({ kind: "runner", id: "m1", name: "engine" });
     const trust = { machineId: "m1", deviceId: "dv1", level: "trusted" as const };
@@ -76,10 +76,10 @@ describe("gateNotice", () => {
       version: "v1",
     };
     expect(notice(trusted, { status: "review" })).toMatchObject({
-      go: "Nothing starts on it, and Sail doesn't merge it, until you turn on “start it” below or start a thread from the hand-off menu.",
+      go: "Nothing starts on it, and Sail doesn't merge it, until you turn on “Sail may start it” or start a thread from the hand-off menu.",
     });
     expect(notice(trusted, { status: "review", sail: true })).toMatchObject({
-      go: expect.stringContaining("until you turn “start it” off and on again"),
+      go: expect.stringContaining("until you turn “Sail may start it” off and on again"),
     });
     expect(notice(trusted, { status: "done" })).toMatchObject({ go: null });
   });

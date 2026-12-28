@@ -3,7 +3,7 @@
 import { AUTOMATION_SET_IDS, AUTOMATION_SETS, SAIL_MERGE_EPIC_PRS, whereInput, type SailOnMode } from "@repo/contracts";
 import { useState } from "react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
-import { SettingsGroup } from "~/components/settings/shell/settingsLayout";
+import { CardGroup } from "~/components/shared/CardGroup";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
@@ -57,7 +57,7 @@ export function TurnOnBar({ items }: { items: readonly ListedAutomation[] }) {
 export function TurnOnFirst({ items }: { items: readonly ListedAutomation[] }) {
   const [open, setOpen] = useState<TurnOnPick | null>(null);
   return (
-    <SettingsGroup className="@container space-y-3 px-3 py-3 sm:px-4 [&>*+*]:border-t-0">
+    <CardGroup className="@container space-y-3 px-3 py-3 sm:px-4 [&>*+*]:border-t-0">
       <div>
         <h3 className="text-sm font-medium text-foreground">Turn on Sail</h3>
         <p className="mt-0.5 text-xs text-muted-foreground">
@@ -78,7 +78,7 @@ export function TurnOnFirst({ items }: { items: readonly ListedAutomation[] }) {
         ))}
       </EditingControls>
       {open ? <TurnOnWindow items={items} first={open} onClose={() => setOpen(null)} /> : null}
-    </SettingsGroup>
+    </CardGroup>
   );
 }
 

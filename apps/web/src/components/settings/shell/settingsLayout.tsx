@@ -1,38 +1,18 @@
 // Adapted from T3 Code (apps/web/src/components/settings/SettingsGroup.tsx, settingsLayout.tsx,
 // FoldedSettingsSection.tsx), MIT — see NOTICE.
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  ChevronUpIcon,
-  CopyIcon,
-  InfoIcon,
-  Undo2Icon,
-} from "lucide-react";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, CopyIcon, Undo2Icon } from "lucide-react";
 import { type ComponentPropsWithoutRef, type ReactNode, useEffect, useState } from "react";
+import { CardGroup, CardHeading } from "~/components/shared/CardGroup";
+import { InfoHover } from "~/components/shared/InfoHover";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import type { InputProps } from "~/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
-import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { Badge } from "~/components/ui/badge";
 import { useSettingsNav } from "~/state/ui";
 import { useOpenSettings } from "./settingsNavigation";
-
-/** Shared settings card surface, with separators between rows. */
-export function SettingsGroup({ className, ...props }: ComponentPropsWithoutRef<"div">) {
-  return (
-    <div
-      {...props}
-      className={cn(
-        "relative overflow-visible rounded-xl border border-border/60 bg-card/40 text-foreground shadow-xs/5 [&>*+*]:border-t [&>*+*]:border-border/50 [&>[data-slot=settings-row]]:rounded-none",
-        className,
-      )}
-    />
-  );
-}
 
 /** One section of a page: the anchor links to it scroll to. `id` is its stable id from `SETTINGS_GROUPS`. */
 export function SettingsSubsection({ id, children }: { id: string; children: ReactNode }) {
@@ -64,50 +44,6 @@ export function StatusDot({ tone, label, className }: { tone: StatusTone; label:
   );
 }
 
-/**
- * Detail that matters but would crowd a row (setup steps, how something is matched), behind an info button next to
- * the row's title. Opens on hover, and on click or Enter, so it works from the keyboard and on touch.
- */
-export function InfoHover({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <Popover>
-      <PopoverTrigger
-        openOnHover
-        delay={200}
-        aria-label={label}
-        className="inline-flex size-5 shrink-0 cursor-help items-center justify-center rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <InfoIcon className="size-3.5" />
-      </PopoverTrigger>
-      <PopoverPopup side="top" className="max-w-80 text-xs leading-relaxed">
-        {children}
-      </PopoverPopup>
-    </Popover>
-  );
-}
-
-/** The muted heading above a card: an optional status before the title, an optional action at the end. */
-export function SettingsSectionHeader({
-  title,
-  status,
-  headerAction,
-}: {
-  title: string;
-  /** Shown before the title, e.g. a StatusDot. */
-  status?: ReactNode;
-  headerAction?: ReactNode;
-}) {
-  return (
-    <div className="flex min-h-7 items-start justify-between gap-4 px-3 sm:px-4">
-      <h2 className="flex min-h-7 items-center gap-2 text-sm font-normal text-foreground/70">
-        {status}
-        {title}
-      </h2>
-      <div className="flex min-h-7 min-w-7 items-center justify-end">{headerAction}</div>
-    </div>
-  );
-}
-
 /** A titled group of settings rows. Muted headings have no descriptions; copy belongs to rows. */
 export function SettingsSection({
   id,
@@ -125,8 +61,8 @@ export function SettingsSection({
 }) {
   return (
     <section id={id} className="scroll-mt-4 space-y-2.5">
-      <SettingsSectionHeader title={title} status={status} headerAction={headerAction} />
-      <SettingsGroup>{children}</SettingsGroup>
+      <CardHeading title={title} status={status} headerAction={headerAction} />
+      <CardGroup>{children}</CardGroup>
     </section>
   );
 }
@@ -368,7 +304,7 @@ export function FoldedSettingsSection({
   }
   return (
     <section id={id} className="scroll-mt-4">
-      <Collapsible open={open} onOpenChange={setOpen} render={<SettingsGroup />}>
+      <Collapsible open={open} onOpenChange={setOpen} render={<CardGroup />}>
         <div className="flex items-center gap-4 px-3 sm:px-4">
           <CollapsibleTrigger className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
             <ChevronRightIcon

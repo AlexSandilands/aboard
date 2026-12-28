@@ -4,7 +4,9 @@
 import { ChevronLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
-import { InfoHover, SETTINGS_PICKER_WIDTH, SettingsGroup } from "../shell/settingsLayout";
+import { CardGroup } from "~/components/shared/CardGroup";
+import { InfoHover } from "~/components/shared/InfoHover";
+import { SETTINGS_PICKER_WIDTH } from "../shell/settingsLayout";
 
 /**
  * The look of a model picker as a settings control: the field border every other control in a row has, but wider
@@ -40,7 +42,7 @@ export function SplitCard({
 }) {
   return (
     <div className="@container/split">
-      <SettingsGroup className="overflow-hidden @min-[48rem]/split:grid @min-[48rem]/split:grid-cols-[16rem_minmax(0,1fr)] [&>*+*]:border-t-0">
+      <CardGroup className="overflow-hidden @min-[48rem]/split:grid @min-[48rem]/split:grid-cols-[16rem_minmax(0,1fr)] [&>*+*]:border-t-0">
         <div
           className={cn(
             "border-border/60 bg-muted/10 @min-[48rem]/split:border-r",
@@ -65,7 +67,7 @@ export function SplitCard({
         >
           {children}
         </div>
-      </SettingsGroup>
+      </CardGroup>
     </div>
   );
 }
@@ -241,7 +243,7 @@ export function DetailSection({
           </span>
         ) : null}
       </h3>
-      <SettingsGroup>{children}</SettingsGroup>
+      <CardGroup>{children}</CardGroup>
     </section>
   );
 }

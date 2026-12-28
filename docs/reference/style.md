@@ -62,7 +62,20 @@ Copy, trimming app-specific imports: `button.tsx`, `badge.tsx`, `input.tsx`, `te
 + `dialog-styles.ts`, `sheet.tsx`, `popover.tsx`, `menu.tsx`, `tooltip.tsx`, `select.tsx`, `combobox.tsx`,
 `autocomplete.tsx`, `command.tsx`, `kbd.tsx`, `scroll-area.tsx`, `separator.tsx`, `switch.tsx`, `toggle.tsx`,
 `toggle-group.tsx`, `collapsible.tsx`, `skeleton.tsx`, `spinner.tsx`, `empty.tsx`, `toast.tsx` (+ helpers),
-`alert.tsx`, `sidebar.tsx` (simplify). No Card/Tabs/Avatar primitives exist in T3 — cards are ad hoc.
+`alert.tsx`, `sidebar.tsx` (simplify). No Card/Tabs/Avatar primitives exist in T3 — cards are ad hoc; ours are
+`CardGroup` ([shared parts](#shared-parts)).
+
+Also in `components/ui`, for what the list above doesn't cover:
+
+| Part | Use it for |
+|---|---|
+| `group.tsx` | Buttons or fields joined into one control |
+| `input-group.tsx` | A field with something inside it: a unit, an icon, a button |
+| `label.tsx` | A form field's label. A setting's name is `SettingRow`'s or `SettingsRow`'s, not this |
+| `slider.tsx` | A number picked by dragging, with its value beside it (Settings → Appearance) |
+| `color-picker.tsx` | Ours: a colour by hue, saturation and brightness, or as text (the theme editor) |
+| `context-menu.tsx` | A right-click menu. Its items are `menu.tsx`'s, so one list serves both (the card menu) |
+| `toolbar.tsx` | A row or column of buttons the arrow keys move along; it has no look of its own (the model picker's providers) |
 
 Rules carried over (from `C:\Code\t3code\docs\internals\web-ui.md` + AGENTS.md "Taste"):
 - `components/ui` exports own their look: choose `variant`/`size`; `className` only for layout. Add a variant when a generic look is missing.
@@ -105,8 +118,8 @@ Rules carried over (from `C:\Code\t3code\docs\internals\web-ui.md` + AGENTS.md "
 | Command palette, view stack, Kbd footer, folder browse | `W/components/CommandPalette.tsx`, `CommandPalette.logic.ts`, `CommandPaletteContent.tsx`, `CommandPaletteResults.tsx` |
 | "Setup Required" badge | `Button variant="warning-outline" size="micro"` (CommandPalette ~1540) |
 | Detail panel frame + resize handle | `W/components/preview/PreviewPanelShell.tsx`, `RightPanelResizeHandle.tsx`, `W/hooks/useResizableWidth.ts` |
-| Panel rows ("Open in T3 Code", PR rows) | `W/components/chat/threadDetailsPanelStyles.ts`, `ThreadDetailsCard.tsx`, `ThreadDetailsSection.tsx` |
-| Settings-style grouped card | `W/components/settings/SettingsGroup.tsx`, `settingsLayout.tsx` |
+| The task panel's rows and sections | ours ([the task panel](#6-the-task-panel)); folding from `W/components/chat/ThreadDetailsSection.tsx` |
+| Grouped card and its heading (`shared/CardGroup.tsx`) | `W/components/settings/SettingsGroup.tsx`, `settingsLayout.tsx` |
 | Long list in a window: its count, folded, then a scrolling box (`settings/shell/FoldedList.tsx`) | ours, on `W/components/ui/collapsible.tsx` and `scroll-area.tsx` |
 | Plan step icons/colours, segmented progress | `W/components/chat/ComposerTasksBadge.tsx` (`TaskSegments`) |
 | Logbook lines      | `W/components/chat/WorkLog.tsx` |
@@ -126,17 +139,73 @@ Not from T3 Code: the black hole and stars of the Cortex map. A page the web app
 own) uses them through `@repo/contracts/cortex-look`, with the logo and name from `brandLine`, never a drawing or a colour of its own
 ([the Cortex look](../features/appearance.md#the-cortex-look)).
 
+### Shared parts
+
+Look here before drawing a row, a card or a warning. Paths are under `apps/web/src/components/`. A part stays in the
+folder that uses it until another area needs it, and then moves to `shared/`.
+
+| Part | Use it for |
+|---|---|
+| `CardGroup`, `CardHeading` (`shared/CardGroup.tsx`) | A card of rows with hairlines between them, and the muted heading over it, with its action on the right |
+| `InfoHover` (`shared/InfoHover.tsx`) | What a setting does, behind an info button beside its name |
+| `DragKeys` (`shared/DragKeys.tsx`) | Inside every `DndContext` that can be in a dialog or menu, so a drag there hears Escape and the arrow keys |
+| `OneRow` (`shared/OneRow.tsx`) | [The task panel's row](#6-the-task-panel): a link, a session, a run, a finding |
+| `SettingRow` (same file) | A setting on a task: name, info button, control on the right edge |
+| `WarningLine` (same file) | Something in the way, as a line: a yellow sign, the words in grey |
+| `PartHeading` (same file) | A heading inside an open section, which can fold what is under it |
+| `StateWord` (same file) | A row's state in a word, after a dot in its colour |
+| `SplitCard` (`settings/agents/SplitCard.tsx`) | A list beside the picked item's detail (Providers, Models, Skills, Automations). Under 48rem it shows one half at a time, with `SplitBack` |
+| `ListRows`, `ListRow` (`settings/shell/listRows.tsx`) | A list of things in Settings (boards, devices, backups): one obvious button each, the rest in a menu |
+| `ListTile` (same file) | The icon tile at the start of a `ListRow` |
+| `LineCard` (same file) | A line above a page's sections, only while there is something to do |
+| `PageLine` (`settings/cortex/PageLine.tsx`) | A line about the whole page inside the Cortex card, with one action |
+| `Callout` (`settings/fleet/parts.tsx`) | A tinted box for how something went (success, error, warning) inside a settings card or dialog |
+| `Hint` (same file) | A 12px muted paragraph under a control |
+| `FoldedSettingsSection` (`settings/shell/settingsLayout.tsx`) | A settings section that starts closed, with one line that sums it up |
+| `StatusDot` (same file) | An integration's state as a coloured dot, with a label screen readers get |
+| `SettingsLink` (same file) | A link in a sentence to another setting |
+| `CopyButton`, `CommandSnippet` (same file) | A button that copies and shows a tick; a command with one |
+| `BlurInput` (`settings/shell/BlurInput.tsx`) | A text setting that saves on blur or Enter, and goes back to the saved value when that fails |
+| `SourceTile` (`settings/trackers/marks.tsx`) | The mark of GitHub or an issue tracker |
+| `MachineTile` (`settings/cortex/look.tsx`) | A machine's kind on a tile, `large` in its detail |
+
 ## 5. Key class strings (quick copy)
 
 - Settings row: title, one short `description` line, optional `info` (`InfoHover`: `InfoIcon` in a hover popover beside the title, for detail that would crowd the row) and `status` (`StatusLine`: badge + detail on one compact line under the description). The page column is `max-w-4xl`.
 - Settings controls share one right edge and three widths (`settingsLayout.tsx`): `SETTINGS_NUMBER_WIDTH` for numbers, times and anything with a unit, `SETTINGS_TEXT_WIDTH` for free text and selects, `SETTINGS_PICKER_WIDTH` for model pickers (a catalog name plus its effort needs the extra room). A number's unit is a trailing addon inside the field (`UnitInput`, an `InputGroup`: `[ 30 | minutes ]`), never text beside it. Sail's number fields also pass `stepper`, small up and down arrows after the unit (the arrow keys do the same); they step within the field's range and save once the clicking stops. A multiline field passes no `control` and puts its textarea in the row's children, full width under the title; a reset goes beside the title (`SettingResetButton` in `resetAction`). Section-heading actions are `size="xs"` buttons; loading and error text is `SettingsNote`.
-- Card surface: `rounded-xl border border-border/60 bg-card/40` (settings group); plan card `rounded-3xl border border-border/80 bg-card/70`.
+- Card surface: `CardGroup`, never these classes by hand.
 - Sidebar row surface: `group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring` + idle `hover:bg-sidebar-row-hover`, selected `bg-sidebar-row-selected`.
-- Panel row: `h-8 min-w-0 rounded-lg border-transparent gap-2.5 px-2.5 text-left text-[13px] font-medium text-foreground/80 w-full justify-start` + hover `hover:!bg-black/[0.035] dark:hover:!bg-white/[0.08]`; icon `size-4 shrink-0 text-muted-foreground`.
-- Section: `px-2 pt-2 pb-2.5 border-t border-border/65`; heading `text-2xs font-medium text-muted-foreground`.
-- Step icons: done `text-success`, in progress `text-primary`, pending `text-muted-foreground/40`; text done `text-muted-foreground/55`, active `text-foreground/90`, pending `text-muted-foreground/70`.
+- Step icons: done `text-success`, in progress `text-primary`, pending `text-muted-foreground/40`; text (`STEP_TITLE_TONE`) done `text-muted-foreground`, active and blocked `text-foreground`, pending `text-foreground/85`.
 - Segments: wrapper `flex w-10 shrink-0 items-center gap-0.5`, segment `h-[3px] min-w-0 flex-1 rounded-full` + `bg-success | bg-primary | bg-muted-foreground/25`.
 - Soft status chip: `bg-{tone}/8 text-{tone}-foreground dark:bg-{tone}/16` (Badge success/warning/error/info).
 - Connected machine: fill `bg-violet-500/14`, ink `text-violet-700 dark:text-violet-300` (`MACHINE_FILL`, `MACHINE_INK` in `components/sessions/machineTone.ts`), shared by a card's machine number and the "on Engine" `MachineLabel`.
 - PR states: open `text-emerald-600 dark:text-emerald-300/90`, draft `text-zinc-500 dark:text-zinc-400/80`, closed `text-red-600 dark:text-red-300/90`, merged `text-violet-600 dark:text-violet-300/90`.
 - Kbd: `pointer-events-none inline-flex h-5 min-w-5 select-none items-center justify-center gap-1 rounded bg-muted px-1 font-medium font-sans text-muted-foreground text-xs`.
+
+## 6. The task panel
+
+A task is one page of cards ([the task's page](../features/board-layout.md#the-tasks-page)). Its rules, which the
+parts in `shared/OneRow.tsx` and `task/TaskSection.tsx` already follow:
+
+- **One row shape.** Icon, name, then its state, value or control on the right edge, and one small line below. A
+  link, a session, a run, a finding, a step and a setting all have it.
+- **Two left edges and one right edge.** The icon is under the section's chevron and the name under the section's title.
+  Whatever isn't a row starts at one of the two (`IN_LINE`), and every value and control ends on the right edge.
+- **Two sizes.** 14px (`text-sm`) for what you read: names, messages, the description, notes. 12px (`text-xs`) for what
+  is about it: the small line, times, states, values. The exceptions are the task's title, the total in Usage, and the
+  description at 15px in the large window.
+- **Bold means heading.** An open section's title is semibold; section names and the rows in Now are medium. In
+  running text only the first words of a warning are ("Not merging yet:").
+- **Colour means it needs you.** Yellow for in the way or waiting for you, red for failed. Green means done, and blue is
+  going on now. The rest is grey, so a pull request that is fine has no colour but its icon's. The exception is the
+  Logbook, whose icons are coloured by what happened.
+- **A warning has a coloured sign, not a tint.** `WarningLine` in a row, a row with a yellow or red icon in Now. No tinted
+  boxes.
+- **The small line says something true of this task**: where it runs, what is in the way, what it inherits. What a
+  control does in general is behind the info button beside its name.
+- **Quiet values.** A select has no box until you point at it or tab to it (`QUIET_CONTROL`). A value set on the task is
+  bright; one it inherits, or doesn't have, is grey (`valueInk`).
+- **Actions that are always there are quiet.** A row's menu shows on hover and focus, and always on touch
+  (`OneRow`'s `menu`). Buttons you need to get on with the task (Mark fixed, Merge, Retry) always show.
+- **An open section's header stays in view** while you read it: tinted, sticky and opaque.
+- **An empty section is one line**, in grey, not a drawing.

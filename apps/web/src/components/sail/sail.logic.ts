@@ -353,19 +353,6 @@ export function retryTitle(run: Pick<SailRun, "automation" | "dedupeKey" | "outp
   return "Let Sail try this again on its next pass";
 }
 
-/**
- * The run the collapsed Sail header shows and whether it is flagged. Flagged means the run the open section
- * offers a Dismiss for (`dismissableRun`), so the "Needs attention" pill is only ever shown with the header icon and a
- * Dismiss behind it; otherwise it is the newest run, by its status. `runs` is newest first.
- */
-export function summaryRun<T extends Pick<SailRun, "needsAttention" | "dismissedAt" | "dryRun">>(
-  runs: readonly T[],
-  attention: ReadonlyArray<{ kind: string }>,
-): { run: T | undefined; flagged: boolean } {
-  const flag = dismissableRun(runs, attention);
-  return flag ? { run: flag, flagged: true } : { run: runs[0], flagged: false };
-}
-
 /** How many runs the task panel's run list shows before "Show N older". */
 const RUN_LIST_CAP = 3;
 
@@ -386,17 +373,6 @@ export function visibleRuns<T extends Pick<SailRun, "status" | "needsAttention" 
   const olderCount = runs.length - capped.length;
   const shown = folded ? runs.filter(needsYou) : expanded ? [...runs] : capped;
   return { shown, hiddenCount: runs.length - shown.length, olderCount };
-}
-
-/** The Sail section's collapsed summary. */
-export function runsSummary(runs: ReadonlyArray<Pick<SailRun, "status" | "needsAttention">>): string {
-  if (runs.length === 0) return "No runs";
-  const active = runs.filter((r) => r.status === "queued" || r.status === "running").length;
-  const flagged = runs.filter((r) => r.needsAttention).length;
-  const parts = [`${runs.length} run${runs.length === 1 ? "" : "s"}`];
-  if (active) parts.push(`${active} running`);
-  if (flagged) parts.push(`${flagged} need${flagged === 1 ? "s" : ""} attention`);
-  return parts.join(" · ");
 }
 
 /** Who a Review PRs run is: one reviewer (its provider and "Claude Code · opus"), or the hand-off of several. */

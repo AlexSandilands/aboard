@@ -90,7 +90,7 @@ export function PlanStepRow({
     >
       <div
         className={cn(
-          "relative flex items-stretch rounded-lg pe-1",
+          "relative flex items-stretch rounded-lg ps-2 pe-1",
           // Inset ring: the collapsible panel clips overflow.
           isCurrent && "bg-primary/6 ring-1 ring-inset ring-primary/20",
         )}
@@ -196,12 +196,8 @@ export function PlanStepRow({
                 <div className="flex flex-col items-start gap-1">
                   {hasNotes ? (
                     <>
-                      {/* The task window gives notes body-size text at a reading measure, and screenshots room. */}
-                      <Markdown
-                        size={large ? "sm" : "xs"}
-                        className={large ? "max-w-[80ch]" : undefined}
-                        taskLinks={taskLinks}
-                      >
+                      {/* The task window gives notes a reading measure, and screenshots room. */}
+                      <Markdown size="sm" className={large ? "max-w-[80ch]" : undefined} taskLinks={taskLinks}>
                         {step.notes!}
                       </Markdown>
                       <AttachmentThumbs text={step.notes} large={large} />
@@ -221,7 +217,7 @@ export function PlanStepRow({
           ) : null}
         </div>
 
-        <div className="flex h-8 shrink-0 items-center gap-0.5">
+        <div className="flex h-8 shrink-0 flex-row-reverse items-center gap-0.5">
           <button
             type="button"
             aria-expanded={expanded}

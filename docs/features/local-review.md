@@ -20,11 +20,6 @@ The board's settings are under Settings → Tasks → Planning and review (`Revi
 (`headlessReviewEnabled`; the board reviewer in these docs) with its own model once it is on. A project overrides the skill and the reviewer model
 under Projects → Planning and review.
 
-The task panel's Local review section has, beside the switch and the task's reviewer model (`reviewControls`):
-**Run review**, which opens a round past the limit and shows only while a machine holds the task, since the server
-opens none otherwise; and **Copy prompt** (`GET /api/tasks/:id/review-prompt`), the loop to paste into a session on the
-machine with the task's checkout. A closed task or one for a person keeps the section only for its past rounds.
-
 1. The implementing agent finishes and calls `move_task` to `review`. The board opens **review round 1**.
    The `move_task` result tells the agent to run the loop and includes a **reviewer brief**.
 2. The agent starts a **reviewer subagent with fresh context** (Claude Code's Agent tool, a Copilot
@@ -102,7 +97,7 @@ reviewer suggests a simpler approach or raises a "Needs a person" finding. Sail'
 in place of minor ([Sail](sail.md)).
 
 Findings are labelled `R<round>.<n>` (`R2.3` is round 2, finding 3), which is how agents refer to them in
-`resolve_finding`. In the panel you can mark a finding fixed, decline it with a reason, or reopen it.
+`resolve_finding`. What you can do with one yourself is [below](#in-the-panel).
 
 Rounds belong to a **cycle**. Each move to Review starts a new cycle, and the round limit applies per
 cycle, so a task that goes back to In Progress after a clean review can be reviewed again. Round numbers
@@ -169,6 +164,22 @@ stands in for the re-review: the state becomes *Reviewed* (`verifiedOnPr` on the
 the fixes were re-reviewed on the pull request. The match is on time, not on commits, so it needs no git
 calls; a PR review that asked for fixes, or one that started before the fixes were resolved, doesn't count.
 The fixes still have to be pushed before they're resolved on the board.
+
+### In the panel
+
+The Local review section (`ReviewSection`) starts with what was found, as that is what you open it for: the latest round
+and how it went, its summary, its findings, then those still open from earlier rounds. An open finding shows its text, and
+**Mark fixed** and **Won't fix…** (which asks why) even with its text folded; a settled one is folded to its title and can be reopened. How bad it is
+and where are the line under its title.
+
+The two settings are last, since they are touched once: **Auto-review** (`autoReview`), which follows the board's setting
+until it differs and only then saves an explicit On or Off, and **Reviewer**, the task's
+[model](#the-reviewer-model), with a warning line when the [board reviewer](#the-board-reviewer) can't run on it.
+
+Its header has (`reviewControls`) **Run review**, which opens a round past the limit and shows only while a machine holds the
+task, since the server opens none otherwise; and **Copy prompt** (`GET /api/tasks/:id/review-prompt`), the loop to paste into a
+session on the machine with the task's checkout. A closed task or one for a person keeps the section only for its past
+rounds. While the review needs you, [Now](board-layout.md#now) has a row for it, with **Show findings** or **Show review**.
 
 ### Fallbacks: when no agent runs the round
 

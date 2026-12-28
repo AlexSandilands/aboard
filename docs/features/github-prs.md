@@ -129,8 +129,8 @@ query and mapping are `githubSnapshot.ts`):
 - Skipped when **Keep pull requests up to date** is off in Settings, or the server isn't signed in to GitHub (no app connected, and no
   `gh` or one signed out everywhere).
 - **Refresh** on a link (`POST /api/links/:id/refresh`) reads it now and reports why it can't (no
-  app connected or `gh` missing, not signed in to that host, no project with the repository, GitHub's error). The PR row in the task panel has it as an always-visible icon
-  beside "checked 23s ago" (`checkedAgoLabel`, from the link's `syncedAt`).
+  app connected or `gh` missing, not signed in to that host, no project with the repository, GitHub's error). The [PR row](#the-pull-requests-row)'s menu has it, as
+  "Refresh, checked 23s ago" (`checkedAgoLabel`, from the link's `syncedAt`).
 
 ### The snapshot
 
@@ -145,7 +145,7 @@ query and mapping are `githubSnapshot.ts`):
 | `reviewDecision`   | `approved`, `changes_requested`, `review_required`, or none                                        |
 | `mergeable`        | `mergeable`, `conflicting`, `unknown`                                                              |
 | `baseRef`          | The branch it merges into                                                                          |
-| `defaultBranch`    | The repository's default branch, to say when a PR flagged **merge it** goes into another one        |
+| `defaultBranch`    | The repository's default branch, to say when a PR of a task flagged for auto-merge goes into another one        |
 | `baseRefGone`      | `true` once the branch it goes into was deleted; otherwise absent                                  |
 | `mergedAt`         | When it merged, by the host                                                                        |
 | `tookWork`         | `true` when the merge took the task's work into the target the task had then ([Finishing on merge](#finishing-on-merge)); otherwise absent |
@@ -233,8 +233,8 @@ waiting on the reviewer** (`ownLast`: Sail or the user replied), naming who spok
 then "and N more". `approvalBlockReason` puts it in words, and every place uses it: merge_task_pr's refusal ("it still
 needs an approving review, and 2 unresolved review threads (@coderabbitai) may be holding it back: 1 waiting on a
 reply, 1 answered and waiting on the reviewer"), `get_task`'s PR line (which adds ", N answered review threads waiting
-on the reviewer" after the unanswered ones), and the card's PR chip tooltip and the panel's PR row
-([board-layout.md](board-layout.md#links-on-cards)). A snapshot from before the threads were read gives only the count.
+on the reviewer" after the unanswered ones), and the card's PR chip tooltip ([board-layout.md](board-layout.md#links-on-cards)) and
+the panel's [PR row](#the-pull-requests-row). A snapshot from before the threads were read gives only the count.
 
 ### Attention
 
@@ -243,6 +243,22 @@ requested, or it conflicts (warnings). "Checks fail" is the `checks` verdict, so
 (`optionalChecks`) doesn't raise it when others are required; nor does it hold back Sail's merges or start Fix PRs. Merged and closed PRs never do. The user can [dismiss](task-lifecycle.md#dismissing-flags) each of
 the three; a dismissed one comes back when the PR's head commit changes.
 
+### The pull request's row
+
+In the task panel a pull request is a row of [Now](board-layout.md#now) (`PullRequestRow`), not of Links. It is called "Pull
+request #87", since the pull request's own title nearly always repeats the task's; when it doesn't, the row has that title
+and the number is in the line under it. That line says how it stands in words: its state, merge conflicts, the checks, the
+review, "Auto-merge on". Only what is wrong is coloured there; the icon has the state's colour. Under it a warning line
+says [why Sail isn't merging it](sail.md#why-merge-it-isnt-merging), unless a flag on it already
+says that. With several pull requests, one row has the reason: the one it is about, else the first (`notMergingLinkId`).
+
+Beside the name is its one action ([below](#merging)); the rest is in its … menu: the action that gave way, **Disable
+auto-merge**, dismissing its flag, **Refresh**, **Copy URL** and removing the link.
+
+An open PR with no checks on a task in Review that the board may merge (flagged **Auto-merge**, or in an epic with an
+integration branch) says "No checks yet, passes at 16:02" until a check reports or the time passes (`useChecksWait`, over
+`shownChecksWait` in contracts). Its tooltip says why [the merge waits](sail.md#automations).
+
 ### Merging
 
 `prMergeAction(taskStatus, snapshot)` in `packages/contracts/src/reviews/merge.ts` picks the control, the same
@@ -250,7 +266,7 @@ order as T3 Code's PR panel. Only a task in **Review** whose PR the account can 
 
 1. merged, closed or draft: none;
 2. conflicting: none;
-3. auto-merge on: an **Auto-merge on** badge, and **Disable auto-merge** in the link's menu;
+3. auto-merge on: "Auto-merge on" in the row, and **Disable auto-merge** in its menu;
 4. checks not passing, and the repo allows auto-merge: **Enable auto-merge**;
 5. otherwise: **Merge**.
 
@@ -298,7 +314,7 @@ is opened against, what reviewers compare with, when the task is Done and where 
 
 | `source` | Set on | By |
 | -------- | ------ | -- |
-| `task` | `tasks.target_branch` | the panel's **Target branch** (Details), `targetBranch` on `create_task`, `add_to_backlog` and `update_task` |
+| `task` | `tasks.target_branch` | the panel's **Target branch** (Properties), `targetBranch` on `create_task`, `add_to_backlog` and `update_task` |
 | `epic` | the epic's `integration_branch` ([Delivery](epics.md#delivery)) | the epic's Delivery menu, `delivery` and `deliveryBranch` |
 | `project` | `projects.target_branch` | Settings → Projects → **Target branch** only; no tool sets it |
 | `repository` | nothing | the repository's default branch; `branch` is null, as only the host knows its name for sure |
@@ -389,7 +405,7 @@ below are `autoMergeVerdict`, which both share.
 - **The flag.** `tasks.auto_merge`: null (Default) and 0 (Off) refuse, 1 (On) allows. Set in the REST task update
   (`autoMerge`) or by an agent with `create_task` / `add_to_backlog` / `update_task` (`autoMerge: "default" | "on" | "off"`),
   only once the user has said so. The server can't tell an agent from the user, so an agent could set On unasked; it is
-  trusted like the Sail flag, and the gate below limits the harm ([ADR 0008](../decisions/0008-autopilot-engine.md)). Epics can't have it. The task detail shows `Auto-merge:` when set, and the task panel's Sail section sets it (the **merge it** chip).
+  trusted like the Sail flag, and the gate below limits the harm ([ADR 0008](../decisions/0008-autopilot-engine.md)). Epics can't have it. The task detail shows `Auto-merge:` when set, and the task panel's Sail section sets it (**Sail may merge it**).
 - **The Merge button needs no flag.** `POST /api/links/:id/merge` (the PR row's Merge, `integrations.mergePr`) is a
   person's click on that PR, so it doesn't ask for auto-merge, or for the target: the flag is the user's leave for agents and Sail to merge
   without one. The guard lets only the owner at a browser send it (`OWNERS_WRITES`, a page of the server with `local`
@@ -434,7 +450,7 @@ Board task: #78. The PR row has one action slot (`prRowSlot` in `packages/contra
 the card. `prProblems(snapshot)` says what is wrong: failing checks, a conflict, changes requested; and only for an open
 or draft PR in the base repository (`isCrossRepository` is false) with a `headRef` and `headOid`, as Fix PRs does.
 
-| The PR has                                  | The slot (panel row; card chip)          | In the row's ⌄ menu (the card chip's menu)   |
+| The PR has                                  | The slot (panel row; card chip)          | In the row's … menu (the card chip's menu)   |
 | ------------------------------------------- | ---------------------------------------- | -------------------------------------------- |
 | nothing to fix                              | Merge, as above (`prMergeAction`)        |                                              |
 | a problem                                   | **Fix in →** (a menu: the targets below) | the Merge or Enable auto-merge that gave way |

@@ -61,7 +61,9 @@ export function PlanPhaseGroup({
       <div
         ref={setNodeRef}
         className={cn(
-          "group/row flex h-8 min-w-0 items-center gap-1.5 rounded-lg pe-1",
+          "group/row relative flex h-8 min-w-0 items-center gap-1.5 rounded-lg pe-2",
+          // The menu takes its room when it shows, so the counts stand on the page's right edge.
+          "has-focus-visible:pe-7 hover:pe-7 has-[[data-popup-open]]:pe-7 pointer-coarse:pe-7",
           HOVER_SURFACE,
           dropHighlight && "bg-primary/6 ring-1 ring-primary/30",
         )}
@@ -85,28 +87,23 @@ export function PlanPhaseGroup({
         ) : (
           <CollapsibleTrigger
             onDoubleClick={() => !readOnly && setRenaming(true)}
-            className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg ps-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg ps-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             <ChevronRightIcon
-              className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")}
+              className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")}
             />
-            <span className="shrink-0 font-mono text-2xs text-muted-foreground/60 tabular-nums">{phaseIndex + 1}</span>
+            <span className="shrink-0 text-sm text-muted-foreground tabular-nums">{phaseIndex + 1}</span>
             <span
               className={cn(
-                "min-w-0 truncate text-[13px] font-medium",
-                complete ? "text-muted-foreground/70" : "text-foreground/85",
+                "min-w-0 truncate text-sm font-medium",
+                complete ? "text-muted-foreground" : "text-foreground/85",
               )}
             >
               {phase.title}
             </span>
           </CollapsibleTrigger>
         )}
-        <span
-          className={cn(
-            "shrink-0 text-2xs tabular-nums",
-            complete ? "text-success-foreground" : "text-muted-foreground",
-          )}
-        >
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
           {done}/{steps.length}
         </span>
         <StepSegments statuses={statuses} />
@@ -114,7 +111,7 @@ export function PlanPhaseGroup({
           <Menu>
             <MenuTrigger
               aria-label={`Actions for phase ${phase.title}`}
-              className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none group-hover/row:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:opacity-100 pointer-coarse:opacity-100"
+              className="absolute end-0.5 flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none group-hover/row:opacity-100 hover:text-foreground group-has-focus-visible/row:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:opacity-100 pointer-coarse:opacity-100"
             >
               <EllipsisIcon className="size-3.5" />
             </MenuTrigger>
@@ -212,7 +209,7 @@ function AddStepRow({
           type="button"
           onClick={() => onAddingChange(true)}
           className={cn(
-            "flex h-7 w-full items-center gap-1.5 rounded-lg ps-5 text-left text-xs text-muted-foreground/70 outline-none hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            "flex h-8 w-full items-center gap-1.5 rounded-lg ps-7 text-left text-sm text-muted-foreground outline-none hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64",
             HOVER_SURFACE,
           )}
         >

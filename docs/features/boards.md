@@ -114,7 +114,7 @@ one, as after archiving the first, it moves itself to `/b/<id>/`.
   add and lane actions (`EditingControls hideWhenArchived`) go rather than show disabled. The page writes nothing by
   itself: it doesn't fill in its time zone or mark an opened task's notifications read until the boards list says the
   board is open (`currentBoardTakesWrites`, `taskToMarkRead`), and a held task's offline note offers no Try now and no
-  reassignment (`offlineCallout`). What is the server's still works (`EditingControls ofServer`).
+  reassignment (`offlineNote`). What is the server's still works (`EditingControls ofServer`).
 - **A board deleted under an open page:** the stream's error makes the page read the boards list again, which shows it
   closed.
 - **A board that was deleted or couldn't be opened** shows `ClosedBoard` in place of the app, with the other boards. It

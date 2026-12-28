@@ -1,4 +1,3 @@
-import { LEGACY_SECTION_ORDER } from "./sections.logic";
 import { describe, expect, it } from "vitest";
 import { menuActions, migrateTaskPanelPrefs, normalizePins, pinnedButtons, togglePin } from "./taskActions.logic";
 
@@ -65,70 +64,28 @@ describe("pinnedButtons", () => {
 });
 
 describe("migrateTaskPanelPrefs", () => {
+  const fresh = { showSideNav: false };
+
   it("pins jump on top of the pins saved before it existed, in menu order", () => {
-    expect(migrateTaskPanelPrefs({ pinnedActions: ["copy-link", "plan"], sections: { order: ["plan"] } }, 0)).toEqual({
+    expect(migrateTaskPanelPrefs({ pinnedActions: ["copy-link", "plan"] }, 0)).toEqual({
+      ...fresh,
       pinnedActions: ["jump", "plan", "copy-link"],
-      sections: { order: ["plan"] },
-    });
-    expect(migrateTaskPanelPrefs({ pinnedActions: [] }, 0)).toEqual({
-      pinnedActions: ["jump"],
-      sections: { order: LEGACY_SECTION_ORDER },
     });
   });
   it("copes with a save that has no pins or isn't an object", () => {
-    expect(migrateTaskPanelPrefs({ sections: {} }, 0)).toEqual({
-      sections: { order: LEGACY_SECTION_ORDER },
-      pinnedActions: ["jump"],
-    });
-    expect(migrateTaskPanelPrefs(null, 0)).toEqual({
-      pinnedActions: ["jump"],
-      sections: { order: LEGACY_SECTION_ORDER },
-    });
+    for (const saved of [{ sections: {} }, null, "x"]) {
+      expect(migrateTaskPanelPrefs(saved, 0)).toEqual({ ...fresh, pinnedActions: ["jump"] });
+    }
   });
-  it("leaves a current save alone, so an unpinned jump stays unpinned", () => {
-    const saved = { pinnedActions: ["plan"], sections: {} };
-    expect(migrateTaskPanelPrefs(saved, 3)).toBe(saved);
+  it("drops the old panel's layout and its side nav, and keeps the rest", () => {
+    const sections = { order: ["plan", "labels"], hidden: ["plan"], collapsed: { links: true } };
+    const saved = { pinnedActions: ["plan"], sections, showSideNav: true, runsFolded: true };
+    for (const version of [1, 2, 3]) {
+      expect(migrateTaskPanelPrefs(saved, version)).toEqual({ ...fresh, pinnedActions: ["plan"], runsFolded: true });
+    }
   });
-  it("renames the Autopilot and Activity sections everywhere a layout names them", () => {
-    const sections = {
-      order: ["activity", "plan", "autopilot"],
-      hidden: ["autopilot"],
-      collapsed: { activity: false, plan: true },
-      columns: { autopilot: "main" },
-    };
-    expect(migrateTaskPanelPrefs({ pinnedActions: ["plan"], sections, runsFolded: true }, 2)).toEqual({
-      pinnedActions: ["plan"],
-      sections: {
-        order: ["logbook", "plan", "sail"],
-        hidden: ["sail"],
-        collapsed: { logbook: false, plan: true },
-        columns: { sail: "main" },
-      },
-      runsFolded: true,
-    });
-  });
-  it("keeps the old section order for a layout saved without one, and any order the user saved", () => {
-    expect(migrateTaskPanelPrefs({ pinnedActions: ["plan"] }, 1)).toEqual({
-      pinnedActions: ["plan"],
-      sections: { order: LEGACY_SECTION_ORDER },
-    });
-    expect(migrateTaskPanelPrefs({ sections: { order: [] } }, 1)).toEqual({
-      sections: { order: LEGACY_SECTION_ORDER },
-    });
-    expect(
-      migrateTaskPanelPrefs(
-        { sections: { hidden: ["plan"], collapsed: { links: true }, columns: { plan: "rail" } } },
-        1,
-      ),
-    ).toEqual({
-      sections: {
-        hidden: ["plan"],
-        collapsed: { links: true },
-        columns: { plan: "rail" },
-        order: LEGACY_SECTION_ORDER,
-      },
-    });
-    const saved = { sections: { order: ["plan", "labels"] } };
-    expect(migrateTaskPanelPrefs(saved, 1)).toEqual(saved);
+  it("leaves a current save alone", () => {
+    const saved = { pinnedActions: ["plan"], sections: { hidden: ["plan"] }, showSideNav: true };
+    expect(migrateTaskPanelPrefs(saved, 4)).toEqual(saved);
   });
 });

@@ -23,7 +23,8 @@ import { type CortexPageMode, useCortexPage, useSettingsNav } from "~/state/ui";
 import { SplitBack, SplitCard, SplitList, SplitListAction, SplitListItem } from "../agents/SplitCard";
 import { useThisComputerLine } from "../fleet/thisComputer";
 import { type FollowedMove, useMoveLine } from "../serverMove/MoveLine";
-import { SettingsGroup, SettingsNote } from "../shell/settingsLayout";
+import { CardGroup } from "~/components/shared/CardGroup";
+import { SettingsNote } from "../shell/settingsLayout";
 import { SettingsScroller, SettingsTopBar } from "../shell/SettingsShell";
 import { CortexDetail } from "./CortexDetail";
 import { CortexUpdateBadge } from "./CortexUpdateSection";
@@ -155,9 +156,9 @@ export function CortexPage() {
               largeButton={largeButton}
             />
           ) : (
-            <SettingsGroup>
+            <CardGroup>
               <SettingsNote>{error ? error.message : "Loading machines..."}</SettingsNote>
-            </SettingsGroup>
+            </CardGroup>
           )}
         </div>
       </SettingsScroller>
@@ -328,21 +329,21 @@ function Machines({
         </LargeMapWindow>
       ) : map ? (
         <>
-          <SettingsGroup className="overflow-clip">
+          <CardGroup className="overflow-clip">
             {moveLine}
             {thisComputerLine}
             {many ? <div className="flex flex-wrap items-center gap-x-4 px-3 sm:px-4">{searchRow}</div> : null}
             <MapSlot host={host} />
-          </SettingsGroup>
+          </CardGroup>
           <Below picks={picks}>{detail()}</Below>
         </>
       ) : (
         <>
           {moveLine || thisComputerLine ? (
-            <SettingsGroup>
+            <CardGroup>
               {moveLine}
               {thisComputerLine}
-            </SettingsGroup>
+            </CardGroup>
           ) : null}
           <MachineList
             machines={machines}
@@ -381,7 +382,7 @@ function Below({ picks, children }: { picks: number; children: ReactNode }) {
   }, [picks]);
   return (
     <div ref={ref}>
-      <SettingsGroup>{children}</SettingsGroup>
+      <CardGroup>{children}</CardGroup>
     </div>
   );
 }
