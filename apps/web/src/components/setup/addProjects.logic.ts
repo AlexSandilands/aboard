@@ -1,5 +1,5 @@
 // The projects a new board gets, several at once: folders ticked in a machine's list, or repository addresses where this
-// browser has no folders to list (docs/features/setup-guide.md#projects).
+// browser has no folders to list (docs/features/setup-guide.md#the-steps).
 import type { CreateProjectInput, FsBrowseResult, Project } from "@repo/contracts";
 import { type ProjectFromText, projectFromGitHub, projectFromGitUrl } from "../command/addProject.logic";
 

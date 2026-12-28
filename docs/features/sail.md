@@ -3470,7 +3470,8 @@ main setting, like every other config, is left as it is.
 **Turn on N** and **Start in Preview instead** write the ticked ones' modes (`turnOnWrites`, pure and tested): On goes over
 Preview, for all projects and for a project or epic in Preview by itself; what a project switched off stays off; and Preview
 takes nothing that is live back to Preview. `useTurnOnAutomations` sends the writes one after another through each scope's `PUT`,
-since the server has no batch; a refused write is reported in one toast and doesn't stop the others.
+since the server has no batch; a refused write is reported in one toast and doesn't stop the others. The
+[setup guide](setup-guide.md#the-steps)'s Sail step offers the two sets over the same writes (`useTurnOn`).
 
 #### Ask an agent
 

@@ -19,7 +19,7 @@ screenshots in the PR instead.
 
 ## Add the server
 
-Switching an agent on in **Settings → Providers** adds the server to it on each of your machines, and **Connect** there does the
+The [setup guide](install.md#the-setup-guide) does this for you. Switching an agent on in **Settings → Providers** also adds the server to it on each of your machines, and **Connect** there does the
 same later ([Providers](settings.md#providers)). To add it by hand, or for an agent the board doesn't offer, each of these registers the server for your user, so every repo you open can use it:
 
 ```sh

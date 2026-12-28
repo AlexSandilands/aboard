@@ -68,7 +68,8 @@ Download the desktop app from the [latest release](https://github.com/AlexSandil
 
 The first time it opens, the app asks where the server runs: on **this computer** (the default, nothing to set up), in
 **the cloud**, or **somewhere else** you already run it. On a machine without a desktop, `aboard-server setup` asks the
-same at the terminal. [Installing and the first run](docs/guide/install.md).
+same at the terminal. A short guide then connects your agents, GitHub and your projects.
+[Installing and the first run](docs/guide/install.md).
 
 ### Arch Linux
 
@@ -121,7 +122,8 @@ The [hosting guide](docs/guide/hosting.md) covers sign-in, backups, Docker Compo
 
 ## Connect an agent
 
-Add the MCP server once for your user (Claude Code shown; [other agents](docs/guide/connect-agents.md)):
+The setup guide does this for you, and so does switching an agent on in Settings → Providers. By hand, add the MCP server once
+for your user (Claude Code shown; [other agents](docs/guide/connect-agents.md)):
 
 ```sh
 claude mcp add --scope user --transport http cortex http://127.0.0.1:4318/mcp

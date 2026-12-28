@@ -1,5 +1,5 @@
 // Several projects at once: folders ticked in a machine's list, or repository addresses where this browser has no
-// folders to list (docs/features/setup-guide.md#projects).
+// folders to list (docs/features/setup-guide.md#the-steps).
 import type { Machine } from "@repo/contracts";
 import { CheckIcon, ChevronRightIcon, CornerLeftUpIcon, FolderGit2Icon, FolderIcon } from "lucide-react";
 import { useId, useState } from "react";

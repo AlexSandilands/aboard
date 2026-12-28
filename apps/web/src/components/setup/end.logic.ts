@@ -1,5 +1,5 @@
 // What the setup guide's end says: the first prompt to paste, and what then happens. It promises only what is switched on
-// and there (docs/features/setup-guide.md#the-end).
+// and there (docs/features/setup-guide.md#how-it-works).
 import {
   type Project,
   SAIL_FIX_PRS,
