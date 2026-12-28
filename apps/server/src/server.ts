@@ -88,9 +88,12 @@ export interface CortexUpdateHere extends Pick<ServiceUpdate, "install" | "short
   apply(version: string): Promise<void>;
 }
 
-/** A runner inside a Cortex (ADR 0041): that Cortex's app, which a Move back reaches through it (ADR 0043). */
+/** A runner inside a Cortex (ADR 0041). */
 export interface InsideCortex {
+  /** That Cortex's app, which a Move back reaches through it (ADR 0043). */
   cortex: () => BoardFetch | null;
+  /** Lets go of the runner's data folder, which that Cortex has taken for it. */
+  letGo: () => void;
 }
 
 /** What a server answers with and does by itself, whichever role it has. */
@@ -121,7 +124,7 @@ export async function startServer(
 ): Promise<RunningServer> {
   // Copied because the Origin guard reads the port per request and port 0 is only known after listen.
   const runtime: Config = { ...config };
-  const letGo = takeDataFolder(runtime.homeDir);
+  const letGo = inside?.letGo ?? takeDataFolder(runtime.homeDir);
   let served: Served;
   try {
     if (!service?.onTrial?.()) noteTakenUp(runtime.homeDir);
@@ -391,15 +394,22 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
             ?.services.devices.verify(token)?.kind === "runner",
         joinCodes: () => current().services.joinCodes,
         serverMoveWaiting: () => host.serverMoves?.receiver.waiting() ?? false,
-        start: (config) => {
-          // After an update that went back without the runner's folder, which another runner had used on a newer version.
-          if (service && dataIsNewer(config)) {
-            throw new Error(
-              `its data in ${config.homeDir} was last used by a newer version, which this one could damage`,
-            );
+        take: (config) => {
+          const letGo = takeDataFolder(config.homeDir);
+          try {
+            // After an update that went back without the runner's folder, which another runner had used on a newer version.
+            if (service && dataIsNewer(config)) {
+              throw new Error(
+                `its data in ${config.homeDir} was last used by a newer version, which this one could damage`,
+              );
+            }
+            return letGo;
+          } catch (error) {
+            letGo();
+            throw error;
           }
-          return startServer(config, overrides, undefined, { cortex: () => front });
         },
+        start: (config, letGo) => startServer(config, overrides, undefined, { cortex: () => front, letGo }),
         otherRunner: async () => {
           const found = await runningServer(runnerHere.homeDir);
           return found?.health.role === "runner" ? found.url : null;

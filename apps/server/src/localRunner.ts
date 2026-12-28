@@ -49,8 +49,16 @@ export interface LocalRunnerDeps {
    * it did, as that is how a Move back's old Cortex reaches this one, and follows when it is told the server is here.
    */
   serverMoveWaiting?: () => boolean;
-  /** startServer, passed in so this module needn't import the server that imports it. */
-  start(config: Config): Promise<RunningServer>;
+  /**
+   * Takes the runner's data folder, before anything in it is looked at for this Cortex: its connection is another
+   * runner's when that has it. Returns what lets go of it. Throws when it is taken, or its data isn't for this version.
+   */
+  take(config: Config): () => void;
+  /**
+   * startServer, passed in so this module needn't import the server that imports it. The folder is the server's from here:
+   * it lets go once it has closed, or when it couldn't start.
+   */
+  start(config: Config, letGo: () => void): Promise<RunningServer>;
   /** The address of a runner that runs in this runner's data dir already, in another process. */
   otherRunner?: () => Promise<string | null>;
   /** `joinBoard` (fleet/runner/join.ts), for tests. */
@@ -124,6 +132,8 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
   async function run(): Promise<void> {
     state = "starting";
     error = null;
+    /** Of the folder, while no server has it. */
+    let letGo = () => {};
     try {
       const other = await deps.otherRunner?.();
       if (other) {
@@ -133,6 +143,7 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
         );
       }
       const config = localRunnerConfig(deps.cortex, deps.runner);
+      letGo = deps.take(config);
       const plan = connectionPlan();
       if ("elsewhere" in plan) throw new Error(plan.elsewhere);
       // Started on another port this time: the same credential, at the address it has now.
@@ -141,7 +152,8 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
         createConnectionFile(config.homeDir).write({ ...plan.keep, url: address });
       }
       // Its lines go to Cortex's log, so they carry a prefix: everything the runner starts inherits it.
-      const started = await withLogPrefix("[runner]", () => deps.start(config));
+      const started = await withLogPrefix("[runner]", () => deps.start(config, letGo));
+      letGo = () => {};
       if (closed) {
         await started.close();
         state = "off";
@@ -176,6 +188,7 @@ export function createLocalRunner(deps: LocalRunnerDeps): LocalRunner {
       joinFailures = 0;
       state = "running";
     } catch (cause) {
+      letGo();
       state = "failed";
       const message = messageOf(cause);
       error = /EADDRINUSE/.test(message)

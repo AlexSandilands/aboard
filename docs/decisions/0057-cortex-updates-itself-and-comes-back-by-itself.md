@@ -93,7 +93,8 @@ busy doesn't, and one that has stopped can't.
 
 - **A server holds its data folder** from before it opens a database until it has closed them all, with a lock the operating
   system drops when the process ends (`dataFolder.ts`). The update holds both folders while it copies and while it puts the
-  data back, so neither ever happens beside a server.
+  data back, so neither ever happens beside a server. Cortex holds the folder of the runner inside it before it looks at
+  that runner's connection, which it may change.
 - **A server that takes up a folder with a copy in it says so** beside the copy, before it opens anything, and that stays when
   it has stopped. Only the new version on trial doesn't.
 
