@@ -77,6 +77,7 @@ export * from "./attachments.ts";
 export * from "./screenshots.ts";
 export * from "./settingsAsk.ts";
 export * from "./savedViews.ts";
+export * from "./setupGuide.ts";
 export * from "./social.ts";
 export * from "./suggestions.ts";
 export * from "./usage.ts";

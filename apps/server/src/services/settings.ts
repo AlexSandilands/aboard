@@ -10,6 +10,7 @@ import {
   DEFAULT_HANDOFF_MENUS,
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_REVIEW_MAX_ROUNDS,
+  DEFAULT_SETUP_GUIDE,
   DEFAULT_TRASH_RETENTION_DAYS,
   EMPTY_MODEL_TIERS,
   type AppSettings,
@@ -26,6 +27,7 @@ import {
   providerOffered,
   type SavedViews,
   sanitizeKeybindingOverrides,
+  SetupGuide,
   TicketSystem,
   localTimeZone,
   sameTimeZone,
@@ -84,6 +86,7 @@ const DEFAULTS: StoredSettings = {
   socialNetwork: false,
   trashRetentionDays: DEFAULT_TRASH_RETENTION_DAYS,
   checkForUpdates: true,
+  setupGuide: DEFAULT_SETUP_GUIDE,
   machineName: null,
   timeZone: null,
 };
@@ -123,6 +126,8 @@ export const EXPORTED_SETTINGS: ReadonlySet<string> = new Set<string>([
     "keybindings",
     "trashRetentionDays",
     "checkForUpdates",
+    // What they said to the guide: a server brought back from its backup doesn't ask it all again.
+    "setupGuide",
   ] satisfies Array<keyof StoredSettings>),
 ]);
 
@@ -323,6 +328,12 @@ const storedTicketSystems = (stored: unknown): TicketSystem[] =>
       })
     : [];
 
+/** What was said to the guide over the defaults; one that no longer parses (a hand edit) starts over. */
+const storedSetupGuide = (stored: unknown): SetupGuide => ({
+  ...DEFAULT_SETUP_GUIDE,
+  ...SetupGuide.partial().safeParse(stored).data,
+});
+
 /** Stored settings over their defaults. Also read by summaries, which derive review state from max rounds. */
 export function loadSettings(repos: Repos): StoredSettings {
   const stored = repos.settings.all();
@@ -340,6 +351,7 @@ export function loadSettings(repos: Repos): StoredSettings {
     customHandoffs: storedHandoffList(stored.get("customHandoffs")),
     notifications: mergeNotificationSettings(stored.get("notifications") as StoredNotificationSettings | undefined),
     keybindings: sanitizeKeybindingOverrides(stored.get("keybindings")),
+    setupGuide: storedSetupGuide(stored.get("setupGuide")),
     handoffMenus: { ...DEFAULT_HANDOFF_MENUS, ...(stored.get("handoffMenus") as StoredSettings["handoffMenus"]) },
   };
 }
@@ -478,6 +490,14 @@ export function createSettingsService(
         if (input.socialNetwork !== undefined) repos.settings.set("socialNetwork", input.socialNetwork);
         if (input.trashRetentionDays !== undefined) repos.settings.set("trashRetentionDays", input.trashRetentionDays);
         if (input.checkForUpdates !== undefined) repos.settings.set("checkForUpdates", input.checkForUpdates);
+        if (input.setupGuide !== undefined) {
+          const before = load().setupGuide;
+          repos.settings.set("setupGuide", {
+            ...before,
+            ...input.setupGuide,
+            quiet: { ...before.quiet, ...input.setupGuide.quiet },
+          } satisfies SetupGuide);
+        }
         if (input.notifications !== undefined) {
           // Only the switches the user set are stored, not the merged record: one that isn't there follows the
           // default, so changing a default later reaches everyone who never touched that switch.

@@ -483,6 +483,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     t3Status: () => t3.status(),
     t3Refresh: () => t3.test(),
     models: (harness, refresh) => agentModels.harness(harness, refresh),
+    ...(deps.config.harnessHomes ? { harnessHomes: deps.config.harnessHomes } : {}),
     onChange: providersRechecked,
     ...(overrides.providerProbes ? { probes: overrides.providerProbes } : {}),
   });

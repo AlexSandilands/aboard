@@ -64,7 +64,10 @@ export function useDisconnectBackup() {
     // A toast, over the question that is still open: the page behind it can't be seen.
     onError: (error) =>
       void toastManager.add({ type: "error", title: "Couldn't disconnect GitHub", description: error.message }),
-    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.backups }),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.setup });
+      return client.invalidateQueries({ queryKey: queryKeys.backups });
+    },
   });
 }
 

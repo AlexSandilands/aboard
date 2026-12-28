@@ -104,8 +104,9 @@ describe("a machine's folders, from the board", () => {
     const { board, machine, home } = await pair();
     const listed = await board.integrations.machineProjects.browse(machine.id, undefined);
     expect(listed).toMatchObject({ path: home, entries: [{ name: "Notes" }, { name: "Projects" }] });
+    const app = { name: "app", fullPath: join(home, "Projects", "app") };
     expect((await board.integrations.machineProjects.browse(machine.id, "~/Projects")).entries).toEqual([
-      { name: "app", fullPath: join(home, "Projects", "app") },
+      { ...app, git: true, repository: "github.com/acme/app" },
     ]);
     await expect(board.integrations.machineProjects.browse(machine.id, "~/nope")).rejects.toMatchObject({
       code: "CONFLICT",

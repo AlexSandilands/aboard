@@ -64,6 +64,23 @@ describe("RECONNECT_REFETCHES", () => {
   });
 });
 
+describe("what is set up", () => {
+  const reads = (event: unknown) => refetchesOf(event as BoardEvent, null).includes(queryKeys.setup);
+
+  it("is read again when a machine says what it has, an agent, a project or a switch changes", () => {
+    for (const type of ["machineProviders.changed", "providers.changed", "project.upserted", "devices.changed"]) {
+      expect(reads({ type })).toBe(true);
+    }
+    expect(reads({ type: "sail.changed", sail: { paused: false, active: [] } })).toBe(true);
+    expect(reads({ type: "fleet.changed" })).toBe(true);
+  });
+
+  it("isn't for a task, or a machine that was only heard from", () => {
+    expect(reads({ type: "task.upserted" })).toBe(false);
+    expect(reads({ type: "fleet.changed", onlyShown: true })).toBe(false);
+  });
+});
+
 describe("followBoardReads", () => {
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   const taskEvent = (title: string) => ({ type: "task.upserted", task: { id: "t1", title } }) as unknown as BoardEvent;

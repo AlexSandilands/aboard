@@ -61,6 +61,7 @@ export interface IntegrationDeps {
         | "token"
         | "webDist"
         | "releaseUrl"
+        | "harnessHomes"
         | "insideCortex"
         | "signIn"
         | "localRunner"

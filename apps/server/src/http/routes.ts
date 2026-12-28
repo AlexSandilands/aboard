@@ -17,12 +17,14 @@ import { registerProjectRoutes } from "./routes/projects.ts";
 import { registerRecurringRoutes } from "./routes/recurring.ts";
 import { registerCustomAutomationRoutes } from "./routes/customAutomations.ts";
 import { registerReviewRoutes } from "./routes/reviews.ts";
+import { registerSetupRoutes } from "./routes/setup.ts";
 import { registerSystemRoutes } from "./routes/system.ts";
 import { registerTaskRoutes } from "./routes/tasks.ts";
 
 /** Registers all /api routes. Handlers are thin: parse → one service call → JSON. */
 export function registerApiRoutes(app: Hono, ctx: AppContext): void {
   registerSystemRoutes(app, ctx);
+  registerSetupRoutes(app, ctx);
   registerProjectRoutes(app, ctx);
   registerTaskRoutes(app, ctx);
   registerPlanRoutes(app, ctx);

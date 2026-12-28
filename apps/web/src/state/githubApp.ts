@@ -32,7 +32,10 @@ export function useDisconnectGithub() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => api<void>(GITHUB_APP_PATH, { method: "DELETE" }),
-    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.integrations }),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.setup });
+      return client.invalidateQueries({ queryKey: queryKeys.integrations });
+    },
     onError: failed("Couldn't disconnect GitHub"),
   });
 }
