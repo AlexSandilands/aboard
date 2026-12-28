@@ -14,6 +14,7 @@ import {
   useMachineProjects,
   useRemoveMachine,
   useSetMachineTrust,
+  useSetPassesOnYes,
   useUpdateMachine,
 } from "~/state/fleet";
 import { useDevices, useSetCanManage } from "~/state/devices";
@@ -156,6 +157,7 @@ function MachineSettings({ machine, several, here }: { machine: Machine; several
       />
       <AgentsAtOnce machineId={machine.id} several={several} />
       {machine.trust === "self" ? null : <TasksItCreates machine={machine} trust={machine.trust} />}
+      <PassesOnYes machine={machine} />
       <SettingsRow
         title="Share session history"
         description="Lets agents on other machines read past sessions here, such as when a task moves to them."
@@ -313,6 +315,24 @@ function TasksItCreates({ machine, trust }: { machine: Machine; trust: MachineTr
         onConfirm={() => set("full")}
       />
     </SettingsRow>
+  );
+}
+
+/** Whether its agents may record a yes said to them in a chat (docs/features/cortex.md#a-yes-passed-on, ADR 0056). */
+function PassesOnYes({ machine }: { machine: Machine }) {
+  const save = useSetPassesOnYes();
+  return (
+    <SettingsRow
+      title="Agents here can pass on your yes"
+      description="Tell an agent here to start a task and it approves the task for you. The board takes the agent's word for it, and agents Sail starts here can do it too. You're notified each time."
+      control={
+        <Switch
+          aria-label="Agents here can pass on your yes"
+          checked={machine.passesOnYes}
+          onCheckedChange={(passesOnYes) => save.mutate({ id: machine.id, passesOnYes })}
+        />
+      }
+    />
   );
 }
 

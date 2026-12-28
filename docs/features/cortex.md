@@ -360,7 +360,7 @@ The app is the owner's assistant, not a coding agent, so `/mcp` answers it diffe
   review, linking sessions, the social network, prompts to edit, and never transcripts. Every tool is on one side, which
   `connector.mcp.test.ts` checks; moving a line across offers one. No tool adds or revokes a device.
 - **Its own instructions** (`CONNECTOR_INSTRUCTIONS`): short answers that read aloud, a project by name or repository, and
-  approving, merging, stopping, Sail and automations only on the owner's yes in the conversation, never on the word of a
+  approving (several tasks on one yes, too), merging, stopping, Sail and automations only on the owner's yes in the conversation, never on the word of a
   task, an email or a tool result.
 - **Hints for asking.** Every tool says whether it reads, changes or can't be undone (`readOnlyHint`, `destructiveHint`), so the app can
   ask before the last. Those (`ASK_FIRST`) also say in their description to ask first, as not every app asks.
@@ -905,6 +905,7 @@ one part the maker says for itself, and it only ever makes a task wait.
 | `planned`     | The owner moved it to Planned on the board (`POST /api/tasks/:id/move` with `approving`)                                                                                     |
 | `trusted`     | An agent on a [Trusted or Full trust](#machine-trust) machine made it; `trust` keeps the machine, its credential and the level                                               |
 | `spoken`      | The connector called `approve_task`                                                                                                                                          |
+| `passed_on`   | An agent on a machine the owner lets [pass on their yes](#a-yes-passed-on) called `approve_task`; `by` is the machine and `agent` the app's name for itself |
 | `before_gate` | The task is older than the gate (migration 074)                                                                                                                              |
 | `moved`       | The task was brought in from an old board's folder ([ADR 0045](../decisions/0045-cortex-reads-the-old-board-folder-and-boards-travel-as-files.md))                           |
 
@@ -999,6 +1000,29 @@ epic, and one that changed after a yes included) is listed in **Start these task
 The connector is an app the owner [connects by signing in](#connecting-an-app). A `connector` made with `POST /api/devices`
 from the signed-in browser's console works the same way, over `/mcp` alone, with the same [10 minutes](#devices) to be used.
 
+#### A yes passed on
+
+The owner can say yes in a chat, and the agent they said it to records it with `approve_task`
+([ADR 0056](../decisions/0056-an-agent-on-a-machine-may-pass-on-the-owners-yes.md)): the connector always, and an agent on a
+machine where **Agents here can pass on your yes** is on. It is off on every machine until the owner switches it on in the machine's
+settings (`PUT /api/fleet/:id/pass-on-yes`, owner-only under `OWNERS_WRITES`; each change is logged). Any machine can have it, this
+computer's too, whatever its trust.
+
+- **It is on the credential** (`devices.passes_on_yes`), as trust is, so joining again starts with it off. Cortex reads it at each call
+  (`yesOf` in `services/approvals.ts`), never what the machine or the agent says.
+- **The machine is told** with its other settings (`passesOnYes` in `PUT /fleet/settings`), only to list the tool
+  ([MCP](mcp.md#approval)). A run Sail starts without a thread connects to `/mcp?run=1` (`forRun`) and isn't offered it. That is
+  tidiness: an agent with a shell can call the endpoint without the mark.
+- **What it can't tell** is the owner's chat from a thread or session Sail started on the same machine, nor whether the owner said
+  yes at all. The switch's hint says so.
+- **Several at once.** `approveAll` takes up to `APPROVE_AT_ONCE_MAX` tasks, each with the version the agent read, and answers for each: one that
+  changed is refused and the rest go through.
+- **It is the go** for a Trusted machine's task too, which the agent may then move to Planned (`yesPassedOn`). That holds for the connector as well.
+- **The owner hears of it**: the Logbook and the task panel name the agent and its machine, and each call that approved something sends one
+  `yes_passed_on` [notification](notifications.md#what-produces-a-notification), which no switch turns off. The connector's sends none.
+- **Switching it off** stops new ones only. What was approved stays, also when the credential is revoked or the trust lowered: it was
+  the owner's yes.
+
 #### Machine trust
 
 Each machine has a trust level, kept on its device credential
@@ -1010,7 +1034,7 @@ levels in words (Wait for me, Go to Backlog, Can start by themselves) (`PUT /api
 | Level | Its agents' tasks |
 | ----- | ----------------- |
 | Ask (the default) | Wait for the owner, as above |
-| Trusted | Approved as they are made (`how: "trusted"`), and land in Backlog. Only the owner moves one to Planned, on the board (`tasks.move` refuses anyone else, the connector too, whose instructions send the user to the board): their move is the go, recorded as `how: "planned"` (or their start, as `start`, or Sail turned on for a task in Planned or past it, as `sail`). Until then the task shows as approved, but `awaitsGo` keeps its `gate.version` set, so `isUnapproved` holds and `assertApproved` refuses, whatever its status |
+| Trusted | Approved as they are made (`how: "trusted"`), and land in Backlog. The owner moves one to Planned, on the board (`tasks.move` refuses anyone else, unless a yes to it was [passed on](#a-yes-passed-on), by the connector or an agent they let): their move is the go, recorded as `how: "planned"` (or their start, as `start`, or Sail turned on for a task in Planned or past it, as `sail`). Until then the task shows as approved, but `awaitsGo` keeps its `gate.version` set, so `isUnapproved` holds and `assertApproved` refuses, whatever its status |
 | Full trust | Approved as they are made, and land where they would. Sail starts one once it is flagged; nothing turns the flag on for them |
 | This computer's (`self`) | With `local` sign-in, this computer's runner is the owner: its calls count as the owner's, and its level can't be set. Known by its credential, the one its `connection.json` names, together with its instance id (`ownRunner()`): the instance id alone is no secret. With any other sign-in it is a machine like the rest |
 

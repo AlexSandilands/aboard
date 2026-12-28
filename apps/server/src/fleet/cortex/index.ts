@@ -429,6 +429,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       // The machine's own switch, as it last reported it: only its owner sets it, so nothing here writes it.
       machineSharesSessions: entry?.status?.sharesSessions ?? null,
       trust: trust.level,
+      passesOnYes: deps.services().machineTrust.passesOnYes(record),
       thisComputer: trust.thisComputer,
       ...demoReports.get(record.id),
     };

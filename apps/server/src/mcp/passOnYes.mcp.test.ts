@@ -1,0 +1,238 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { boardMcpUrl, forRun } from "../config.ts";
+import { createBoardAndRunner } from "../test/boardAndRunner.ts";
+import { managingBrowser } from "../test/signIn.ts";
+import { createMachineToolCaller } from "./server.ts";
+
+// An agent on a machine that passes on the owner's yes, where they let it (ADR 0056): the real switch, sent to the real
+// runner, whose agents' calls run on Cortex.
+
+const closers: Array<() => unknown> = [];
+afterEach(async () => {
+  for (const close of closers.splice(0)) await close();
+});
+
+const repository = "github.com/acme/app";
+const phases = [{ title: "Build", steps: [{ title: "Write it" }] }];
+
+async function setup() {
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  const pair = await createBoardAndRunner({ boardRole: "cortex" });
+  closers.push(pair.stop);
+  const { board, runner, machine } = pair;
+  board.services.projects.create({ title: "App", repository });
+  const owner = await managingBrowser(board);
+
+  /** An agent on the machine, connected as its app does each time: the tools are those listed now. */
+  const connect = async (url = "http://127.0.0.1:4318/mcp") => {
+    const client = new Client({ name: "claude-code", version: "1.0.0" });
+    const transport = new StreamableHTTPClientTransport(new URL(url), {
+      fetch: (input, init) => {
+        const to = new URL(input instanceof Request ? input.url : String(input));
+        const headers = new Headers(init?.headers);
+        headers.set("host", "127.0.0.1:4318");
+        // What names the app on a later call, as the server keeps no session.
+        headers.set("user-agent", "claude-code/2.1.0 (cli)");
+        return Promise.resolve(runner.request(to.pathname + to.search, { ...init, headers }));
+      },
+    });
+    await client.connect(transport);
+    closers.push(() => client.close());
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = (await client.callTool({ name, arguments: args })) as CallToolResult;
+      const text = result.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
+      return { text, isError: result.isError ?? false };
+    };
+    const offered = async () => (await client.listTools()).tools.some((tool) => tool.name === "approve_task");
+    return { client, call, offered };
+  };
+  /** The owner's switch, as their browser sets it; done once the machine has heard. */
+  const letPassOn = async (on: boolean) => {
+    const res = await owner.request(`/api/fleet/${machine.id}/pass-on-yes`, {
+      method: "PUT",
+      json: { passesOnYes: on },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ passesOnYes: on });
+    await expect.poll(() => runner.services.workingCopies.passesOnYes()).toBe(on);
+  };
+  const agent = await connect();
+  const make = async (title: string, over: Record<string, unknown> = {}) => {
+    const made = await agent.call("create_task", { repository, title, phases, ...over });
+    expect(made.isError).toBe(false);
+  };
+  const task = (ref: string) => board.services.tasks.summary(board.services.tasks.resolveId(ref));
+  const told = () => board.services.notifications.list({ kind: "yes_passed_on" }).items;
+  return { ...pair, owner, connect, letPassOn, agent, make, task, told };
+}
+
+/** The version get_task shows an agent that may pass on a yes. */
+const versionIn = (text: string): string => /approve_task\(version: "([^"]+)"\)/.exec(text)?.[1] ?? "none";
+
+describe("a yes passed on by an agent on a machine", () => {
+  it("is off until the owner switches it on: no tool, and the agent points at the list on the board", async () => {
+    const s = await setup();
+    expect(await s.agent.offered()).toBe(false);
+    expect(s.agent.client.getInstructions()).not.toContain("pass on their yes");
+    await s.make("Work", { sail: "on" });
+    const read = await s.agent.call("get_task", { task: "#1" });
+    expect(read.text).toContain('"Start these tasks?"');
+    expect(read.text).not.toContain("approve_task(version");
+    // An agent that says it anyway is refused by Cortex, which asks the credential.
+    const caller = createMachineToolCaller(s.board.app, s.board);
+    const args = { task: "#1", version: s.task("#1").gate!.version! };
+    const forced = await caller({ name: "approve_task", arguments: args, offersApproval: true }, s.machine.id);
+    expect(forced).toMatchObject({ isError: true });
+    expect(forced.text).toMatch(/^NEEDS_APPROVAL: Agents on engine can't pass on the user's yes/);
+    expect(s.task("#1").gate).toMatchObject({ needed: true, approval: null });
+    expect(s.told()).toEqual([]);
+  });
+
+  it("approves once it is on, and says in the Logbook and a notification who passed it on", async () => {
+    const s = await setup();
+    await s.letPassOn(true);
+    const agent = await s.connect();
+    expect(await agent.offered()).toBe(true);
+    expect(agent.client.getInstructions()).toContain("lets agents on this machine pass on their yes");
+    await s.make("Work", { sail: "on", autoMerge: "on" });
+    const read = await agent.call("get_task", { task: "#1" });
+    expect(read.text).toContain("its pull request may merge without them (auto-merge is on)");
+    const approved = await agent.call("approve_task", { task: "#1", version: versionIn(read.text) });
+    expect(approved.text).toContain(
+      '#1 "Work" is approved with the user\'s yes, passed on by Claude Code on engine. It came from an agent on engine.',
+    );
+    expect(approved.text).not.toContain("isn't flagged");
+    expect(s.task("#1").gate).toMatchObject({
+      needed: false,
+      approval: { how: "passed_on", agent: "Claude Code", by: { kind: "runner", name: "engine" } },
+    });
+    const id = s.task("#1").id;
+    expect(s.board.services.tasks.detail(id).events.find((e) => e.type === "approved")).toMatchObject({
+      actor: "claude-code on engine",
+      payload: { how: "passed_on", agent: "Claude Code", machine: "engine" },
+    });
+    expect((await agent.call("get_task", { task: "#1" })).text).toContain(
+      "the user approved it with their yes, passed on by Claude Code on engine",
+    );
+    expect(s.told()).toMatchObject([
+      {
+        taskId: id,
+        title: "#1 approved with your yes",
+        body: "Passed on by Claude Code on engine. If you didn't say so, turn Sail off for it. #1 Work",
+      },
+    ]);
+  });
+
+  it("answers for each of several tasks: one that changed is refused, the rest go through, with one notification", async () => {
+    const s = await setup();
+    await s.letPassOn(true);
+    const agent = await s.connect();
+    for (const title of ["One", "Two", "Three"]) await s.make(title, { sail: "on" });
+    const tasks = ["#1", "#2", "#3"].map((task) => ({ task, version: s.task(task).gate!.version! }));
+    await agent.call("update_task", { task: "#2", description: "And more" });
+    const done = await agent.call("approve_task", { tasks: [...tasks, { task: "#99", version: "x" }] });
+    expect(done.isError).toBe(false);
+    expect(done.text).toContain("2 of 4 tasks are approved.");
+    expect(done.text).toMatch(/- #2 is NOT approved\. CONFLICT: .*changed since/);
+    expect(done.text).toContain("- #99 is NOT approved. NOT_FOUND");
+    expect(["#1", "#2", "#3"].map((ref) => s.task(ref).gate!.needed)).toEqual([false, true, false]);
+    expect(s.told()).toMatchObject([
+      {
+        taskId: null,
+        title: "2 tasks approved with your yes",
+        body: expect.stringContaining("#1 One, #3 Three"),
+      },
+    ]);
+
+    // Said again, nothing is new, so nobody is told of it again; none approved is an error.
+    const again = await agent.call("approve_task", { tasks: [tasks[0], tasks[2]] });
+    expect(again.text).toContain('#1 "One" was already approved');
+    expect((await agent.call("approve_task", { tasks: [tasks[1], { task: "#99", version: "x" }] })).isError).toBe(true);
+    expect(s.told()).toHaveLength(1);
+    expect((await agent.call("approve_task", { task: "#2" })).text).toContain("Pass either tasks");
+  });
+
+  it("is refused from the moment the switch goes off, and keeps what was approved", async () => {
+    const s = await setup();
+    await s.letPassOn(true);
+    const agent = await s.connect();
+    await s.make("One");
+    await s.make("Two");
+    const say = (task: string) => ({ task, version: s.task(task).gate!.version! });
+    expect((await agent.call("approve_task", say("#1"))).isError).toBe(false);
+    // Off on Cortex, before the machine has heard: it still lists the tool.
+    s.board.services.machineTrust.setPassesOnYes(s.machine.id, false);
+    const refused = await agent.call("approve_task", say("#2"));
+    expect(refused.text).toMatch(/^NEEDS_APPROVAL: Agents on engine can't pass on the user's yes/);
+    expect((await agent.call("get_task", { task: "#2" })).text).not.toContain("approve_task(version");
+    expect(s.task("#2").gate!.needed).toBe(true);
+    await s.board.integrations.remoteWork.syncSettings(s.machine.id);
+    expect(await (await s.connect()).offered()).toBe(false);
+    expect(s.task("#1").gate).toMatchObject({ needed: false, approval: { how: "passed_on" } });
+  });
+
+  it("gives a Trusted machine's task the go it waits for, and the agent may then plan it in", async () => {
+    const s = await setup();
+    await s.letPassOn(true);
+    s.board.services.machineTrust.set(s.machine.id, "trusted");
+    const agent = await s.connect();
+    await s.make("Work");
+    expect(s.task("#1")).toMatchObject({ status: "backlog", gate: { needed: false, approval: { how: "trusted" } } });
+    expect((await agent.call("move_task", { task: "#1", status: "planned" })).isError).toBe(true);
+    const read = await agent.call("get_task", { task: "#1" });
+    expect(read.text).toContain("It still waits for the user's go.");
+    const approved = await agent.call("approve_task", { task: "#1", version: versionIn(read.text) });
+    expect(approved.text).toContain("It is still in Backlog: move it to Planned");
+    expect((await agent.call("move_task", { task: "#1", status: "planned" })).isError).toBe(false);
+    expect(s.task("#1")).toMatchObject({ status: "planned", gate: { approval: { how: "passed_on" } } });
+    // The yes is the owner's, not the machine's trust: it stays when that goes.
+    s.board.services.machineTrust.set(s.machine.id, "ask");
+    s.board.services.approvals.trustWithdrawn(s.machine.routes[0]!.deviceId, "ask", "lowered");
+    expect(s.task("#1").gate!.approval).toMatchObject({ how: "passed_on" });
+  });
+
+  it("isn't offered to a run Sail starts without a thread, nor worded for an older runner's agents", async () => {
+    const s = await setup();
+    await s.letPassOn(true);
+    const run = await s.connect(forRun(boardMcpUrl({ port: 4318 })));
+    expect(await run.offered()).toBe(false);
+    expect(run.client.getInstructions()).not.toContain("pass on their yes");
+    await s.make("Work");
+    expect((await run.call("get_task", { task: "#1" })).text).not.toContain("approve_task(version");
+    // A runner from before the switch says nothing of the tool.
+    const caller = createMachineToolCaller(s.board.app, s.board);
+    const old = await caller({ name: "get_task", arguments: { task: "#1" } }, s.machine.id);
+    expect(old.text).toContain("there is no tool for you to do it");
+    const args = { task: "#1", version: s.task("#1").gate!.version! };
+    expect((await caller({ name: "approve_task", arguments: args }, s.machine.id)).isError).toBe(true);
+    expect(s.task("#1").gate!.needed).toBe(true);
+  });
+
+  it("is only the owner's to switch, and is off again on a new credential", async () => {
+    const s = await setup();
+    const path = `/api/fleet/${s.machine.id}/pass-on-yes`;
+    const put = { method: "PUT", json: { passesOnYes: true } };
+    // An agent's credential, and the machine's own.
+    const { token } = s.board.services.devices.add({ kind: "client", name: "laptop" });
+    const { token: runners } = s.board.services.devices.add({ kind: "runner", name: "other" });
+    for (const credential of [token, runners]) {
+      const headers = { authorization: `Bearer ${credential}`, "content-type": "application/json" };
+      const res = await s.board.app.request(`http://127.0.0.1:4317${path}`, {
+        method: "PUT",
+        headers: { ...headers, host: "127.0.0.1:4317" },
+        body: JSON.stringify(put.json),
+      });
+      expect(res.status).toBe(403);
+    }
+    const passes = () => s.board.services.machineTrust.passesOnYes(s.board.services.fleet.get(s.machine.id));
+    expect(passes()).toBe(false);
+    await s.letPassOn(true);
+    expect(passes()).toBe(true);
+    const { device } = s.board.services.devices.add({ kind: "runner", name: "engine" });
+    s.board.services.fleet.update(s.machine.id, { routes: [{ kind: "socket", deviceId: device.id }] });
+    expect(passes()).toBe(false);
+  });
+});

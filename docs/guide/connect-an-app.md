@@ -33,7 +33,7 @@ Claude lets you choose, per tool, whether it asks you before using it. Set `merg
 
 - Read the board: what is in progress, what finished or failed lately, what each machine is running.
 - Add tasks and epics, write their plans, move, close and note them.
-- Approve a task you said yes to, so that Sail can start it, and switch Sail on or off for a task.
+- Approve the tasks you said yes to, one or several at once, so that Sail can start them, and switch Sail on or off for a task.
 - Stop a task that is running. Sail is switched off for it first, the work on its machine is stopped, and the branch and
   files stay as they are, changes not yet committed included. It tells you what it stopped and what it couldn't.
 - Merge a finished task's pull request, once the board's own checks pass.

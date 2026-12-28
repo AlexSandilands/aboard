@@ -280,6 +280,9 @@ export function createServices(deps: ServiceDeps): Services {
     trustNow: (deviceId) => all!.devices.trustOf(deviceId),
     lastLowering: () => all!.devices.lastLowering(),
     lowestAfter: (deviceId, seq) => all!.devices.lowestAfter(deviceId, seq),
+    passesOnYes: (deviceId) => all!.devices.passesOnYes(deviceId),
+    resolveId: (ref) => all!.tasks.resolveId(ref),
+    notify: (input) => void all!.notifications.notify(input),
   });
   const workingCopies = createWorkingCopiesService(core, {
     projects,

@@ -52,6 +52,7 @@ describe("opening one", () => {
       notificationTarget({ kind, taskId });
     expect(target("sail_failed", "t1")).toEqual({ open: "task", taskId: "t1" });
     expect(target("start_request")).toEqual({ open: "start_tasks" });
+    expect(target("yes_passed_on")).toEqual({ open: "settings", target: "server.fleet" });
     expect(target("automation_draft")).toEqual({ open: "settings", target: "sail.automations.needs-you" });
     expect(target("backup_notice")).toEqual({ open: "settings", target: "backups" });
     expect(target("sail_failed")).toBeNull();

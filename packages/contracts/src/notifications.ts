@@ -19,6 +19,7 @@ export const NotificationKind = z.enum([
   "agent_request",
   "automation_draft",
   "start_request",
+  "yes_passed_on",
   "backup_notice",
 ]);
 export type NotificationKind = z.infer<typeof NotificationKind>;
@@ -53,6 +54,7 @@ export const NOTIFICATION_KIND_GROUP: Record<NotificationKind, NotificationGroup
   sail_notice: "sail",
   automation_draft: "sail",
   start_request: "sail",
+  yes_passed_on: "sail",
   suggestion: "suggestions",
   backup_notice: "backup",
 };
@@ -130,6 +132,8 @@ export const NOTIFICATION_KIND_SWITCH: Record<NotificationKind, NotificationSwit
   task_quiet: "quiet",
   task_unblocked: "news",
   sail_notice: "news",
+  // What the user hears of an approval an agent gave in their name (ADR 0056), which nothing else would tell them of.
+  yes_passed_on: null,
   // Rare, and about the only copy of the user's data.
   backup_notice: null,
 };

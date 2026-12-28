@@ -51,6 +51,9 @@ export function notificationTarget({ taskId, kind }: Pick<InboxNotification, "ta
     case "automation_draft":
     case "pr_ready":
       return { open: "settings", target: "sail.automations.needs-you" };
+    // Several tasks: where the machine that passed on the yes is let or stopped.
+    case "yes_passed_on":
+      return { open: "settings", target: "server.fleet" };
     case "backup_notice":
       return { open: "settings", target: "backups" };
     default:

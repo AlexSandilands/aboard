@@ -19,6 +19,8 @@ The board tells you when something needs you, so you don't have to keep it open.
   The task also shows under **Needs attention** with what they asked, and a **Dismiss** button in its panel.
 - **Tasks wait for your yes to start**: an agent turned Sail on for them, and they need [your approval](hosting.md#approving-tasks). You get
   one for all of them, half a minute after the last, and it opens the list where you say yes.
+- An agent **approved tasks with your yes**, on a machine where you [let agents do that](hosting.md#saying-yes-in-a-chat). You get one each
+  time, naming the tasks, and it has no switch.
 - An agent **suggests a change** to one of your prompts or skills ([suggested changes](settings.md#suggested-changes)).
 - An agent **writes an automation**, or a change to one, for you to say yes to ([custom automations](custom-automations.md#asking-an-agent-for-one)).
 

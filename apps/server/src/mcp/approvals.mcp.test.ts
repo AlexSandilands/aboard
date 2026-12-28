@@ -91,6 +91,18 @@ describe("the approval gate over MCP", () => {
     expect((await agent.call("list_tasks", { repository })).text).not.toContain("needs approval");
   });
 
+  it("takes a yes to several tasks at once from the connector, and tells nobody of it again", async () => {
+    for (const title of ["One", "Two"]) await agent.call("create_task", { repository, title, phases });
+    const tasks = ["#1", "#2"].map((task) => ({
+      task,
+      version: h.services.tasks.summary(h.services.tasks.resolveId(task)).gate!.version!,
+    }));
+    const approved = await connector.call("approve_task", { tasks });
+    expect(approved.text).toContain("2 of 2 tasks are approved.");
+    expect(approved.text).toContain('- #2 "Two" is approved by the user, with a spoken yes to Claude.');
+    expect(h.services.notifications.list({ kind: "yes_passed_on" }).items).toEqual([]);
+  });
+
   it("tells an agent when its change takes the approval back, and not for its progress", async () => {
     await agent.call("create_task", { repository, title: "Task", phases });
     await connector.call("approve_task", { task: "#1", version: await version() });

@@ -54,8 +54,20 @@ export type TaskOrigin = z.infer<typeof TaskOrigin>;
  * - `trusted`: an agent on a machine the owner trusts made it (ADR 0046); `TaskApproval.trust` says which, and how far.
  * - `sail`: the owner turned Sail on for it, signed in.
  * - `planned`: the owner moved it to Planned, signed in.
+ * - `passed_on`: the owner said yes to an agent on a machine they let pass it on, which called approve_task (ADR 0056).
+ *   `by` is the machine, `TaskApproval.agent` the agent.
  */
-export const ApprovalHow = z.enum(["own", "start", "spoken", "before_gate", "moved", "trusted", "sail", "planned"]);
+export const ApprovalHow = z.enum([
+  "own",
+  "start",
+  "spoken",
+  "before_gate",
+  "moved",
+  "trusted",
+  "sail",
+  "planned",
+  "passed_on",
+]);
 export type ApprovalHow = z.infer<typeof ApprovalHow>;
 
 /** The machine whose trust approved a task, its credential then, and the level: lowering it or revoking it cancels. */
@@ -75,6 +87,8 @@ export const TaskApproval = z.object({
   at: z.string(),
   /** Set for `trusted` only. */
   trust: ApprovalTrust.nullable().default(null),
+  /** For `passed_on` only: the agent, by the name its app gives, which nothing checks. */
+  agent: z.string().optional(),
 });
 export type TaskApproval = z.infer<typeof TaskApproval>;
 
@@ -96,6 +110,9 @@ export type TaskGate = z.infer<typeof TaskGate>;
 
 /** With a start: the `TaskGate.version` the owner was looking at, which the start approves. */
 export const ApprovingVersion = z.string().max(100);
+
+/** How many tasks one approve_task call takes: more than anyone says yes to in one go. */
+export const APPROVE_AT_ONCE_MAX = 50;
 
 /**
  * The version a start from an open dialog approves: the text as it was when the dialog opened (`read`), on the machine the
@@ -161,6 +178,17 @@ export const waitsToStart = (task: {
   gate?: TaskGate | null | undefined;
 }): boolean => task.sail === true && task.status === "planned" && isGated(task) && needsApproval(task);
 
+/**
+ * Whether the owner's own yes to the task was passed on, by their connector or by an agent they let: that is the go a
+ * Trusted machine's task waits for, so whoever passed it on may move the task to Planned (ADR 0056).
+ */
+export const yesPassedOn = (approval: Pick<TaskApproval, "how"> | null | undefined): boolean =>
+  approval?.how === "spoken" || approval?.how === "passed_on";
+
+/** Who passed on a yes: the agent and its machine, "Claude Code on shuttle". */
+export const passedOnBy = (agent: string | null | undefined, machine: string | null | undefined): string =>
+  `${agent ?? "an agent"} on ${machine ?? "a machine"}`;
+
 const named = (what: string, name: string | null): string => (name ? `${what} ${name}` : what);
 
 /** Where a task came from, to follow "from". `owner` is how the reader knows the owner: agents are told "the user". */
@@ -178,7 +206,7 @@ export function originText(origin: TaskOrigin, owner = "you"): string {
 }
 
 /** How a task was approved, to follow "approved". `owner` as in `originText`. */
-export function approvalText(approval: Pick<TaskApproval, "how" | "by" | "trust">, owner = "you"): string {
+export function approvalText(approval: Pick<TaskApproval, "how" | "by" | "trust" | "agent">, owner = "you"): string {
   switch (approval.how) {
     case "own":
       return `when ${owner} created it`;
@@ -198,5 +226,7 @@ export function approvalText(approval: Pick<TaskApproval, "how" | "by" | "trust"
       return `by ${owner}, turning Sail on`;
     case "planned":
       return `by ${owner}, moving it to Planned`;
+    case "passed_on":
+      return `with ${owner === "you" ? "your" : `${owner}'s`} yes, passed on by ${passedOnBy(approval.agent, approval.by?.name)}`;
   }
 }
