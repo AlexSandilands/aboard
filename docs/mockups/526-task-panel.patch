@@ -39,7 +39,7 @@ index 0000000..41ddc79
 +console.log((fs.statSync(out).size / 1e6).toFixed(2) + " MB", "js", (code.length / 1e6).toFixed(2), "css", (style.length / 1e6).toFixed(2));
 diff --git a/apps/web/shell.html b/apps/web/shell.html
 new file mode 100644
-index 0000000..a85cce3
+index 0000000..b988b88
 --- /dev/null
 +++ b/apps/web/shell.html
 @@ -0,0 +1,126 @@
@@ -118,7 +118,7 @@ index 0000000..a85cce3
 +['Number, status, machine, Customize sections, open in a window, close','Top bar, as today'],
 +['Title, project, epic, who made it','Top, as today'],
 +['Labels','Under the title'],
-+['Hand off, pinned actions, More','Beside the labels. Hand off has its name on it'],
++['Hand off, pinned actions, More','Beside the labels'],
 +['An agent’s request, flags with Retry and Dismiss, approval','Now, a row each'],
 +['Where it’s up to, last handover','Now. The handover opens to its full text'],
 +['Pull request (a row in Links)','Now, with the flags about it. Dismissing one is in its menu'],
@@ -130,12 +130,12 @@ index 0000000..a85cce3
 +['Plan','A card under the description'],
 +['Local review, its switch and reviewer','Work'],
 +['Screenshots (new)','Work'],
-+['Sessions, Links, Relations','Work'],
++['Sessions, Links, Relations','Work. A thread and a session look alike: its name, then what it is and when it was last active'],
 +['Suggested model, due date, priority, for a person, target branch (in Details)','Settings: Properties'],
-+['Sail: may start, may merge, reviewers, models, runs','Settings: Sail'],
++['Sail: may start, may merge, reviewers, models, runs','Settings: Sail. Its flag is only in Now, not here as well'],
 +['Usage, Logbook','History'],
 +['Strip of section icons','Off to begin with. Customize sections turns it on'],
-+['Reordering sections by dragging','In Customize sections, within each group. The main and side columns are fixed'],
++['Reordering sections by dragging','In Customize sections. Drag a whole group, or a section within a group or into another. In the large window, a card or group can also move to the other column'],
 +];
 +const $=(s)=>document.querySelector(s),stage=$('#stage');let frame=$('#app');
 +const small=innerWidth<700;
@@ -169,44 +169,6 @@ index 0000000..a85cce3
 +function load(){live=false;const next=el('iframe',{id:'app',title:'The board, with example tasks'});frame.replaceWith(next);frame=next;show();frame.srcdoc=APP.replace('<head>',()=>'<head><script>window.mockFirst='+JSON.stringify(message())+'<\/script>')}
 +load();
 +</script></body></html>
-diff --git a/apps/web/src/components/handoff/HandoffActions.tsx b/apps/web/src/components/handoff/HandoffActions.tsx
-index fac9a5e..27b5032 100644
---- a/apps/web/src/components/handoff/HandoffActions.tsx
-+++ b/apps/web/src/components/handoff/HandoffActions.tsx
-@@ -1,3 +1,4 @@
-+import { useOnePage } from "~/mock/version";
- import {
-   AGENT_HARNESSES,
-   BRAND,
-@@ -228,6 +229,7 @@ export function HandoffMenu({
-   variant: Variant;
-   canStartT3: boolean;
- }) {
-+  const onePage = useOnePage();
-   const suggested = defaultHandoffMode(task);
-   const modelSettings = useSettings().data;
-   // A thread or session on a task a machine holds, or that a Backlog task is handed to at launch, starts on that machine:
-@@ -267,13 +269,19 @@ export function HandoffMenu({
-                     {...hoverPrefetch}
-                   />
-                 ) : (
--                  <Button variant="ghost" size="icon" aria-label="Hand off to an agent" {...hoverPrefetch} />
-+                  <Button
-+                    variant={onePage ? "outline" : "ghost"}
-+                    size={onePage ? "sm" : "icon"}
-+                    aria-label="Hand off to an agent"
-+                    {...hoverPrefetch}
-+                  />
-                 )
-               }
-             />
-           }
-         >
-           <TerminalIcon aria-hidden className={cn(variant === "card" && "size-3.5")} />
-+          {onePage && variant === "panel" ? "Hand off" : null}
-         </TooltipTrigger>
-         <TooltipPopup>Hand off to an agent</TooltipPopup>
-       </Tooltip>
 diff --git a/apps/web/src/components/labels/LabelsSection.tsx b/apps/web/src/components/labels/LabelsSection.tsx
 index 074dbcb..b710bdd 100644
 --- a/apps/web/src/components/labels/LabelsSection.tsx
@@ -245,8 +207,39 @@ index 074dbcb..b710bdd 100644
      </TaskSection>
    );
  }
+diff --git a/apps/web/src/components/review/ReviewSection.tsx b/apps/web/src/components/review/ReviewSection.tsx
+index 51f5ef2..b650d53 100644
+--- a/apps/web/src/components/review/ReviewSection.tsx
++++ b/apps/web/src/components/review/ReviewSection.tsx
+@@ -126,7 +126,7 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
+         </EditingControls>
+       ) : null}
+       {latest && task.review ? (
+-        <div className="flex flex-col gap-1 px-1.5">
++        <div data-inset="1" className="flex flex-col gap-1 px-1.5">
+           <RoundHeader review={latest} badge={task.review} />
+           {latest.findings.length === 0 && latest.status === "submitted" ? (
+             <p className="px-1 py-1 text-xs text-muted-foreground">No findings.</p>
+@@ -140,7 +140,7 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
+           ) : null}
+         </div>
+       ) : (
+-        <p className="px-3 pb-1 text-xs text-muted-foreground">{notReviewedText(effectiveOn, Boolean(task.hold))}</p>
++        <p data-inset="0" className="px-3 pb-1 text-xs text-muted-foreground">{notReviewedText(effectiveOn, Boolean(task.hold))}</p>
+       )}
+     </TaskSection>
+   );
+@@ -245,7 +245,7 @@ function FindingRow({ taskId, finding }: { taskId: string; finding: ReviewFindin
+         </EditingControls>
+       ) : null}
+       {expanded && hasDetail ? (
+-        <div className="mt-1 flex flex-col gap-1 ps-1 text-muted-foreground">
++        <div data-flush className="mt-1 flex flex-col gap-1 ps-1 text-muted-foreground">
+           {finding.body ? <Markdown size="xs">{finding.body}</Markdown> : null}
+           {finding.suggestion ? <Markdown size="xs">{`**Suggestion:** ${finding.suggestion}`}</Markdown> : null}
+           {finding.resolutionNote ? (
 diff --git a/apps/web/src/components/sail/SailSection.tsx b/apps/web/src/components/sail/SailSection.tsx
-index b7e0617..851d731 100644
+index b7e0617..792fb97 100644
 --- a/apps/web/src/components/sail/SailSection.tsx
 +++ b/apps/web/src/components/sail/SailSection.tsx
 @@ -28,6 +28,7 @@ import {
@@ -275,6 +268,63 @@ index b7e0617..851d731 100644
            <Badge
              variant={shownFlagged ? (flagged?.severity ?? "warning") : runStatusVariant(shown.status, shown.deferred)}
              size="sm"
+@@ -71,7 +74,8 @@ export function SailSection({ task }: { task: TaskDetail }) {
+           <SailFlags task={task} />
+         </EditingControls>
+       )}
+-      {flag && flagged ? <FlagNotice task={task} runId={flag.id} reason={flagged} /> : null}
++      {/* On One page the flag is in Now, with the same buttons. */}
++      {flag && flagged && !onePage ? <FlagNotice task={task} runId={flag.id} reason={flagged} /> : null}
+       {runs.length === 0 ? null : (
+         // Keyed by task, so Show older starts closed on each task while the fold choice carries over.
+         <RunList
+@@ -95,7 +99,7 @@ function Approval({ task }: { task: TaskDetail }) {
+   if (!notice) return null;
+   if (!notice.needed) {
+     return (
+-      <p className="px-1.5 pb-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
++      <p data-after className="px-1.5 pb-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+         {notice.text},{" "}
+         <time dateTime={notice.at} title={new Date(notice.at).toLocaleString()}>
+           {formatRelativeTimeLabel(notice.at)}
+@@ -133,6 +137,7 @@ function RunList({
+   const setFolded = useTaskPanelPrefs((s) => s.setRunsFolded);
+   const [expanded, setExpanded] = useState(false);
+   const listId = useId();
++  const onePage = useOnePage();
+   const { shown, hiddenCount, olderCount } = visibleRuns(runs, attention, { folded, expanded });
+   const toggleLabel = expanded ? "Show fewer" : `Show ${hiddenCount} older`;
+   return (
+@@ -143,7 +148,10 @@ function RunList({
+         aria-controls={listId}
+         title={folded ? "Show the runs" : "Fold the runs away; runs that need you still show"}
+         onClick={() => setFolded(!folded)}
+-        className="flex h-6 w-fit cursor-pointer items-center gap-1 rounded-md px-1 text-2xs font-medium tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
++        className={cn(
++          "flex h-6 w-fit cursor-pointer items-center gap-1 rounded-md px-1 text-2xs font-medium tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
++          onePage && "-mx-1 mt-3 mb-1",
++        )}
+       >
+         <ChevronRightIcon aria-hidden className={cn("size-3 shrink-0 transition-transform", !folded && "rotate-90")} />
+         Runs
+@@ -152,7 +160,7 @@ function RunList({
+           <span className="normal-case tracking-normal text-muted-foreground/70">({hiddenCount} hidden)</span>
+         ) : null}
+       </button>
+-      <ul id={listId} className="flex flex-col gap-1">
++      <ul id={listId} className={cn("flex flex-col gap-1", onePage && "-mx-1 gap-2")}>
+         {shown.map((run) => (
+           <RunRow key={run.id} run={run} title={title(run)} retryable={retryable(run)} />
+         ))}
+@@ -161,7 +169,7 @@ function RunList({
+         <Button
+           size="xs"
+           variant="ghost"
+-          className="w-fit text-muted-foreground"
++          className={cn("w-fit text-muted-foreground", onePage && "-ms-2")}
+           aria-controls={listId}
+           onClick={() => setExpanded(!expanded)}
+         >
 diff --git a/apps/web/src/components/task/DetailsSection.tsx b/apps/web/src/components/task/DetailsSection.tsx
 index 05ee75f..f063624 100644
 --- a/apps/web/src/components/task/DetailsSection.tsx
@@ -520,7 +570,7 @@ index 731c35e..84cd0e0 100644
      <div className="rounded-xl border border-border/60 bg-card/40 p-3">
        <div className="flex items-center gap-2">
 diff --git a/apps/web/src/components/task/LinksSection.tsx b/apps/web/src/components/task/LinksSection.tsx
-index de34417..9007924 100644
+index de34417..bb50637 100644
 --- a/apps/web/src/components/task/LinksSection.tsx
 +++ b/apps/web/src/components/task/LinksSection.tsx
 @@ -84,6 +84,7 @@ import { LinksSummary } from "./SectionSummaries";
@@ -552,6 +602,15 @@ index de34417..9007924 100644
  
    return (
      <TaskSection
+@@ -149,7 +153,7 @@ export function LinksSection({ task }: { task: TaskDetail }) {
+         </PanelControl>
+       }
+     >
+-      <div className="flex flex-col gap-0.5">
++      <div data-pull className="flex flex-col gap-0.5">
+         {links.map((link) => (
+           <LinkRow key={link.id} task={task} link={link} settings={settings} onRemove={() => remove(link.id)} />
+         ))}
 @@ -262,7 +266,7 @@ function RowWithMenu({
    );
  }
@@ -634,10 +693,10 @@ index 1ca4c73..44cefeb 100644
  
 diff --git a/apps/web/src/components/task/OnePage.tsx b/apps/web/src/components/task/OnePage.tsx
 new file mode 100644
-index 0000000..8cbfcbf
+index 0000000..18aea54
 --- /dev/null
 +++ b/apps/web/src/components/task/OnePage.tsx
-@@ -0,0 +1,1086 @@
+@@ -0,0 +1,1090 @@
 +import { actorTitle, needsApproval, prMergeAction, type AttentionReason, type Project, type TaskDetail, type TaskLink } from "@repo/contracts";
 +import {
 +  BellOffIcon,
@@ -704,6 +763,15 @@ index 0000000..8cbfcbf
 +import { PR_STATE, RemoveItem, useNow, useRemoveTaskLink } from "./LinksSection";
 +import { SectionFrameContext, type SectionFrame } from "./ManagedSections";
 +import { MarkdownEditor } from "./MarkdownEditor";
++import {
++  isGroup,
++  PAGE_TITLES,
++  pageLayout,
++  usePageLayout,
++  type BlockId,
++  type GroupId,
++  type RowId,
++} from "./onePageLayout";
 +import { usePanelTaskLinks } from "./PanelTaskLinks";
 +import type { PlanEditorMode } from "./PlanEditor";
 +import { ResolutionCallout } from "./ResolutionCallout";
@@ -713,10 +781,12 @@ index 0000000..8cbfcbf
 +import {
 +  NAV_ATTRIBUTE,
 +  NAV_TOP,
++  isSectionId,
 +  SECTION_ATTENTION,
 +  SECTION_IDS,
 +  sectionAttention,
 +  summarizeSection,
++  type SectionColumn,
 +  type SectionId,
 +  type TaskPanelLayout,
 +} from "./sections.logic";
@@ -730,25 +800,6 @@ index 0000000..8cbfcbf
 +import { ClampedMarkdown } from "./WhereItsUpTo";
 +
 +type PrLink = Extract<TaskLink, { kind: "pr" }>;
-+/** The page's own parts, which today's sections don't have. */
-+type OwnId = "shots" | "properties";
-+
-+const GROUPS: ReadonlyArray<{ title: string; ids: ReadonlyArray<SectionId | OwnId> }> = [
-+  { title: "Work", ids: ["review", "shots", "sessions", "links", "relations"] },
-+  { title: "Settings", ids: ["properties", "sail"] },
-+  { title: "History", ids: ["usage", "logbook"] },
-+];
-+const NAV_ORDER: SectionId[] = [
-+  "details",
-+  "plan",
-+  "review",
-+  "sessions",
-+  "links",
-+  "relations",
-+  "sail",
-+  "usage",
-+  "logbook",
-+];
 +const PR_FLAGS: ReadonlyArray<AttentionReason["kind"]> = SECTION_ATTENTION.links ?? [];
 +const isPr = (link: TaskLink): link is PrLink => link.kind === "pr";
 +
@@ -782,45 +833,63 @@ index 0000000..8cbfcbf
 +  const showSideNav = useTaskPanelPrefs((s) => s.showSideNav);
 +  const setEpicFilter = useSetEpicFilter();
 +  const boardEpicFilter = useEpicFilter();
-+  const sections = useSectionLayout();
-+  const shows = (id: SectionId) => !sections.hidden.includes(id) && !exclude.includes(id);
++  const page = usePageLayout();
 +  // With no plan, Now offers to write one, and an empty Plan card would say it again.
 +  const planInNow = task.phases.length === 0 && !hasNoStep(task);
-+  const main = (
-+    <>
-+      <div {...{ [NAV_ATTRIBUTE]: NAV_TOP }} className="flex flex-col gap-5">
-+        <div className="px-1 sm:px-2">
-+          <TaskTitle task={task} project={projects.find((p) => p.id === task.projectId)} actions={titleActions} />
-+        </div>
-+        <ImportCallout task={task} />
-+        <ResolutionCallout task={task} />
-+        <NowCard task={task} actions={actions} onWritePlan={onOpenEditor} />
-+        {task.kind === "epic" ? (
-+          <EpicChildren task={task} boardFilter={boardEpicFilter} onFilter={(epicId) => void setEpicFilter(epicId)} />
-+        ) : null}
++  const top = (
++    <div {...{ [NAV_ATTRIBUTE]: NAV_TOP }} className="flex flex-col gap-5">
++      <div className="px-1 sm:px-2">
++        <TaskTitle task={task} project={projects.find((p) => p.id === task.projectId)} actions={titleActions} />
 +      </div>
-+      {shows("details") ? (
-+        <Managed id="details" task={task} look="card">
-+          <Description task={task} />
-+        </Managed>
++      <ImportCallout task={task} />
++      <ResolutionCallout task={task} />
++      <NowCard task={task} actions={actions} onWritePlan={onOpenEditor} />
++      {task.kind === "epic" ? (
++        <EpicChildren task={task} boardFilter={boardEpicFilter} onFilter={(epicId) => void setEpicFilter(epicId)} />
 +      ) : null}
-+      {shows("plan") && !planInNow ? (
-+        <Managed id="plan" task={task} look="card">
-+          <PlanCard>{render("plan")}</PlanCard>
-+        </Managed>
-+      ) : null}
-+    </>
++    </div>
 +  );
-+  const rest = <Groups task={task} exclude={exclude} render={render} />;
++  const rowsOf = (group: GroupId) =>
++    page.rows[group].filter(
++      (id) =>
++        !page.hidden.includes(id) &&
++        (id === "shots" ? task.kind !== "epic" && !task.manual : id === "properties" || !exclude.includes(id)),
++    );
++  const shown = page.blocks.filter(
++    (id) =>
++      !page.hidden.includes(id) &&
++      (isGroup(id) ? rowsOf(id).length > 0 : !exclude.includes(id) && !(id === "plan" && planInNow)),
++  );
++  // With nothing in the side column, one column rather than an empty strip beside it.
++  const split = wide && shown.some((id) => page.columns[id] === "rail");
++  const block = (id: BlockId) =>
++    isGroup(id) ? (
++      <Group key={id} title={PAGE_TITLES[id]} rows={rowsOf(id)} task={task} render={render} />
++    ) : (
++      <Managed key={id} id={id} task={task} look="card">
++        {id === "plan" ? <PlanCard>{render("plan")}</PlanCard> : <Description task={task} />}
++      </Managed>
++    );
++  const inColumn = (column: SectionColumn) => shown.filter((id) => page.columns[id] === column).map(block);
++  const nav = {
++    order: shown.flatMap((id): string[] => (isGroup(id) ? rowsOf(id) : [id])).filter(isSectionId),
++    columns: Object.fromEntries(
++      shown.flatMap((id) => (isGroup(id) ? rowsOf(id) : [id]).map((part) => [part, page.columns[id]])),
++    ),
++  };
 +  return (
 +    <TaskLayoutContext value={{ layout }}>
 +      <div data-one-page className="flex size-full">
 +        <div ref={rootRef} data-task-layout={layout} className="@container h-full min-w-0 flex-1">
-+          {wide ? (
++          {split ? (
 +            <div className="grid size-full grid-cols-[minmax(0,1fr)_23rem] grid-rows-[minmax(0,1fr)]">
 +              <ScrollArea scrollFade viewportRef={mainRef}>
 +                <div className="@container flex min-w-0 flex-col gap-6 px-6 pt-6 pb-10">
-+                  <TaskLayoutContext value={{ layout, column: "main" }}>{main}</TaskLayoutContext>
++                  <TaskLayoutContext value={{ layout, column: "main" }}>
++                    {top}
++                    {inColumn("main")}
++                    <HiddenNote />
++                  </TaskLayoutContext>
 +                </div>
 +              </ScrollArea>
 +              <ScrollArea
@@ -832,15 +901,16 @@ index 0000000..8cbfcbf
 +                className="border-s border-border/65"
 +              >
 +                <div className="@container flex min-w-0 flex-col gap-6 px-4 pt-5 pb-10">
-+                  <TaskLayoutContext value={{ layout, column: "rail" }}>{rest}</TaskLayoutContext>
++                  <TaskLayoutContext value={{ layout, column: "rail" }}>{inColumn("rail")}</TaskLayoutContext>
 +                </div>
 +              </ScrollArea>
 +            </div>
 +          ) : (
 +            <ScrollArea scrollFade viewportRef={mainRef}>
 +              <div className={cn("flex min-w-0 flex-col gap-6 px-3 pt-4 pb-10", inWindow && "sm:px-6 sm:pt-6")}>
-+                {main}
-+                {rest}
++                {top}
++                {shown.map(block)}
++                <HiddenNote />
 +              </div>
 +            </ScrollArea>
 +          )}
@@ -848,11 +918,11 @@ index 0000000..8cbfcbf
 +        {showSideNav ? (
 +          <TaskSectionNav
 +            task={task}
-+            exclude={[...exclude, "labels"]}
-+            twoColumns={wide}
++            exclude={[]}
++            twoColumns={split}
 +            mainRef={mainRef}
 +            railRef={railRef}
-+            order={NAV_ORDER}
++            page={nav}
 +          />
 +        ) : null}
 +      </div>
@@ -860,70 +930,57 @@ index 0000000..8cbfcbf
 +  );
 +}
 +
-+/** Work, Settings and History: a card each, a folded row a section. The saved order counts within a group. */
-+function Groups({
++/** Work, Settings or History: a card, with a folded row for each section. */
++function Group({
++  title,
++  rows,
 +  task,
-+  exclude,
 +  render,
 +}: {
++  title: string;
++  rows: ReadonlyArray<RowId>;
 +  task: TaskDetail;
-+  exclude: ReadonlyArray<SectionId>;
 +  render: (id: SectionId) => ReactNode;
 +}) {
-+  const layout = useSectionLayout();
-+  // Only an order the user made counts; the default one was made for today's single list.
-+  const ordered = layout.order.some((id, index) => id !== SECTION_IDS[index]);
-+  const showAll = useTaskPanelPrefs((s) => s.showAllSections);
 +  const shots = SHOTS[task.number] ?? [];
-+  const own = (id: SectionId | OwnId): id is OwnId => id === "shots" || id === "properties";
-+  const visible = (id: SectionId | OwnId) =>
-+    id === "shots"
-+      ? task.kind !== "epic" && !task.manual
-+      : id === "properties" || (!layout.hidden.includes(id) && !exclude.includes(id));
-+  const place = (id: SectionId | OwnId) => (own(id) ? -1 : layout.order.indexOf(id));
-+  const hidden = layout.hidden.length;
 +  return (
-+    <>
-+      {GROUPS.map(({ title, ids }) => {
-+        const shown = ids.filter(visible);
-+        const rows = ordered ? shown.toSorted((a, b) => place(a) - place(b)) : shown;
-+        if (rows.length === 0) return null;
-+        return (
-+          <section key={title} aria-label={title} className="space-y-2.5">
-+            <SettingsSectionHeader title={title} />
-+            <SettingsGroup className="overflow-clip">
-+              {rows.map((id) =>
-+                id === "properties" ? (
-+                  <OwnSection key={id} title="Properties" summary={propertiesSummary(task)}>
-+                    <Properties task={task} />
-+                  </OwnSection>
-+                ) : id === "shots" ? (
-+                  <OwnSection key={id} title="Screenshots" summary={shots.length ? String(shots.length) : "None"}>
-+                    <Screenshots shots={shots} />
-+                  </OwnSection>
-+                ) : (
-+                  <Managed key={id} id={id} task={task} look="row">
-+                    {render(id)}
-+                  </Managed>
-+                ),
-+              )}
-+            </SettingsGroup>
-+          </section>
-+        );
-+      })}
-+      {hidden ? (
-+        <p className="px-3 text-xs text-muted-foreground sm:px-4">
-+          {hidden === 1 ? "1 hidden section" : `${hidden} hidden sections`} ·{" "}
-+          <button
-+            type="button"
-+            className="cursor-pointer rounded-sm underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-+            onClick={showAll}
-+          >
-+            Show
-+          </button>
-+        </p>
-+      ) : null}
-+    </>
++    <section aria-label={title} className="space-y-2.5">
++      <SettingsSectionHeader title={title} />
++      <SettingsGroup className="overflow-clip">
++        {rows.map((id) =>
++          id === "properties" ? (
++            <OwnSection key={id} title="Properties" summary={propertiesSummary(task)}>
++              <Properties task={task} />
++            </OwnSection>
++          ) : id === "shots" ? (
++            <OwnSection key={id} title="Screenshots" summary={shots.length ? String(shots.length) : "None"}>
++              <Screenshots shots={shots} />
++            </OwnSection>
++          ) : (
++            <Managed key={id} id={id} task={task} look="row">
++              {render(id)}
++            </Managed>
++          ),
++        )}
++      </SettingsGroup>
++    </section>
++  );
++}
++
++function HiddenNote() {
++  const hidden = usePageLayout((s) => s.hidden.length);
++  if (!hidden) return null;
++  return (
++    <p className="px-3 text-xs text-muted-foreground sm:px-4">
++      {hidden === 1 ? "1 hidden section" : `${hidden} hidden sections`} ·{" "}
++      <button
++        type="button"
++        className="cursor-pointer rounded-sm underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
++        onClick={pageLayout.showAll}
++      >
++        Show
++      </button>
++    </p>
 +  );
 +}
 +
@@ -1032,18 +1089,18 @@ index 0000000..8cbfcbf
 +        <span
 +          aria-hidden
 +          className={cn(
-+            "mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-lg [&_svg]:size-4",
++            "inline-flex size-7 shrink-0 items-center justify-center rounded-lg [&_svg]:size-4",
 +            TILE_TONE[tone],
 +          )}
 +        >
 +          {icon}
 +        </span>
-+        <div className="flex min-h-8 min-w-0 flex-1 basis-44 flex-col justify-center gap-0.5">
++        <div className="flex min-w-0 flex-1 basis-44 flex-col gap-0.5 pt-1">
 +          <div className="text-sm font-medium text-foreground wrap-anywhere">{title}</div>
 +          {line ? <div className="text-xs leading-normal text-muted-foreground wrap-anywhere">{line}</div> : null}
 +        </div>
 +        {actions ? (
-+          <div className="ms-auto flex min-h-8 shrink-0 items-center gap-1.5">{actions}</div>
++          <div className="ms-auto flex h-7 shrink-0 items-center gap-1.5">{actions}</div>
 +        ) : null}
 +      </div>
 +      {children ? <div className="ps-10">{children}</div> : null}
@@ -1094,8 +1151,14 @@ index 0000000..8cbfcbf
 +          <NowRow
 +            icon={<MessageCircleQuestionIcon />}
 +            tone="warning"
-+            title={`${request.actor === "board" ? "The board" : actorTitle(request.actor)} asked you to look at this`}
-+            line={formatRelativeTimeLabel(request.requestedAt)}
++            title={
++              <>
++                {request.actor === "board" ? "The board" : actorTitle(request.actor)} asked you to look at this{" "}
++                <span className="ps-1 text-xs font-normal whitespace-nowrap text-muted-foreground">
++                  {formatRelativeTimeLabel(request.requestedAt)}
++                </span>
++              </>
++            }
 +            actions={
 +              <Button size="xs" variant="outline" disabled={readOnly} onClick={() => dismissRequest(task.id)}>
 +                Dismiss
@@ -1250,11 +1313,11 @@ index 0000000..8cbfcbf
 +      >
 +        <span
 +          aria-hidden
-+          className={cn("mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-lg", TILE_TONE.muted)}
++          className={cn("inline-flex size-7 shrink-0 items-center justify-center rounded-lg", TILE_TONE.muted)}
 +        >
 +          <MessageSquareQuoteIcon className="size-4" />
 +        </span>
-+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
++        <span className="flex min-w-0 flex-1 flex-col gap-0.5 pt-1">
 +          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
 +            <span className="text-sm font-medium text-foreground">Last handover</span>
 +            <span className="text-xs text-muted-foreground">
@@ -1269,7 +1332,7 @@ index 0000000..8cbfcbf
 +        </span>
 +        <ChevronDownIcon
 +          aria-hidden
-+          className={cn("mt-2 size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
++          className={cn("mt-1.5 size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
 +        />
 +      </button>
 +      {open ? (
@@ -1724,8 +1787,309 @@ index 0000000..8cbfcbf
 +    </ul>
 +  );
 +}
+diff --git a/apps/web/src/components/task/PageSectionsMenu.tsx b/apps/web/src/components/task/PageSectionsMenu.tsx
+new file mode 100644
+index 0000000..f4ca001
+--- /dev/null
++++ b/apps/web/src/components/task/PageSectionsMenu.tsx
+@@ -0,0 +1,279 @@
++import {
++  closestCenter,
++  type CollisionDetection,
++  DndContext,
++  type DragEndEvent,
++  type DragOverEvent,
++  DragOverlay,
++  MeasuringStrategy,
++  pointerWithin,
++  useDndContext,
++  useDroppable,
++} from "@dnd-kit/core";
++import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
++import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
++import { CSS } from "@dnd-kit/utilities";
++import { ArrowLeftToLineIcon, ArrowRightToLineIcon, GripVerticalIcon } from "lucide-react";
++import { useId, type ReactNode } from "react";
++import { createPortal } from "react-dom";
++
++import { Button } from "~/components/ui/button";
++import { Switch } from "~/components/ui/switch";
++import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
++import { cn } from "~/lib/utils";
++import { useSortableSensors } from "./ManagedSections";
++import {
++  groupOf,
++  isGroup,
++  PAGE_TITLES,
++  pageLayout,
++  usePageLayout,
++  type BlockId,
++  type GroupId,
++  type RowId,
++} from "./onePageLayout";
++import { SECTION_COLUMN_TITLES, type SectionColumn } from "./sections.logic";
++
++type Dragged =
++  | { type: "block"; id: BlockId }
++  | { type: "row"; id: RowId }
++  /** Where something can land although there is nothing in it. */
++  | { type: "column"; id: SectionColumn }
++  | { type: "group"; id: GroupId };
++
++const read = (item: { data: { current?: unknown } } | null) => (item?.data.current as { item?: Dragged })?.item;
++const modifiers = [restrictToVerticalAxis];
++const measuring = { droppable: { strategy: MeasuringStrategy.Always } };
++
++/** A block lands among blocks and a row among rows; an empty column or group takes one too. */
++const collisionDetection: CollisionDetection = (args) => {
++  const type = read(args.active)?.type;
++  const of = (kind: Dragged["type"]) =>
++    args.droppableContainers.filter((c) => !c.disabled && (c.data.current as { item?: Dragged })?.item?.type === kind);
++  const same = of(type === "block" ? "block" : "row");
++  const hits = pointerWithin({ ...args, droppableContainers: same });
++  if (hits.length) return hits;
++  const around = pointerWithin({ ...args, droppableContainers: of(type === "block" ? "column" : "group") });
++  if (around.length) return around;
++  return closestCenter({ ...args, droppableContainers: same });
++};
++
++/** The page's parts as they are laid out: drag a card or a whole group, or a section within or between groups. */
++export function PageSections({ inWindow }: { inWindow: boolean }) {
++  const layout = usePageLayout();
++  const sensors = useSortableSensors();
++
++  // Crossing into another column or group moves it there as it goes, so that list makes room for it.
++  const onDragOver = ({ active, over }: DragOverEvent) => {
++    const from = read(active);
++    const to = read(over);
++    if (!from || !to || from.id === to.id) return;
++    if (from.type === "block" && inWindow) {
++      const column = to.type === "column" ? to.id : to.type === "block" ? layout.columns[to.id] : null;
++      if (column && column !== layout.columns[from.id])
++        pageLayout.moveBlockToColumn(from.id, column, to.type === "block" ? to.id : undefined);
++    }
++    if (from.type === "row") {
++      const group = to.type === "group" ? to.id : to.type === "row" ? groupOf(layout.rows, to.id) : null;
++      if (group && group !== groupOf(layout.rows, from.id))
++        pageLayout.moveRowToGroup(from.id, group, to.type === "row" ? to.id : undefined);
++    }
++  };
++  const onDragEnd = ({ active, over }: DragEndEvent) => {
++    const from = read(active);
++    const to = read(over);
++    if (!from || !to || from.id === to.id) return;
++    if (from.type === "block" && to.type === "block") pageLayout.moveBlock(from.id, to.id);
++    if (from.type === "row" && to.type === "row") pageLayout.moveRow(from.id, to.id);
++  };
++
++  return (
++    <DndContext
++      sensors={sensors}
++      collisionDetection={collisionDetection}
++      modifiers={modifiers}
++      measuring={measuring}
++      onDragOver={onDragOver}
++      onDragEnd={onDragEnd}
++    >
++      {inWindow ? (
++        (["main", "rail"] as const).map((column) => (
++          <Column key={column} column={column} blocks={layout.blocks.filter((b) => layout.columns[b] === column)} />
++        ))
++      ) : (
++        <Column blocks={layout.blocks} />
++      )}
++      {/* Portaled: the popup's own transform would offset a fixed overlay inside it. */}
++      {createPortal(<Overlay />, document.body)}
++    </DndContext>
++  );
++}
++
++function Overlay() {
++  const item = read(useDndContext().active);
++  return (
++    <DragOverlay dropAnimation={null}>
++      {item ? (
++        <div className="flex h-8 items-center gap-1.5 rounded-md bg-popover pe-2 text-xs shadow-md ring-1 ring-border">
++          <span className="flex size-6 items-center justify-center text-muted-foreground">
++            <GripVerticalIcon className="size-3.5" />
++          </span>
++          <span className={cn(isGroup(item.id) && "font-medium")}>{PAGE_TITLES[item.id as BlockId]}</span>
++          {isGroup(item.id) ? <span className="text-muted-foreground">group</span> : null}
++        </div>
++      ) : null}
++    </DragOverlay>
++  );
++}
++
++function Column({ column, blocks }: { column?: SectionColumn; blocks: BlockId[] }) {
++  const headingId = useId();
++  const { setNodeRef } = useDroppable({
++    id: `column:${column}`,
++    data: { item: { type: "column", id: column } },
++    disabled: !column,
++  });
++  return (
++    <div className="flex flex-col gap-1">
++      <p id={headingId} className="px-1 text-2xs font-medium text-muted-foreground">
++        {column ? SECTION_COLUMN_TITLES[column] : "Sections"}
++      </p>
++      <SortableContext items={blocks.map((b) => `block:${b}`)} strategy={verticalListSortingStrategy}>
++        <ul ref={setNodeRef} aria-labelledby={headingId} className="flex min-h-8 flex-col gap-0.5">
++          {column === "rail" ? null : (
++            <li className="flex h-8 items-center gap-1.5 ps-7.5 pe-1 text-xs text-muted-foreground">
++              <span className="flex-1">Now</span>
++              Always first
++            </li>
++          )}
++          {blocks.map((id) => (
++            <Block key={id} id={id} column={column} />
++          ))}
++          {blocks.length === 0 ? <Empty>Drag a section or group here</Empty> : null}
++        </ul>
++      </SortableContext>
++    </div>
++  );
++}
++
++const Empty = ({ children }: { children: ReactNode }) => (
++  <li className="flex h-8 items-center justify-center rounded-md border border-dashed border-border text-2xs text-muted-foreground">
++    {children}
++  </li>
++);
++
++/** What a sortable item needs, with the other kind of item switched off as a target while one is dragged. */
++function useItem(item: Dragged) {
++  const dragged = read(useDndContext().active);
++  const sortable = useSortable({
++    id: `${item.type}:${item.id}`,
++    data: { item },
++    disabled: { draggable: false, droppable: !!dragged && dragged.type !== item.type },
++  });
++  return { ...sortable, style: { transform: CSS.Translate.toString(sortable.transform), transition: sortable.transition } };
++}
++
++function Grip({ title, item }: { title: string; item: ReturnType<typeof useItem> }) {
++  return (
++    <button
++      type="button"
++      ref={item.setActivatorNodeRef}
++      {...item.attributes}
++      {...item.listeners}
++      aria-label={`Reorder ${title}`}
++      className="flex size-6 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/70 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
++    >
++      <GripVerticalIcon className="size-3.5" />
++    </button>
++  );
++}
++
++function Shown({ id, labelId }: { id: BlockId | RowId; labelId: string }) {
++  const hidden = usePageLayout((s) => s.hidden.includes(id));
++  return (
++    <Switch
++      size="sm"
++      aria-labelledby={labelId}
++      checked={!hidden}
++      onCheckedChange={(shown) => pageLayout.setHidden(id, !shown)}
++    />
++  );
++}
++
++function Block({ id, column }: { id: BlockId; column: SectionColumn | undefined }) {
++  const item = useItem({ type: "block", id });
++  const labelId = useId();
++  const hidden = usePageLayout((s) => s.hidden.includes(id));
++  const title = PAGE_TITLES[id];
++  const moveLabel = column === "main" ? "Move to side column" : "Move to main column";
++  return (
++    <li ref={item.setNodeRef} style={item.style} className={cn("rounded-md bg-popover", item.isDragging && "opacity-40")}>
++      <div className="flex h-8 items-center gap-1.5 pe-1 text-xs">
++        <Grip title={isGroup(id) ? `${title} group` : title} item={item} />
++        <span
++          id={labelId}
++          className={cn("min-w-0 flex-1 truncate", isGroup(id) && "font-medium", hidden && "text-muted-foreground")}
++        >
++          {title}
++        </span>
++        {column ? (
++          <Tooltip>
++            <TooltipTrigger
++              render={
++                <Button
++                  variant="ghost-muted"
++                  size="icon-xs"
++                  aria-label={`${moveLabel}: ${title}`}
++                  onClick={() => pageLayout.moveBlockToColumn(id, column === "main" ? "rail" : "main")}
++                />
++              }
++            >
++              {column === "main" ? <ArrowRightToLineIcon /> : <ArrowLeftToLineIcon />}
++            </TooltipTrigger>
++            <TooltipPopup side="left">{moveLabel}</TooltipPopup>
++          </Tooltip>
++        ) : null}
++        <Shown id={id} labelId={labelId} />
++      </div>
++      {isGroup(id) ? <GroupRows group={id} dimmed={hidden} /> : null}
++    </li>
++  );
++}
++
++function GroupRows({ group, dimmed }: { group: GroupId; dimmed: boolean }) {
++  const rows = usePageLayout((s) => s.rows[group]);
++  const { setNodeRef } = useDroppable({ id: `group:${group}`, data: { item: { type: "group", id: group } } });
++  return (
++    <SortableContext items={rows.map((r) => `row:${r}`)} strategy={verticalListSortingStrategy}>
++      <ul
++        ref={setNodeRef}
++        aria-label={PAGE_TITLES[group]}
++        className={cn("ms-3 flex flex-col border-s border-border/65 ps-2", dimmed && "opacity-50")}
++      >
++        {rows.map((id) => (
++          <Row key={id} id={id} />
++        ))}
++        {rows.length === 0 ? <Empty>Drag a section here</Empty> : null}
++      </ul>
++    </SortableContext>
++  );
++}
++
++function Row({ id }: { id: RowId }) {
++  const item = useItem({ type: "row", id });
++  const labelId = useId();
++  const hidden = usePageLayout((s) => s.hidden.includes(id));
++  return (
++    <li
++      ref={item.setNodeRef}
++      style={item.style}
++      className={cn("flex h-7 items-center gap-1 rounded-md bg-popover pe-1 text-xs", item.isDragging && "opacity-40")}
++    >
++      <Grip title={PAGE_TITLES[id]} item={item} />
++      <span id={labelId} className={cn("min-w-0 flex-1 truncate", hidden && "text-muted-foreground")}>
++        {PAGE_TITLES[id]}
++      </span>
++      <Shown id={id} labelId={labelId} />
++    </li>
++  );
++}
+diff --git a/apps/web/src/components/task/RelationsSection.tsx b/apps/web/src/components/task/RelationsSection.tsx
+index b053d95..9eef69a 100644
+--- a/apps/web/src/components/task/RelationsSection.tsx
++++ b/apps/web/src/components/task/RelationsSection.tsx
+@@ -93,9 +93,9 @@ function RelationGroup({
+         </EditingControls>
+       </div>
+       {relations.length === 0 ? (
+-        <p className="px-1.5 pb-1 text-xs text-muted-foreground">{emptyText}</p>
++        <p data-flush className="px-1.5 pb-1 text-xs text-muted-foreground">{emptyText}</p>
+       ) : (
+-        <ul className="flex flex-col">
++        <ul data-outset className="flex flex-col">
+           {relations.map((relation) => (
+             <RelationRow key={relation.id} relation={relation} onOpen={onOpen} onRemove={onRemove} />
+           ))}
 diff --git a/apps/web/src/components/task/SailFlags.tsx b/apps/web/src/components/task/SailFlags.tsx
-index 5dae956..57c9c4c 100644
+index 5dae956..f7f1520 100644
 --- a/apps/web/src/components/task/SailFlags.tsx
 +++ b/apps/web/src/components/task/SailFlags.tsx
 @@ -12,6 +12,8 @@ import { TriangleAlertIcon } from "lucide-react";
@@ -1737,15 +2101,17 @@ index 5dae956..57c9c4c 100644
  import { useEditPrReviewers, useUpdateTask } from "~/state/mutations";
  import { useBoard, useSettings } from "~/state/queries";
  import { cn } from "~/lib/utils";
-@@ -59,10 +61,33 @@ export function SailFlags({ task }: { task: TaskDetail }) {
+@@ -59,10 +61,34 @@ export function SailFlags({ task }: { task: TaskDetail }) {
    const change = (next: AutomationChange, onError?: () => void) =>
      updateTask({ id: task.id, ...automationUpdate(next, globalReview, task) }, onError ? { onError } : undefined);
    const may = mayState(task, globalReview);
 +  const onePage = useOnePage();
    if (task.manual) return null;
    return (
-     <div className="flex flex-col gap-1 px-1.5 pb-1">
+-    <div className="flex flex-col gap-1 px-1.5 pb-1">
 -      <Row label="Sail may" hint="What Sail and agents may do with this task without a person">
++    <div className={cn("flex flex-col px-1.5 pb-1", !onePage && "gap-1")}>
++      {onePage ? <SubHeading>What Sail may do</SubHeading> : null}
 +      {onePage
 +        ? MAY_FLAGS.map(({ flag, hint }) => (
 +            <Row
@@ -1772,7 +2138,7 @@ index 5dae956..57c9c4c 100644
          <div role="group" aria-label="Sail may" className="flex flex-wrap gap-1.5">
            {MAY_FLAGS.map(({ flag, label, hint }) => (
              <button
-@@ -82,8 +107,8 @@ export function SailFlags({ task }: { task: TaskDetail }) {
+@@ -82,8 +108,9 @@ export function SailFlags({ task }: { task: TaskDetail }) {
              </button>
            ))}
          </div>
@@ -1780,10 +2146,11 @@ index 5dae956..57c9c4c 100644
 -      {task.notMerging ? <NotMergingNote notMerging={task.notMerging} /> : null}
 +      </Row>}
 +      {task.notMerging && !onePage ? <NotMergingNote notMerging={task.notMerging} /> : null}
++      {onePage ? <SubHeading>Who does the work</SubHeading> : null}
        <Row
          label="PR reviewers"
          hint="How many independent reviewers Review PRs runs on this task's pull request, or which models"
-@@ -105,11 +130,12 @@ export function SailFlags({ task }: { task: TaskDetail }) {
+@@ -105,11 +132,12 @@ export function SailFlags({ task }: { task: TaskDetail }) {
  }
  
  /** Why Sail isn't merging its PR, under the chips and in line with them. The server words it (whyNotMerging). */
@@ -1798,11 +2165,16 @@ index 5dae956..57c9c4c 100644
        Not merging yet: {reason}.{orElse ? ` Merge it yourself, or ${orElse}.` : null}
        {link ? (
          <>
-@@ -127,8 +153,39 @@ function NotMergingNote({ notMerging: { reason, setting, orElse } }: { notMergin
+@@ -127,8 +155,44 @@ function NotMergingNote({ notMerging: { reason, setting, orElse } }: { notMergin
    );
  }
  
 -export function Row({ label, hint, children }: { label: string; hint: string; children: ReactNode }) {
++/** One page: names a part of an open section, over its rows. */
++export const SubHeading = ({ children }: { children: ReactNode }) => (
++  <h4 className="pt-4 pb-1 text-xs font-medium text-muted-foreground first:pt-0">{children}</h4>
++);
++
 +export function Row({
 +  label,
 +  hint,
@@ -1821,10 +2193,10 @@ index 5dae956..57c9c4c 100644
 +  const onePage = useOnePage();
 +  if (onePage) {
 +    return (
-+      <div data-row role="group" aria-label={label} aria-describedby={hintId} title={hint} className="py-2.5">
++      <div data-row role="group" aria-label={label} aria-describedby={hintId} title={hint} className="py-1">
 +        <div className="flex min-h-7 min-w-0 items-center justify-between gap-x-4 gap-y-1.5 @max-[330px]:flex-wrap">
 +          <div className="min-w-0 flex-1 space-y-0.5">
-+            <h4 className="text-sm font-medium text-foreground">{label}</h4>
++            <h4 className="text-sm font-normal text-foreground/85">{label}</h4>
 +            {description ? <p className="text-xs leading-normal text-muted-foreground/80">{description}</p> : null}
 +          </div>
 +          <div className="flex min-w-0 max-w-full shrink-0 items-center justify-end gap-2">{children}</div>
@@ -1840,28 +2212,312 @@ index 5dae956..57c9c4c 100644
      // The hint is also the mouse tooltip; describing the group makes it reach keyboard and screen-reader users.
      <div
 diff --git a/apps/web/src/components/task/SectionsMenu.tsx b/apps/web/src/components/task/SectionsMenu.tsx
-index 63fad28..0c1391c 100644
+index 63fad28..fbf0400 100644
 --- a/apps/web/src/components/task/SectionsMenu.tsx
 +++ b/apps/web/src/components/task/SectionsMenu.tsx
-@@ -29,6 +29,7 @@ import { Switch } from "~/components/ui/switch";
+@@ -29,7 +29,10 @@ import { Switch } from "~/components/ui/switch";
  import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
  import { cn } from "~/lib/utils";
  import { useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
 +import { useOnePage } from "~/mock/version";
  import { useSortableSensors } from "./ManagedSections";
++import { pageLayout } from "./onePageLayout";
++import { PageSections } from "./PageSectionsMenu";
  import {
    SECTION_COLUMN_TITLES,
-@@ -70,7 +71,9 @@ const collisionDetection: CollisionDetection = (args) => {
+   isSectionId,
+@@ -70,7 +73,9 @@ const collisionDetection: CollisionDetection = (args) => {
   * window it lists them by column, where they sit there: a row dragged into the other list, or sent there with its
   * move button, changes the section's column. The order within each column is the panel's too.
   */
 -export function SectionsMenu({ layout = "panel" }: { layout?: TaskPanelLayout }) {
 +export function SectionsMenu({ layout: shownIn = "panel" }: { layout?: TaskPanelLayout }) {
-+  // One page has one order: its groups say which column a section is in.
-+  const layout = useOnePage() ? "panel" : shownIn;
++  const onePage = useOnePage();
++  const layout = shownIn;
    const sections = useSectionLayout();
    const move = useTaskPanelPrefs((s) => s.moveSection);
    const moveToColumn = useTaskPanelPrefs((s) => s.moveSectionToColumn);
+@@ -105,7 +110,7 @@ export function SectionsMenu({ layout = "panel" }: { layout?: TaskPanelLayout })
+       </Tooltip>
+       <PopoverPopup align="end" width="sm" padding="compact">
+         <div className="flex flex-col gap-2">
+-          <DndContext
++          {onePage ? <PageSections inWindow={inWindow} /> : <DndContext
+             sensors={sensors}
+             collisionDetection={collisionDetection}
+             modifiers={modifiers}
+@@ -126,7 +131,7 @@ export function SectionsMenu({ layout = "panel" }: { layout?: TaskPanelLayout })
+               </DragOverlay>,
+               document.body,
+             )}
+-          </DndContext>
++          </DndContext>}
+           <SideNavRow />
+           <div className="flex flex-wrap items-center gap-1 border-t border-border/65 pt-2">
+             <Button variant="ghost" size="xs" onClick={() => setAllCollapsed(true)}>
+@@ -147,7 +152,10 @@ export function SectionsMenu({ layout = "panel" }: { layout?: TaskPanelLayout })
+                   ? "Reset: default order and columns, all shown, collapsed when empty"
+                   : "Reset: default order, all shown, collapsed when empty"
+               }
+-              onClick={reset}
++              onClick={() => {
++                reset();
++                pageLayout.reset();
++              }}
+             >
+               <RotateCcwIcon />
+             </Button>
+diff --git a/apps/web/src/components/task/SessionsSection.tsx b/apps/web/src/components/task/SessionsSection.tsx
+index bf8e05d..1e954e5 100644
+--- a/apps/web/src/components/task/SessionsSection.tsx
++++ b/apps/web/src/components/task/SessionsSection.tsx
+@@ -8,7 +8,7 @@ import {
+   taskLabel,
+ } from "@repo/contracts";
+ import { ChevronDownIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
+-import { useState } from "react";
++import { useState, type ComponentProps, type ReactNode } from "react";
+ 
+ import { MachineLabel } from "~/components/sessions/MachineLabel";
+ import { HarnessIcon, SessionMenuItems, T3Icon } from "~/components/sessions/SessionParts";
+@@ -57,6 +57,7 @@ import { PanelLabel } from "./PanelLabel";
+ import { SessionsSummary } from "./SectionSummaries";
+ import { TaskSection } from "./TaskSection";
+ import { useReadOnly } from "~/state/connection";
++import { useOnePage } from "~/mock/version";
+ 
+ /** The task's T3 threads and agent sessions, in a section of their own so Links stays PRs, issues, tickets and URLs. */
+ export function SessionsSection({ task }: { task: TaskDetail }) {
+@@ -90,7 +91,7 @@ export function SessionsSection({ task }: { task: TaskDetail }) {
+     >
+       <div className="flex flex-col gap-0.5">
+         {sessionRows.length === 0 ? (
+-          <p className="px-2.5 py-1 text-xs text-muted-foreground">No coding sessions yet</p>
++          <p data-inset="0" className="px-2.5 py-1 text-xs text-muted-foreground">No coding sessions yet</p>
+         ) : null}
+         {shown.map((row) =>
+           row.kind === "t3_thread" ? (
+@@ -179,6 +180,57 @@ function T3ThreadRow({
+     </span>
+   ) : null;
+   const machineLabel = link.ref.machine ? <MachineLabel name={link.ref.machine.name} /> : null;
++  const menu = (
++    <>
++          {targets.secondary ? (
++            <MenuItem onClick={() => openHref(targets.secondary!.href)}>
++              <ExternalLinkIcon />
++              {targets.secondary.label}
++            </MenuItem>
++          ) : null}
++          <MenuItem onClick={() => copyToClipboard(link.ref.threadId, "thread id")}>
++            <CopyIcon />
++            Copy thread id
++          </MenuItem>
++          {sessions.length > 0 ? (
++            <>
++              <MenuSeparator />
++              <MenuGroup>
++                <MenuGroupLabel>Claude Code sessions</MenuGroupLabel>
++                {sessions.map((session) => (
++                  <FoldedSession
++                    key={session.id}
++                    link={session}
++                    onOpen={(mode) => open(session, mode)}
++                    onRemove={() => onRemoveSession(session.id)}
++                  />
++                ))}
++              </MenuGroup>
++            </>
++          ) : null}
++          <RemoveItem onRemove={onRemove} />
++    </>
++  );
++  const onePage = useOnePage();
++  if (onePage) {
++    return (
++      <PageRow
++        icon={<T3Icon className="size-4" />}
++        name={threadTitle(link) ?? "T3 Code thread"}
++        about={[
++          "T3 Code",
++          link.ref.machine ? `on ${link.ref.machine.name}` : null,
++          multiThread ? threadDetails(snapshot, { showModel: multiThread.showModel }).join(" · ") : null,
++          snapshot?.lastActivityAt ? formatRelativeTimeLabel(snapshot.lastActivityAt) : null,
++        ]}
++        status={status}
++        dimmed={dimmed}
++        control={{ title: targets.primary.label, render: <a {...linkProps(targets.primary.href)} /> }}
++        menuLabel="More thread actions"
++        menu={menu}
++      />
++    );
++  }
+   return (
+     <PanelSplitGroup className={cn(dimmed && "opacity-60 hover:opacity-100 has-[[data-popup-open]]:opacity-100")}>
+       <PanelControl
+@@ -226,35 +278,7 @@ function T3ThreadRow({
+         >
+           <ChevronDownIcon className={PANEL_ICON_CLASS} />
+         </MenuTrigger>
+-        <MenuPopup align="end">
+-          {targets.secondary ? (
+-            <MenuItem onClick={() => openHref(targets.secondary!.href)}>
+-              <ExternalLinkIcon />
+-              {targets.secondary.label}
+-            </MenuItem>
+-          ) : null}
+-          <MenuItem onClick={() => copyToClipboard(link.ref.threadId, "thread id")}>
+-            <CopyIcon />
+-            Copy thread id
+-          </MenuItem>
+-          {sessions.length > 0 ? (
+-            <>
+-              <MenuSeparator />
+-              <MenuGroup>
+-                <MenuGroupLabel>Claude Code sessions</MenuGroupLabel>
+-                {sessions.map((session) => (
+-                  <FoldedSession
+-                    key={session.id}
+-                    link={session}
+-                    onOpen={(mode) => open(session, mode)}
+-                    onRemove={() => onRemoveSession(session.id)}
+-                  />
+-                ))}
+-              </MenuGroup>
+-            </>
+-          ) : null}
+-          <RemoveItem onRemove={onRemove} />
+-        </MenuPopup>
++        <MenuPopup align="end">{menu}</MenuPopup>
+       </Menu>
+     </PanelSplitGroup>
+   );
+@@ -313,6 +337,55 @@ function SessionRow({
+   const readOnly = useReadOnly();
+   // A session on a machine is opened by asking the machine, which resumes it in tmux there.
+   const available = Boolean(link.ref.machine) && !movedFrom;
++  const menu = (
++    <>
++          <SessionMenuItems link={link} includeOpen={false} onOpen={(mode) => open(link, mode)} />
++          <MenuItem onClick={() => copyToClipboard(link.ref.sessionId, "session id")}>
++            <CopyIcon />
++            Copy session id
++          </MenuItem>
++          <MenuItem onClick={() => copyToClipboard(link.ref.cwd, "folder")}>
++            <CopyIcon />
++            Copy folder
++          </MenuItem>
++          <RemoveItem onRemove={onRemove} />
++    </>
++  );
++  const title = movedFrom
++    ? movedFrom
++    : link.ref.machine
++      ? cloudOpenTitle(link.ref.machine.name)
++      : `${CLOUD_RESUME_HINT}.`;
++  const onePage = useOnePage();
++  if (onePage) {
++    return (
++      <PageRow
++        icon={
++          opening ? (
++            <Spinner size="sm" aria-label="Opening" />
++          ) : (
++            <HarnessIcon harness={link.ref.harness} className="size-4" />
++          )
++        }
++        name={name ?? `${harness} session`}
++        about={[
++          harness,
++          link.ref.machine ? `on ${link.ref.machine.name === "This machine" ? "this machine" : link.ref.machine.name}` : movedFrom ? "on this machine" : null,
++          folderName(link.ref.cwd),
++        ]}
++        status={status}
++        dimmed={isSettledSession(link.snapshot)}
++        control={{
++          title,
++          disabled: opening !== null || !available || readOnly,
++          "aria-busy": opening !== null,
++          onClick: () => open(link),
++        }}
++        menuLabel="More session actions"
++        menu={menu}
++      />
++    );
++  }
+   return (
+     <PanelSplitGroup className={cn(isSettledSession(link.snapshot) && "opacity-80 hover:opacity-100")}>
+       <PanelControl
+@@ -355,18 +428,57 @@ function SessionRow({
+         <MenuTrigger render={<PanelControl part="secondary" aria-label="More session actions" />}>
+           <ChevronDownIcon className={PANEL_ICON_CLASS} />
+         </MenuTrigger>
+-        <MenuPopup align="end">
+-          <SessionMenuItems link={link} includeOpen={false} onOpen={(mode) => open(link, mode)} />
+-          <MenuItem onClick={() => copyToClipboard(link.ref.sessionId, "session id")}>
+-            <CopyIcon />
+-            Copy session id
+-          </MenuItem>
+-          <MenuItem onClick={() => copyToClipboard(link.ref.cwd, "folder")}>
+-            <CopyIcon />
+-            Copy folder
+-          </MenuItem>
+-          <RemoveItem onRemove={onRemove} />
+-        </MenuPopup>
++        <MenuPopup align="end">{menu}</MenuPopup>
++      </Menu>
++    </PanelSplitGroup>
++  );
++}
++
++/**
++ * One page: a thread or a session, both alike. Its name over what it is, and its status and menu centred on the two
++ * lines beside them.
++ */
++function PageRow({
++  icon,
++  name,
++  about,
++  status,
++  dimmed,
++  control,
++  menuLabel,
++  menu,
++}: {
++  icon: ReactNode;
++  name: string;
++  about: ReadonlyArray<string | null>;
++  status: { label: string; colorClass: string; dotClass: string } | null;
++  dimmed: boolean;
++  control: ComponentProps<typeof PanelControl>;
++  menuLabel: string;
++  menu: ReactNode;
++}) {
++  return (
++    <PanelSplitGroup className={cn(dimmed && "opacity-70 hover:opacity-100 has-[[data-popup-open]]:opacity-100")}>
++      <PanelControl part="primary" className="h-12 px-1.5" {...control}>
++        <span className="flex size-4 shrink-0 items-center justify-center">{icon}</span>
++        <span className="flex min-w-0 flex-1 flex-col text-start">
++          <span className="truncate leading-5">{name}</span>
++          <span className="truncate text-xs leading-4 font-normal text-muted-foreground">
++            {about.filter(Boolean).join(" · ")}
++          </span>
++        </span>
++        {status ? (
++          <span className={cn("flex shrink-0 items-center gap-1.5 text-xs font-normal", status.colorClass)}>
++            <span aria-hidden className={cn("size-1.5 rounded-full", status.dotClass)} />
++            {status.label}
++          </span>
++        ) : null}
++      </PanelControl>
++      <Menu>
++        <MenuTrigger render={<PanelControl part="secondary" className="h-12" aria-label={menuLabel} />}>
++          <ChevronDownIcon className={PANEL_ICON_CLASS} />
++        </MenuTrigger>
++        <MenuPopup align="end">{menu}</MenuPopup>
+       </Menu>
+     </PanelSplitGroup>
+   );
 diff --git a/apps/web/src/components/task/TargetBranchPicker.tsx b/apps/web/src/components/task/TargetBranchPicker.tsx
 index 88b143c..ab04f20 100644
 --- a/apps/web/src/components/task/TargetBranchPicker.tsx
@@ -1974,8 +2630,40 @@ index 293c8cb..f4b310d 100644
    return (
      <TaskLayoutContext value={{ layout }}>
        <div className="flex size-full">
+diff --git a/apps/web/src/components/task/TaskPanelHeader.tsx b/apps/web/src/components/task/TaskPanelHeader.tsx
+index 807a0fe..51d6ed9 100644
+--- a/apps/web/src/components/task/TaskPanelHeader.tsx
++++ b/apps/web/src/components/task/TaskPanelHeader.tsx
+@@ -13,6 +13,8 @@ import { Separator } from "~/components/ui/separator";
+ import { Spinner } from "~/components/ui/spinner";
+ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+ import { useSetTaskExpanded } from "~/components/board/boardNavigation";
++import { cn } from "~/lib/utils";
++import { useOnePage } from "~/mock/version";
+ import { useUpdateTask } from "~/state/mutations";
+ import { EpicDeliveryButton, OnBranchChip } from "./EpicDelivery";
+ import { EpicRunOnChip, RunOnChip } from "./RunOn";
+@@ -112,6 +114,7 @@ export function TaskPanelHeader({
+   const { mutate: updateTask } = useUpdateTask();
+   const setExpanded = useSetTaskExpanded();
+   const inWindow = layout === "window";
++  const onePage = useOnePage();
+   const expandShortcut = useShortcutLabel("panel.expand");
+   const setStatus = useSetTaskStatus(task, onOpenPlanEditor);
+   const resolution = resolutionLabel(task);
+@@ -122,7 +125,9 @@ export function TaskPanelHeader({
+   return (
+     <header className={inWindow ? WINDOW_TOP_BAR_CLASS : PANEL_TOP_BAR_CLASS}>
+       {inWindow ? null : <ClosePanelButton onClose={onClose} />}
+-      <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{taskLabel(task)}</span>
++      <span className={cn("shrink-0 text-xs text-muted-foreground tabular-nums", onePage ? "ps-1" : "font-mono")}>
++        {taskLabel(task)}
++      </span>
+       {task.movedFrom ? (
+         <Tooltip>
+           <TooltipTrigger render={<span className="min-w-0 truncate text-xs text-muted-foreground" />}>
 diff --git a/apps/web/src/components/task/TaskSection.tsx b/apps/web/src/components/task/TaskSection.tsx
-index 66c3080..1bb0457 100644
+index 66c3080..afba75b 100644
 --- a/apps/web/src/components/task/TaskSection.tsx
 +++ b/apps/web/src/components/task/TaskSection.tsx
 @@ -4,7 +4,8 @@ import { useId, type ReactNode } from "react";
@@ -2002,7 +2690,7 @@ index 66c3080..1bb0457 100644
    return (
      <section
        aria-labelledby={headingId}
-@@ -120,3 +128,117 @@ export function TaskSection({
+@@ -120,3 +128,119 @@ export function TaskSection({
      </section>
    );
  }
@@ -2072,6 +2760,7 @@ index 66c3080..1bb0457 100644
 +      <div
 +        className={cn(
 +          "flex min-w-0 items-center gap-2 px-3 sm:px-4",
++          expanded && "bg-foreground/4",
 +          expanded && actions && "@max-[380px]:flex-wrap @max-[380px]:gap-y-0 @max-[380px]:pb-1",
 +        )}
 +      >
@@ -2085,7 +2774,7 @@ index 66c3080..1bb0457 100644
 +            className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
 +          >
 +            {chevron}
-+            <span className="shrink-0 text-sm font-medium">{title}</span>
++            <span className={cn("shrink-0 text-sm", expanded ? "font-semibold" : "font-medium")}>{title}</span>
 +            {attention ? <AttentionIcon severity={attention.severity} /> : null}
 +            {expanded ? null : (
 +              <span className={cn("min-w-0 truncate text-xs text-muted-foreground", summary ? "sr-only" : null)}>
@@ -2116,35 +2805,55 @@ index 66c3080..1bb0457 100644
 +          <div className="ms-auto flex min-w-0 shrink-0 items-center justify-end gap-1">{actions}</div>
 +        ) : null}
 +      </div>
-+      {expanded ? <div className="px-1.5 pb-3 sm:px-2.5">{children}</div> : null}
++      {/* In line with the title, so what belongs to the section reads as under it. */}
++      {expanded ? <div className="ps-7.5 pe-1.5 pt-2.5 pb-4 sm:ps-8.5 sm:pe-2.5">{children}</div> : null}
 +    </section>
 +  );
 +}
 diff --git a/apps/web/src/components/task/TaskSectionNav.tsx b/apps/web/src/components/task/TaskSectionNav.tsx
-index 587cb03..63d4e36 100644
+index 587cb03..e7c4dc3 100644
 --- a/apps/web/src/components/task/TaskSectionNav.tsx
 +++ b/apps/web/src/components/task/TaskSectionNav.tsx
-@@ -78,6 +78,7 @@ export function TaskSectionNav({
+@@ -30,6 +30,7 @@ import {
+   type NavId,
+   type NavPosition,
+   type SectionId,
++  type SectionLayout,
+ } from "./sections.logic";
+ 
+ const NAV_ICONS: Record<NavId, LucideIcon> = {
+@@ -78,6 +79,7 @@ export function TaskSectionNav({
    twoColumns,
    mainRef,
    railRef,
-+  order,
++  page,
  }: {
    task: TaskDetail;
    exclude: ReadonlyArray<SectionId>;
-@@ -85,8 +86,11 @@ export function TaskSectionNav({
+@@ -85,8 +87,11 @@ export function TaskSectionNav({
    /** The scroll areas of the main column (or the only one) and the side column. */
    mainRef: RefObject<HTMLElement | null>;
    railRef: RefObject<HTMLElement | null>;
-+  /** One page has an order of its own, whatever the saved one. */
-+  order?: SectionId[];
++  /** One page has an order and columns of its own, whatever is saved. */
++  page?: Pick<SectionLayout, "order" | "columns">;
  }) {
 -  const layout = useSectionLayout();
 +  const saved = useSectionLayout();
-+  const layout = order ? { ...saved, order, columns: {} } : saved;
++  const layout = page ? { ...page, hidden: [] } : saved;
    const openForVisit = useTaskPanelPrefs((s) => s.openForVisit);
    const [position, setPosition] = useState<NavPosition>({ main: NAV_TOP, rail: null, column: "main" });
    const spy = { attachKey: twoColumns, threshold: READ_FROM_PX };
+@@ -104,7 +109,9 @@ export function TaskSectionNav({
+       spy,
+     ),
+   };
+-  const entries = navEntries(task, layout, { exclude, twoColumns });
++  const entries = navEntries(task, layout, { exclude, twoColumns }).map((entry) =>
++    page && entry.id === "details" ? { ...entry, title: "Description" } : entry,
++  );
+   const current = currentNavId(position, twoColumns);
+ 
+   // A short panel scrolls the strip: keep the marked entry in view. The strip alone, where scrollIntoView would
 diff --git a/apps/web/src/components/task/TaskTitle.tsx b/apps/web/src/components/task/TaskTitle.tsx
 index cf0473e..4b80bce 100644
 --- a/apps/web/src/components/task/TaskTitle.tsx
@@ -2253,6 +2962,22 @@ index cf0473e..4b80bce 100644
 +    </div>
 +  );
 +}
+diff --git a/apps/web/src/components/task/UsageSection.tsx b/apps/web/src/components/task/UsageSection.tsx
+index 5e35c4d..48876f1 100644
+--- a/apps/web/src/components/task/UsageSection.tsx
++++ b/apps/web/src/components/task/UsageSection.tsx
+@@ -48,9 +48,9 @@ export function UsageSection({ task }: { task: TaskDetail }) {
+   return (
+     <TaskSection title="Usage" summary={summary ? <UsageSummary parts={summary} /> : null}>
+       {!usage ? (
+-        <p className="px-2.5 py-1 text-xs text-muted-foreground">No tokens read yet</p>
++        <p data-inset="0" className="px-2.5 py-1 text-xs text-muted-foreground">No tokens read yet</p>
+       ) : (
+-        <div className="flex flex-col gap-2">
++        <div data-pull className="flex flex-col gap-2">
+           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 px-2.5">
+             <span className="text-lg font-semibold tabular-nums">
+               {formatCost(usage.costUsd, usage.costSource) ?? "No price"}
 diff --git a/apps/web/src/components/task/WhereItsUpTo.tsx b/apps/web/src/components/task/WhereItsUpTo.tsx
 index 0abefb5..1f56fc7 100644
 --- a/apps/web/src/components/task/WhereItsUpTo.tsx
@@ -2275,6 +3000,93 @@ index 0abefb5..1f56fc7 100644
              {text}
            </Markdown>
          </div>
+diff --git a/apps/web/src/components/task/onePageLayout.ts b/apps/web/src/components/task/onePageLayout.ts
+new file mode 100644
+index 0000000..af57954
+--- /dev/null
++++ b/apps/web/src/components/task/onePageLayout.ts
+@@ -0,0 +1,81 @@
++import { create } from "zustand";
++
++import { SECTION_TITLES, type SectionColumn, type SectionId } from "./sections.logic";
++
++/** What the page is made of below Now, top to bottom: two cards, and three groups of folded rows. */
++export type GroupId = "work" | "settings" | "history";
++export type BlockId = "details" | "plan" | GroupId;
++/** A row of a group: a section, or one of the page's own parts. */
++export type RowId = Exclude<SectionId, "labels" | "details" | "plan"> | "shots" | "properties";
++
++export const GROUP_IDS: ReadonlyArray<GroupId> = ["work", "settings", "history"];
++export const isGroup = (id: unknown): id is GroupId => GROUP_IDS.includes(id as GroupId);
++
++export const PAGE_TITLES: Record<BlockId | RowId, string> = {
++  ...SECTION_TITLES,
++  details: "Description",
++  work: "Work",
++  settings: "Settings",
++  history: "History",
++  shots: "Screenshots",
++  properties: "Properties",
++};
++
++export interface PageLayout {
++  /** Every block, as one column shows them. The large window splits the same order over its two columns. */
++  blocks: BlockId[];
++  columns: Record<BlockId, SectionColumn>;
++  rows: Record<GroupId, RowId[]>;
++  hidden: (BlockId | RowId)[];
++}
++
++const DEFAULT: PageLayout = {
++  blocks: ["details", "plan", "work", "settings", "history"],
++  columns: { details: "main", plan: "main", work: "rail", settings: "rail", history: "rail" },
++  rows: {
++    work: ["review", "shots", "sessions", "links", "relations"],
++    settings: ["properties", "sail"],
++    history: ["usage", "logbook"],
++  },
++  hidden: [],
++};
++
++export const usePageLayout = create<PageLayout>()(() => DEFAULT);
++const { getState: get, setState: set } = usePageLayout;
++
++export const groupOf = (rows: PageLayout["rows"], row: RowId) => GROUP_IDS.find((g) => rows[g].includes(row));
++
++/** Moves `id` to where `over` sits, as a sortable list drop does. */
++function moved<T>(list: ReadonlyArray<T>, id: T, over: T): T[] {
++  const to = list.indexOf(over);
++  const next = list.filter((x) => x !== id);
++  next.splice(to, 0, id);
++  return next;
++}
++
++export const pageLayout = {
++  moveBlock: (id: BlockId, over: BlockId) => set({ blocks: moved(get().blocks, id, over) }),
++  /** Puts a block in the large window's other column: at `over`'s place, or last. */
++  moveBlockToColumn: (id: BlockId, column: SectionColumn, over?: BlockId) => {
++    const rest = get().blocks.filter((b) => b !== id);
++    const last = rest.findLastIndex((b) => get().columns[b] === column);
++    rest.splice(over ? rest.indexOf(over) : last < 0 ? rest.length : last + 1, 0, id);
++    set({ blocks: rest, columns: { ...get().columns, [id]: column } });
++  },
++  moveRow: (id: RowId, over: RowId) => {
++    const group = groupOf(get().rows, over);
++    if (group) set({ rows: { ...get().rows, [group]: moved(get().rows[group], id, over) } });
++  },
++  /** Puts a row in another group: at `over`'s place, or last. */
++  moveRowToGroup: (id: RowId, group: GroupId, over?: RowId) => {
++    const rows = { ...get().rows };
++    for (const g of GROUP_IDS) rows[g] = rows[g].filter((r) => r !== id);
++    const at = over ? rows[group].indexOf(over) : -1;
++    rows[group].splice(at < 0 ? rows[group].length : at, 0, id);
++    set({ rows });
++  },
++  setHidden: (id: BlockId | RowId, hidden: boolean) =>
++    set({ hidden: hidden ? [...get().hidden, id] : get().hidden.filter((h) => h !== id) }),
++  showAll: () => set({ hidden: [] }),
++  reset: () => set(DEFAULT),
++};
 diff --git a/apps/web/src/hooks/useTheme.ts b/apps/web/src/hooks/useTheme.ts
 index 420b5ee..edac29d 100644
 --- a/apps/web/src/hooks/useTheme.ts
@@ -2290,10 +3102,10 @@ index 420b5ee..edac29d 100644
 +  if (themeId !== undefined) setThemeId(themeId);
 +};
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index 1b9eba6..d49b0e3 100644
+index 1b9eba6..3eb1b66 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -2101,3 +2101,42 @@ html[data-task-docking] [data-panel-contents] > * {
+@@ -2101,3 +2101,58 @@ html[data-task-docking] [data-panel-contents] > * {
      scale: 0.9;
    }
  }
@@ -2306,8 +3118,24 @@ index 1b9eba6..d49b0e3 100644
 +[data-one-page] .text-\[13px\] {
 +  font-size: 0.875rem;
 +}
-+[data-one-page] [data-row]:not(:not(.contents) > :first-child) {
-+  border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
++/* An open section: what is in it starts in line with its title, whatever room its own rows keep for hovering. */
++[data-one-page] [data-pull] {
++  margin-inline: -0.25rem;
++}
++[data-one-page] [data-inset="1"] {
++  padding: 0.5rem 0.125rem 0;
++}
++[data-one-page] [data-inset="0"] {
++  padding-inline: 0.375rem;
++}
++[data-one-page] [data-flush] {
++  padding-inline: 0;
++}
++[data-one-page] [data-outset] {
++  margin-inline: -0.375rem;
++}
++[data-one-page] [data-after] {
++  padding-bottom: 1rem;
 +}
 +
 +/* A document inside the page: its headings stay below the task's title. */
