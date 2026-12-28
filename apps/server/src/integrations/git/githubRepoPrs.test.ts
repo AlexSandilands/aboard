@@ -285,19 +285,30 @@ describe("mapRepoPr", () => {
     ]);
   });
 
-  it("counts classic branch protection's required checks, so one that never reported fails", () => {
-    const raw = recorded({
-      baseRef: { branchProtectionRule: { requiredStatusCheckContexts: ["test", "deploy-preview"] } },
-    });
-    expect(mapRepoPr(raw, "acme/app", []).checks.missing).toEqual(["deploy-preview"]);
-  });
-
   it("refuses an answer of another shape", () => {
     expect(() => mapRepoPr({ repository: null }, "acme/app", [])).toThrow("unexpected PR shape");
   });
 });
 
 describe("readRepoPr", () => {
+  it("counts the checks rulesets and classic branch protection require, so one that never reported is missing", async () => {
+    const answers: Record<string, unknown> = {
+      "/repos/acme/app/rules/branches/main": [
+        { type: "required_status_checks", parameters: { required_status_checks: [{ context: "test" }] } },
+      ],
+      "/repos/acme/app/branches/main": {
+        protection: { required_status_checks: { contexts: ["test", "deploy-preview"] } },
+      },
+    };
+    const api: GithubApi = {
+      graphql: async () => recorded(),
+      graphqlBatch: () => Promise.reject(new Error("no batch")),
+      rest: async (_at, path) => answers[path],
+    };
+    const pr = await createGithubRepoPrs(api).readRepoPr({ host: "github.com", repo: "acme/app", number: 42 });
+    expect(pr.checks.missing).toEqual(["deploy-preview"]);
+  });
+
   it("fails, rather than judging with no required checks, when the branch's rules can't be read", async () => {
     const api: GithubApi = {
       graphql: async () => recorded(),

@@ -592,7 +592,8 @@ A PR chip's tooltip (`PrStatusChip`) gives the PR's title, its state and checks,
 (`prReviewLine` in `task/links.logic.ts`): "Approved", "Changes requested", or "Needs approval" followed by the
 unresolved review threads that may be holding the approval back (`approvalBlockText` in contracts:
 "Needs approval · 2 unresolved review threads (@coderabbitai) may be holding it back: 1 waiting on a reply, 1 answered
-and waiting on the reviewer"). While the merge waits for a first check it also says until when ("No checks yet, passes at
+and waiting on the reviewer"). When the checks passed and GitHub still blocks the merge for another reason, it says "GitHub
+is blocking the merge" (`mergeBlockedLine`). While the merge waits for a first check it also says until when ("No checks yet, passes at
 16:02"). The chip itself looks the same whatever the review: waiting for an approval is how a PR
 normally ends. The panel's PR row puts the same text in a hint on **Review required**.
 

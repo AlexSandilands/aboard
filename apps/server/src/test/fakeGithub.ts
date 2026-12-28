@@ -11,6 +11,8 @@ import type { TasksService } from "../services/types.ts";
 export interface FakePr extends GraphqlPr {
   /** What the fresh read before a merge reports. */
   mergeStateStatus?: string;
+  /** What the poll reads for `mergeStateStatus`; nothing when unset. */
+  polledMergeState?: string;
   isMergeQueueEnabled?: boolean;
   /** When its base branch was last changed. */
   baseChangedAt?: string;
@@ -53,6 +55,8 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
   const branches = new Map<string, Map<string, string>>();
   /** The default branch's name in every repository, for a test that renames it. */
   const defaults = { branch: "main" };
+  /** The checks each branch requires, by `owner/name@branch`; none when unset. "fail": GitHub can't say. */
+  const requiredChecks = new Map<string, { rulesets?: string[]; classic?: string[] } | "fail">();
   const branchesOf = (repo: string): Map<string, string> => {
     let found = branches.get(repo);
     if (!found) branches.set(repo, (found = new Map([["main", `oid-${repo}-main`]])));
@@ -119,7 +123,8 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
           ? {
               ...pr,
               baseRef: pr.baseDeleted ? null : { id: `REF_${pr.baseRefName}` },
-              mergeStateStatus: undefined,
+              mergeStateStatus: pr.polledMergeState,
+              polledMergeState: undefined,
               isMergeQueueEnabled: undefined,
             }
           : null;
@@ -381,7 +386,29 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
     return { data: { [operation]: { clientMutationId: null } } };
   };
 
+  /** The REST reads of what a branch requires (githubRequiredChecks.ts), or null for any other request. */
+  const branchRules = (url: string): Response | null => {
+    const match = /\/repos\/([^/]+\/[^/]+)\/(rules\/)?branches\/([^/?]+)$/.exec(url);
+    if (!match) return null;
+    const [, repo, rules, encoded] = match;
+    const branch = decodeURIComponent(encoded!);
+    requests.push({ url, operation: rules ? "BranchRules" : "BranchProtection", variables: { repo, branch } });
+    const required = requiredChecks.get(`${repo}@${branch}`) ?? {};
+    if (required === "fail") return Response.json({ message: "Server Error" }, { status: 500 });
+    const list = (names: string[] = []) => names.map((context) => ({ context, integration_id: 1 }));
+    return Response.json(
+      rules
+        ? [
+            { type: "deletion" },
+            { type: "required_status_checks", parameters: { required_status_checks: list(required.rulesets) } },
+          ]
+        : { name: branch, protection: { required_status_checks: { contexts: required.classic ?? [] } } },
+    );
+  };
+
   const fetch: FetchFn = async (url, init) => {
+    const rules = branchRules(url);
+    if (rules) return rules;
     const body = JSON.parse(init?.body as string) as { query: string; variables: Record<string, unknown> };
     const operation = /^(?:query|mutation)\s+(\w+)/.exec(body.query)?.[1] ?? "anonymous";
     requests.push({ url, operation, variables: body.variables });
@@ -413,6 +440,7 @@ export function createFakeGithub(opts: { hosts?: string[] } = {}) {
     mutations,
     branches,
     defaults,
+    requiredChecks,
     fetch,
     runGh,
     /** Somebody else makes the branch just before the next CreateRef, which GitHub then refuses. */

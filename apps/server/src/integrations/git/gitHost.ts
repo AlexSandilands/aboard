@@ -638,7 +638,8 @@ export interface GitHost extends GitHostReads, GitHostCi {
    *
    * Checks: each check is judged by its newest run, as GitHub's merge box does. A run a newer one replaced (a cancelled
    * run, a re-run, a push re-triggering it) must not count, or a PR shows failing checks it no longer has. Only the
-   * checks the base branch requires decide `checks` when any is required; the rest go to `optionalChecks`.
+   * checks the base branch requires decide `checks` when any is required; the rest go to `optionalChecks`. A required check that hasn't reported
+   * yet keeps `checks` pending, also where the host doesn't list it.
    *
    * `noCi` is set only on an open PR without checks, and only when the host is sure none will come: no CI set up in the
    * repository, and none on this read of the head commit. Unsure, or the lookup failed, leaves it out, and the merge

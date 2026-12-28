@@ -2,7 +2,8 @@ import { normalizeLogin, parseReviewMarker, startsWithSailMark, type PrRef } fro
 import { z } from "zod";
 import type { OpenPrListing, PostedComment, RepoPr } from "./gitHost.ts";
 import type { GithubApi, GithubAt } from "./githubApi.ts";
-import { COMPARE_FILE_LIMIT, compareCommits, repoPath } from "./githubCompare.ts";
+import { COMPARE_FILE_LIMIT, compareCommits } from "./githubCompare.ts";
+import { createGithubRequiredChecks, missingChecks, type ReadRequiredChecks } from "./githubRequiredChecks.ts";
 import { hasRepoAccess, isBot, isBotOf, NO_OWN_LOGINS, type OwnLogins } from "./githubSnapshot.ts";
 
 // GitHub's side of Review PRs' other-people's-PRs source (docs/features/sail.md#other-peoples-prs): the open PRs of
@@ -37,7 +38,6 @@ export const REPO_PR_QUERY = `query RepoPullRequest($owner: String!, $name: Stri
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       number url title state isDraft author { login } headRefOid headRefName baseRefName isCrossRepository
-      baseRef { branchProtectionRule { requiredStatusCheckContexts } }
       closingIssuesReferences(first: 10) { nodes { number } }
       files(first: 100) { totalCount nodes { path } }
       commits(last: 100) { nodes { commit { oid committedDate parents { totalCount } } } }
@@ -102,11 +102,6 @@ export const RepoPrData = z.object({
       headRefOid: z.string(),
       headRefName: z.string(),
       baseRefName: z.string(),
-      baseRef: z
-        .object({
-          branchProtectionRule: z.object({ requiredStatusCheckContexts: z.array(z.string()).nullish() }).nullish(),
-        })
-        .nullish(),
       isCrossRepository: z.boolean().nullish(),
       closingIssuesReferences: nodes(z.object({ number: z.number() })).nullish(),
       files: z.object({ totalCount: z.number(), nodes: z.array(z.object({ path: z.string() }).nullable()) }).nullish(),
@@ -221,7 +216,7 @@ function newestRuns(items: readonly CheckItem[]): CheckItem[] {
 }
 
 /**
- * The head's checks: pending, failing and, from the rulesets, required checks that haven't reported. Only the required
+ * The head's checks: pending, failing and, from the branch's rules, required checks that haven't reported. Only the required
  * ones count when the base branch requires any (GitHub's merge box ignores the rest); otherwise every check does.
  */
 export function mapRepoPrChecks(items: readonly CheckItem[], requiredContexts: readonly string[]): RepoPr["checks"] {
@@ -242,8 +237,7 @@ export function mapRepoPrChecks(items: readonly CheckItem[], requiredContexts: r
     else if (!GREEN_RUN.has((c.conclusion ?? "").toUpperCase())) failing.push(checkName(c));
     if (finished && !pending.includes(checkName(c)) && (!latestAt || finished > latestAt)) latestAt = finished;
   }
-  const reported = new Set(runs.map(checkName));
-  const missing = [...requiredNames].filter((name) => !reported.has(name));
+  const missing = missingChecks(requiredNames, runs.map(checkName));
   const unique = (xs: string[]) => [...new Set(xs)].sort();
   return { pending: unique(pending), failing: unique(failing), missing: unique(missing), latestAt };
 }
@@ -310,10 +304,7 @@ export function mapRepoPr(
       committedDate: n.commit.committedDate,
       parents: n.commit.parents.totalCount,
     })),
-    // Required by the rulesets (read by the caller) or by classic branch protection (read here).
-    checks: mapRepoPrChecks(checks, [
-      ...new Set([...requiredContexts, ...(pr.baseRef?.branchProtectionRule?.requiredStatusCheckContexts ?? [])]),
-    ]),
+    checks: mapRepoPrChecks(checks, requiredContexts),
     latestReviews: present(pr.latestReviews?.nodes).map((r) => ({
       author: poster(r.author, r.body),
       state: r.state.toUpperCase(),
@@ -386,18 +377,6 @@ export function mapRepoPr(
   };
 }
 
-const RulesJson = z.array(
-  z
-    .object({
-      type: z.string(),
-      parameters: z
-        .object({ required_status_checks: z.array(z.object({ context: z.string() }).loose()).optional() })
-        .loose()
-        .nullish(),
-    })
-    .loose(),
-);
-
 /** A patch with its hunk headers' line numbers dropped, so the same change on a moved base compares equal. */
 const normalizePatch = (patch: string): string => patch.replace(/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/gm, "@@");
 
@@ -430,26 +409,15 @@ const splitRepo = (repo: string): [string, string] => {
   return [repo.slice(0, slash), repo.slice(slash + 1)];
 };
 
-/** GitHub's reads and writes for other people's PRs, over the API gh's token signs. */
-export function createGithubRepoPrs(api: GithubApi) {
-  /**
-   * The checks the base branch's rulesets require. Anyone who can read the repository can read its rules, so a failure
-   * is GitHub's, not "nothing is required": it is thrown, and the PR is read again on a later pass rather than judged
-   * without them.
-   */
-  const requiredContexts = async (host: string, repo: string, branch: string): Promise<string[]> => {
-    const raw = await api.rest({ host, repo }, `/repos/${repoPath(repo)}/rules/branches/${encodeURIComponent(branch)}`);
-    const rules = RulesJson.safeParse(raw);
-    if (!rules.success) throw new Error("GitHub returned unexpected branch rules");
-    return [
-      ...new Set(
-        rules.data.flatMap((r) =>
-          r.type === "required_status_checks" ? (r.parameters?.required_status_checks ?? []).map((c) => c.context) : [],
-        ),
-      ),
-    ];
-  };
-
+/**
+ * GitHub's reads and writes for other people's PRs, over the API gh's token signs. When what the base branch requires
+ * can't be read, reading a PR throws: it is read again on a later pass rather than judged without it.
+ */
+export function createGithubRepoPrs(
+  api: GithubApi,
+  /** Shared with the poll, so a branch's rules are read once for both. */
+  requiredChecks: ReadRequiredChecks = createGithubRequiredChecks(api),
+) {
   const prNodeId = async (ref: PrRef): Promise<string> => {
     const [owner, name] = splitRepo(ref.repo);
     const parsed = PrId.safeParse(await api.graphql(ref, PR_ID_QUERY, { owner, name, number: ref.number }));
@@ -474,7 +442,7 @@ export function createGithubRepoPrs(api: GithubApi) {
       const raw = await api.graphql(ref, REPO_PR_QUERY, { owner, name, number: ref.number });
       const base = RepoPrData.safeParse(raw);
       const branch = base.success ? base.data.repository.pullRequest.baseRefName : null;
-      const required = branch ? await requiredContexts(ref.host, ref.repo, branch) : [];
+      const required = branch ? await requiredChecks(ref.host, ref.repo, branch) : [];
       return mapRepoPr(raw, ref.repo, required, own);
     },
 
