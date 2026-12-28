@@ -9,6 +9,18 @@ import {
   type SetupState,
 } from "@repo/contracts";
 
+type EndProject = Pick<Project, "title" | "repository" | "onMachine">;
+
+/** Whether the project has a git host's repository, which pull requests need. */
+const hosted = (p: EndProject): boolean => p.repository !== null || Boolean(p.onMachine?.remote);
+
+/**
+ * The first project that is only a folder on a machine. It may still be a git repository, with no address the board can
+ * go by, so its machine is asked.
+ */
+export const folderToAsk = <P extends EndProject>(projects: readonly P[]): P | undefined =>
+  projects.find((p) => !hosted(p));
+
 export interface EndFacts {
   path: SetupPath | null;
   agents: SetupState;
@@ -16,7 +28,9 @@ export interface EndFacts {
   /** The agent to paste to, by name; null where several or none are connected. */
   agent: string | null;
   /** The board's projects, General left out. */
-  projects: ReadonlyArray<Pick<Project, "title" | "repository">>;
+  projects: ReadonlyArray<EndProject>;
+  /** Whether `folderToAsk`'s folder is in a git repository, as its machine says; null while that isn't known. */
+  folderInGit: boolean | null;
   /** The keys of the automations that are on, for all projects. */
   on: readonly string[];
   atOnce: number;
@@ -35,13 +49,13 @@ export interface EndWords {
 export function endWords(facts: EndFacts): EndWords {
   const { path, projects, on, atOnce } = facts;
   const sail = path === "sail";
-  // Without git, Sail works in the folder itself, one task at a time, and there is no pull request.
-  const plain = projects.filter((p) => p.repository === null);
-  const allPlain = projects.length > 0 && plain.length === projects.length;
+  const anyHosted = projects.some(hosted);
+  // Without git, Sail works in the folder itself, one task at a time. Said only of a folder known to have none.
+  const plain = facts.folderInGit === false ? folderToAsk(projects) : undefined;
   // The one to start in: with a repository, as that shows all there is.
-  const first = (projects.find((p) => p.repository !== null) ?? projects[0])?.title;
+  const first = (projects.find(hosted) ?? projects[0])?.title;
   const starts = on.includes(SAIL_START_PLANNED);
-  const prs = !allPlain && facts.github !== "missing";
+  const prs = (anyHosted || projects.length === 0) && facts.github !== "missing";
   const connected = facts.agents !== "missing";
   const agent = facts.agent ?? "your agent";
   const place = projects.length > 1 ? `a project, such as ${first}` : first;
@@ -77,10 +91,12 @@ export function endWords(facts: EndFacts): EndWords {
     }
     if (!first) return "Sail starts it once you've added its project.";
     if (facts.paused) return "Sail is paused, so it starts the task once you resume it.";
-    if (allPlain) {
+    if (plain && projects.length === 1) {
       return `Sail starts it within a minute. It does one task at a time in ${first}, as that has no git repository.`;
     }
-    const only = plain[0] ? `, but only one in ${plain[0].title}, as that has no git repository` : "";
+    // Known of the one asked, so a number would promise too much while it is the only kind there is.
+    if (!anyHosted && facts.folderInGit === null) return "Sail starts it within a minute.";
+    const only = plain ? `, but only one in ${plain.title}, as that has no git repository` : "";
     return `Sail starts it within a minute. It has up to ${atOnce} ${atOnce === 1 ? "agent" : "agents"} going at once${only}.`;
   }
 }

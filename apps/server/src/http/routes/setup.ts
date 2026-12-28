@@ -9,6 +9,11 @@ export function registerSetupRoutes(app: Hono, ctx: AppContext): void {
   if (ctx.config.role !== "cortex") return;
   app.get(
     SETUP_PATH,
-    handle((c) => c.json(setupStatus(ctx))),
+    handle((c) => {
+      const status = setupStatus(ctx);
+      // `gh` is signed in at a terminal, which nothing tells of: the answer that changes goes to the open pages.
+      if (status.github !== "done") ctx.integrations.lookAgainAtGh();
+      return c.json(status);
+    }),
   );
 }

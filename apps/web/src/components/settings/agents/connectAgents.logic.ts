@@ -162,9 +162,25 @@ export const switchedOn = (current: readonly ProviderSetting[], ids: readonly Pr
     [...current],
   );
 
+/** Why a machine can't be asked to connect an app now; null when it can. */
+export const cantAsk = (s: Standing, needsUpdate: (machineId: string) => boolean): string | null =>
+  s.blocked ?? (needsUpdate(s.machine.id) ? `${s.machine.name} needs an update first` : null);
+
+const wantsConnecting = (s: Standing) => s.access!.state === "failed" || s.access!.state === "not-connected";
+
 /** Where an app that is switched on still has to be connected by hand: it failed there, or was taken out. */
 export const toConnect = (list: readonly Standing[], needsUpdate: (machineId: string) => boolean): string[] =>
   having(list)
-    .filter((s) => s.access!.state === "failed" || s.access!.state === "not-connected")
-    .filter((s) => s.machine.connection === "connected" && !needsUpdate(s.machine.id))
+    .filter((s) => wantsConnecting(s) && cantAsk(s, needsUpdate) === null)
     .map((s) => s.machine.id);
+
+/**
+ * Why connecting an app that was found would do nothing now, on any machine that has it; null when it would do
+ * something. The board may be in its config already, where switching it on is all there is to do.
+ */
+export function outOfReach(list: readonly Standing[], needsUpdate: (machineId: string) => boolean): string | null {
+  const there = having(list);
+  const reasons = there.filter(wantsConnecting).map((s) => cantAsk(s, needsUpdate));
+  if (reasons.length < there.length || reasons.includes(null)) return null;
+  return reasons[0] ?? null;
+}

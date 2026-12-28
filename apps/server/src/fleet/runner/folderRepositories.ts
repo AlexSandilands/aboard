@@ -57,7 +57,7 @@ async function readEntry(folder: string): Promise<{ git: boolean; repository: st
 }
 
 /** Whether a folder is in a repository, by its own `.git` or that of a folder above it. */
-function insideRepository(folder: string): boolean {
+export function insideRepository(folder: string): boolean {
   for (let at = folder; ; at = dirname(at)) {
     if (existsSync(join(at, ".git"))) return true;
     if (dirname(at) === at) return false;

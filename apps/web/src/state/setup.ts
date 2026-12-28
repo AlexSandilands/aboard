@@ -6,8 +6,9 @@ import { queryKeys } from "./queryKeys";
 
 /**
  * What of the setup guide is there already (docs/features/setup-guide.md), on a device that can manage Cortex; undefined
- * anywhere else. No event says that `gh` was signed in, which happens at a terminal, or that a new backup came, so
- * coming back to the window reads it again. The server answers from what it holds.
+ * anywhere else. Nothing tells of a `gh` signed in at a terminal, or of a new backup, so coming back to the window reads it
+ * again. The server answers from what it holds; while GitHub is missing it looks at `gh` too, and says so
+ * (`integrations.changed`) when that changed something.
  */
 export function useSetupStatus(): SetupStatus | undefined {
   const manages = useCanManage() === true;

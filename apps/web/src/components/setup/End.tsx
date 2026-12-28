@@ -7,8 +7,8 @@ import { useStandings } from "~/components/settings/agents/useStandings";
 import { CommandSnippet, SettingsGroup, SettingsRow, StatusDot } from "~/components/settings/shell/settingsLayout";
 import { Button } from "~/components/ui/button";
 import { useSetSailPaused } from "~/state/mutations";
-import { useBoard, useSailOverview, useSailStatus } from "~/state/queries";
-import { endWords } from "./end.logic";
+import { useBoard, useMachineFsBrowse, useSailOverview, useSailStatus } from "~/state/queries";
+import { endWords, folderToAsk } from "./end.logic";
 import { ScreenTitle } from "./Frame";
 import { useGuide } from "./guide";
 import { notSetUp, SETUP_ITEMS } from "./setup.logic";
@@ -23,12 +23,17 @@ export function End() {
   const standings = useStandings();
   const agent = AGENT_APPS.find((id) => standings.of(id).some((s) => s.access?.state === "connected"));
   const skipped = status ? notSetUp(steps, status) : [];
+  const projects = board?.projects.filter((p) => p.id !== board.generalProjectId) ?? [];
+  // Only Sail's end speaks of it.
+  const asked = path === "sail" ? folderToAsk(projects)?.onMachine : null;
+  const folder = useMachineFsBrowse(asked?.machineId ?? null, asked?.folder ?? "", Boolean(asked)).data;
   const words = endWords({
     path,
     agents: status?.agents ?? "unknown",
     github: status?.github ?? "unknown",
     agent: agent ? PROVIDERS[agent].label : null,
-    projects: board?.projects.filter((p) => p.id !== board.generalProjectId) ?? [],
+    projects,
+    folderInGit: folder?.git ?? null,
     on: items.flatMap(({ automation, entry }) => (entry.mode === "on" ? [automation.key] : [])),
     atOnce: overview?.engine.maxConcurrent ?? 1,
     paused,

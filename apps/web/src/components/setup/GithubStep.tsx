@@ -1,6 +1,5 @@
 // The setup guide's GitHub step, with the parts of Settings › Source control & issues: this computer's gh, or the server's own
 // GitHub App where there is no gh, as in the cloud.
-import { FROM_SETUP } from "@repo/contracts";
 import { useState } from "react";
 import { Callout } from "~/components/settings/fleet/parts";
 import { ghInUse, githubSetUp, installedOnText } from "~/components/settings/githubApp.logic";
@@ -12,7 +11,7 @@ import { useGuide } from "./guide";
 import { githubNote } from "./github.logic";
 
 export function GithubStep() {
-  const { path } = useGuide();
+  const { path, from } = useGuide();
   const github = useGithubStatus();
   const [outcome] = useGithubOutcome();
   const [checked, setChecked] = useState(false);
@@ -58,7 +57,7 @@ export function GithubStep() {
                 node: (
                   <ConnectGithubButton
                     label={app?.state === "unreadable" ? "Connect again" : "Connect GitHub"}
-                    from={FROM_SETUP}
+                    setup={from}
                     size="default"
                   />
                 ),

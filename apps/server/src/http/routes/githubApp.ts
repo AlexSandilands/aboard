@@ -1,12 +1,11 @@
 import {
   BRAND,
-  FROM_SETUP,
   GITHUB_APP_CONNECT_PATH,
   GITHUB_APP_PATH,
   type GithubAppOutcome,
   type GithubStatus,
-  SETUP_GITHUB_PAGE,
   escapeHtml,
+  setupGithubPage,
 } from "@repo/contracts";
 import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
@@ -40,7 +39,6 @@ export function registerGithubAppRoutes(app: Hono, { config, integrations, serve
   // GitHub's return is to the server's address with no board in it, so Settings is the default board's. The connection
   // is every board's anyway.
   const settingsPage = (query = "") => `${origin()}/settings/source-control${query}#integrations.github`;
-  const setupPage = () => `${server?.pagePath() ?? ""}${SETUP_GITHUB_PAGE}`;
   /** Where the browser lands with what happened: the page that connecting started from. */
   const landing = (outcome: GithubAppOutcome) => {
     const back = githubApp.back(outcome === "installed");
@@ -96,13 +94,14 @@ export function registerGithubAppRoutes(app: Hono, { config, integrations, serve
   // Each time it is opened is a new start, whose state takes the place of the one before: it is never kept (page sends
   // no-store), and lapses after ten minutes.
   app.get(GITHUB_APP_CONNECT_PATH, (c) => {
-    const setup = c.req.query("from") === FROM_SETUP;
+    const step = setupGithubPage({ from: c.req.query("from"), via: c.req.queries("via") });
+    const setup = step === null ? undefined : `${server?.pagePath() ?? ""}${step}`;
     const back = setup
-      ? `<a class="button" href="${escapeHtml(`${origin()}${setupPage()}`)}">Back to setup</a>`
+      ? `<a class="button" href="${escapeHtml(`${origin()}${setup}`)}">Back to setup</a>`
       : `<a class="button" href="${escapeHtml(settingsPage())}">Back to Settings</a>`;
     const refused = server?.readOnly() ?? null;
     if (refused) return page(c, 409, "GitHub can't be connected here", refused, back);
-    const { action, manifest } = githubApp.start(origin(), setup ? setupPage() : undefined);
+    const { action, manifest } = githubApp.start(origin(), setup);
     return page(
       c,
       200,

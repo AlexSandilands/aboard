@@ -1,6 +1,6 @@
 import type { Machine, MachineProviders, ProviderBoardAccess, ProviderPlaces } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { added, agentOf, machineWords, nothingElse, switchedOn, toConnect } from "./connectAgents.logic";
+import { added, agentOf, machineWords, nothingElse, outOfReach, switchedOn, toConnect } from "./connectAgents.logic";
 import type { Standing } from "./providersPage.logic";
 
 const machine = (name: string, over: Partial<Machine> = {}): Machine =>
@@ -153,7 +153,18 @@ it("switches several on, and keeps what they had", () => {
 });
 
 it("connects by hand where it failed and can be asked", () => {
-  const away = at("away", "failed", { machine: machine("away", { connection: "unreachable" }) });
+  const away = at("away", "failed", { blocked: "away isn't connected" });
   expect(toConnect([at("desk", "failed"), at("laptop", "connected"), away], upToDate)).toEqual(["desk"]);
   expect(toConnect([at("desk", "failed")], () => true)).toEqual([]);
+});
+
+it("says why an agent can't be connected where no machine that has it can be asked", () => {
+  const away = at("away", "not-connected", { blocked: "away isn't connected" });
+  const none = at("spare", "absent", NOT_THERE);
+  expect(outOfReach([away, none], upToDate)).toBe("away isn't connected");
+  expect(outOfReach([at("desk", "failed")], () => true)).toBe("desk needs an update first");
+  // One that can is enough, and so is one with the board in its config, which only has to be switched on.
+  expect(outOfReach([away, at("desk", "not-connected")], upToDate)).toBeNull();
+  expect(outOfReach([away, at("desk", "connected")], upToDate)).toBeNull();
+  expect(outOfReach([none], upToDate)).toBeNull();
 });

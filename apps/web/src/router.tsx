@@ -7,7 +7,7 @@ import {
   redirect,
   type ParsedLocation,
 } from "@tanstack/react-router";
-import { BoardFilterParams, SAIL_ALL_RUNS, type TaskDetail } from "@repo/contracts";
+import { BoardFilterParams, SAIL_ALL_RUNS, SetupFrom, type TaskDetail } from "@repo/contracts";
 import { z } from "zod";
 import { resolveTaskNumber } from "./components/board/taskNumberLink.logic.ts";
 import { RunHistorySearch } from "./components/sail/runHistory.logic.ts";
@@ -190,10 +190,7 @@ const statsRoute = createRoute({
  */
 const SetupSearch = z.object({
   step: z.custom<GuidePlace>(isGuidePlace).optional().catch(undefined),
-  from: z
-    .array(z.enum(["settings", "end", "sail"]))
-    .optional()
-    .catch(undefined),
+  from: z.array(SetupFrom).optional().catch(undefined),
 });
 
 const setupRoute = createRoute({

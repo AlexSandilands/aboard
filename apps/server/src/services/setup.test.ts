@@ -8,7 +8,7 @@ import {
   type MachineDescriptor,
   type SetupStatus,
 } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { GhError, type RunGh } from "../integrations/git/gh.ts";
 import { backupServer, contextOf, endBackups, REPO } from "../test/backups.ts";
 import { boardsServer } from "../test/boards.ts";
@@ -61,6 +61,7 @@ const use = (h: Harness, provider: AgentHarness) =>
   h.services.settings.update({ providers: [{ id: provider, enabled: true, cliPath: null }] });
 
 afterEach(endBackups);
+afterEach(() => vi.useRealTimers());
 
 describe("what is set up", () => {
   it("has nothing on a cloud Cortex that just started, and doesn't know of a backup it has none of", async () => {
@@ -85,6 +86,11 @@ describe("what is set up", () => {
       const h = createTestHarness();
       use(h, "codex");
       join(h);
+      expect((await read(h)).agents).toBe("unknown");
+      // Nor while it couldn't read them.
+      const [machine] = h.services.fleet.list();
+      const failed = { ok: false as const, readAt: new Date().toISOString(), error: "claude --version timed out" };
+      h.services.fleet.storeReport(machine!.id, { providers: failed });
       expect((await read(h)).agents).toBe("unknown");
       // Another that has none of them doesn't settle it, one with a connected one does.
       join(h, { codex: false });
@@ -122,6 +128,41 @@ describe("what is set up", () => {
     expect(await answers(createFakeGithub().runGh)).toEqual(["unknown", "done"]);
     const none: RunGh = () => Promise.reject(new GhError("no gh", true));
     expect(await answers(none)).toEqual(["unknown", "missing"]);
+  });
+
+  it("looks at a gh that isn't signed in again, and tells the open pages once it is", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const signedIn = createFakeGithub().runGh;
+    let runGh: RunGh = () => Promise.reject(new GhError("no gh", true));
+    let calls = 0;
+    const h = createTestHarness({
+      ...OWN_COMPUTER,
+      integrations: {
+        runGh: (...args) => {
+          calls++;
+          return runGh(...args);
+        },
+      },
+    });
+    const github = async () => ((await (await h.request(SETUP_PATH)).json()) as SetupStatus).github;
+    const told = () => h.events.filter((e) => e.type === "integrations.changed").length;
+    await h.integrations.checkGh();
+    expect(await github()).toBe("missing");
+    runGh = signedIn;
+    // Just looked at, as every open page asks.
+    const before = calls;
+    expect(await github()).toBe("missing");
+    expect([calls, told()]).toEqual([before, 0]);
+
+    vi.setSystemTime(Date.now() + 6_000);
+    expect(await github()).toBe("missing");
+    await vi.waitFor(() => expect(told()).toBe(1));
+    expect(await github()).toBe("done");
+    // Once it is reached there is nothing to look for.
+    vi.setSystemTime(Date.now() + 6_000);
+    const after = calls;
+    await github();
+    expect([calls, told()]).toEqual([after, 1]);
   });
 
   it("counts a project of any board, but not General or an archived one", async () => {

@@ -41,7 +41,7 @@ Most settings, Sail and the skills are shared by every board of the server, so a
 
 What is [set up](setup-guide.md#what-counts-as-set-up) (`/api/setup`) is refetched by the events of projects, machines,
 their providers, devices, integrations, boards and Sail, except a `fleet.changed` with `onlyShown`. Nothing says that `gh`
-was signed in, so coming back to the window reads it again too.
+was signed in, so coming back to the window reads it again too, which has the server look at `gh` while GitHub isn't reached.
 
 A task that runs on a connected machine changes on the board like any other: an agent there calls the board through
 its runner ([Fleet](fleet.md#tasks-on-a-machine-of-cortex)), so those changes reach browsers as the same

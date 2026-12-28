@@ -1503,6 +1503,8 @@ export const FsBrowseResult = z.object({
    * top of a main checkout. Null for any other folder; left out by a machine from before it was read.
    */
   repository: z.string().nullable().optional(),
+  /** The folder itself is in a git repository; left out by a machine from before it was read. */
+  git: z.boolean().optional(),
 });
 export type FsBrowseResult = z.infer<typeof FsBrowseResult>;
 

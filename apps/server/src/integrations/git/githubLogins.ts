@@ -6,7 +6,7 @@ import { createGhTokens, ghRefused, type GithubApiLogin } from "./githubApi.ts";
 import { githubAppLogin, type GithubApp } from "./githubApp.ts";
 import { createGithubRateLimits, type GithubRateLimits } from "./githubRateLimits.ts";
 import { NO_OWN_LOGINS, type OwnLogins } from "./githubSnapshot.ts";
-import { createGhStatus, type GhStatus } from "./githubStatus.ts";
+import { createGhStatus, GH_LOOK_AGAIN_MS, type GhStatus } from "./githubStatus.ts";
 
 // Whose login GitHub is reached with (ADR 0049): the token `gh` holds on this computer (ADR 0006), or the server's own
 // GitHub App (ADR 0034). A Cortex on the user's computer has both and may change between them while it runs, so nothing
@@ -92,6 +92,8 @@ export interface GithubLogins {
   inUse: () => GithubLogin;
   /** Who this computer's `gh` is signed in as, read while an app is in use too; null where the server has no `gh`. */
   gh: GhStatus | null;
+  /** Reads that `gh` again, unless it was just read; whether it now says something else of being signed in. */
+  lookAgain: () => Promise<boolean>;
 }
 
 /** What a runner, or a Cortex on the user's own computer, reads of the `gh` there; null anywhere else, where none is run. */
@@ -115,6 +117,12 @@ export function createGithubLogins(deps: {
   const runGh = deps.runGh ?? defaultRunGh;
   return {
     gh,
+    lookAgain: async () => {
+      if (!gh) return false;
+      const said = ({ authenticated, error }: GitHostStatus) => JSON.stringify([authenticated, error]);
+      const before = said(gh.current());
+      return said(await gh.ensure(GH_LOOK_AGAIN_MS)) !== before;
+    },
     inUse: madeFor(
       () => {
         // Another app has another bot. One that can't be read has none, and is as good as disconnected.

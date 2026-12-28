@@ -1,9 +1,9 @@
 // The setup guide (docs/features/setup-guide.md): a window over the board, one screen at a time. A script of its own.
-import type { AppSettings, SetupStatus } from "@repo/contracts";
+import type { AppSettings, SetupFrom, SetupStatus } from "@repo/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AppRouteModal, closeAppWindow } from "~/components/layout/AppRouteModal";
 import { OfflineBanner } from "~/components/layout/OfflineBanner";
 import { ArchivedBanner } from "~/components/boards/ArchivedBanner";
@@ -24,7 +24,6 @@ import { type Guide, GuideContext, useGuide } from "./guide";
 import { ProjectsStep } from "./ProjectsStep";
 import { SailStep } from "./SailStep";
 import {
-  type GuideFrom,
   type GuidePlace,
   type GuideStep,
   nextPlace,
@@ -44,19 +43,20 @@ const SCREENS: Record<GuidePlace, () => ReactNode> = {
   end: End,
 };
 
-const NOWHERE: readonly GuideFrom[] = [];
+const NOWHERE: readonly SetupFrom[] = [];
 const selectPath = (settings: AppSettings) => settings.setupGuide.path;
 const selectOpened = (settings: AppSettings) => settings.setupGuide.opened;
 
 /** Route component for `/setup`. */
 export function GuideWindow() {
   const at: GuidePlace = useSearch({ strict: false, select: (s) => s.step }) ?? "choose";
-  const from = (useSearch({ strict: false, select: (s) => s.from }) as GuideFrom[] | undefined) ?? NOWHERE;
+  const from = (useSearch({ strict: false, select: (s) => s.from }) as SetupFrom[] | undefined) ?? NOWHERE;
   const queryClient = useQueryClient();
   const open = useOpenGuide();
   const openSettings = useOpenSettings();
   const leaveWindow = useLeaveWindow();
   const save = useSaveGuide();
+  const saveQuietly = useSaveGuide({ quiet: true });
   const path = useSettingsSelect(selectPath);
   const opened = useSettingsSelect(selectOpened);
   const status = useSetupStatus();
@@ -68,10 +68,14 @@ export function GuideWindow() {
   const steps = stepsOf(path ?? null, status, withGithub);
   const takesChanges = manages === "yes" && !archived;
 
-  // Opened in any way, it needn't open by itself any more.
+  // Opened in any way, it needn't open by itself any more. Tried once: a refused save puts `opened` back to false, which
+  // would send it again without end. Nobody asked for it, so nobody is told either.
+  const triedOpened = useRef(false);
   useEffect(() => {
-    if (takesChanges && opened === false) save({ opened: true });
-  }, [takesChanges, opened, save]);
+    if (!takesChanges || opened !== false || triedOpened.current) return;
+    triedOpened.current = true;
+    saveQuietly({ opened: true });
+  }, [takesChanges, opened, saveQuietly]);
 
   const settingsPage = from[0] === "settings" && at !== "choose" && at !== "end" ? (from[1] ?? at) : null;
   const toSettings = (step: GuideStep) => openSettings(SETUP_ITEMS[step].page);

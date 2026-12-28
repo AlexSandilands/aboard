@@ -1,4 +1,4 @@
-import type { AppSettings, SetupGuide, SetupItem, SetupStatus } from "@repo/contracts";
+import type { AppSettings, SetupFrom, SetupGuide, SetupItem, SetupStatus } from "@repo/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
 import { useConnection } from "~/state/connection";
@@ -6,7 +6,7 @@ import { useUpdateSettings } from "~/state/mutations";
 import { useCanManage, useSettingsSelect } from "~/state/queries";
 import { useSetupStatus } from "~/state/setup";
 import type { SettingsPageId } from "~/components/settings/shell/settingsNav.logic";
-import { type GuideFrom, type GuidePlace, missingItems, resumeAt, SETUP_ITEM_IDS, SETUP_ITEMS } from "./setup.logic";
+import { type GuidePlace, missingItems, resumeAt, SETUP_ITEM_IDS, SETUP_ITEMS } from "./setup.logic";
 
 const selectGuide = (settings: AppSettings) => settings.setupGuide;
 
@@ -44,7 +44,7 @@ export function useNotSetUpPages(): ReadonlySet<SettingsPageId> {
 export function useOpenGuide() {
   const navigate = useNavigate();
   return useCallback(
-    (place: GuidePlace, from: readonly GuideFrom[] = []) =>
+    (place: GuidePlace, from: readonly SetupFrom[] = []) =>
       navigate({
         to: "/setup",
         search: {
@@ -62,9 +62,9 @@ export function useResumeGuide() {
   return useCallback(({ guide, status }: Setup) => open(resumeAt(guide.path, status)), [open]);
 }
 
-/** Saves what the user said to the guide. */
-export function useSaveGuide() {
-  const { mutate } = useUpdateSettings("Couldn't save the setup guide");
+/** Saves what the user said to the guide. `quiet`: a failure is not said, for what they didn't ask for. */
+export function useSaveGuide({ quiet = false } = {}) {
+  const { mutate } = useUpdateSettings(quiet ? null : "Couldn't save the setup guide");
   return useCallback((setupGuide: Partial<SetupGuide>) => mutate({ setupGuide }), [mutate]);
 }
 

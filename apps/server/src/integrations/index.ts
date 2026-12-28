@@ -1191,6 +1191,15 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     gitHostStatuses: () => hosts.statuses(),
     githubApp,
     checkGh: async () => (await githubLogins?.gh?.check()) ?? null,
+    lookAgainAtGh: () => {
+      if (!githubLogins?.gh) return;
+      track("a look at gh", async () => {
+        if (!(await githubLogins.lookAgain())) return;
+        deps.bus.publish({ type: "integrations.changed", t3: t3.status() });
+      }).catch((error: unknown) => {
+        (overrides.log ?? console).warn(`[github] couldn't look at gh again: ${messageOf(error)}`);
+      });
+    },
     reachesRepository: (address) => {
       const at = repositoryAt(address);
       return at !== null && (hosts.forHost(at.host)?.reaches(at.host) ?? false);

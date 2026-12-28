@@ -1,5 +1,5 @@
 // How the server reaches GitHub, as Settings › Source control & issues and the setup guide's GitHub step both show it.
-import { type FROM_SETUP, GITHUB_APP_CONNECT_PATH, type GitHostStatus } from "@repo/contracts";
+import { connectFromSetup, GITHUB_APP_CONNECT_PATH, type GitHostStatus, type SetupFrom } from "@repo/contracts";
 import { useEffect, useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -67,20 +67,20 @@ export function GhRows({ gh, orApp = true }: { gh: GitHostStatus; orApp?: boolea
   );
 }
 
-/** To the page that makes the server's own app on GitHub. Started from the setup guide (`from`), GitHub's return goes there. */
+/** To the page that makes the server's own app on GitHub. `setup`: where the setup guide's step it is on was opened from; GitHub's return goes there. */
 export function ConnectGithubButton({
   label,
-  from,
+  setup,
   variant = "default",
   size = "sm",
 }: {
   label: string;
-  from?: typeof FROM_SETUP;
+  setup?: readonly SetupFrom[];
   variant?: "default" | "outline";
   size?: "sm" | "default";
 }) {
   const offline = useOffline();
-  const path = from ? `${GITHUB_APP_CONNECT_PATH}?from=${from}` : GITHUB_APP_CONNECT_PATH;
+  const path = setup ? connectFromSetup(setup) : GITHUB_APP_CONNECT_PATH;
   return (
     <Button
       size={size}

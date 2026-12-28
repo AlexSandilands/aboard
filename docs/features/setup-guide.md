@@ -20,10 +20,12 @@ The first question is **Who starts your agents?** The answer, `path`, decides th
 - **What is there already isn't asked.** The guide goes from one step that isn't done to the next (`nextPlace`). GitHub
   isn't even counted as a step where it was connected before the guide got there.
 - **The end** gives the first prompt to paste, says what happens then, and lists what was skipped, each with **Set up**.
-  It promises only what is switched on and there (`end.logic.ts`): nothing about pull requests for a folder without git,
-  and it says so when Sail is paused.
+  It promises only what is switched on and there (`end.logic.ts`): nothing about pull requests for a project with no
+  repository on a git host, and it says so when Sail is paused. That a folder has no git, where Sail does one task at a time,
+  is said only once its machine said so: a repository without an `origin` has no address on the board either.
 - **One step on its own.** Opened from Settings, from the end or from the warning on Sail's step, a step goes back to where
-  it was opened. `?step=` and `?from=` in the address say where the guide is, so the browser's Back works too.
+  it was opened. `?step=` and `?from=` in the address say where the guide is, so the browser's Back works too, and so does
+  coming back from GitHub.
 - **Opening by itself** (`OpensItself`). Once, over the bare board, on a server with no agents and no projects. Never over
   the desktop app's step for bringing old boards in, which is in Settings
   ([A first run's bring](board-moves.md#a-first-runs-bring)).
@@ -43,9 +45,13 @@ really there, never by whether the guide was run, so it is right for someone who
 
 `unknown` is for a machine or GitHub that hasn't answered yet. Nothing is shown for it, so no mark flashes by at the start.
 
-The server answers from what it already holds: every open board asks, so it starts no call to a machine or to GitHub. The
-events that can change the answer refetch it ([live sync](live-sync.md)), and so does coming back to the window, as nothing
-says that `gh` was signed in at a terminal.
+The server answers from what it already holds: every open board asks, so it waits for no machine and not for GitHub. The
+events that can change the answer refetch it ([live sync](live-sync.md)), and so does coming back to the window.
+
+Nothing says that `gh` was signed in at a terminal. So while GitHub isn't reached, being asked also has the server look at
+`gh` again in the background, at most every few seconds (`lookAgainAtGh`). When that changed, it sends `integrations.changed`.
+Reading how GitHub is reached (`GET /api/github-app`), as the GitHub step does, looks at `gh` too, and the answer is read again
+after it.
 
 ### What reminds of it
 
@@ -74,7 +80,8 @@ Each step is made of the parts its settings page has.
 
 - **Agents** (`AgentsStep`, `agents/ConnectAgents.tsx`, `connectAgents.logic.ts`). Every offered agent app, on a machine or
   not; one that isn't there has **Get it**. **What connecting adds** names the machines, the config file and the skills
-  folder, and nothing is written before **Connect**. T3 Code is optional. With no machine yet, on a new Cortex in the cloud,
+  folder, and nothing is written before **Connect**. An agent only on machines that can't be asked now, as they are offline
+  or need an update, says so instead of having a switch (`outOfReach`). T3 Code is optional. With no machine yet, on a new Cortex in the cloud,
   the step offers to [add a computer](fleet.md) first.
 - **GitHub** (`GithubStep`, `GithubParts.tsx`). `gh auth login` where Cortex runs on this computer; connecting an app where it
   doesn't. GitHub sends the browser back to the guide when connecting started there ([Cortex](cortex.md#with-a-github-app)).

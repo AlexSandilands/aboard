@@ -12,9 +12,6 @@ export type GuidePlace = "choose" | GuideStep | "end";
 export const isGuidePlace = (value: unknown): value is GuidePlace =>
   value === "choose" || value === "end" || GUIDE_STEPS.some((step) => step === value);
 
-/** Where one step was opened from on its own, which is where it goes back to. */
-export type GuideFrom = "settings" | "end" | "sail";
-
 interface Item {
   name: string;
   /** The settings page that has the same. */

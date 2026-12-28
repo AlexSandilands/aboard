@@ -2,7 +2,7 @@ import { providerActive, type SetupState, type SetupStatus } from "@repo/contrac
 import type { AppContext } from "../app.ts";
 
 // What the setup guide, its button and Settings' dots go by (docs/features/setup-guide.md): whether each thing is really
-// there. Read from what the server holds already, as every open board asks: no machine and not GitHub is asked for it.
+// there. Read from what the server holds already, as every open board asks: no machine and not GitHub is waited for.
 
 type Setup = Pick<AppContext, "services" | "integrations" | "server">;
 
@@ -20,7 +20,8 @@ function agents({ services, integrations, server }: Setup): SetupState {
   if (states.has("connecting")) return "unknown";
   // This computer's runner is a moment behind Cortex at a first start.
   const starting = machines.length === 0 && Boolean(server?.ownRunner());
-  const silent = machines.some((m) => !services.fleet.report(m.machineId).providers);
+  // One whose CLIs couldn't be read hasn't said what it has either.
+  const silent = machines.some((m) => !services.fleet.report(m.machineId).providers?.ok);
   return starting || silent ? "unknown" : "missing";
 }
 

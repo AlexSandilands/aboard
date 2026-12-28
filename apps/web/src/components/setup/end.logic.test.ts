@@ -1,15 +1,18 @@
 import { SAIL_FIX_PRS, SAIL_REVIEW_PRS, SAIL_START_PLANNED } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { type EndFacts, endWords } from "./end.logic";
+import { type EndFacts, endWords, folderToAsk } from "./end.logic";
 
 const app = { title: "Shop", repository: "github.com/you/shop" };
-const plain = { title: "Notes", repository: null };
+const plain = { title: "Notes", repository: null, onMachine: { machineId: "m1", folder: "/home/you/notes" } };
+/** Pushed somewhere since it was added: the board keeps it by its folder still. */
+const pushed = { ...plain, title: "Site", onMachine: { ...plain.onMachine, remote: "github.com/you/site" } };
 const facts = (over: Partial<EndFacts> = {}): EndFacts => ({
   path: "sail",
   agents: "done",
   github: "done",
   agent: "Codex",
   projects: [app],
+  folderInGit: false,
   on: [SAIL_START_PLANNED, SAIL_REVIEW_PRS, SAIL_FIX_PRS],
   atOnce: 5,
   paused: false,
@@ -51,6 +54,22 @@ describe("the setup guide's end", () => {
     expect(last({ projects: [app, plain] })).toContain("but only one in Notes");
     expect(last({ projects: [plain] })).toContain("one task at a time in Notes");
     expect(last({ projects: [] })).toBe("Sail starts it once you've added its project.");
+  });
+
+  it("doesn't take a project without an address for a folder without git", () => {
+    const upTo = "Sail starts it within a minute. It has up to 5 agents going at once.";
+    expect(last({ projects: [plain], folderInGit: true })).toBe(upTo);
+    expect(last({ projects: [app, plain], folderInGit: true })).toBe(upTo);
+    // Not known: nothing is said of it.
+    expect(last({ projects: [plain], folderInGit: null })).toBe("Sail starts it within a minute.");
+    expect(last({ projects: [app, plain], folderInGit: null })).toBe(upTo);
+    // It has nowhere to open a pull request, git or not; one with a remote has.
+    const prompt = (project: typeof plain) =>
+      endWords(facts({ on: [SAIL_REVIEW_PRS], projects: [project], folderInGit: true })).prompt;
+    expect(prompt(plain)).not.toContain("pull request");
+    expect(prompt(pushed)).toContain("pull request");
+    expect(last({ projects: [pushed], folderInGit: null })).toBe(upTo);
+    expect(folderToAsk([app, pushed, plain])).toBe(plain);
   });
 
   it("says what Sail does with the agent's own work", () => {

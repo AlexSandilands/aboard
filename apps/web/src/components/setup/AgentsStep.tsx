@@ -5,11 +5,13 @@ import { CheckIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NotConnected, StatusText } from "~/components/settings/agents/BoardAccess";
 import { GetIt, WhatConnectingAdds } from "~/components/settings/agents/ConnectAgents";
+import { asSentence } from "~/components/settings/fleet/fleet.logic";
 import {
   type Agent,
   AGENT_APPS,
   added,
   agentOf,
+  outOfReach,
   switchedOn,
   toConnect,
 } from "~/components/settings/agents/connectAgents.logic";
@@ -52,7 +54,9 @@ export function AgentsStep() {
       : agent;
   });
   const found = agents.filter((a) => a.state === "found");
-  const chosen = found.filter((a) => !unticked.has(a.id));
+  /** Why Connect can do nothing for an agent now: its row says so instead of having a switch. */
+  const blocked = new Map(found.map((a) => [a.id, outOfReach(standings.of(a.id), standings.needsUpdate)]));
+  const chosen = found.filter((a) => !unticked.has(a.id) && !blocked.get(a.id));
   const connected = agents.some((a) => a.state === "connected");
   const connecting = agents.some((a) => a.state === "connecting");
   const none = !connected && !connecting && found.length === 0;
@@ -124,6 +128,7 @@ export function AgentsStep() {
                 key={`${agent.id} ${agent.state}`}
                 agent={agent}
                 standings={standings}
+                blocked={blocked.get(agent.id) ?? null}
                 ticked={!unticked.has(agent.id)}
                 onTick={(ticked) =>
                   setUnticked((now) => {
@@ -176,11 +181,13 @@ const Name = ({ id, optional = false }: { id: ProviderId; optional?: boolean }) 
 function AgentRow({
   agent,
   standings,
+  blocked,
   ticked,
   onTick,
 }: {
   agent: Agent;
   standings: Standings;
+  blocked: string | null;
   ticked: boolean;
   onTick: (ticked: boolean) => void;
 }) {
@@ -199,11 +206,14 @@ function AgentRow({
           <CheckIcon aria-hidden className="size-4 text-success" />
         ) : state === "connecting" ? (
           <Spinner className="size-4" />
-        ) : state === "found" ? (
+        ) : state === "found" && blocked === null ? (
           <Switch aria-label={`Connect ${label}`} checked={ticked} onCheckedChange={onTick} />
         ) : undefined
       }
     >
+      {blocked !== null && !failed.some((s) => standings.needsUpdate(s.machine.id)) ? (
+        <p className="mt-1 text-xs text-muted-foreground">{asSentence(blocked)}</p>
+      ) : null}
       {agent.error && state !== "connecting"
         ? failed.map((s) => (
             <div key={s.machine.id} className="mt-2">

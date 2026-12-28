@@ -8,6 +8,7 @@ import { CommandSnippet, SettingsLink, SettingsNote, SettingsRow, StatusDot } fr
 import { useOpenSettings } from "../shell/settingsNavigation";
 import { MachineRows } from "./MachineRows";
 import type { RowSearch } from "./machineRows.logic";
+import { cantAsk } from "./connectAgents.logic";
 import { accessLine, type Line, type Standing, type StandingRow } from "./providersPage.logic";
 import { DetailSection } from "./SplitCard";
 
@@ -106,7 +107,7 @@ function Connect({ id, standing, needsUpdate }: { id: ProviderId; standing: Stan
   const { machine, access } = standing;
   if (access?.state === "connected") return null;
   const busy = connect.isPending || access?.state === "connecting";
-  const blocked = standing.blocked ?? (needsUpdate ? `${machine.name} needs an update first` : null);
+  const blocked = cantAsk(standing, () => needsUpdate);
   return (
     <Button
       size="sm"

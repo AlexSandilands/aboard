@@ -416,6 +416,14 @@ describe("the routes", () => {
     // Once: repositories changed on GitHub later are Settings'.
     expect(await installed()).toBe(settings("installed"));
 
+    // On its own, the step still goes back to where it was opened, and through what.
+    const own = await connect("?from=setup&via=settings&via=end");
+    const step = `/setup?step=github&from=${encodeURIComponent('["settings","end"]')}`;
+    expect(own.html).toContain(`href="http://127.0.0.1:4317${step.replace("&", "&#38;")}"`);
+    expect(await installed()).toBe(`${step}&github=installed`);
+    await connect("?from=setup&via=//evil.example");
+    expect(await installed()).toBe("/setup?step=github&github=installed");
+
     // Started again from Settings, or from any other page an address names.
     await connect("?from=setup");
     await connect("");

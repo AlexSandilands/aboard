@@ -144,6 +144,11 @@ export interface Integrations {
    * Null where it never runs one.
    */
   checkGh(): Promise<GitHostStatus | null>;
+  /**
+   * Looks at that `gh` again in the background, unless it was just looked at, and tells the open pages when it was signed
+   * in or out since. For what asks often while GitHub isn't reached, and can't wait for it.
+   */
+  lookAgainAtGh(): void;
   /** Whether a git host is signed in to for the repository at this address, on the last status read. */
   reachesRepository(address: string): boolean;
   /** Whether an unfinished PR on the host keeps a Review task from Done (see GitHost.holdsTasks). */
