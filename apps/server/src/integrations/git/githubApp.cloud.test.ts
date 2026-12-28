@@ -194,7 +194,9 @@ describe("a cloud server's poll", () => {
     c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
     c.h.services.tasks.move(c.task.id, { status: "review" }, "test");
     switchOff = () => void c.h.services.tasks.update(c.task.id, { autoMerge: false }, "user");
-    await expect(c.h.integrations.mergeTaskPr(c.task.id, {}, "agent")).rejects.toThrow(/auto-merge/i);
+    await expect(c.h.integrations.mergeTaskPr(c.task.id, {}, "agent")).rejects.toThrow(
+      /checks with the user before it merges/,
+    );
     expect(c.gh.mutations.map((m) => m.operation)).not.toContain("MergePullRequest");
     expect(c.h.services.tasks.summary(c.task.id).status).toBe("review");
   });
@@ -230,7 +232,9 @@ describe("a cloud server's poll", () => {
     c.h.services.tasks.update(c.task.id, { autoMerge: true, autoReview: false }, "user");
     c.h.services.tasks.move(c.task.id, { status: "review" }, "test");
     c.gh.unauthorizedNext("MergePullRequest", () => c.h.services.tasks.update(c.task.id, { autoMerge: false }, "user"));
-    await expect(c.h.integrations.mergeTaskPr(c.task.id, {}, "agent")).rejects.toThrow(/auto-merge/i);
+    await expect(c.h.integrations.mergeTaskPr(c.task.id, {}, "agent")).rejects.toThrow(
+      /checks with the user before it merges/,
+    );
     expect(c.gh.requests.filter((r) => r.operation === "MergePullRequest")).toHaveLength(1);
     expect(c.gh.mutations.map((m) => m.operation)).not.toContain("MergePullRequest");
     expect(c.h.services.tasks.summary(c.task.id).status).toBe("review");

@@ -195,11 +195,11 @@ number from before the move is answered with where the task is now and its uuid.
    shows it as **Check with the user**). Set it only when the user has said so; when \`get_task\` says they haven't chosen, ask
    while you plan.
 
-   | \`checkWithUser\` | What happens |
-   | --- | --- |
-   | \`never\` | Its pull request may merge without them (below). No step of its plan may wait for them |
-   | \`before_merge\` | The default: they look at its pull request and merge it |
-   | \`mockup_first\` | They pick a version of a mockup before it is built, and merge the pull request ([Mockup first](#mockup-first)) |
+   | \`checkWithUser\` | What happens                                                                                                   |
+   | --------------- | -------------------------------------------------------------------------------------------------------------- |
+   | \`never\`         | Its pull request may merge without them (below). No step of its plan may wait for them                         |
+   | \`before_merge\`  | The default: they look at its pull request and merge it                                                        |
+   | \`mockup_first\`  | They pick a version of a mockup before it is built, and merge the pull request ([Mockup first](#mockup-first)) |
 
    A task whose epic has its own branch merges into that without them whatever it says, so there only \`mockup_first\` changes
    anything. Epics and manual tasks have no such choice. \`autoMerge\` is the older form: \`"on"\` is \`never\`.
