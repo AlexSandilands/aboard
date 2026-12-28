@@ -475,9 +475,17 @@ case: a new version that starts, and turns out to be broken in a way only the ow
    | What | Where it is written | Usually |
    | --- | --- | --- |
    | The service file | The first line of `<id>-server service status` | `~/.config/systemd/user/<id>-runner.service`, or on a Mac `~/Library/LaunchAgents/<id>.runner.plist` |
-   | The install's folder | The service file's command, up to `/current/bin/` (the install script puts it under `XDG_DATA_HOME` when that is set) | `~/.local/share/<id>-server` |
+   | The install's folder | What the service file's command links to, up to `/current/bin/`: see below (the install script puts it under `XDG_DATA_HOME` when that is set) | `~/.local/share/<id>-server` |
    | Cortex's data folder | The last `(data: …)` of the local Cortex in the service's log | `~/.<id>-cortex`, or `brandEnv("CORTEX_HOME")` in the service file |
    | The runner's data folder | The last `(data: …)` of `running this computer's tasks` in that log | `~/.<id>-runner`, or `brandEnv("HOME")` in the service file |
+
+   The command is the first word of `ExecStart=`, or on a Mac the first string under `ProgramArguments`. The install script makes
+   it a link in `~/.local/bin`, so ask where that leads: `readlink <the command>` prints
+   `<the install's folder>/current/bin/<id>-server`. If what it prints has no `/current/bin/` in it, somebody linked it once
+   more: run `readlink` on that. A command that has `/current/bin/` in it already needs none of this. Then check that the
+   release to go back to is there, before you change anything:
+   `<the install's folder>/releases/<id>-server-<old version>-<platform>/bin/<id>-server --version` answers the old version.
+   Go no further when it doesn't.
 
    The log is `journalctl --user -u <id>-runner.service`, or on a Mac the file the plist names under `StandardOutPath`. Each
    of the two data folders has an `update-copy/copy.json`; go no further when one hasn't.
