@@ -144,18 +144,36 @@ export const RECONNECT_REFETCHES: ReadonlyArray<QueryKey> = coveringKeys([
  * answered before, marks it, and once it lands the board is read once more (one read for any number of events). An event
  * with nothing read and no read under way asks for the board. Events that can't change the board are left out; a reset
  * or a reconnect is `resync`.
+ *
+ * The first read may have been answered long before the stream opened: the page asks for the board before its script
+ * runs. `connected` takes the revision the stream opened at. `earlyRevision` is the one that read has, null without one,
+ * and when they differ the board changed in between, so it is read once more.
  */
-export function followBoardReads(queryClient: QueryClient): {
+export function followBoardReads(
+  queryClient: QueryClient,
+  earlyRevision: () => string | null = () => null,
+): {
+  connected(revision: string | null): void;
   heard(event: BoardEvent): void;
   resync(): void;
   stop(): void;
 } {
   const key = JSON.stringify(queryKeys.board);
   let missed = false;
+  /** What the stream opened at, while the early read hasn't been compared with it. */
+  let openedAt: { revision: string | null } | null = null;
+  const outdated = (): boolean => {
+    const early = earlyRevision();
+    const opened = openedAt;
+    openedAt = null;
+    return opened !== null && early !== null && early !== opened.revision;
+  };
   const reread = () => void queryClient.invalidateQueries({ queryKey: queryKeys.board });
   const stop = queryClient.getQueryCache().subscribe((change) => {
-    if (change.type !== "updated" || change.query.queryHash !== key || !missed) return;
+    if (change.type !== "updated" || change.query.queryHash !== key) return;
     if (change.query.state.fetchStatus !== "idle") return;
+    if (change.query.state.data !== undefined && outdated()) missed = true;
+    if (!missed) return;
     missed = false;
     // A read that failed is the query's to retry; one that landed, or was called off, may be older than the events.
     if (change.action.type !== "error") reread();
@@ -170,6 +188,11 @@ export function followBoardReads(queryClient: QueryClient): {
     if (state?.fetchStatus === "fetching" && state.data === undefined) missed = true;
   };
   return {
+    connected(revision) {
+      openedAt = { revision };
+      const state = queryClient.getQueryState(queryKeys.board);
+      if (state?.fetchStatus !== "fetching" && state?.data !== undefined && outdated()) reread();
+    },
     resync,
     heard(event) {
       if (event.type === "board.reset") return resync();
@@ -216,6 +239,21 @@ export function followDeviceReads(queryClient: QueryClient): { missed(): void; c
     },
     stop,
   };
+}
+
+/** Calls `then` once the board has been read, at once when it has. Returns what stops waiting. */
+export function whenBoardRead(queryClient: QueryClient, then: () => void): () => void {
+  const read = () => queryClient.getQueryData(queryKeys.board) !== undefined;
+  if (read()) {
+    then();
+    return () => {};
+  }
+  const stop = queryClient.getQueryCache().subscribe(() => {
+    if (!read()) return;
+    stop();
+    then();
+  });
+  return stop;
 }
 
 /** The stream closed: the board itself may be gone (deleted, archived), which only the boards list says. */

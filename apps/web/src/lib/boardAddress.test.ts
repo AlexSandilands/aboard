@@ -35,6 +35,16 @@ describe("the board of a page", () => {
     expect(page.onBoard("/settings")).toBe("/settings");
   });
 
+  it("is known at once when the server wrote it in the page", async () => {
+    vi.stubGlobal("document", { querySelector: () => ({ content: "aaaaaaaa" }) });
+    const page = await at("/");
+    expect(page.boardKnown()).toBe(true);
+    expect(page.toBoard("/api/board")).toBe("/b/aaaaaaaa/api/board");
+    // Vite serves the page as it is, with nothing in it.
+    vi.stubGlobal("document", { querySelector: () => ({ content: "" }) });
+    expect((await at("/")).boardKnown()).toBe(false);
+  });
+
   it("is the one in the address, for requests, links and what the browser remembers", async () => {
     const page = await at("/b/k3f9x2ab/settings/providers");
     expect(page.onBoard("/events")).toBe("/b/k3f9x2ab/events");

@@ -1,6 +1,7 @@
 import {
   AgentHarness,
   AskSettingsInput,
+  BOARD_REVISION_HEADER,
   ConnectT3Input,
   FillTimeZoneInput,
   MergePrInput,
@@ -17,13 +18,17 @@ import { manualFix } from "../../sail/automations/fixPrs.ts";
 import { canManage } from "../caller.ts";
 import { forbidden } from "../guard.ts";
 import { CANT_MANAGE, changesManaged } from "../managePaths.ts";
-import { actorOf, handle, noContent, parseBody, parseQuery, idParam } from "../respond.ts";
+import { actorOf, handle, noContent, parseBody, parseQuery, idParam, timedJson } from "../respond.ts";
 
 /** Board snapshot, links, settings, integrations and the folder picker. */
-export function registerSystemRoutes(app: Hono, { services, integrations, config, server }: AppContext): void {
+export function registerSystemRoutes(app: Hono, { services, integrations, config, server, bus }: AppContext): void {
   app.get(
     "/api/board",
-    handle((c) => c.json(services.board.snapshot())),
+    handle((c) => {
+      // Before the read: an event in between then counts as missed, and the board is read again.
+      c.header(BOARD_REVISION_HEADER, bus.revision);
+      return timedJson(c, () => services.board.snapshot());
+    }),
   );
 
   // Weekly trends: `weeks` is 1 (by day), 4, 12 (default) or 52; `projectIds` (comma-separated; `projectId` for one) limits them to those projects.

@@ -33,6 +33,7 @@ import {
   SET_INSIDERS_CHANNEL,
   SET_SHOW_RELEASE_NOTES_CHANNEL,
   SET_THEME_CHANNEL,
+  REPORT_START_CHANNEL,
   UPDATE_STATE_CHANNEL,
 } from "./ipc.ts";
 
@@ -73,6 +74,7 @@ const bridge: DesktopBridge = {
   getThisComputer: () => ipcRenderer.invoke(GET_THIS_COMPUTER_CHANNEL) as Promise<DesktopThisComputer>,
   useThisComputer: (code) =>
     ipcRenderer.invoke(USE_THIS_COMPUTER_CHANNEL, code) as Promise<DesktopUseThisComputerResult>,
+  reportStart: (times) => ipcRenderer.send(REPORT_START_CHANNEL, times),
 };
 
 contextBridge.exposeInMainWorld("desktopBridge", bridge);

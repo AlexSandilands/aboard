@@ -63,6 +63,7 @@ import {
 } from "~/components/settings/shell/settingsScope.logic";
 import { ApiError, api, boardReady, eventsUrl } from "~/lib/api";
 import { boardKnown } from "~/lib/boardAddress";
+import { earlyBoardRevision, takeEarlyBoard } from "~/lib/earlyBoard";
 import { clockOf, type BoardClock } from "~/lib/boardClock.logic";
 import { snapshotCardRects } from "~/components/board/cardMotion";
 import { applyBoardEvent, eventMovesCards, shareBoardData } from "./boardReducer";
@@ -74,6 +75,7 @@ import {
   followBoardReads,
   followDeviceReads,
   refetchAfterStreamClosed,
+  whenBoardRead,
   refetchesOf,
   refetchesWhileHidden,
 } from "./liveSync.logic";
@@ -234,7 +236,8 @@ export function useBoard() {
 
 const boardQuery = {
   queryKey: queryKeys.board,
-  queryFn: ({ signal }: { signal: AbortSignal }) => api<BoardSnapshot>("/api/board", { signal }),
+  queryFn: async ({ signal }: { signal: AbortSignal }) =>
+    (await takeEarlyBoard()) ?? api<BoardSnapshot>("/api/board", { signal }),
   structuralSharing: shareBoardData,
 };
 
@@ -772,7 +775,7 @@ export function useBoardEvents() {
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
     let silenceTimer: ReturnType<typeof setTimeout> | undefined;
     const connection = useConnection.getState();
-    const boardReads = followBoardReads(queryClient);
+    const boardReads = followBoardReads(queryClient, earlyBoardRevision);
     const deviceReads = followDeviceReads(queryClient);
     const missed = new MissedEvents();
 
@@ -797,7 +800,7 @@ export function useBoardEvents() {
       // also ends when its board is archived, restored or deleted, which the boards list says.
       else refetch(RECONNECT_REFETCHES);
     };
-    const onReady = () => {
+    const onReady = (message: MessageEvent) => {
       failures = 0;
       clearTimeout(graceTimer);
       graceTimer = undefined;
@@ -813,6 +816,7 @@ export function useBoardEvents() {
         } else readMissed(gap);
       } else {
         deviceReads.connected();
+        boardReads.connected((JSON.parse(message.data as string) as { revision?: string }).revision ?? null);
       }
       connectedOnce = true;
     };
@@ -901,6 +905,17 @@ export function useBoardEvents() {
       clearTimeout(retryTimer);
       connect();
     };
+    // The board can be on screen before the stream first opens. From then on losing the server counts, also when that was
+    // already so: its grace starts now, as before there was no board to say it of.
+    const onBoardRead = () => {
+      if (connectedOnce) return;
+      connection.send("shown");
+      heard();
+      if (graceTimer === undefined) return;
+      clearTimeout(graceTimer);
+      graceTimer = undefined;
+      lost();
+    };
     const onOffline = () => connection.send("network-lost");
     // Back on a network: don't wait out the browser's own delay. The stream may even have survived, and then a new one
     // costs nothing.
@@ -928,6 +943,7 @@ export function useBoardEvents() {
     };
 
     connect();
+    const stopWaiting = whenBoardRead(queryClient, onBoardRead);
     const stopWatching = onPageVisibility(onVisibility);
     const stopCatchingUp = catchUpWith(catchUp);
     window.addEventListener("offline", onOffline);
@@ -936,6 +952,7 @@ export function useBoardEvents() {
       stopped = true;
       boardReads.stop();
       deviceReads.stop();
+      stopWaiting();
       stopWatching();
       stopCatchingUp();
       window.removeEventListener("offline", onOffline);

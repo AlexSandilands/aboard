@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { BoardEvent } from "@repo/contracts";
 import { trackSlow } from "./integrations/loopMonitor.ts";
 
@@ -9,6 +10,15 @@ export class EventBus {
   private readonly endings = new Set<() => void>();
   /** The board isn't running any more, or runs anew with a bus of its own: whoever listens here should connect again. */
   ended = false;
+
+  /** Its own, as a bus made anew counts from the start again. */
+  private readonly id = randomUUID().slice(0, 8);
+  private published = 0;
+
+  /** Changes with every event, and is never the same as another bus's. */
+  get revision(): string {
+    return `${this.id}-${this.published}`;
+  }
 
   /** Ends every stream that follows this board. */
   end(): void {
@@ -22,6 +32,7 @@ export class EventBus {
   }
 
   publish(event: BoardEvent): void {
+    this.published += 1;
     // What follows a change runs here and now, in the middle of whatever made it.
     trackSlow(`what follows ${event.type}`, () => {
       for (const listener of this.listeners) {

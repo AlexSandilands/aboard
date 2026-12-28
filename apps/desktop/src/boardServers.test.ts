@@ -1,6 +1,6 @@
 import { BOARDS_PATH, BRAND, SESSION_PATH } from "@repo/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { checkCortexAddress, cortexSignedIn, readBoards, type ServerFetch } from "./boardServers.ts";
+import { askCortex, checkCortexAddress, cortexSignedIn, readBoards, type ServerFetch } from "./boardServers.ts";
 
 // Asking a Cortex what it is and what it holds, through the `fetch` the app gives (docs/features/desktop.md).
 
@@ -75,6 +75,64 @@ describe("whether the app's session still opens Cortex", () => {
     expect(await at(() => json({ error: "Sign in" }, 401))).toBe("no");
     expect(await at(() => json({ error: "Down" }, 502))).toBe("unreachable");
     expect(await at(() => Promise.reject(new Error("timed out")))).toBe("unreachable");
+  });
+});
+
+describe("asking Cortex as the app starts", () => {
+  const session = {
+    device: {
+      id: "d1",
+      kind: "browser",
+      name: "Laptop",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      expiresAt: null,
+      lastUsedAt: null,
+    },
+    owner: true,
+  };
+  const ask = async (answers: Parameters<typeof serverAnswering>[0]) => {
+    const { fetch, asked } = serverAnswering(answers);
+    return { said: await askCortex(ORIGIN, fetch, fetch), asked: asked.map((url) => new URL(url).pathname) };
+  };
+
+  it("takes one request when it is signed in", async () => {
+    expect(await ask({ [SESSION_PATH]: () => json(session) })).toEqual({
+      said: { state: "signed-in" },
+      asked: [SESSION_PATH],
+    });
+  });
+
+  it("is signed out only of a Cortex: another server's 401 says what is there instead", async () => {
+    const refused = () => json({ error: "Sign in" }, 401);
+    const at = (answer: () => Response) => ask({ [SESSION_PATH]: refused, "/api/health": answer });
+    expect((await at(() => health("cortex"))).said).toEqual({ state: "signed-out" });
+    expect((await at(() => health("runner"))).said).toEqual({
+      state: "unreachable",
+      error: expect.stringContaining("machine that runs tasks"),
+    });
+    expect((await at(() => new Response("<html>"))).said).toEqual({
+      state: "unreachable",
+      error: expect.stringContaining("isn't a"),
+    });
+  });
+
+  it("is unreachable when nothing answers, asked once, or when another page does", async () => {
+    expect(await ask({ [SESSION_PATH]: () => Promise.reject(new Error("ECONNREFUSED")) })).toEqual({
+      said: { state: "unreachable", error: `Nothing answered at ${ORIGIN} (ECONNREFUSED).` },
+      asked: [SESSION_PATH],
+    });
+    const page = () => new Response("<html>");
+    expect((await ask({ [SESSION_PATH]: page, "/api/health": page })).said.state).toBe("unreachable");
+    const down = () => json({ error: "Down" }, 502);
+    expect((await ask({ [SESSION_PATH]: down, "/api/health": () => health("cortex") })).said).toEqual({
+      state: "unreachable",
+      error: null,
+    });
+  });
+
+  it("goes on to the board of a Cortex whose answer it doesn't know", async () => {
+    const answers = { [SESSION_PATH]: () => json({ who: "you" }), "/api/health": () => health("cortex") };
+    expect((await ask(answers)).said).toEqual({ state: "signed-in" });
   });
 });
 

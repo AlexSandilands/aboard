@@ -6,6 +6,17 @@
     <meta name="theme-color" content="#0a0a0a" />
     <link rel="icon" type="image/svg+xml" href="/favicons/a-card.svg" />
     <title>%BRAND_NAME%</title>
+    <!-- The server fills in which board this page is of (apps/server/src/http/webApp.ts). Empty from Vite. -->
+    <meta name="board" content="" />
+    <script>
+      // Ask for the tasks while the app's script is still on its way; src/lib/earlyBoard.ts takes the answer.
+      (function () {
+        var board = document.querySelector('meta[name="board"]').content;
+        if (!board) return;
+        window.earlyBoard = fetch("/b/" + board + "/api/board");
+        window.earlyBoard.catch(function () {});
+      })();
+    </script>
     <script>
       // Paint the stored theme and appearance before first paint (pattern from T3 Code's index.html). The app
       // writes the snapshots read here (hooks/useTheme.ts, theme/appearance.ts) and re-applies once it loads.
