@@ -64,11 +64,11 @@ describe("the tasks it lists", () => {
   it("say when each checks with the owner", () => {
     const text = (over: Partial<TaskSummary>) => checkText(startRows([task(1, "v1", over)], {})[0]!);
     const inEpic = { integrationBranch: "epic/9-checkout" };
-    expect(text({})).toBe("Checks with you: before it merges");
-    expect(text({ autoMerge: true })).toBe("Checks with you: never");
-    expect(text({ mockupFirst: true })).toBe("Checks with you: mockup first");
-    expect(text(inEpic)).toBe("Checks with you: with the epic");
-    expect(text({ ...inEpic, mockupFirst: true })).toBe("Checks with you: mockup first, then with the epic");
+    expect(text({})).toBe("You merge it");
+    expect(text({ autoMerge: true })).toBe("Never checks with you");
+    expect(text({ mockupFirst: true })).toBe("Mockup first");
+    expect(text(inEpic)).toBe("Goes in with the epic");
+    expect(text({ ...inEpic, mockupFirst: true })).toBe("Mockup first, then with the epic");
   });
 
   it("say where each came from and runs", () => {
