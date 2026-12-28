@@ -63,6 +63,13 @@ describe("the setup guide's end", () => {
     // Not known: nothing is said of it.
     expect(last({ projects: [plain], folderInGit: null })).toBe("Sail starts it within a minute.");
     expect(last({ projects: [app, plain], folderInGit: null })).toBe(upTo);
+    // Of several, what is true of each.
+    const several = `${upTo.slice(0, -1)}, but only one in a folder that has no git repository.`;
+    for (const folderInGit of [true, false, null]) {
+      expect(last({ projects: [plain, { ...plain, title: "Lab" }], folderInGit })).toBe(several);
+      expect(last({ projects: [plain, app, { ...plain, title: "Lab" }], folderInGit })).toBe(several);
+    }
+    expect(folderToAsk([plain, plain])).toBeUndefined();
     // It has nowhere to open a pull request, git or not; one with a remote has.
     const prompt = (project: typeof plain) =>
       endWords(facts({ on: [SAIL_REVIEW_PRS], projects: [project], folderInGit: true })).prompt;

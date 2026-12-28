@@ -15,11 +15,13 @@ type EndProject = Pick<Project, "title" | "repository" | "onMachine">;
 const hosted = (p: EndProject): boolean => p.repository !== null || Boolean(p.onMachine?.remote);
 
 /**
- * The first project that is only a folder on a machine. It may still be a git repository, with no address the board can
- * go by, so its machine is asked.
+ * The project that is only a folder on a machine, where there is one such. It may still be a git repository, with no
+ * address the board can go by, so its machine is asked. Of several nothing is said by name, so none is asked.
  */
-export const folderToAsk = <P extends EndProject>(projects: readonly P[]): P | undefined =>
-  projects.find((p) => !hosted(p));
+export function folderToAsk<P extends EndProject>(projects: readonly P[]): P | undefined {
+  const folders = projects.filter((p) => !hosted(p));
+  return folders.length === 1 ? folders[0] : undefined;
+}
 
 export interface EndFacts {
   path: SetupPath | null;
@@ -94,9 +96,14 @@ export function endWords(facts: EndFacts): EndWords {
     if (plain && projects.length === 1) {
       return `Sail starts it within a minute. It does one task at a time in ${first}, as that has no git repository.`;
     }
-    // Known of the one asked, so a number would promise too much while it is the only kind there is.
-    if (!anyHosted && facts.folderInGit === null) return "Sail starts it within a minute.";
-    const only = plain ? `, but only one in ${plain.title}, as that has no git repository` : "";
+    // It may take one task at a time, so a number would promise too much.
+    if (projects.length === 1 && !anyHosted && facts.folderInGit === null) return "Sail starts it within a minute.";
+    const several = projects.filter((p) => !hosted(p)).length > 1;
+    const only = plain
+      ? `, but only one in ${plain.title}, as that has no git repository`
+      : several
+        ? ", but only one in a folder that has no git repository"
+        : "";
     return `Sail starts it within a minute. It has up to ${atOnce} ${atOnce === 1 ? "agent" : "agents"} going at once${only}.`;
   }
 }

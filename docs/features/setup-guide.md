@@ -22,7 +22,7 @@ The first question is **Who starts your agents?** The answer, `path`, decides th
 - **The end** gives the first prompt to paste, says what happens then, and lists what was skipped, each with **Set up**.
   It promises only what is switched on and there (`end.logic.ts`): nothing about pull requests for a project with no
   repository on a git host, and it says so when Sail is paused. That a folder has no git, where Sail does one task at a time,
-  is said only once its machine said so: a repository without an `origin` has no address on the board either.
+  is said by name only once its machine said so: a repository without an `origin` has no address on the board either.
 - **One step on its own.** Opened from Settings, from the end or from the warning on Sail's step, a step goes back to where
   it was opened. `?step=` and `?from=` in the address say where the guide is, so the browser's Back works too, and so does
   coming back from GitHub.
