@@ -62,7 +62,6 @@ mark { background: color-mix(in srgb, var(--primary) 30%, transparent); color: i
 :root[data-theme="light"] .seg button[aria-pressed="true"] { background: var(--card); color: var(--fg); box-shadow: 0 1px 2px rgb(0 0 0 / 18%); }
 .bar label { display: flex; align-items: center; gap: 6px; color: var(--muted-fg); font-size: 13px; }
 .bar select { height: 32px; border-radius: 9px; border: 1px solid var(--input); background: var(--card); color: var(--fg); padding: 0 8px; }
-#b-opts { order: 1; flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px 20px; } #b-opts[hidden] { display: none; } #b-opts > div { display: flex; align-items: center; gap: 8px; color: var(--muted-fg); font-size: 13px; }
 .bar .right { margin-left: auto; display: flex; gap: 8px; }
 #about { display: none; }
 .stage { display: grid; gap: 28px; padding: 24px 16px 40px; justify-content: center; align-items: start; }
@@ -252,18 +251,14 @@ td .go { font-weight: 500; font-size: 14px; width: 100%; } .tcell { display: fle
 .d-line .go { flex: 1; display: grid; gap: 2px; align-content: center; min-height: 58px; padding: 8px 0 9px 16px; } .d-line > .ib { height: auto; width: 46px; }
 .d-line .t { font-size: 16px; font-weight: 500; } .d-line .r { display: flex; align-items: center; gap: 7px; font-size: 13px; }
 .d-table { table-layout: fixed; font-size: 13px; } .d-table td:first-child { padding: 0 4px 0 16px; } .d-table td:nth-child(2) { padding: 0; } .d-table .stbtn .st { width: 17px; height: 17px; }
-.d-table .wide { width: 270px; } @container (max-width: 1120px) { .d-table .wide { width: 226px; } }
+.d-table .wide { width: 270px; } @container (max-width: 1120px) { .d-table .wide { width: 226px; } } @container (max-width: 960px) { .d-table .wide { width: 184px; } }
 .d-table td > .tag, .d-table td > .live, .d-table td > .pr, .d-table td > span > .lock { vertical-align: middle; } .d-table.compact td { height: 36px; } .d-table.compact .stbtn { height: 28px; }
 .d-table .prog { display: flex; align-items: center; gap: 7px; } .d-table .labs .prog { gap: 4px; }
-.d-table .grp, .d-table .grp:hover { background: var(--raised); cursor: default; } .d-table .grp th { top: 34px; z-index: 1; padding: 0; background: var(--raised); color: inherit; height: 36px; } .d-table .grp td { height: 36px; position: sticky; top: 34px; background: var(--raised); } .d-table .grp th { box-shadow: none; border-bottom: 1px solid var(--border); } .d-table .grp .chev { margin-left: 0; }
-.d-table .grp .gh { position: static; background: none; height: 36px; padding: 0 20px 0 22px; } .d-table .grp .gh .st { width: 17px; height: 17px; }
-/* D's headings: without the status icon, and calm: no filled bar, a line below only, a little shorter. */
-.d-table.noicons .grp .st { display: none; }
-.d-table.softheads .grp, .d-table.softheads .grp:hover, .d-table.softheads .grp th, .d-table.softheads .grp td { background: var(--bg); height: 32px; }
-.d-table.softheads .grp .gh { height: 32px; padding-top: 4px; font-size: 12.5px; color: var(--muted-fg); } .d-table.softheads .grp .gh:hover { color: var(--fg); }
-/* A shadow, as a border would not stay with a heading that sticks. */
-.d-table.softheads .grp th, .d-table.softheads .grp td { border-bottom: 0; box-shadow: inset 0 -1px var(--border); }
-.d-table.softheads .grp .chev { opacity: 0.7; } .d-table.softheads tbody:not(:last-child) tr:last-child:not(.grp) td { border-bottom-color: transparent; }
+.d-table .grp, .d-table .grp:hover { background: var(--raised); cursor: default; } .d-table .grp th { top: 34px; z-index: 1; padding: 0; background: var(--raised); color: inherit; height: 28px; } .d-table .grp td { height: 28px; position: sticky; top: 34px; background: var(--raised); } .d-table .grp th { box-shadow: none; border-bottom: 1px solid var(--border); } .d-table .grp .chev { margin-left: 0; }
+.d-table .grp .gh { position: static; background: none; height: 28px; padding: 0 20px 0 22px; font-size: 12.5px; } .d-table .grp .gh .st { display: none; } .d-table.compact .grp td { height: 28px; }
+.d-table .hand { padding: 0 8px 0 0; } .d-table .hand .ib { margin-left: auto; } .d-table .hand .ic { font-size: 15px; } .d-table.compact .hand .ib { height: 26px; }
+.mark { width: 16px; height: 16px; flex: none; fill: currentColor; } .phone .mark { width: 20px; height: 20px; }
+.desk .sheet.hands { width: 296px; } .phone .hands .opt > .ic { font-size: 20px; }
 .d-table .nil td { color: var(--muted-fg); padding: 0 0 0 106px; height: 40px; } .d-table .nil:hover { background: none; } .d-table .nil { cursor: default; }
 
 /* ── The board, simplified ──────────────────────────────────────────────── */
@@ -336,7 +331,6 @@ td .go { font-weight: 500; font-size: 14px; width: 100%; } .tcell { display: fle
   <h1>Task list view</h1>
   <div class="seg" role="group" aria-label="Version" id="b-ver"></div>
   <label><span>Show</span><select id="b-state" aria-label="State"></select></label>
-  <div id="b-opts" hidden></div>
   <div class="right">
     <div class="seg only-wide" role="group" aria-label="Size" id="b-size"></div>
     <div class="seg" role="group" aria-label="Colours" id="b-theme"></div>
@@ -390,6 +384,9 @@ const ICONS = {
   "folder-plus": "<path d='M12 10v6'/><path d='M9 13h6'/><path d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/>",
   "square-pen": "<path d='M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7'/><path d='M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z'/>",
   "list-todo": "<path d='M13 5h8'/><path d='M13 12h8'/><path d='M13 19h8'/><path d='m3 17 2 2 4-4'/><rect x='3' y='4' width='6' height='6' rx='1'/>",
+  "terminal": "<path d='M12 19h8'/><path d='m4 17 6-6-6-6'/>",
+  "clipboard-copy": "<path d='m15 11-3 3 3 3'/><path d='M16 4h2a2 2 0 012 2v4'/><path d='M20 14h-8'/><path d='M8 4H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2v-2'/><rect x='8' y='2' width='8' height='4' rx='1'/>",
+  "lightbulb": "<path d='M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5'/><path d='M9 18h6'/><path d='M10 22h4'/>",
 };
 ICONS["circle-alert"] = "<circle cx='12' cy='12' r='10'/><path d='M12 8v4'/><path d='M12 16h.01'/>";
 ICONS["triangle-alert"] = "<path d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/><path d='M12 9v4'/><path d='M12 17h.01'/>";
@@ -510,8 +507,8 @@ const VERSIONS = {
       ["What a row shows", "Title, number, labels, pull request, progress and the current step. The ticket and the epic's name are left for the panel. On a computer the current step gets the room the status button took, and the table leaves the labels out when the window is narrow."],
       ["Changing a status", "On a phone, the three dots on a card. On a computer, the round mark before the title. The same menu is in the open task."],
       ["Buttons on a card", "Only when a task needs you, and only for that: Approve, Answer, See the checks."],
-      ["Done", "On a phone, a page like the others. On a computer it is folded, and every status folds."],
-      ["Section headings", "On a computer, the two switches above the mockup compare the headings with and without the status icon, and as calm lines or filled bars."],
+      ["Done", "On a phone, a page like the others. On a computer it is folded, and every status folds under a thin bar with its name and count."],
+      ["Handing to an agent", "The terminal button at the end of each row on a computer, with the same menu as on the board's cards. Beside an open task, and on a phone, it is at the top of the open task."],
       ["Row height", "The button with lines switches between the usual rows and compact ones on a computer. A phone starts with cards. The same choice is under Filter, and compact turns the cards into plain rows: labels, epic and pull request are left out, and the button is in the open task. Each device remembers it."],
       ["What it costs", "Moving a task on a phone takes two taps instead of one. You still never see the whole project at once there."],
     ],
@@ -524,7 +521,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const narrow = matchMedia("(max-width: 560px)");
 const root = document.documentElement;
-const S = { ver: "d", state: "usual", size: "phone", theme: "dark", compact: false, icons: "off", lines: "calm" };
+const S = { ver: "d", state: "usual", size: "phone", theme: "dark", compact: false };
 let tasks = [];
 let U = {}; // what the person has done inside the mockup
 let seen = {}; // what was open before, so only something new slides in
@@ -533,7 +530,7 @@ let toastTimer;
 
 function readHash() {
   const parts = location.hash.slice(1).split("-");
-  S.compact = parts.includes("compact"); S.icons = parts.includes("icons") ? "on" : "off"; S.lines = parts.includes("bars") ? "bars" : "calm";
+  S.compact = parts.includes("compact");
   for (const part of parts) {
     if (VERSIONS[part]) S.ver = part;
     if (STATES.some(([id]) => id === part)) S.state = part;
@@ -542,7 +539,7 @@ function readHash() {
   }
 }
 function writeHash() {
-  try { history.replaceState(null, "", `#${S.ver}-${S.state}-${S.size === "phone" ? "phone" : "computer"}-${S.theme}${S.compact ? "-compact" : ""}${S.icons === "on" ? "-icons" : ""}${S.lines === "bars" ? "-bars" : ""}`); } catch {}
+  try { history.replaceState(null, "", `#${S.ver}-${S.state}-${S.size === "phone" ? "phone" : "computer"}-${S.theme}${S.compact ? "-compact" : ""}`); } catch {}
 }
 const isPhone = () => narrow.matches || S.size === "phone";
 
@@ -593,6 +590,13 @@ const here = () => cards().filter((t) => t.p === U.proj && passes(t) && finds(t)
 const elsewhere = () => (U.q.trim() ? cards().filter((t) => t.p !== U.proj && passes(t) && finds(t)) : []);
 
 /* ── Small parts ───────────────────────────────────────────────────────── */
+/** The marks of the agents a task can be handed to, as in the app (from T3 Code, MIT, see NOTICE). */
+const MARKS = {
+  t3: ["0 0 128 128", `<rect x="1" y="1" width="126" height="126" rx="27" fill="white"/><path fill="#347FF8" fill-rule="evenodd" d="M0 28C0 12.536 12.536 0 28 0H100C115.464 0 128 12.536 128 28V100C128 115.464 115.464 128 100 128H28C12.536 128 0 115.464 0 100V28ZM33.4509 93V47.56H15.5309V37H64.3309V47.56H46.4109V93H33.4509ZM86.7253 93.96C82.832 93.96 78.9653 93.4533 75.1253 92.44C71.2853 91.3733 68.032 89.88 65.3653 87.96L70.4053 78.04C72.5386 79.5867 75.0186 80.8133 77.8453 81.72C80.672 82.6267 83.5253 83.08 86.4053 83.08C89.6586 83.08 92.2186 82.44 94.0853 81.16C95.952 79.88 96.8853 78.12 96.8853 75.88C96.8853 73.7467 96.0586 72.0667 94.4053 70.84C92.752 69.6133 90.0853 69 86.4053 69H80.4853V60.44L96.0853 42.76L97.5253 47.4H68.1653V37H107.365V45.4L91.8453 63.08L85.2853 59.32H89.0453C95.9253 59.32 101.125 60.8667 104.645 63.96C108.165 67.0533 109.925 71.0267 109.925 75.88C109.925 79.0267 109.099 81.9867 107.445 84.76C105.792 87.48 103.259 89.6933 99.8453 91.4C96.432 93.1067 92.0586 93.96 86.7253 93.96Z"/>`],
+  claude: ["0 0 256 257", `<path fill="#d97757" d="m50.228 170.321 50.357-28.257.843-2.463-.843-1.361h-2.462l-8.426-.518-28.775-.778-24.952-1.037-24.175-1.296-6.092-1.297L0 125.796l.583-3.759 5.12-3.434 7.324.648 16.202 1.101 24.304 1.685 17.629 1.037 26.118 2.722h4.148l.583-1.685-1.426-1.037-1.101-1.037-25.147-17.045-27.22-18.017-14.258-10.37-7.713-5.25-3.888-4.925-1.685-10.758 7-7.713 9.397.649 2.398.648 9.527 7.323 20.35 15.75L94.817 91.9l3.889 3.24 1.555-1.102.195-.777-1.75-2.917-14.453-26.118-15.425-26.572-6.87-11.018-1.814-6.61c-.648-2.723-1.102-4.991-1.102-7.778l7.972-10.823L71.42 0 82.05 1.426l4.472 3.888 6.61 15.101 10.694 23.786 16.591 32.34 4.861 9.592 2.592 8.879.973 2.722h1.685v-1.556l1.36-18.211 2.528-22.36 2.463-28.776.843-8.1 4.018-9.722 7.971-5.25 6.222 2.981 5.12 7.324-.713 4.73-3.046 19.768-5.962 30.98-3.889 20.739h2.268l2.593-2.593 10.499-13.934 17.628-22.036 7.778-8.749 9.073-9.657 5.833-4.601h11.018l8.1 12.055-3.628 12.443-11.342 14.388-9.398 12.184-13.48 18.147-8.426 14.518.778 1.166 2.01-.194 30.46-6.481 16.462-2.982 19.637-3.37 8.88 4.148.971 4.213-3.5 8.62-20.998 5.184-24.628 4.926-36.682 8.685-.454.324.519.648 16.526 1.555 7.065.389h17.304l32.21 2.398 8.426 5.574 5.055 6.805-.843 5.184-12.962 6.611-17.498-4.148-40.83-9.721-14-3.5h-1.944v1.167l11.666 11.406 21.387 19.314 26.767 24.887 1.36 6.157-3.434 4.86-3.63-.518-23.526-17.693-9.073-7.972-20.545-17.304h-1.36v1.814l4.73 6.935 25.017 37.59 1.296 11.536-1.814 3.76-6.481 2.268-7.13-1.297-14.647-20.544-15.1-23.138-12.185-20.739-1.49.843-7.194 77.448-3.37 3.953-7.778 2.981-6.48-4.925-3.436-7.972 3.435-15.749 4.148-20.544 3.37-16.333 3.046-20.285 1.815-6.74-.13-.454-1.49.194-15.295 20.999-23.267 31.433-18.406 19.702-4.407 1.75-7.648-3.954.713-7.064 4.277-6.286 25.47-32.405 15.36-20.092 9.917-11.6-.065-1.686h-.583L44.07 198.125l-12.055 1.555-5.185-4.86.648-7.972 2.463-2.593 20.35-13.999-.064.065Z"/>`],
+  codex: ["100 100 411 411", `<path fill-rule="evenodd" d="M252.794 108.802C289.191 99.0484 326.265 110.305 351.148 135.135C385.113 126.072 422.85 134.862 449.492 161.505C476.136 188.149 484.925 225.888 475.862 259.85V259.854C500.696 284.735 511.95 321.81 502.198 358.207C492.447 394.602 464.161 421.084 430.215 430.217C421.083 464.162 394.603 492.448 358.206 502.199C321.812 511.951 284.734 500.693 259.852 475.864C225.887 484.927 188.15 476.137 161.507 449.495C134.864 422.851 126.073 385.111 135.136 351.149C110.304 326.266 99.0496 289.192 108.801 252.795C118.552 216.4 146.84 189.918 180.784 180.785C189.917 146.841 216.396 118.553 252.794 108.802ZM374.292 407.145C374.292 411.271 372.092 415.086 368.517 417.148L283.723 466.102C302.487 480.585 327.555 486.459 352.217 479.852C386.997 470.532 410.068 439.312 410.555 405.006V317.717C410.555 315.08 409.125 312.621 406.843 311.303L374.292 292.509V407.145ZM251.868 415.897C248.296 417.959 243.893 417.959 240.317 415.897L155.526 366.942C152.366 390.436 159.811 415.08 177.866 433.136H177.863C203.325 458.594 241.896 462.962 271.85 446.232L347.449 402.586C349.735 401.268 351.148 398.8 351.148 396.163V358.579L251.868 415.897ZM368.602 220.628C366.319 219.309 363.474 219.318 361.191 220.637L328.641 239.431L427.921 296.749C431.496 298.811 433.697 302.627 433.697 306.752V404.661C455.622 395.654 473.244 376.881 479.851 352.218C489.169 317.442 473.668 281.85 444.201 264.274L368.602 220.628ZM177.303 206.34C155.377 215.348 137.756 234.122 131.148 258.783C121.832 293.561 137.331 329.153 166.799 346.727L242.398 390.373C244.68 391.692 247.525 391.684 249.807 390.366L282.357 371.572L183.078 314.253C179.504 312.189 177.303 308.375 177.303 304.251V206.34ZM259.849 279.145V331.858L305.5 358.213L351.15 331.858V279.145L305.5 252.789L259.849 279.145ZM327.276 144.9C308.512 130.418 283.445 124.543 258.782 131.15C224.002 140.471 200.931 171.691 200.445 205.995V293.286C200.445 295.923 201.875 298.381 204.158 299.7L236.707 318.493V203.856C236.707 199.731 238.909 195.916 242.483 193.853L327.276 144.9ZM433.137 177.867C407.675 152.407 369.103 148.038 339.149 164.769L263.55 208.415C261.265 209.734 259.852 212.202 259.852 214.838V252.423L359.132 195.105C362.703 193.041 367.108 193.041 370.682 195.105L455.473 244.06C458.635 220.567 451.189 195.922 433.135 177.867H433.137Z"/>`],
+};
+const mark = (id) => `<svg class="mark" viewBox="${MARKS[id][0]}" aria-hidden="true">${MARKS[id][1]}</svg>`;
 const ic = (n, c = "") => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 function st(s) {
   const pie = (deg, color) => {
@@ -754,6 +758,8 @@ function cardOfC(t, other) {
     ${t.plan || step ? `<span class="r">${segs(t)}<span class="quiet cut">${step}</span>${t.agent && t.s === "in_progress" ? `<span class="push">${live(t)}</span>` : ""}</span>` : ""}</button>
     <div class="foot">${noPlan(t) ? `<button type="button" class="next" ${act("say", "In the app this opens the plan's editor. A task needs a plan to leave Backlog.")}>${ic("list-todo")}Write a plan</button>` : next ? `<button type="button" class="next" ${act("move", `${t.n}:${next}`)}>${ic("arrow-right")}Move to ${nameOf(next)}</button>` : ""}<button type="button" class="other" style="${next ? "" : "flex:1;border:0"}" ${act("status", t.n)} aria-haspopup="menu">Move…</button></div></article>`;
 }
+/** Hands a task to an agent: the button and menu every card on the board has. */
+const handoffBtn = (t) => `<button type="button" class="ib" ${act("handoff", t.n)} aria-haspopup="menu" aria-label="Hand off #${t.n} to an agent" title="Hand off to an agent">${ic("terminal")}</button>`;
 /* ── D: C, lighter ─────────────────────────────────────────────────────── */
 function cardD(t, other) {
   const need = t.need && t.s !== "done" ? t.need.tone : ""; const step = noPlan(t) ? "" : stepText(t); const found = U.q.trim() ? `${st(t.s)}<span class="sr">${nameOf(t.s)}</span>` : "";
@@ -768,18 +774,18 @@ function cardD(t, other) {
 }
 function deskD() {
   const all = here(); const list = all.filter((t) => U.page === "all" || t.s === U.page); const other = elsewhere(); const tight = !!U.open; const narrowed = !!U.q.trim() || filtersOn();
-  const widths = tight ? [50, 46, "", 132] : [50, 46, "", 0, 158, 112, 74, 76];
+  const widths = tight ? [50, 46, "", 132] : [50, 46, "", 0, 150, 112, 74, 70, 40];
   const cols = `<colgroup>${widths.map((w) => w === 0 ? '<col class="wide">' : `<col${w ? ` style="width:${w}px"` : ""}${w === 112 ? ' class="labs"' : ""}>`).join("")}</colgroup>`;
-  const head = `<thead><tr>${["Status", "Number", "Task", "Progress", ...(tight ? [] : ["Now", "Labels", "PR", "Updated"])].map((x, i) => `<th${x === "Labels" ? ' class="labs"' : ""}>${i < 2 ? `<span class="sr">${x}</span>` : x}</th>`).join("")}</tr></thead>`;
-  const tr = (t, o) => `<tr class="${U.open === t.n ? "sel" : ""}" ${act("open", t.n)}><td>${statusBtn(t)}</td><td><span class="num">#${t.n}</span></td><td><span class="tcell">${o ? `<span title="${t.p}">${pic(t.p)}<span class="sr">${t.p}</span></span>` : ""}<button type="button" class="go cut">${title(t)}</button>${star(t)}${tight ? needIcon(t) || (live(t) ? `<span class="live"><i></i><span class="sr">Working</span></span>` : "") || lock(t) : ""}</span></td><td><span class="prog">${segs(t)}${tight ? "" : `<span class="cut quiet">${o ? t.p : noPlan(t) ? "" : stepText(t)}</span>`}</span></td>${tight ? "" : `<td>${needTag(t) || live(t) || lock(t)}</td><td class="labs"><span class="prog">${labels(t)}</span></td><td>${pr(t)}</td><td><span class="num">${t.up}</span></td>`}</tr>`;
+  const head = `<thead><tr>${["Status", "Number", "Task", "Progress", ...(tight ? [] : ["Now", "Labels", "PR", "Updated", "Hand off"])].map((x, i) => `<th${x === "Labels" ? ' class="labs"' : ""}>${i < 2 || i > 7 ? `<span class="sr">${x}</span>` : x}</th>`).join("")}</tr></thead>`;
+  const tr = (t, o) => `<tr class="${U.open === t.n ? "sel" : ""}" ${act("open", t.n)}><td>${statusBtn(t)}</td><td><span class="num">#${t.n}</span></td><td><span class="tcell">${o ? `<span title="${t.p}">${pic(t.p)}<span class="sr">${t.p}</span></span>` : ""}<button type="button" class="go cut">${title(t)}</button>${star(t)}${tight ? needIcon(t) || (live(t) ? `<span class="live"><i></i><span class="sr">Working</span></span>` : "") || lock(t) : ""}</span></td><td><span class="prog">${segs(t)}${tight ? "" : `<span class="cut quiet">${o ? t.p : noPlan(t) ? "" : stepText(t)}</span>`}</span></td>${tight ? "" : `<td>${needTag(t) || live(t) || lock(t)}</td><td class="labs"><span class="prog">${labels(t)}</span></td><td>${pr(t)}</td><td><span class="num">${t.up}</span></td><td class="hand">${handoffBtn(t)}</td>`}</tr>`;
   // The labels' column can be hidden, so a full row spans the others and has a cell of its own for it.
-  const span = tight ? 4 : 7; const rest = tight ? "" : '<td class="labs"></td>';
+  const span = tight ? 4 : 8; const rest = tight ? "" : '<td class="labs"></td>';
   const group = ({ id }) => {
     const l = list.filter((t) => t.s === id); if (!l.length && narrowed) return "";
     const open = !(U.fold[id] ?? (id === "done" && !narrowed));
     return `<tbody><tr class="grp"><th colspan="${span}" scope="rowgroup">${groupHead(id, l.length, open)}</th>${rest}</tr>${!open ? "" : l.map((t) => tr(t)).join("") || `<tr class="nil"><td colspan="${span}">Nothing here</td>${rest}</tr>`}</tbody>`;
   };
-  const table = (body, top) => `<table class="d-table ${S.compact ? "compact" : ""} ${S.icons === "off" ? "noicons" : ""} ${S.lines === "calm" ? "softheads" : ""}">${cols}${top}${body}</table>`;
+  const table = (body, top) => `<table class="d-table ${S.compact ? "compact" : ""}">${cols}${top}${body}</table>`;
   const body = U.page === "all" ? STATUSES.map(group).join("") : `<tbody>${list.map((t) => tr(t)).join("")}</tbody>`;
   const empty = all.length && U.page !== "all" ? `<div class="empty">${st(U.page)}<b>Nothing in ${nameOf(U.page)}</b></div>` : nothing();
   return `${chips()}${epicHead()}${statusTabs(true)}<div class="scroll" data-keep="table">${list.length ? table(body, head) : all.length || !other.length ? empty : ""}${other.length ? `<div style="height:12px"></div>${otherHead(other.length)}${table(`<tbody>${other.map((t) => tr(t, true)).join("")}</tbody>`, "")}` : ""}<div style="height:20px"></div></div>`;
@@ -815,7 +821,7 @@ function sidebar() {
 function panel(wide) {
   const t = byN(U.open); if (!t) return ""; const phone = isPhone(); const now = t.s === "done" ? null : current(t); const wait = blockers(t); const isNew = seen.open !== t.n;
   const stepIcon = { d: "circle-check", i: "circle-dot", b: "triangle-alert", o: "circle" };
-  return `<section class="panel ${wide ? "wide" : ""} ${isNew ? "new" : ""}" aria-label="Task #${t.n}"><div class="top"><button type="button" class="ib" ${act("close")} aria-label="Close the task">${ic(phone ? "arrow-left" : "x")}</button><span class="num">#${t.n}</span><button type="button" class="pick" ${act("status", t.n)} aria-haspopup="menu" aria-label="${nameOf(t.s)}. Change the status">${st(t.s)}${nameOf(t.s)}${ic("chevron-down")}</button><span class="push"></span><button type="button" class="ib" ${act("say", "In the app this is the task's menu")} aria-label="More">${ic("ellipsis")}</button></div>
+  return `<section class="panel ${wide ? "wide" : ""} ${isNew ? "new" : ""}" aria-label="Task #${t.n}"><div class="top"><button type="button" class="ib" ${act("close")} aria-label="Close the task">${ic(phone ? "arrow-left" : "x")}</button><span class="num">#${t.n}</span><button type="button" class="pick" ${act("status", t.n)} aria-haspopup="menu" aria-label="${nameOf(t.s)}. Change the status">${st(t.s)}${nameOf(t.s)}${ic("chevron-down")}</button><span class="push"></span>${S.ver === "d" ? handoffBtn(t) : ""}<button type="button" class="ib" ${act("say", "In the app this is the task's menu")} aria-label="More">${ic("ellipsis")}</button></div>
   <div class="scroll" data-keep="panel-${t.n}"><div class="pb"><div><h2>${esc(t.t)}</h2><div class="sub"><span class="tag">${pic(t.p)}${t.p}</span>${t.epic ? `<span class="tag">${ic("group")}${esc(byN(t.epic).t)}</span>` : ""}${t.prio ? `<span class="tag">${star(t)}Priority</span>` : ""}<span>Updated ${t.up} ago</span></div></div>
   ${t.need && t.s !== "done" ? `<div class="call ${t.need.tone}"><p class="${t.need.tone}">${ic(t.need.tone === "error" ? "circle-alert" : "triangle-alert")}<b>${esc(t.need.label)}<span style="font-weight:400">${esc(t.need.why)}</span></b></p>${t.need.label === "Blocked" ? "" : `<button type="button" class="btn" ${act("do", t.n)}>${esc(t.need.act)}</button>`}</div>` : ""}
   ${now && now[0] !== "b" ? `<div class="upto"><div class="r">${ic(stepIcon[now[0]], now[0] === "b" ? "warning" : "quiet")}<span>${esc(now.slice(2))}</span>${segs(t)}</div>${t.note ? `<p>${esc(t.note)}</p>` : ""}</div>` : ""}
@@ -833,6 +839,11 @@ function sheet() {
   if (s.kind === "status") {
     const t = byN(s.n); const stuck = noPlan(t); label = `Move #${t.n}`;
     html = `<h2>Move <b>#${t.n}</b> to</h2>${STATUSES.map((x) => `<button type="button" class="opt" ${t.s === x.id ? 'aria-current="true"' : ""} ${act("move", `${t.n}:${x.id}`)}>${st(x.id)}${x.name}${t.s === x.id ? ic("check", "end") : stuck ? '<span class="end">Needs a plan</span>' : ""}</button>`).join("")}`;
+  } else if (s.kind === "handoff") {
+    const t = byN(s.n); const plan = t.s === "backlog" || !t.plan; label = `Hand off #${t.n} to an agent`;
+    const opt = (icon, text, toast, end = "") => `<button type="button" class="opt" ${act("handed", toast)}>${icon}${text}${end}</button>`; const best = '<span class="end">Suggested</span>';
+    const start = (id, name) => opt(mark(id), `New ${name}…`, `In the app this starts a ${name} on #${t.n}`); const copy = (icon, text, end) => opt(ic(icon), text, `In the app this copies the prompt for #${t.n}`, end);
+    html = `<h2>Hand off <b>#${t.n}</b> to an agent</h2>${start("t3", "T3 Code thread")}${start("claude", "Claude Code session")}${start("codex", "Codex session")}<hr>${t.s === "done" ? copy("clipboard-copy", "Copy follow-up prompt") : copy("clipboard-copy", "Copy prompt", plan ? "" : best) + copy("lightbulb", "Copy planning prompt", plan ? best : "")}`;
   } else if (s.kind === "projects") {
     label = "Switch project";
     html = `<h2>Project</h2>${PROJECTS.map((p) => { const n = needing().filter((t) => t.p === p.id); return `<button type="button" class="opt" ${p.id === U.proj ? 'aria-current="true"' : ""} ${act("project", p.id)}>${pic(p.id)}${p.id}${n.length ? `<span class="tag ${n.some((t) => t.need.tone === "error") ? "error" : "warning"}">${ic("triangle-alert")}${n.length}</span>` : ""}<span class="end">${cards().filter((t) => t.p === p.id && t.s !== "done").length} open</span></button>`; }).join("")}`;
@@ -846,7 +857,7 @@ function sheet() {
       ${used.length ? `<hr><h2>Labels</h2><div class="wrap">${used.map((l) => lab(l, `role="button" tabindex="0" aria-pressed="${U.labels.has(l)}" ${act("label", l)}`)).join("")}</div>` : ""}${filtersOn() ? `<hr><button type="button" class="opt" ${act("reset")}>Clear the filters</button>` : ""}${isPhone() && S.ver === "d" && U.view === "list" ? `<hr><h2>Show tasks as</h2>${[["", "Cards"], ["1", "Compact rows"]].map(([v, text]) => `<button type="button" class="opt" aria-pressed="${S.compact === !!v}" ${act("compact", v || "0")}>${text}${S.compact === !!v ? ic("check", "end") : ""}</button>`).join("")}` : ""}`;
   }
   const pos = isPhone() ? "" : `style="left:${s.x ?? 700}px;top:${s.y ?? 52}px"`;
-  return `<div class="scrim" ${act("sheet-off")}></div><div class="sheet ${seen.sheet === s.kind ? "" : "new"}" role="dialog" aria-label="${label}" data-keep="sheet-${s.kind}" ${pos}>${html}</div>`;
+  return `<div class="scrim" ${act("sheet-off")}></div><div class="sheet ${s.kind === "handoff" ? "hands" : ""} ${seen.sheet === s.kind ? "" : "new"}" role="dialog" aria-label="${label}" data-keep="sheet-${s.kind}" ${pos}>${html}</div>`;
 }
 
 /* ── Drawing ───────────────────────────────────────────────────────────── */
@@ -902,8 +913,6 @@ function chrome() {
   $("#b-state").innerHTML = STATES.map(([id, text]) => `<option value="${id}" ${S.state === id ? "selected" : ""}>${text}</option>`).join("");
   $("#b-size").innerHTML = [["phone", "Phone"], ["desk", "Computer"]].map(([id, text]) => `<button type="button" aria-pressed="${S.size === id}" data-set="size:${id}">${text}</button>`).join("");
   $("#b-theme").innerHTML = [["light", "Light", "sun"], ["dark", "Dark", "moon"]].map(([id, text, icon]) => `<button type="button" aria-pressed="${S.theme === id}" data-set="theme:${id}" aria-label="${text}">${ic(icon)}</button>`).join("");
-  $("#b-opts").hidden = S.ver !== "d" || isPhone();
-  $("#b-opts").innerHTML = [["icons", "Icons in section headings", [["off", "Off"], ["on", "On"]]], ["lines", "Section dividers", [["calm", "Calm"], ["bars", "Bars"]]]].map(([k, text, options]) => `<div>${text}<span class="seg" role="group" aria-label="${text}">${options.map(([v, name]) => `<button type="button" aria-pressed="${S[k] === v}" data-set="${k}:${v}">${name}</button>`).join("")}</span></div>`).join("");
   $("#stage").className = `stage ${isPhone() ? "phone" : "desk"} ${U.notes ? "show-notes" : ""}`;
   const v = VERSIONS[S.ver];
   $("#notes").innerHTML = `<h2>${S.ver.toUpperCase()}. ${v.name}</h2><p>${v.lead}</p><dl>${v.points.map(([q, a]) => `<div><dt>${q}</dt><dd>${a}</dd></div>`).join("")}</dl><p class="fine">In every version the ${isPhone() ? "icon with columns at the top" : "List and Board switch"} goes to the board, and the choice is remembered on each device: a phone starts with the list, a computer with the board. The tasks are made up.</p>`;
@@ -921,15 +930,17 @@ function move(n, to) {
   say(`#${t.n} moved to ${nameOf(to)}`, () => { t.s = from; t.up = up; tasks.splice(tasks.indexOf(t), 1); tasks.splice(at, 0, t); });
 }
 /** Where a menu opens on a computer: under the button. place() turns it upwards when it does not fit there. */
-function anchor(el) {
+function anchor(el, width = 250) {
   const d = $("#device"); const box = d.getBoundingClientRect(); const k = box.width / d.offsetWidth || 1; const r = el.getBoundingClientRect();
-  return { x: Math.max(8, Math.min((r.left - box.left) / k, d.offsetWidth - 262)), y: (r.bottom - box.top) / k + 4, top: (r.top - box.top) / k - 4 };
+  return { x: Math.max(8, Math.min((r.left - box.left) / k, d.offsetWidth - width - 12)), y: (r.bottom - box.top) / k + 4, top: (r.top - box.top) / k - 4 };
 }
 const toggle = (set, k) => (set.has(k) ? set.delete(k) : set.add(k));
 const ACTS = {
   open: (v) => { U.sheet = null; U.open = Number(v); },
   close: () => { U.open = null; },
   status: (v, el) => { U.sheet = { kind: "status", n: Number(v), ...anchor(el) }; },
+  handoff: (v, el) => { U.sheet = { kind: "handoff", n: Number(v), ...anchor(el, 296) }; },
+  handed: (v) => { U.sheet = null; say(v); },
   projects: (v, el) => { U.sheet = { kind: "projects", ...anchor(el) }; },
   needs: (v, el) => { U.sheet = { kind: "needs", ...anchor(el) }; },
   filter: (v, el) => { U.sheet = { kind: "filter", ...anchor(el) }; },
@@ -957,7 +968,7 @@ const ACTS = {
 let swiped = false;
 document.addEventListener("click", (event) => {
   const set = event.target.closest("[data-set]");
-  if (set) { const [k, v] = set.dataset.set.split(":"); S[k] = v; if (k === "theme") { chrome(); writeHash(); } else if (k === "icons" || k === "lines") { chrome(); render(); writeHash(); } else all(); return; }
+  if (set) { const [k, v] = set.dataset.set.split(":"); S[k] = v; if (k === "theme") { chrome(); writeHash(); } else all(); return; }
   if (event.target.closest("#about")) { U.notes = !U.notes; chrome(); return; }
   const el = event.target.closest("[data-act]");
   if (swiped || !el) return;
