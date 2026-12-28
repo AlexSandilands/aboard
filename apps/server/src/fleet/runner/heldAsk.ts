@@ -1,17 +1,23 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { cancelledCallOf, toolCallOf } from "../../http/toolCall.ts";
-import { ASK_WITHIN_MS, CallNotSentError, CortexUnreachableError, type CortexLink } from "./cortexLink.ts";
+import { ASK_WITHIN_MS, CallNotSentError, CortexUnreachableError, TOO_LATE, type CortexLink } from "./cortexLink.ts";
 
 // How an agent's call waits out a short outage of Cortex, such as its restart (ADR 0042,
 // docs/features/fleet.md#a-short-outage): one that wasn't sent is held until the connection is back (`ready` in
 // outward.ts) and sent then; one that was sent is never sent again, unless a second time changes nothing.
+
+/** What an agent is told when its time is over and the call may have changed something. */
+const MAY_HAVE_CHANGED =
+  "This call was sent, but it took too long to answer, so it may have been made. Read what it changes again before you " +
+  "repeat it, so nothing is made twice.";
 
 /** What an agent's call is held to from when it arrives (`Outward.callTerms`). */
 export interface CallTerms {
   /** Which Cortex this machine was connected to then (`CortexLink.connection`): the call is for that one alone. */
   connection: number;
   /**
-   * How long after the call its answer is still waited for, whatever was asked on the way. Codex and Claude Code give up
+   * How long after the call the agent has its answer, or is told there is none, whatever the call does here, on Cortex
+   * or at a git host. Codex and Claude Code give up
    * on a call after 60 seconds; an agent told before that its answer was lost knows to look before it repeats it.
    */
   answerMs: number;
@@ -22,9 +28,14 @@ export interface CallTerms {
 interface AgentCall {
   terms: CallTerms;
   startedAt: number;
-  /** Aborted once the agent no longer waits for the answer. */
+  /** Aborted once the agent no longer waits for the answer, or was told there is none in time. */
   signal: AbortSignal;
+  /** Something that may change what it reaches went out: from then on, no answer doesn't mean nothing was done. */
+  mayHaveChanged: boolean;
 }
+
+/** An ask ends this long before the call does, so that the agent is told what became of it. */
+const ASK_ENDS_EARLIER_MS = 500;
 
 const current = new AsyncLocalStorage<AgentCall>();
 /** The calls being answered, by who made them, for the notification that cancels one. */
@@ -65,12 +76,26 @@ function assertSendable(link: Pick<CortexLink, "connection">, call: AgentCall): 
         "is queued. Look at which board you reach now (board_overview) before you make it again.",
     );
   }
-  if (Date.now() > lastSendAt(call)) {
-    throw new CallNotSentError(
-      "Getting this call ready took so long that its answer could have come too late for you, so it wasn't sent and " +
-        "nothing is queued. Make it again.",
-    );
-  }
+  assertInTime(call);
+}
+
+function assertInTime(call: AgentCall): void {
+  if (Date.now() > lastSendAt(call)) throw new CallNotSentError(TOO_LATE);
+}
+
+/** Aborts when the agent's call being answered is over, for the work it does on this machine. */
+export const callSignal = (): AbortSignal | undefined => current.getStore()?.signal;
+
+/**
+ * Said right before an agent's call changes something anywhere but on Cortex (a CI rerun at the git host). Throws when
+ * the agent no longer waits for it, or too little time is left to tell it how that went.
+ */
+export function aboutToChange(): void {
+  const call = current.getStore();
+  if (!call) return;
+  if (call.signal.aborted) throw new CallNotSentError(TOO_LATE);
+  assertInTime(call);
+  call.mayHaveChanged = true;
 }
 
 /**
@@ -88,9 +113,15 @@ const callKey = (request: Request, id: unknown): string =>
 /**
  * Answers an agent's POST with `answer`, during which `askHeld` knows when the call was made, for which Cortex, and
  * whether the agent still waits: until it hangs up, or cancels the call as MCP clients do, with a notification in a
- * request of its own. `terms` are null on a machine that never connects to a Cortex.
+ * request of its own. Whatever `answer` is still at when the call's time is over (`CallTerms.answerMs`), the agent gets
+ * `refuse`'s answer then, and nothing more is sent for it. `terms` are null on a machine that never connects to a Cortex.
  */
-export async function asAgentCall<T>(request: Request, terms: CallTerms | null, answer: () => Promise<T>): Promise<T> {
+export async function asAgentCall<T>(
+  request: Request,
+  terms: CallTerms | null,
+  answer: () => Promise<T>,
+  refuse: (id: unknown, text: string) => T,
+): Promise<T> {
   const startedAt = Date.now();
   const place = ++arrivals;
   const call = await toolCallOf(request);
@@ -107,13 +138,30 @@ export async function asAgentCall<T>(request: Request, terms: CallTerms | null, 
   const key = callKey(request, call.id);
   const calls = underWay.get(key) ?? new Set();
   underWay.set(key, calls.add(cancel));
-  const mine: AgentCall = { terms, startedAt, signal: AbortSignal.any([request.signal, cancel.signal]) };
+  const over = new AbortController();
+  const mine: AgentCall = {
+    terms,
+    startedAt,
+    signal: AbortSignal.any([request.signal, cancel.signal, over.signal]),
+    mayHaveChanged: false,
+  };
   arrival.set(mine, place);
   const leave = () => leaveQueue(mine);
   mine.signal.addEventListener("abort", leave, { once: true });
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(
+      () => {
+        over.abort();
+        resolve(refuse(call.id, `UNAVAILABLE: ${mine.mayHaveChanged ? MAY_HAVE_CHANGED : TOO_LATE}`));
+      },
+      startedAt + terms.answerMs - Date.now(),
+    ).unref();
+  });
   try {
-    return await current.run(mine, answer);
+    return await Promise.race([current.run(mine, answer), late]);
   } finally {
+    clearTimeout(timer);
     mine.signal.removeEventListener("abort", leave);
     leave();
     calls.delete(cancel);
@@ -162,7 +210,8 @@ export async function askInTime(
   const call = current.getStore();
   if (!call) return link.ask(method, params);
   assertSendable(link, call);
-  return link.ask(method, params, Math.min(ASK_WITHIN_MS, call.startedAt + call.terms.answerMs - Date.now()));
+  const left = call.startedAt + call.terms.answerMs - ASK_ENDS_EARLIER_MS - Date.now();
+  return link.ask(method, params, Math.min(ASK_WITHIN_MS, left));
 }
 
 /**
@@ -186,11 +235,16 @@ export async function askHeld(
     } catch (error) {
       throw lost ?? error;
     }
+    const before = call?.mayHaveChanged ?? false;
     const asked = askInTime(link, method, params);
-    if (call && inTurn) leaveQueue(call);
+    if (call && inTurn) {
+      if (!repeat) call.mayHaveChanged = true;
+      leaveQueue(call);
+    }
     try {
       return await asked;
     } catch (error) {
+      if (call && error instanceof CortexUnreachableError && !error.sent) call.mayHaveChanged = before;
       if (!(error instanceof CortexUnreachableError)) throw error;
       if (lost) throw lost;
       if (error.sent) {

@@ -5,7 +5,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { ZodRawShape } from "zod";
 import { CortexUnreachableError, beforeTheCall, unanswered, type CortexLink } from "../fleet/runner/cortexLink.ts";
 import type { AgentBoards } from "../fleet/runner/agentBoards.ts";
-import { askHeld, askInTime } from "../fleet/runner/heldAsk.ts";
+import { askHeld, askInTime, callSignal } from "../fleet/runner/heldAsk.ts";
 import { namedFolder } from "../fleet/runner/namedFolder.ts";
 import { messageOf } from "../integrations/util.ts";
 import { readImageFile } from "../services/attachments.ts";
@@ -120,7 +120,7 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink,
    * remote is offered as the repository's.
    */
   const projectOf = async (path: string, ids: FolderArgument, origins: Record<string, string>): Promise<Args> => {
-    const { path: root, origin: repository } = await namedFolder(path);
+    const { path: root, origin: repository } = await namedFolder(path, callSignal());
     if (repository) origins[root] = repository;
     const project = findProject(services, { workspacePath: path });
     const boardId = project ? services.workingCopies.boardProjectId(project.id) : null;

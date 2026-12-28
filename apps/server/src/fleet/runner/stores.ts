@@ -29,7 +29,7 @@ import { logInfo, messageOf, type Logger } from "../../integrations/util.ts";
 import { withLogPrefix } from "../../logging.ts";
 import type { MachinePairing } from "./outward.ts";
 import { ASK_WITHIN_MS, CortexUnreachableError, beforeTheCall, unanswered, type CortexLink } from "./cortexLink.ts";
-import { asAgentCall, askHeld, untilReady } from "./heldAsk.ts";
+import { asAgentCall, askHeld, callSignal, untilReady } from "./heldAsk.ts";
 import { severalBoards } from "./agentBoards.ts";
 import { namedFolder } from "./namedFolder.ts";
 import { createSessionSharingFile } from "./sessionSharing.ts";
@@ -455,7 +455,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     names: CallNames,
   ): Promise<StoreRoute & { line?: string | undefined }> {
     const { projectId, workspacePath, repository } = placeOf(call.args);
-    const folder = workspacePath ? await namedFolder(workspacePath) : null;
+    const folder = workspacePath ? await namedFolder(workspacePath, callSignal()) : null;
     // By the paths as they were named first: a worktree a store made is that board's, whoever else has its main checkout.
     // One no store has is its main checkout's project.
     const asNamed = matchedStores(names, routedStores());
@@ -666,7 +666,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       const terms = first.outward?.callTerms() ?? null;
       // Before it is read, as it may cancel another agent's call.
       const refused = await refusedAtDoor(request, env);
-      return refused ?? asAgentCall(request, terms, () => answered(request, env, undefined));
+      return refused ?? asAgentCall(request, terms, () => answered(request, env, undefined), refusedCall);
     },
 
     start() {

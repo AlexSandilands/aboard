@@ -1,4 +1,5 @@
 import { createServer, connect, type Socket } from "node:net";
+import { tmpdir } from "node:os";
 import { DEVICES_PATH, type AddDeviceResult } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppContext } from "../app.ts";
@@ -9,16 +10,30 @@ import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 import { asOwner } from "../test/signIn.ts";
 import { PROCESS_TEST_TIMEOUT, SERVER_WAIT } from "../test/timeouts.ts";
 import { createConnectionFile } from "./runner/connectionFile.ts";
+import type * as NamedFolder from "./runner/namedFolder.ts";
 import type { HoldTimes } from "./runner/outward.ts";
 
 // An agent's calls while Cortex is away for a short time (docs/features/fleet.md#a-short-outage): a real Cortex of two
 // boards, a real runner, and between them a line the test can cut.
+
+/** Runs before a folder an agent names is looked at, with the signal that stops that; null does nothing. */
+const folderLook = vi.hoisted(() => ({ before: null as ((signal?: AbortSignal) => Promise<unknown>) | null }));
+vi.mock("./runner/namedFolder.ts", async (original) => {
+  const { namedFolder } = await original<typeof NamedFolder>();
+  return {
+    namedFolder: async (path: string, signal?: AbortSignal) => {
+      await folderLook.before?.(signal);
+      return namedFolder(path, signal);
+    },
+  };
+});
 
 const cleanups: Array<() => Promise<void> | void> = [];
 beforeEach(() => {
   for (const level of ["info", "warn", "log"] as const) vi.spyOn(console, level).mockImplementation(() => {});
 });
 afterEach(async () => {
+  folderLook.before = null;
   await stopServers();
   for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
   vi.restoreAllMocks();
@@ -26,6 +41,13 @@ afterEach(async () => {
 
 const until = <T>(check: () => T) => vi.waitFor(check, { ...SERVER_WAIT, interval: 10 });
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Work that ends when the test says so, however busy the computer is. */
+function gate() {
+  let open = () => {};
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  return { open: () => open(), opened };
+}
 
 /** A line to `port`: cut, it hangs up on everyone; deaf, what the server says is lost, though it hears. */
 async function line(port: number) {
@@ -489,7 +511,7 @@ describe("an agent's calls while Cortex is away", { timeout: PROCESS_TEST_TIMEOU
     });
     expect(await note("late")).toMatchObject({
       isError: true,
-      text: expect.stringMatching(/^UNAVAILABLE: .*wasn't sent/),
+      text: expect.stringMatching(/^UNAVAILABLE: .*before it changed anything/),
     });
     expect(asked).not.toContain("add_note");
     expect(notes()).toEqual([]);
@@ -504,7 +526,7 @@ describe("an agent's calls while Cortex is away", { timeout: PROCESS_TEST_TIMEOU
     const startedAt = Date.now();
     const lost = await call("create_task", { projectId: project.id, title: "Slow", markdown: "## Do\n- [ ] It" });
     expect(lost).toMatchObject({ isError: true, text: expect.stringMatching(/may have been made/) });
-    expect(Date.now() - startedAt).toBeGreaterThan(2_500);
+    expect(Date.now() - startedAt).toBeGreaterThan(2_400);
     // The limit of 3 seconds, and what a busy computer adds.
     expect(Date.now() - startedAt).toBeLessThan(6_000);
   });
@@ -514,5 +536,77 @@ describe("an agent's calls while Cortex is away", { timeout: PROCESS_TEST_TIMEOU
     slowed((method) => (method === "chooseBoard" ? pause(500) : undefined));
     expect((await note("slow")).isError).toBe(false);
     expect(notes()).toEqual(["slow"]);
+  });
+
+  it("are refused in time when looking at the folder they name takes too long, and never sent after it", async () => {
+    const { call, slowed } = await working({ answerMs: 1_500, leastAskMs: 500 });
+    const asked = slowed(() => undefined);
+    let stopped = false;
+    const looking = gate();
+    folderLook.before = async (signal) => {
+      signal?.addEventListener("abort", () => (stopped = true));
+      await looking.opened;
+    };
+    const late = await call("add_to_backlog", { workspacePath: tmpdir(), title: "Late" });
+    expect(late).toMatchObject({ isError: true, text: expect.stringMatching(/before it changed anything/) });
+    expect(stopped).toBe(true);
+    looking.open();
+    await pause(200);
+    expect(asked).toEqual([]);
+  });
+
+  it("are refused in time when the git host is slow, and rerun no CI after that", async () => {
+    const { runner, call, outward } = await working({ answerMs: 1_500, leastAskMs: 500 });
+    const project = runner.services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const rerun = () =>
+      runner.integrations.runTools.tokens.mint("run-1", { host: { projectId: project.id, onServer: true } }, 60_000)
+        .token;
+    const ask = outward.ask.bind(outward);
+    const ref = { host: "github.com", repo: "acme/app", number: 7 };
+    vi.spyOn(outward, "ask").mockImplementation((...args: Parameters<typeof ask>) =>
+      args[1] === "findRunPr"
+        ? Promise.resolve({ ref, url: "https://github.com/acme/app/pull/7", task: "#1" })
+        : ask(...args),
+    );
+    const reading = gate();
+    const rerunning = gate();
+    const headSha = "a".repeat(40);
+    let read = 0;
+    let reruns = 0;
+    const host = {
+      capabilities: { ci: true },
+      readSnapshot: () => Promise.resolve({ state: "open", headOid: headSha, headRef: "feature" }),
+      listChecks: () => Promise.resolve([]),
+      getJobLog: () => Promise.resolve(""),
+      getCiRun: async (_host: string, _repo: string, id: number) => {
+        await reading.opened;
+        read += 1;
+        return { id, name: "CI", status: "completed", conclusion: "failure", attempt: 1, headSha, jobs: [] };
+      },
+      rerunFailedJobs: () => {
+        reruns += 1;
+        return rerunning.opened;
+      },
+    };
+    vi.spyOn(runner.integrations.runTools, "gitHost").mockReturnValue(host as never);
+    const ciRerun = () => call("ci_rerun", { pr: "acme/app#7", runId: 11 }, undefined, rerun());
+
+    expect(await ciRerun()).toMatchObject({
+      isError: true,
+      text: expect.stringMatching(/^UNAVAILABLE: .*before it changed anything/),
+    });
+    expect(read).toBe(0);
+    reading.open();
+    await until(() => expect(read).toBe(1));
+    await pause(100);
+    expect(reruns).toBe(0);
+
+    // Asked for already, and it is the host that takes long: the agent is told to look.
+    expect(await ciRerun()).toMatchObject({
+      isError: true,
+      text: expect.stringMatching(/^UNAVAILABLE: .*may have been made/),
+    });
+    expect(reruns).toBe(1);
+    rerunning.open();
   });
 });

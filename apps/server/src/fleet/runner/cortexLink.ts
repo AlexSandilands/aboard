@@ -21,6 +21,10 @@ export class CortexUnreachableError extends Error {
 /** An agent's call this machine didn't send though Cortex may be there: `message` tells the agent why, and what to do. */
 export class CallNotSentError extends CortexUnreachableError {}
 
+/** What an agent is told of a call whose time was over before it was sent, or that only read. */
+export const TOO_LATE =
+  "This call took so long that it was stopped before it changed anything, and nothing is queued. Make it again.";
+
 /** `error` for a question asked before the call itself: whatever became of the question, the call wasn't sent. */
 export const beforeTheCall = (error: CortexUnreachableError): CortexUnreachableError =>
   error.sent ? new CortexUnreachableError(error.message) : error;

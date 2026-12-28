@@ -5,6 +5,7 @@ import { AppError } from "../errors.ts";
 import { packPages, pickPage, type HostCheck, type HostCiRun } from "../integrations/git/gitHost.ts";
 import type { Services } from "../services/types.ts";
 import { errorResult, run as runTool, textResult } from "./shared.ts";
+import { aboutToChange } from "../fleet/runner/heldAsk.ts";
 import type { BridgeChannel } from "../fleet/runner/bridgeChannel.ts";
 import type { HostSlice, RunGrant } from "./runTokens.ts";
 import { cached, commentsPage, diffPage, filesPage, more, pageField } from "./runRender.ts";
@@ -453,6 +454,7 @@ export function registerHostSlice(
             alreadyThisRun,
           });
           if (refusal) throw new AppError("CONFLICT", `Not rerun: ${refusal}.`);
+          aboutToChange();
           await ci.rerunFailedJobs(pr.ref.host, pr.ref.repo, runId);
           name = read.name;
         } catch (error) {
