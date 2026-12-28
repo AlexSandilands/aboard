@@ -41,7 +41,8 @@ a public repository anyone can comment on a pull request, and the reviewers read
   The owner accepts that for better reviews. The prompt's rule and the missing network are what is left against it.
 - On Claude Code the read-only rules match a command as it is written. They deny git's `--output`, which would write a
   file, but they are a guard rail and not a sandbox, as for the board reviewer.
-- A person who isn't on the People list and has no access can't reach the reviewer with a comment. To let them, the user adds them to People.
+- A person who isn't on the People list and has no access can't reach the reviewer with a comment. To let them, the user
+  gives them access or adds them to People. People can be edited only where Others' is on, and Sail then reviews that person's PRs too.
 - A machine that hasn't been updated refuses a PR review, because the request's shape doesn't match (ADR 0022). Cortex and its
   machines are updated together.
 

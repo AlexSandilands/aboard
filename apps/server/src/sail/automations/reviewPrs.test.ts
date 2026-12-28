@@ -905,6 +905,14 @@ describe("review PRs: the agent", () => {
     expect(request!.options).toMatchObject({ runner: "auto", timeoutMinutes: 60 });
   });
 
+  it("sends the People list with the board's own accounts, so their comments are read with Others' off too", async () => {
+    const { requests, setPr, pass, turnOn } = setup();
+    turnOn({ otherAuthors: "Alice, @bob" });
+    setPr();
+    await pass();
+    expect(requests[0]!.runTools?.pr?.people).toEqual(["alice", "bob", "me"]);
+  });
+
   it("reads this PR through the board's run tools, and has no gh rules to write to GitHub with", async () => {
     const { requests, setPr, pass, turnOn } = setup();
     turnOn();
