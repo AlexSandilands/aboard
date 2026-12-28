@@ -86,6 +86,13 @@ export type CallerTrust = z.infer<typeof CallerTrust>;
 export const SetMachineTrustInput = z.object({ trust: MachineTrust });
 export type SetMachineTrustInput = z.infer<typeof SetMachineTrustInput>;
 
+/**
+ * `PUT /api/fleet/:id/pass-on-yes`: whether agents on the machine may record the owner's yes to a task (ADR 0056). On its
+ * credential, as its trust is, so joining again starts with it off. Only the owner, signed in, changes it.
+ */
+export const SetPassesOnYesInput = z.object({ passesOnYes: z.boolean() });
+export type SetPassesOnYesInput = z.infer<typeof SetPassesOnYesInput>;
+
 /** Whether trust `to` gives less than `from`: the approvals `from` gave and `to` wouldn't are cancelled. */
 export const trustRank = (trust: CallerTrust): number => ["ask", "trusted", "full", "self"].indexOf(trust);
 

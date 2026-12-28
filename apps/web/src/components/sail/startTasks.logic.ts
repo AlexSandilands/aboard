@@ -1,8 +1,8 @@
 import {
   isUnapproved,
+  mergesUnasked,
   originText,
   taskLabel,
-  taskTarget,
   waitsToStart,
   type TaskGate,
   type TaskSummary,
@@ -15,10 +15,6 @@ import type { Placement } from "~/components/task/runOn.logic";
 /** The tasks that wait, in number order: what the window lists and Needs attention counts. */
 export const tasksToStart = (tasks: readonly TaskSummary[]): TaskSummary[] =>
   tasks.filter(waitsToStart).sort((a, b) => a.number - b.number);
-
-/** Whether Sail may merge its pull request without the owner: an epic's branch takes its tasks' unasked. */
-export const sailMayMerge = (task: TaskSummary): boolean =>
-  task.autoMerge === true || taskTarget(task).source === "epic";
 
 /** A task as its row showed it, and whether it was ticked then. */
 interface Look {
@@ -34,7 +30,7 @@ export type StartLooks = Readonly<Record<string, Look>>;
 
 const lookAt = (task: TaskSummary, ticked: boolean): Look => ({
   version: task.gate?.version ?? null,
-  merges: sailMayMerge(task),
+  merges: mergesUnasked(task) !== null,
   ticked,
 });
 

@@ -65,6 +65,7 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   timeZone: null,
   createdAt: "2026-11-14T10:00:00.000Z",
   trust: "ask",
+  passesOnYes: false,
   thisComputer: false,
   ...over,
 });

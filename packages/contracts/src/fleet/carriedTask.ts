@@ -18,6 +18,17 @@ export const CarriedTask = z.object({
 export type CarriedTask = z.infer<typeof CarriedTask>;
 
 /**
+ * The task as any machine can read it. One from before a yes could be passed on (ADR 0056) knows no `passed_on` and would
+ * refuse the whole task, and with it every start, stop and hand-over of it. So it goes as `spoken`, the same yes in words
+ * every version has: approved all the same. Nothing on a machine says who passed it on; `get_task` asks Cortex.
+ */
+export function asCarried(task: TaskSummary): TaskSummary {
+  if (task.gate?.approval?.how !== "passed_on") return task;
+  const { agent: _agent, ...approval } = task.gate.approval;
+  return { ...task, gate: { ...task.gate, approval: { ...approval, how: "spoken" } } };
+}
+
+/**
  * The thread a machine started in its own T3 Code for a carried task, which Cortex links on the task: the machine has no
  * copy to link it on. `followUp` when the thread is to ask about finished work (`isFollowUpThread`).
  */

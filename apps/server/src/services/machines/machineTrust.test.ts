@@ -268,18 +268,25 @@ describe("what a machine's agents make", () => {
     expect(() => asMachine(other.id, () => services.tasks.move(task.id, { status: "planned" }, "agent"))).toThrow(
       "whose tasks go to Backlog: the user moves it to Planned",
     );
-    // Nor by the owner's connector, which is told to send the user to the board.
-    expect(() =>
-      asRequester({ kind: "connector", id: "app", name: "Claude" }, () =>
-        services.tasks.move(task.id, { status: "planned" }, "agent"),
-      ),
-    ).toThrow("tell them to drag it to Planned on the board");
+    // Nor by the owner's connector, before it has recorded their yes.
+    const asApp = <T>(fn: () => T): T => asRequester({ kind: "connector", id: "app", name: "Claude" }, fn);
+    expect(() => asApp(() => services.tasks.move(task.id, { status: "planned" }, "agent"))).toThrow(
+      "tell them to drag it to Planned on the board",
+    );
     expect(services.tasks.summary(task.id).status).toBe("backlog");
     // Other moves are anyone's, and the owner's into Planned is the go.
     asMachine(other.id, () => services.tasks.move(task.id, { status: "in_progress" }, "agent"));
     asOwner(() => services.tasks.move(task.id, { status: "backlog" }, "user"));
     asOwner(() => services.tasks.move(task.id, { status: "planned" }, "user"));
     expect(gate(task.id).needed).toBe(false);
+
+    // A yes the connector records is the go too, and it may then move the task.
+    const said = make(engine.id, { sail: true });
+    asApp(() => services.approvals.approve(said.id, gate(said.id).version!));
+    expect(gate(said.id)).toMatchObject({ approval: { how: "spoken" }, version: null });
+    asApp(() => services.tasks.move(said.id, { status: "planned" }, "agent"));
+    expect(services.tasks.summary(said.id).status).toBe("planned");
+    expect(notStartable(services.tasks.summary(said.id))).toBeNull();
   });
 
   it("from a machine with full trust is Sail's once flagged, and never flagged by itself", async () => {

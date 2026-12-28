@@ -112,6 +112,7 @@ export function createNotificationsService(
           // A runner's runs are of its board's tasks, which it keeps no copy of (ADR 0042): the notice goes up with the
           // task (`raised`), and its own inbox names none.
           taskId: input.taskId && repos.tasks.getAny(input.taskId) ? input.taskId : null,
+          ...(input.tasks ? { tasks: input.tasks } : {}),
           title: input.title,
           body: input.body,
           createdAt: now.toISOString(),

@@ -10,6 +10,8 @@ Status: Accepted. Amended by #421 and recorded by #425:
   approves nothing on any sign-in; the owner's own browser is what approves this way.
 
 [0053](0053-one-yes-starts-the-tasks-an-agent-flagged.md) adds one window where the owner says yes to every flagged task that waits.
+[0056](0056-an-agent-on-a-machine-may-pass-on-the-owners-yes.md) lets a yes passed on by the connector, or by an agent on a machine the owner
+allowed it for, give a Trusted machine's task its go.
 
 Amends [0030](0030-the-owner-approves-what-others-add.md): its rejected "approve a source once" now holds for a machine the owner
 picks, and turning Sail on or moving a task to Planned approves it as a start does. Corrects

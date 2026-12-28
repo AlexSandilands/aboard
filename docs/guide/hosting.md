@@ -519,7 +519,30 @@ them: a notification, and one row at the top of **Needs attention**, on your com
 - What you untick stays in the list. **Don't start these** turns Sail off for the ticked ones.
 
 Only tasks in **Planned** are listed. The list also has tasks you said yes to that an agent changed since. An agent can't say yes for you, whatever
-it tells the board.
+it tells the board, unless you [let it pass yours on](#saying-yes-in-a-chat).
+
+### Saying yes in a chat
+
+To say "yes, start those" to an agent and have nothing left to click, switch on **Agents here can pass on your yes** for its
+machine in **Settings → Cortex**. It is off for every machine until you do. A chat that was already open gets it once its app
+connects to the board again, so start a new one if the agent says it can't.
+
+- The agent tells you which tasks, where each came from and which may merge by themselves, and records your yes to them. Sail
+  then starts the ones that are planned and flagged for it.
+- What it approves is the task it read to you. One that changed since is refused, and it asks you about that one again.
+- You get a notification each time, with the tasks, the agent and the machine. The task's Logbook says it too.
+- To take one back, go by where it is. The notification says it too, and for several tasks it opens a list of them all:
+  - **Not started:** turn **Sail** off for it.
+  - **In Progress or Review:** turn **Sail** off, move it back to **Backlog**, then stop any thread or session still at work on it.
+    Turning Sail off isn't enough here: Sail still reviews, fixes and merges the pull request of a task that has started. It leaves
+    one in Backlog alone.
+
+> [!WARNING]
+> The board can't check that you said yes: it has the agent's word, and an agent can be misled by something it reads. It also
+> can't tell your own chat from a thread Sail started on that machine, so both can do it. Switch it on where you accept that.
+
+Switching it off stops new approvals and keeps the ones you have. It belongs to the machine's credential, so joining the machine
+again switches it off. An [app you connected](connect-an-app.md) can always pass on your yes.
 
 ### Trusting a machine
 
@@ -527,7 +550,8 @@ Each machine in **Settings → Cortex** has a setting for the **Tasks its agents
 
 - **Wait for me**, the default: they wait for your approval, as above.
 - **Go to Backlog**: they are approved, but land in **Backlog**. Nothing starts until you move one to **Planned** and it is
-  flagged for Sail, or start it yourself; no agent can move it there, the machine's own or another's, and nothing starts
+  flagged for Sail, or start it yourself; no agent can move it there, the machine's own or another's, unless you
+  [said yes to it in a chat](#saying-yes-in-a-chat), and nothing starts
   on it before then even if an agent moves it on to In progress or Review. Its pull request isn't merged by the board either:
   turn on **start it** for the task to allow that.
 - **Can start by themselves**: they are approved and land where they would. Sail starts one once it is flagged, which an agent does only

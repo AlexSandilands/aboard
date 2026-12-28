@@ -12,10 +12,10 @@ import {
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { AppContext } from "../app.ts";
-import { boardMcpUrl } from "../config.ts";
+import { boardMcpUrl, isForRun } from "../config.ts";
 import type { CallTool } from "../fleet/cortex/sync.ts";
 import { asInternal } from "../http/publicGuard.ts";
-import { PASS_THROUGH_INSTRUCTIONS, guardRunnerTools } from "./runnerTools.ts";
+import { PASS_ON_YES_INSTRUCTIONS, PASS_THROUGH_INSTRUCTIONS, guardRunnerTools } from "./runnerTools.ts";
 import {
   boardNames,
   guardArchivedBoard,
@@ -80,7 +80,7 @@ const instructionsFor = (
 - A task can't leave Backlog without a plan: set_plan (phases of 3-8 concrete, verifiable steps) before moving it to planned/in_progress. create_task makes a planned task in one call. When planning, also pass suggestedModel: the tier (light, standard or deep) the implementing session needs, judged by complexity and risk. If the result says the task has no labels, suggest 1-3 to the user (prefer labels already in use) and apply them with update_task once they agree.
 - Showing the user a draft plan: print it in full as its own message first, and only then ask your questions (a question dialog is never where the plan lives). Once it is saved, end the turn restating what was saved: some apps collapse everything but a turn's last message.
 - To plan several of a project's tasks with the user in one session, follow the prompt get_handoff_prompt(tasks: ["#3", "#4"]) returns; the user copies the same prompt from a lane's Plan tasks.
-- Sail, the automation built into the board, can start flagged Planned tasks by itself. When a planning result says the Sail flag isn't set, ask the user whether to flag the task, then apply their answer with update_task(sail: "on" | "off"); never set it unasked. The flag approves nothing: flagged tasks that say "Approval: needed" wait in one list at the top of Needs attention on the board, where the user says yes to all of them with one click, so flag the ones they named and tell them to look there. You can only flag tasks: Sail's own settings are the user's alone, and no tool changes them. When a Sail run on a task failed or was cut short (a board restart, say), retry_sail_run(task) lets it try again once the cause is gone; don't push an empty commit to re-trigger it. An automation that keeps failing pauses itself in the project: get_task, board_overview and epic_overview say so, with why and when it lifts. Only the user can resume it, so tell them, and don't retry meanwhile.
+- Sail, the automation built into the board, can start flagged Planned tasks by itself. When a planning result says the Sail flag isn't set, ask the user whether to flag the task, then apply their answer with update_task(sail: "on" | "off"); never set it unasked. The flag approves nothing: flagged tasks that say "Approval: needed" wait in one list at the top of Needs attention on the board, where the user says yes to all of them with one click, so flag the ones they named and tell them to look there (or, only if you are offered approve_task, record the yes they gave you in this conversation). You can only flag tasks: Sail's own settings are the user's alone, and no tool changes them. When a Sail run on a task failed or was cut short (a board restart, say), retry_sail_run(task) lets it try again once the cause is gone; don't push an empty commit to re-trigger it. An automation that keeps failing pauses itself in the project: get_task, board_overview and epic_overview say so, with why and when it lifts. Only the user can resume it, so tell them, and don't retry meanwhile.
 - Custom automations: when the user asks for an automation of their own ("every morning, ...", "when a PR merges, ..."), draft_automation saves it switched off and returns a link to its page. It runs nothing until the user says yes to it there or to their connector, so give them the link and never say it is set up. To change one of their custom automations, pass replaces (its id or name) with the whole new version: the change waits beside it until the user applies it from a before/after diff, and it keeps its id, switches and run history. get_automation reads them; they run on the user's machines. If the ${BRAND.id}-automations skill is installed, read it before drafting: it covers triggers, inputs, tool slots, the script contract and testing.
 - Priority tasks show in a lane above every project, and Sail starts them first. Set it with update_task(priority: true | false), or priority on create_task / add_to_backlog, only when the user has asked for it.
 - Machines: the user can connect other machines, and a task can be set to run on one of them, or follow its project's default. list_machines shows each one and whether it is online and ready. Set it with machine on create_task / add_to_backlog / update_task only when the user has named the machine; never pick one yourself.
@@ -114,11 +114,26 @@ function actorFromUserAgent(userAgent: string | null): string | undefined {
   return product.slice(0, 64);
 }
 
+/**
+ * Whether a runner offers approve_task to the agent that sent `request` (ADR 0056): the switch as Cortex last sent it to
+ * any of the stores, since the switch is the machine's and its tools are listed once for every board. Not to a run started
+ * without a thread, which nobody talks to.
+ */
+function offersApproveTask(ctx: AppContext, request: Request): boolean {
+  if (isForRun(request.url)) return false;
+  const stores = ctx.runner?.stores().map((store) => store.services) ?? [ctx.services];
+  return stores.some(({ workingCopies }) => workingCopies.passesOnYes());
+}
+
 function createMcpServer(ctx: AppContext, request: Request): McpServer {
   const runner = ctx.config.role === "runner";
   const cortex = !runner;
   // A runner passes every call on to its Cortex, and refuses them all until it has one (guardRunnerTools).
-  const extra = runner ? PASS_THROUGH_INSTRUCTIONS : CORTEX_INSTRUCTIONS;
+  const forMachine = machineCalls.get(request);
+  const approves = runner ? offersApproveTask(ctx, request) : forMachine?.offersApproval === true;
+  const extra = runner
+    ? `${PASS_THROUGH_INSTRUCTIONS}${approves ? PASS_ON_YES_INSTRUCTIONS : ""}`
+    : CORTEX_INSTRUCTIONS;
   const boards = reachesSeveralBoards(ctx, request);
   // On a runner, what the server it works for said of its boards.
   const onMachine = runner ? severalBoards.of(request) : null;
@@ -142,11 +157,11 @@ function createMcpServer(ctx: AppContext, request: Request): McpServer {
   const appName = connector ? currentRequester()?.name : undefined;
   const pinnedActor =
     (appName ? appActor(appName) : undefined) || request.headers.get(ACTOR_HEADER)?.trim().slice(0, 64) || undefined;
-  const forMachine = machineCalls.get(request);
   const tc: ToolContext = {
     ctx,
     services: ctx.services,
     ...(forMachine ? { forMachine: forMachine.name, passedOn: forMachine } : {}),
+    ...(approves ? { approves } : {}),
     actor: (explicit) =>
       pinnedActor || explicit?.trim() || server.server.getClientVersion()?.name || fallbackActor || "agent",
     client: () => server.server.getClientVersion()?.name || fallbackActor,
@@ -198,14 +213,14 @@ const methodNotAllowed = () =>
  * Requests made for a machine's agent (createMachineToolCaller), by the machine's name: replies are worded for it. With
  * the call as it came from the runner, which passes every call on.
  */
-const machineCalls = new WeakMap<Request, PassedOnCall>();
+const machineCalls = new WeakMap<Request, PassedOnCall & { offersApproval?: boolean }>();
 
 /**
  * Runs a tool for a machine's agent. A runner (ADR 0042) passes every call on, which runs as any call from that
  * machine's credential: every tool, as `<agent> on <machine>`, its approvals the machine's.
  */
 export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
-  return async ({ name, arguments: args, actor, files, tmux, origins, client }, machineId) => {
+  return async ({ name, arguments: args, actor, files, tmux, origins, client, offersApproval }, machineId) => {
     const record = ctx.services.fleet.list().find((m) => m.id === machineId);
     if (!record) return { text: "CONFLICT: This board doesn't have that machine any more", isError: true };
     const who = `${actor?.trim() || "agent"} on ${record.name}`.slice(0, 64);
@@ -221,7 +236,8 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
     });
     // Named for the Board line of get_task.
-    const passedOn: PassedOnCall = {
+    const machine = ctx.services.fleet.get(machineId);
+    const passedOn: PassedOnCall & { offersApproval?: boolean } = {
       machineId,
       instanceId: record.instanceId,
       name: record.name,
@@ -229,10 +245,11 @@ export function createMachineToolCaller(app: Hono, ctx: AppContext): CallTool {
       ...(tmux ? { tmux } : {}),
       ...(origins ? { origins } : {}),
       ...(client ? { client } : {}),
+      ...(offersApproval ? { offersApproval, mayApprove: ctx.services.machineTrust.passesOnYes(machine) } : {}),
     };
     machineCalls.set(request, passedOn);
     // As far trusted as the machine's credential is now (ADR 0046): never by its name.
-    const requester = ctx.services.machineTrust.requester(ctx.services.fleet.get(machineId));
+    const requester = ctx.services.machineTrust.requester(machine);
     const res = await app.request(asInternal(request, requester));
     return toolReply(res);
   };

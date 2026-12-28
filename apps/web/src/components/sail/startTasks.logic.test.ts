@@ -6,7 +6,6 @@ import {
   looksOnOpen,
   machineText,
   outcomeOf,
-  sailMayMerge,
   startLabel,
   startResult,
   startRows,
@@ -56,8 +55,9 @@ describe("the tasks it lists", () => {
   });
 
   it("say what Sail may merge", () => {
-    expect(sailMayMerge(task(1))).toBe(false);
-    expect(sailMayMerge(task(1, "v1", { autoMerge: true }))).toBe(true);
+    const merges = (over: Partial<TaskSummary>) => startRows([task(1, "v1", over)], {})[0]!.merges;
+    expect(merges({})).toBe(false);
+    expect(merges({ autoMerge: true })).toBe(true);
   });
 
   it("say where each came from and runs", () => {

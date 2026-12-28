@@ -129,6 +129,11 @@ export const MachineSettingsInput = z.object({
    * (`FLEET_TRANSCRIPT_PATH`) whoever asks. Absent keeps what the machine has.
    */
   shareSessions: z.boolean().optional(),
+  /**
+   * Whether the machine's agents are offered approve_task (`Machine.passesOnYes`). It only lists the tool: Cortex decides
+   * at each call. Absent keeps what the machine has.
+   */
+  passesOnYes: z.boolean().optional(),
 });
 export type MachineSettingsInput = z.infer<typeof MachineSettingsInput>;
 

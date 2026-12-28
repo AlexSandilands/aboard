@@ -197,6 +197,7 @@ function sampleMachine(id: string, over: Partial<Machine> = {}): Machine {
     shareSessions: true,
     machineSharesSessions: true,
     trust: "ask",
+    passesOnYes: false,
     thisComputer: false,
     ...over,
   };

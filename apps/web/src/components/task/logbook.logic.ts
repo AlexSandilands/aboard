@@ -1,4 +1,4 @@
-import { storedTaskNumber, TASK_STATUSES, sailRunEventText, type LogbookEntry } from "@repo/contracts";
+import { passedOnBy, storedTaskNumber, TASK_STATUSES, sailRunEventText, type LogbookEntry } from "@repo/contracts";
 
 export type LogbookIcon =
   | "created"
@@ -25,6 +25,8 @@ export interface LogbookLine {
   text: string;
   /** Markdown body shown under the line (notes). */
   quote: string | null;
+  /** Wrapped instead of cut short: its end says who did it. */
+  whole?: boolean;
 }
 
 export interface LogbookContext {
@@ -488,6 +490,10 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
     }
     // The approval gate (cortex.md#approval).
     case "approved":
+      if (p.how === "passed_on") {
+        const by = passedOnBy(str(p.agent), str(p.machine));
+        return { ...line("other", `approved this with your yes, passed on by ${by}`), whole: true };
+      }
       return line("other", APPROVED_HOW[str(p.how) ?? ""] ?? "approved this with your spoken yes");
     case "approval_cancelled":
       // Logged as the user's for a trust they lowered or a credential they revoked.

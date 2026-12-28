@@ -44,7 +44,7 @@ import { createSailEngine } from "../sail/engine.ts";
 import { createSailRunner } from "../sail/actions.ts";
 import type { Runner } from "../sail/types.ts";
 import { boardLabel } from "../boards/label.ts";
-import { boardMcpUrl, boardUrlOf, type Config } from "../config.ts";
+import { boardMcpUrl, boardUrlOf, forRun, type Config } from "../config.ts";
 import { createAgentModels } from "./agents/agentModels.ts";
 import { createAgentSessionsIntegration, sessionKey } from "./agents/agentSessions.ts";
 import { createBoardAccess } from "./agents/boardAccess.ts";
@@ -233,7 +233,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     createHeadlessExecutor({
       ...(overrides.runAgent ? { runAgent: overrides.runAgent } : {}),
       userHome: deps.config.userHome,
-      boardMcp: () => ({ url: boardMcpUrl(deps.config), token: deps.config.token ?? null }),
+      boardMcp: () => ({ url: forRun(boardMcpUrl(deps.config)), token: deps.config.token ?? null }),
       runTools: {
         mint: (runId, scope, ttlMs) => {
           const { token, revoke } = runTools.tokens.mint(runId, scope, ttlMs);

@@ -373,7 +373,15 @@ function assemble(repos: Repos, records: readonly TaskRecord[]): Map<string, Ass
     const { approval } = record;
     return {
       origin: record.origin,
-      approval: approval ? { how: approval.how, by: approval.by, at: approval.at, trust: approval.trust } : null,
+      approval: approval
+        ? {
+            how: approval.how,
+            by: approval.by,
+            at: approval.at,
+            trust: approval.trust,
+            ...(approval.agent ? { agent: approval.agent } : {}),
+          }
+        : null,
       needed: isUncovered(record) && isGated(record),
       version: versionOf(repos, record, phases),
     };

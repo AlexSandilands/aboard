@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_HARNESSES, BRAND, HEADLESS_CAPABILITIES, userMcpServers, type AgentHarness } from "@repo/contracts";
+import { withoutRunMark } from "../../config.ts";
 import { RUN_SERVER_NAME, RUN_TOKEN_ENV } from "../../mcp/runTokens.ts";
 import {
   BOARD_TOKEN_ENV,
@@ -122,7 +123,7 @@ export async function codexOwnMcpRefusal(ctx: { input: AgentArgsInput; userHome:
   const toml = await readFile(join(home, "config.toml"), "utf8").catch(() => null);
   if (toml === null || !codexServerIsCommand(toml, BRAND.id)) return null;
   // Not this board's URL as the one to register: from a sandbox or a runner it isn't the board the user works with.
-  return `Codex has "${BRAND.id}" set up as a command in its config.toml, and a run can't swap that for the board that started it. Set it up by its URL instead: codex mcp remove ${BRAND.id}, then codex mcp add ${BRAND.id} --url <your board's /mcp URL> (this board's is ${ctx.input.ownMcp!.url}).`;
+  return `Codex has "${BRAND.id}" set up as a command in its config.toml, and a run can't swap that for the board that started it. Set it up by its URL instead: codex mcp remove ${BRAND.id}, then codex mcp add ${BRAND.id} --url <your board's /mcp URL> (this board's is ${withoutRunMark(ctx.input.ownMcp!.url)}).`;
 }
 
 /**

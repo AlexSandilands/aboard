@@ -31,8 +31,14 @@ export const TASK_ARGUMENTS = [
   "removeBlockedBy",
 ] as const;
 
+/** The tasks of a list that names each in an object, as approve_task's does: `[{ task, version }]`. */
+const listedTasks = (value: unknown): string[] =>
+  Array.isArray(value) ? value.flatMap((one: { task?: unknown } | null) => strings(one?.task)) : [];
+
 /** Every task a call's arguments name, once each. */
-export const taskRefsOf = (args: Args): string[] => [...new Set(TASK_ARGUMENTS.flatMap((name) => strings(args[name])))];
+export const taskRefsOf = (args: Args): string[] => [
+  ...new Set(TASK_ARGUMENTS.flatMap((name) => [...strings(args[name]), ...listedTasks(args[name])])),
+];
 
 /** The project a call's arguments name, each way they name it; empty for none. */
 export function placeOf(args: Args): { projectId?: string; workspacePath?: string; repository?: string } {
