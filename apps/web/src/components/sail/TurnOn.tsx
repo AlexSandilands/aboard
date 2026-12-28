@@ -1,6 +1,6 @@
 // Switching several automations on at once: the count over the list with Turn on all…, the first-time card while
 // nothing is on, and the window both open, where everything that isn't live is ticked.
-import { AUTOMATION_SET_IDS, AUTOMATION_SETS, SAIL_MERGE_EPIC_PRS, whereInput, type SailOnMode } from "@repo/contracts";
+import { AUTOMATION_SET_IDS, AUTOMATION_SETS, SAIL_MERGE_EPIC_PRS, type SailOnMode } from "@repo/contracts";
 import { useState } from "react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { SettingsGroup } from "~/components/settings/shell/settingsLayout";
@@ -17,20 +17,11 @@ import {
 } from "~/components/ui/dialog";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
-import { useTurnOnAutomations } from "~/state/mutations";
-import { useBoard, useSailModes, useSailOverview } from "~/state/queries";
+import { useSailOverview } from "~/state/queries";
 import type { ListedAutomation } from "./AutomationsSplit";
 import { groupAutomations } from "./automationList.logic";
-import {
-  notLive,
-  onCounts,
-  pickedKeys,
-  TURN_ON_PICKS,
-  turnOnDetail,
-  turnOnWrites,
-  type TurnOnPick,
-} from "./turnOn.logic";
-import { whereScopes } from "./where.logic";
+import { notLive, onCounts, pickedKeys, TURN_ON_PICKS, turnOnDetail, type TurnOnPick } from "./turnOn.logic";
+import { useTurnOn } from "./useTurnOn";
 
 /** Over the list: how many are on, and the way to switch on the rest at once. */
 export function TurnOnBar({ items }: { items: readonly ListedAutomation[] }) {
@@ -93,9 +84,7 @@ function TurnOnWindow({
 }) {
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(pickedKeys(first, items)));
   const engine = useSailOverview().data?.engine;
-  const modes = useSailModes().data;
-  const board = useBoard().data;
-  const turnOn = useTurnOnAutomations();
+  const turnOn = useTurnOn();
   const can = pickedKeys("all", items);
   // One switched on elsewhere while the window is open has left the list, and its tick with it.
   const keys = can.filter((key) => ticked.has(key));
@@ -106,20 +95,14 @@ function TurnOnWindow({
     if (!next.delete(key)) next.add(key);
     setTicked(next);
   };
-  const apply = (mode: SailOnMode) => {
-    if (!modes) return;
-    const changes = items
-      .filter((i) => keys.includes(i.automation.key))
-      .flatMap(({ automation }) => {
-        const scopes = whereScopes(board, automation.epicScope);
-        if (!scopes) return [];
-        const input = whereInput(modes, automation.key, scopes.projects, scopes.epics);
-        return [{ automation: automation.key, title: automation.title, writes: turnOnWrites(input, mode) }];
-      });
-    turnOn.mutate({ changes, mode }, { onSuccess: onClose });
-  };
-  const applying = turnOn.isPending ? turnOn.variables.mode : null;
-  const waiting = keys.length === 0 || !modes || !board;
+  const apply = (mode: SailOnMode) =>
+    turnOn.apply(
+      items.flatMap(({ automation }) => (keys.includes(automation.key) ? [automation] : [])),
+      mode,
+      onClose,
+    );
+  const { applying } = turnOn;
+  const waiting = keys.length === 0 || !turnOn.ready;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogPopup className="max-w-2xl">

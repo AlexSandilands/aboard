@@ -1,6 +1,6 @@
 // Settings › Providers: the providers down the left with their switches, and everything about the picked one on the
 // right: its command, sign-in or pairing on each machine, its board access, and where the app offers it.
-import { type AppSettings, OFFERED_PROVIDERS, PARTS_ON_CONNECT, type ProviderId, PROVIDERS } from "@repo/contracts";
+import { type AppSettings, type Machine, OFFERED_PROVIDERS, type ProviderId, PROVIDERS } from "@repo/contracts";
 import { RefreshCwIcon } from "lucide-react";
 import { useState } from "react";
 import { EditingControls } from "~/components/layout/OfflineBanner";
@@ -9,22 +9,12 @@ import { Input } from "~/components/ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
-import {
-  machineAnchor,
-  useBoardAccess,
-  useCheckMachineReadiness,
-  useConnectMachineT3,
-  useFleet,
-  useMachineProviders,
-  useRescanMachineProviders,
-  useSetMachineCliPath,
-} from "~/state/fleet";
+import { machineAnchor, useConnectMachineT3, useSetMachineCliPath } from "~/state/fleet";
 import { useUpdateProviders, useUpdateSettings } from "~/state/mutations";
 import { useSkillSync } from "~/state/skills";
 import { useSettingsNav } from "~/state/ui";
 import { PairingHelp } from "../cortex/ConnectT3Dialog";
 import { asSentence } from "../fleet/fleet.logic";
-import { useThisComputerInstanceId } from "../fleet/thisComputer";
 import { cliPathRowId, patchProvider, providerNotes, withProvider } from "../providers.logic";
 import { BlurInput } from "../shell/BlurInput";
 import {
@@ -39,7 +29,8 @@ import {
 } from "../shell/settingsLayout";
 import { isProviderItem, isProviderMachineRow, providerOfTarget } from "../shell/settingsNav.logic";
 import { BoardAccess, StatusText } from "./BoardAccess";
-import { orderFleet } from "./machineProviders.logic";
+import { AGENT_APPS, added } from "./connectAgents.logic";
+import { ConnectProviderDialog, GetIt } from "./ConnectAgents";
 import { ProviderIcon } from "./ProviderIcon";
 import { MachineRows, MachineRowsTools } from "./MachineRows";
 import { NO_ROW_SEARCH, type RowSearch } from "./machineRows.logic";
@@ -50,11 +41,11 @@ import {
   listLine,
   offLine,
   type Standing,
-  standing,
   standingRow,
 } from "./providersPage.logic";
 import { DetailBody, DetailHeader, DetailSection, SplitBack, SplitCard, SplitList, SplitListItem } from "./SplitCard";
 import { useSplitDetail } from "./useSplitScroll";
+import { useLookAgain, useStandings } from "./useStandings";
 
 /** What the Providers section reads, so a change elsewhere doesn't re-render it. */
 export type ProvidersSettings = Pick<AppSettings, "providers" | "handoffMenus" | "t3LinkTarget" | "agentT3Threads">;
@@ -69,10 +60,10 @@ export const selectProvidersSettings = ({
 
 export function ProvidersSection({ settings }: { settings: ProvidersSettings }) {
   const update = useUpdateProviders();
-  const fleet = useFleet();
-  const reports = useMachineProviders(PARTS_ON_CONNECT).data?.machines;
-  const access = useBoardAccess().data;
-  const machines = orderFleet(fleet.data?.machines ?? [], useThisComputerInstanceId());
+  const all = useStandings();
+  const { machines, of: standings, needsUpdate } = all;
+  /** The one that waits for a yes: switching it on writes to its own files. */
+  const [asking, setAsking] = useState<ProviderId | null>(null);
 
   // The provider the user picked; a link to one, or to one of its rows, picks it (as Models picks a tier).
   const [{ asked, atItem }] = useState(() => {
@@ -101,22 +92,16 @@ export function ProvidersSection({ settings }: { settings: ProvidersSettings }) 
   }
 
   const on = (id: ProviderId) => settings.providers.some((p) => p.id === id && p.enabled);
-  const standings = (id: ProviderId) =>
-    machines.map((m) =>
-      standing(
-        id,
-        m,
-        reports?.find((r) => r.machine.id === m.id),
-        access?.find((a) => a.machineId === m.id),
-      ),
-    );
+  // Cortex connects it to the board on each machine that has it, or takes that out again.
+  const switchTo = (id: ProviderId, enabled: boolean) =>
+    update.mutate((current) => patchProvider(withProvider(current, id), id, { enabled }));
   return (
     <section id="agents.providers" className="scroll-mt-4 space-y-2.5">
       <SettingsSectionHeader
         title="Providers"
         headerAction={
           <EditingControls>
-            <RescanButton machineIds={machines.filter((m) => m.connection === "connected").map((m) => m.id)} />
+            <RescanButton machines={machines} />
           </EditingControls>
         }
       />
@@ -144,16 +129,20 @@ export function ProvidersSection({ settings }: { settings: ProvidersSettings }) 
                     }}
                     trailing={
                       <EditingControls>
-                        <Switch
-                          size="sm"
-                          aria-label={`${PROVIDERS[id].label} on`}
-                          checked={on(id)}
-                          onCheckedChange={(enabled) => {
-                            setPicked(id);
-                            // Cortex then connects it to the board on each machine that has it, or takes that out again.
-                            update.mutate((current) => patchProvider(withProvider(current, id), id, { enabled }));
-                          }}
-                        />
+                        {!on(id) && offLine(list) === "Not installed" ? (
+                          <GetIt id={id} machines={machines} />
+                        ) : (
+                          <Switch
+                            size="sm"
+                            aria-label={`${PROVIDERS[id].label} on`}
+                            checked={on(id)}
+                            onCheckedChange={(enabled) => {
+                              setPicked(id);
+                              if (enabled && AGENT_APPS.includes(id)) setAsking(id);
+                              else switchTo(id, enabled);
+                            }}
+                          />
+                        )}
                       </EditingControls>
                     }
                   />
@@ -168,35 +157,39 @@ export function ProvidersSection({ settings }: { settings: ProvidersSettings }) 
           id={picked}
           on={on(picked)}
           list={standings(picked)}
-          loading={fleet.isPending ? "Asking the machines…" : (fleet.error?.message ?? null)}
-          needsUpdate={(machineId) => access?.find((a) => a.machineId === machineId)?.needsUpdate ?? false}
+          loading={all.loading}
+          needsUpdate={needsUpdate}
           settings={settings}
           search={search}
           onSearch={setSearch}
           onBack={split.back}
         />
       </SplitCard>
+      {asking ? (
+        <ConnectProviderDialog
+          id={asking}
+          adds={added(asking, standings(asking), false, all)}
+          standings={all}
+          onConnect={() => switchTo(asking, true)}
+          onClose={() => setAsking(null)}
+        />
+      ) : null}
     </section>
   );
 }
 
 /** Asks every connected machine again what it has, and whether it is signed in. */
-function RescanButton({ machineIds }: { machineIds: string[] }) {
-  const rescan = useRescanMachineProviders();
-  const check = useCheckMachineReadiness();
-  const busy = rescan.isPending || check.isPending;
+function RescanButton({ machines }: { machines: readonly Machine[] }) {
+  const { busy, possible, look } = useLookAgain(machines);
   return (
     <Button
       size="xs"
       variant="ghost-muted"
       className="-me-2"
-      disabled={busy || machineIds.length === 0}
+      disabled={busy || !possible}
       aria-busy={busy}
-      title={machineIds.length === 0 ? "No machine is connected" : "Ask every connected machine again"}
-      onClick={() => {
-        rescan.mutate({});
-        for (const id of machineIds) check.mutate(id);
-      }}
+      title={possible ? "Ask every connected machine again" : "No machine is connected"}
+      onClick={look}
     >
       <RefreshCwIcon className={cn(busy && "motion-safe:visible-animate-spin")} />
       {busy ? "Rescanning…" : "Rescan"}

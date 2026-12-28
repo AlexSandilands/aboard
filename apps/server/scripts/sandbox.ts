@@ -652,6 +652,9 @@ async function start(argv: string[]): Promise<void> {
     else delete env[brandEnv("POLLERS")];
     // A folder that doesn't exist: no T3 Code install is detected, so nothing reaches the user's T3 threads.
     env.T3CODE_HOME = join(home, "no-t3");
+    // The runners' home for agents: their CLIs are started in it, which fails where it doesn't exist.
+    if (!standIn) mkdirSync(join(home, "user"), { recursive: true });
+    if (runnerPort !== null) mkdirSync(join(runnerHome, "user"), { recursive: true });
     const cortexEnv: NodeJS.ProcessEnv = {
       ...env,
       [brandEnv("HOME")]: dataDir,
