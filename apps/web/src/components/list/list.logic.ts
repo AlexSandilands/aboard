@@ -151,6 +151,12 @@ export function attentionDot(tasks: ReadonlyArray<TaskSummary>): AttentionReason
   return dot;
 }
 
+/** A tab's count and dot, for all it lists: the chosen projects' tasks and the other projects' matches under them. */
+export function tabTotals(groups: ListGroups, others: ReadonlyArray<TaskSummary>, tab: ListTab) {
+  const listed = [...(tab === "all" ? flattenGroups(groups) : groups[tab]), ...othersUnder(others, tab)];
+  return { count: listed.length, dot: attentionDot(listed) };
+}
+
 /** What is going on with a task, the one thing that matters most: it needs the user, an agent works on it, or it waits. */
 export type TaskNow =
   | { kind: "attention"; reason: AttentionReason }

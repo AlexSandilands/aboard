@@ -4,12 +4,11 @@ import { memo, useMemo, useRef } from "react";
 import { cn } from "~/lib/utils";
 import { useListView } from "~/state/ui";
 import {
-  attentionDot,
   emptyBecause,
-  flattenGroups,
   groupsCount,
   isFolded,
   othersUnder,
+  tabTotals,
   type ListGroups,
   type ListTab,
 } from "./list.logic";
@@ -52,15 +51,10 @@ export function TaskTable({
   useKeepFocus(scroller);
   const tabs = useMemo(
     () => [
-      { id: "all" as const, label: "All", count: groupsCount(groups), dot: attentionDot(flattenGroups(groups)) },
-      ...TASK_STATUSES.map(({ value, label }) => ({
-        id: value,
-        label,
-        count: groups[value].length,
-        dot: attentionDot(groups[value]),
-      })),
+      { id: "all" as const, label: "All", ...tabTotals(groups, others, "all") },
+      ...TASK_STATUSES.map(({ value, label }) => ({ id: value, label, ...tabTotals(groups, others, value) })),
     ],
-    [groups],
+    [groups, others],
   );
   useListReveal({
     groups,

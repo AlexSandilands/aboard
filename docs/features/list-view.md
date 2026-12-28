@@ -33,9 +33,9 @@ search and the filters blamed (`emptyBecause`).
 
 ### On a computer
 
-`TaskTable` has a tab for All and for each status, with its count and a dot when something in it needs the user (`attentionDot`). All
-shows a section per status under a thin bar that folds it and stays in view. Done starts folded, except while filters or a search
-narrow the list; empty sections are left out then.
+`TaskTable` has a tab for All and for each status, with its count and a dot when something in it needs the user (`tabTotals`),
+other projects' matches included. All shows a section per status under a thin bar that folds it and stays in view. Done starts
+folded, except while filters or a search narrow the list; empty sections are left out then.
 
 | Column   | Shows                                                                                                  |
 | -------- | ------------------------------------------------------------------------------------------------------ |

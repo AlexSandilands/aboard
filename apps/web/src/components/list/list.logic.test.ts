@@ -25,6 +25,7 @@ import {
   shownStep,
   splitMatches,
   tabAfterKey,
+  tabTotals,
   taskNow,
   withFolded,
 } from "./list.logic";
@@ -279,6 +280,24 @@ describe("othersUnder", () => {
     expect(ids(othersUnder(others, "all"))).toEqual(["a", "b"]);
     expect(ids(othersUnder(others, "done"))).toEqual(["b"]);
     expect(othersUnder(others, "in_progress")).toEqual([]);
+  });
+});
+
+describe("tabTotals", () => {
+  it("counts another project's match, and what it needs, where the chosen projects have none", () => {
+    const failed = task("a", { projectId: "q", status: "review", attention: [reason("pr_checks_failing", "error")] });
+    const totals = (tab: "all" | "review" | "planned") => tabTotals(groupsOf([]), [failed], tab);
+    expect(totals("all")).toEqual({ count: 1, dot: "error" });
+    expect(totals("review")).toEqual({ count: 1, dot: "error" });
+    expect(totals("planned")).toEqual({ count: 0, dot: null });
+  });
+
+  it("adds them to the chosen projects' tasks", () => {
+    const groups = groupsOf([task("a"), task("b", { status: "review" })]);
+    const others = [task("c", { projectId: "q", attention: [reason("agent_request")] })];
+    expect(tabTotals(groups, others, "all")).toEqual({ count: 3, dot: "warning" });
+    expect(tabTotals(groups, others, "backlog")).toEqual({ count: 2, dot: "warning" });
+    expect(tabTotals(groups, others, "review")).toEqual({ count: 1, dot: null });
   });
 });
 
