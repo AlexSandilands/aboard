@@ -456,10 +456,11 @@ describe("the board's settings sent to a machine", () => {
     configuredProviders?: string[];
     cliPaths?: Record<string, string>;
     shareSessions?: boolean;
+    passesOnYes?: boolean;
   };
   function work(inUse: string[] = ["claude-code"]) {
     const puts: Put[] = [];
-    const machine = { cliPaths: null as Record<string, string> | null, shareSessions: true };
+    const machine = { cliPaths: null as Record<string, string> | null, shareSessions: true, passesOnYes: false };
     const remote = createRemoteWork({
       providersInUse: () => inUse as never,
       services: () =>
@@ -476,6 +477,7 @@ describe("the board's settings sent to a machine", () => {
             cliPaths: () => machine.cliPaths,
             sharesSessions: () => machine.shareSessions,
           },
+          machineTrust: { passesOnYes: () => machine.passesOnYes },
         }) as never,
       fleet: {
         request: (_id, _path, init) => {
@@ -544,6 +546,17 @@ describe("the board's settings sent to a machine", () => {
     await remote.syncSettings("m");
     expect(puts).toHaveLength(2);
     expect(puts[1]!.shareSessions).toBe(false);
+  });
+
+  it("carry whether its agents may pass on the owner's yes, and go again when that changes", async () => {
+    const { remote, puts, machine } = work();
+    remote.observeSettings("m", undefined);
+    await remote.syncSettings("m");
+    expect(puts[0]!.passesOnYes).toBe(false);
+    machine.passesOnYes = true;
+    await remote.syncSettings("m");
+    expect(puts).toHaveLength(2);
+    expect(puts[1]!.passesOnYes).toBe(true);
   });
 
   it("go to an older machine, which says nothing of them, only when they changed", async () => {
