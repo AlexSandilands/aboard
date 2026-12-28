@@ -250,6 +250,7 @@ few cards below that change as you go. Like the rest of the page, it's kept in t
 - **Add space** by dragging **Space** from the box onto the card, as often as you like. Click a space and it fills the rest
   of its line, which pushes what follows to the right edge; click it again and it's small.
 - **Reset** brings the standard card back.
+- **Back to Appearance**, at the top, or Escape leaves the editor. There is nothing to save first.
 
 With the keyboard, Tab to a part, press Space to lift it, move it with the arrow keys, and press Space again to drop it or
 Escape to put it back. Delete takes it off, and Enter makes a space fill its line.

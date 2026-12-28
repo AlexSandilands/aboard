@@ -60,9 +60,9 @@ What can be taken off is still in the card's [right-click menu](#the-card-menu):
 
 #### The card editor
 
-**Settings → Appearance → Cards** has a row whose button is a large picture of the card. It opens the editor on a screen of
-its own, `/settings/appearance/card` (`CardEditorPage`), with example cards under it that change along (`ExampleCard`). The
-example is drawn from fixed data: a real card would send requests and depend on what is on the board.
+**Settings → Appearance → Cards** has a row whose button is a picture of the card. It opens the editor on a screen of its
+own, `/settings/appearance/card` (`CardEditorPage`), with example cards under it that change along (`ExampleCard`), and
+**Back to Appearance** at the top (`useLeaveEditor`, as Escape does). The example is drawn from fixed data: a real card would send requests and depend on what is on the board.
 
 - **Dragging** (`CardEditor.tsx`) shows a ghost of the part where it will land, while the part follows the pointer. A part
   can go on any line, or between two for a line of its own. `cardEditor.logic.ts` picks the nearest place; dnd-kit is only

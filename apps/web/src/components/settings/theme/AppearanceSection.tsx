@@ -91,9 +91,9 @@ function TaskCardRow() {
         )
       }
     >
-      <div className="group/preview relative mt-3 flex justify-center overflow-hidden rounded-lg border border-border/70 bg-muted/25 px-4 pt-7 pb-14 hover:border-border hover:bg-muted/40 has-focus-visible:ring-2 has-focus-visible:ring-ring sm:px-8">
+      <div className="group/preview relative mt-3 flex justify-center overflow-hidden rounded-lg border border-border/70 bg-muted/25 px-4 pt-5 pb-10 hover:border-border hover:bg-muted/40 has-focus-visible:ring-2 has-focus-visible:ring-ring sm:px-8">
         {/* The card is a picture here: the button over it is what is clicked. */}
-        <div aria-hidden inert className="w-full max-w-72 sm:[zoom:1.35]">
+        <div aria-hidden inert className="w-full max-w-72">
           <div className="rounded-xl bg-background shadow-md">
             <ExampleCard task={BUSY_TASK} layout={layout} />
           </div>

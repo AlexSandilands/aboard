@@ -1,7 +1,8 @@
-import { Undo2Icon } from "lucide-react";
+import { ChevronLeftIcon, Undo2Icon } from "lucide-react";
 import { useRef, useState } from "react";
 import { DEFAULT_CARD_LAYOUT, sameCardLayout } from "~/components/board/cardLayout.logic";
 import { SettingsScroller, SettingsTopBar } from "~/components/settings/shell/SettingsShell";
+import { useLeaveEditor } from "~/components/settings/shell/settingsNavigation";
 import { CardGroup, CardHeading } from "~/components/shared/CardGroup";
 import { Button } from "~/components/ui/button";
 import { useCardLayout } from "~/state/ui";
@@ -12,6 +13,7 @@ import { EXAMPLE_BOARD, ExampleCard } from "./exampleCard";
 export function CardEditorPage() {
   const layout = useCardLayout((s) => s.layout);
   const save = useCardLayout((s) => s.setLayout);
+  const leave = useLeaveEditor();
   const editorRef = useRef<HTMLDivElement>(null);
   const [wasReset, setWasReset] = useState(false);
   const reset = () => {
@@ -25,6 +27,10 @@ export function CardEditorPage() {
       <SettingsTopBar page="appearance" editor="Task card" />
       <SettingsScroller>
         <section className="space-y-2.5">
+          <Button size="xs" variant="ghost-muted" className="ms-1 sm:ms-2" onClick={leave}>
+            <ChevronLeftIcon />
+            Back to Appearance
+          </Button>
           <CardHeading
             title="Task card"
             headerAction={
