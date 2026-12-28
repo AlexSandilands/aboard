@@ -23,6 +23,9 @@ import {
   type TaskSummary,
   RUN_HERE,
   ANY_MACHINE,
+  isPickedByBoard,
+  machineListOf,
+  machineListPhrase,
   goesAtPick,
   notStartedYet,
   runOnLocked,
@@ -706,6 +709,7 @@ export function createTasksService(
         if (!source || input.title !== undefined) linkTitleKeys(task.id, task.title, actor);
         // Images pasted into the new-task box were uploaded before the task existed.
         deps.attachments.claim(task.id, description);
+        if (opts.runOn) service.setRunOn(task.id, opts.runOn, actor, { notSetUp: true });
         return task.id;
       });
       return service.detail(id);
@@ -1004,7 +1008,7 @@ export function createTasksService(
           }
           if (current.manual) throw new AppError("VALIDATION", `${label} is a manual task; nothing runs it`);
           if (current.archivedAt) throw new AppError("VALIDATION", `${label} is archived`);
-          if (runOn === ANY_MACHINE && !repos.inCloud) {
+          if (isPickedByBoard(runOn) && !repos.inCloud) {
             throw new AppError("VALIDATION", "Any machine is for a board in the cloud; choose a machine");
           }
         }
@@ -1034,11 +1038,16 @@ export function createTasksService(
         const next =
           (runOn === null || runOn === RUN_HERE || runOn === ANY_MACHINE) && !fixed
             ? runOn
-            : deps.projects.machineChoice(current.projectId, runOn);
+            : deps.projects.machineChoice(current.projectId, runOn, { notSetUp: opts.notSetUp ?? false });
         if (next === current.runOn) return;
         repos.tasks.update({ ...current, runOn: next, updatedAt: nowIso() });
+        const list = machineListOf(next);
         fx.log(id, actor, "run_on", {
-          machine: next === null || next === RUN_HERE || next === ANY_MACHINE ? next : repos.fleet.get(next)!.name,
+          machine: list
+            ? machineListPhrase(list, repos.fleet.all())
+            : next === null || next === RUN_HERE || next === ANY_MACHINE
+              ? next
+              : repos.fleet.get(next)!.name,
         });
         if (epic) {
           // Its tasks not started yet follow it: their cards say where they go, and the machine is part of what the

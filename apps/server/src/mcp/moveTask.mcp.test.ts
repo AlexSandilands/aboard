@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { approvingFrom, taskLabel, type TaskStatus } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { approvingFrom, machineListValue, taskLabel, type TaskStatus } from "@repo/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { reviewOnMachine } from "../fleet/cortex/reviewOnMachine.ts";
 import { createReviewFallbacks } from "../integrations/reviewFallbacks.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
@@ -86,6 +86,69 @@ describe("move_task from an agent on a machine", () => {
     expect((await move(id, "backlog")).isError).toBe(false);
   });
 
+  it("refuses a machine the task's own list leaves out, and takes one it has", async () => {
+    const { services, project, machine, laptop, move, planned, holder } = await setup();
+    const third = services.fleet.add({
+      instanceId: randomUUID(),
+      name: "studio",
+      routes: [{ kind: "socket" as const, deviceId: "device-studio" }],
+    });
+    const cases = [
+      [machineListValue("only", [laptop.id, third.id]), "is set to run on laptop or studio, not on engine"],
+      [machineListValue("except", [machine.id]), "is set to run on any machine but engine, not on engine"],
+    ] as const;
+    for (const [runOn, why] of cases) {
+      const id = planned({ runOn });
+      const moved = await move(id, "in_progress");
+      expect(moved.isError).toBe(true);
+      expect(moved.text).toContain(why);
+      expect(services.tasks.summary(id)).toMatchObject({ status: "planned", hold: null, runOn });
+    }
+    const listed = planned({ runOn: machineListValue("only", [machine.id, laptop.id]) });
+    expect((await move(listed, "in_progress")).isError).toBe(false);
+    expect(holder(listed)).toBe("engine");
+    // A project's list is where its tasks go by themselves, as its machine is: a session may be started elsewhere.
+    asOwner(() => services.projects.update(project.id, { runOn: machineListValue("except", [machine.id]) }));
+    const follows = planned();
+    expect((await move(follows, "in_progress")).isError).toBe(false);
+    expect(holder(follows)).toBe("engine");
+  });
+
+  it("can't take a new task made for other machines, though its project isn't set up on them", async () => {
+    const { board, services, project, machine, laptop, move, holder } = await setup();
+    const studio = services.fleet.add({
+      instanceId: randomUUID(),
+      name: "studio",
+      routes: [{ kind: "socket" as const, deviceId: "device-studio" }],
+    });
+    const { machineProjects } = board.integrations;
+    const state = machineProjects.state.bind(machineProjects);
+    vi.spyOn(machineProjects, "state").mockImplementation((machineId, projectId) =>
+      machineId === laptop.id || machineId === studio.id ? "not-set-up" : state(machineId, projectId),
+    );
+    const make = createMachineToolCaller(board.app, board);
+    for (const machines of [["laptop", "studio"], ["laptop"]]) {
+      for (const [name, extra] of [
+        ["create_task", plan],
+        ["add_to_backlog", {}],
+      ] as const) {
+        const args = { projectId: project.id, title: "Theirs", machines, ...extra };
+        const made = await make({ name, arguments: args, actor: "claude" }, machine.id);
+        expect(made.isError ?? false).toBe(false);
+        const id = services.tasks.resolveId(/#\d+/.exec(made.text)![0]);
+        if (name === "add_to_backlog") services.plans.setPlan(id, plan, "user");
+        // Approved, so only its machines stand in the way.
+        asOwner(() => services.approvals.approve(id, services.tasks.summary(id).gate!.version ?? ""));
+        const status = services.tasks.summary(id).status;
+        const moved = await move(id, "in_progress");
+        expect(moved.isError).toBe(true);
+        expect(moved.text).toContain(`is set to run on ${machines.join(" or ")}, not on engine`);
+        expect(services.tasks.summary(id).status).toBe(status);
+        expect(holder(id)).toBeNull();
+      }
+    }
+  });
+
   it("still moves a task the machine can't take, and says why it has none", async () => {
     const { services, machine, project, move, planned, holder } = await setup();
     const unapproved = services.tasks.create({ projectId: project.id, title: "Not read yet", plan }).id;
@@ -94,7 +157,7 @@ describe("move_task from an agent on a machine", () => {
     expect(waits.text).toContain("The task is on no machine, as engine can't take it:");
     expect(waits.text).toContain("needs approval");
 
-    services.fleet.update(machine.id, { takesWork: false });
+    services.fleet.update(machine.id, { takesWork: "no" });
     const id = planned();
     const moved = await move(id, "review");
     expect(moved).toMatchObject({ isError: false });

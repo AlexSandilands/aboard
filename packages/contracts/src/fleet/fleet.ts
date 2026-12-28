@@ -269,12 +269,23 @@ export function machineT3Unavailable(machineName: string, t3: MachineT3Status | 
 }
 
 /**
+ * Takes new work, a machine's setting. `yes`: anything. `picked`: only what the user picks it for, by naming it or
+ * putting it on an "Only these" list, so Any machine leaves it out (ADR 0054). `no`: nothing new; it finishes what it
+ * holds.
+ */
+export const TakesWork = z.enum(["yes", "picked", "no"]);
+export type TakesWork = z.infer<typeof TakesWork>;
+
+/** Why the board doesn't pick a machine set to `picked`, with no full stop. */
+export const onlyPickedTasks = (name: string): string => `${name} only takes tasks you pick it for`;
+
+/**
  * Whether a machine's T3 Code can take work from the board now: the machine is connected and takes new work, and
  * its T3 Code is connected with a token that can start threads. Cortex has no T3 Code of its own, so T3 Code is ready
  * for the board when one machine's is: its model pickers read the models from that machine.
  */
 export const machineT3Ready = (machine: Pick<Machine, "connection" | "takesWork" | "t3">): boolean =>
-  machine.connection === "connected" && machine.takesWork && machine.t3?.state === "connected";
+  machine.connection === "connected" && machine.takesWork !== "no" && machine.t3?.state === "connected";
 
 /**
  * Whether git can push from the runner's checkout of a project, to the URL that checkout pushes to. `ok`: a dry-run
@@ -664,8 +675,8 @@ export const Machine = z.object({
    * one's place now (null when it can). Null when no other has the name.
    */
   replaces: z.object({ id: z.string(), name: z.string(), refusal: z.string().nullable() }).nullable(),
-  /** Takes new work: the machine's, for every board (ADR 0038). Switched off, it finishes what it holds. */
-  takesWork: z.boolean(),
+  /** Takes new work: the machine's, for every board (ADR 0038). */
+  takesWork: TakesWork,
   /**
    * Whether other machines' agents and the board may read the transcripts of the agent sessions that ran on it (Share
    * session history). The machine's, for every board; on unless the owner switched it off.
@@ -721,7 +732,7 @@ export const UpdateMachineInput = z.object({
   /** Share session history: whether its sessions' transcripts may be read from elsewhere. */
   shareSessions: z.boolean().optional(),
   /** Takes new work, from every board. */
-  takesWork: z.boolean().optional(),
+  takesWork: TakesWork.optional(),
 });
 export type UpdateMachineInput = z.infer<typeof UpdateMachineInput>;
 

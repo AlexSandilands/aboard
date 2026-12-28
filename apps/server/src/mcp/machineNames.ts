@@ -1,6 +1,8 @@
 import {
   ANY_MACHINE,
   handsOverAtLaunch,
+  machineListPhrase,
+  machineListValue,
   needsApproval,
   RUN_HERE,
   type Project,
@@ -26,8 +28,42 @@ export const machineField = z
       "has named the machine; ask when it matters and they haven't, and never pick one yourself. Left out, the " +
       "project's default applies. It only says where the task will run: the task moves there when it starts. " +
       '"any" lets the board pick a ready machine with room as the task starts; pass it too only when the user has ' +
-      "said so. On an epic it is where the epic's tasks run unless a task names its own.",
+      "said so. For several, pass machines or exceptMachines instead. On an epic it is where the epic's tasks run " +
+      "unless a task names its own.",
   );
+
+export const machineNames = z.array(z.string().trim().min(1)).min(1).max(50);
+
+export const machinesField = machineNames.describe(
+  'Several machines the task may run on, by name or id (["engine", "bridge"]): the board picks a ready one of them ' +
+    "with room as the task starts, and no other. Set it only when the user named these machines. Pass one of machine, " +
+    "machines and exceptMachines.",
+);
+
+export const exceptMachinesField = machineNames.describe(
+  'Any machine but these, by name or id (["shuttle"]): the board picks among the others as the task starts, one ' +
+    "connected later included. Set it only when the user named the machines to leave out.",
+);
+
+export interface MachineArgs {
+  machine?: string | null | undefined;
+  machines?: string[] | undefined;
+  exceptMachines?: string[] | undefined;
+}
+
+/**
+ * The `runOn` value an agent's machine arguments ask for: null follows the epic or project, undefined leaves it as it
+ * is. Throws VALIDATION when they say two things, or name a machine the board doesn't have.
+ */
+export function machineArgs(ctx: AppContext, args: MachineArgs): string | null | undefined {
+  if ([args.machine, args.machines, args.exceptMachines].filter((arg) => arg !== undefined).length > 1) {
+    throw new AppError("VALIDATION", "Pass one of machine, machines and exceptMachines: each says where it runs.");
+  }
+  const refs = (names: string[]) => names.map((name) => machineRef(ctx, name));
+  if (args.machines) return machineListValue("only", refs(args.machines));
+  if (args.exceptMachines) return machineListValue("except", refs(args.exceptMachines));
+  return args.machine == null ? args.machine : machineRef(ctx, args.machine, { any: true });
+}
 
 const listed = (names: readonly string[]): string =>
   names.length > 0 ? `Connected machines: ${names.join(", ")}.` : "No machine is connected to the board.";
@@ -65,17 +101,20 @@ export function machineRef(ctx: AppContext, value: string, opts: { any?: boolean
 }
 
 /**
- * Saves the machine on a task just created, and says where that left it. The task exists either way, so a refusal (the
- * project isn't set up there) is told instead of failing the call.
+ * What to say of the machines a new task is made with, asked before it is made. Ones the project isn't set up on don't
+ * fail the call, and stay the task's choice: it waits for one of them, and no other machine takes it. Throws when the
+ * project can never run there (it is a folder on another machine).
  */
-export function setNewTaskMachine(ctx: AppContext, taskId: string, runOn: string | null, actor: string): string {
+export function newTaskMachineNote(ctx: AppContext, projectId: string, runOn: string | null): string {
   if (runOn === null) return "";
+  const { projects } = ctx.services;
+  projects.machineChoice(projectId, runOn, { notSetUp: true });
   try {
-    ctx.services.tasks.setRunOn(taskId, runOn, actor);
+    projects.machineChoice(projectId, runOn);
     return "";
   } catch (error) {
     if (!(error instanceof AppError)) throw error;
-    return ` Its machine wasn't set: ${error.message.replace(/[.\s]+$/, "")}.`;
+    return ` ${error.message.replace(/[.\s]+$/, "")}. The task waits for that, and runs nowhere else meanwhile.`;
   }
 }
 
@@ -122,8 +161,9 @@ export function machineHint(ctx: AppContext, task: TaskSummary): string | null {
   }
   return (
     "No machine: the task has none to run on and its project has no default, so it can't start. Ask the user which " +
-    "machine it should run on, or whether the board should pick a ready one each time (Any machine), then call " +
-    'update_task(machine: "<name>" or "any"); never pick one yourself. Connected: ' +
+    "machine it should run on, or whether the board should pick a ready one each time (Any machine, or only some), " +
+    'then call update_task(machine: "<name>" or "any"), or with machines or exceptMachines for several; never pick ' +
+    "one yourself. Connected: " +
     `${machines.map((m) => choiceText(ctx, m, project)).join(", ")}.`
   );
 }
@@ -132,18 +172,19 @@ export function machineHint(ctx: AppContext, task: TaskSummary): string | null {
 export function machineLine(ctx: AppContext, task: TaskSummary): string | null {
   const hint = machineHint(ctx, task);
   if (hint || !handsOverAtLaunch(task)) return hint;
-  const { machineName, source, any, picked } = taskRunsOn(ctx.services, task.id);
+  const { machineName, source, any, picked, list } = taskRunsOn(ctx.services, task.id);
   const whose = source === "board" ? "" : `${WHOSE_CHOICE[source]}; `;
   const change = "Change it with update_task(machine) only when the user says so)";
+  const among = list ? machineListPhrase(list, ctx.services.fleet.list()) : "Any machine";
   if (any && picked && machineName) {
-    return `Machine: ${machineName}, picked by the board as it started the task on Any machine (${whose}${picked.reason}). ${change}`;
+    return `Machine: ${machineName}, picked by the board as it started the task on ${among} (${whose}${picked.reason}). ${change}`;
   }
   if (any) {
     // Why it waits, when no machine could take it now: what the user needs to fix, not something to choose around.
     const now = ctx.integrations.machinePickNow(task.id);
     const waits = now && !now.machineId ? ` It waits, as no machine can take it now: ${now.reason}.` : "";
     return (
-      `Machine: Any machine (${whose}the board picks a ready machine with room when Sail or a session starts the task, ` +
+      `Machine: ${among} (${whose}the board picks a ready machine with room when Sail or a session starts the task, ` +
       `and stays on the board until then. ${change}${waits}`
     );
   }

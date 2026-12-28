@@ -139,7 +139,7 @@ file…** beside it, and the line above the list for boards from before Cortex, 
 [boards coming in](board-moves.md#from-the-owners-side).
 
 A machine works for every board of the server ([a machine for several boards](fleet.md#a-machine-for-several-boards),
-ADR 0038): its **Takes new work** switch and its limits are for all of them.
+ADR 0038): its **Takes new work** setting and its limits are for all of them.
 
 A board a move of the whole server archived ([Moving the server](server-moves.md)) carries `moved` (`{state, to, at}`)
 on the list: its row says **Moving to** or **Moved to** in place of when it was archived. While the server moves, no board

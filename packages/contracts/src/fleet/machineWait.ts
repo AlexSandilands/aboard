@@ -8,7 +8,7 @@ import { isNamedTarget, type TaskTarget } from "../delivery.ts";
 // start. How busy the machine is isn't asked: it starts the task itself, once it has room.
 
 /**
- * `not-taking-work`: Takes new work is off for it. `offline`: not connected. `update`: too old. `not-set-up`: no folder for the project. `signed-out`: no agent works
+ * `not-taking-work`: Takes new work is No for it. `offline`: not connected. `update`: too old. `not-set-up`: no folder for the project. `signed-out`: no agent works
  * there. `t3`: T3 Code, the only provider in use, can't start threads there. `no-provider`: the board uses none, so no
  * machine can start anything.
  */
@@ -61,10 +61,10 @@ export function machineWait(
   target?: TaskTarget | null,
 ): MachineWait | null {
   const { name } = machine;
-  if (machine.takesWork === false) {
+  if (machine.takesWork === "no") {
     return {
       reason: "not-taking-work",
-      detail: `${name} doesn't take new work; switch it on under Settings → Cortex`,
+      detail: `${name} doesn't take new work; change Takes new work under Settings → Cortex`,
     };
   }
   if (machine.connection === "needs-update" || (machine.connection === "connected" && machine.runsSail === false)) {

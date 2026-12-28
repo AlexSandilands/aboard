@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { FleetResponse, LogbookEntry, Machine } from "@repo/contracts";
+import { machineListValue, type FleetResponse, type LogbookEntry, type Machine } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import type { createTestHarness } from "../test/harness.ts";
@@ -162,6 +162,73 @@ describe("replacing a machine", () => {
     expect(runnerDevices(services).map((d) => [d.id, d.name])).toEqual([[t.devices.fresh, "Big engine"]]);
     await t.board.integrations.fleet.check(machine.id);
     expect((await t.card(machine.id)).connection).toBe("connected");
+  });
+
+  it("puts it in the lists of machines the new install was on, with the owner's yes, and no other's", async () => {
+    const t = await setup();
+    const { services, machine, fresh } = t;
+    const spare = services.fleet.add({
+      instanceId: randomUUID(),
+      name: "spare",
+      routes: [{ kind: "socket", deviceId: "spare" }],
+    });
+    const only = (...ids: string[]) => machineListValue("only", ids);
+    const except = (...ids: string[]) => machineListValue("except", ids);
+    const [kept, changed] = [t.add("Kept"), t.add("Changed since")];
+    const [epic, idea] = asOwner(() => [
+      services.tasks.create({ projectId: t.project.id, title: "Epic", kind: "epic" }),
+      services.tasks.create({ projectId: t.project.id, title: "Idea" }),
+    ]);
+    const inEpic = asOwner(() => services.tasks.create({ projectId: t.project.id, title: "In it", epicId: epic.id }));
+    asOwner(() => {
+      services.projects.update(t.project.id, { runOn: except(fresh.machine.id) });
+      for (const task of [epic, idea]) services.tasks.setRunOn(task.id, except(fresh.machine.id), "user");
+      for (const task of [kept, changed]) {
+        services.tasks.setRunOn(task.id, only(fresh.machine.id, spare.id), "user");
+        services.approvals.approve(task.id, services.tasks.summary(task.id).gate!.version ?? "");
+      }
+    });
+    const needed = (id: string) => services.tasks.summary(id).gate!.needed;
+    expect([needed(kept.id), needed(changed.id)]).toEqual([false, false]);
+    // Still another place than what was approved once the new install is the old machine.
+    services.tasks.setRunOn(changed.id, except(fresh.machine.id), "agent");
+    expect(needed(changed.id)).toBe(true);
+    await t.wipe();
+    t.board.events.length = 0;
+    await t.replace();
+    expect(services.projects.get(t.project.id).runOn).toBe(except(machine.id));
+    expect(t.detail(kept.id).runOn).toBe(only(machine.id, spare.id));
+    expect(t.detail(changed.id).runOn).toBe(except(machine.id));
+    expect([needed(kept.id), needed(changed.id)]).toEqual([false, true]);
+
+    // Open pages hear of each choice that changed, Backlog tasks and an epic's among them, with no reload.
+    const heard = t.board.events;
+    const project = heard.findLast((e) => e.type === "project.upserted" && e.project.id === t.project.id);
+    expect(project).toMatchObject({ project: { runOn: except(machine.id) } });
+    const card = (id: string) => heard.findLast((e) => e.type === "task.upserted" && e.task.id === id);
+    for (const id of [epic.id, idea.id]) expect(card(id)).toMatchObject({ task: { runOn: except(machine.id) } });
+    expect(card(inEpic.id)).toMatchObject({ task: { epicRunOn: except(machine.id) } });
+  });
+
+  it("approves nothing for a started task whose epic's machines an agent changed since", async () => {
+    const t = await setup();
+    const { services, machine, fresh } = t;
+    await t.setUpOnFresh();
+    const task = t.add("Started");
+    const epic = asOwner(() => {
+      const { id } = services.tasks.create({ projectId: t.project.id, title: "Epic", kind: "epic" });
+      services.tasks.update(task.id, { epicId: id }, "user");
+      services.tasks.setRunOn(id, fresh.machine.id, "user");
+      services.tasks.move(task.id, { status: "in_progress" }, "user");
+      return id;
+    });
+    const needed = () => services.tasks.summary(task.id).gate!.needed;
+    services.tasks.setRunOn(epic, machineListValue("except", [fresh.machine.id]), "agent");
+    await t.wipe();
+    await t.replace();
+    expect(services.tasks.summary(task.id).epicRunOn).toBe(machineListValue("except", [machine.id]));
+    services.tasks.move(task.id, { status: "planned" }, "agent");
+    expect(needed()).toBe(true);
   });
 
   it("is refused until it is safe, each time with what to do", async () => {

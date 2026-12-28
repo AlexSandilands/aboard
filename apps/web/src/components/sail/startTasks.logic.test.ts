@@ -19,6 +19,7 @@ import {
   withoutTicks,
   withTicks,
 } from "./startTasks.logic";
+import { listWords } from "~/components/task/runOn.logic";
 
 const origin = { kind: "client" as const, id: null, name: "claude-code", cameFrom: null };
 
@@ -63,6 +64,12 @@ describe("the tasks it lists", () => {
     expect(fromText(task(1).gate)).toBe("From the agent or app claude-code");
     expect(fromText(null)).toBeNull();
     expect(machineText({ state: "any" } as Parameters<typeof machineText>[0])).toBe("Any machine");
+    const machines = ["engine", "bridge", "atlas", "shuttle"].map((name) => ({ id: name, name }));
+    const onList = (mode: "only" | "except", ids: string[]) =>
+      machineText({ state: "any", source: "task", runOn: "", list: listWords({ mode, ids }, machines) });
+    expect(onList("only", ["engine", "bridge", "atlas", "shuttle"])).toBe("engine, bridge, atlas or shuttle");
+    expect(onList("except", ["shuttle"])).toBe("Any machine but shuttle");
+    expect(onList("only", ["gone"])).toBe("No machine left");
     expect(machineText({ state: "here" })).toBe("No machine chosen");
     expect(machineText(null)).toBe("Its machine isn't loaded yet");
   });

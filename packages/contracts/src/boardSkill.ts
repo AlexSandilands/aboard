@@ -55,7 +55,8 @@ Cortex runs nothing itself: every task runs on one of the user's machines, and t
 agent there reads and changes any task. \`get_task\` says \`Machine: <name>\` before the task goes there and \`Held by:
 <name>\` once it has. Set \`machine\` on \`create_task\` / \`add_to_backlog\` / \`update_task\` only when the user names one
 (\`null\` follows the epic, then the project; \`"any"\`, Any machine, lets the board pick as the task starts, only when they
-say so); never pick one yourself. A task with no machine stays in Planned: ask the user which one. Moving a task
+say so). When they name several, pass \`machines: ["engine", "bridge"]\` (only these) or \`exceptMachines: ["shuttle"]\` (any
+but these) instead: the board picks among them as the task starts. Never pick a machine yourself. A task with no machine stays in Planned: ask the user which one. Moving a task
 no machine holds to \`in_progress\` or \`review\` through a machine's runner puts it on that machine, so do it only for work
 done there; if the user set the task to run on another machine, the move is refused: start it there with \`start_task_thread\`, or
 ask the user. Only the user moves a started task to another machine. A finished task's machine removes its worktrees that hold nothing unpushed, so push
@@ -510,7 +511,8 @@ Three things to know when you write one:
 - Pass what the user would otherwise have nowhere to give: \`projects\`, \`inputs\`, and the tools for each slot in
   \`slots\`, all as the user said. It can't be switched on with an empty slot.
 - It runs on one of the user's machines: the project's, or for a schedule the one named in \`machine\`, or \`"any"\` for
-  whichever has room at each run. Pass that only when the user says so. A schedule goes by the board's time zone.
+  whichever has room at each run. For several, pass \`machines: ["engine", "bridge"]\` (only these) or \`exceptMachines:
+  ["shuttle"]\` (any but these). Pass any of them only when the user says so. A schedule goes by the board's time zone.
 - It can bring a skill of its own (\`skill\`, named by its agent action's \`skill\`): the user reads it with the
   automation on its page on the board, and their yes there (not to their connector) keeps it in the board's skills,
   which go to each of their machines.

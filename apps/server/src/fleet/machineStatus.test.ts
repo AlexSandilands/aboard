@@ -81,7 +81,7 @@ describe("what kind of computer a machine is", () => {
       await board.integrations.fleet.check(machine.id);
       return shown();
     };
-    expect(await saying()).toMatchObject({ connection: "connected", takesWork: true, kind: null });
+    expect(await saying()).toMatchObject({ connection: "connected", takesWork: "yes", kind: null });
     expect((await saying("laptop")).kind).toBe("laptop");
     // An answer that doesn't say, or says one this version doesn't know, changes nothing.
     expect((await saying()).kind).toBe("laptop");

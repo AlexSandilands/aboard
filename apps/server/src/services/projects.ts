@@ -9,6 +9,11 @@ import {
   repositoryName,
   RUN_HERE,
   ANY_MACHINE,
+  isPickedByBoard,
+  machineListOf,
+  machineListText,
+  machineListValue,
+  type MachineList,
   workspaceBasename,
   type MachineProjectState,
   type Project,
@@ -254,7 +259,7 @@ const GENERAL_TITLE = "General";
 /** Projects: lanes on the board, optionally bound to a workspace folder. */
 /**
  * A machine choice as it is stored (contracts runOn.ts): a connected machine's id, `any` (a cloud board's Any machine),
- * or null for this machine. Throws VALIDATION for a machine the board doesn't have.
+ * a list of machines, or null for this machine. Throws VALIDATION for a machine the board doesn't have.
  */
 export function machineChoice(
   repos: Core["repos"],
@@ -269,6 +274,8 @@ export function machineChoice(
     if (!repos.inCloud) throw new AppError("VALIDATION", "Any machine is for a board in the cloud; choose a machine");
     return ANY_MACHINE;
   }
+  const list = machineListOf(runOn);
+  if (list) return listChoice(repos, list, setUp);
   const machine = repos.fleet.get(runOn);
   if (!machine) throw new AppError("VALIDATION", `No connected machine has the id ${runOn}`);
   // Only a machine known to lack the project's folder is refused (ADR 0019): one that can't say yet is left to the
@@ -288,6 +295,39 @@ export function machineChoice(
     );
   }
   return runOn;
+}
+
+/**
+ * A list as it is stored. Only one machine under Only these is that machine. Refused, like a machine, when the project is
+ * known not to be set up on any it names: one that is set up, or can't say yet, is enough, as the pick skips the others.
+ */
+function listChoice(
+  repos: Core["repos"],
+  list: MachineList,
+  setUp?: { project: Project; checkout: MachineCheckoutLookup },
+): string {
+  if (!repos.inCloud) {
+    throw new AppError("VALIDATION", "A list of machines is for a board in the cloud; choose a machine");
+  }
+  if (list.ids.length === 0) throw new AppError("VALIDATION", "Choose at least one machine");
+  for (const id of list.ids) {
+    if (!repos.fleet.get(id)) throw new AppError("VALIDATION", `No connected machine has the id ${id}`);
+  }
+  if (list.mode === "only") {
+    if (list.ids.length === 1) return machineChoice(repos, list.ids[0]!, setUp)!;
+    const lacks = (id: string) => ["not-set-up", "missing"].includes(setUp!.checkout(id, setUp!.project));
+    if (setUp && list.ids.every(lacks)) {
+      const names = machineListText(list, repos.fleet.all(), { full: true });
+      throw new AppError(
+        "CONFLICT",
+        `${setUp.project.title} isn't set up on ${names}: set it up on one of them first`,
+        {
+          projectId: setUp.project.id,
+        },
+      );
+    }
+  }
+  return machineListValue(list.mode, list.ids);
 }
 
 /** The name of the machine a project's folder is on, or that it was on, for a removed one. */
@@ -337,7 +377,7 @@ export function createProjectsService(
    */
   const runOnOf = (project: Project): string | null => {
     const chosen = project.runOn ?? null;
-    if (!repos.inCloud || !project.repository || project.onMachine || chosen === ANY_MACHINE) return chosen;
+    if (!repos.inCloud || !project.repository || project.onMachine || isPickedByBoard(chosen)) return chosen;
     const machines = repos.fleet.all();
     if (chosen && machines.some((m) => m.id === chosen)) return chosen;
     return machines.length === 1 ? machines[0]!.id : chosen;
@@ -886,8 +926,9 @@ export function createProjectsService(
       });
     },
 
-    machineChoice(projectId, runOn) {
-      return machineChoice(repos, runOn, { project: get(projectId), checkout: hooks.checkout ?? unknownCheckout });
+    machineChoice(projectId, runOn, { notSetUp = false } = {}) {
+      const checkout = notSetUp ? unknownCheckout : (hooks.checkout ?? unknownCheckout);
+      return machineChoice(repos, runOn, { project: get(projectId), checkout });
     },
 
     update(id, input) {

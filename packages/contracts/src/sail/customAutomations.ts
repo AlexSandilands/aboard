@@ -248,7 +248,7 @@ const Definition = {
 export const AutomationProposal = z.object({
   /** The new version; null when the automation itself waits, never switched on since it was made. */
   definition: z.object(Definition).nullable(),
-  /** The machine asked for; absent leaves the automation's own choice. Only for a schedule. */
+  /** The machine asked for, `any` or a list; absent leaves the automation's own choice. Only for a schedule. */
   machineId: z.string().nullable().optional(),
   /** Where a new one is switched on: these projects, or everywhere when empty. A change leaves the switches as they are. */
   projectIds: z.array(z.string()).default([]),
@@ -287,8 +287,8 @@ export const CustomAutomation = z.object({
    */
   armedProjects: z.record(z.string(), z.string()).default({}),
   /**
-   * The connected machine a scheduled automation runs on (fleet.md#sail-on-the-machine): its id in the
-   * board's machines, or on a runner the instance id of the runner it is pinned to. Null or absent: the board.
+   * Where a scheduled automation runs (fleet.md#sail-on-the-machine): a connected machine's id, `any` or a list of
+   * machines (runOn.ts), or on a runner the instance id of the runner it is pinned to. Null or absent: the board.
    */
   machineId: z.string().nullable().optional(),
   /** On a cloud board: what waits for the owner's yes. */
@@ -326,6 +326,8 @@ export interface AutomationRequestProject {
   machineName: string | null;
   /** No machine can be chosen for it (`no-repository` in workPlace.ts). */
   noRepository?: boolean;
+  /** Its folder is on this machine, which the automation's own list leaves out: nothing runs there (`left-out` there). */
+  leftOut?: boolean;
   /** Set when only these epics of it are covered, by title: the project itself is off. */
   epics?: string[];
 }

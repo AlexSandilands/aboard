@@ -24,7 +24,7 @@ export function otherBoardsOn(
     if (!services.fleet.list().some((m) => m.id === machineId)) continue;
     const { taken, wanting } = machineTaken(services, machineId, at);
     others.active += taken;
-    if (wanting && ctx.server?.machines.takesWork(machineId) !== false) others.waiting += 1;
+    if (wanting && ctx.server?.machines.takesWork(machineId) !== "no") others.waiting += 1;
   }
   return others;
 }

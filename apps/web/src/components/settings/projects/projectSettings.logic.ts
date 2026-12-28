@@ -1,8 +1,8 @@
-import type { BoardList, Project } from "@repo/contracts";
-import { runsOnMachines } from "~/components/task/runOn.logic";
+import { isPickedByBoard, RUN_HERE, type BoardList, type Project } from "@repo/contracts";
+import { runsOnMachines, type RunOnOption } from "~/components/task/runOn.logic";
 import { canMoveProject } from "./moveProject.logic";
 
-type ProjectKeys = Pick<Project, "workspaceRoot" | "repository"> & Partial<Pick<Project, "onMachine">>;
+type ProjectKeys = Pick<Project, "workspaceRoot" | "repository"> & Partial<Pick<Project, "onMachine" | "runOn">>;
 
 /** Which of the settings only some projects have this one has: the Projects page shows them, and search offers them, by it. */
 export interface ProjectSettings {
@@ -39,9 +39,17 @@ export function projectSettings(
     repository: !general || !!project.repository,
     targetBranch: !!project.repository,
     placed,
-    // With one machine there is nothing to choose between.
-    runOn: placed && machines > 1,
+    // With one machine there is nothing to choose between, but Any machine or a list saved before may leave that one out.
+    runOn: placed && (machines > 1 || isPickedByBoard(project.runOn)),
     checks: !!project.repository || !!project.onMachine,
     move: canMoveProject(boards, general),
   };
 }
+
+/**
+ * What a project's own Runs on offers of a menu's options. Not the project default, which it is. Nor No machine while one
+ * machine is connected: the server gives a project with no choice that one, even if its list had left it out
+ * (fleet.md#choosing-a-machine-on-cortex).
+ */
+export const projectRunOnOptions = (options: readonly RunOnOption[], machines: number): RunOnOption[] =>
+  options.filter((o) => o.value !== null && !(o.value === RUN_HERE && machines === 1));

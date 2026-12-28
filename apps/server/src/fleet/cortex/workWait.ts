@@ -5,12 +5,16 @@ import {
   SAIL_ORCHESTRATE,
   SAIL_REVIEW_PRS,
   customAutomationId,
+  folderLeftOut,
+  listAllows,
+  machineListText,
   customAutomationKey,
   nextScheduleSlot,
   pickMachine,
   PROVIDERS,
   READING_STALE_AFTER_MS,
   type CustomTrigger,
+  type MachineList,
   type MachinePick,
   type PickCandidate,
   type ProviderId,
@@ -26,11 +30,12 @@ import { machineAgentsFull } from "../../sail/limits.ts";
 import { taskRunsOn } from "../../services/machines/runOn.ts";
 import type { Services } from "../../services/types.ts";
 import type { FleetIntegration } from "./index.ts";
+import { leftOut, machinesFor, noneFor, type PickedFor } from "./pickAmong.ts";
 import { mcpProvidersFor, mcpRankOf } from "./userMcp.ts";
 
 // Where a cloud server sends each run of work without a task, and why it doesn't run now (ADRs 0032, 0044): the machine
-// named for it, waited for while it can't take it; on Any machine, the one picked for this run; nothing while nobody
-// chose one. Asked before anything is recorded, so what waits is no run and fails nothing.
+// named for it, waited for while it can't take it; on Any machine or a list, the one picked for this run; nothing while
+// nobody chose one. Asked before anything is recorded, so what waits is no run and fails nothing.
 
 /** What a command or a script can do without. */
 const FOR_AGENTS: ReadonlySet<WorkWait["reason"]> = new Set(["signed-out", "t3", "no-provider"]);
@@ -81,8 +86,8 @@ const heldTo = (services: Services, automation: string | undefined, projectId: s
 };
 
 /**
- * Each machine as a candidate for one run of work in the project on Any machine, as pickCandidates sees one for a task:
- * what it can't do now (`machineWorkWait`), and its free slots by its room across every board and what it said itself.
+ * Each machine as a candidate for one run of work in the project on Any machine, or each a list leaves (`chosen`), as
+ * pickCandidates sees one for a task: what it can't do now (`machineWorkWait`), and its free slots by its room across every board and what it said itself.
  * A command or script takes no agent slot, so only its readiness and load tell machines apart. Cortex holds a run to
  * the machine's limit itself (the engine's `machineAgentsFull`), so a full machine is passed over for one that can start
  * it.
@@ -95,8 +100,9 @@ export function workPickCandidates(
   now: Date,
   providers?: readonly ProviderId[],
   target?: TaskTarget,
+  chosen: PickedFor = {},
 ): PickCandidate[] {
-  return services.fleet.list().map(({ id, name }) => {
+  return machinesFor(services, chosen).map(({ id, name }) => {
     const load = fleet.reading(id);
     const said = load && load.ageMs <= READING_STALE_AFTER_MS ? load.reading.freeSlots : undefined;
     const { room } = machineRoomOf(services, id, now);
@@ -105,6 +111,7 @@ export function workPickCandidates(
       id,
       name,
       wait:
+        leftOut(services, { id, name }, chosen) ??
         machineWorkWait(services, fleet, id, projectId, needsAgent, providers, target) ??
         (full ? { detail: `${name} has no free slot` } : null),
       freeSlots: needsAgent ? Math.max(0, Math.min(room, said ?? Number.POSITIVE_INFINITY)) : 1,
@@ -127,9 +134,10 @@ export function pickForWork(
   now: Date,
   automation?: string,
   target?: TaskTarget,
+  chosen: PickedFor = {},
 ): MachinePick {
   const held = heldTo(services, automation, projectId);
-  const candidates = workPickCandidates(services, fleet, projectId, needsAgent, now, held, target);
+  const candidates = workPickCandidates(services, fleet, projectId, needsAgent, now, held, target, chosen);
   const works = (machineId: string, provider: ProviderId) =>
     machineWorkWait(services, fleet, machineId, projectId, true, [provider], target) === null;
   const rank = needsAgent && automation ? mcpRankOf(services, automation, projectId, works) : null;
@@ -143,7 +151,7 @@ export function pickForWork(
       if (pick.machineId !== null) return pick;
     }
   }
-  return pickMachine(candidates);
+  return pickMachine(candidates, noneFor(chosen));
 }
 
 const named = (services: Services, machineId: string): RunMachine => ({
@@ -170,7 +178,7 @@ export function namedWorkMachine(
 function machineFor(
   services: Services,
   fleet: WorkFleet,
-  choice: { machineId: string | null; any: boolean },
+  choice: { machineId: string | null; any: boolean; list?: MachineList },
   projectId: string,
   needsAgent: boolean,
   now: Date,
@@ -183,7 +191,7 @@ function machineFor(
     return wait ? { machine: null, wait } : { machine: named(services, choice.machineId), wait: null };
   }
   if (choice.any) {
-    const pick = pickForWork(services, fleet, projectId, needsAgent, now, automation, target);
+    const pick = pickForWork(services, fleet, projectId, needsAgent, now, automation, target, choice);
     return pick.machineId
       ? { machine: named(services, pick.machineId), wait: null }
       : { machine: null, wait: { reason: "none-free", detail: pick.reason } };
@@ -221,12 +229,14 @@ export function workMachine(
     return { machine: null, wait: { reason: "letting-go", detail: `Waiting for ${before.name} to let go of it` } };
   }
   const place = services.workPlaces.placeOf(automation, projectId);
+  if (place.leftOut) return { machine: null, wait: { reason: "left-out", detail: folderLeftOut(place.machineName!) } };
   return machineFor(services, fleet, place, projectId, needsAgent, now, automation);
 }
 
 /**
  * Where a run of an automation set off by a task goes when no machine holds the task: the task's own choice, else the
- * machine it ran on, else its epic's or project's; on Any machine, a pick for the run.
+ * machine it ran on, else its epic's or project's; on Any machine or a list, a pick for the run. A machine it ran on that
+ * a list leaves out, or that only takes tasks it is picked for, isn't gone back to.
  */
 export function taskWorkMachine(
   services: Services,
@@ -240,19 +250,22 @@ export function taskWorkMachine(
   const target = taskTarget(task);
   const early = folderWait(services, task.projectId);
   if (early) return { machine: null, wait: early };
-  // A folder on a machine is worked on there only, whatever the task ran on before it was pointed there.
+  const where = taskRunsOn(services, taskId);
+  // A folder on a machine is worked on there only, whatever the task ran on before it was pointed there. A task or an epic
+  // moved here keeps its list, which may leave that machine out: then it is worked on nowhere.
   const { onMachine } = services.projects.get(task.projectId);
   if (onMachine) {
-    const there = { machineId: onMachine.machineId, any: false };
-    return machineFor(services, fleet, there, task.projectId, needsAgent, now, automation, target);
+    const { machineId } = onMachine;
+    if (!listAllows(where.list, machineId)) {
+      const detail = folderLeftOut(services.fleet.get(machineId).name, "task");
+      return { machine: null, wait: { reason: "left-out", detail } };
+    }
+    return machineFor(services, fleet, { machineId, any: false }, task.projectId, needsAgent, now, automation, target);
   }
-  const where = taskRunsOn(services, taskId);
   const ranOn = task.ranOn?.machineId;
-  const known = (id: string | null | undefined): id is string => !!id && services.fleet.list().some((m) => m.id === id);
-  const choice =
-    where.source === "task" || !known(ranOn)
-      ? { machineId: where.machineId, any: where.any }
-      : { machineId: ranOn, any: false };
+  const before = where.source === "task" ? undefined : services.fleet.list().find((m) => m.id === ranOn);
+  const goesBack = before && listAllows(where.list, before.id) && !leftOut(services, before, where);
+  const choice = goesBack ? { machineId: before.id, any: false } : where;
   return machineFor(services, fleet, choice, task.projectId, needsAgent, now, automation, target);
 }
 
@@ -263,7 +276,7 @@ export function sailPlace(
   { automation, projectId }: SailWork,
   now = new Date(),
 ): SailPlace {
-  const { machineId: namedId, any, source, picked } = services.workPlaces.placeOf(automation, projectId);
+  const { machineId: namedId, any, list, source, picked } = services.workPlaces.placeOf(automation, projectId);
   const entry = services.sail.automations().find((a) => a.key === automation);
   const needsAgent = entry?.needsAgent ?? true;
   const { machine, wait } = workMachine(services, fleet, { automation, projectId }, needsAgent, now);
@@ -282,6 +295,14 @@ export function sailPlace(
     machineId,
     machineName: machineId ? services.fleet.get(machineId).name : null,
     any,
+    ...(list ? { list: machineListText(list, services.fleet.list()) } : {}),
+    ...(any
+      ? {
+          among: machinesFor(services, { list })
+            .filter((m) => services.fleet.takesWork(m.id) !== "no" && !leftOut(services, m, { list }))
+            .map((m) => m.id),
+        }
+      : {}),
     source,
     picked,
     wait,

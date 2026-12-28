@@ -42,14 +42,18 @@ export function pickImportMachine(
   need: ImportMachineNeed,
   now = new Date(),
 ): ImportMachinePick {
+  // The machine named for it, or the one it was sent to before, takes it whatever its Takes new work says of others.
+  const prefer = need.machineId ?? need.previous?.machineId ?? null;
   // Every provider on every machine, in the providers' order. One must be signed in there itself: another working is no
   // help.
   const options = need.providers.flatMap((provider): Option[] =>
-    operationCandidates(services, fleet, { capability: "imports", agent: true, provider }, now).map((machine) => ({
-      provider,
-      machine,
-      has: mcpServersIn(userMcpOn(services, machine.id, provider), need.servers),
-    })),
+    operationCandidates(services, fleet, { capability: "imports", agent: true, provider, prefer }, now).map(
+      (machine) => ({
+        provider,
+        machine,
+        has: mcpServersIn(userMcpOn(services, machine.id, provider), need.servers),
+      }),
+    ),
   );
   const on = (machineId: string) => options.filter((o) => o.machine.id === machineId);
   const picked = ({ machine, provider }: Option): ImportMachinePick => ({

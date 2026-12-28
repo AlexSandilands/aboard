@@ -1,6 +1,7 @@
 import {
   boardsNamed,
   CHOOSE_A_MACHINE,
+  folderLeftOut,
   NO_REPOSITORY,
   requestProjectTitle,
   type AutomationApproval,
@@ -17,11 +18,16 @@ export function requestPlaces(request: AutomationRequest): {
   note: string | null;
 } {
   const { everywhere, projects, boards, next, live, kind } = request;
-  const rows = projects.map(({ id, title, epics, machineName, noRepository }) => ({
-    id,
-    title: requestProjectTitle({ title, ...(epics ? { epics } : {}) }),
-    where: noRepository ? NO_REPOSITORY : machineName ? `on ${machineName}` : CHOOSE_A_MACHINE,
-    tone: noRepository || machineName ? ("info" as const) : ("warning" as const),
+  const placeOf = ({ machineName, noRepository, leftOut }: AutomationRequest["projects"][number]) => {
+    if (noRepository) return { where: NO_REPOSITORY, tone: "info" as const };
+    if (!machineName) return { where: CHOOSE_A_MACHINE, tone: "warning" as const };
+    if (leftOut) return { where: folderLeftOut(machineName), tone: "warning" as const };
+    return { where: `on ${machineName}`, tone: "info" as const };
+  };
+  const rows = projects.map((project) => ({
+    id: project.id,
+    title: requestProjectTitle(project),
+    ...placeOf(project),
   }));
   const off = kind === "change" && !live;
   // Not even in another board's: it is off, or what it was asked for is gone, which the refusal says.
@@ -41,7 +47,10 @@ export function requestPlaces(request: AutomationRequest): {
     next.trigger.kind === "schedule" || off || nowhere
       ? null
       : "A task that is set to a machine has it run there instead.",
-    !off && rows.some((r) => r.tone === "warning") ? "Without a machine it waits until you choose one." : null,
+    !off && rows.some((r) => r.where === CHOOSE_A_MACHINE) ? "Without a machine it waits until you choose one." : null,
+    !off && projects.some((p) => p.leftOut)
+      ? "Where the folder's machine is left out, nothing runs until you let it run on that machine."
+      : null,
   ].filter((n) => n !== null);
   return { heading, rows, note: notes.length > 0 ? notes.join(" ") : null };
 }

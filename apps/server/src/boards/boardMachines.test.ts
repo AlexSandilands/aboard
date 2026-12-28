@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+  machineListValue,
   DEVICES_PATH,
   FLEET_CHANGES_PATH,
   SAIL_REVIEW_PRS,
@@ -494,11 +495,49 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     const fresh = await connect("engine 2", other, `/b/${side}`);
     main.services.disconnects.disconnected(old.machine.id);
     const { instanceId } = main.services.fleet.get(fresh.machine.id);
+    // The other board has lists that name the new install, which only the first board is asked to replace.
+    const spare = main.services.fleet.add({
+      instanceId: randomUUID(),
+      name: "spare",
+      routes: [{ kind: "socket", deviceId: "spare" }],
+    });
+    const errands = other.services.projects.create({ title: "Lists", repository: "github.com/acme/lists" });
+    const only = (id: string) => machineListValue("only", [id, spare.id]);
+    const listed = asOwner(() => {
+      other.services.projects.update(errands.id, { runOn: machineListValue("except", [fresh.machine.id]) });
+      const made = other.services.tasks.create({ projectId: errands.id, title: "Listed", plan });
+      return other.services.tasks.setRunOn(made.id, only(fresh.machine.id), "user");
+    });
+
+    // An archived board hears of it once it is opened again.
+    const shelf = (await server.boards!.create({ name: "Shelf", color: 4 })).id;
+    const shelved = boardCtx(server, shelf).services.projects.create({
+      title: "Old",
+      repository: "github.com/acme/old",
+    });
+    asOwner(() =>
+      boardCtx(server, shelf).services.projects.update(shelved.id, {
+        runOn: machineListValue("except", [fresh.machine.id]),
+      }),
+    );
+    await server.boards!.archive(shelf);
 
     main.integrations.fleet.replace(old.machine.id, { id: fresh.machine.id, instanceId }, "user");
     // The side board has the old record, now of the new install, and what the old install held for it still runs there:
     // the new install has the machine's id, and nothing of the task was kept on the old one (ADR 0042).
-    expect(other.services.fleet.list().map((m) => [m.id, m.instanceId])).toEqual([[old.machine.id, instanceId]]);
+    expect(other.services.fleet.list().map((m) => [m.id, m.instanceId])).toEqual([
+      [old.machine.id, instanceId],
+      [spare.id, spare.instanceId],
+    ]);
+    expect(other.services.projects.get(errands.id).runOn).toBe(machineListValue("except", [old.machine.id]));
+    expect(other.services.tasks.summary(listed.id)).toMatchObject({
+      runOn: only(old.machine.id),
+      gate: { needed: false },
+    });
+    await server.boards!.restore(shelf);
+    expect(boardCtx(server, shelf).services.projects.get(shelved.id).runOn).toBe(
+      machineListValue("except", [old.machine.id]),
+    );
     expect(other.services.holds.forMachine(old.machine.id)).toMatchObject([{ taskId: task.id }]);
     expect(other.services.tasks.detail(task.id).events.map((e) => e.type)).toContain("machine_replaced");
     // It is called as the side board's, as it joined: the home board's calls name the home board's store.
@@ -540,9 +579,9 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     );
     await other.integrations.fleetSync.handOver(held.id, machine.id, "user");
 
-    expect(other.integrations.fleet.update(machine.id, { takesWork: false }).takesWork).toBe(false);
+    expect(other.integrations.fleet.update(machine.id, { takesWork: "no" }).takesWork).toBe("no");
     // The machine's, for every board: the home board says the same.
-    expect(machinesOn(boardCtx(server, home))[0]?.takesWork).toBe(false);
+    expect(machinesOn(boardCtx(server, home))[0]?.takesWork).toBe("no");
     for (const ctx of [other, boardCtx(server, home)]) {
       expect(ctx.integrations.fleet.waitFor(machine.id, null)?.reason).toBe("not-taking-work");
     }
@@ -559,17 +598,20 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     // What it holds stays its own until it gives it back.
     expect(other.services.holds.get(held.id)?.machineId).toBe(machine.id);
 
-    boardCtx(server, home).integrations.fleet.update(machine.id, { takesWork: true });
+    // Between the two, it takes what it is picked for, on every board.
+    expect(other.integrations.fleet.update(machine.id, { takesWork: "picked" }).takesWork).toBe("picked");
+    expect(machinesOn(boardCtx(server, home))[0]?.takesWork).toBe("picked");
+    expect((server.boards as BoardHost).store.machines.setting(machine.id, "takesWork")).toBe("picked");
     await other.integrations.fleetSync.handOver(next.id, machine.id, "user");
     expect(other.services.holds.get(next.id)?.machineId).toBe(machine.id);
 
     // Off, it takes nothing from a board made since either.
-    other.integrations.fleet.update(machine.id, { takesWork: false });
+    other.integrations.fleet.update(machine.id, { takesWork: "no" });
     const third = (await server.boards!.create({ name: "Third", color: 5 })).id;
     await until(() =>
       expect(machinesOn(boardCtx(server, third))[0]).toMatchObject({
         id: machine.id,
-        takesWork: false,
+        takesWork: "no",
       }),
     );
   });
@@ -597,7 +639,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(other.integrations.fleet.update(machine.id, { shareSessions: false }).shareSessions).toBe(false);
     // The machine's, so the home board says the same, kept in the server's list.
     expect(machinesOn(main)[0]?.shareSessions).toBe(false);
-    expect((server.boards as BoardHost).store.machines.isOn(machine.id, "shareSessions")).toBe(false);
+    expect((server.boards as BoardHost).store.machines.setting(machine.id, "shareSessions")).toBe(false);
     // Each board sends it with its settings, and the store of each keeps it.
     for (const ctx of [main, other]) await ctx.integrations.remoteWork.syncSettings(machine.id);
     await until(() => {

@@ -7,6 +7,7 @@ import {
   type OwnSailLimits,
   type PairedBoard,
   type SailLimits,
+  type TakesWork,
 } from "@repo/contracts";
 import type { BoardAgents } from "../fleet/cortex/agentsAtWork.ts";
 import type { AppContext } from "../app.ts";
@@ -76,7 +77,7 @@ export interface SharedMachines {
   /** Whether the list is the machines' place yet. Before, a board keeps its own. */
   ready(): boolean;
   /** Takes new work, for every board (ADR 0038). */
-  takesWork(machineId: string): boolean;
+  takesWork(machineId: string): TakesWork;
   /**
    * The machine's Sail limits, for every board together; null when it isn't on the list. `set` are those set for it,
    * null for none; the rest are `defaults`, the default board's, null while that doesn't run: the board then goes by its
@@ -92,7 +93,7 @@ export interface SharedMachines {
    */
   dropStores(boardId: string): Promise<void>;
   /**
-   * The machine's own switches, for every board. Switching one throws CONFLICT for a machine that isn't on the list;
+   * What the owner sets for the machine, for every board. Changing one throws CONFLICT for a machine that isn't on the list;
    * `settable` says before a board writes its row whether it will be: it is on the list, or the list is in use, where
    * that write puts it on.
    */
@@ -309,8 +310,20 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       log.warn(`[fleet] board ${board.id} couldn't take up ${machine.name}: ${messageOf(error)}`);
     }
   };
-  const dropFrom = (board: MachineBoard, id: string): void => {
+  /**
+   * A board lets go of a machine. `machines` are the list's as they are now: one with the same install has taken its
+   * place (`replace`), so what names it on the board, a list of machines say, first names that one.
+   */
+  const dropFrom = (
+    board: MachineBoard,
+    id: string,
+    machines: ReadonlyArray<Pick<MachineRecord, "id" | "instanceId">>,
+  ): void => {
     try {
+      const { fleet, replacements } = board.ctx.services;
+      const instanceId = fleet.list().find((m) => m.id === id)?.instanceId;
+      const inItsPlace = machines.find((m) => m.instanceId === instanceId && m.id !== id);
+      if (inItsPlace) replacements.tookPlace(inItsPlace.id, id);
       board.ctx.integrations.fleet.dropHere(id);
     } catch (error) {
       log.warn(`[fleet] board ${board.id} couldn't let go of machine ${id}: ${messageOf(error)}`);
@@ -380,7 +393,8 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
           for (const board of deps.running()) if (board.id !== boardId) mirrorInto(board, next);
         } else if (repo.get(id)) {
           store.write(() => repo.delete(id));
-          for (const board of deps.running()) if (board.id !== boardId) dropFrom(board, id);
+          const now = machines.flatMap((m) => m.record ?? []);
+          for (const board of deps.running()) if (board.id !== boardId) dropFrom(board, id, now);
         }
       }
       if (repo.all().length !== before) deps.running().forEach(placeProjects);
@@ -392,7 +406,8 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       const ids = new Set(listed.map((m) => m.id));
       // Removed while the board was archived or couldn't be opened. First, as one may have the install that a machine
       // on the list has now (one replaced meanwhile), which a board has only one row for.
-      for (const machine of board.ctx.services.fleet.list()) if (!ids.has(machine.id)) dropFrom(board, machine.id);
+      for (const machine of board.ctx.services.fleet.list())
+        if (!ids.has(machine.id)) dropFrom(board, machine.id, listed);
       for (const machine of listed) mirrorInto(board, machine);
       placeProjects(board);
     },
@@ -465,7 +480,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
 
     ready: () => store.settings.get(TAKEN_IN_KEY) === true,
 
-    takesWork: (machineId) => repo.isOn(machineId, "takesWork"),
+    takesWork: (machineId) => repo.setting(machineId, "takesWork"),
 
     limitsOf(machineId) {
       if (!repo.get(machineId)) return null;
@@ -490,14 +505,14 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     },
 
     switches: {
-      isOn: (machineId, key) => repo.isOn(machineId, key),
+      get: (machineId, key) => repo.setting(machineId, key),
       settable: (machineId) => shared.ready() || repo.get(machineId) !== null,
-      set(machineId, key, on) {
+      set(machineId, key, value) {
         // Not on the list (a second board's row for a machine that works for the first): saying nothing would leave it
-        // as it was while the switch answered as if it had changed.
+        // as it was while the setting answered as if it had changed.
         if (!repo.get(machineId)) throw new AppError("CONFLICT", notListed(key));
-        if (repo.isOn(machineId, key) === on) return;
-        store.write(() => repo.setSwitch(machineId, key, on));
+        if (repo.setting(machineId, key) === value) return;
+        store.write(() => repo.set(machineId, key, value));
         for (const board of deps.running()) board.ctx.integrations.fleet.machinesChanged(machineId);
       },
     },

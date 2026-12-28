@@ -63,6 +63,14 @@ describe("requestPlaces", () => {
     });
   });
 
+  it("warns of a folder on a machine its list leaves out", () => {
+    const notes = { id: "n", title: "Notes", machineId: "s", machineName: "shuttle", leftOut: true };
+    expect(requestPlaces(request({ projects: [notes] }))).toMatchObject({
+      rows: [{ where: "Its folder is on shuttle, which this automation isn't allowed to run on", tone: "warning" }],
+      note: "Where the folder's machine is left out, nothing runs until you let it run on that machine.",
+    });
+  });
+
   it("says what waits for a machine, and that a task's own machine wins", () => {
     const places = requestPlaces(
       request({

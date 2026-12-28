@@ -243,9 +243,10 @@ export interface ProjectsService {
   update(id: string, input: UpdateProjectInput): Project;
   /**
    * A task's machine choice in the project as it is stored: null for this machine, or the machine's id. Throws
-   * VALIDATION for a machine the board doesn't have, and CONFLICT for one known not to have the project's folder.
+   * VALIDATION for a machine the board doesn't have, and CONFLICT for one known not to have the project's folder, unless
+   * `notSetUp` lets it wait for that.
    */
-  machineChoice(projectId: string, runOn: string | null): string | null;
+  machineChoice(projectId: string, runOn: string | null, opts?: { notSetUp?: boolean }): string | null;
   /**
    * With one machine connected, makes it the choice of every project that has none, or whose machine has left. Called
    * once a board's machines are as the server lists them; nothing changes with none or several.
@@ -352,13 +353,14 @@ export interface TasksService {
    * Sets where the task runs (contracts runOn.ts): a connected machine's id, `here`, or null to follow its project.
    * Only the user sets it. Refused (CONFLICT) once the task has started or while a machine holds it, and
    * (VALIDATION) for an epic, a manual or archived task, or a machine the board doesn't have. `placing`: the user's
-   * pick for a started task no machine holds, whose hold comes in the same write (contracts `goesAtPick`).
+   * pick for a started task no machine holds, whose hold comes in the same write (contracts `goesAtPick`). `notSetUp`:
+   * also machines known not to have the project's folder, for which the task then waits.
    */
   setRunOn(
     id: string,
     runOn: string | null,
     actor: string,
-    opts?: { afterStart?: boolean; placing?: boolean },
+    opts?: { afterStart?: boolean; placing?: boolean; notSetUp?: boolean },
   ): TaskDetail;
   /**
    * Status change and/or reorder. Throws PLAN_REQUIRED when leaving "backlog" without plan steps.
@@ -489,6 +491,11 @@ export interface CreateTaskOptions {
   ticketSystem?: string;
   /** The number the task takes, in place of the next one of this board's counter: one a runner was given or made. */
   number?: { prefix: string; number: number };
+  /**
+   * Where it runs, in the same write, so nothing sees the task without it. As `setRunOn` takes it with `notSetUp`: a new
+   * task may wait for its project to be set up there. Any other refusal makes no task.
+   */
+  runOn?: string | null;
 }
 
 /** When a snapshot was read, for one that came back later than it was asked for (a machine's answer, T3's poll, a PR's read). */

@@ -1,8 +1,8 @@
-import { taskLabel } from "@repo/contracts";
+import { notStartedYet, taskLabel } from "@repo/contracts";
 import type { MachineRecord } from "../../db/repos/fleet.ts";
 import { AppError } from "../../errors.ts";
 import { approveMachineReplaced } from "../approvals.ts";
-import type { Core } from "../core.ts";
+import type { Core, Effects } from "../core.ts";
 import type { DevicesService } from "../access/devices.ts";
 import type { HoldsService } from "./holds.ts";
 import type { JoinCodesService } from "./joinCodes.ts";
@@ -33,6 +33,12 @@ export interface ReplacementsService {
    * an install already in that place, it answers as the first time and changes nothing. Throws CONFLICT with `refusal`.
    */
   replace(oldId: string, fresh: { id: string; instanceId: string }, actor: string): Replaced;
+  /**
+   * This board heard that the install it knows as the machine `freshId` has the place of `oldId` on the server's list
+   * (another board replaced it, ADR 0038): what names it here names `oldId` from now on, as in `replace`, before this
+   * board lets go of `freshId`. Nothing when it doesn't have both.
+   */
+  tookPlace(oldId: string, freshId: string): void;
   /**
    * Another board of the server replaced the machine (ADR 0038), whose record here has taken over the new install as it
    * followed the server's list: what the old install held for this board comes back, and its runs end.
@@ -78,8 +84,25 @@ export function createReplacementsService(
     repos.sailRuns.forgetUnreachable(old.id);
   };
 
+  /** Everything that names `freshId` names `oldId` from now on, approvals too, and open pages are told what that changed. */
+  const give = (freshId: string, oldId: string, fx: Effects): void => {
+    const changed = repos.fleet.give(freshId, oldId);
+    approveMachineReplaced(repos, freshId, oldId);
+    for (const id of changed.projects) fx.project(id);
+    // An epic's choice shows on its tasks. Not a started one: its choice no longer shows, and marked in the owner's write
+    // it would pass for approved where an agent has since changed what it follows.
+    for (const task of [...repos.tasks.getMany(changed.tasks), ...repos.tasks.childrenOf(changed.tasks)]) {
+      if (task.kind === "epic" || notStartedYet(task.status)) fx.task(task.id);
+    }
+  };
+
   return {
     refusal,
+
+    tookPlace(oldId, freshId) {
+      if (!repos.fleet.get(oldId) || !repos.fleet.get(freshId)) return;
+      core.write((fx) => give(freshId, oldId, fx));
+    },
 
     followed(machineId, actor) {
       core.write((fx) => {
@@ -126,7 +149,7 @@ export function createReplacementsService(
         for (const id of revoked) if (deps.devices.active(id)) deps.devices.revoke(id);
 
         // An install has one record: the new one's goes before the old one's says the same.
-        repos.fleet.give(fresh.id, old.id);
+        give(fresh.id, old.id, fx);
         repos.fleet.delete(fresh.id);
         const ways = new Set(fresh.routes.map((r) => JSON.stringify(r)));
         const machine: MachineRecord = {
@@ -147,7 +170,6 @@ export function createReplacementsService(
         repos.fleet.update(machine);
         for (const device of deps.devices.ofInstance(machine.instanceId)) deps.devices.rename(device.id, machine.name);
         deps.joinCodes.replaced(fresh.id, machine);
-        approveMachineReplaced(repos, fresh.id);
         // Which machine each runs on has another name, or is reachable again.
         for (const task of repos.tasks.list({ status: "planned" })) fx.task(task.id);
         return { machine, revoked: [...revoked] };

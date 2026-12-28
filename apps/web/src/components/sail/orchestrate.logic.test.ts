@@ -1,4 +1,4 @@
-import { SAIL_ORCHESTRATE, type SailRun, type SailScopeEntry } from "@repo/contracts";
+import { folderLeftOut, SAIL_ORCHESTRATE, type SailRun, type SailScopeEntry } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   formatCountdown,
@@ -77,6 +77,8 @@ describe("orchestrateLine", () => {
     expect(orchestrateLine(state({ hold: "machine", machineName: null, wait: full }), now).text).toBe(
       "No machine can take it now: attic has no free slot",
     );
+    const out = { reason: "left-out" as const, detail: folderLeftOut("attic") };
+    expect(orchestrateLine(state({ hold: "machine", machineName: "attic", wait: out }), now).text).toBe(out.detail);
   });
 
   it("counts to the slot of the clock where it runs", () => {

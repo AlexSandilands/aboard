@@ -511,7 +511,7 @@ match dim. The funnel, off at first, takes them off it instead.
 - **Status** (`MachineStatus.tsx`): how it is in one line, then only what needs the user ([Ready for](#ready-for)), its
   version when there is something to say of it ([updates](#updates)), and whether it may be a new install of a machine that
   is gone ([replacing](#replacing-a-machine)).
-- **Settings**: Name; Note; **Takes new work** ([one switch for every board](#a-machine-for-several-boards)); **Agents at
+- **Settings**: Name; Note; **Takes new work** ([Yes, Only tasks I pick it for or No, for every board](#a-machine-for-several-boards)); **Agents at
   once**, once there are two machines or it has a number of its own ([limits](#sail-on-the-machine)); **Tasks its agents create**, which is its
   [trust](cortex.md#machine-trust), except on this computer's own runner; **Share session history**
   ([transcripts](#sessions-usage-and-transcripts)); and **Can manage Cortex** for each desktop app signed in on that machine
@@ -778,7 +778,8 @@ hint, as two computers can share one, so the confirmation asks whether the old i
 holds tasks or has a run going: its own, one Cortex sent it, or a held task's whose agent went there (`sail.hasRunsOn`). `replaces.refusal` on the new machine in `GET /api/fleet` has the reason.
 
 **The old record stays** and takes over the new install's id and connection, in one write. So everything that names it
-stands: name, prefix, note, limits, the projects and tasks set to run there, approvals. The old install's credentials are
+stands: name, prefix, note, limits, the projects, tasks and automations set to run there, by name or in a [list](#several-machines)
+(`withMachineReplaced`), a change to an automation that waits for a yes included, and approvals, unless the choice has changed since (`approveMachineReplaced`). Open pages hear of each project and task whose choice was rewritten. The old install's credentials are
 revoked, and its runs end as Cortex last knew them, those of tasks whose agents went there included. Asked twice, the second does nothing.
 
 **Its tasks stay with it** (`holds.comeBackReplaced`): no copy was lost, as there was none. A task that had started gets
@@ -1258,13 +1259,13 @@ stays stuck there until a fix. The wait is usually one poll, a few seconds, and 
 ### Choosing the machine
 
 Where a task runs is a property of the task (`packages/contracts/src/fleet/runOn.ts`): its own `runOn` (a machine's id,
-`any`, `here` for no machine, or null to follow), then its epic's, then its project's, then no machine. A machine the
-board no longer has counts as no choice. The server reads it in one place, `services/machines/runOn.ts` `taskRunsOn`; the web
+`any`, a [list of machines](#several-machines), `here` for no machine, or null to follow), then its epic's, then its
+project's, then no machine. A machine the board no longer has counts as no choice; a list whose machines are all gone still is one. The server reads it in one place, `services/machines/runOn.ts` `taskRunsOn`; the web
 app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
 
 - **Setting it.** `PUT /api/tasks/:id/run-on {runOn, handOver?, approving?}` (`tasks.setRunOn`, which logs `run_on`) and
-  `PATCH /api/projects/:id {runOn}`. An agent sets it only to the machine the user named (`machine` on the
-  [MCP tools](mcp.md#machines)), and that never hands over. A manual or archived task has none, and an unknown machine
+  `PATCH /api/projects/:id {runOn}`. An agent sets it only to the machine the user named, or the several
+  (`machine`, `machines` and `exceptMachines` on the [MCP tools](mcp.md#machines)), and that never hands over. A manual or archived task has none, and an unknown machine
   is refused. An epic has one for its tasks ([Any machine](#any-machine)), never `here`.
 - **Only a machine with the project's folder.** A new choice of a machine known not to have the project's folder
   ([projects on a machine](#projects-on-a-machine)) is refused (CONFLICT): "<project> isn't set up on <machine>: set it
@@ -1273,14 +1274,15 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
   (`machineProjects.state`, from the machine's last status in memory). A machine that can't say (`unknown`: one without
   `checkouts`, one not heard from since Cortex started) is allowed, and so is any machine for a project with no
   repository; the hand-over finds out. A project keyed by a folder on a machine
-  ([projects by machine and folder](cortex.md#projects-by-machine-and-folder)) runs there only. Re-saving the choice a
+  ([projects by machine and folder](cortex.md#projects-by-machine-and-folder)) runs there only. A task an agent makes keeps the
+  machines the user named without the folder, and waits for it (`notSetUp`). Re-saving the choice a
   task or project already has isn't checked.
 - **Locked once a machine has it.** A task that a machine holds, or that is Done, keeps its Run on (CONFLICT,
   `runOnLocked`): it stays until it is finished, pulled back or [reassigned](#reassigning-a-task).
 - **Started, but on no machine.** A card dragged to In Progress or Review by hand starts nothing, so no machine has the
   task. Its Run on stays open in the panel (`goesAtPick`), and picking a machine puts the task there at once, with the
   same checks as any hand-over: one that can't take it is refused with why, and nothing is saved. As the task goes
-  now, only a machine can be picked, not the project's default, No machine or Any machine. The pick is the owner's
+  now, only a machine can be picked, not the project's default, No machine, Any machine or a list. The pick is the owner's
   start of the task, so it [approves](cortex.md#approval) one that waits for it (`approving`): the text as it was
   when the menu opened (`approvingFrom`), so a change since is refused. Nobody else can make it, not even on the machine
   the project or epic runs on (`approvals.assertMayPlace`). Only a menu opened on such a task sends the pick as a start
@@ -1317,7 +1319,7 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
   left (`leftBehind`) isn't its agent any more, and Open in terminal refuses it with why (`agentSessions.resume`,
   `movedAway`).
 - **What the board shows.** The task panel's chip beside Status picks the machine before the task starts: a menu of
-  the project's (or epic's) default, **No machine** ("Stays on the board until you choose one"), **Any machine**, then
+  the project's (or epic's) default, **No machine** ("Stays on the board until you choose one"), **Any machine**, **[Several machines…](#several-machines)**, then
   the machines under **Ready** with the project's folder there, **Needs setting up** (a **Set up…** button, with a reason only when there is one more specific) and
   **Can't be reached**, each with its note. Once held it is the hold ("On devbox", "devbox · offline") with Pull back
   and [Reassign](#reassigning-a-task) in its popover; the popover says whether a held task has started there
@@ -1327,8 +1329,8 @@ app with `resolveRunOn` too (`components/task/runOn.logic.ts`).
   reported it (`useMachineProjects`); nothing while it isn't known. The hand-off window has the same choice in the strip
   under the composer, and it saves onto the task. A card's number carries the machine's prefix (`D182`): outlined for
   a task that will start there, tinted while held, greyed and struck through while the machine can't be reached, and
-  as history once it is back ([where a task ran](#where-a-task-ran)). From two machines on, Settings › Projects has Runs on under Where it
-  runs, grouped the same way. Each machine's state for the project comes from its Projects view (`useProjectCheckouts`), through
+  as history once it is back ([where a task ran](#where-a-task-ran)). From two machines on, or with a project on Any machine or a list, Settings › Projects has
+  Runs on under Where it runs, grouped the same way. Each machine's state for the project comes from its Projects view (`useProjectCheckouts`), through
   `machineOptionOf` in contracts (`MachineOption`: `ready`, `not-set-up`, `unknown`, `unavailable`, `offline`), and
   `runOnOptions` / `runOnGroups` in `runOn.logic.ts`.
 - **Setting up from the menu.** Picking a machine under Needs setting up opens the Set up dialog
@@ -1357,18 +1359,20 @@ project's. No machine owns a task before it starts; the pick only says where it 
   unset; Start planned leaves the task in Planned. With Sail on for the task (its effective flag), the task
   [approved](cortex.md#approval), a repository on the project and a real choice to make (no machine, or more than one),
   it is also in Needs attention (`choose_machine`, computed in `services/summaries.ts`). With Sail off, or with one
-  machine on the board, it isn't: the card says it once. The first and second machines to join (or come in from the
+  machine on the board, it isn't: the card says it once. A task whose [list](#several-machines) allows none of the board's
+  machines is in it however many there are. The first and second machines to join (or come in from the
   server's list) publish the board's planned cards and their detail (`task.upserted`, `task.detail_changed`), an
   archived lane's left out, so open pages and panels follow, as removing one does. Its sidebar row is the badge alone, and the panel's flags
   strip leaves it to the Run on chip (`stripFlags`).
 - **The only machine needs no choosing.** With one machine connected, it is the choice of every project with a repository that has none, or whose
   machine has left (`followOnlyMachine` in `services/projects.ts`). It is saved as the project's own `runOn`, when the machine joins, when a project is made,
   when a project comes back with a task restored from a backup, and when a board opens or is restored (`placeProjects` in `boards/boardMachines.ts`), and the owner's approvals go with it. So a second machine moves nothing: projects stay on the
-  first until the user changes **Runs on**, which Settings shows from two machines on, and one made after that starts with no machine. When one of two
-  leaves, its projects go to the one that is left. A project on Any machine, one keyed by a folder on a machine and a task set to
+  first until the user changes **Runs on**, which Settings shows from two machines on (or with the project on Any machine or a list), and one made after that starts with no
+  machine. With one machine that menu has no **No machine** (`projectRunOnOptions`), as the project would get the machine. When one of two
+  leaves, its projects go to the one that is left. A project on Any machine or a list, one keyed by a folder on a machine and a task set to
   **No machine** stay as they are. Between several machines nothing picks one for the user.
 - **A chosen machine is the only one that may run it.** There is no fallback to another. To let Cortex pick, the user
-  chooses [Any machine](#any-machine) instead, for the task, its epic or its project.
+  chooses [Any machine](#any-machine) or [several](#several-machines) instead, for the task, its epic or its project.
 - **Which automations run.** Start planned, Review PRs, Fix PRs, Merge ready PRs and Task sessions act on tasks a
   machine holds or can be given (`CLOUD_MACHINE_AUTOMATIONS` in `sail/placement.ts`). Orchestrate, custom automations
   and other people's pull requests run [on the project's machine](cortex.md#work-without-a-task).
@@ -1451,14 +1455,53 @@ task goes, instead of the user naming one
   machine can take it now: …"; the hand-off window's strip says "Any machine: none free". A start from the board is
   refused (CONFLICT) with "No machine can take #N now: <reason>" (`noMachine` in `integrations/cortex.ts`).
 - **What the user sees.** Before it goes, the chip says Any machine, and the hand-off window's strip previews the pick
-  ("Any machine: devbox", `GET /api/tasks/:id/machine-pick`, `useMachinePickPreview`, refreshed on `fleet.changed`).
+  ("Any machine: devbox", `GET /api/tasks/:id/machine-pick`, `useMachinePickPreview`, refreshed on `fleet.changed`, and read anew for each choice).
   The hand-off menu offers that machine's T3 Code and CLIs (`sessionMachine(placement, preview)`), or says why no
   machine can take it. Once picked, the chip says "Going to devbox", then the held chip, whose title says why Cortex
   picked it and whose choice Any machine was.
 
 Work without a task (Orchestrate, custom automations, other people's pull requests) follows a project's Any machine too,
-and can be set to it on the Automations page: each run picks a machine with the same rule as it is recorded
+and can be set to it, or to a [list](#several-machines), on the Automations page: each run picks a machine with the same rule as it is recorded
 ([work without a task](cortex.md#work-without-a-task), ADR 0044).
+
+### Several machines
+
+Between one machine and Any machine is a list ([ADR 0054](../decisions/0054-a-task-can-run-on-some-machines-or-on-any-but-some.md)):
+**Only these** ("engine or bridge") or **Any except these** ("Any but shuttle", a machine connected later included). It is
+[Any machine](#any-machine) with fewer to choose from: everything there holds for a list, and only the candidates differ.
+
+- **The value.** `run_on` holds `only:<id>,<id>` or `except:<id>,<id>`, the ids sorted (`machineListValue`,
+  `machineListOf`). `isPickedByBoard` says whether the board picks the machine (Any machine or a list); don't compare with
+  `ANY_MACHINE` for that. `resolveRunOn` gives the list beside `any`, for a task, an epic or a project, the first with a
+  choice; lists never add up.
+- **Every pick asks `fleet/cortex/pickAmong.ts`**, and so does a task's automation before it goes back to the machine the task ran on: `machinesFor` (the machines the list allows), `leftOut` (one that only takes
+  tasks it is picked for, [below](#a-machine-for-several-boards)) and `noneFor` (why a list leaves none). That is a task's
+  start and its preview, reviews and fixes of a task no machine holds, work without a task, reading tickets and trying a merge.
+  A review or fix of a held task stays on the machine that holds it, on its list or not.
+- **Saving one** (`machineChoice`, `listChoice` in `services/projects.ts`). Every machine has to be the board's. Only these
+  with one machine is saved as that machine. It is refused (CONFLICT) when the project is known not to be set up on any of
+  them; when it is on one, or one can't say, it is saved, and the pick skips the others with the reason. A project keyed by
+  a folder on a machine refuses a list.
+- **Machines that leave.** One that was removed is ignored, and the chooser says how many were. Only these with none left
+  waits with "No machine left", and never falls to the epic's or project's choice (`emptyListReason`). With Sail on, a task
+  whose list allows none of the board's machines is in Needs attention (`listAllowsNone`). One that was
+  [replaced](#replacing-a-machine) is swapped in the list.
+- **An automation's own machine** takes a list too: Orchestrate's in a project (`setOrchestrateMachine`) and a scheduled custom
+  automation's (`setMachine`), and one an agent asks for with `draft_automation`. Each run goes to one of its machines, picked as it is
+  recorded. Neither is refused while no project is set up on them, as one machine picked there isn't: the runs wait, and the page says why.
+  In a [project that is a folder on a machine](cortex.md#projects-by-machine-and-folder) they go to that machine if the list
+  allows it, and wait if it doesn't. One machine picked by itself, or Any machine, doesn't hold there: the folder's machine runs it.
+- **Who may go outside it.** The owner can [reassign](#reassigning-a-task) a task to any machine. An agent on a machine the
+  task's own list leaves out can't take the task by moving it (`moveFrom`), as with a task set to another machine; an epic's or
+  project's list doesn't stop it.
+- **[Approval](cortex.md#approval)** covers the list, and the pick changes nothing of it. An agent's change of the list takes it back.
+- **What the user sees.** **Several machines…** in the Runs on menu of a task, an epic, a project, an automation and the hand-off window opens
+  `SeveralMachinesDialog.tsx`, from two machines on or with a list saved before, with a row for each and what stands in its way (`severalRows`). Save is
+  off, with why, while the ticks leave nothing to run on, or it is still being read whether the project is set up on any of them (`severalChoice`); an automation's saves
+  either way (`unsetUp`). The chip, a project's row and the card say the list
+  in a few words (`machineListText`: "engine, bridge or 2 more"), with every name in the title. A card names its task's own list or
+  its epic's, not its project's (`cardListWords`). While none can take the task they say "Waiting for engine or bridge", with
+  each machine's reason in the panel. The Logbook and agents get every name (`machineListPhrase`).
 
 ### A machine's note and its limit
 
@@ -2768,9 +2811,16 @@ A runner also leaves out what only Cortex needs, such as the [model price list](
 `fleet/runner/idle.test.ts` runs one board and three through half an hour on a fake clock: what is read and started must be
 the same for both and under a limit. A new poll or check of the computer belongs in `MachineReads`, and in that test.
 
-**Takes new work.** A machine works for every board, a new one too. One switch on
-[the Cortex page](#the-cortex-page) stops it taking anything new from any of them (`PATCH /api/fleet/:id {takesWork}`,
-`machines.takes_work`): it finishes what it holds, and a task set to run there waits (the wait reason `not-taking-work`).
+**Takes new work.** A machine works for every board, a new one too. One setting on [the Cortex page](#the-cortex-page) says
+what it takes from all of them (`PATCH /api/fleet/:id {takesWork}`, kept in `machines.takes_work`):
+
+- **Yes** (`yes`), as a new machine has.
+- **Only tasks I pick it for** (`picked`), for a laptop: [Any machine](#any-machine) and Any except these leave it out. Naming it
+  picks it, on a task, an epic, a project or an automation, and so does listing it under [Only these](#several-machines)
+  (`leftOut` in `pickAmong.ts`). The Runs on menu says under Any machine which ones it leaves out.
+- **No** (`no`): it finishes what it holds and takes nothing new, and a task set to run there waits (the wait reason
+  `not-taking-work`).
+
 Which machine a project's tasks run on is the project's own Runs on.
 
 **Limits.** The machine's limit is for all its boards together (`machines.sail_limits_json`; null follows Settings →
@@ -2807,7 +2857,8 @@ a call there that names another board is refused, and so is a batch of tool call
 
 **Replacing** a machine on one board replaces it on every board (`SharedMachines.replace`): refused while the new install
 holds tasks or has a run going for any board, and each other board then settles what the old install held for it as
-the first did (`replacements.followed`). The place answers to the server's id the new install joined with (`known_as`).
+the first did (`replacements.followed`). As it lets go of the new install's record, what names that one on the board, lists
+and approvals too, first names the old one (`replacements.tookPlace`); an archived board does so when it is opened. The place answers to the server's id the new install joined with (`known_as`).
 
 **A project that moves to another board** ([Moving a project](project-moves.md)) has its folder on each machine set up
 for the other board's store by the server after the move (`carryFolders`), with the same check as choosing it in
@@ -2844,6 +2895,8 @@ switch on. For an agent without a real one, set a stand-in script as the provide
   the task is reassigned.
 - **The pick only says where a task will run** ([ADR 0029](../decisions/0029-a-cloud-boards-pick-only-says-where.md));
   the task goes to its machine when it starts.
+- **A list of machines is Any machine with fewer to choose from**
+  ([ADR 0054](../decisions/0054-a-task-can-run-on-some-machines-or-on-any-but-some.md)), and it waits rather than go to a machine it leaves out.
 - **A project's folder on a machine is the user's choice, never a clone the runner made by itself**
   ([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)), so the agents, T3 Code and the user work in the
   same checkout there. It replaced mapping projects by remote and cloning on demand.
@@ -3015,7 +3068,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/fleet/cortex/sailSync.ts`                                            | Cortex sending its Sail settings to each machine, and what each has taken                                                                          |
 | `apps/server/src/services/machines/runnerSail.ts`                                                    | A runner taking Cortex's Sail settings                                                                                                             |
 | `apps/server/src/http/routes/tasks.ts`                                                      | `POST` and `DELETE /api/tasks/:id/hold`, `POST …/pull-back`, `POST …/reassign`, `PUT …/run-on`                                                     |
-| `packages/contracts/src/fleet/runOn.ts`                                                           | `RUN_HERE`, `ANY_MACHINE`, `resolveRunOn`, `runOnLocked`, `goesAtPick`, `handsOverAtLaunch`, `needsMachine`                                        |
+| `packages/contracts/src/fleet/runOn.ts`                                                           | `RUN_HERE`, `ANY_MACHINE`, the lists (`machineListOf`, `machineListText`), `resolveRunOn`, `runOnLocked`, `goesAtPick`, `handsOverAtLaunch`, `needsMachine`                                        |
 | `packages/contracts/src/fleet/machineWait.ts`                                                     | Why a machine can't take a project's task now                                                                                                      |
 | `apps/server/src/services/machines/runOn.ts`                                                         | `taskRunsOn`: where a task runs, read on the server                                                                                                |
 | `apps/server/src/fleet/cortex/agentsAtWork.ts` | A board's part of the agents at work on each machine |
@@ -3024,10 +3077,12 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/fleet/cortex/workWait.ts`                                            | Where each run of work without a task goes                                                                                                         |
 | `packages/contracts/src/fleet/machinePick.ts`                                                     | Any machine: the pick's rule and reason, the readings, always on (ADR 0039)                                                                        |
 | `apps/server/src/fleet/cortex/picking.ts`                                             | The board's machines as candidates for a pick, and the pick for a task                                                                             |
+| `apps/server/src/fleet/cortex/pickAmong.ts` | Which machines any pick may choose from: the list, and Takes new work |
 | `apps/server/src/services/machines/machinePicks.ts`, `db/repos/machinePicks.ts`                      | The picks made, and one that no longer stands                                                                                                      |
 | `apps/server/src/fleet/runner/load.ts`                                                            | A runner's processor and memory reading, sent with its heartbeat                                                                                   |
 | `apps/server/src/db/repos/machineUptime.ts`                                                 | How long each machine was online each day, for always on                                                                                           |
 | `apps/web/src/components/task/RunOn.tsx`, `runOn.logic.ts`                                  | The panel's chip, the hand-off window's control, the card's number, the offline callout, the waiting marks                                         |
+| `apps/web/src/components/task/SeveralMachinesDialog.tsx` | The chooser of several machines, for every Runs on menu |
 | `apps/web/src/components/settings/projects/ProjectRunOnRow.tsx`                                      | Project settings › Runs on                                                                                                                         |
 | `apps/web/src/components/settings/cortex/` | [The Cortex page](#the-cortex-page): the map (`CortexMap.tsx`, `mapLayout.logic.ts`, `useMapCamera.ts`, `useMapSky.ts`) and the large one (`LargeMapWindow.tsx`, `largeMap.logic.ts`), the list, search and filters, Cortex's settings and a machine's, and what each machine says (`machines.logic.ts`) |
 | `apps/web/src/components/settings/fleet/` | The join-code window, replacing and removing a machine, the Set up dialog, this computer's line, and their logic |

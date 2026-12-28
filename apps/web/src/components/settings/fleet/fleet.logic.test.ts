@@ -48,7 +48,7 @@ const machine = (over: Partial<Machine> = {}): Machine => ({
   lastSeenAt: "2026-11-15T10:00:00.000Z",
   replaces: null,
   kind: null,
-  takesWork: true,
+  takesWork: "yes",
   shareSessions: true,
   machineSharesSessions: true,
   timeZone: null,

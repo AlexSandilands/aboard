@@ -132,8 +132,11 @@ export function machineText(placement: Placement | null): string {
       return placement.machine.name;
     case "held":
       return placement.machineName;
-    case "any":
-      return "Any machine";
+    case "any": {
+      // Every machine by name: a yes covers which ones it may go to.
+      const { list } = placement;
+      return list ? (list.empty ? list.short : list.phrase.replace(/^any\b/, "Any")) : "Any machine";
+    }
     case "here":
     case "ran":
       return "No machine chosen";

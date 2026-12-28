@@ -4,6 +4,7 @@ import {
   CustomAction,
   CustomFilters,
   CustomTrigger,
+  withMachineReplaced,
   type CustomAutomation,
 } from "@repo/contracts";
 import type { Sql } from "./sql.ts";
@@ -89,9 +90,22 @@ export function createSailCustomRepo(sql: Sql) {
     delete(id: string): void {
       sql.run("DELETE FROM sail_custom WHERE id = ?", id);
     },
-    /** Those pinned to the machine `from` are pinned to `to` from now on. */
+    /** What names the machine `from`, alone or in a list, names `to` from now on: a pin, and one an agent asked for. */
     giveMachine(from: string, to: string): void {
-      sql.run("UPDATE sail_custom SET machine_id = ? WHERE machine_id = ?", to, from);
+      const given = <T>(runOn: T) => (typeof runOn === "string" ? withMachineReplaced(runOn, from, to) : runOn);
+      const rows = sql.all<Pick<CustomRow, "id" | "machine_id" | "proposal_json">>(
+        "SELECT id, machine_id, proposal_json FROM sail_custom WHERE machine_id IS NOT NULL OR proposal_json IS NOT NULL",
+      );
+      // Only what names a machine, so a row of an older version is left as it is otherwise.
+      for (const { id, machine_id, proposal_json } of rows) {
+        const proposal = proposal_json ? (JSON.parse(proposal_json) as { machineId?: unknown }) : null;
+        const asked = given(proposal?.machineId);
+        const machineId = given(machine_id);
+        if (machineId === machine_id && asked === proposal?.machineId) continue;
+        const json =
+          proposal && asked !== undefined ? JSON.stringify({ ...proposal, machineId: asked }) : proposal_json;
+        sql.run("UPDATE sail_custom SET machine_id = ?, proposal_json = ? WHERE id = ?", machineId, json, id);
+      }
     },
   };
 }

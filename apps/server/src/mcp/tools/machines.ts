@@ -1,4 +1,4 @@
-import { ANY_MACHINE, taskLabel, type Project } from "@repo/contracts";
+import { ANY_MACHINE, machineListOf, machineListPhrase, taskLabel, type Project } from "@repo/contracts";
 import { statusLabel } from "../format.ts";
 import { waitOf } from "../machineNames.ts";
 import {
@@ -62,20 +62,29 @@ export const registerMachineTools: ToolRegistrar = (server, tc) => {
           const online = machine.connection === "connected" ? "online" : "offline";
           const wait = waitOf(ctx, machine.id, project);
           const ready = wait === null ? "ready" : `not ready: ${wait}`;
-          const marks = project?.runOn === machine.id ? " (the project's default)" : "";
+          const marks =
+            (project?.runOn === machine.id ? " (the project's default)" : "") +
+            (machine.takesWork === "picked" ? " (only takes tasks the user picks it for)" : "");
           return (
             `- ${machine.name}${marks}: ${online}, ${ready}; ${workOn(machine)}` +
             (machine.note ? `. Note: ${machine.note}` : "")
           );
         });
         const heading = project ? `Machines for ${project.title}` : "Machines";
+        const list = machineListOf(project?.runOn);
         const none = !project
           ? []
-          : project.runOn === ANY_MACHINE
-            ? ["The project's tasks run on Any machine: the board picks a ready machine with room as each one starts."]
-            : !project.runOn
-              ? ["The project has no default machine."]
-              : [];
+          : list
+            ? [
+                `The project's tasks run on ${machineListPhrase(list, machines)}: the board picks a ready one with room as each one starts.`,
+              ]
+            : project.runOn === ANY_MACHINE
+              ? [
+                  "The project's tasks run on Any machine: the board picks a ready machine with room as each one starts.",
+                ]
+              : !project.runOn
+                ? ["The project has no default machine."]
+                : [];
         return textResult([`${heading}:`, ...lines, ...none].join("\n"));
       }),
   );

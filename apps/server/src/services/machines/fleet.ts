@@ -3,22 +3,26 @@ import { isDeepStrictEqual } from "node:util";
 import {
   alwaysOnFrom,
   lastDays,
+  listAllowsNone,
   MachinePrefix,
   MachineRoute as MachineRouteSchema,
   suggestMachinePrefix,
   MachineCliPaths,
   MachineProviderReport,
   ProviderReportPart,
+  resolveRunOn,
   type MachineKind,
   type MachineLogin,
   type MachineRoute,
   type ProviderId,
+  type TakesWork,
   type UpdateMachineInput,
 } from "@repo/contracts";
 import { z } from "zod";
 import type { MachineRecord } from "../../db/repos/fleet.ts";
-import { sharedFieldsOf, type MachineSwitch, type ServerMachineRecord } from "../../db/repos/serverMachines.ts";
+import { sharedFieldsOf, type MachineSettings, type ServerMachineRecord } from "../../db/repos/serverMachines.ts";
 import { AppError, notFound } from "../../errors.ts";
+import { approveThroughMachines } from "../approvals.ts";
 import type { Core } from "../core.ts";
 import { assembleSummaries, listTasks } from "../summaries.ts";
 
@@ -87,37 +91,37 @@ export interface FleetService {
   setCliPath(id: string, provider: ProviderId, path: string | null): MachineCliPaths;
   /** Share session history: whether the transcripts of the sessions that ran on the machine may be read from here. */
   sharesSessions(id: string): boolean;
-  /** Takes new work: whether Cortex sends the machine anything new, for any board. */
-  takesWork(id: string): boolean;
+  /** Takes new work: what Cortex sends the machine that is new, for any board. */
+  takesWork(id: string): TakesWork;
 }
 
-const SWITCH_LABELS: Record<MachineSwitch, string> = {
+const SWITCH_LABELS: Record<keyof MachineSettings, string> = {
   shareSessions: "Share session history",
   takesWork: "Takes new work",
 };
 
 /** Why one of a machine's switches can't change: the server's list doesn't have the machine (`settable`). */
-export const notListed = (key: MachineSwitch): string =>
+export const notListed = (key: keyof MachineSettings): string =>
   `This machine isn't on the server's list of machines, so ${SWITCH_LABELS[key]} can't be changed for it`;
 
 /** Where a machine's switches are kept: the server's list of machines, as they are the machine's for every board. */
 export interface MachineSwitches {
-  isOn(machineId: string, key: MachineSwitch): boolean;
+  get<K extends keyof MachineSettings>(machineId: string, key: K): MachineSettings[K];
   /** Throws CONFLICT when the machine can't be switched (`settable`). */
-  set(machineId: string, key: MachineSwitch, on: boolean): void;
+  set<K extends keyof MachineSettings>(machineId: string, key: K, value: MachineSettings[K]): void;
   /** Whether `set` will take the machine once its row is written, so an update can refuse before it writes anything. */
   settable(machineId: string): boolean;
 }
 
 /** A board with no server around it (a test of one board) keeps them in memory. */
 function switchesInMemory(): MachineSwitches {
-  const off = new Set<string>();
+  const kept = new Map<string, MachineSettings>();
+  const of = (machineId: string): MachineSettings => kept.get(machineId) ?? { shareSessions: true, takesWork: "yes" };
   return {
-    isOn: (machineId, key) => !off.has(`${key}:${machineId}`),
+    get: (machineId, key) => of(machineId)[key],
     settable: () => true,
-    set(machineId, key, on) {
-      if (on) off.delete(`${key}:${machineId}`);
-      else off.add(`${key}:${machineId}`);
+    set(machineId, key, value) {
+      kept.set(machineId, { ...of(machineId), [key]: value });
     },
   };
 }
@@ -199,15 +203,22 @@ export function createFleetService(
   };
   /**
    * After a machine is added: a planned task with no machine is in Needs attention only while there is a real choice to
-   * make (none, or several; `summaries.ts`), so the first and second machines change it, and open pages hear so. Only
-   * published, after the write: the tasks themselves didn't change, so nothing that follows a task's change runs.
+   * make (none, or several; `summaries.ts`), so the first and second machines change it, and open pages hear so. A
+   * later one changes it for a task whose list allowed none of the others (Any except these). Only published, after the write: the tasks themselves didn't change, so nothing that follows a task's change runs.
    */
-  const publishWhenTheChoiceChanges = (): void => {
-    if (!core.repos.inCloud || repo.all().length > 2) return;
+  const publishWhenTheChoiceChanges = (addedId: string): void => {
+    if (!core.repos.inCloud) return;
+    const machines = repo.all().map((m) => m.id);
+    const others = machines.filter((id) => id !== addedId);
     // Only the board's lanes: an archived project's tasks aren't on it (services/board.ts).
-    const lanes = new Set(core.repos.projects.list(false).map((p) => p.id));
+    const lanes = new Map(core.repos.projects.list(false).map((p) => [p.id, p.runOn]));
     const planned = listTasks(core.repos, { status: "planned" }).filter((t) => lanes.has(t.projectId));
     for (const { summary } of assembleSummaries(core.repos, planned).values()) {
+      if (machines.length > 2) {
+        const { runOn, epicRunOn } = summary;
+        const { list } = resolveRunOn(runOn, lanes.get(summary.projectId), (id) => machines.includes(id), epicRunOn);
+        if (list?.mode !== "except" || !listAllowsNone(list, others)) continue;
+      }
       // Paired as every write's are: an open panel reads its task again on the second, its flags with it.
       core.bus.publish({ type: "task.upserted", task: summary });
       core.bus.publish({ type: "task.detail_changed", taskId: summary.id });
@@ -251,14 +262,14 @@ export function createFleetService(
         repo.insert(machine);
         return machine;
       });
-      publishWhenTheChoiceChanges();
+      publishWhenTheChoiceChanges(added.id);
       return added;
     },
 
     update(id, input) {
       // Refused before the write, so a rename sent with it isn't saved under an error.
-      const switched = (["shareSessions", "takesWork"] as const).filter((key) => input[key] !== undefined);
-      if (switched[0] && !switches.settable(id)) throw new AppError("CONFLICT", notListed(switched[0]));
+      const switched = (["shareSessions", "takesWork"] as const).find((key) => input[key] !== undefined);
+      if (switched && !switches.settable(id)) throw new AppError("CONFLICT", notListed(switched));
       const updated = core.write(() => {
         const machine = get(id);
         if (input.prefix !== undefined && input.prefix !== machine.prefix) {
@@ -281,18 +292,19 @@ export function createFleetService(
         return next;
       });
       // After the row's write, which puts a machine new to the server's list on it.
-      for (const key of switched) switches.set(id, key, input[key]!);
+      if (input.shareSessions !== undefined) switches.set(id, "shareSessions", input.shareSessions);
+      if (input.takesWork !== undefined) switches.set(id, "takesWork", input.takesWork);
       return updated;
     },
 
-    sharesSessions: (id) => switches.isOn(id, "shareSessions"),
-    takesWork: (id) => switches.isOn(id, "takesWork"),
+    sharesSessions: (id) => switches.get(id, "shareSessions"),
+    takesWork: (id) => switches.get(id, "takesWork"),
 
     remove(id) {
       core.write((fx) => {
         // Tasks taken back from it while it was away stop waiting for it to let go: it never will now.
         const lost = core.repos.holds.lostBy(id);
-        if (repo.delete(id) === 0) throw notFound("Machine", id);
+        if (approveThroughMachines(core.repos, () => repo.delete(id)) === 0) throw notFound("Machine", id);
         for (const taskId of lost) fx.task(taskId);
         // Those set to run on it have no machine now, which their cards say.
         if (core.repos.inCloud) for (const task of core.repos.tasks.list({ status: "planned" })) fx.task(task.id);
@@ -424,11 +436,11 @@ export function createFleetService(
           timeZone: null,
           kind: null,
         };
-        repo.insert(machine);
+        approveThroughMachines(core.repos, () => repo.insert(machine));
         added = true;
         return machine;
       });
-      if (added) publishWhenTheChoiceChanges();
+      if (added) publishWhenTheChoiceChanges(mirrored.id);
       return mirrored;
     },
   };

@@ -106,7 +106,7 @@ Under each machine's name is how it is:
 | Ready                                     | Connected, with everything it needs                                                                                                                                     |
 | 2 agents running                          | At work: every agent there, whether Sail or you started it, in T3 Code, in a terminal or in the background |
 | What is wrong, or "3 things to fix"       | It needs something from you: pick it to see [what](#what-needs-fixing)                                                                                                  |
-| No new work                               | You switched off [Takes new work](#its-settings)                                                                                                                        |
+| No new work                               | You set [Takes new work](#its-settings) to No                                                                                                                           |
 | Offline                                   | It isn't connected right now. It connects again by itself, and **Try now** tries at once. After five minutes its tasks [need you](#when-a-machine-disconnects)            |
 | Needs an update                           | It runs a version the board can't talk to. Nothing is exchanged until it has [updated](#version-and-updates)                                                             |
 | Access revoked                            | It no longer works for this board. **Add it again…** gives you the command to run on it                                                                                 |
@@ -116,8 +116,11 @@ Under each machine's name is how it is:
 - **Name** is yours to change.
 - **Note** says what the machine is good for, such as "strong GPU". It shows where you pick a machine, and agents can read
   it. It doesn't change where anything runs.
-- **Takes new work**: off, the machine finishes what it has and then rests. It counts for every board. Which machine a
-  project's tasks run on is the project's own [Runs on](#choosing-where-a-task-runs).
+- **Takes new work** counts for every board. Which machine a project's tasks run on is the project's own
+  [Runs on](#choosing-where-a-task-runs).
+  - **Yes**: it takes whatever comes.
+  - **Only tasks I pick it for**: good for a laptop. **Any machine** leaves it out, and it still takes the tasks you choose it for.
+  - **No**: it finishes what it has and then rests.
 - **Agents at once** is the number from **Settings → Agent controls**, until you change it here for this machine only. It
   shows once you have two machines.
 - **Tasks its agents create**: whether they wait for you, go to Backlog, or can start by themselves
@@ -256,9 +259,10 @@ their number, like `#E7`.
 Every task needs one of your machines. With one connected, your projects run there and there is nothing to choose; they stay
 there when you connect a second. From then on, pick it under **Run on** in the task, for all of an epic's tasks under **Its tasks
 run on** in the epic, or for a whole project under **Settings → Projects → Runs on**. The task's own choice
-wins, then its epic's, then its project's. **Any machine** lets the board pick one with room as the task starts, and
+wins, then its epic's, then its project's. **Any machine** lets the board pick one with room as the task starts,
+**Several machines…** lets it pick among the ones you say, and
 **No machine** keeps the task on the board until you choose. [Choosing where a task runs](hosting.md#choosing-where-a-task-runs)
-says more about both, and about what the waiting marks mean.
+says more about these, and about what the waiting marks mean.
 
 - **In the task's panel**, the chip beside its status picks the machine. The menu sorts the machines under **Ready**
   (the project's folder there is shown), **Needs setting up** and **Can't be reached**. Picking one under Needs setting

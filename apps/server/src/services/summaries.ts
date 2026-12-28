@@ -4,6 +4,7 @@ import {
   deriveAttention,
   isBlocked,
   needsMachine,
+  listAllowsNone,
   resolveRunOn,
   deriveReviewSummary,
   deriveCurrentStep,
@@ -24,7 +25,6 @@ import {
   type TaskImport,
   type TaskRelation,
   type TaskReview,
-  type TaskStatus,
   type TaskSummary,
   type IntegrationMerge,
   type TaskLink,
@@ -37,7 +37,7 @@ import { toLink } from "../db/repos/links.ts";
 import type { ImportRecord } from "../db/repos/imports.ts";
 import type { MachinePickRecord } from "../db/repos/machinePicks.ts";
 import type { FindingRecord, ReviewRecord } from "../db/repos/reviews.ts";
-import type { TaskRecord } from "../db/repos/tasks.ts";
+import type { TaskFilter, TaskRecord } from "../db/repos/tasks.ts";
 import { isUncovered, versionOf } from "./approvals.ts";
 import { loadSettings } from "./settings.ts";
 import { integrationBranchOf } from "./targets.ts";
@@ -220,12 +220,17 @@ export function assembleSummaries(repos: Repos, records: readonly TaskRecord[]):
 }
 
 /** The tasks that aren't archived, in lane order, kept as their summaries are: don't change them either. */
-export function listTasks(repos: Repos, filter: { projectId?: string; status?: TaskStatus } = {}): TaskRecord[] {
+export function listTasks(repos: Repos, filter: Omit<TaskFilter, "includeArchived"> = {}): TaskRecord[] {
   const now = keptNow(repos);
   if (!now) return repos.tasks.list(filter);
   now.listed ??= repos.tasks.list();
+  const lanes = filter.onBoard ? new Set(repos.projects.list(false).map((p) => p.id)) : null;
   return now.listed.filter(
-    (t) => (!filter.projectId || t.projectId === filter.projectId) && (!filter.status || t.status === filter.status),
+    (t) =>
+      (!filter.projectId || t.projectId === filter.projectId) &&
+      (!filter.status || t.status === filter.status) &&
+      (!filter.flagged || t.sail === true) &&
+      (!lanes || lanes.has(t.projectId)),
   );
 }
 
@@ -327,10 +332,12 @@ function assemble(repos: Repos, records: readonly TaskRecord[]): Map<string, Ass
     flagged.flatMap((r) => {
       const project = projects.get(r.projectId);
       // Without a repository Sail doesn't start it anywhere, so a machine wouldn't help.
-      if (!choiceToMake || !project?.repository || holds.has(r.id)) return [];
+      if (!project?.repository || holds.has(r.id)) return [];
       const epicRunOn = r.parentId ? (epicRunOns.get(r.parentId) ?? null) : null;
-      const { machineId, any } = resolveRunOn(r.runOn, project.runOn, (id) => known.has(id), epicRunOn);
-      return machineId === null && !any ? [[r.id, r.statusChangedAt] as const] : [];
+      const { machineId, any, list } = resolveRunOn(r.runOn, project.runOn, (id) => known.has(id), epicRunOn);
+      // A list that allows none of the board's machines waits for the user however many there are.
+      const none = list ? listAllowsNone(list, known) : choiceToMake && machineId === null && !any;
+      return none ? [[r.id, r.statusChangedAt] as const] : [];
     }),
   );
 
