@@ -99,7 +99,7 @@ export const OTHER_PRS_TABLE_FIELDS: SailField[] = [
     tier: "essential",
     inWhereTable: true,
     help: "Logins whose pull requests are reviewed, comma separated.",
-    info: "Your own are never reviewed this way. The reviewers also read these people's comments, on your tasks' pull requests too; comments by anyone else without access to the repository are left out.",
+    info: "Your own are never reviewed this way.",
   },
   {
     key: "otherApprove",

@@ -162,8 +162,9 @@ agent itself only reads the pull request and reports its findings; Sail posts th
 - **Whose comments it reads.** Yours and Sail's, the PR author's, those of the people under **People**, of anyone with access to the
   repository, and bots'. Comments by anyone else are left out, so a stranger on a public repository can't talk to the
   reviewer in one. An issue linked to someone else's pull request is still read, whoever wrote it. To have someone's
-  comments read, give them access to the repository, or add them to **People**. That list can be edited only where
-  [**Others'**](#other-peoples-prs) is on, and Sail then reviews their pull requests too.
+  comments read, give them access to the repository, or add them to **People** under
+  [Others'](#other-peoples-prs). Where Others' is on, Sail then reviews their pull requests too. The **All projects** list, and names
+  left from when Others' was on, also count where it is off: there only their comments are read.
 - Switching it on reviews every open PR already linked in the project, once per head commit. **Preview** shows
   which first.
 
