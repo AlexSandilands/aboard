@@ -1,8 +1,9 @@
 import { lstatSync, mkdirSync, renameSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import {
   BRAND,
+  DEFAULT_RUNNER_PORT,
   KEEP_CONNECTED_COMMAND,
   SERVER_LAUNCHER_NAME,
   SERVICE_FLAG,
@@ -44,7 +45,7 @@ export interface KeepConnectedDeps {
   installed: Folders | null;
   /** Null when there is no release for this computer. */
   releases: ReleaseInstall | null;
-  /** The version `current` is at; null for a computer without an install. */
+  /** The version `current` is at; null for a computer without an install. Rejects when one that is there doesn't say. */
   current: () => Promise<string | null>;
   /** Points the user's command at `current`, unless something else has that name. */
   linkCommand: () => void;
@@ -63,6 +64,8 @@ export interface KeepConnectedDeps {
 interface Folders {
   runner: string;
   cortex: string;
+  /** Where the runner listens. */
+  port: string;
 }
 
 /** Why it can't be done, in words for the page. */
@@ -116,7 +119,7 @@ function whyNotOn(deps: KeepConnectedDeps, part: ServicePart): string | null {
 
 /** Why the app can't take over from the service, or null. */
 function whyNotOff(deps: KeepConnectedDeps): string | null {
-  const { service, installed } = deps;
+  const { service, installed, app } = deps;
   if (deps.updating()) return UPDATING;
   const unit = service.readFile(servicePath(service));
   // Its switches would change nothing: it would still be there to start at the next login.
@@ -130,7 +133,14 @@ function whyNotOff(deps: KeepConnectedDeps): string | null {
       `without it. To end it all the same, run: ${SERVER_LAUNCHER_NAME} service uninstall`
     );
   }
-  const { runner, cortex } = installed ?? deps.app;
+  // The app asks the runner on its own port what still runs, and would take no answer for nothing.
+  if (installed && installed.port !== app.port) {
+    return (
+      `The background service's runner listens on another port (${installed.port}) than the app looks at (${app.port}), so ` +
+      `the app can't tell what runs there. To end it all the same, run: ${SERVER_LAUNCHER_NAME} service uninstall`
+    );
+  }
+  const { runner, cortex } = installed ?? app;
   if (deps.newer(runner) || deps.newer(cortex)) {
     return "The background service has updated itself past the app, which can't open its data. Update the app first.";
   }
@@ -141,7 +151,12 @@ function whyNotOff(deps: KeepConnectedDeps): string | null {
 async function fetchRelease(deps: KeepConnectedDeps, version: string): Promise<string> {
   const { releases } = deps;
   if (!releases) throw new Refusal(`There is no ${BRAND.name} server release for this computer's processor.`);
-  const current = await deps.current();
+  const current = await deps.current().catch((error: unknown) => {
+    throw new Refusal(
+      `The server that is installed on this computer didn't say its version (${messageOf(error)}), and it may be newer ` +
+        `than the app. Run the install script again, then turn the switch on.`,
+    );
+  });
   // Migrations only go forward: what is installed is never moved back (as in the install script).
   if (current === null || compareReleaseVersions(current, version) < 0) {
     await releases.fetch(version, deps.signal);
@@ -161,6 +176,8 @@ async function switchOn(deps: KeepConnectedDeps, part: ServicePart, launcher: st
     // The release's own launcher: the app's program is Electron, at a path that is there only while the app runs.
     serverCommand: [launcher],
     env: { ...deps.service.env, PATH: await deps.loginPath() },
+    // For linger: a desktop would show a password dialog of the system's, and the page has the command instead.
+    run: (command, args) => deps.service.run(command, command === "loginctl" ? ["--no-ask-password", ...args] : args),
     out: (line) => lines.push(line),
   };
   const path = servicePath(service);
@@ -178,11 +195,25 @@ async function switchOn(deps: KeepConnectedDeps, part: ServicePart, launcher: st
     else service.writeFile(path, before.unit);
     systemctl("daemon-reload");
     // With what it had switched on, which wasn't this.
-    if (before.ran && before.unit !== null) systemctl("enable", "--now", SYSTEMD_UNIT);
-    else await gone(deps);
+    if (before.ran && before.unit !== null) {
+      const again = notAgain(systemctl("enable", "--now", SYSTEMD_UNIT));
+      throw again ? new Refusal(andThen(messageOf(error), again), { cause: error }) : error;
+    }
+    if (!(await gone(deps))) {
+      throw new Refusal(andThen(messageOf(error), "The background service still uses this computer's data."), {
+        cause: error,
+      });
+    }
     throw error;
   }
 }
+
+/** Two reasons as sentences after each other: the first may be systemd's, without a full stop. */
+const andThen = (why: string, more: string): string => (more ? `${why.replace(/[.\s]+$/, "")}. ${more}` : why);
+
+/** What to add when the service that was there didn't start again; nothing when it did. */
+const notAgain = ({ status, stderr }: { status: number | null; stderr: string }): string =>
+  status === 0 ? "" : `The background service didn't start again either: ${stderr.trim() || "systemd didn't say why"}`;
 
 /** Waits until the service has ended and no server has the app's folders. */
 async function gone(deps: KeepConnectedDeps): Promise<boolean> {
@@ -212,15 +243,18 @@ async function switchOff(deps: KeepConnectedDeps): Promise<void> {
           whyNotOff(deps);
   if (!failed) return;
   service.setSwitches(before);
-  service.run("systemctl", ["--user", "enable", "--now", SYSTEMD_UNIT]);
-  throw new Refusal(failed);
+  throw new Refusal(andThen(failed, notAgain(service.run("systemctl", ["--user", "enable", "--now", SYSTEMD_UNIT]))));
 }
 
 /** Switches the installed service on again, for an app whose own server didn't start after `off`. */
 function resume({ service }: KeepConnectedDeps, part: ServicePart): void {
+  const before = service.switches();
   service.setSwitches({ runner: true, cortex: part === "cortex", now: [] });
   const { status, stderr } = service.run("systemctl", ["--user", "enable", "--now", SYSTEMD_UNIT]);
-  if (status !== 0) throw new Refusal(`systemd couldn't start it${stderr.trim() ? `: ${stderr.trim()}` : ""}`);
+  if (status === 0) return;
+  // Off, as it is: the app then tries its own server once more, rather than one that isn't there.
+  service.setSwitches(before);
+  throw new Refusal(`systemd couldn't start it${stderr.trim() ? `: ${stderr.trim()}` : ""}`);
 }
 
 const USAGE = `Usage: ${SERVER_LAUNCHER_NAME} ${KEEP_CONNECTED_COMMAND} can-on runner|cortex | can-off | fetch <version> | on runner|cortex <launcher> | off | resume runner|cortex`;
@@ -262,18 +296,28 @@ function withoutAppImage(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return { ...rest, PATH: path.join(":") };
 }
 
+/** With the folders in full: a relative one is the app's working directory's, and the service starts in the user's home. */
+function withFullPaths(env: NodeJS.ProcessEnv, from: string): NodeJS.ProcessEnv {
+  const full = ["HOME", "CORTEX_HOME", "BOARD_HOME"].flatMap((name) => {
+    const folder = env[brandEnv(name)]?.trim();
+    return folder ? [[brandEnv(name), resolve(from, folder)]] : [];
+  });
+  return { ...env, ...Object.fromEntries(full) };
+}
+
 export function defaultDeps(given: NodeJS.ProcessEnv, signal?: AbortSignal): KeepConnectedDeps {
-  const bare = withoutAppImage(given);
+  const bare = withFullPaths(withoutAppImage(given), process.cwd());
   if (given.APPDIR) {
     // What this command starts takes its own environment.
     delete process.env.LD_LIBRARY_PATH;
     if (bare.PATH !== undefined) process.env.PATH = bare.PATH;
   }
   // What an installed service was given beyond what the app says, a port it listens on say, stays.
-  const service = serviceDeps(withServiceSettings(bare));
+  const service = serviceDeps(withFullPaths(withServiceSettings(bare), homedir()));
   const folders = (env: NodeJS.ProcessEnv): Folders => ({
     runner: serviceRunnerHome(env),
     cortex: env[brandEnv("CORTEX_HOME")] || defaultHomeDir("cortex"),
+    port: env[brandEnv("PORT")]?.trim() || String(DEFAULT_RUNNER_PORT),
   });
   const wanted = bare[brandEnv("HOME")] || defaultHomeDir("runner");
   const app: Folders = { ...folders(bare), runner: wanted };
@@ -283,7 +327,9 @@ export function defaultDeps(given: NodeJS.ProcessEnv, signal?: AbortSignal): Kee
   return {
     service,
     app,
-    installed: service.exists(servicePath(service)) ? folders(ofInstalledService(others)) : null,
+    installed: service.exists(servicePath(service))
+      ? folders(withFullPaths(ofInstalledService(others), homedir()))
+      : null,
     releases: releasesIn(root, { env: bare, log: { warn: (line: string) => console.error(line) } }),
     current: () => installedVersion(root),
     linkCommand: () => linkCommand(root),

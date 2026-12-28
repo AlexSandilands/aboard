@@ -12,7 +12,8 @@ const REFUSED = "net::ERR_CONNECTION_REFUSED";
 describe("what still runs", () => {
   it("is what the runner says, and nothing only when none listens", async () => {
     const hold = (fetch: () => Promise<Response>) => holdRunner(fetch, "http://127.0.0.1:1/api/hold", 1000);
-    expect(await hold(answering(200, { work: 2, agents: 1 }))).toEqual({ work: 2, agents: 1 });
+    expect(await hold(answering(200, { work: 2, agents: 1, updating: false }))).toEqual({ work: 2, agents: 1 });
+    expect(await hold(answering(200, { work: 0, agents: 0, updating: true }))).toBe("updating");
     expect(await hold(failing(REFUSED))).toBe("gone");
     expect(await hold(answering(404))).toBe("tooOld");
     // Each of these may be a runner at work.
@@ -23,8 +24,8 @@ describe("what still runs", () => {
   it("is what Cortex says of itself, where it can", async () => {
     const busy = (fetch: () => Promise<Response>) => cortexBusy(fetch, "http://127.0.0.1:1/api/cortex-busy", 1000);
     const moving = { why: "The server is moving.", passes: false };
-    expect(await busy(answering(200, { busy: moving }))).toEqual(moving);
-    expect(await busy(answering(200, { busy: null }))).toBeNull();
+    expect(await busy(answering(200, { busy: moving, work: 0 }))).toEqual({ busy: moving, work: 0 });
+    expect(await busy(answering(200, { busy: null, work: 2 }))).toEqual({ busy: null, work: 2 });
     expect(await busy(answering(404))).toBeNull();
     expect(await busy(failing(REFUSED))).toBeNull();
     await expect(busy(answering(500))).rejects.toThrow("500");

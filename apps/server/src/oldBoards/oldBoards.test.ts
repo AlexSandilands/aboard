@@ -1172,7 +1172,7 @@ describe("bringing the old folder's boards into a Cortex on this computer", { ti
     await expect(bringing).rejects.toThrow("the disk is full");
     expect(host.store.boards.get(held)).toBeNull();
     expect(host.bringing!.underWay()).toBe(false);
-    expect(await busy()).toEqual({ busy: null });
+    expect(await busy()).toEqual({ busy: null, work: 0 });
     expect(main.services.tasks.resolveId(task.id)).toBe(task.id);
   });
 

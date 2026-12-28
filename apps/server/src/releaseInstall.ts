@@ -118,12 +118,16 @@ export function installRoot(launcher: string | undefined): string | null {
   }
 }
 
-/** The version of the release `current` points at, asked of its launcher; null when there is none that runs. */
+/**
+ * The version of the release `current` points at, asked of its launcher; null when none is installed. Rejects when one is
+ * and doesn't say: it may be newer than what a caller would put in its place.
+ */
 export async function installedVersion(root: string, probeMs = PROBE_MS): Promise<string | null> {
   const launcher = join(root, "current", "bin", SERVER_LAUNCHER_NAME);
   if (!existsSync(launcher)) return null;
-  const said = await execFile(launcher, ["--version"], undefined, probeMs).catch(() => "");
-  return isReleaseVersion(said.trim()) ? said.trim() : null;
+  const said = (await execFile(launcher, ["--version"], undefined, probeMs)).trim();
+  if (!isReleaseVersion(said)) throw new Error(`${basename(launcher)} answered "${said.slice(0, 80)}"`);
+  return said;
 }
 
 /** This server's install, or null where it can't put a release in place: not from the install script, or no service. */

@@ -74,10 +74,10 @@ export function keepConnectedView(state: DesktopKeepConnected): KeepConnectedVie
     progress: progressOf(state),
     refusal,
     failed: failed && {
-      title: failed.to
-        ? "It couldn't be turned on, so nothing changed"
-        : "It couldn't be turned off, so nothing changed",
-      text: failed.why,
+      title:
+        `It couldn't be turned ${failed.to ? "on" : "off"}, ` +
+        (failed.stopped ? "and this computer's server isn't running" : "so nothing changed"),
+      text: failed.stopped ? `${failed.why.replace(/[.\s]+$/, "")}. Quit the app and open it again.` : failed.why,
     },
     lingerCommand,
   };

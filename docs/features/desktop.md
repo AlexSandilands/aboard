@@ -391,24 +391,26 @@ the stage (`DesktopKeepConnected.change`):
 | `switching`   | Stops the app's server, starts the service with that part and attaches to it                        | Stops the service and, once it is gone, starts the app's |
 
 - **Waiting** asks the runner every 2 seconds with [`PUT /api/hold`](fleet.md#holding-new-work), and, where Cortex is here, Cortex
-  itself with `GET /api/cortex-busy`: bringing or importing boards isn't the runner's work, and an update of
-  Cortex refuses to cut it off too (`CortexUpdater.busy`). A server move, which its owner has to finish (`passes: false`), isn't waited
-  for: the switch fails with the reason, before the download and with nothing held. It goes on after two looks in a row that find nothing, and looks once
+  itself with `GET /api/cortex-busy`: `work`, what an update of Cortex waits for, as Cortex merges and looks after pull requests by itself
+  and work may be on its way to the runner; and `busy` (`CortexUpdater.busy`), such as boards being brought in. A server move, which its
+  owner has to finish, and an update of Cortex aren't waited for (`passes: false`): the switch fails with the reason, before the download
+  and with nothing held. Nor is an update of the runner by itself (`updating` in the runner's answer). It goes on after two looks in a row that find nothing, and looks once
   more when it has its turn, right before anything stops (`keepConnected.ts`). Another choice of where the server runs, an update
   of the app and a quit cancel it too; once servers are being stopped, a quit waits for the end.
 - **A failure puts back what was.** The app's own server starts again, or the service does, and the page says why (`failed`)
-  until the next try. A pop-up says it when the window is hidden, or when it was the first run's choice, which nobody is watching.
+  until the next try. When what ran before doesn't start again either (`failed.stopped`), the page says that this computer's server
+  isn't running, with both reasons, and to open the app again. A pop-up says it when that happens, when the window is hidden, or when it was the first run's choice, which nobody is watching.
 - **A refusal** (`refusal`) switches the switch off to clicks, with the reason: a service for another folder, which is another
-  machine, or another Cortex, whichever way it is switched; one that runs another part; an update of Cortex under way; data that a newer version used, as the service updates itself
+  machine, or another Cortex, whichever way it is switched; one whose runner listens on another port than the app asks, as the app couldn't tell what runs there; one that runs another part; an update of Cortex under way; data that a newer version used, as the service updates itself
   and may be ahead of the app; or a server on the port that neither the app nor the service started.
 - **The app's own server refuses newer data** too (`refuseNewerData`), for an app opened after the service was removed by hand.
 - **Logging out.** systemd ends a user's services when they log out unless linger is on. The service turns it on where that needs
-  no password. Else the switch works, and the page says it stays connected until you log out, with the command to run
+  no password (`loginctl --no-ask-password`, so the system shows no dialog of its own). Else the switch works, and the page says it stays connected until you log out, with the command to run
   (`lingerCommand`).
 - **Switched off outside the app**, with `<id>-server service … off` say: the app, attached to it, looks every 5 seconds
   (`createServiceWatch`) and starts its own server once the service's no longer answers.
-- **The first run's box** is off by default. What was ticked waits in `prefs.json` (`keepConnectedNext`) until this computer is one
-  of the machines, so that it is listed under one name, and is then carried out without the dialog (`createFirstRunChoice`). It is
+- **The first run's box** is off by default. What was ticked waits in `prefs.json` (`keepConnectedNext`) until this computer is connected
+  to the very Cortex that was chosen (`OwnRunner.worksFor`), so that it is listed there under one name, and is then carried out without the dialog (`createFirstRunChoice`). It is
   kept until it was done, failed or taken back by the user: after a quit or an update of the app it goes on at the next start. The box isn't shown while the service already runs this computer's server.
 
 What is done to the service, and how it is undone, is the bundle's `keep-connected` command
@@ -419,7 +421,7 @@ something changes and every 3 seconds otherwise.
 **Trying the page.** A sandbox has no service and may not touch this computer's, so its shell shows no switch unless
 `brandEnv("KEEP_CONNECTED_DEMO")` is set: then it is the real switch over a made-up computer (`keepConnectedDemo.ts`), as in
 `<PREFIX>_KEEP_CONNECTED_DEMO=1 pnpm sandbox --desktop`. Instead of `1`, a comma-separated list says what goes otherwise: `busy`
-(the two tasks never finish), `bringing` (nor does Cortex bringing boards in), `fails`, `refused`, `until-logout`, `elsewhere` (Cortex isn't here) and `asks` (shows the dialog).
+(the two tasks never finish), `bringing` (nor does Cortex bringing boards in), `fails`, `stopped` (fails, and no server starts again), `refused`, `until-logout`, `elsewhere` (Cortex isn't here) and `asks` (shows the dialog).
 
 ### Updates
 

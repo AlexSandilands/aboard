@@ -131,7 +131,19 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
 
     const hold = (method: string) => ownFetch(`${runner.url}${RUNNER_HOLD_PATH}`, { method });
     const res = await hold("PUT");
-    expect(RunnerHoldReply.parse(await res.json())).toEqual({ work: 0, agents: 0 });
+    expect(RunnerHoldReply.parse(await res.json())).toEqual({ work: 0, agents: 0, updating: false });
+    // Another server would cut its own update off.
+    for (const [state, updating] of [
+      ["waiting", true],
+      ["downloading", true],
+      ["restarting", true],
+      ["failed", false],
+    ] as const) {
+      const { updater } = runner.ctx.integrations.runnerHost;
+      const asked = vi.spyOn(updater, "state").mockReturnValue({ ...updater.state(), state });
+      expect(RunnerHoldReply.parse(await (await hold("PUT")).json()).updating).toBe(updating);
+      asked.mockRestore();
+    }
     await until(() => expect(held()).toEqual([true, true]));
     // Cortex's own hold on it, for an update, neither ends this one nor is ended by it.
     const host = server.boards as BoardHost;

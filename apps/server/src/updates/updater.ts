@@ -23,6 +23,8 @@ export interface CortexUpdater {
   available: boolean;
   /** What Cortex is in the middle of that a restart would cut off; null when nothing is. */
   busy(): CortexBusy | null;
+  /** How much runs on this computer or in Cortex itself, which a restart would cut off too. */
+  work(): number;
   progress(): CortexUpdateProgress | null;
   /** How the last one ended; null for one that says nothing of the running version any more. */
   outcome(): CortexUpdateOutcome | null;
@@ -152,7 +154,9 @@ export function createCortexUpdater(deps: {
 
   return {
     available: here !== null,
-    busy: deps.refusal,
+    busy: () =>
+      going ? { why: "Cortex is being updated. Try again once that is done.", passes: false } : deps.refusal(),
+    work: () => deps.running().length,
     progress: () =>
       going && {
         state: going.state,

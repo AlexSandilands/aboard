@@ -512,13 +512,17 @@ const keepConnectedDeps: KeepConnectedDeps = {
     const result = await startLocal({ follow: false });
     return result instanceof Error ? result.message : null;
   },
-  onFailed({ to, why }, asked) {
+  onFailed({ to, why, stopped }, asked) {
     console.warn(`[${BRAND.id}] switching the background service ${to ? "on" : "off"} failed: ${why}`);
     // The page says it to a user who is looking.
-    if (asked && window?.isVisible()) return;
+    if (asked && !stopped && window?.isVisible()) return;
     showToast({
       id: `keep-connected-${Date.now()}`,
-      title: to ? "This computer won't stay connected when the app is closed" : "This computer still stays connected",
+      title: stopped
+        ? "This computer's server isn't running"
+        : to
+          ? "This computer won't stay connected when the app is closed"
+          : "This computer still stays connected",
       body: why,
       taskId: null,
       settingsTarget: "server.fleet",
@@ -540,8 +544,9 @@ const firstRunKeep = createFirstRunChoice({
   save: (keepConnectedNext) => savePrefs({ ...prefs, keepConnectedNext }, "choice to stay connected"),
   ready: () => !switchingSetup && !quitting && keepConnectedDeps.unavailable() === null,
   async joined() {
-    const computer = await ownRunner.read();
-    return computer.status === "ok" && computer.board !== null && !computer.notConnected;
+    const { cortexUrl } = prefs;
+    // It may still work for the Cortex before this choice, or for another that the app leaves alone.
+    return cortexUrl !== null && (await ownRunner.worksFor(cortexUrl)) && prefs.cortexUrl === cortexUrl;
   },
   turnOn: () => keepConnected.turnOn(),
 });

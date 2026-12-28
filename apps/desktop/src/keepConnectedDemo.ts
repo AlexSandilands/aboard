@@ -1,12 +1,13 @@
 import { SERVER_LAUNCHER_NAME, type KeepConnectedReply } from "@repo/contracts";
 import type { KeepConnectedDeps, KeepConnectedQuestion } from "./keepConnected.ts";
 
-type Trouble = "busy" | "bringing" | "fails" | "until-logout" | "refused" | "elsewhere" | "asks";
+type Trouble = "busy" | "bringing" | "fails" | "stopped" | "until-logout" | "refused" | "elsewhere" | "asks";
 
 /**
  * The switch in a sandbox shell, which has no service and may not touch this computer's: the real switch over a computer
  * that is made up, so its page can be tried (docs/features/desktop.md#when-the-app-is-closed). `asked` lists what goes
- * otherwise than well: `busy` never finishes its two tasks, `bringing` never the boards it brings in, `asks` shows the app's dialog, which it otherwise takes as read.
+ * otherwise than well: `busy` never finishes its two tasks, `bringing` never the boards it brings in, `stopped` fails and
+ * leaves no server running, `asks` shows the app's dialog, which it otherwise takes as read.
  */
 export function keepConnectedDemo(
   asked: string,
@@ -34,7 +35,8 @@ export function keepConnectedDemo(
     }
     if (command === "on" || command === "off") {
       await sleep(3000);
-      if (has("fails")) return { ok: false, why: "The background service was started but isn't answering." };
+      if (has("fails") || has("stopped"))
+        return { ok: false, why: "The background service was started but isn't answering." };
       on = command === "on";
     }
     return { ok: true };
@@ -49,12 +51,16 @@ export function keepConnectedDemo(
     ask: (question) => (has("asks") ? ask(question) : Promise.resolve(true)),
     command: async (_part, args, signal) => ({ output: JSON.stringify(await reply(args, signal)) }),
     hold: async () => (has("busy") || looks++ < 2 ? { work: 2, agents: 2 } : { work: 0, agents: 0 }),
-    cortexBusy: async () =>
-      has("bringing") ? { why: "Boards are being brought in. Wait until that has finished.", passes: true } : null,
+    cortexBusy: async () => ({
+      work: 0,
+      busy: has("bringing")
+        ? { why: "Boards are being brought in. Wait until that has finished.", passes: true }
+        : null,
+    }),
     release: async () => {},
     exclusively: (work) => work(),
     stop: async () => {},
-    start: async () => null,
+    start: async () => (has("stopped") ? "Port 4319 is in use." : null),
     onFailed: () => {},
     sleep,
     now: Date.now,

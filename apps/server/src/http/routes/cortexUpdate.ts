@@ -25,7 +25,10 @@ export function registerCortexUpdateRoutes(app: Hono, { config, server }: AppCon
   // The desktop app's, which is no browser and only shows it: it names no board.
   app.get(
     CORTEX_BUSY_PATH,
-    handle((c) => c.json({ busy: server.updater()?.busy() ?? null } satisfies CortexBusyReply)),
+    handle((c) => {
+      const updater = server.updater();
+      return c.json({ busy: updater?.busy() ?? null, work: updater?.work() ?? 0 } satisfies CortexBusyReply);
+    }),
   );
   app.use(CORTEX_UPDATE_PATH, ownerOnlyTo("see whether a new version of Cortex is out, or install it"));
   app.get(

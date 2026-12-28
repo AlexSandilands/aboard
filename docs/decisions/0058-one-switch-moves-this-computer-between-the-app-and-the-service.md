@@ -52,8 +52,9 @@ and the order makes sure it is never fought over.
   nothing runs there, with the number on the page and **Cancel**. The hold is the runner's, so it is the same whether Cortex
   is here or elsewhere. It is in memory, and lapses within half a minute when the app no longer renews it: an app that dies
   leaves nothing held. The owner's Takes new work setting isn't touched. A Cortex from before this doesn't know the hold and
-  may send more work; the app then waits for that too. Where Cortex is here, the app asks Cortex as well, and waits while it brings
-  boards in. While the server moves to another host, which can take its owner a week, the switch is refused, as an update is.
+  may send more work; the app then waits for that too. Where Cortex is here, the app asks Cortex as well, and waits for what it
+  runs by itself and while it brings boards in. While the server moves to another host, which can take its owner a week, or an update
+  is under way, the switch is refused.
 - **Off leaves the service installed**, switched off. On again is quick, and what somebody set in it by hand stays.
 - **The app never attaches to a service that is going away.** A server that still answers in its last moments is waited out.
 - **An older app never opens newer data.** The service can update itself past the app. The app's own server then refuses to

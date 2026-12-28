@@ -2,7 +2,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BRAND } from "@repo/contracts";
-import { SERVER_DB_FILE } from "./boards/onDisk.ts";
+import { SERVER_DB_FILE, boardDatabase, boardsOnDisk } from "./boards/onDisk.ts";
 import type { Config } from "./config.ts";
 import { unknownMigrations } from "./db/database.ts";
 import { serverDatabaseIsNewer } from "./db/serverDatabase.ts";
@@ -49,9 +49,27 @@ export function dataFolderInUse(homeDir: string): boolean {
   }
 }
 
-/** Whether a newer version used the data in `homeDir` last. A board other than the first says so at its own address. */
+/** Whether a newer version used the data in `homeDir` last: its first board, the list of boards or any board on it. */
 export const dataIsNewer = ({ dbPath, homeDir }: Pick<Config, "dbPath" | "homeDir">): boolean =>
-  unknownMigrations(dbPath).length > 0 || serverDatabaseIsNewer(join(homeDir, SERVER_DB_FILE));
+  unknownMigrations(dbPath).length > 0 ||
+  // Before the list is read, which a newer version may keep in another way.
+  serverDatabaseIsNewer(join(homeDir, SERVER_DB_FILE)) ||
+  otherBoardIsNewer(homeDir);
+
+/** The first board may be gone, or a version may have changed only the others: one is enough. */
+function otherBoardIsNewer(homeDir: string): boolean {
+  // One that can't be read, the list too, is for the server to say as it opens it: a broken board keeps only itself away.
+  const read = <T>(look: () => T, unread: T): T => {
+    try {
+      return look();
+    } catch {
+      return unread;
+    }
+  };
+  return read(() => boardsOnDisk(homeDir) ?? [], []).some(
+    (board) => !board.first && read(() => unknownMigrations(boardDatabase(homeDir, board)).length > 0, false),
+  );
+}
 
 /**
  * Throws when a newer version has used the data this server is about to open. For the desktop app's own server: the

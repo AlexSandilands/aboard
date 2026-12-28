@@ -82,10 +82,21 @@ export function forgetMovedServer(files: ServiceFiles = here()): void {
 const STOPPING_MS = 30_000;
 const LOOK_MS = 500;
 
+/** An AppImage's libraries and programs are the app's own: systemctl is to have the system's. */
+export function systemEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const { APPDIR: mounted, LD_LIBRARY_PATH: _libraries, ...rest } = env;
+  if (!mounted) return env;
+  const path = (env.PATH ?? "").split(":").filter((folder) => folder !== mounted && !folder.startsWith(`${mounted}/`));
+  return { ...rest, PATH: path.join(":") };
+}
+
 /** What systemd says of the service: `active`, `inactive`, `deactivating` and so on; null when it can't be asked. */
 function serviceState(): Promise<string | null> {
   return new Promise((resolve) => {
-    const child = spawn("systemctl", ["--user", "is-active", SYSTEMD_UNIT], { stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn("systemctl", ["--user", "is-active", SYSTEMD_UNIT], {
+      stdio: ["ignore", "pipe", "ignore"],
+      env: systemEnv(),
+    });
     let stdout = "";
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
     child.once("error", () => resolve(null));
@@ -107,7 +118,10 @@ export async function serviceStopped(
 /** Starts the service, which does nothing when it runs. Resolves to what went wrong, or null. */
 export function startService(): Promise<string | null> {
   return new Promise((resolve) => {
-    const child = spawn("systemctl", ["--user", "start", SYSTEMD_UNIT], { stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn("systemctl", ["--user", "start", SYSTEMD_UNIT], {
+      stdio: ["ignore", "ignore", "pipe"],
+      env: systemEnv(),
+    });
     let stderr = "";
     child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
     child.once("error", (error) => resolve(error.message));

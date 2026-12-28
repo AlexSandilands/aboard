@@ -1,12 +1,15 @@
-import { type CortexBusy, CortexBusyReply, RunnerHoldReply } from "@repo/contracts";
+import { CortexBusyReply, RunnerHoldReply } from "@repo/contracts";
 import type { ServerFetch } from "./boardServers.ts";
 import type { TurnedOn } from "./keepConnected.ts";
 
 // What Keep this computer connected when the app is closed decides beside the switch itself (keepConnected.ts):
 // docs/features/desktop.md#when-the-app-is-closed.
 
-/** `gone`: no runner answers, so none has work. `tooOld`: a service from before it could be asked. */
-export type HoldAnswer = RunnerHoldReply | "gone" | "tooOld";
+/**
+ * What still runs, and the agents among it. `gone`: no runner answers, so none has work. `tooOld`: a service from before it
+ * could be asked. `updating`: it is replacing itself.
+ */
+export type HoldAnswer = { work: number; agents: number } | "gone" | "tooOld" | "updating";
 
 /** Nothing listens there. Anything else that fails says nothing about whether something runs. */
 const refused = (error: unknown): boolean => error instanceof Error && error.message.includes("ERR_CONNECTION_REFUSED");
@@ -27,15 +30,16 @@ export async function holdRunner(fetch: ServerFetch, url: string, timeoutMs: num
   if (!response) return "gone";
   if (response.status === 404) return "tooOld";
   if (!response.ok) throw new Error(`it answered ${response.status}`);
-  return RunnerHoldReply.parse(await response.json());
+  const { updating, ...running } = RunnerHoldReply.parse(await response.json());
+  return updating ? "updating" : running;
 }
 
-/** What the Cortex at `url` (`CORTEX_BUSY_PATH`) is in the middle of; null for nothing, and for one too old to say. */
-export async function cortexBusy(fetch: ServerFetch, url: string, timeoutMs: number): Promise<CortexBusy | null> {
+/** What the Cortex at `url` (`CORTEX_BUSY_PATH`) is in the middle of; null when none runs, and for one too old to say. */
+export async function cortexBusy(fetch: ServerFetch, url: string, timeoutMs: number): Promise<CortexBusyReply | null> {
   const response = await ask(fetch, url, "GET", timeoutMs);
   if (!response || response.status === 404) return null;
   if (!response.ok) throw new Error(`Cortex answered ${response.status}`);
-  return CortexBusyReply.parse(await response.json()).busy;
+  return CortexBusyReply.parse(await response.json());
 }
 
 export interface FirstRunChoice {
@@ -52,7 +56,7 @@ export function createFirstRunChoice(deps: {
   save: (wanted: boolean) => void;
   /** Whether where the server runs is settled, and nothing keeps the app from switching. */
   ready: () => boolean;
-  /** Whether this computer is one of its Cortex's machines, and connected. */
+  /** Whether this computer is one of the machines of the Cortex that was chosen, and connected. */
   joined: () => Promise<boolean>;
   turnOn: () => Promise<TurnedOn>;
 }): FirstRunChoice {

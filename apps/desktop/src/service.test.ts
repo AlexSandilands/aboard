@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, SERVER_MOVED_FILE, SERVICE_SWITCHES_FILE, SYSTEMD_UNIT } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { forgetMovedServer, movedServer, serviceRuns, serviceStopped } from "./service.ts";
+import { forgetMovedServer, movedServer, serviceRuns, serviceStopped, systemEnv } from "./service.ts";
 
 let home: string;
 beforeEach(() => {
@@ -111,4 +111,15 @@ describe("movedServer", () => {
     notice('{ "url": "not an address", "at": "" }');
     expect(movedServer(files())).toBeNull();
   });
+});
+
+it("asks systemctl without an AppImage's libraries and programs", () => {
+  const mounted = { APPDIR: "/tmp/.mount", LD_LIBRARY_PATH: "/tmp/.mount/usr/lib", HOME: "/home/u" };
+  expect(systemEnv({ ...mounted, PATH: "/tmp/.mount/usr/bin:/tmp/.mounted/bin:/usr/bin" })).toEqual({
+    HOME: "/home/u",
+    PATH: "/tmp/.mounted/bin:/usr/bin",
+  });
+  // Installed as a package, a library path is the user's own.
+  const own = { LD_LIBRARY_PATH: "/opt/lib", PATH: "/usr/bin" };
+  expect(systemEnv(own)).toEqual(own);
 });

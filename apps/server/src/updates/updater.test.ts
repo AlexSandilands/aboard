@@ -113,6 +113,25 @@ describe("Cortex's update, before it stops", () => {
     expect(t.updater.outcome()).toBeNull();
   });
 
+  it("says what a stop from outside would cut off: what runs, and an update however far it is", async () => {
+    const t = updater();
+    expect([t.updater.busy(), t.updater.work()]).toEqual([null, 0]);
+    t.state.running = ["#1 Ship it: Sail's merge-ready"];
+    expect([t.updater.busy(), t.updater.work()]).toEqual([null, 1]);
+    t.state.refusal = { why: "Boards are being brought in.", passes: true };
+    expect(t.updater.busy()).toBe(t.state.refusal);
+    t.state.refusal = null;
+
+    const updating = { why: expect.stringContaining("being updated"), passes: false };
+    t.updater.begin(NEW);
+    expect([t.updater.progress()?.state, t.updater.busy()]).toEqual(["downloading", updating]);
+    await t.downloaded();
+    expect([t.updater.progress()?.state, t.updater.busy()]).toEqual(["waiting", updating]);
+    t.state.running = [];
+    await vi.advanceTimersByTimeAsync(1000);
+    expect([t.updater.progress()?.state, t.updater.busy()]).toEqual(["restarting", updating]);
+  });
+
   it("refuses to start without the room, or while the server moves, and asks again before it stops Cortex", async () => {
     const t = updater();
     t.state.short = [{ folder: "/data", needed: 3 * GB, free: GB }];

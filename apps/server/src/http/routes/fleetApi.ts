@@ -166,7 +166,10 @@ export function registerFleetApiRoutes(
       RUNNER_HOLD_PATH,
       handle((c) => {
         outward.hold(RUNNER_HOLD_MS);
-        return c.json(integrations.runnerHost.machineInFlight() satisfies RunnerHoldReply);
+        const { work, agents } = integrations.runnerHost.machineInFlight();
+        const { state } = integrations.runnerHost.updater.state();
+        const updating = state !== "idle" && state !== "failed";
+        return c.json({ work, agents, updating } satisfies RunnerHoldReply);
       }),
     );
     app.delete(

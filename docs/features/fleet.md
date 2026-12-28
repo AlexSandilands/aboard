@@ -209,7 +209,7 @@ the user's, with no root needed.
   another server answers on (its `server.json`) or has locked (`in-use.lock`, `dataFolder.ts`), which one that is busy does too.
 - **Never an older server on newer data.** The app updates by itself and the service by its runner, so the app can leave
   the data migrated further than the service knows. Cortex then doesn't start until the service is updated, and its log
-  says so (`unknownMigrations`).
+  says so (`dataIsNewer`, which looks at every board and at the list of them).
 - **This computer's Cortex** (`cortex`, [ADR 0041](../decisions/0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md))
   runs with `local` sign-in and this computer's runner inside it, on the runner's own data dir and port
   (`localCortexEnv` in contracts, `serviceConfigs().cortex`). So while it is switched on the `runner` part doesn't run on
@@ -275,12 +275,15 @@ from its own bundle with its folders in the environment. The last line it prints
 | `off`                         | Switches both parts off and disables the unit, which stays installed, and returns once no server has the folders. Goes on as it was if that fails  |
 | `resume <part>`               | Starts the installed service again, when the app's own server didn't start after `off`                                                             |
 
-It refuses a service that is installed for other folders, as that is another machine.
+It refuses a service that is installed for other folders, as that is another machine, and to switch off one whose runner listens on
+another port than the app's, as the app then can't ask what runs there. Relative folders are made full first: the app's from where it was
+started, the service's from the user's home, where systemd starts it. `fetch` stops when the installed release doesn't say its version,
+as it may be newer. A step back that fails too is part of the reason it prints.
 
 #### Holding new work
 
 `PUT /api/hold` on the runner's own address holds new work off this machine for 30 seconds (`RUNNER_HOLD_MS`) and answers what
-still runs (`RunnerHoldReply`: everything a stop would cut short, and the agents among it). The app asks again to go on, and
+still runs (`RunnerHoldReply`: everything a stop would cut short, the agents among it, and whether the runner is updating itself). The app asks again to go on, and
 `DELETE` ends it, so an app that died leaves nothing held. The runner says so to its Cortex at once in its heartbeat (`held`), and
 Cortex sends it nothing new, as it does to its own runner while it [waits to update itself](cortex.md#cortex-updating-itself):
 `heldForUpdate` on the machine, with the reason where a start is refused. **Takes new work** isn't changed. A Cortex from before this

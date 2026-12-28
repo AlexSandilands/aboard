@@ -251,8 +251,8 @@ export const DesktopKeepConnected = z.object({
     .nullable(),
   /** Why it can't be switched now, in a sentence. */
   refusal: z.string().nullable(),
-  /** The last try, when it changed nothing. */
-  failed: z.object({ to: z.boolean(), why: z.string() }).nullable(),
+  /** The last try, when it failed. It changed nothing, unless `stopped`: this computer's server didn't start again either. */
+  failed: z.object({ to: z.boolean(), why: z.string(), stopped: z.boolean() }).nullable(),
   /** Set while the service ends when the user logs out: what to run once, with a password, so that it doesn't. */
   lingerCommand: z.string().nullable(),
 });

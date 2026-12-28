@@ -95,6 +95,22 @@ describe.skipIf(process.platform === "win32")("putting a release in place", () =
     expect(releasesIn(root, { env, platform: "linux", arch: "riscv64" })).toBeNull();
   });
 
+  it("doesn't take one that can't say its version for none", async () => {
+    const { dir } = installed(`echo ${NEW}`);
+    const root = join(dir, "broken");
+    const folder = join(root, "releases", "x", "bin");
+    mkdirSync(folder, { recursive: true });
+    symlinkSync(join(root, "releases", "x"), join(root, "current"));
+    const says = (script: string) =>
+      writeFileSync(join(folder, SERVER_LAUNCHER_NAME), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    says("echo no node >&2; exit 1");
+    await expect(installedVersion(root)).rejects.toThrow("no node");
+    says("echo hello");
+    await expect(installedVersion(root)).rejects.toThrow('answered "hello"');
+    says("exec sleep 60");
+    await expect(installedVersion(root, 300)).rejects.toThrow("answer");
+  });
+
   it("gives up on a release that never says its version, ends all it started and removes it", async () => {
     const { install, publish, started, alive, here } = installed(HANGS, 1_000);
     await expect(install.fetch(NEW)).rejects.toThrow("didn't answer in 1 seconds");

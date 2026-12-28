@@ -1,12 +1,15 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { DataFolderInUseError, dataFolderInUse, refuseNewerData, takeDataFolder } from "./dataFolder.ts";
+import { SERVER_DB_FILE, boardDatabase } from "./boards/onDisk.ts";
+import { openDatabase } from "./db/database.ts";
+import { openServerDatabase } from "./db/serverDatabase.ts";
 import { startServer } from "./server.ts";
 import { withoutProcesses } from "./test/harness.ts";
 import { serverConfig } from "./test/serverConfig.ts";
@@ -34,6 +37,31 @@ describe("a data folder", () => {
     newer.prepare("INSERT INTO migrations (name, applied_at) VALUES (?, ?)").run("9999_newer.sql", "2099-01-01");
     newer.close();
     expect(() => refuseNewerData(config)).toThrow("last used by a newer version");
+  });
+
+  it("isn't for an older app when only a board beside the first is newer, or the first is gone", () => {
+    const homeDir = folder();
+    const config = serverConfig({ homeDir, role: "cortex" });
+    openServerDatabase(join(homeDir, SERVER_DB_FILE)).close();
+    const list = new DatabaseSync(join(homeDir, SERVER_DB_FILE));
+    list
+      .prepare("INSERT INTO boards (id, name, color, created_at, is_first) VALUES (?, ?, 1, ?, 0)")
+      .run("side", "Side", "2026-01-01");
+    list.close();
+    const path = boardDatabase(homeDir, { id: "side", first: false });
+    mkdirSync(dirname(path), { recursive: true });
+    openDatabase(path).close();
+    refuseNewerData(config);
+
+    const newer = new DatabaseSync(path);
+    newer.prepare("INSERT INTO migrations (name, applied_at) VALUES (?, ?)").run("9999_newer.sql", "2099-01-01");
+    newer.close();
+    expect(existsSync(config.dbPath)).toBe(false);
+    expect(() => refuseNewerData(config)).toThrow("last used by a newer version");
+
+    // A board that can't be read says so itself, and keeps no other one away.
+    writeFileSync(path, "not a database, and long enough not to be taken for an empty one");
+    refuseNewerData(config);
   });
 
   it("is one server's at a time, and free again once it lets go", () => {

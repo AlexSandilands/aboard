@@ -53,9 +53,15 @@ describe("keepConnectedView", () => {
 
   it("says why it can't be switched, and what went wrong", () => {
     expect(keepConnectedView(state({ refusal: "No." }))).toMatchObject({ disabled: true, refusal: "No." });
-    expect(keepConnectedView(state({ on: true, failed: { to: false, why: "It hung." } })).failed).toEqual({
+    const failed = { to: false, why: "It hung", stopped: false };
+    expect(keepConnectedView(state({ on: true, failed })).failed).toEqual({
       title: "It couldn't be turned off, so nothing changed",
-      text: "It hung.",
+      text: "It hung",
+    });
+    // What ran before didn't start again.
+    expect(keepConnectedView(state({ failed: { ...failed, stopped: true } })).failed).toEqual({
+      title: "It couldn't be turned off, and this computer's server isn't running",
+      text: "It hung. Quit the app and open it again.",
     });
   });
 });

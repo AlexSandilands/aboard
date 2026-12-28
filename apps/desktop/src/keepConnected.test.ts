@@ -1,4 +1,4 @@
-import type { CortexBusy, KeepConnectedReply, ServicePart } from "@repo/contracts";
+import type { CortexBusy, DesktopKeepConnected, KeepConnectedReply, ServicePart } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import type { HoldAnswer } from "./keepConnected.logic.ts";
 import { createKeepConnected, keepConnectedQuestion, type KeepConnectedDeps } from "./keepConnected.ts";
@@ -18,9 +18,11 @@ function computer(over: Partial<KeepConnectedDeps> = {}, part: ServicePart = "co
     held: false,
     work: [] as HoldAnswer[],
     busy: [] as (CortexBusy | null)[],
+    /** What Cortex says runs, itself or on this computer. */
+    cortexWork: [] as number[],
     fails: {} as Record<string, string>,
     startFails: [] as (string | null)[],
-    failures: [] as { to: boolean; why: string; asked: boolean }[],
+    failures: [] as (NonNullable<DesktopKeepConnected["failed"]> & { asked: boolean })[],
     time: 0,
     log: [] as string[],
   };
@@ -58,7 +60,7 @@ function computer(over: Partial<KeepConnectedDeps> = {}, part: ServicePart = "co
       now.held = true;
       return now.work.shift() ?? { work: 0, agents: 0 };
     },
-    cortexBusy: async () => now.busy.shift() ?? null,
+    cortexBusy: async () => ({ busy: now.busy.shift() ?? null, work: now.cortexWork.shift() ?? 0 }),
     async release() {
       now.held = false;
     },
@@ -167,6 +169,22 @@ describe("turning it on", () => {
     expect(elsewhere.now.runs).toBe("service");
   });
 
+  it("waits for what Cortex runs by itself, which its runner doesn't know of", async () => {
+    const seen: unknown[] = [];
+    const { now, keep } = computer({
+      sleep: async () => void seen.push([keep.read()!.change?.work, keep.read()!.change?.agents, now.runs]),
+    });
+    // The first is asked before the download; the runner counts one of these three too.
+    now.cortexWork = [0, 3, 1];
+    now.work = [{ work: 1, agents: 1 }];
+    await keep.set(true);
+    expect(seen.slice(0, 2)).toEqual([
+      [3, 1, "app"],
+      [1, 0, "app"],
+    ]);
+    expect(now.runs).toBe("service");
+  });
+
   it("looks once more before anything stops, and waits again for what has begun since", async () => {
     let turns = 0;
     const { now, keep } = computer({
@@ -191,13 +209,13 @@ describe("turning it on", () => {
       const moving = { why: "The server is moving.", passes: false };
       now.busy = [moving];
       await keep.set(to);
-      expect(keep.read()?.failed).toEqual({ to, why: "The server is moving." });
+      expect(keep.read()?.failed).toEqual({ to, why: "The server is moving.", stopped: false });
       expect(now).toMatchObject({ runs: to ? "app" : "service", held: false, log: to ? ["ask"] : [] });
 
       // One that began during the wait.
       now.busy = [null, moving];
       await keep.set(to);
-      expect(keep.read()?.failed).toEqual({ to, why: "The server is moving." });
+      expect(keep.read()?.failed).toEqual({ to, why: "The server is moving.", stopped: false });
       expect(now).toMatchObject({ runs: to ? "app" : "service", held: false });
       expect(now.log).not.toContain("stop");
     },
@@ -208,7 +226,7 @@ describe("turning it on", () => {
     now.fails.on = "It isn't answering.";
     await keep.set(true);
     expect(now).toMatchObject({ serviceOn: false, runs: "app", app: "own", held: false });
-    expect(now.failures).toEqual([{ to: true, why: "It isn't answering.", asked: true }]);
+    expect(now.failures).toEqual([{ to: true, why: "It isn't answering.", stopped: false, asked: true }]);
     expect(keep.read()).toMatchObject({ on: false, change: null, failed: { to: true, why: "It isn't answering." } });
   });
 
@@ -221,6 +239,25 @@ describe("turning it on", () => {
     expect(keep.read()?.failed?.why).toBe("It didn't answer the app.");
   });
 
+  it("says so when the app's server doesn't start again either", async () => {
+    const { now, keep } = computer();
+    now.fails.on = "It isn't answering.";
+    now.startFails = ["The port is taken.\n\nlog"];
+    await keep.set(true);
+    const why = "It isn't answering. This computer's server didn't start again either: The port is taken.";
+    expect(keep.read()?.failed).toEqual({ to: true, why, stopped: true });
+    expect(now.failures).toEqual([{ to: true, why, stopped: true, asked: true }]);
+  });
+
+  it("is on after all when the service can't be switched off again and then answers", async () => {
+    const { now, keep } = computer();
+    now.startFails = ["It didn't answer the app."];
+    now.fails.off = "systemd couldn't stop it";
+    await keep.set(true);
+    expect(now).toMatchObject({ runs: "service", app: "attached", failures: [] });
+    expect(keep.read()).toMatchObject({ on: true, failed: null });
+  });
+
   it("leaves the app's server running when the download or the check before it fails", async () => {
     for (const stage of ["can-on", "fetch"]) {
       const { now, keep } = computer();
@@ -228,7 +265,7 @@ describe("turning it on", () => {
       await keep.set(true);
       expect(now).toMatchObject({ runs: "app", app: "own", held: false });
       expect(now.log).not.toContain("stop");
-      expect(keep.read()?.failed).toEqual({ to: true, why: "No." });
+      expect(keep.read()?.failed).toEqual({ to: true, why: "No.", stopped: false });
     }
   });
 
@@ -276,14 +313,32 @@ describe("turning it off", () => {
     await keep.set(false);
     expect(now.log).toEqual(["stop", "off", "start", "resume cortex", "start"]);
     expect(now).toMatchObject({ serviceOn: true, runs: "service", app: "attached" });
-    expect(keep.read()?.failed).toEqual({ to: false, why: "The port is taken." });
+    expect(keep.read()?.failed).toEqual({ to: false, why: "The port is taken.", stopped: false });
   });
 
-  it("says so of a service that can't be asked what runs", async () => {
-    const { now, keep } = connected({ hold: async () => "tooOld" });
+  it("says so when the service doesn't come back either", async () => {
+    const { now, keep } = connected();
+    now.startFails = ["The port is taken.", "The service didn't start."];
+    now.fails.resume = "systemd couldn't start it";
     await keep.set(false);
-    expect(now.runs).toBe("service");
-    expect(keep.read()?.failed?.why).toContain("earlier version");
+    expect(keep.read()?.failed).toEqual({
+      to: false,
+      why:
+        "The port is taken. systemd couldn't start it. This computer's server didn't start again either: " +
+        "The service didn't start.",
+      stopped: true,
+    });
+  });
+
+  it.each([
+    ["tooOld", "earlier version"],
+    ["updating", "being updated"],
+  ] as const)("is refused by a service that is %s", async (answer, why) => {
+    const { now, keep } = connected({ hold: async () => answer });
+    await keep.set(false);
+    expect(now).toMatchObject({ runs: "service", held: false });
+    expect(now.log).not.toContain("stop");
+    expect(keep.read()?.failed?.why).toContain(why);
   });
 
   it("goes on when no server answers: nothing runs then", async () => {
@@ -362,7 +417,7 @@ describe("the first run's choice", () => {
     const failing = computer();
     failing.now.fails.fetch = "No network.";
     expect(await failing.keep.turnOn()).toBe("failed");
-    expect(failing.now.failures).toEqual([{ to: true, why: "No network.", asked: false }]);
+    expect(failing.now.failures).toEqual([{ to: true, why: "No network.", stopped: false, asked: false }]);
   });
 
   it("tells the user's own cancel from the app's", async () => {

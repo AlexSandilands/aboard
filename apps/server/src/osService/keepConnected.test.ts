@@ -1,7 +1,14 @@
 import { lstatSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, SERVER_LAUNCHER_NAME, SYSTEMD_UNIT, ServiceSwitches, brandEnv } from "@repo/contracts";
+import {
+  BRAND,
+  DEFAULT_RUNNER_PORT,
+  SERVER_LAUNCHER_NAME,
+  SYSTEMD_UNIT,
+  ServiceSwitches,
+  brandEnv,
+} from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReleaseInstall } from "../releaseInstall.ts";
 import type { ServiceDeps } from "./cli.ts";
@@ -27,6 +34,8 @@ function computer(
   options: {
     /** `systemctl --user <verb>` that fails. */
     fails?: string;
+    /** Linger is off, and turning it on isn't allowed. */
+    noLinger?: boolean;
     /** The service starts and its servers never answer. */
     mute?: boolean;
     installed?: Partial<KeepConnectedDeps["app"]>;
@@ -62,7 +71,11 @@ function computer(
         return { status: 1, stdout: "", stderr: "no bus" };
       }
       const verb = args[1];
-      if (command === "loginctl") return { status: 0, stdout: "yes", stderr: "" };
+      if (command === "loginctl") {
+        const denied = { status: 1, stdout: "", stderr: "Interactive authentication required." };
+        if (options.noLinger) return args.includes("enable-linger") ? denied : { status: 0, stdout: "no", stderr: "" };
+        return { status: 0, stdout: "yes", stderr: "" };
+      }
       if (verb === "is-active") return { status: 0, stdout: now.active ? "active" : "inactive", stderr: "" };
       if (verb === "enable") now.enabled = true;
       if (verb === "disable") now.enabled = false;
@@ -98,7 +111,7 @@ function computer(
     pointAt: (release) => (now.current = release),
     keepOnly: () => {},
   };
-  const app = { runner: HOME, cortex: CORTEX };
+  const app = { runner: HOME, cortex: CORTEX, port: "4400" };
   const deps: KeepConnectedDeps = {
     service,
     app,
@@ -131,22 +144,28 @@ const running = (switches: ServiceSwitches): Partial<Computer> => ({
 });
 
 describe("putting the release in place", () => {
+  // Windows' separators there, where this test runs too.
+  const launcher = join(ROOT, "current", "bin", SERVER_LAUNCHER_NAME);
+
   it("installs the app's version where there is none or an older one, and never moves a newer one back", async () => {
     for (const current of [null, "1.1.0", "1.2.0-rc.1"]) {
       const { run, now, fetched } = computer({ current });
-      expect(await run("fetch", "1.2.0")).toEqual({ ok: true, launcher: LAUNCHER });
+      expect(await run("fetch", "1.2.0")).toEqual({ ok: true, launcher });
       expect([now.current, fetched]).toEqual(["1.2.0", ["1.2.0"]]);
     }
     for (const current of ["1.2.0", "1.3.0"]) {
       const { run, now, fetched } = computer({ current });
-      expect(await run("fetch", "1.2.0")).toEqual({ ok: true, launcher: LAUNCHER });
+      expect(await run("fetch", "1.2.0")).toEqual({ ok: true, launcher });
       expect([now.current, fetched]).toEqual([current, []]);
     }
   });
 
   it("says why it couldn't, and only takes a release's version", async () => {
     const { run } = computer({}, { deps: { current: async () => Promise.reject(new Error("no room")) } });
-    expect(await run("fetch", "1.2.0")).toEqual({ ok: false, why: "no room" });
+    expect(await run("fetch", "1.2.0")).toEqual({
+      ok: false,
+      why: expect.stringMatching(/didn't say its version \(no room\).*Run the install script again/),
+    });
     expect((await run("fetch", "../x")).ok).toBe(false);
     expect((await computer({}, { deps: { releases: null } }).run("fetch", "1.2.0")).ok).toBe(false);
   });
@@ -162,6 +181,15 @@ describe("switching the service on", () => {
     expect(now.unit).toContain(`${brandEnv("PORT")}=4400"`);
     expect(now.unit).toContain("PATH=/usr/bin:/home/u/.local/bin");
     expect(now.unit).not.toContain(".mount");
+  });
+
+  it("never lets the system ask for a password, and is on without linger", async () => {
+    const { run, now, commands } = computer({}, { noLinger: true });
+    expect(await run("on", "runner", LAUNCHER)).toEqual({ ok: true });
+    expect(now.active).toBe(true);
+    const asked = commands.filter((line) => line.startsWith("loginctl"));
+    expect(asked).toContain("loginctl --no-ask-password enable-linger u");
+    expect(asked.every((line) => line.startsWith("loginctl --no-ask-password "))).toBe(true);
   });
 
   it("runs Cortex, with the runner inside it, where the app does", async () => {
@@ -188,6 +216,20 @@ describe("switching the service on", () => {
       why: expect.stringContaining("isn't answering"),
     });
     expect(now).toMatchObject({ unit: "ExecStart=old --service", active: false, enabled: false, switches: OFF });
+  });
+
+  it("says so when what was there can't be put back", async () => {
+    // It ran, with both parts off for the app's sake.
+    const there = computer({ ...running(OFF), active: true }, { fails: "enable" });
+    expect(await there.run("on", "runner", LAUNCHER)).toEqual({
+      ok: false,
+      why: expect.stringContaining("The background service didn't start again either: no bus"),
+    });
+    const held = computer({}, { mute: true, deps: { inUse: () => true } });
+    expect(await held.run("on", "runner", LAUNCHER)).toEqual({
+      ok: false,
+      why: expect.stringContaining("still uses this computer's data"),
+    });
   });
 
   it("is refused, changing nothing, where the computer would become another machine or an update is halfway", async () => {
@@ -231,6 +273,8 @@ describe("switching the service off", () => {
       // Without the service, the app would start another machine, or a Cortex without these boards.
       [computer(running(ON), { installed: { runner: "/srv/other" } }), "/srv/other"],
       [computer(running(CORTEX_ON), { installed: { cortex: "/srv/cortex" } }), "/srv/cortex"],
+      // The app would ask its own port what runs, hear nothing and stop the service's work.
+      [computer(running(ON), { installed: { port: "4500" } }), "another port (4500)"],
     ];
     for (const [at, why] of cases) {
       const before = { ...at.now };
@@ -260,6 +304,19 @@ describe("switching the service off", () => {
       expect(await at.run("off")).toEqual({ ok: false, why: expect.stringContaining(why) });
       expect(at.now).toMatchObject({ active: true, enabled: true, switches: CORTEX_ON });
     }
+  });
+
+  it("says so when it doesn't go on, and stays off when it can't be taken back", async () => {
+    const stuck = computer(running(CORTEX_ON), { fails: "enable", deps: { inUse: () => true } });
+    expect(await stuck.run("off")).toEqual({
+      ok: false,
+      why:
+        "The background service was stopped, but something still uses its data. " +
+        "The background service didn't start again either: no bus",
+    });
+    const off = computer({ unit: unitOf, switches: OFF }, { fails: "enable" });
+    expect(await off.run("resume", "cortex")).toEqual({ ok: false, why: "systemd couldn't start it: no bus" });
+    expect(off.now.switches).toEqual(OFF);
   });
 
   it("can be taken back, for an app whose own server didn't start", async () => {
@@ -293,7 +350,11 @@ describe.skipIf(process.platform !== "linux")("what is compared on a real comput
     defaultDeps({ PATH: "/usr/bin", [brandEnv("HOME")]: join(home, `.${BRAND.id}-runner`), ...over });
 
   it("is the app's folders and the installed service's own", () => {
-    const usual = { runner: join(home, `.${BRAND.id}-runner`), cortex: join(home, `.${BRAND.id}-cortex`) };
+    const usual = {
+      runner: join(home, `.${BRAND.id}-runner`),
+      cortex: join(home, `.${BRAND.id}-cortex`),
+      port: String(DEFAULT_RUNNER_PORT),
+    };
     expect(asked()).toMatchObject({ app: usual, installed: null });
     install({});
     expect(asked()).toMatchObject({ app: usual, installed: usual });
@@ -305,6 +366,26 @@ describe.skipIf(process.platform !== "linux")("what is compared on a real comput
       app: { cortex: "/srv/app" },
       installed: { cortex: moved },
     });
+  });
+
+  it("is where the service's runner listens, whatever the app was given", () => {
+    install({ PORT: "4500" });
+    expect(asked({ [brandEnv("PORT")]: "4400" })).toMatchObject({ app: { port: "4400" }, installed: { port: "4500" } });
+  });
+
+  it("is folders in full: the app's from where it was started, the service's from the user's home", () => {
+    const names = { HOME: "data/runner", CORTEX_HOME: "data/cortex", BOARD_HOME: "data/board" };
+    install(names);
+    const from = (dir: string) => ({ runner: join(dir, "data/runner"), cortex: join(dir, "data/cortex") });
+    const { service, app, installed } = asked(
+      Object.fromEntries(Object.entries(names).map(([name, folder]) => [brandEnv(name), folder])),
+    );
+    expect(app).toMatchObject(from(process.cwd()));
+    expect(installed).toMatchObject(from(home));
+    // What goes in the unit.
+    for (const [name, folder] of Object.entries(names)) {
+      expect(service.env[brandEnv(name)]).toBe(join(process.cwd(), folder));
+    }
   });
 
   it("leaves the libraries of an AppImage out of what the service and systemctl get", () => {

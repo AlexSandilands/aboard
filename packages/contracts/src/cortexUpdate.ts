@@ -46,6 +46,11 @@ export type CortexBusy = z.infer<typeof CortexBusy>;
 export const CortexBusyReply = z.object({
   /** Null when Cortex can stop. */
   busy: CortexBusy.nullable(),
+  /**
+   * What runs on this computer or in Cortex itself, as an update waits for it. More than the runner knows of: Cortex merges and
+   * looks after pull requests by itself, and work may be on its way to the runner.
+   */
+  work: z.number().int().nonnegative(),
 });
 export type CortexBusyReply = z.infer<typeof CortexBusyReply>;
 

@@ -140,6 +140,8 @@ export const RunnerHoldReply = z.object({
   work: z.number().int().nonnegative(),
   /** The agents among it. */
   agents: z.number().int().nonnegative(),
+  /** The runner is updating itself, or waits to: another server would cut that off. */
+  updating: z.boolean(),
 });
 export type RunnerHoldReply = z.infer<typeof RunnerHoldReply>;
 
