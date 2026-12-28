@@ -115,9 +115,6 @@ export async function setUpBoard(call: Call): Promise<Board> {
   );
   const more = ["Let people mute them", "Test on a real phone"].map((title) => ({ title }));
   await call("POST", `/api/phases/${phases[0]!.id}/steps`, { steps: more });
-  // The last step of the task the film opens: its agents are at it, while the others are ticked off.
-  const opened = await call<{ phases: { id: string }[] }>("GET", `/api/tasks/${task("Inline payment form").id}`);
-  await call("POST", `/api/phases/${opened.phases.at(-1)!.id}/steps`, { steps: [{ title: "Review and test" }] });
   const { machines } = await call<FleetResponse>("GET", "/api/fleet");
   return {
     call,
@@ -316,10 +313,10 @@ function sessionOn(
   };
 }
 
-/** Has several agents work on a task, on all of the machines. Before the page opens, as it is only told then. */
+/** Has several agents check a task's work, on all of the machines. Before the page opens, as it is only told then. */
 export function giveAgents({ told }: Board, taskId: string): void {
   const agents = [
-    { place: 1, harness: "claude-code", label: "Payment form" },
+    { place: 1, harness: "claude-code", label: "Code review" },
     { place: 3, harness: "codex", label: "3-D Secure review" },
     { place: 2, harness: "claude-code", label: "Browser tests" },
     { place: 0, harness: "antigravity", label: "Safari check" },

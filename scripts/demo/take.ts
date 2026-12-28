@@ -268,16 +268,18 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
   await hand.click(await hand.at(card(blocker.id), 0.5, 0.4), 50);
   await hand.answer(1300);
   const left = (await board.stepsOf(blocker.title)).filter((s) => s.status !== "done");
-  const last = left.pop()!;
   for (const [i, step] of left.entries()) {
     await board.call("PATCH", `/api/steps/${step.id}`, { status: "done" });
-    await board.call("PATCH", `/api/steps/${(left[i + 1] ?? last).id}`, { status: "in_progress" });
+    if (left[i + 1]) await board.call("PATCH", `/api/steps/${left[i + 1]!.id}`, { status: "in_progress" });
     await hand.settle();
     await remind(page, board, blocker.id);
     await hand.answer(900);
   }
 
-  // Then in the large window, where the agents at work on it are.
+  // Long enough to see that the whole plan is done.
+  await hand.wait(500);
+
+  // Then in the large window, where the agents that check the work are.
   hand.say("Agents on different machines are working on this task.");
   await hand.click(await hand.at(button("Open in window")), 700);
   await hand.answer(800);
@@ -291,10 +293,8 @@ export async function record(browser: Browser, url: string, board: Board, dir: s
   hand.look(around({ x: 1060, y: 400 }, 1080), 800);
   await hand.glide({ x: 860, y: 660 }, 800);
   await hand.wait(2200);
-  // They finish the last step.
+  // They are done before the task is.
   endAgents(board, blocker.id);
-  await board.call("PATCH", `/api/steps/${last.id}`, { status: "done" });
-  await hand.settle();
   await remind(page, board, blocker.id);
   await hand.answer(600);
   hand.look(WHOLE, 700);
