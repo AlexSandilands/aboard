@@ -6,13 +6,12 @@ import { ProviderIcon } from "~/components/settings/agents/ProviderIcon";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
 import { goneBoards } from "./boards";
-import { choose, makesWay, marksOn, openStep, type Path, stepsOf, useMock } from "./state";
+import { choose, makesWay, openStep, type Path, stepsOf, useMock } from "./state";
 
 export function Choose() {
   const mock = useMock();
   const count = (path: Path) => {
-    const marks = marksOn(mock, path);
-    const left = stepsOf({ ...mock, path, marks }).filter((id) => marks[id] !== "done").length;
+    const left = stepsOf({ ...mock, path }).filter((id) => mock.marks[id] !== "done").length;
     return left === 0 ? "All set up" : `${left} short ${left === 1 ? "step" : "steps"}`;
   };
   return (

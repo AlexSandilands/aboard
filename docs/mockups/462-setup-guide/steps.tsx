@@ -26,7 +26,7 @@ import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 import { Frame } from "./Frame";
-import { boardOf, FOLDERS, goneBoards, projectsFor } from "./boards";
+import { boardOf, FOLDERS, goneBoards } from "./boards";
 import {
   type AgentId,
   bringBack,
@@ -272,25 +272,24 @@ function ProjectStep() {
   const mock = useMock();
   const { path, projects, boards } = mock;
   const sail = path === "sail";
-  const usable = projectsFor(mock);
   // The projects that came back first, as their folders are what is asked for.
-  const back = FOLDERS.filter(({ name }) => boardOf(name, boards));
+  const back = FOLDERS.filter(({ name }) => boardOf(name, mock));
   const folders = [...back, ...FOLDERS.filter((folder) => !back.includes(folder))];
   const [picked, setPicked] = useState<string | null>(null);
   const { busy, wait } = useWait();
   return (
     <Frame
       id="project"
-      title={usable.length > 0 ? "Add a project" : boards.length > 0 ? "Give a project its folder" : "Add your first project"}
+      title={projects.length > 0 ? "Add a project" : boards.length > 0 ? "Give a project its folder" : "Add your first project"}
       line={
         boards.length > 0 && projects.length === 0
           ? `Your projects came back, but not their folders. Pick ${sail ? "one on this computer for Sail to work in" : "the one you're working on"}.`
           : sail
-            ? "Pick its folder on this computer. Each task gets a copy of its own, so your files stay as they are."
+            ? "Pick its folder on this computer. In a git repository, each task gets a copy of its own and your files stay as they are."
             : "Pick the folder you're working in. It gets a lane on the board, and its tasks show up there."
       }
       primary={
-        usable.length > 0 && picked === null
+        projects.length > 0 && picked === null
           ? { label: "Continue", onClick: () => goOn("project", "done") }
           : {
               label: picked ? `Add ${picked}` : "Add project",
@@ -312,29 +311,31 @@ function ProjectStep() {
         <SettingsGroup className="overflow-hidden">
           <div role="radiogroup" aria-label="Project folder" className="[&>*+*]:border-t [&>*+*]:border-border/50">
             {folders.map(({ name, repository }) => {
-              const board = boardOf(name, boards);
+              const board = boardOf(name, mock);
               const Icon = repository ? FolderGit2Icon : FolderIcon;
               const added = projects.includes(name);
-              const can = !sail || repository !== null;
               return (
                 <button
                   key={name}
                   type="button"
                   role="radio"
                   aria-checked={picked === name}
-                  disabled={!can || added}
+                  disabled={added}
                   onClick={() => setPicked(name)}
                   className={cn(
                     "flex w-full items-center gap-3 px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-4",
-                    can && !added ? "cursor-pointer hover:bg-muted/25" : "opacity-64",
+                    !added ? "cursor-pointer hover:bg-muted/25" : "opacity-64",
                     picked === name && "bg-accent/60",
                   )}
                 >
                   <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-foreground">{name}</span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {!can ? "No git repository, so Sail can't work in it" : added ? "Added already" : (repository ?? "No git repository")}
+                    <span className="block text-xs text-muted-foreground">
+                      {added
+                        ? "Added already"
+                        : (repository ??
+                          (sail ? "No git repository, so Sail works in the folder itself, one task at a time" : "No git repository"))}
                       {board && !added ? ` · On your ${board} board` : ""}
                     </span>
                   </span>
@@ -722,7 +723,7 @@ export const STEPS: Record<StepId, { name: string; without: (mock: Mock) => stri
         ? "Sail has no code to work on yet."
         : boards.length > 0
           ? "Your projects came back, but not their folders."
-          : "None yet. One is added when an agent logs its first task.",
+          : "Your first project is added when an agent logs a task in it.",
     Step: ProjectStep,
   },
   sail: { name: "Sail", without: () => "Sail won't start anything by itself yet.", Step: SailStep },

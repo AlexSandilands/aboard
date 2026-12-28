@@ -1,6 +1,5 @@
 // The mockup's made-up computer and what has been set up on it. Nothing here is real, and a reload starts over.
 import { create } from "zustand";
-import { projectsFor } from "./boards";
 
 export type Path = "me" | "sail";
 export type StepId = "agents" | "github" | "project" | "sail" | "backup";
@@ -109,18 +108,10 @@ export function restart(over: Partial<Mock> = {}) {
   set({ ...FIRST, facts: get().facts, ...over });
 }
 
-/** The marks as they are on a path: a project without a repository will do for you, but not for Sail. */
-export function marksOn(m: Mock, path: Path): Mock["marks"] {
-  const { project, ...rest } = m.marks;
-  if (projectsFor({ ...m, path }).length > 0) return { ...rest, project: "done" };
-  return project === "skipped" ? m.marks : rest;
-}
-
 export function choose(path: Path) {
   const m = get();
-  const marks = marksOn(m, path);
-  const next = stepsOf({ ...m, path, marks }).find((id) => marks[id] !== "done") ?? "end";
-  set({ path, marks, back: [], guide: { at: next } });
+  const next = stepsOf({ ...m, path }).find((id) => m.marks[id] !== "done") ?? "end";
+  set({ path, back: [], guide: { at: next } });
 }
 
 /** Back to where the step was opened from; null when it is part of the guide's own row of steps. */

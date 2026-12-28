@@ -3,7 +3,6 @@ import { ArrowRightIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { CommandSnippet, SettingsGroup, SettingsRow, StatusDot } from "~/components/settings/shell/settingsLayout";
 import { Button } from "~/components/ui/button";
-import { projectsFor } from "./boards";
 import { missing, type Mock, openStep, setMock, stepsOf, useMock } from "./state";
 import { AGENTS, STEPS } from "./steps";
 
@@ -19,8 +18,8 @@ export const firstPrompt = (mock: Mock) =>
 
 export function End() {
   const mock = useMock();
-  const { path, marks, connected: agents, atOnce, paused, boards, autos } = mock;
-  const project = projectsFor(mock)[0];
+  const { path, marks, connected: agents, atOnce, projects, paused, boards, autos } = mock;
+  const project = projects[0];
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   const skipped = stepsOf(mock).filter((id) => marks[id] !== "done");

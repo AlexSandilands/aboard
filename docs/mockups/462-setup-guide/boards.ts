@@ -60,22 +60,19 @@ export const FOLDERS = [
 
 export const repositoryOf = (project: string) => FOLDERS.find(({ name }) => name === project)?.repository ?? null;
 
-/** The projects added that the path can use: Sail needs a repository. */
-export const projectsFor = ({ path, projects }: Pick<Mock, "path" | "projects">) =>
-  path === "sail" ? projects.filter(repositoryOf) : projects;
-
 /** Boards in the backup that aren't here, so they can still come back. */
 export const goneBoards = ({ facts, boards }: Pick<Mock, "facts" | "boards">) =>
   facts.oldBoards ? OLD_BOARDS.filter(({ name }) => !boards.includes(name)) : [];
 
-/** The board that came back with a project on it. */
-export const boardOf = (project: string, boards: string[]) =>
-  OLD_BOARDS.find(({ name, lanes }) => boards.includes(name) && lanes.some((lane) => lane.name === project))?.name;
+/** The board that came back with a project on it. While the first board is still here, projects go on that one. */
+export const boardOf = (project: string, { boards, starter }: Pick<Mock, "boards" | "starter">) =>
+  starter ? undefined : OLD_BOARDS.find(({ name, lanes }) => boards.includes(name) && lanes.some((lane) => lane.name === project))?.name;
 
-export function lanesOf({ openBoard, projects, starter, boards }: Mock): Lane[] {
+export function lanesOf(mock: Mock): Lane[] {
+  const { openBoard, projects, starter, boards } = mock;
   const lanes = OLD_BOARDS.find(({ name }) => name === openBoard)?.lanes ?? [empty("General")];
   // A project the guide adds goes on the board that is open while it runs.
   const own = openBoard === (starter ? STARTER : boards[0]);
-  const added = own ? projects.filter((project) => !boardOf(project, boards)) : [];
+  const added = own ? projects.filter((project) => !boardOf(project, mock)) : [];
   return [...lanes, ...added.map(empty)];
 }
