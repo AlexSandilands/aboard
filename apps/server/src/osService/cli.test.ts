@@ -1,7 +1,11 @@
 import { BRAND, SYSTEMD_UNIT, ServiceSwitches, brandEnv } from "@repo/contracts";
-import { describe, expect, it } from "vitest";
-import { runServiceCommand, type ServiceDeps } from "./cli.ts";
-import { LAUNCHD_LABEL, launchdPlist, systemdUnit } from "./definitions.ts";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { runServiceCommand, runnerIsServices, type ServiceDeps } from "./cli.ts";
+import { LAUNCHD_LABEL, launchdPlist, serviceEnvironment, systemdUnit } from "./definitions.ts";
+import { ofInstalledService, withServiceSettings } from "./installedService.ts";
 
 const LAUNCHER = `/opt/runner/current/bin/${BRAND.id}-server`;
 
@@ -39,6 +43,7 @@ function fakeDeps(
     exists: (path) => files.has(path),
     readFile: (path) => files.get(path) ?? null,
     runnerUrl: async () => (started ? "http://127.0.0.1:4400" : null),
+    runnerPid: async () => (started ? 100 : null),
     cortexUrl: async () => (started && switches.cortex ? "http://127.0.0.1:4319" : null),
     switches: () => switches,
     setSwitches: (next) => (switches = next),
@@ -76,6 +81,68 @@ describe("service definitions", () => {
     expect(plist.contents).toContain("<string>/opt/a&amp;b/x</string>");
     expect(plist.contents).toContain("<key>RunAtLoad</key>");
     expect(plist.contents).toContain("<string>/home/u/logs/runner.log</string>");
+  });
+});
+
+describe("the settings in a service file", () => {
+  it("read back as they were written", () => {
+    const environment = { PATH: "/usr/bin:/a%b", [brandEnv("HOME")]: '/home/u/my "runner" & <co>\\x', A: "b=c" };
+    const spec = { command: ["/opt/x", "--service"], environment, logFile: "/l" };
+    expect(serviceEnvironment(systemdUnit(spec, "/c").contents)).toEqual(environment);
+    expect(serviceEnvironment(launchdPlist(spec, "/Users/u").contents)).toEqual(environment);
+    expect(serviceEnvironment("[Service]\n")).toEqual({});
+  });
+
+  it.runIf(process.platform === "linux")(
+    "keep the runner's folder and port for a shell that has none, and give way to one that does",
+    () => {
+      const config = mkdtempSync(join(tmpdir(), `${BRAND.id}-service-`));
+      onTestFinished(() => rmSync(config, { recursive: true, force: true }));
+      const bare = { PATH: "/shell", XDG_CONFIG_HOME: config };
+      expect(withServiceSettings(bare)).toEqual(bare);
+      const [home, port] = [brandEnv("HOME"), brandEnv("PORT")];
+      const environment = {
+        PATH: "/service",
+        [home]: join(config, "mine"),
+        [port]: "4555",
+        [brandEnv("SERVICE")]: "1",
+      };
+      const unit = systemdUnit({ command: ["/opt/x"], environment, logFile: "/l" }, config);
+      mkdirSync(dirname(unit.path), { recursive: true });
+      writeFileSync(unit.path, unit.contents);
+      expect(withServiceSettings(bare)).toEqual({ ...bare, [home]: join(config, "mine"), [port]: "4555" });
+      expect(withServiceSettings({ ...bare, [port]: "4600" })[port]).toBe("4600");
+      // What is about the service itself is never about the runner another shell names, by its folder or its port.
+      const other = { ...bare, [home]: join(config, "other"), [port]: "4600" };
+      expect(withServiceSettings(other)).toEqual(other);
+      expect(ofInstalledService(other)).toEqual({ ...bare, [home]: join(config, "mine"), [port]: "4555" });
+      const usual = systemdUnit({ command: ["/opt/x"], environment: { PATH: "/service" }, logFile: "/l" }, config);
+      writeFileSync(usual.path, usual.contents);
+      expect(ofInstalledService(other)).toEqual(bare);
+      rmSync(usual.path);
+      expect(ofInstalledService(other)).toEqual(other);
+    },
+  );
+});
+
+describe("whose the runner that answers is", () => {
+  const active = { "systemctl --user is-active": { stdout: "active" }, "launchctl print": { stdout: "\tpid = 100\n" } };
+  const mainPid = (stdout: string) => ({ ...active, "systemctl --user show": { stdout } });
+  const whose = (deps: Partial<Parameters<typeof fakeDeps>[0]>) => runnerIsServices(fakeDeps(deps).deps);
+
+  it("is told by its process, as the service runs on without a runner of its own", async () => {
+    for (const platform of ["linux", "darwin"] as const) {
+      const answers = mainPid("100\n");
+      expect(await whose({ platform, answers, runnerPid: async () => 100 })).toBe(true);
+      expect(await whose({ platform, answers, runnerPid: async () => 200 })).toBe(false);
+    }
+    expect(await whose({ runnerPid: async () => 100 })).toBe(false);
+  });
+
+  it("goes by the switches when the OS doesn't say which process the service is", async () => {
+    const at = { answers: mainPid("0\n"), runnerPid: async () => 100 };
+    expect(await whose(at)).toBe(true);
+    expect(await whose({ ...at, switches: () => ServiceSwitches.parse({ runner: false }) })).toBe(false);
   });
 });
 

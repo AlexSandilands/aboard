@@ -768,8 +768,12 @@ export type JoinAddress = z.infer<typeof JoinAddress>;
 /** `GET /api/fleet`. */
 export const FleetResponse = z.object({
   machines: z.array(Machine),
-  /** The command that installs the runner on a machine, before it joins with a code. */
+  /** The server's version, which the line that installs a machine names: an open page may be from an earlier one. */
+  version: z.string(),
+  /** The line without a join. Only for a page still open from before `version`, which shows it as it is. */
   installCommand: z.string(),
+  /** Where the line that installs a machine takes the release files from, when it isn't GitHub. */
+  releaseUrl: z.string().nullable().default(null),
   /** Whether this board's version has a release a machine can install: false for one run from source. */
   releaseAvailable: z.boolean(),
   /**

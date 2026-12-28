@@ -44,7 +44,7 @@ export function AddMachineDialog({
                 className="cursor-pointer rounded-sm text-foreground/80 underline underline-offset-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={onByHand}
               >
-                Set it up with a script instead
+                Make a credential for your own script
               </button>
             </p>
           ) : null}

@@ -17,7 +17,8 @@ import {
 } from "@repo/contracts";
 import { defaultHomeDir, serviceRunnerHome } from "../config.ts";
 import { runningServer } from "../serverFile.ts";
-import { LAUNCHD_LABEL, launchdPlist, systemdUnit, type ServiceFile, type ServiceSpec } from "./definitions.ts";
+import { LAUNCHD_LABEL, type ServiceFile, type ServiceSpec } from "./definitions.ts";
+import { serviceFileOf, withServiceSettings } from "./installedService.ts";
 import { keptEnv } from "./keptEnv.ts";
 import { readSwitches, writeSwitches } from "./switches.ts";
 
@@ -52,6 +53,8 @@ export interface ServiceDeps {
   readFile(path: string): string | null;
   /** The URL of the runner answering on the data dir, or null (none, or a board there). */
   runnerUrl(): Promise<string | null>;
+  /** The process that runner is in, or null when none answers. */
+  runnerPid(): Promise<number | null>;
   /** The URL of the Cortex answering on this computer's Cortex data dir, whoever started it, or null. */
   cortexUrl(): Promise<string | null>;
   switches(): ServiceSwitches;
@@ -73,14 +76,10 @@ function spec(deps: ServiceDeps, command: string[]): ServiceSpec {
   return { command: [...command, SERVICE_FLAG], environment, logFile: join(deps.dataDir, "logs", "runner.log") };
 }
 
-function serviceFile(deps: ServiceDeps, command: string[]): ServiceFile {
-  const s = spec(deps, command);
-  if (deps.platform === "darwin") return launchdPlist(s, deps.userHome);
-  return systemdUnit(s, deps.env.XDG_CONFIG_HOME || join(deps.userHome, ".config"));
-}
+const serviceFile = (deps: ServiceDeps, command: string[]): ServiceFile => serviceFileOf(spec(deps, command), deps);
 
 /** The service file's path, which doesn't depend on the command. */
-const servicePath = (deps: ServiceDeps) => serviceFile(deps, []).path;
+export const servicePath = (deps: ServiceDeps) => serviceFile(deps, []).path;
 
 const supported = (platform: NodeJS.Platform) => platform === "linux" || platform === "darwin";
 
@@ -118,11 +117,45 @@ async function bootOut(deps: ServiceDeps): Promise<void> {
 }
 
 /** Whether the service itself is running, as opposed to a runner someone started by hand. */
-function serviceRunning(deps: ServiceDeps): boolean {
+export function serviceRunning(deps: ServiceDeps): boolean {
   if (deps.platform === "darwin") {
     return deps.run("launchctl", ["print", `${launchdTarget(deps)}/${LAUNCHD_LABEL}`]).status === 0;
   }
   return deps.run("systemctl", ["--user", "is-active", SYSTEMD_UNIT]).stdout.trim() === "active";
+}
+
+/** The command that stops the service and leaves it installed, with its settings. */
+export const stopCommand = (deps: ServiceDeps): string =>
+  deps.platform === "darwin"
+    ? `launchctl bootout ${launchdTarget(deps)}/${LAUNCHD_LABEL}`
+    : `systemctl --user stop ${SYSTEMD_UNIT}`;
+
+/**
+ * The service's process, which holds the servers it runs: null when the OS doesn't say, and 0 when it says there is none,
+ * as of a launchd agent that is loaded and has ended.
+ */
+export function servicePid(deps: ServiceDeps): number | null {
+  if (deps.platform === "darwin") {
+    const { stdout } = deps.run("launchctl", ["print", `${launchdTarget(deps)}/${LAUNCHD_LABEL}`]);
+    const pid = /^\s*pid = (\d+)$/m.exec(stdout)?.[1];
+    if (pid) return Number(pid);
+    const state = /^\s*state = (.+)$/m.exec(stdout)?.[1];
+    return state && state !== "running" ? 0 : null;
+  }
+  const { stdout } = deps.run("systemctl", ["--user", "show", SYSTEMD_UNIT, "--property=MainPID", "--value"]);
+  return Number(stdout.trim()) || null;
+}
+
+/**
+ * Whether the runner that answers is the service's, by itself or inside its Cortex. The service runs on with its runner
+ * switched off, and waits while the desktop app's is on the same data dir, so that it runs says nothing of whose it is.
+ */
+export async function runnerIsServices(deps: ServiceDeps): Promise<boolean> {
+  if (!serviceRunning(deps)) return false;
+  const [service, runner] = [servicePid(deps), await deps.runnerPid()];
+  if (service !== null && runner !== null) return service === runner;
+  const switches = deps.switches();
+  return switches.runner || switches.cortex;
 }
 
 /**
@@ -149,6 +182,28 @@ function rollBack(deps: ServiceDeps, path: string, previous: string | null): "re
   return deps.run("systemctl", ["--user", "restart", SYSTEMD_UNIT]).status === 0 ? "restored" : "not restarted";
 }
 
+/** Why a Mac can't run the service now, or null: a LaunchAgent lives in the user's desktop session, which an SSH login alone doesn't have. */
+function noDesktopSession(deps: ServiceDeps): string | null {
+  if (deps.platform !== "darwin" || deps.run("launchctl", ["print", launchdTarget(deps)]).status === 0) return null;
+  return (
+    `${deps.user} has no desktop session on this Mac, and the runner's LaunchAgent runs only in one. Log in at ` +
+    "the Mac (or turn on automatic login), then install again."
+  );
+}
+
+/** Why this computer can't have the background service, or null. Asks the OS and changes nothing. */
+export function cantInstall(deps: ServiceDeps): string | null {
+  if (!supported(deps.platform)) return `There's no background service on ${deps.platform}.`;
+  if (deps.platform === "darwin") return noDesktopSession(deps);
+  const systemd = deps.run("systemctl", ["--user", "show-environment"]);
+  if (systemd.status === 0) return null;
+  const detail = (systemd.stderr || systemd.stdout).trim().split("\n")[0];
+  return (
+    `The runner is a systemd service of ${deps.user}'s, and systemd doesn't answer for ${deps.user} here` +
+    `${detail ? ` (${detail})` : ""}. Log in as ${deps.user} itself, at the computer or over SSH, rather than with su or sudo.`
+  );
+}
+
 async function install(deps: ServiceDeps, dryRun: boolean, cortex: boolean): Promise<number> {
   if (!deps.serverCommand) {
     throw new ServiceError(
@@ -173,13 +228,8 @@ async function install(deps: ServiceDeps, dryRun: boolean, cortex: boolean): Pro
     return 0;
   }
 
-  // A LaunchAgent lives in the user's desktop session, which an SSH login alone doesn't have.
-  if (deps.platform === "darwin" && deps.run("launchctl", ["print", launchdTarget(deps)]).status !== 0) {
-    throw new ServiceError(
-      `${deps.user} has no desktop session on this Mac, and the runner's LaunchAgent runs only in one. Log in at ` +
-        "the Mac (or turn on automatic login), then install again.",
-    );
-  }
+  const noSession = noDesktopSession(deps);
+  if (noSession) throw new ServiceError(noSession);
   // One started by hand would hold the port, and the service would fail to start behind it while the wait below
   // found the other one answering.
   const running = await deps.runnerUrl();
@@ -387,7 +437,11 @@ function switchOf(args: string[]): { part: ServicePart; on: boolean; now: boolea
   return flags.length === 0 || now ? { part: part.data, on: state === "on", now } : null;
 }
 
-export async function runServiceCommand(args: string[], deps: ServiceDeps = defaultDeps()): Promise<number> {
+/** An install gives the service this shell's settings; the other commands are about the service that is there. */
+const depsFor = ([command]: string[]): ServiceDeps =>
+  defaultDeps(command === "install" ? process.env : withServiceSettings());
+
+export async function runServiceCommand(args: string[], deps: ServiceDeps = depsFor(args)): Promise<number> {
   const [command, ...flags] = args;
   const dryRun = flags.includes("--dry-run");
   const cortex = flags.includes("--cortex");
@@ -426,15 +480,16 @@ function currentServerCommand(env: NodeJS.ProcessEnv): string[] | null {
   return script?.endsWith(".mjs") ? [process.execPath, script] : null;
 }
 
-function defaultDeps(): ServiceDeps {
-  const env = process.env;
+const readIfThere = (path: string): string | null => (existsSync(path) ? readFileSync(path, "utf8") : null);
+
+export function defaultDeps(env: NodeJS.ProcessEnv = process.env): ServiceDeps {
   // Not loadConfig, which makes the folder: `status` or a dry run shouldn't leave one behind.
   // As serviceConfigs: a `HOME` that isn't the runner's is Cortex's to read the old boards from.
   const dataDir = serviceRunnerHome(env);
   const cortexDir = env[brandEnv("CORTEX_HOME")] ?? defaultHomeDir("cortex");
   const answering = async (dir: string, role: ServerRole) => {
     const running = await runningServer(dir);
-    return running?.health.role === role ? running.url : null;
+    return running?.health.role === role ? running : null;
   };
   return {
     platform: process.platform,
@@ -459,9 +514,10 @@ function defaultDeps(): ServiceDeps {
     mkdir: (path) => mkdirSync(path, { recursive: true }),
     removeFile: (path) => rmSync(path, { force: true }),
     exists: existsSync,
-    readFile: (path) => (existsSync(path) ? readFileSync(path, "utf8") : null),
-    runnerUrl: () => answering(dataDir, "runner"),
-    cortexUrl: () => answering(cortexDir, "cortex"),
+    readFile: readIfThere,
+    runnerUrl: async () => (await answering(dataDir, "runner"))?.url ?? null,
+    runnerPid: async () => (await answering(dataDir, "runner"))?.pid ?? null,
+    cortexUrl: async () => (await answering(cortexDir, "cortex"))?.url ?? null,
     switches: () => readSwitches(dataDir),
     setSwitches: (switches) => writeSwitches(dataDir, switches),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

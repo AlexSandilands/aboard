@@ -60,7 +60,7 @@ const wanted = (switches: ServiceSwitches, part: ServicePart): boolean =>
   part === "runner" ? standaloneRunner(switches) : switches[part];
 
 /** Whether a newer version used the data in `homeDir` last. A board other than the first says so at its own address. */
-const dataIsNewer = ({ dbPath, homeDir }: Pick<Config, "dbPath" | "homeDir">): boolean =>
+export const dataIsNewer = ({ dbPath, homeDir }: Pick<Config, "dbPath" | "homeDir">): boolean =>
   unknownMigrations(dbPath).length > 0 || serverDatabaseIsNewer(join(homeDir, SERVER_DB_FILE));
 
 export function createSupervisor(deps: SupervisorDeps): Supervisor {

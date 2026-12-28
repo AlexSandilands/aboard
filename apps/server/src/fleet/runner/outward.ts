@@ -1,6 +1,5 @@
 import { WebSocket } from "ws";
 import {
-  SERVER_LAUNCHER_NAME,
   BoardFrame,
   FLEET_CONNECT_PATH,
   FLEET_DESCRIPTOR_PATH,
@@ -225,7 +224,7 @@ export function createOutward(deps: OutwardDeps): Outward {
         failure =
           statusCode === 401
             ? new RefusedError(
-                `The board doesn't accept this machine's credential any more. Choose Add machine there and run the ${SERVER_LAUNCHER_NAME} connect command it shows.`,
+                `The board doesn't accept this machine's credential any more. Choose Add machine there and paste the line it shows on this machine.`,
               )
             : new Error(`${origin} answered ${statusCode ?? "nothing"} instead of opening a connection`);
         // Listening for it leaves ending the request to us; `ws` then reports the socket closed.

@@ -13,7 +13,7 @@ import {
   compareReleaseVersions,
   suggestMachinePrefix,
 } from "./fleet.ts";
-import { runnerInstallCommand, runnerInstallScript, serverPlatformOf } from "./runnerInstall.ts";
+import { runnerConnectCommand, runnerInstallCommand, runnerInstallScript, serverPlatformOf } from "./runnerInstall.ts";
 
 describe("the paths two protocols share", () => {
   it("never move: a server of any version looks for them here", () => {
@@ -182,6 +182,27 @@ describe("the runner install script", () => {
     expect(runnerInstallCommand("1.4.2", { baseUrl: "file:///tmp/my release" })).toBe(
       "curl -fsSL 'file:///tmp/my release/install-runner.sh' | sh -s -- --base-url 'file:///tmp/my release'",
     );
+  });
+
+  it("joins the board in the same line, with the address one word to the shell", () => {
+    const join = { url: "https://board.example.com/b/k3f9x2ab", code: "K7P4-9QXM" };
+    // The board's own version, a pre-release too: `latest` never names one.
+    expect(runnerInstallCommand("1.5.0-rc.2", { join })).toMatch(
+      /^curl -fsSL https:\/\/.+\/v1\.5\.0-rc\.2\/install-runner\.sh \| sh -s -- --join https:\/\/board\.example\.com\/b\/k3f9x2ab K7P4-9QXM$/,
+    );
+    expect(runnerInstallCommand("1.4.2", { baseUrl: "http://files.test/r", join })).toBe(
+      "curl -fsSL http://files.test/r/install-runner.sh | sh -s -- --base-url http://files.test/r " +
+        "--join https://board.example.com/b/k3f9x2ab K7P4-9QXM",
+    );
+    // zsh looks for files named by an IPv6 address, and a URL's host may hold what ends a command.
+    for (const [url, quoted] of [
+      ["http://[fd7a:115c:a1e0::1]:4319", "'http://[fd7a:115c:a1e0::1]:4319'"],
+      ["https://a;reboot;'$(id)'.example.com", "'https://a;reboot;'\\''$(id)'\\''.example.com'"],
+    ] as const) {
+      expect(runnerInstallCommand("1.4.2", { join: { url, code: "K7P4-9QXM" } })).toMatch(/ K7P4-9QXM$/);
+      expect(runnerInstallCommand("1.4.2", { join: { url, code: "K7P4-9QXM" } })).toContain(` --join ${quoted} `);
+      expect(runnerConnectCommand({ url, code: "K7P4-9QXM" })).toContain(` connect ${quoted} `);
+    }
   });
 });
 

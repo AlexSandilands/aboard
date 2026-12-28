@@ -15,6 +15,7 @@ import {
 import { folderKind, runnerRefusal } from "./boards/legacyFolder.ts";
 import { loadBucket, type BucketConfig } from "./bucketConfig.ts";
 import type { SessionDirs } from "./integrations/agents/agentSessions.ts";
+import { withServiceSettings } from "./osService/installedService.ts";
 import { keptEnv } from "./osService/keptEnv.ts";
 import { signInFileEnv } from "./serverMoves/signInFile.ts";
 import { harnessHomesFrom, type HarnessHomes } from "./services/skillSync.ts";
@@ -197,9 +198,11 @@ interface ConfigSource {
 
 /**
  * The runner a command on this computer is about, without making its folder: the one `HOME` and `PORT` name, as for
- * `--runner`, else the one `RUNNER_HOME` and `RUNNER_PORT` do, as for this computer's Cortex.
+ * `--runner`, else the one `RUNNER_HOME` and `RUNNER_PORT` do, as for this computer's Cortex, else the background
+ * service's, which keeps the folder it was installed with whatever shell this is.
  */
-export function runnerCommandConfig(env: NodeJS.ProcessEnv = process.env): Config {
+export function runnerCommandConfig(given: NodeJS.ProcessEnv = process.env): Config {
+  const env = runnerCommandEnv(given);
   return loadConfig(env, ["--runner"], {
     homeVar: runnerCommandHomeVar(env),
     portVar: !isGiven(env, "PORT") && isGiven(env, "RUNNER_PORT") ? "RUNNER_PORT" : "PORT",
@@ -211,9 +214,23 @@ const isGiven = (env: NodeJS.ProcessEnv, key: string) => Boolean(env[brandEnv(ke
 const runnerCommandHomeVar = (env: NodeJS.ProcessEnv) =>
   !isGiven(env, "HOME") && isGiven(env, "RUNNER_HOME") ? "RUNNER_HOME" : "HOME";
 
+/** `env`, with the folder and port of the installed service's runner where it names no folder. */
+function runnerCommandEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  if (isGiven(env, "HOME") || isGiven(env, "RUNNER_HOME")) return env;
+  const service = withServiceSettings(env);
+  const [home, port] = [brandEnv("HOME"), brandEnv("PORT")];
+  return {
+    ...env,
+    ...(isGiven(service, "HOME") ? { [home]: serviceRunnerHome(service) } : {}),
+    ...(isGiven(env, "RUNNER_PORT") ? {} : { [port]: service[port] }),
+  };
+}
+
 /** The data dir `runnerCommandConfig` picks, also one it would refuse. */
-export const runnerCommandHome = (env: NodeJS.ProcessEnv = process.env): string =>
-  env[brandEnv(runnerCommandHomeVar(env))]?.trim() || defaultHomeDir("runner");
+export function runnerCommandHome(given: NodeJS.ProcessEnv = process.env): string {
+  const env = runnerCommandEnv(given);
+  return env[brandEnv(runnerCommandHomeVar(env))]?.trim() || defaultHomeDir("runner");
+}
 
 /**
  * Env vars are prefixed with the product id, e.g. `ABOARD_HOME`. `--runner` among `argv` picks the runner role.

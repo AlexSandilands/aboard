@@ -367,8 +367,8 @@ The computer that runs the desktop app joins by itself once the app signs in to 
 ([In the desktop app](#in-the-desktop-app)). On any other:
 
 1. Open the server's address, sign in, and click **Add machine** in **Settings → Cortex**.
-2. On the machine, run the two commands it shows. The first installs the runner, the second connects it with a code that
-   works once, for ten minutes. [More about it](fleet.md#a-machine-that-connects-by-itself), and what to do with
+2. Paste the line it shows in a terminal on the machine, or over SSH. It installs the runner and connects it, with a code
+   that works once, for ten minutes. [More about it](fleet.md#a-machine-that-connects-by-itself), and what to do with
    [a machine you wiped](fleet.md#a-machine-you-wiped-or-reinstalled).
 3. In **Settings → Providers**, switch on the agents your machines should use, such as Claude Code. Until one is
    on, Sail starts nothing.

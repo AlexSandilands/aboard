@@ -10,7 +10,7 @@ import { CommandSnippet, CopyButton, InfoHover, StatusDot } from "../shell/setti
 import {
   canJoinAt,
   countdown,
-  joinCommand,
+  joinCommands,
   joinStep,
   joinUrlFrom,
   proxyPaths,
@@ -62,7 +62,8 @@ function Outcome({ step, onClose }: { step: JoinStep; onClose: () => void }) {
           <Spinner className="size-3.5" /> {step.name} has used the code and is connecting…
         </p>
         <Hint>
-          Stuck? Run <Code>{SERVER_LAUNCHER_NAME} connect status</Code> on the machine.
+          Stuck? Run <Code>{SERVER_LAUNCHER_NAME} connect status</Code> on the machine. If it has the desktop app
+          instead, check that the app is open.
         </Hint>
       </div>
     );
@@ -124,8 +125,8 @@ function Outcome({ step, onClose }: { step: JoinStep; onClose: () => void }) {
 }
 
 /**
- * Adding a machine that opens the connection itself (docs/features/fleet.md#joining-with-a-code): the two commands to
- * run there, the second with a code, and what becomes of the code.
+ * Adding a machine that opens the connection itself (docs/features/fleet.md#joining-with-a-code): the one line to paste
+ * there, with a code in it, and what becomes of the code.
  */
 export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; join: JoinCode; onClose: () => void }) {
   const { code } = join;
@@ -137,7 +138,9 @@ export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; 
   const addressId = useId();
   const url = joinUrlFrom(data.joinAddress.fixed ? (data.joinAddress.url ?? "") : typed);
   const ready = canJoinAt(url, data.joinAddress);
-  const command = joinCommand(url, data.joinAddress, code, boardBase);
+  const commands = joinCommands(url, data, code, boardBase);
+  // A server run from source has no release to install, so its machines need the runner first.
+  const command = commands && (commands.install ?? commands.connect);
 
   const newCode = (label: string, variant: "default" | "outline") => (
     <Button size="sm" variant={variant} disabled={!ready || join.making} onClick={join.make}>
@@ -162,34 +165,39 @@ export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; 
   }
   return (
     <>
-      {/* The code first, with what became of it: on a phone it is above the fold. */}
-      {code ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <span className="flex items-center gap-1">
-            <code className="font-mono text-xl font-semibold tracking-wider">{code.code}</code>
-            <CopyButton text={code.code} label="Copy code" />
-          </span>
-          <span className="text-xs text-muted-foreground">
-            Expires in <span className="tabular-nums">{countdown(code.expiresAt, now)}</span>
-          </span>
-          <span className="ms-auto">{newCode("New code", "outline")}</span>
-        </div>
-      ) : (
-        <div>{newCode("Get a code", "default")}</div>
-      )}
-      {open && ready ? <Outcome step={step} onClose={onClose} /> : null}
-      {failure}
       {/* One test for the command and the warning: never a command for an address the machine can't reach. */}
       {command ? (
         <div className="flex min-w-0 flex-col gap-1.5">
-          <span>Run this on the machine:</span>
+          {commands.install ? null : (
+            <Hint>This server runs from source, so first install a runner of its version there.</Hint>
+          )}
+          <span>
+            {commands.install ? "Paste this line in a terminal there, or over SSH:" : "Run this on the machine:"}
+          </span>
           <CommandSnippet wrap command={command} />
+          {commands.install ? (
+            <Hint>Installs the runner and connects it. For Linux, and Macs with Apple silicon.</Hint>
+          ) : null}
         </div>
       ) : ready ? null : url === null && data.joinAddress.listens ? (
         <Hint>Enter this server&apos;s address below.</Hint>
       ) : (
         <NotListening />
       )}
+      {!code ? (
+        <div>{newCode("Get the line to paste", "default")}</div>
+      ) : command ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <Outcome step={step} onClose={onClose} />
+          <span className="ms-auto flex items-center gap-3 text-xs text-muted-foreground">
+            <span>
+              Expires in <span className="tabular-nums">{countdown(code.expiresAt, now)}</span>
+            </span>
+            {newCode("New code", "outline")}
+          </span>
+        </div>
+      ) : null}
+      {failure}
       {data.joinAddress.fixed ? null : (
         <div className="flex min-w-0 flex-col gap-1">
           <label htmlFor={addressId} className="text-xs font-medium text-foreground/80">
@@ -205,16 +213,25 @@ export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; 
           />
         </div>
       )}
-      <details className="text-sm">
-        <summary className="cursor-pointer text-muted-foreground">Not installed there yet?</summary>
-        <div className="mt-2 flex min-w-0 flex-col gap-1.5">
-          {data.releaseAvailable ? (
-            <CommandSnippet command={data.installCommand} />
-          ) : (
-            <Hint>This server runs from source: install a runner of this version yourself.</Hint>
-          )}
-        </div>
-      </details>
+      {code && commands?.install ? (
+        <details className="text-sm">
+          <summary className="cursor-pointer text-muted-foreground">Already installed?</summary>
+          <div className="mt-2 flex min-w-0 flex-col gap-3">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <span>With the runner there, this is enough:</span>
+              <CommandSnippet wrap command={commands.connect} />
+            </div>
+            <p className="flex items-center gap-1">
+              The code alone: <code className="ms-1 font-mono">{code.code}</code>
+              <CopyButton text={code.code} label="Copy code" />
+            </p>
+            <p>
+              With the desktop app there, open this page in it and click{" "}
+              <strong className="font-semibold">Use this computer</strong>.
+            </p>
+          </div>
+        </details>
+      ) : null}
     </>
   );
 }

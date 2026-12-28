@@ -711,7 +711,8 @@ nothing works on the task there Cortex has the machine clean its worktrees.
 ### Machines
 
 Cortex never reaches out to a machine, which may be behind a home router, so a machine connects by itself: the owner clicks **Add machine** in the Fleet,
-which gives them a code, and the machine runs
+which gives them one line to paste on the machine. It [installs the runner and joins](fleet.md#one-line-that-installs-and-joins)
+with the code in it, as this does where the runner is installed already:
 
 ```sh
 aboard-server connect https://<address> <code>
@@ -861,8 +862,8 @@ Every page comes from a Cortex, so the web app has no role to tell apart:
   board sends them the list with its other settings, and each machine keeps its own CLI paths and logins. With none on,
   no task starts and each says so ([Fleet](fleet.md#waiting-for-a-machine)).
 - **Settings** replaces what sets up the user's computer (the terminal) with a note, shows a
-  project's repository or its folder on a machine, and **Add machine** gives a join code and the command a machine
-  joins with.
+  project's repository or its folder on a machine, and **Add machine** gives the line a machine
+  installs the runner and joins with.
 - **Add project** in the command palette lists its Sources, after T3 Code's: **New project** (a name), **Local
   folder**, **Git URL** (any repository address) and **GitHub repository** (`owner/repo`, saved as
   `github.com/owner/repo`). Nothing is cloned: the project is known by its address
