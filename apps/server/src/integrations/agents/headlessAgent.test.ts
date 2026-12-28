@@ -7,9 +7,9 @@ import {
   mcpWaitEnv,
   parseAgentOutput,
   pushDenyRules,
-  READ_ONLY_TOOLS,
   runToolsMcpConfig,
 } from "./headlessAgent.ts";
+import { headlessArgs } from "./headlessReview.ts";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
 const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
@@ -211,13 +211,12 @@ describe("headless agent", () => {
     expect(args).not.toContain(`mcp__${BRAND.id}`);
     // It reads any file and git's history, and has only the built-in tools it needs, whatever the user's settings allow.
     const allowed = args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"));
-    expect(allowed).toEqual(READ_ONLY_TOOLS);
-    expect(allowed).toEqual(
-      expect.arrayContaining(["Read", "Bash(git log *)", "Bash(git show *)", "Bash(git diff *)"]),
-    );
-    expect(after(args, "--tools")).toBe("Read,Grep,Glob,Bash");
-    // Its run tools are the only server it gets.
-    const tools = agentArgs({ ...base, isolated: true, runTools: { url: "http://x", configPath: "/tmp/run.json" } });
+    expect(allowed).toEqual(["Read", "Grep", "Glob"]);
+    // Its run tools are the only server it gets, git's history among them.
+    const runTools = { url: "http://x", configPath: "/tmp/run.json", workspace: true };
+    const tools = agentArgs({ ...base, isolated: true, runTools });
+    expect(after(tools, "--append-system-prompt")).toContain(`git diff: mcp__${BRAND.id}-run__git_diff`);
+    expect(args).not.toContain("--append-system-prompt");
     expect(tools.slice(tools.indexOf("--strict-mcp-config"), tools.indexOf("--strict-mcp-config") + 3)).toEqual([
       "--strict-mcp-config",
       "--mcp-config",
@@ -226,6 +225,30 @@ describe("headless agent", () => {
     // Without it, a read-only agent keeps the user's servers, the board's included.
     expect(agentArgs(base)).toContain(`mcp__${BRAND.id}`);
     expect(agentArgs(base)).not.toContain("--strict-mcp-config");
+  });
+
+  it("gives neither reviewer a shell or an edit tool, so a broad Bash rule in the user's own settings allows nothing", () => {
+    const runTools = { url: "http://x", configPath: "/tmp/run.json", workspace: true };
+    const isolated = agentArgs({
+      access: "read-only",
+      isolated: true,
+      sessionId: SESSION,
+      model: null,
+      defaultBranch: null,
+      runTools,
+    });
+    // The user's settings are read (some carry the login) and allow rules add up, so what counts is which tools exist.
+    for (const args of [isolated, headlessArgs(null, null, [], runTools)]) {
+      expect(after(args, "--tools")).toBe("Read,Grep,Glob");
+      expect(after(args, "--setting-sources")).toBe("user");
+      expect(args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"))).toEqual([
+        "Read",
+        "Grep",
+        "Glob",
+        `mcp__${BRAND.id}-run`,
+      ]);
+      expect(args).toEqual(expect.arrayContaining(["--strict-mcp-config", "/tmp/run.json"]));
+    }
   });
 
   it("denies git's --output, which writes a file, in every read-only run", () => {

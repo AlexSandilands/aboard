@@ -82,6 +82,8 @@ export interface RepoPrPlan {
   lastPostAt: number;
   /** Sail's own unresolved threads, by their first comment's id. */
   ownThreads: Array<{ rootId: number; threadId: string; canResolve: boolean; replied: boolean }>;
+  /** Every thread of Sail's own, resolved ones too, by its first comment's id: what a reviewer is told is its own. */
+  ownRootIds: number[];
 }
 
 /** Why a PR isn't reviewed now. `ends_wait` codes also take it off Needs you: the user no longer needs to approve it. */
@@ -324,6 +326,10 @@ export async function assessRepoPr(
     return [{ rootId: first.id, threadId: t.id, canResolve: t.canResolve, replied }];
   });
 
+  const ownRootIds = pr.threads.flatMap(({ comments: [first] }) =>
+    first && isOwnPost(first.author, first.body, me) ? [first.id] : [],
+  );
+
   let mode: RepoPrMode;
   let baseHead: string | null = null;
   let replyId = 0;
@@ -376,6 +382,7 @@ export async function assessRepoPr(
           }
         : null,
       ownThreads,
+      ownRootIds,
       lastPostAt,
     },
   };

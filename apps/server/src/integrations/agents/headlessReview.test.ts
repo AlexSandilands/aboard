@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import type { RunToolScope } from "../../mcp/runTokens.ts";
 import type { AgentJob } from "./headlessAgent.ts";
+import { createHeadlessExecutor } from "./headlessExecutor.ts";
 import { createHeadlessReviewer, headlessArgs, headlessPrompt } from "./headlessReview.ts";
 
 const codexAnswer = (text: string) =>
@@ -10,20 +12,33 @@ const codexAnswer = (text: string) =>
     JSON.stringify({ type: "turn.completed" }),
   ].join("\n");
 
+/** An executor whose Claude Code process is `answer`, with run tools to mint. */
+const claudeReviewer = (answer: (job: AgentJob) => string, scopes: RunToolScope[] = []) =>
+  createHeadlessReviewer(
+    createHeadlessExecutor({
+      runAgent: async (job) => answer(job),
+      runTools: {
+        mint: (_runId, scope) => {
+          scopes.push(scope);
+          return { url: "http://127.0.0.1:1/mcp/run", token: "t", revoke: () => {} };
+        },
+      },
+    }),
+  );
+
 describe("headless review", () => {
   it("runs read-only, without MCP servers, with no spend limit", () => {
     const args = headlessArgs();
     expect(args).toEqual(expect.arrayContaining(["-p", "--strict-mcp-config", "--no-session-persistence"]));
     expect(args[args.indexOf("--permission-mode") + 1]).toBe("dontAsk");
     expect(args).not.toContain("--max-budget-usd");
-    expect(args).toContain("Bash(git diff *)");
     expect(args.slice(args.indexOf("--disallowedTools") + 1, args.indexOf("--disallowedTools") + 5)).toEqual([
       "Edit",
       "Write",
       "NotebookEdit",
       "Bash(git *--output*)",
     ]);
-    expect(args[args.indexOf("--tools") + 1]).toBe("Read,Grep,Glob,Bash");
+    expect(args[args.indexOf("--tools") + 1]).toBe("Read,Grep,Glob");
     expect(JSON.parse(args[args.indexOf("--json-schema") + 1]!)).toMatchObject({ required: ["summary", "findings"] });
   });
 
@@ -134,9 +149,10 @@ describe("headless review", () => {
     await expect(odd(job)).rejects.toThrow("Codex's result didn't match the expected shape");
   });
 
-  it("keeps Claude Code's own reviewer argv", async () => {
+  it("keeps Claude Code's own reviewer argv, with the checkout's git history served as tools", async () => {
     const jobs: AgentJob[] = [];
-    const review = createHeadlessReviewer(async (job) => {
+    const scopes: RunToolScope[] = [];
+    const review = claudeReviewer((job) => {
       jobs.push(job);
       return JSON.stringify({
         type: "result",
@@ -144,9 +160,12 @@ describe("headless review", () => {
         is_error: false,
         structured_output: { summary: "ok", findings: [] },
       });
-    });
+    }, scopes);
     await review({ cli: null, cwd: "/w", prompt: "p", model: "sonnet" });
-    expect(jobs[0]!.args).toEqual(headlessArgs("sonnet", null, []));
+    const { args } = jobs[0]!;
+    const configPath = args[args.indexOf("--mcp-config") + 1]!;
+    expect(args).toEqual(headlessArgs("sonnet", null, [], { url: "", configPath, workspace: true }));
+    expect(scopes).toEqual([{ workspace: { root: "/w", readDirs: [], outerRepo: true } }]);
   });
 
   it("parses structured findings and surfaces failures", async () => {
@@ -158,18 +177,18 @@ describe("headless review", () => {
       total_cost_usd: 0.42,
       structured_output: { summary: "One bug", findings: [{ severity: "major", title: "Off by one", line: 3 }] },
     });
-    expect(await createHeadlessReviewer(async () => `warning: something\n${ok}\n`)(job)).toEqual({
+    expect(await claudeReviewer(() => `warning: something\n${ok}\n`)(job)).toEqual({
       summary: "One bug",
       findings: [{ severity: "major", title: "Off by one", line: 3 }],
       costUsd: 0.42,
       usage: [],
     });
     const budget = JSON.stringify({ type: "result", subtype: "error_max_budget_usd", is_error: true });
-    await expect(createHeadlessReviewer(async () => budget)(job)).rejects.toThrow("error max budget usd");
+    await expect(claudeReviewer(() => budget)(job)).rejects.toThrow("error max budget usd");
     const missing = JSON.stringify({ type: "result", subtype: "success", is_error: false });
-    await expect(createHeadlessReviewer(async () => missing)(job)).rejects.toThrow(
+    await expect(claudeReviewer(() => missing)(job)).rejects.toThrow(
       "Claude Code's review failed: no review result returned",
     );
-    await expect(createHeadlessReviewer(async () => "")(job)).rejects.toThrow("no JSON result");
+    await expect(claudeReviewer(() => "")(job)).rejects.toThrow("no JSON result");
   });
 });

@@ -304,7 +304,14 @@ describe("other people's PRs: approving", () => {
       access: "read-only",
       isolated: true,
       runTools: {
-        pr: { host: "github.com", repo: "acme/app", number: 42, threadsAndIssues: true, people: ["alice", ME] },
+        pr: {
+          host: "github.com",
+          repo: "acme/app",
+          number: 42,
+          threadsAndIssues: true,
+          people: ["alice", ME],
+          ownThreads: [],
+        },
       },
       checkout: { branch: "feat/thing", tag: "pr42" },
       expectHead: A,

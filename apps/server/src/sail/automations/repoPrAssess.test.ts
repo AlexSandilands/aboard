@@ -174,6 +174,17 @@ describe("other people's PRs: the mode", () => {
   it("is a dispute when the author replies on one of its open threads", async () => {
     const root = id();
     const reply = id();
+    const resolvedRoot = id();
+    const marked = `📋 x\n\n${reviewMarker({ finding: "" })}`;
+    const only = (rootId: number, author: string, resolved: boolean) => ({
+      id: `T${rootId}`,
+      resolved,
+      canResolve: true,
+      comments: [
+        { id: rootId, author, body: marked, createdAt: ago(200), path: "b.ts", line: 2, ...BY_ANYONE },
+        { id: id(), author: AUTHOR, body: "Done", createdAt: ago(60), path: "b.ts", line: 2, ...BY_ANYONE },
+      ],
+    });
     const p = plan(
       await assess(
         pr({
@@ -204,12 +215,16 @@ describe("other people's PRs: the mode", () => {
                 },
               ],
             },
+            only(resolvedRoot, ME, true),
+            only(id(), "copycat", false),
           ],
         }),
       ),
     );
     expect(p).toMatchObject({ mode: "dispute", replyId: reply, round: 2 });
     expect(p.ownThreads).toEqual([{ rootId: root, threadId: "T9", canResolve: true, replied: true }]);
+    // The reviewer is told a resolved one is Sail's too; a copy of Sail's mark by somebody else is not.
+    expect(p.ownRootIds).toEqual([root, resolvedRoot]);
   });
 
   it("reviews the delta after its approval, unless only merges came in while the approval stands", async () => {

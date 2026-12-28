@@ -483,8 +483,8 @@ the commits on each not pushed, each branch's newest commit and worktrees with u
 machine, an offline machine and one that doesn't answer in 30 seconds are said plainly ([sail.md](sail.md#work-on-another-machine)).
 The run tools of the PR and host slices, `start_task_session` and
 `machine_status` are not in the board's `/mcp` server, so no other agent sees
-them, and a run gets no board tool its board slice doesn't name. Two slices the executor adds for a driver whose CLI
-refuses the shell or takes no output schema (Antigravity over ACP): the workspace slice (`list_files`, `search_files`,
+them, and a run gets no board tool its board slice doesn't name. Two slices the executor adds for a run with
+no shell (Antigravity over ACP, an isolated one on Claude Code) or whose CLI takes no output schema (Antigravity): the workspace slice (`list_files`, `search_files`,
 `git_status`, `git_log`, `git_diff`, `git_show`, `git_merge_base`, confined to the run's folders;
 `mcp/workspaceTools.ts`) and the result slice (`submit_result`, whose input schema is the run's output schema;
 `mcp/resultTool.ts`). A hook slice answers nothing over MCP: it is the run's policy, which `POST /mcp/run/hook` answers

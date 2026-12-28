@@ -1,6 +1,6 @@
 import type { Hono } from "hono";
 import { z } from "zod";
-import { SAIL_ACTOR, BRAND, CallToolReply, parseReviewMarker, startsWithSailMark, taskLabel } from "@repo/contracts";
+import { SAIL_ACTOR, BRAND, CallToolReply, taskLabel } from "@repo/contracts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -206,9 +206,6 @@ function registerPrReviewTools(server: McpServer, grant: RunGrant, target: PrSli
   );
 }
 
-/** Whether a comment is one of Sail's on another person's PR (its marker, or the header it starts with). */
-const isSailPost = (body: string): boolean => parseReviewMarker(body) !== null || startsWithSailMark(body);
-
 /**
  * The review set for another person's PR: the PR review tools, plus its review threads (resolved or not, with whose
  * they are) and the issues of its repository, for the linked issues and bug reports that mention the PR.
@@ -243,9 +240,10 @@ function registerRepoPrReviewTools(server: McpServer, grant: RunGrant, target: P
         const note = leftOut(count(pr.threads.map((t) => t.comments)) - count(threads.map((t) => t.seen)));
         if (threads.length === 0) return textResult(`No review threads to show. ${note}`.trim());
         const blocks = threads.map(({ thread: t, seen }) => {
-          // The thread's own first comment, shown or not: a thread somebody else began isn't Sail's for its reply.
+          // Cortex says which threads are Sail's, by their first comment, shown or not: this machine's own login may
+          // be another than Cortex posts as, and anyone can copy Sail's mark.
           const first = t.comments[0];
-          const yours = first && first.author === pr.viewer && isSailPost(first.body);
+          const yours = first !== undefined && (target.ownThreads ?? []).includes(first.id);
           const at = first?.path ? ` on ${first.path}${first.line ? `:${first.line}` : ""}` : "";
           const head = `[thread ${first?.id ?? "?"}${at}, ${t.resolved ? "resolved" : "unresolved"}${yours ? ", yours (Sail's)" : ""}]`;
           return {

@@ -88,7 +88,11 @@ describe("what a PR reviewer's tools show", () => {
   };
 
   /** Calls a tool as the reviewer of octo's PR, with alice on the People list. */
-  async function read(tool: string, posts: { comments?: HostComment[]; threads?: Thread[] }, args = {}) {
+  async function read(
+    tool: string,
+    posts: { comments?: HostComment[]; threads?: Thread[]; ownThreads?: number[] },
+    args = {},
+  ) {
     const host = {
       getPr: async () => ({ author: "octo" }),
       getComments: async () => posts.comments ?? [],
@@ -96,7 +100,14 @@ describe("what a PR reviewer's tools show", () => {
       readRepoPr: async () => ({ viewer: "me", threads: posts.threads ?? [] }),
     };
     const h = createTestHarness({ role: "runner", integrations: { gitHost: host as never } });
-    const pr = { host: "github.com", repo: "acme/widgets", number: 7, threadsAndIssues: true, people: ["alice"] };
+    const pr = {
+      host: "github.com",
+      repo: "acme/widgets",
+      number: 7,
+      threadsAndIssues: true,
+      people: ["alice"],
+      ownThreads: posts.ownThreads ?? [],
+    };
     const { token } = h.integrations.runTools.tokens.mint("run-1", { pr }, 60_000);
     const client = new Client({ name: "run-agent", version: "1.0.0" });
     await client.connect(
@@ -150,15 +161,10 @@ describe("what a PR reviewer's tools show", () => {
   });
 
   it("drops only the strangers' replies from a thread, and a thread with nothing else", async () => {
+    const root = reply("me", `${prReviewHeader()}\n\nThis races`, true);
     const text = await read("pr_threads", {
-      threads: [
-        thread(
-          reply("me", `${prReviewHeader()}\n\nThis races`, true),
-          reply("mallory", SECRET),
-          reply("octo", "Fixed it"),
-        ),
-        thread(reply("mallory", SECRET)),
-      ],
+      ownThreads: [root.id],
+      threads: [thread(root, reply("mallory", SECRET), reply("octo", "Fixed it")), thread(reply("mallory", SECRET))],
     });
     expect(text).toMatch(
       /^1 thread, page 1 of 1\. 2 comments from people without access to the repository were left out\./,
@@ -179,6 +185,20 @@ describe("what a PR reviewer's tools show", () => {
     });
     expect(text).toContain("Noted");
     expect(text).not.toContain("yours");
+  });
+
+  it("marks the threads Cortex names as Sail's, whoever this machine is signed in as, and no copy of its mark", async () => {
+    // Cortex posts as its GitHub App; the machine reads as "me" and has never heard of that bot.
+    const root = { ...reply("board-app", `${prReviewHeader()}\n\nThis races`), bot: true };
+    const listed = reply("alice", `${prReviewHeader()}\n\nCopied by a listed person`);
+    const mine = reply("me", `${prReviewHeader()}\n\nCopied by this machine's user`, true);
+    const text = await read("pr_threads", {
+      ownThreads: [root.id],
+      threads: [thread(root, reply("octo", "Fixed it")), thread(listed), thread(mine)],
+    });
+    expect(text).toContain(`[thread ${root.id} on a.ts:3, unresolved, yours (Sail's)]`);
+    expect(text).toContain(`[thread ${listed.id} on a.ts:3, unresolved]`);
+    expect(text).toContain(`[thread ${mine.id} on a.ts:3, unresolved]`);
   });
 
   it("still reads an issue whoever wrote it", async () => {

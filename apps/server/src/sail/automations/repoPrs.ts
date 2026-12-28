@@ -322,6 +322,7 @@ async function pollProject(
                   }
                 : null,
               ownThreads: [],
+              ownRootIds: [],
               lastPostAt: Date.parse(state!.updatedAt),
             };
       items.push({
@@ -849,7 +850,14 @@ export async function actRepoPr(
       shape: "repoPrReview",
       options: config,
       access: "read-only",
-      runTools: { pr: { ...ref, threadsAndIssues: true, people: reviewerPeople(config, own) } },
+      runTools: {
+        pr: {
+          ...ref,
+          threadsAndIssues: true,
+          people: reviewerPeople(config, own),
+          ownThreads: item.plan.ownRootIds,
+        },
+      },
       isolated: true,
       outputSchema: REPO_PR_REVIEW_OUTPUT_SCHEMA,
       repo: project.workspaceRoot,

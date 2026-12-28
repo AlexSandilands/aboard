@@ -20,7 +20,7 @@ a public repository anyone can comment on a pull request, and the reviewers read
 
 - **A PR review is an isolated read-only run** (`isolated`, the `readOnly` capability), a task's PR and another person's alike, as the
   board reviewer is. It reads any file and the whole git history, on Claude Code, Codex and Antigravity. Antigravity keeps to the
-  run's folder and reads history through the board's git tools. It still can't edit, commit, push or reach the network,
+  run's folder. Claude Code and Antigravity get no shell and read history through the board's git tools. It still can't edit, commit, push or reach the network,
   has no MCP server but its run's own, and gets none of the checkout's settings.
 - **In return it isn't shown what strangers wrote.** `pr_comments` and `pr_threads` show only posts by the user and Sail,
   the PR's author, the People list, accounts with access to the repository, and bots. The result says how many were left
@@ -39,8 +39,10 @@ a public repository anyone can comment on a pull request, and the reviewers read
 - Codex reviews PRs without its note about file reads. The note stays on the runs that are still untrusted.
 - An issue can still carry a stranger's text to an agent that can read any file, and what it returns is posted on the pull request.
   The owner accepts that for better reviews. The prompt's rule and the missing network are what is left against it.
-- On Claude Code the read-only rules match a command as it is written. They deny git's `--output`, which would write a
-  file, but they are a guard rail and not a sandbox, as for the board reviewer.
+- On Claude Code a reviewer, the board reviewer too, has no shell. The user's own settings must stay, because some carry the
+  login, and allow rules add up: with a shell, a global `Bash` rule of theirs would let a reviewer commit or push.
+- A machine may be signed in to GitHub as somebody else than Cortex posts as. So Cortex tells the run which review threads are
+  Sail's, by their first comment's id, and the machine doesn't work it out from its own login.
 - A person who isn't on the People list and has no access can't reach the reviewer with a comment. To let them, the user
   gives them access or adds them to People. Where Others' is on, Sail then reviews that person's PRs too; where it is off, the names that
   apply there still count for comments. The People control shows only once Others' is on somewhere or the list has names.
@@ -52,6 +54,7 @@ a public repository anyone can comment on a pull request, and the reviewers read
 | Option | Why not |
 | --- | --- |
 | Confine Codex's reads and keep the lockdown everywhere (#293) | It takes history from the one provider that had it, and reviews get worse |
+| Give Claude Code a shell held to read-only git by rules | The user's own allow rules add to them, and they match a command only as it is written |
 | Allow a few more git commands under the lockdown | `git diff`, `show` and `log` read any path, so the lockdown would hold in name only |
 | Show every comment and rely on the prompt | A comment is the one place a stranger can write to the reviewer directly |
 | Tell Sail's posts by their mark | Anyone can paste it |

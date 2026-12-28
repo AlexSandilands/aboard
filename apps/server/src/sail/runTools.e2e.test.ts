@@ -189,9 +189,11 @@ describe("a run on the board's run tools", { timeout: PROCESS_TEST_TIMEOUT }, ()
       const args = job.args;
       // Held to the run's server and nothing else.
       expect(args).toContain("--strict-mcp-config");
-      expect(args[args.indexOf("--tools") + 1]).toBe("Read,Grep,Glob,Bash");
-      // Trusted to read: any file, and git's history.
-      expect(args).toEqual(expect.arrayContaining(["Read", "Bash(git log *)", "Bash(git show *)", "Bash(git diff *)"]));
+      // Trusted to read any file, but with no shell: git's history is among the run's tools.
+      expect(args[args.indexOf("--tools") + 1]).toBe("Read,Grep,Glob");
+      expect(args.filter((a) => a.startsWith("Bash") && args.indexOf(a) < args.indexOf("--disallowedTools"))).toEqual(
+        [],
+      );
       configPath = args[args.indexOf("--mcp-config") + 1]!;
       expect(args[args.indexOf("--mcp-config") + 2]).toBe("--setting-sources");
       // The config sits outside the worktree the agent's file tools reach, readable by the user alone.
@@ -212,6 +214,13 @@ describe("a run on the board's run tools", { timeout: PROCESS_TEST_TIMEOUT }, ()
           "pr_files",
           "pr_diff",
           "pr_comments",
+          "list_files",
+          "search_files",
+          "git_status",
+          "git_merge_base",
+          "git_diff",
+          "git_log",
+          "git_show",
         ]);
         diff = await readWholeDiff(client);
       } finally {
