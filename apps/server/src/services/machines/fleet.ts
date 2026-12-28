@@ -93,6 +93,8 @@ export interface FleetService {
   sharesSessions(id: string): boolean;
   /** Takes new work: what Cortex sends the machine that is new, for any board. */
   takesWork(id: string): TakesWork;
+  /** Whether it starts nothing new now, as Cortex waits for its work to end to update itself (ADR 0057). */
+  heldForUpdate(id: string): boolean;
 }
 
 const SWITCH_LABELS: Record<keyof MachineSettings, string> = {
@@ -111,6 +113,8 @@ export interface MachineSwitches {
   set<K extends keyof MachineSettings>(machineId: string, key: K, value: MachineSettings[K]): void;
   /** Whether `set` will take the machine once its row is written, so an update can refuse before it writes anything. */
   settable(machineId: string): boolean;
+  /** The machine Cortex's update holds. Unset with no server around the board, which updates nothing. */
+  heldForUpdate?(machineId: string): boolean;
 }
 
 /** A board with no server around it (a test of one board) keeps them in memory. */
@@ -299,6 +303,7 @@ export function createFleetService(
 
     sharesSessions: (id) => switches.get(id, "shareSessions"),
     takesWork: (id) => switches.get(id, "takesWork"),
+    heldForUpdate: (id) => switches.heldForUpdate?.(id) ?? false,
 
     remove(id) {
       core.write((fx) => {

@@ -431,6 +431,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       trust: trust.level,
       passesOnYes: deps.services().machineTrust.passesOnYes(record),
       thisComputer: trust.thisComputer,
+      heldForUpdate: fleet().heldForUpdate(record.id),
       ...demoReports.get(record.id),
     };
   };

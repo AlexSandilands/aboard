@@ -1,4 +1,5 @@
 import {
+  BRAND,
   approvingFrom,
   codeMachineOf,
   machineOptionOf,
@@ -656,6 +657,7 @@ const WAIT_DETAIL: Record<MachineWait["reason"], string> = {
   "signed-out": "No agent signed in",
   t3: "T3 Code can't start threads there",
   "no-provider": "No provider switched on",
+  updating: `Waits for ${BRAND.name}'s update`,
 };
 
 /** What stops the server from putting a task on a machine now; the other waits only keep it from starting there. */

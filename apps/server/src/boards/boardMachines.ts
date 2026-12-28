@@ -79,6 +79,11 @@ export interface SharedMachines {
   /** Takes new work, for every board (ADR 0038). */
   takesWork(machineId: string): TakesWork;
   /**
+   * Holds back whatever would start on the machine while Cortex waits to update itself (ADR 0057); null lets go of it, and
+   * what waited goes. In memory only: after a restart nothing is held.
+   */
+  holdForUpdate(machineId: string | null): void;
+  /**
    * The machine's Sail limits, for every board together; null when it isn't on the list. `set` are those set for it,
    * null for none; the rest are `defaults`, the default board's, null while that doesn't run: the board then goes by its
    * own engine's.
@@ -360,6 +365,8 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     }
   };
 
+  let held: string | null = null;
+
   const shared: SharedMachines = {
     identityFor,
     agents: (boardId) =>
@@ -481,6 +488,13 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     ready: () => store.settings.get(TAKEN_IN_KEY) === true,
 
     takesWork: (machineId) => repo.setting(machineId, "takesWork"),
+    holdForUpdate(machineId) {
+      const before = held;
+      if (before === machineId) return;
+      held = machineId;
+      // Sail looks again too, for what waited.
+      for (const id of [before, machineId]) if (id) limitsChanged(id);
+    },
 
     limitsOf(machineId) {
       if (!repo.get(machineId)) return null;
@@ -506,6 +520,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
 
     switches: {
       get: (machineId, key) => repo.setting(machineId, key),
+      heldForUpdate: (machineId) => machineId === held,
       settable: (machineId) => shared.ready() || repo.get(machineId) !== null,
       set(machineId, key, value) {
         // Not on the list (a second board's row for a machine that works for the first): saying nothing would leave it

@@ -693,6 +693,8 @@ export const Machine = z.object({
   passesOnYes: z.boolean().default(false),
   /** This computer's runner, inside the Cortex on it (ADR 0041). */
   thisComputer: z.boolean().default(false),
+  /** It starts nothing new while Cortex, whose process it is in, waits to update itself (ADR 0057). */
+  heldForUpdate: z.boolean().default(false),
 });
 export type Machine = z.infer<typeof Machine>;
 

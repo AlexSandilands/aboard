@@ -57,6 +57,7 @@ import {
   isNamedTarget,
   needsUpdateForTarget,
   taskTarget,
+  heldForUpdateReason,
 } from "@repo/contracts";
 import type { z } from "zod";
 import { effectiveRunner, notingHeadless, readRunnerOptions } from "../../sail/runnerOptions.ts";
@@ -1344,6 +1345,11 @@ export function createRemoteWork(deps: {
     };
   };
 
+  /** A thread or session the user starts would be cut off halfway: this computer starts nothing now (ADR 0057). */
+  const notUpdating = (machine: { id: string; name: string }): void => {
+    if (services().fleet.heldForUpdate(machine.id)) throw new AppError("CONFLICT", heldForUpdateReason(machine.name));
+  };
+
   return {
     holder: holderOf,
     can: (machineId, capability) => deps.fleet.can(machineId, capability),
@@ -1352,6 +1358,7 @@ export function createRemoteWork(deps: {
       if (!machine) return null;
       return (async () => {
         const starts = request.op === "start" || request.op === "launch" || request.op === "message";
+        if (starts && request.op !== "message") notUpdating(machine);
         if (starts) notMoving(taskId, machine);
         const bound = starts ? userStart(machine, taskId) : null;
         // A machine keeps no copy (ADR 0042): the task goes with the request, and a thread started is linked here.
@@ -1387,15 +1394,17 @@ export function createRemoteWork(deps: {
         return answer;
       })();
     },
-    t3Before: (machine, request) =>
-      askNow(
+    t3Before: async (machine, request) => {
+      notUpdating(machine);
+      return askNow(
         machine,
         "launchHandOver",
         "start a T3 Code thread for a task it doesn't hold yet",
         FLEET_T3_PATH,
         { ...request, ...folderTarget(services().projects.get(request.projectId), machine.id) },
         `${machine.name} can't be reached`,
-      ),
+      );
+    },
     t3Catalog: async (machine) =>
       T3ModelCatalog.parse(
         await askNow(
@@ -1411,6 +1420,7 @@ export function createRemoteWork(deps: {
       const machine = holderOf(taskId);
       if (!machine) return null;
       return (async () => {
+        notUpdating(machine);
         notMoving(taskId, machine);
         const bound = userStart(machine, taskId);
         const carried = await carriedToStart(machine, taskId);
@@ -1458,6 +1468,7 @@ export function createRemoteWork(deps: {
         );
       }
       // Reopening resumes an ended session: a start like any other the user asks for.
+      notUpdating(machine);
       notMoving(taskId, machine);
       const bound = userStart(machine, taskId);
       const carried = await carriedOf(machine, taskId);

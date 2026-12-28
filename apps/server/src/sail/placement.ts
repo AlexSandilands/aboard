@@ -176,6 +176,18 @@ export function cloudPlacement(
     return deps.workMachine({ automation: automation.key, projectId: candidate.projectId }, automation.needsAgent)
       .machine;
   };
+  /**
+   * Whether the run would start something on a machine that holds its task and starts nothing new now, as Cortex waits to
+   * update itself (ADR 0057). Every other run's machine is asked where it is chosen (`waitFor`).
+   */
+  const waitsForUpdate = (candidate: Candidate, automation: Automation): boolean => {
+    const s = deps.services();
+    const starts =
+      HANDS_OVER.has(automation.key) ||
+      (!candidate.startsNoAgent && (automation.needsAgent || customOf(s, automation.key) !== null));
+    const holder = starts && candidate.taskId ? s.holds.get(candidate.taskId) : null;
+    return holder !== null && s.fleet.heldForUpdate(holder.machineId);
+  };
   // owns and sendsTo are asked one after the other of the same candidate, with nothing in between: the pick is made
   // once, so the run goes where owns found room.
   const resolved = new WeakMap<Candidate, RunMachine | null | undefined>();
@@ -208,6 +220,7 @@ export function cloudPlacement(
     looksAt: () => true,
     owns(candidate, automation) {
       if (candidate.taskId && deps.handingOver?.(candidate.taskId)) return false;
+      if (waitsForUpdate(candidate, automation)) return false;
       if (HANDS_OVER.has(automation.key)) {
         if (candidate.taskId == null) return false;
         // Started from here though on a machine already: the run goes to it, carrying the task (ADR 0042).

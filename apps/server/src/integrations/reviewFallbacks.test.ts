@@ -130,6 +130,20 @@ describe("review fallbacks", () => {
     expect(jobs).toHaveLength(1);
   });
 
+  it("starts no board review on a machine that Cortex's update holds back, and does once it is let go", async () => {
+    const { s, task, fallbacks, advance, round, jobs } = setup({ headless: true });
+    const held = vi.spyOn(s.fleet, "heldForUpdate").mockReturnValue(true);
+    s.tasks.move(task.id, { status: "review" }, "user");
+    advance(PAST_AGENT_GRACE);
+    await fallbacks.tick();
+    expect(jobs).toHaveLength(0);
+    expect(round()?.status).toBe("pending");
+    held.mockReturnValue(false);
+    await fallbacks.tick();
+    await fallbacks.idle();
+    expect(jobs).toHaveLength(1);
+  });
+
   it("nudges the T3 thread at once when the user moved the card, then reviews headless if it stays quiet", async () => {
     const { s, task, machine, fallbacks, advance, round, sent, jobs } = setup({
       headless: true,

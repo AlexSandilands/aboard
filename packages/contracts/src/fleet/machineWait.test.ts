@@ -28,6 +28,11 @@ describe("why a machine can't take a task now", () => {
     expect(reasonOf({ takesWork: "picked" })).toBeNull();
   });
 
+  it("says that Cortex is about to update last, as whatever else is missing is there after it too", () => {
+    expect(reasonOf({ heldForUpdate: true })).toBe("updating");
+    expect(reasonOf({ heldForUpdate: true, projectsSetUp: [] })).toBe("not-set-up");
+  });
+
   it("names what is missing, its connection first", () => {
     const out = { logins: [{ name: "claude" as const, state: "logged-out" as const, detail: null }] };
     expect(reasonOf({ connection: "unreachable", ...out, projectsSetUp: [] })).toBe("offline");

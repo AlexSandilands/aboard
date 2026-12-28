@@ -64,6 +64,7 @@ export const WORK_WAIT_REASONS = [
   "signed-out",
   "t3",
   "no-provider",
+  "updating",
 ] as const satisfies readonly (
   | "no-machine"
   | "no-repository"

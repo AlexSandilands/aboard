@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { createRepos } from "../db/repos/index.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { reviewPrs } from "./automations/reviewPrs.ts";
 import { cloudPlacement } from "./placement.ts";
@@ -47,5 +48,32 @@ describe("Review PRs on a cloud server", () => {
     expect(placement.owns(theirs, reviewPrs)).toBe(true);
     expect(placement.sendsTo?.(theirs, reviewPrs)).toEqual(ENGINE);
     expect(sent).toEqual([reviewPrs.key]);
+  });
+});
+
+describe("a task on a machine that Cortex's update holds back", () => {
+  it("gets no run that starts something there, until the machine is let go", () => {
+    const h = createTestHarness();
+    const s = h.services;
+    const project = s.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const task = s.tasks.create({ projectId: project.id, title: "Ship it" });
+    const machine = s.fleet.add({
+      instanceId: "engine-1",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: "d" }],
+    });
+    createRepos(h.db).holds.insert({ taskId: task.id, machineId: machine.id, heldAt: new Date().toISOString() });
+    const placement = cloudPlacement(() => true, {
+      services: () => s,
+      workMachine: () => ({ machine: ENGINE, wait: null }),
+      taskWorkMachine: () => ({ machine: ENGINE, wait: null }),
+    });
+    const review: Candidate = { dedupeKey: "a", summary: "review", taskId: task.id };
+    const nothing: Candidate = { dedupeKey: "b", summary: "hand over", taskId: task.id, startsNoAgent: true };
+    const held = vi.spyOn(s.fleet, "heldForUpdate").mockImplementation((id) => id === machine.id);
+    expect(placement.owns(review, reviewPrs)).toBe(false);
+    expect(placement.owns(nothing, reviewPrs)).toBe(true);
+    held.mockReturnValue(false);
+    expect(placement.owns(review, reviewPrs)).toBe(true);
   });
 });
