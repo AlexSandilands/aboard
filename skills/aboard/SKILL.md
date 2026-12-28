@@ -26,7 +26,8 @@ What needs a computer (threads, local review rounds of a task that runs on no ma
 `update_step`'s `images`) answers `NEEDS_RUNNER` there: don't retry it, and don't link your own session or thread. Put
 a UI change's screenshots in the PR instead.
 
-While Cortex can't be reached, every call through the runner answers `UNAVAILABLE` and nothing is queued: keep working
+While Cortex restarts, a call through the runner waits up to 45 seconds for it, so a slow answer is no reason to call
+again. When Cortex stays away, every call answers `UNAVAILABLE` and nothing is queued: keep working
 on the code and try the call again later. One that says the answer was lost may have been made: read the task again
 before you repeat it.
 
