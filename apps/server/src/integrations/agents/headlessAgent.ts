@@ -44,14 +44,11 @@ export const READ_ONLY_TOOLS = [
 ];
 
 /**
- * What an isolated run may use, and the only built-in tools it has: no shell. Allow rules add up, so with one a global
- * `Bash` rule in the user's own settings (which stay, as some carry the login) would let a reviewer commit or push. Its
- * git history comes from the board's folder tools instead (`gitToolsLine`).
+ * What an isolated run may use, and the only built-in tools an isolated or untrusted run has: no shell. Allow rules add
+ * up, so with one a global `Bash` rule in the user's own settings (which stay, as some carry the login) would let the
+ * run commit, push or run any command. Its git history comes from the board's folder tools instead (`gitToolsLine`).
  */
 export const ISOLATED_TOOLS = ["Read", "Grep", "Glob"];
-
-/** The built-in tools a locked-down run has at all, so a global allow rule of the user's (WebFetch, say) finds no tool. */
-const UNTRUSTED_BUILTINS = "Read,Grep,Glob,Bash";
 
 /**
  * What every read-only agent is denied, whatever allows it: the edit tools, and git's `--output`, which makes `diff`,
@@ -111,19 +108,11 @@ export function pushDenyRules(defaultBranch: string | null): string[] {
 }
 
 /**
- * What an agent that reads untrusted text may use, instead of the read-only list. The file tools reach only the working
- * directory (a bare `Read` reaches any file the user can). git is limited to three exact commands: `git diff`, `show`
- * and `log` take any path, so they read any file (a path outside the work tree makes `diff` compare files) and write
- * any file (`--output=`). What it works on comes from the board's run tools (Orchestrate's `pr_diff`).
+ * What an agent that reads untrusted text may use, instead of the read-only list: the same file tools as an isolated
+ * run, reaching only the working directory (a bare `Read` reaches any file the user can). The rest of what it works on
+ * comes from the board's run tools (its folder's git history, Orchestrate's `pr_diff`).
  */
-const UNTRUSTED_TOOLS = [
-  "Read(./**)",
-  "Grep(./**)",
-  "Glob(./**)",
-  "Bash(git rev-parse HEAD)",
-  "Bash(git status --short)",
-  "Bash(git log --oneline -20)",
-];
+const UNTRUSTED_TOOLS = ISOLATED_TOOLS.map((tool) => `${tool}(./**)`);
 
 /** Tells an agent with no shell which of the board's folder tools (mcp/workspaceTools.ts) stands for which git command. */
 export const gitToolsLine = (toolName: (tool: string) => string): string =>
@@ -133,8 +122,10 @@ export const gitToolsLine = (toolName: (tool: string) => string): string =>
 const runToolName = (tool: string) => `mcp__${RUN_SERVER_NAME}__${tool}`;
 
 /**
- * The flags that hold an isolated Claude Code run to reading, whatever the user's settings allow: no shell, no edit
- * tools, only the run's MCP server, and none of the checkout's settings (its allow rules and hooks).
+ * The flags that hold an isolated or untrusted Claude Code run to reading, whatever the user's settings allow: no shell,
+ * no edit tools, only the run's MCP server, and none of the checkout's settings: a branch's .claude/settings.json could
+ * allow anything or run hooks, for anyone who can push to it. The user's own settings stay (some set up the login), so a
+ * global allow rule of theirs (Bash, WebFetch) must find no tool.
  */
 export function isolationArgs(runTools: AgentArgsInput["runTools"] | null): string[] {
   return [
@@ -192,8 +183,9 @@ export interface AgentArgsInput {
   ephemeral?: boolean;
   /**
    * The agent reads text anyone can write, so a prompt injection could try to steal or misuse what it can reach: it
-   * gets no MCP servers (the board's included), no settings from the checkout, only exact git commands, and file tools
-   * that reach only its own worktree. Read-only agents only.
+   * gets no MCP servers but its run tools (not the board's own), no settings from the checkout, and on Claude Code and
+   * Antigravity no shell and file tools that reach only its own worktree. Codex keeps a shell in its read-only sandbox,
+   * which reads any file (its `untrusted` grade is relaxed). Read-only agents only.
    */
   untrusted?: boolean;
   /**
@@ -315,25 +307,12 @@ export function agentArgs(input: AgentArgsInput): string[] {
     // The user's other entries for a board: a rule naming the server alone takes away all of its tools.
     ...(input.ownMcp?.hidden ?? []).map((name) => `mcp__${mcpServerKey(name)}`),
     ...(input.readDirs?.length ? ["--add-dir", ...input.readDirs] : []),
-    // No MCP servers, and none of the settings the checkout carries: a branch's .claude/settings.json could allow
-    // anything or run hooks, for anyone who can push to it. The user's own settings stay (some set up the login), so
-    // only the built-in tools it needs are available: a global allow rule for WebFetch or the like finds no tool.
-    // With run tools, those are the only MCP servers it gets.
-    ...(isolated
+    ...(isolated || lockedDown
       ? isolationArgs(runTools)
-      : lockedDown
-        ? [
-            "--strict-mcp-config",
-            ...(mcpConfigs.length > 0 ? ["--mcp-config", ...mcpConfigs] : []),
-            "--setting-sources",
-            "user",
-            "--tools",
-            UNTRUSTED_BUILTINS,
-          ]
-        : // Any other run keeps the user's servers and gets the run's on top.
-          mcpConfigs.length > 0
-          ? ["--mcp-config", ...mcpConfigs]
-          : []),
+      : // Any other run keeps the user's servers and gets the run's on top.
+        mcpConfigs.length > 0
+        ? ["--mcp-config", ...mcpConfigs]
+        : []),
     ...(input.budgetUsd === undefined ? [] : ["--max-budget-usd", String(input.budgetUsd)]),
     "--session-id",
     input.sessionId,
@@ -483,11 +462,11 @@ export interface HeadlessDriver {
   run?(job: DriverRunJob): Promise<AgentOutcome>;
   /**
    * Tools the board serves in place of the CLI's own: the run's folder (`workspace`: listing, searching, git history,
-   * for a read-only run that gets no shell; `isolated` where only those runs get none) and its answer (`result`: the
-   * result tool, for a run with an output schema on a CLI that takes none). The executor mints them with the run's
-   * tools.
+   * for a read-only run that gets no shell; `held-apart` where only the isolated and untrusted ones get none) and its
+   * answer (`result`: the result tool, for a run with an output schema on a CLI that takes none). The executor mints
+   * them with the run's tools.
    */
-  serves?: { workspace: boolean | "isolated"; result: boolean };
+  serves?: { workspace: boolean | "held-apart"; result: boolean };
 }
 
 /** A one-shot CLI driver whose argv and stdout parser are always present. */
@@ -504,7 +483,7 @@ export const claudeDriver: ArgvHeadlessDriver = {
   capabilities: HEADLESS_CAPABILITIES["claude-code"],
   args: agentArgs,
   parse: (stdout, outputSchema) => parseAgentOutput(stdout, Boolean(outputSchema)),
-  serves: { workspace: "isolated", result: false },
+  serves: { workspace: "held-apart", result: false },
   otherBoards: async ({ userHome, cwd, url }) => otherBoardNames(await claudeMcpEntries(userHome, cwd), url),
 };
 
