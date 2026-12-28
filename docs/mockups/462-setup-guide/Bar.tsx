@@ -19,6 +19,7 @@ const someSkipped = (): Partial<Mock> => ({
 });
 
 const JUMPS: Record<string, { label: string; to: () => Partial<Mock> }> = {
+  board: { label: "The board, nothing set up", to: () => ({ guide: null }) },
   settings: { label: "Settings, nothing set up", to: () => ({ guide: null, settings: "general" }) },
   skipped: {
     label: "Settings, some skipped",
@@ -108,7 +109,6 @@ export function Bar() {
         {fact("agents", "Agents", "found", "none")}
         {fact("t3", "T3 Code", "running", "no")}
         {fact("gh", "gh", "signed in", "signed out")}
-        {fact("oldBoards", "Old backup", "yes", "no")}
       </div>
     </div>
   );

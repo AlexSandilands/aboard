@@ -3,15 +3,16 @@ import { ArrowRightIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { CommandSnippet, SettingsGroup, SettingsRow, StatusDot } from "~/components/settings/shell/settingsLayout";
 import { Button } from "~/components/ui/button";
-import { repositoryOf } from "./boards";
+import { repositoryOf } from "./projects";
 import { type Mock, openStep, setMock, stepsOf, useMock } from "./state";
 import { AGENTS, STEPS } from "./steps";
 
 /** What to paste first. Only Hands-off starts work, so only there is a flag any use. */
 const starts = ({ autos }: Mock) => autos.includes("Start planned tasks");
 
-/** A first project without git: Sail works in the folder itself, one task at a time, and there is no pull request. */
-const plain = ({ projects: [first] }: Mock) => first !== undefined && !repositoryOf(first);
+/** Without git, Sail works in the folder itself, one task at a time, and there is no pull request. */
+const withoutGit = ({ projects }: Mock) => projects.filter((project) => !repositoryOf(project));
+const plain = (mock: Mock) => mock.projects.length > 0 && withoutGit(mock).length === mock.projects.length;
 
 export const firstPrompt = (mock: Mock) =>
   mock.path !== "sail"
@@ -22,8 +23,12 @@ export const firstPrompt = (mock: Mock) =>
 
 export function End() {
   const mock = useMock();
-  const { path, marks, connected: agents, atOnce, projects, paused, boards, autos } = mock;
-  const project = projects[0];
+  const { path, marks, connected: agents, atOnce, projects, autos } = mock;
+  // The one to start in: with a repository, as that shows all there is.
+  const project = projects.find(repositoryOf) ?? projects[0];
+  const several = projects.length > 1;
+  const place = several ? `a project, such as ${project}` : project;
+  const [folder] = withoutGit(mock);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   const skipped = stepsOf(mock).filter((id) => marks[id] !== "done");
@@ -42,10 +47,10 @@ export function End() {
         </h2>
         <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground">
           {!connected
-            ? `${boards.length > 0 ? "None can see the board yet." : "The board stays empty until one can see it."} Once it can, paste this to it:`
+            ? "The board stays empty until one can see it. Once it can, paste this to it:"
             : path === "sail"
-            ? `Now start your first task. Paste this to ${agent}${project ? ` in ${project}` : ""}:`
-            : `Now give the board its first task. Paste this to ${agent} in ${project ?? "any project"}:`}
+            ? `Now start your first task. Paste this to ${agent}${place ? ` in ${place}` : ""}:`
+            : `Now give the board its first task. Paste this to ${agent} in ${place ?? "any project"}:`}
         </p>
         <div className="mt-4 space-y-5">
           <CommandSnippet command={firstPrompt(mock)} wrap />
@@ -54,31 +59,13 @@ export function End() {
               <>
                 <Next>The task appears on the board, with its plan.</Next>
                 <Next>
-                  {paused && autos.length > 0 ? (
-                    <>
-                      Sail is paused while you look over the boards that came back.{" "}
-                      <button
-                        type="button"
-                        className="cursor-pointer rounded-sm text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        onClick={() => setMock({ paused: false })}
-                      >
-                        Resume it
-                      </button>
-                      {!project
-                        ? " once you've added a project."
-                        : starts(mock)
-                          ? plain(mock)
-                            ? `, and it does one task at a time in ${project}.`
-                            : `, and up to ${atOnce} ${atOnce === 1 ? "agent works" : "agents work"} at once.`
-                          : "."}
-                    </>
-                  ) : starts(mock) ? (
-                    project ? (
-                      plain(mock)
-                        ? `Sail starts it within a minute. It does one task at a time in ${project}, as that has no git repository.`
-                        : `Sail starts it within a minute. It has up to ${atOnce} ${atOnce === 1 ? "agent" : "agents"} going at once.`
-                    ) : (
+                  {starts(mock) ? (
+                    !project ? (
                       "Sail starts it once you've added its project."
+                    ) : plain(mock) ? (
+                      `Sail starts it within a minute. It does one task at a time in ${project}, as that has no git repository.`
+                    ) : (
+                      `Sail starts it within a minute. It has up to ${atOnce} ${atOnce === 1 ? "agent" : "agents"} going at once${folder ? `, but only one in ${folder}, as that has no git repository` : ""}.`
                     )
                   ) : autos.includes("Review PRs") && !plain(mock) ? (
                     `Your agent does the work, and Sail reviews its pull request${autos.includes("Fix PRs") ? " and fixes what it finds" : ""}.`
@@ -89,7 +76,7 @@ export function End() {
               </>
             ) : (
               <>
-                <Next>The task appears on the board by itself, in {project ? `${project}'s lane` : "a lane for that project"}.</Next>
+                <Next>The task appears on the board by itself, in {several ? "its project's lane" : project ? `${project}'s lane` : "a lane for that project"}.</Next>
                 <Next>Its steps tick off as the agent works.</Next>
               </>
             )}

@@ -27,8 +27,6 @@ export interface Facts {
   agents: boolean;
   t3: boolean;
   gh: boolean;
-  /** Whether the backup repository already has boards in it. */
-  oldBoards: boolean;
 }
 
 export interface Mock {
@@ -42,6 +40,9 @@ export interface Mock {
   /** Where a step opened on its own goes back to, the last one first to return to. */
   back: Array<"settings" | Place>;
   settings: PageId | null;
+  /** What Get it was pressed for, and the agents that then turned up. */
+  getting: Array<AgentId | "t3-code">;
+  got: AgentId[];
   /** Agents ticked, and those that are connected: a tick writes nothing by itself. */
   picked: Record<AgentId, boolean>;
   connected: Record<AgentId, boolean>;
@@ -51,36 +52,31 @@ export interface Mock {
   set: "hands_off" | "assist";
   /** The automations that are on. */
   autos: string[];
-  /** Bringing boards back pauses Sail, as in the app. */
-  paused: boolean;
   atOnce: number;
   repository: string;
-  /** Boards brought back, the open one, and whether the empty board of a new install is still there. */
-  boards: string[];
-  openBoard: string;
-  starter: boolean;
+  /** Whether the board's own Set up button was sent away. */
+  dismissed: boolean;
 }
 
 const FIRST: Mock = {
-  facts: { agents: true, t3: true, gh: false, oldBoards: false },
+  facts: { agents: true, t3: true, gh: false },
   path: null,
   marks: {},
   quiet: {},
   guide: { at: "choose" },
   back: [],
   settings: null,
+  getting: [],
+  got: [],
   picked: { "claude-code": true, codex: true, antigravity: false },
   connected: { "claude-code": false, codex: false, antigravity: false },
   t3Connected: false,
   projects: [],
   set: "hands_off",
   autos: [],
-  paused: false,
   atOnce: 5,
   repository: "",
-  boards: [],
-  openBoard: "Main",
-  starter: true,
+  dismissed: false,
 };
 
 export const useMock = create<Mock>(() => FIRST);
@@ -95,6 +91,9 @@ export function stepsOf({ path, facts, marks }: Pick<Mock, "path" | "facts" | "m
 /** What Settings marks: the chosen path's steps that aren't done, less the ones the user silenced. The board works
  * without a backup, so the guide has no step for it and only the mark reminds of it. */
 export const missing = (m: Mock): StepId[] => [...stepsOf(m), "backup" as const].filter((id) => m.marks[id] !== "done" && !m.quiet[id]);
+
+/** The board suggests the guide while two or more of its steps are left: one thing missing is what the dots are for. */
+export const suggestsSetup = (m: Mock) => !m.dismissed && missing(m).filter((id) => id !== "backup").length >= 2;
 
 export const PAGE_OF: Record<StepId, PageId> = {
   agents: "providers",
@@ -153,10 +152,33 @@ export function openGuide(at?: Place) {
   set({ guide: { at: place }, back: [] });
 }
 
+/** The agents on this computer. */
+export const foundAgents = ({ facts, got }: Pick<Mock, "facts" | "got">): AgentId[] => [
+  ...(facts.agents ? (["claude-code", "codex"] as const) : []),
+  ...got,
+];
+
+/** Finds what Get it was pressed for, as if it had been installed; with nothing pressed, the usual two. */
+export function lookAgain() {
+  const m = get();
+  const agents = m.getting.filter((id) => id !== "t3-code");
+  const t3 = m.facts.t3 || m.getting.includes("t3-code");
+  set({
+    facts: { ...m.facts, t3, agents: m.facts.agents || m.getting.length === 0 },
+    getting: [],
+    got: [...m.got, ...agents],
+    picked: { ...m.picked, ...Object.fromEntries(agents.map((id) => [id, true])) },
+  });
+}
+
 /** Connects the ticked agents, or takes one out again: its address and skills go. */
 export function connectPicked() {
   const m = get();
-  set({ connected: { ...m.picked }, marks: { ...m.marks, agents: "done" } });
+  const now = foundAgents(m).filter((id) => m.picked[id]);
+  set({
+    connected: { ...m.connected, ...Object.fromEntries(now.map((id) => [id, true])) },
+    marks: { ...m.marks, agents: "done" },
+  });
 }
 export function disconnect(id: AgentId) {
   const m = get();
@@ -169,18 +191,6 @@ export function disconnect(id: AgentId) {
 export function setAutos(autos: string[]) {
   const { sail: _sail, ...rest } = get().marks;
   set({ autos, marks: autos.length > 0 ? { ...rest, sail: "done" } : rest });
-}
-
-/** Whether the first board is untouched, so boards that come back replace it, its settings and its automations. */
-export const makesWay = ({ starter, projects }: Mock) => starter && projects.length === 0;
-
-/** As the app does it. The made-up boards had Sail on, with `autos`, so it is always paused once they are here. */
-export function bringBack(boards: string[], autos: string[]) {
-  const m = get();
-  const replaced: Partial<Mock> = makesWay(m)
-    ? { starter: false, openBoard: boards[0] ?? m.openBoard, autos, set: "hands_off", marks: { ...m.marks, sail: "done" } }
-    : {};
-  set({ boards: [...m.boards, ...boards], paused: true, ...replaced });
 }
 
 export const setMock = set;

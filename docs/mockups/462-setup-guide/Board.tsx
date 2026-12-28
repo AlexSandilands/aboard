@@ -4,12 +4,11 @@ import {
   ArrowUpDownIcon,
   BarChart3Icon,
   BellIcon,
-  CheckIcon,
   ChevronRightIcon,
   ChevronsDownUpIcon,
-  ChevronsUpDownIcon,
   FolderPlusIcon,
   InboxIcon,
+  ListChecksIcon,
   ListFilterIcon,
   MoonIcon,
   PanelLeftIcon,
@@ -18,21 +17,21 @@ import {
   SettingsIcon,
   SquarePenIcon,
   SunIcon,
+  XIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { BoardDot } from "~/components/boards/BoardDot";
 import { ProjectMonogram } from "~/components/project/ProjectMonogram";
 import { SailIcon } from "~/components/sail/SailIcon";
 import { CopyButton } from "~/components/settings/shell/settingsLayout";
 import { SidebarStageBackdrop } from "~/components/SidebarStageBackdrop";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
-import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
-import { lanesOf, OLD_BOARDS, STARTER } from "./boards";
+import { lanesOf } from "./projects";
 import { firstPrompt } from "./End";
-import { missing, type Mock, openGuide, setMock, useMock } from "./state";
+import { missing, type Mock, openGuide, setMock, suggestsSetup, useMock } from "./state";
+import { STEPS } from "./steps";
 
 /** The app's own (BoardLane.tsx), copied as importing it brings the whole board along. */
 const BOARD_GRID_CLASS_NAME =
@@ -41,9 +40,8 @@ const BOARD_GRID_CLASS_NAME =
 export function Board() {
   const mock = useMock();
   const { resolvedTheme, setTheme } = useTheme();
-  const lanes = lanesOf(mock);
-  const total = (column: number) => lanes.reduce((sum, { counts }) => sum + (counts[column] ?? 0), 0);
-  const sailing = mock.marks.sail === "done" && !mock.paused;
+  const lanes = lanesOf(mock.projects);
+  const sailing = mock.marks.sail === "done";
   return (
     <div className="flex h-full">
       <aside className="flex w-64 shrink-0 flex-col border-e bg-sidebar surface-grain text-sidebar-foreground max-md:hidden">
@@ -71,7 +69,7 @@ export function Board() {
         </div>
         <div className="flex-1 px-(--sidebar-content-inset)">
           <h2 className="px-2 pb-1 text-xs font-medium text-sidebar-muted-foreground/80">Projects</h2>
-          {lanes.map(({ name }) => (
+          {lanes.map((name) => (
             <div
               key={name}
               className="flex h-8 items-center gap-2 rounded-md px-2.5 text-sm font-medium text-sidebar-muted-foreground"
@@ -95,10 +93,9 @@ export function Board() {
       </aside>
       <main className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-(--workspace-topbar-height) shrink-0 items-center gap-1.5 ps-(--workspace-gutter-start) pe-(--workspace-gutter-end)">
-          <h1 className="text-sm font-medium">
-            <Boards mock={mock} />
-          </h1>
+          <h1 className="text-sm font-medium">Board</h1>
           <span className="flex-1" />
+          {suggestsSetup(mock) ? <SetUp mock={mock} /> : null}
           <Quiet label="New general task">
             <InboxIcon />
           </Quiet>
@@ -125,10 +122,10 @@ export function Board() {
         <div className="min-h-0 flex-1 overflow-auto bg-background surface-grain bg-local">
           <div className="min-w-min">
             <div className={cn(BOARD_GRID_CLASS_NAME, "h-9 items-center border-b border-border/65")}>
-              {TASK_STATUSES.map(({ value, label }, column) => (
+              {TASK_STATUSES.map(({ value, label }) => (
                 <div key={value} className="flex items-center gap-2 px-1 text-xs font-medium text-muted-foreground">
                   {label}
-                  <span className="text-muted-foreground/60 tabular-nums">{total(column)}</span>
+                  <span className="text-muted-foreground/60 tabular-nums">0</span>
                   <span className="ms-auto flex gap-2 opacity-70 [&_svg]:size-3.5">
                     <ArrowUpDownIcon />
                     <ChevronsDownUpIcon />
@@ -136,13 +133,13 @@ export function Board() {
                 </div>
               ))}
             </div>
-            {lanes.map(({ name, counts, cards }) => (
+            {lanes.map((name) => (
               <section key={name} aria-label={name} className="border-b border-border/40 pt-1.5 pb-3">
                 <header className="sticky left-0 flex h-8 w-fit items-center gap-1.5 ps-(--workspace-gutter-start) pe-2">
                   <ChevronRightIcon className="size-3.5 rotate-90 text-muted-foreground" />
                   <Icon name={name} />
                   <h2 className="text-sm font-medium text-foreground/90">{name}</h2>
-                  <span className="ms-1 text-2xs text-muted-foreground/70 tabular-nums">{counts.join(" · ")}</span>
+                  <span className="ms-1 text-2xs text-muted-foreground/70 tabular-nums">0 · 0 · 0 · 0 · 0</span>
                   <span
                     className={cn(
                       "ms-1 inline-flex h-5 items-center gap-1 rounded-full border px-2 text-2xs [&_svg]:size-3",
@@ -155,30 +152,16 @@ export function Board() {
                     Sail
                   </span>
                 </header>
-                <div className={cn(BOARD_GRID_CLASS_NAME, "mt-1")}>
-                  {TASK_STATUSES.map(({ value }, column) => (
-                    <div key={value} className="space-y-2">
-                      {cards
-                        .filter((card) => card.column === column)
-                        .map(({ number, title }) => (
-                          <div key={number} className="rounded-lg border border-border/60 bg-card px-3 py-2.5 shadow-xs/5">
-                            <span className="text-2xs text-muted-foreground tabular-nums">#{number}</span>
-                            <p className="text-sm text-foreground">{title}</p>
-                          </div>
-                        ))}
-                      {column === 0 ? (
-                        <span className="flex h-8 items-center gap-1 px-2 text-xs font-medium text-muted-foreground">
-                          <PlusIcon className="size-3.5" />
-                          Add task
-                        </span>
-                      ) : null}
-                    </div>
-                  ))}
+                <div className="mt-1 ps-(--workspace-gutter-start)">
+                  <span className="flex h-8 items-center gap-1 px-2 text-xs font-medium text-muted-foreground">
+                    <PlusIcon className="size-3.5" />
+                    Add task
+                  </span>
                 </div>
               </section>
             ))}
           </div>
-          {mock.guide || lanes.some(({ cards }) => cards.length > 0) ? null : <Empty />}
+          {mock.guide ? null : <Empty />}
         </div>
       </main>
     </div>
@@ -212,40 +195,38 @@ function Empty() {
   );
 }
 
-/** The app's switcher (BoardSwitcher.tsx): just "Board" while there is one. */
-function Boards({ mock: { boards, starter, openBoard } }: { mock: Mock }) {
-  const all = [...(starter ? [{ name: STARTER, color: 280 }] : []), ...OLD_BOARDS.filter(({ name }) => boards.includes(name))];
-  const open = all.find(({ name }) => name === openBoard);
-  if (all.length < 2 || !open) return "Board";
+/** The board's own word that much is missing, for someone who closed the guide or never saw it. The X is for good. */
+function SetUp({ mock }: { mock: Mock }) {
+  const left = missing(mock).filter((id) => id !== "backup");
   return (
-    <Menu>
-      <MenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={`Board: ${open.name}. Switch to another`}
-            className="-ms-2 px-[calc(--spacing(2)-1px)] text-sm"
-          />
-        }
+    <span className="me-1 inline-flex h-7 shrink-0 items-center rounded-md border border-primary/30 bg-primary/8 pe-0.5 text-xs font-medium">
+      <button
+        type="button"
+        title={`Not set up yet: ${left.map((id) => STEPS[id].name).join(", ")}`}
+        onClick={() => openGuide()}
+        className="flex h-full cursor-pointer items-center gap-1.5 rounded-md ps-2 pe-1.5 text-foreground/90 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <BoardDot color={open.color} />
-        {open.name}
-        <ChevronsUpDownIcon className="size-3.5!" />
-      </MenuTrigger>
-      <MenuPopup align="start" className="w-64">
-        <MenuGroup>
-          <MenuGroupLabel>Boards</MenuGroupLabel>
-          {all.map(({ name, color }) => (
-            <MenuItem key={name} onClick={() => setMock({ openBoard: name })}>
-              <BoardDot color={color} />
-              <span className="min-w-0 flex-1 truncate">{name}</span>
-              {name === openBoard ? <CheckIcon className="size-3.5!" /> : null}
-            </MenuItem>
-          ))}
-        </MenuGroup>
-      </MenuPopup>
-    </Menu>
+        <ListChecksIcon aria-hidden className="size-3.5 text-primary" />
+        {mock.path === null ? (
+          "Set up"
+        ) : (
+          <>
+            {/* The longer words would push Settings off a narrow phone. */}
+            <span className="sm:hidden">Set up</span>
+            <span className="max-sm:hidden">Finish setup</span>
+          </>
+        )}
+      </button>
+      <Button
+        variant="ghost-muted"
+        size="icon-micro"
+        aria-label="Dismiss. The guide stays in Settings"
+        title="Dismiss. The guide stays in Settings"
+        onClick={() => setMock({ dismissed: true })}
+      >
+        <XIcon />
+      </Button>
+    </span>
   );
 }
 

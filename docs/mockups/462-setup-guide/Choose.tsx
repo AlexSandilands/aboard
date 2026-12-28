@@ -4,9 +4,7 @@ import type { ReactNode } from "react";
 import { SailIcon } from "~/components/sail/SailIcon";
 import { ProviderIcon } from "~/components/settings/agents/ProviderIcon";
 import { cn } from "~/lib/utils";
-import { Button } from "~/components/ui/button";
-import { goneBoards } from "./boards";
-import { choose, makesWay, openStep, type Path, stepsOf, useMock } from "./state";
+import { choose, type Path, stepsOf, useMock } from "./state";
 
 export function Choose() {
   const mock = useMock();
@@ -47,22 +45,6 @@ export function Choose() {
           Plan a task and flag it. Sail, the board's own automation, starts an agent on it, then has its pull request
           reviewed and fixed.
         </Card>
-      </div>
-      {/* Asked here as well as on Backups: once a project is added, the empty first board no longer makes way. */}
-      <div className="mt-4 flex min-h-8 items-center gap-2 text-sm text-muted-foreground">
-        {mock.boards.length > 0 ? (
-          <>
-            <CheckIcon aria-hidden className="size-4 text-success" />
-            {mock.boards.join(" and ")} {mock.boards.length === 1 ? "is" : "are"} back, and backed up every hour.
-          </>
-        ) : makesWay(mock) && (mock.marks.backup !== "done" || goneBoards(mock).length > 0) ? (
-          <>
-            Had a board before?
-            <Button size="sm" variant="outline" onClick={() => openStep("backup", "choose")}>
-              Bring it back
-            </Button>
-          </>
-        ) : null}
       </div>
     </div>
   );

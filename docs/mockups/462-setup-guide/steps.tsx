@@ -13,7 +13,6 @@ import { ProviderIcon } from "~/components/settings/agents/ProviderIcon";
 import {
   CommandSnippet,
   SettingsGroup,
-  SettingsNote,
   SettingsRow,
   StatusDot,
   type StatusTone,
@@ -26,13 +25,13 @@ import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 import { Frame } from "./Frame";
-import { boardOf, FOLDERS, goneBoards } from "./boards";
+import { FOLDERS } from "./projects";
 import {
   type AgentId,
-  bringBack,
   connectPicked,
+  foundAgents,
   goOn,
-  makesWay,
+  lookAgain,
   type Mock,
   openStep,
   setAutos,
@@ -71,48 +70,47 @@ function useWait() {
 export const AGENTS: Array<{ id: AgentId; name: string; version: string; config: string; skills: string }> = [
   { id: "claude-code", name: "Claude Code", version: "2.1.346", config: "~/.claude.json", skills: "~/.claude/skills" },
   { id: "codex", name: "Codex", version: "0.151.0", config: "~/.codex/config.toml", skills: "~/.codex/skills" },
+  {
+    id: "antigravity",
+    name: "Antigravity",
+    version: "1.5.24",
+    config: "~/.gemini/config/mcp_config.json",
+    skills: "~/.gemini/config/skills",
+  },
 ];
 
+/** Every agent the board works with, on this computer or not, so it also says what there is. */
 function AgentsStep() {
-  const { facts, picked, connected, t3Connected, path } = useMock();
+  const mock = useMock();
+  const { picked, connected } = mock;
   const { busy, wait } = useWait();
+  const found = foundAgents(mock);
   const done = AGENTS.some(({ id }) => connected[id]);
   // Ticked and not connected yet: what the button would write for, now or later.
-  const chosen = AGENTS.filter(({ id }) => picked[id] && !connected[id]);
-  if (!facts.agents) {
-    return (
-      <Frame
-        id="agents"
-        title="Connect your agents"
-        line="No agent was found on this computer."
-        primary={{
-          label: "Look again",
-          busy,
-          onClick: () => wait(() => setMock((m) => ({ facts: { ...m.facts, agents: true } }))),
-        }}
-      >
-        <SettingsGroup>
-          <SettingsNote>
-            Install Claude Code, Codex or Antigravity and sign in to it. Then look again.
-          </SettingsNote>
-        </SettingsGroup>
-      </Frame>
-    );
-  }
+  const chosen = AGENTS.filter(({ id }) => found.includes(id) && picked[id] && !connected[id]);
   return (
     <Frame
       id="agents"
       title="Connect your agents"
-      line="They were found on this computer. Once connected, they can read and update your tasks."
+      line={
+        found.length > 0
+          ? "Once connected, they can read and update your tasks. One is enough to start."
+          : "None of these is on this computer yet. Install one and sign in to it, then look again."
+      }
       primary={
-        done && chosen.length === 0
-          ? { label: "Continue", onClick: () => goOn("agents", "done") }
-          : {
-              label: chosen.length === 1 ? `Connect ${chosen[0]?.name}` : `Connect ${chosen.length || ""} agents`,
-              disabled: chosen.length === 0,
-              busy,
-              onClick: () => wait(connectPicked, 1300),
-            }
+        found.length === 0
+          ? { label: "Look again", busy, onClick: () => wait(lookAgain) }
+          : done && chosen.length === 0
+            ? { label: "Continue", onClick: () => goOn("agents", "done") }
+            : {
+                label:
+                  chosen.length === 0
+                    ? "Connect agents"
+                    : `Connect ${chosen.length === 1 ? chosen[0]?.name : `${chosen.length} agents`}`,
+                disabled: chosen.length === 0,
+                busy,
+                onClick: () => wait(connectPicked, 1300),
+              }
       }
     >
       <SettingsGroup>
@@ -126,14 +124,18 @@ function AgentsStep() {
               </span>
             }
             status={
-              connected[id] ? (
+              !found.includes(id) ? (
+                <Status tone="muted">Not installed</Status>
+              ) : connected[id] ? (
                 <Status tone="success">Connected to the board</Status>
               ) : (
                 <Status tone="muted">{`Signed in · v${version}`}</Status>
               )
             }
             control={
-              connected[id] ? (
+              !found.includes(id) ? (
+                <GetIt id={id} name={name} />
+              ) : connected[id] ? (
                 <CheckIcon aria-hidden className="size-4 text-success" />
               ) : (
                 <Switch
@@ -163,8 +165,29 @@ function AgentsStep() {
           </p>
         </section>
       )}
-      {facts.t3 && done ? <T3Row connected={t3Connected} sail={path === "sail"} /> : null}
+      <T3Row />
     </Frame>
+  );
+}
+
+/** Its download page, then a look for it once the user is back. */
+export function GetIt({ id, name }: { id: AgentId | "t3-code"; name: string }) {
+  const pressed = useMock((m) => m.getting.includes(id));
+  const { busy, wait } = useWait();
+  return pressed ? (
+    <Button size="sm" variant="outline" busy={busy} aria-label={`Look for ${name} again`} onClick={() => wait(lookAgain)}>
+      Look again
+    </Button>
+  ) : (
+    <Button
+      size="sm"
+      variant="outline"
+      aria-label={`Get ${name}`}
+      onClick={() => setMock((m) => ({ getting: [...m.getting, id] }))}
+    >
+      Get it
+      <ExternalLinkIcon />
+    </Button>
   );
 }
 
@@ -175,8 +198,9 @@ const Written = ({ path, children }: { path: string; children: ReactNode }) => (
   </span>
 );
 
-/** Only where T3 Code runs on this computer. Nothing waits for it. */
-function T3Row({ connected, sail }: { connected: boolean; sail: boolean }) {
+/** The one provider that isn't an agent itself: it runs them. Nothing waits for it. */
+function T3Row() {
+  const { facts, t3Connected: connected, path } = useMock();
   const [link, setLink] = useState("");
   const connect = () => link.trim() && setMock({ t3Connected: true });
   return (
@@ -189,7 +213,7 @@ function T3Row({ connected, sail }: { connected: boolean; sail: boolean }) {
             <span className="text-xs font-normal text-muted-foreground">Optional</span>
           </span>
         }
-        info={
+        info={!facts.t3 || connected ? undefined :
           <ol className="list-decimal space-y-1 ps-4">
             <li>In T3 Code, open Settings → Connections.</li>
             <li>Create a link that allows “Operate tasks”.</li>
@@ -198,13 +222,23 @@ function T3Row({ connected, sail }: { connected: boolean; sail: boolean }) {
         }
         infoLabel="How to get a pairing link"
         description={
-          sail
-            ? "It runs here too. Connect it and Sail's agents work in its threads, where you can watch them."
-            : "It runs here too. Connect it to start a thread from a task."
+          path === "sail"
+            ? "Runs your agents in threads. Sail's agents then work there, where you can watch them."
+            : "Runs your agents in threads, which you can then start from a task."
         }
-        status={connected ? <Status tone="success">Connected</Status> : undefined}
+        status={
+          !facts.t3 ? (
+            <Status tone="muted">Not installed</Status>
+          ) : connected ? (
+            <Status tone="success">Connected</Status>
+          ) : (
+            <Status tone="muted">Running</Status>
+          )
+        }
         control={
-          connected ? undefined : (
+          !facts.t3 ? (
+            <GetIt id="t3-code" name="T3 Code" />
+          ) : connected ? undefined : (
             <>
               <Input
                 size="sm"
@@ -266,38 +300,33 @@ function GithubStep() {
   );
 }
 
-// ---- Project (Settings › Projects, Add project)
+// ---- Projects (Settings › Projects, Add project)
 
 function ProjectStep() {
-  const mock = useMock();
-  const { path, projects, boards } = mock;
+  const { path, projects } = useMock();
   const sail = path === "sail";
-  // The projects that came back first, as their folders are what is asked for.
-  const back = FOLDERS.filter(({ name }) => boardOf(name, mock));
-  const folders = [...back, ...FOLDERS.filter((folder) => !back.includes(folder))];
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
   const { busy, wait } = useWait();
   return (
     <Frame
       id="project"
-      title={projects.length > 0 ? "Add a project" : boards.length > 0 ? "Give a project its folder" : "Add your first project"}
+      title={projects.length > 0 ? "Add projects" : "Add your projects"}
       line={
-        boards.length > 0 && projects.length === 0
-          ? `Your projects came back, but not their folders. Pick ${sail ? "one on this computer for Sail to work in" : "the one you're working on"}.`
-          : sail
-            ? "Pick its folder on this computer. In a git repository, each task gets a copy of its own and your files stay as they are."
-            : "Pick the folder you're working in. It gets a lane on the board, and its tasks show up there."
+        sail
+          ? "Pick their folders on this computer. In a git repository, each task gets a copy of its own and your files stay as they are."
+          : "Pick the folders you work in. Each gets a lane on the board, and its tasks show up there."
       }
       primary={
-        projects.length > 0 && picked === null
+        projects.length > 0 && picked.length === 0
           ? { label: "Continue", onClick: () => goOn("project", "done") }
           : {
-              label: picked ? `Add ${picked}` : "Add project",
-              disabled: !picked,
+              label: picked.length === 0 ? "Add projects" : `Add ${picked.length === 1 ? picked[0] : `${picked.length} projects`}`,
+              disabled: picked.length === 0,
               busy,
               onClick: () =>
                 wait(() => {
-                  if (picked) setMock({ projects: [...projects, picked] });
+                  const added = FOLDERS.map(({ name }) => name).filter((name) => picked.includes(name));
+                  setMock({ projects: [...projects, ...added] });
                   goOn("project", "done");
                 }, 600),
             }
@@ -309,35 +338,42 @@ function ProjectStep() {
           <Input id="mock-folders" size="sm" font="mono" defaultValue="~/code" aria-label="Look for folders in" />
         </label>
         <SettingsGroup className="overflow-hidden">
-          <div role="radiogroup" aria-label="Project folder" className="[&>*+*]:border-t [&>*+*]:border-border/50">
-            {folders.map(({ name, repository }) => {
-              const board = boardOf(name, mock);
+          <div role="group" aria-label="Project folders" className="[&>*+*]:border-t [&>*+*]:border-border/50">
+            {FOLDERS.map(({ name, repository }) => {
               const Icon = repository ? FolderGit2Icon : FolderIcon;
               const added = projects.includes(name);
+              const on = added || picked.includes(name);
               return (
                 <button
                   key={name}
                   type="button"
-                  role="radio"
-                  aria-checked={picked === name}
-                  disabled={added}
-                  onClick={() => setPicked(name)}
+                  role="checkbox"
+                  aria-checked={on}
+                  disabled={added || busy}
+                  onClick={() => setPicked(on ? picked.filter((one) => one !== name) : [...picked, name])}
                   className={cn(
                     "flex w-full items-center gap-3 px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-4",
                     !added ? "cursor-pointer hover:bg-muted/25" : "opacity-64",
-                    picked === name && "bg-accent/60",
+                    on && !added && "bg-accent/60",
                   )}
                 >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "flex size-4 shrink-0 items-center justify-center rounded border [&_svg]:size-3",
+                      on ? "border-primary bg-primary text-primary-foreground" : "border-input bg-background",
+                    )}
+                  >
+                    {on ? <CheckIcon /> : null}
+                  </span>
                   <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-foreground">{name}</span>
                     <span className="block text-xs text-muted-foreground">
                       {added ? "Added already" : (repository ?? "No git repository")}
                       {sail && !repository ? ". Sail works in the folder itself, one task at a time" : ""}
-                      {board && !added ? ` · On your ${board} board` : ""}
                     </span>
                   </span>
-                  {picked === name ? <CheckIcon aria-hidden className="size-4 shrink-0 text-primary" /> : null}
                 </button>
               );
             })}
@@ -447,12 +483,12 @@ function SailStep() {
 const MOST_AT_ONCE = 10;
 
 /** Agent controls' own row, here because it is easy to miss there. */
-export function AtOnceRow({ value }: { value: number }) {
+export function AtOnceRow({ value, description }: { value: number; description?: string }) {
   const save = (next: number) => setMock({ atOnce: Math.min(MOST_AT_ONCE, Math.max(1, next)) });
   return (
     <SettingsRow
       title="Agents at once"
-      description="How many Sail may have going together. More finish sooner and use up your plan's limits faster."
+      description={description}
       control={
         <UnitInput
           unit={value === 1 ? "agent" : "agents"}
@@ -512,99 +548,24 @@ const ToStep = ({ id, children }: { id: StepId; children: ReactNode }) => (
 const KEY =
   "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExample0 board-backup";
 
+/** Not in the guide: only the Backups page opens it. */
 function BackupStep() {
-  const mock = useMock();
-  const { marks, repository, boards, back } = mock;
-  // Opened from the first question, by someone who had a board before.
-  const bringing = back.at(-1) === "choose";
-  const done = marks.backup === "done";
-  const gone = goneBoards(mock);
-  // Opened on its own once backed up, it is for the boards left in the repository.
-  const [at, setAt] = useState<"address" | "key" | "found">(
-    done && back.length > 0 && gone.length > 0 ? "found" : "address",
-  );
+  const { marks, repository } = useMock();
+  const [at, setAt] = useState<"address" | "key">("address");
   const [address, setAddress] = useState(repository);
-  const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const { busy, wait } = useWait();
   const name = address.trim().replace(/^https?:\/\//, "").replace(/\/$/, "");
-  const coming = gone.filter((board) => !left.has(board.name)).map((board) => board.name);
-
-  if (done && at !== "found") {
+  if (marks.backup === "done") {
     return (
       <Frame
         id="backup"
         title="Your boards are backed up"
         line="Every board is saved again each hour. You can go back to any earlier day in Settings."
-        primary={{ label: bringing ? "Continue" : "Done", onClick: () => goOn("backup", "done") }}
+        primary={{ label: "Done", onClick: () => goOn("backup", "done") }}
       >
         <SettingsGroup>
-          <SettingsRow
-            title={repository}
-            status={
-              <Status tone="success">
-                {boards.length > 0
-                  ? `Backed up just now · ${boards.join(" and ")} came back`
-                  : bringing
-                    ? "Backed up just now · No other boards were in it"
-                    : "Backed up just now"}
-              </Status>
-            }
-          />
-          {gone.length > 0 ? <GoneRow names={gone.map((board) => board.name)} onBring={() => setAt("found")} /> : null}
+          <SettingsRow title={repository} status={<Status tone="success">Backed up just now</Status>} />
         </SettingsGroup>
-      </Frame>
-    );
-  }
-  if (at === "found") {
-    return (
-      <Frame
-        id="backup"
-        title="This repository has boards in it"
-        line="Bring them back here? Each is added as a board, as it was last saved."
-        later={() => goOn("backup", "done")}
-        noBack
-        primary={{
-          label: `Bring back ${coming.length || ""} ${coming.length === 1 ? "board" : "boards"}`,
-          disabled: coming.length === 0,
-          busy,
-          onClick: () =>
-            wait(() => {
-              bringBack(coming, autosOf("hands_off"));
-              setAt("address");
-            }),
-        }}
-      >
-        <SettingsGroup>
-          {gone.map(({ name: board, tasks }) => (
-            <SettingsRow
-              key={board}
-              title={board}
-              description={`${tasks} tasks · Saved yesterday`}
-              control={
-                <Switch
-                  aria-label={`Bring back ${board}`}
-                  checked={!left.has(board)}
-                  onCheckedChange={(on) =>
-                    setLeft((was) => {
-                      const next = new Set(was);
-                      if (on) next.delete(board);
-                      else next.add(board);
-                      return next;
-                    })
-                  }
-                />
-              }
-            />
-          ))}
-        </SettingsGroup>
-        <div className="space-y-1.5 text-xs text-muted-foreground">
-          <p>
-            {makesWay(mock)
-              ? "The empty board you started with makes way for them, and its settings and automations are replaced by the backup's."
-              : "The boards you have now stay, beside them."}
-          </p>
-          <p>Sail is paused on every board until you resume it, so nothing starts by itself.</p>
-        </div>
       </Frame>
     );
   }
@@ -621,14 +582,9 @@ function BackupStep() {
         }
         back={() => setAt("address")}
         primary={{
-          label: bringing ? "Look for boards" : busy ? "Backing up…" : "Back up now",
+          label: busy ? "Backing up…" : "Back up now",
           busy,
-          onClick: () =>
-            wait(() => {
-              // Backed up from here on, whatever is done with the boards in it.
-              if (gone.length > 0) setAt("found");
-              settle("backup", { repository: name });
-            }),
+          onClick: () => wait(() => settle("backup", { repository: name })),
         }}
       >
         <ol className="space-y-4">
@@ -648,20 +604,14 @@ function BackupStep() {
   return (
     <Frame
       id="backup"
-      title={bringing ? "Bring your boards back" : "Back up your boards"}
-      line={
-        bringing
-          ? "From the GitHub repository they were backed up to. This computer backs up there too from now on."
-          : "They are only on this computer. Save them to a private GitHub repository of yours, every hour."
-      }
+      title="Back up your boards"
+      line="They are only on this computer. Save them to a private GitHub repository of yours, every hour."
       primary={{ label: "Next", disabled: !/^github\.com\/[^/]+\/[^/]+$/.test(name), onClick: () => setAt("key") }}
     >
-      {bringing ? null : (
-        <Button size="sm" variant="outline">
-          New repository on GitHub
-          <ExternalLinkIcon />
-        </Button>
-      )}
+      <Button size="sm" variant="outline">
+        New repository on GitHub
+        <ExternalLinkIcon />
+      </Button>
       <label htmlFor="mock-address" className="flex flex-col gap-1.5 text-sm font-medium">
         Its address
         <Input
@@ -675,19 +625,6 @@ function BackupStep() {
     </Frame>
   );
 }
-
-/** Boards left in the repository stay on offer, here and on Backups. */
-export const GoneRow = ({ names, onBring }: { names: string[]; onBring: () => void }) => (
-  <SettingsRow
-    title={`${names.join(" and ")} can come back`}
-    description={names.length === 1 ? "It is in the repository, but not here." : "They are in the repository, but not here."}
-    control={
-      <Button size="sm" variant="outline" onClick={onBring}>
-        Bring back…
-      </Button>
-    }
-  />
-);
 
 function Instruction({ number, title, children }: { number: number; title: string; children: ReactNode }) {
   return (
@@ -715,13 +652,9 @@ export const STEPS: Record<StepId, { name: string; without: (mock: Mock) => stri
     Step: GithubStep,
   },
   project: {
-    name: "Project",
-    without: ({ path, boards }) =>
-      path === "sail"
-        ? "Sail has no code to work on yet."
-        : boards.length > 0
-          ? "Your projects came back, but not their folders."
-          : "Your first project is added when an agent logs a task in it.",
+    name: "Projects",
+    without: ({ path }) =>
+      path === "sail" ? "Sail has no code to work on yet." : "Your first project is added when an agent logs a task in it.",
     Step: ProjectStep,
   },
   sail: { name: "Sail", without: () => "Sail won't start anything by itself yet.", Step: SailStep },

@@ -17,9 +17,6 @@ export function Frame({
   children,
   primary,
   back,
-  skippable = true,
-  later,
-  noBack = false,
 }: {
   id: StepId;
   title: string;
@@ -28,12 +25,6 @@ export function Frame({
   primary: Action;
   /** Back within the step; without it, Back goes to the step before. */
   back?: (() => void) | undefined;
-  /** Not once the step is done, as there is nothing left to skip. */
-  skippable?: boolean;
-  /** What Not now does, where the step is done but still has something to offer. */
-  later?: (() => void) | undefined;
-  /** Where what came before can't be undone. */
-  noBack?: boolean;
 }) {
   const { back: from, marks } = useMock();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -56,15 +47,16 @@ export function Frame({
       <footer
         className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-5 py-3.5 sm:px-8"
       >
-        {!noBack && (back || !fromSettings) ? (
+        {back || !fromSettings ? (
           <Button variant="ghost" className="-ms-3" onClick={back ?? (() => goBack(id))}>
             Back
           </Button>
         ) : null}
         <span className="flex-1" />
-        {later || (skippable && marks[id] !== "done") ? (
-          <Button variant="ghost-muted" onClick={later ?? (() => goOn(id, "skipped"))}>
-            {alone || later ? "Not now" : "Skip"}
+        {/* Once the step is done, there is nothing left to skip. */}
+        {marks[id] !== "done" ? (
+          <Button variant="ghost-muted" onClick={() => goOn(id, "skipped")}>
+            {alone ? "Not now" : "Skip"}
           </Button>
         ) : null}
         <Button busy={primary.busy} disabled={primary.disabled} onClick={primary.onClick}>

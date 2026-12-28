@@ -43,9 +43,10 @@ import {
 import { Switch } from "~/components/ui/switch";
 import { cn } from "~/lib/utils";
 import { Segments } from "./GuideWindow";
-import { goneBoards, lanesOf, repositoryOf } from "./boards";
+import { lanesOf, repositoryOf } from "./projects";
 import {
   disconnect,
+  foundAgents,
   type Mock,
   missing,
   openGuide,
@@ -59,7 +60,7 @@ import {
   stepsOf,
   useMock,
 } from "./state";
-import { ACCOUNT, AGENTS, AtOnceRow, autosOf, GoneRow, Status, STEPS } from "./steps";
+import { ACCOUNT, AGENTS, AtOnceRow, autosOf, GetIt, Status, STEPS } from "./steps";
 
 const GROUPS: Array<{ label: string; pages: Array<[PageId, string, LucideIcon]> }> = [
   {
@@ -327,7 +328,7 @@ function GuideRow({ mock }: { mock: Mock }) {
 const Fixed = ({ label, on = true }: { label: string; on?: boolean }) => <Switch aria-label={label} defaultChecked={on} />;
 
 function Page({ page, mock }: { page: PageId; mock: Mock }): ReactNode {
-  const { marks, connected, atOnce, repository, facts, autos, paused } = mock;
+  const { marks, connected, atOnce, repository, facts, autos, projects, t3Connected } = mock;
   const sailOn = marks.sail === "done";
   switch (page) {
     case "general":
@@ -360,6 +361,7 @@ function Page({ page, mock }: { page: PageId; mock: Mock }): ReactNode {
         <SettingsSection title="Providers">
           {AGENTS.map(({ id, name, version }) => {
             const on = connected[id];
+            const found = foundAgents(mock).includes(id);
             return (
               <SettingsRow
                 key={id}
@@ -370,7 +372,7 @@ function Page({ page, mock }: { page: PageId; mock: Mock }): ReactNode {
                   </span>
                 }
                 status={
-                  !facts.agents ? (
+                  !found ? (
                     <Status tone="muted">Not installed</Status>
                   ) : on ? (
                     <Status tone="success">{`Connected to the board · v${version}`}</Status>
@@ -378,7 +380,7 @@ function Page({ page, mock }: { page: PageId; mock: Mock }): ReactNode {
                     <Status tone="muted">{`Off · v${version} found`}</Status>
                   )
                 }
-                control={
+                control={!found ? <GetIt id={id} name={name} /> :
                   <Switch
                     aria-label={name}
                     checked={on}
@@ -393,6 +395,34 @@ function Page({ page, mock }: { page: PageId; mock: Mock }): ReactNode {
               />
             );
           })}
+          <SettingsRow
+            title={
+              <span className="flex items-center gap-2.5">
+                <ProviderIcon id="t3-code" />
+                T3 Code
+              </span>
+            }
+            status={
+              !facts.t3 ? (
+                <Status tone="muted">Not installed</Status>
+              ) : t3Connected ? (
+                <Status tone="success">Connected</Status>
+              ) : (
+                <Status tone="muted">Off · Running</Status>
+              )
+            }
+            control={
+              !facts.t3 ? (
+                <GetIt id="t3-code" name="T3 Code" />
+              ) : (
+                <Switch
+                  aria-label="T3 Code"
+                  checked={t3Connected}
+                  onCheckedChange={() => (t3Connected ? setMock({ t3Connected: false }) : openStep("agents", "settings"))}
+                />
+              )
+            }
+          />
         </SettingsSection>
       );
     case "source-control":
@@ -419,16 +449,13 @@ function Page({ page, mock }: { page: PageId; mock: Mock }): ReactNode {
     case "projects":
       return (
         <SettingsSection title="Projects">
-          {lanesOf(mock).map(({ name, counts }) => {
-            const tasks = counts.reduce((sum, count) => sum + count, 0);
-            return (
-              <SettingsRow
-                key={name}
-                title={name}
-                description={`${name === "General" ? "Work that isn't code" : (repositoryOf(name) ?? "No git repository")} · ${tasks} tasks`}
-              />
-            );
-          })}
+          {lanesOf(projects).map((name) => (
+            <SettingsRow
+              key={name}
+              title={name}
+              description={name === "General" ? "Work that isn't code" : (repositoryOf(name) ?? "No git repository")}
+            />
+          ))}
           <SettingsRow title="Add project" control={
               <Button size="sm" variant="outline" onClick={() => openStep("project", "settings")}>
                 Add…
@@ -443,27 +470,19 @@ function Page({ page, mock }: { page: PageId; mock: Mock }): ReactNode {
             <SettingsRow
               title={
                 <span className="flex items-center gap-2">
-                  <StatusDot tone={paused ? "warning" : sailOn ? "success" : "muted"} label="" />
-                  {paused ? "Sail is paused" : sailOn ? "Sail is on" : "Nothing is on"}
+                  <StatusDot tone={sailOn ? "success" : "muted"} label="" />
+                  {sailOn ? "Sail is on" : "Nothing is on"}
                 </span>
               }
               description={
-                paused
-                  ? "No new runs start."
-                  : sailOn
+                sailOn
                   ? `Up to ${atOnce} ${atOnce === 1 ? "agent" : "agents"} at once`
                   : "Sail does nothing until you switch an automation on."
               }
               control={
-                paused ? (
-                  <Button size="sm" variant="outline" onClick={() => setMock({ paused: false })}>
-                    Resume
-                  </Button>
-                ) : (
-                  <Button size="sm" variant="ghost-muted" onClick={() => setMock({ settings: "agent-controls" })}>
-                    Agent controls
-                  </Button>
-                )
+                <Button size="sm" variant="ghost-muted" onClick={() => setMock({ settings: "agent-controls" })}>
+                  Agent controls
+                </Button>
               }
             />
           </SettingsGroup>
@@ -488,22 +507,21 @@ function Page({ page, mock }: { page: PageId; mock: Mock }): ReactNode {
     case "agent-controls":
       return (
         <SettingsSection title="Agent controls">
-          <AtOnceRow value={atOnce} />
+          <AtOnceRow
+            value={atOnce}
+            description="How many Sail may have going together. More finish sooner and use up your plan's limits faster."
+          />
         </SettingsSection>
       );
-    case "backups": {
-      const gone = goneBoards(mock).map((board) => board.name);
+    case "backups":
       return (
         <SettingsSection title="Status">
           {marks.backup === "done" ? (
-            <>
-              <SettingsRow
-                title={repository}
-                status={<Status tone="success">Backed up just now</Status>}
-                description="Every hour. You can go back to any earlier day."
-              />
-              {gone.length > 0 ? <GoneRow names={gone} onBring={() => openStep("backup", "settings")} /> : null}
-            </>
+            <SettingsRow
+              title={repository}
+              status={<Status tone="success">Backed up just now</Status>}
+              description="Every hour. You can go back to any earlier day."
+            />
           ) : (
             <SettingsRow
               title="Nothing is backed up"
@@ -517,7 +535,6 @@ function Page({ page, mock }: { page: PageId; mock: Mock }): ReactNode {
           )}
         </SettingsSection>
       );
-    }
     default:
       return (
         <SettingsGroup>
