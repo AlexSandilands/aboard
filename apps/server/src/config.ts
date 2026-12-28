@@ -174,6 +174,8 @@ const RUN_PARAM = "run";
  * tool out of the way: an agent with a shell can call the endpoint without the mark.
  */
 export const forRun = (mcpUrl: string): string => `${mcpUrl}?${RUN_PARAM}=1`;
+/** The same endpoint as a user would register it: with the mark, none of their chats would be offered the tool. */
+export const withoutRunMark = (mcpUrl: string): string => mcpUrl.replace(`?${RUN_PARAM}=1`, "");
 export const isForRun = (url: string): boolean => new URL(url).searchParams.has(RUN_PARAM);
 
 /** `~/.<id>-<role>`: with its own data dir (and port), a runner beside a Cortex on one computer shares neither. */

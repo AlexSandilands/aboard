@@ -1012,7 +1012,8 @@ computer's too, whatever its trust.
   (`yesOf` in `services/approvals.ts`), never what the machine or the agent says.
 - **The machine is told** with its other settings (`passesOnYes` in `PUT /fleet/settings`), only to list the tool
   ([MCP](mcp.md#approval)). A run Sail starts without a thread connects to `/mcp?run=1` (`forRun`) and isn't offered it. That is
-  tidiness: an agent with a shell can call the endpoint without the mark.
+  tidiness: an agent with a shell can call the endpoint without the mark. An app reads the tools as it connects, so a chat open from
+  before the switch went on lacks the tool until it reconnects; the **Approval** line says so.
 - **What it can't tell** is the owner's chat from a thread or session Sail started on the same machine, nor whether the owner said
   yes at all. The switch's hint says so.
 - **Several at once.** `approveAll` takes up to `APPROVE_AT_ONCE_MAX` tasks, each with the version the agent read, and answers for each: one that

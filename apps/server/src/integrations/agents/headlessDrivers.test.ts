@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { BRAND } from "@repo/contracts";
 import { RUN_SERVER_NAME, RUN_TOKEN_ENV } from "../../mcp/runTokens.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { forRun } from "../../config.ts";
 import { agentArgs, BOARD_TOKEN_ENV, claudeDriver, keepsUserMcpServers, type AgentArgsInput } from "./headlessAgent.ts";
 import {
   antigravityDriver,
@@ -109,9 +110,11 @@ describe("the board's own MCP endpoint (ownMcp)", () => {
       const userHome = withConfig(
         `[mcp_servers.${BRAND.id}]\ncommand = "npx"\nargs = ["mcp-remote", "http://127.0.0.1:4317/mcp"]\n`,
       );
-      const refusal = await codexOwnMcpRefusal({ input: input({ ownMcp: own }), userHome });
+      // The address to register is the plain one, not a run's.
+      const marked = { ...own, url: forRun(own.url) };
+      const refusal = await codexOwnMcpRefusal({ input: input({ ownMcp: marked }), userHome });
       expect(refusal).toContain(`codex mcp add ${BRAND.id} --url <your board's /mcp URL>`);
-      expect(refusal).toContain(`this board's is ${own.url}`);
+      expect(refusal).toContain(`this board's is ${own.url})`);
       expect(codexDriver.ownMcpRefusal).toBe(codexOwnMcpRefusal);
     });
 

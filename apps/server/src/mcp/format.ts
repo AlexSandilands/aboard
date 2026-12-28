@@ -1256,9 +1256,19 @@ export function renderTaskDetail(
   return lines.join("\n");
 }
 
-/** What to tell the user before they say yes to a task that may merge without them; empty for one that doesn't. */
-const mergesItself = (task: TaskSummary, before = "and"): string =>
-  task.autoMerge === true ? `, ${before} that its pull request may merge without them (auto-merge is on)` : "";
+/**
+ * What to tell the user before they say yes to a task that may merge without them; empty for one that doesn't. Into an
+ * epic's branch a task merges with no flag (whyNotMerging).
+ */
+function mergesItself(task: TaskSummary, before = "and"): string {
+  if (taskTarget(task).source === "epic")
+    return `, ${before} that its pull request may merge into its epic's branch without them`;
+  return task.autoMerge === true ? `, ${before} that its pull request may merge without them (auto-merge is on)` : "";
+}
+
+/** For an app that read its tools before the owner let its machine pass on a yes: it learns of a new one as it connects. */
+const NO_TOOL_YET =
+  "if you have no approve_task, the user allowed it after you connected: they reconnect you to the board, or say yes on the board themselves";
 
 /** Where the user says yes to a task that needs it. One Sail is on for waits in a list, for one yes to all of them (ADR 0053). */
 function whereToApprove(task: TaskSummary): string {
@@ -1301,7 +1311,7 @@ export function approvalLine(task: TaskSummary, canApprove: boolean): string | n
     return (
       `Approval: needed. ${from ? `${from}. ` : ""}${before}Nothing starts on it, and nothing merges its pull request, until the user approves it. ` +
       (canApprove
-        ? `Tell them what it is and where it came from${mergesItself(task)}, and record their yes with approve_task(version: "${gate.version}"), which approves it as it is here`
+        ? `Tell them what it is and where it came from${mergesItself(task)}, and record their yes with approve_task(version: "${gate.version}"), which approves it as it is here (${NO_TOOL_YET})`
         : `${whereToApprove(task)}; there is no tool for you to do it, so don't start it another way`)
     );
   }
@@ -1316,7 +1326,7 @@ export function approvalLine(task: TaskSummary, canApprove: boolean): string | n
   // theirs that is passed on (ADR 0056).
   const next =
     canApprove && awaitsGo(gate.approval)
-      ? ` It still waits for the user's go. When they say yes to it in this conversation${mergesItself(task, "after you told them")}, record it with approve_task(version: "${gate.version}")${task.status === "backlog" ? "; you can move it to Planned after that" : ""}.`
+      ? ` It still waits for the user's go. When they say yes to it in this conversation${mergesItself(task, "after you told them")}, record it with approve_task(version: "${gate.version}")${task.status === "backlog" ? "; you can move it to Planned after that" : ""} (${NO_TOOL_YET}).`
       : trust?.level === "trusted" && task.status === "backlog"
         ? ` Tasks from ${machine} go to Backlog, and the user moves one to Planned when they want it done; leave it there.`
         : awaitsGo(gate.approval)

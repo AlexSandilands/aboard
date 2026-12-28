@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { SAIL_START_PLANNED, START_GRANT_MS, START_GRANT_SLACK_MS, type SailRun } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import type { Runner, RunPatch } from "../../sail/types.ts";
 import { WorktreeHeadError } from "../../sail/types.ts";
 import type { AgentJob } from "../../integrations/agents/headlessAgent.ts";
 import { defaultRunGit } from "../../integrations/backup/backup.ts";
+import { isForRun } from "../../config.ts";
 import { createRemoteWork } from "./remoteWork.ts";
 import { createBoardAndRunner } from "../../test/boardAndRunner.ts";
 import { asOwner } from "../../test/signIn.ts";
@@ -134,7 +135,13 @@ describe("a run for a task a machine holds", () => {
   it(
     "runs on the machine, in a worktree of its clone, and reports back what it recorded",
     async () => {
-      const { board, runner, task, jobs, patches, start, there } = await setup();
+      const configs: string[] = [];
+      const { board, runner, task, jobs, patches, start, there } = await setup({
+        agent: ({ args }) => {
+          configs.push(readFileSync(args[args.indexOf("--mcp-config") + 1]!, "utf8"));
+          return result({ result: "Done", total_cost_usd: 0.5 });
+        },
+      });
       // A run the board recorded, which the session the machine reports is linked under.
       const recorded = board.services.sail.record({
         automation: SAIL_START_PLANNED,
@@ -152,6 +159,11 @@ describe("a run for a task a machine holds", () => {
       const session = out.sessionId;
       expect(session).toMatch(/^[0-9a-f-]{36}$/);
       expect(jobs).toHaveLength(1);
+      // At the runner's endpoint as a run's, which isn't offered approve_task.
+      const { url } = Object.values(
+        (JSON.parse(configs[0]!) as { mcpServers: Record<string, { url: string }> }).mcpServers,
+      )[0]!;
+      expect(isForRun(url)).toBe(true);
       // In the machine's worktree, under its own data dir, from its clone: nothing of the board's checkout.
       expect(existsSync(jobs[0]!.cwd)).toBe(true);
       expect(jobs[0]!.cwd).toBe(out.worktreePath);

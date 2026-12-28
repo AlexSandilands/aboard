@@ -302,8 +302,8 @@ export function createApprovalsService(
     new AppError(
       "NEEDS_APPROVAL",
       `${taskLabel(task)} needs approval: nothing starts on it until the user has read it and approved it, by turning ` +
-        "Sail on for it, moving it to Planned or starting it on the board, or by telling their connector. Don't start " +
-        "it another way.",
+        "Sail on for it, moving it to Planned or starting it on the board, or by saying yes to an agent that has " +
+        "approve_task, which records it. Don't start it another way.",
     );
 
   const waitsForGo = (task: TaskRecord): AppError =>
@@ -465,7 +465,7 @@ export function createApprovalsService(
         ? `Agents on ${by.name ?? "this machine"} can't pass on the user's yes: they haven't switched that on for it. ` +
             'Ask them to approve it themselves: a planned task flagged for Sail waits in the list "Start these tasks?", at ' +
             "the top of Needs attention on the board"
-        : "Only the user approves a task, signed in on the board or through their connector. Ask them to",
+        : "Only the user approves a task: signed in on the board, through their connector, or through an agent on a machine they let pass on their yes. Ask them to",
     );
   };
 

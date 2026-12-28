@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   DEFAULT_SAIL_ENGINE,
+  FLEET_SETTINGS_PATH,
   FLEET_STATUS_PATH,
   FLEET_STORES_PATH,
   limitsOf,
@@ -97,6 +98,28 @@ describe("a runner's stores", () => {
     expect(((await read.json()) as { title: string }).title).toBe("Theirs");
     expect((await call(server, `/b/none5678/api/tasks/${theirs.id}`)).status).toBe(404);
     expect(server.contexts()).toHaveLength(2);
+  });
+
+  it("takes the machine's switch for passing on a yes in every store, whichever board sent it", async () => {
+    const server = await runner();
+    for (const board of ["work1234", "play5678"]) {
+      expect((await call(server, `/b/${board}${FLEET_STATUS_PATH}`, FROM_SERVER)).status).toBe(200);
+    }
+    const passes = () => server.contexts().map((ctx) => ctx.services.workingCopies.passesOnYes());
+    const send = async (board: string, passesOnYes: boolean) => {
+      const res = await call(server, `/b/${board}${FLEET_SETTINGS_PATH}`, FROM_SERVER, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ settings: {}, passesOnYes }),
+      });
+      expect(res.status).toBe(204);
+    };
+    expect(passes()).toEqual([false, false, false]);
+    await send("work1234", true);
+    expect(passes()).toEqual([true, true, true]);
+    // One left on would keep the tool listed for every agent here.
+    await send("play5678", false);
+    expect(passes()).toEqual([false, false, false]);
   });
 
   it("lets no board's folder project use the runner's folder or another board's store", async () => {

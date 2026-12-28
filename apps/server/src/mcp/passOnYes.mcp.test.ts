@@ -126,6 +126,19 @@ describe("a yes passed on by an agent on a machine", () => {
     ]);
   });
 
+  it("is told which tasks merge into their epic's branch with no flag, and what to do without the tool", async () => {
+    const s = await setup();
+    await s.letPassOn(true);
+    const agent = await s.connect();
+    await s.make("Work");
+    const read = async () => (await agent.call("get_task", { task: "#1" })).text;
+    expect(await read()).not.toContain("may merge");
+    expect(await read()).toContain("they reconnect you to the board");
+    expect((await agent.call("create_epic", { repository, title: "Checkout", tasks: ["#1"] })).isError).toBe(false);
+    s.board.services.tasks.setDelivery(s.task("#2").id, "integration", "epic/2-checkout", "user");
+    expect(await read()).toContain("its pull request may merge into its epic's branch without them");
+  });
+
   it("answers for each of several tasks: one that changed is refused, the rest go through, with one notification", async () => {
     const s = await setup();
     await s.letPassOn(true);

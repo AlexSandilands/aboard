@@ -524,9 +524,10 @@ it tells the board, unless you [let it pass yours on](#saying-yes-in-a-chat).
 ### Saying yes in a chat
 
 To say "yes, start those" to an agent and have nothing left to click, switch on **Agents here can pass on your yes** for its
-machine in **Settings → Cortex**. It is off for every machine until you do.
+machine in **Settings → Cortex**. It is off for every machine until you do. A chat that was already open gets it once its app
+connects to the board again, so start a new one if the agent says it can't.
 
-- The agent tells you which tasks, where each came from and which will merge by themselves, and records your yes to them. Sail
+- The agent tells you which tasks, where each came from and which may merge by themselves, and records your yes to them. Sail
   then starts the ones that are planned and flagged for it.
 - What it approves is the task it read to you. One that changed since is refused, and it asks you about that one again.
 - You get a notification each time, with the tasks, the agent and the machine. The task's Logbook says it too.
