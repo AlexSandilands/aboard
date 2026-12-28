@@ -10,7 +10,8 @@ filters can be saved as a named view. This doc covers how filters are stored, ho
 ### Filters are URL params
 
 Every filter is a param of the board's URL (`BoardFilterParams`, `packages/contracts/src/savedViews.ts`), so any
-filtered board can be bookmarked or shared, and Back undoes a filter. A default board has an empty search.
+filtered board can be bookmarked or shared, and Back undoes a filter. A default board has an empty search. The
+[list view](list-view.md) reads the same params. Whether the list or the board shows isn't one: it is a choice per device.
 
 | Param        | Filter                                                                                  |
 | ------------ | --------------------------------------------------------------------------------------- |
@@ -53,7 +54,7 @@ Within one filter, choices are "any of" (`status=review,done` is Review or Done)
 The header's filter menu holds the switches (in progress, needs attention, needs approval, has PR, blocked, priority, archived),
 submenus for status, model tier, Sail flag and epic, the label list, and the views (switch, **Save view…**,
 **Reset filters**). While any filter is on, a pill beside the title says how many ("2 filters active", just the number where the bar is narrow: on a phone, or beside an open task) with a reset
-button, and the filter button is highlighted. When the filters are exactly a saved view's, the pill shows its name
+button, and the filter button is highlighted. A phone shows the pill and the chips under the top bar. When the filters are exactly a saved view's, the pill shows its name
 instead. The project scope doesn't count: it is set only from the sidebar's project menu, and a reset leaves it.
 
 ### The project scope
@@ -86,7 +87,8 @@ project. After that the URL rules: moves inside the app keep their `?project=`, 
 a URL without one, forgets the scope. It is per browser, not a server setting, and the other filters still reset on
 restart.
 
-The project menu is the one place the scope is shown and changed: the board header keeps its "Board" title and the
+The project menu is the one place the scope is shown and changed on a computer (in the list view a click in the sidebar's Projects
+list changes it too, and a phone's top bar names the project and switches it): the board header keeps its "Board" title and the
 menu's button keeps its filter icon. The sidebar's Projects list shows only the ticked projects
 (see [board-layout.md](board-layout.md#the-sidebars-projects-list)). The new-task default and the palette's "Current
 filter" hint need one project, so they apply only when exactly one is ticked; with several, the palette lists the ticked

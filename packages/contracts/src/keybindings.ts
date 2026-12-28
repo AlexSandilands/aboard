@@ -65,7 +65,7 @@ export const DEFAULT_KEYBINDINGS: Record<KeybindingCommand, KeybindingDef> = {
     when: `canGoBack && ${NO_FOCUS_CLAIM}`,
   },
   "task.reveal": {
-    title: "Jump to the task on the board",
+    title: "Jump to the task on the board or in the list",
     group: "Navigation",
     key: "j",
     when: `panelOpen && !settingsOpen && ${NO_FOCUS_CLAIM}`,

@@ -31,7 +31,13 @@ import { usePalette } from "~/state/ui";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { useApplyProjectOrder, useDroppedOrder } from "~/components/project/useApplyProjectOrder";
 import { openTaskCounts } from "~/components/board/board.logic";
-import { scrollToLane, useBoardFilters, useProjectFilter } from "~/components/board/boardNavigation";
+import {
+  scrollToLane,
+  useBoardFilters,
+  useProjectFilter,
+  useSetProjectScope,
+} from "~/components/board/boardNavigation";
+import { useTasksView } from "~/components/list/useTasksView";
 import { moveAmongVisible } from "./projectsOrder.logic";
 
 const NO_PROJECTS: ReadonlyArray<string> = [];
@@ -41,7 +47,10 @@ const collisionDetection: CollisionDetection = (args) => {
   return hits.length > 0 ? hits : closestCorners(args);
 };
 
-/** "Projects": drag to reorder lanes, click to jump to a lane. With some projects ticked, only those are listed. */
+/**
+ * "Projects": drag to reorder lanes, click to jump to a lane. With some projects ticked, only those are listed. The list
+ * has no lanes: there every project stays listed, and a click shows that one alone, or every project again.
+ */
 export function ProjectsSection({ board }: { board: BoardSnapshot }) {
   const [expanded, setExpanded] = useState(true);
   const applyProjectOrder = useApplyProjectOrder();
@@ -50,6 +59,8 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
   const inProgressOnly = useBoardFilters().inProgress;
   const projectFilter = useProjectFilter();
   const scope = inProgressOnly ? NO_PROJECTS : projectFilter;
+  const inList = useTasksView() === "list";
+  const setProjectScope = useSetProjectScope();
   const { isMobile, setOpenMobile } = useSidebar();
   const counts = useMemo(() => openTaskCounts(board.tasks), [board.tasks]);
   const suppressClickRef = useRef(false);
@@ -60,8 +71,8 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
   const [allProjects, rememberDrop] = useDroppedOrder(board.projects);
   const allIds = useMemo(() => allProjects.map((p) => p.id), [allProjects]);
   const projects = useMemo(
-    () => (scope.length ? allProjects.filter((p) => scope.includes(p.id)) : allProjects),
-    [allProjects, scope],
+    () => (scope.length && !inList ? allProjects.filter((p) => scope.includes(p.id)) : allProjects),
+    [allProjects, scope, inList],
   );
   const ids = useMemo(() => projects.map((p) => p.id), [projects]);
 
@@ -79,7 +90,8 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
 
   const handleSelect = (projectId: string) => {
     if (suppressClickRef.current) return;
-    scrollToLane(projectId);
+    if (!inList) scrollToLane(projectId);
+    else void setProjectScope(scope.length === 1 && scope[0] === projectId ? [] : [projectId]);
     if (isMobile) setOpenMobile(false);
   };
 
@@ -90,7 +102,7 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
       </CollapsibleSectionHeader>
       {!expanded ? null : projects.length === 0 ? (
         <div className="flex flex-col items-start gap-2 px-2 py-2">
-          <p className="text-xs text-sidebar-muted-foreground">Projects become swimlanes on the board.</p>
+          <p className="text-xs text-sidebar-muted-foreground">Each project gets a swimlane on the board.</p>
           <Button
             variant="outline"
             size="xs"
@@ -122,6 +134,7 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
                 <SortableProjectRow
                   key={project.id}
                   project={project}
+                  shown={inList && scope.includes(project.id)}
                   openCount={counts.get(project.id) ?? 0}
                   onSelect={handleSelect}
                 />
@@ -136,10 +149,13 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
 
 const SortableProjectRow = memo(function SortableProjectRow({
   project,
+  shown,
   openCount,
   onSelect,
 }: {
   project: Project;
+  /** Marks a project the list is narrowed to. */
+  shown: boolean;
   openCount: number;
   onSelect: (projectId: string) => void;
 }) {
@@ -166,6 +182,8 @@ const SortableProjectRow = memo(function SortableProjectRow({
         // Only its dragging is off while the board is read-only: a click still shows the project.
         aria-disabled={undefined}
         {...listeners}
+        isActive={shown}
+        aria-current={shown || undefined}
         onClick={() => onSelect(project.id)}
         onContextMenu={(event) => {
           event.preventDefault();

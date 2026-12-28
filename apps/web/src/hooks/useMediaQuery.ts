@@ -86,3 +86,6 @@ export function useMediaQuery(query: BreakpointQuery | MediaQueryInput | (string
 export function useIsMobile(): boolean {
   return useMediaQuery("max-md");
 }
+
+/** The same, asked once: for a handler, which has nothing to draw again when the window's width changes. */
+export const isMobileNow = (): boolean => window.matchMedia(parseQuery("max-md")).matches;

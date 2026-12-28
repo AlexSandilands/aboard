@@ -1,6 +1,7 @@
 import type { Project, TaskStatus, TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import type { EpicBand, Lane, LaneCells } from "./board.logic";
+import { cellKey } from "./dnd.logic";
 import {
   advanceReveal,
   REVEAL_EXPIRY_MS,
@@ -156,6 +157,8 @@ describe("advanceReveal", () => {
     collapsedEpics: {},
     expanded: new Set<string>(),
     selectedTaskId: "t",
+    taskCloses: false,
+    isCollapsed: () => true,
     cardDrawn: () => true,
   };
 
@@ -192,6 +195,47 @@ describe("advanceReveal", () => {
     });
     expect(advanceReveal({ ...base, lanes: bands, collapsedEpics: { e: true }, expanded: new Set(["e"]) })).toEqual({
       kind: "wait",
+    });
+  });
+});
+
+describe("advanceReveal for a jump that closes the task", () => {
+  const p = project("p");
+  const many = ["a", "b", "c", "d", "e", "f", "g", "h", "t"];
+  const jump = {
+    taskId: "t",
+    age: 0,
+    lanes: [lane(p, { cells: cells({ done: many }) })],
+    collapsedEpics: {},
+    expanded: new Set<string>(),
+    selectedTaskId: null,
+    taskCloses: true,
+    isCollapsed: () => true,
+    cardDrawn: () => true,
+  };
+
+  it("expands the collapsed cell that would hide the card again, once", () => {
+    expect(advanceReveal(jump)).toEqual({ kind: "expand-cell", rowId: "p", status: "done" });
+    expect(advanceReveal({ ...jump, expanded: new Set([cellKey("p", "done")]) })).toEqual({ kind: "wait" });
+  });
+
+  it("scrolls without waiting for the task to be the open one", () => {
+    expect(advanceReveal({ ...jump, isCollapsed: () => false })).toEqual({ kind: "scroll" });
+    expect(advanceReveal({ ...jump, isCollapsed: () => false, cardDrawn: () => false })).toEqual({ kind: "wait" });
+  });
+
+  it("leaves a cell alone that shows the card among its first ones", () => {
+    expect(advanceReveal({ ...jump, taskId: "a" })).toEqual({ kind: "scroll" });
+  });
+
+  it("expands the cell of the band or the finished epic the task is in", () => {
+    const bands = [lane(p, { bands: [band("e", { done: many })] })];
+    expect(advanceReveal({ ...jump, lanes: bands })).toEqual({ kind: "expand-cell", rowId: "e", status: "done" });
+    const epics = [lane(p, { cells: cells({ done: many }), epicChildren: { t: [task("child")] } })];
+    expect(advanceReveal({ ...jump, lanes: epics, taskId: "child" })).toEqual({
+      kind: "expand-cell",
+      rowId: "p",
+      status: "done",
     });
   });
 });

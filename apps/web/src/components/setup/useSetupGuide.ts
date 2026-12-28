@@ -6,7 +6,7 @@ import { useUpdateSettings } from "~/state/mutations";
 import { useCanManage, useSettingsSelect } from "~/state/queries";
 import { useSetupStatus } from "~/state/setup";
 import type { SettingsPageId } from "~/components/settings/shell/settingsNav.logic";
-import { type GuidePlace, missingItems, resumeAt, SETUP_ITEM_IDS, SETUP_ITEMS } from "./setup.logic";
+import { type GuidePlace, missingItems, resumeAt, SETUP_ITEM_IDS, SETUP_ITEMS, suggestsSetup } from "./setup.logic";
 
 const selectGuide = (settings: AppSettings) => settings.setupGuide;
 
@@ -77,4 +77,21 @@ export function useSaveGuide({ quiet = false } = {}) {
 export function useSilence() {
   const save = useSaveGuide();
   return useCallback((item: SetupItem) => save({ quiet: { [item]: true } }), [save]);
+}
+
+export const SETUP_DISMISS = "Dismiss. The guide stays in Settings";
+
+/** The guide as the board suggests it while much is missing, in the top bar or a phone's sidebar; null when it doesn't. */
+export function useSetUpSuggestion() {
+  const setup = useSetup();
+  const resume = useResumeGuide();
+  const save = useSaveGuide();
+  if (!setup || !suggestsSetup(setup.guide, setup.status)) return null;
+  const left = setup.missing.filter((item) => item !== "backup").map((item) => SETUP_ITEMS[item].name);
+  return {
+    label: setup.guide.path === null ? "Set up" : "Finish setup",
+    missing: `Not set up yet: ${left.join(", ")}`,
+    open: () => void resume(setup),
+    dismiss: () => save({ buttonDismissed: true }),
+  };
 }

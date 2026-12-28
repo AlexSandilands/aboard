@@ -6,6 +6,7 @@ import { boardSearchAt } from "~/components/layout/appModal.logic";
 import { formatLabelFilter, parseLabelFilter } from "~/components/labels/labels.logic";
 import type { BoardSearch } from "~/router";
 import { noteTaskOpened, noteWindowSource } from "~/lib/windowZoom";
+import { isMobileNow, useIsMobile } from "~/hooks/useMediaQuery";
 import type { ZoomSource } from "~/lib/windowZoom.logic";
 import { useProjectIds } from "~/state/queries";
 import { useReveal, useSettingsNav } from "~/state/ui";
@@ -41,9 +42,13 @@ export function useSelectedTaskId(): string | null {
   return useBoardSearch((search) => search.task ?? null);
 }
 
-/** `?expanded=true` with a task open: the task shows in the task window over the board, not docked. */
+/**
+ * Whether the open task shows in the task window over the board rather than docked: with `?expanded=true`, and always on
+ * a phone, where the window fills the screen and a docked panel would leave neither it nor the board enough.
+ */
 export function useTaskExpanded(): boolean {
-  return useBoardSearch((search) => isTaskWindowSearch(search));
+  const phone = useIsMobile();
+  return useBoardSearch((search) => isTaskWindowSearch(search) || (phone && search.task !== undefined));
 }
 
 /** Expands the open task into the window (true) or docks it again (false). A no-op with no task open. */
@@ -95,7 +100,9 @@ export function useOpenTask() {
   return useCallback(
     (taskId: string, options?: { reveal?: boolean; expanded?: boolean; from?: ZoomSource }) => {
       noteTaskOpened(taskId);
+      // On a phone every task opens in the window, out of its card.
       if (options?.expanded) noteWindowSource(taskId, options.from);
+      else if (isMobileNow()) noteWindowSource(taskId, "card");
       const opened = navigate({
         to: "/",
         search: (prev) => withOpenTask(boardSearchFrom(prev), taskId, options?.expanded),

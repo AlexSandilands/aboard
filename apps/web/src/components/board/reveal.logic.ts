@@ -1,5 +1,6 @@
-import type { Project } from "@repo/contracts";
-import { STATUS_ORDER, type Lane } from "./board.logic";
+import type { Project, TaskStatus } from "@repo/contracts";
+import { laneRows, STATUS_ORDER, visibleCellTasks, type Lane } from "./board.logic";
+import { cellKey } from "./dnd.logic";
 
 /** How long a reveal request waits for the board to show its card before it is dropped. */
 export const REVEAL_EXPIRY_MS = 5000;
@@ -43,6 +44,28 @@ export function revealStep(
     if (inLoose) return lane.project.collapsed ? { kind: "expand-lane", project: lane.project } : { kind: "show" };
   }
   return { kind: "hidden" };
+}
+
+/**
+ * The collapsed cell that shows the task only while it is open, or null. A finished epic's task is in its epic's card.
+ */
+function cellHiding(
+  lanes: ReadonlyArray<Lane>,
+  taskId: string,
+  isCollapsed: (rowId: string, status: TaskStatus) => boolean,
+): { rowId: string; status: TaskStatus } | null {
+  for (const lane of lanes) {
+    const epicId = Object.keys(lane.epicChildren).find((id) => lane.epicChildren[id]!.some((t) => t.id === taskId));
+    const cardId = epicId ?? taskId;
+    for (const row of laneRows(lane))
+      for (const status of STATUS_ORDER) {
+        const cell = row.cells[status];
+        if (!cell.some((task) => task.id === cardId)) continue;
+        const { visible } = visibleCellTasks(cell, isCollapsed(row.id, status), []);
+        return visible.some((task) => task.id === cardId) ? null : { rowId: row.id, status };
+      }
+  }
+  return null;
 }
 
 /**
@@ -142,9 +165,10 @@ export type RevealAction =
   | { kind: "drop"; reason: "expired" | "hidden" }
   | { kind: "expand-lane"; project: Project }
   | { kind: "expand-band"; epicId: string }
+  | { kind: "expand-cell"; rowId: string; status: TaskStatus }
   | { kind: "scroll" };
 
-/** What the board has done for the open reveal request: the lanes and bands it already expanded. */
+/** What the board has done for the open reveal request: the lanes, bands and cells it already expanded. */
 export interface RevealProgress {
   nonce: number;
   expanded: Set<string>;
@@ -156,8 +180,10 @@ export function revealProgressFor(previous: RevealProgress | null, nonce: number
 }
 
 /**
- * The next action for a reveal request. `expanded` holds the lanes and bands already expanded for it, so a refused
- * update can't loop; the caller adds to it when it acts. `cardDrawn` is whether the card is in the DOM.
+ * The next action for a reveal request. `expanded` holds the lanes, bands and cells (`cellKey`) already expanded for it,
+ * so a refused update can't loop; the caller adds to it when it acts. `cardDrawn` is whether the card is in the DOM.
+ * `taskCloses` is a jump on a phone, which closes the task to show its card: nothing keeps the card in a collapsed cell
+ * then, so the cell is expanded.
  */
 export function advanceReveal(input: {
   taskId: string;
@@ -167,6 +193,8 @@ export function advanceReveal(input: {
   collapsedEpics: Readonly<Record<string, true>>;
   expanded: ReadonlySet<string>;
   selectedTaskId: string | null;
+  taskCloses: boolean;
+  isCollapsed: (rowId: string, status: TaskStatus) => boolean;
   cardDrawn: () => boolean;
 }): RevealAction {
   if (input.age > REVEAL_EXPIRY_MS) return { kind: "drop", reason: "expired" };
@@ -176,6 +204,11 @@ export function advanceReveal(input: {
     return input.expanded.has(step.project.id) ? { kind: "wait" } : step;
   }
   if (step.kind === "expand-band") return input.expanded.has(step.epicId) ? { kind: "wait" } : step;
+  if (input.taskCloses) {
+    const cell = cellHiding(input.lanes, input.taskId, input.isCollapsed);
+    if (cell && !input.expanded.has(cellKey(cell.rowId, cell.status))) return { kind: "expand-cell", ...cell };
+    return !cell && input.cardDrawn() ? { kind: "scroll" } : { kind: "wait" };
+  }
   // The open task keeps its card in a collapsed column, so wait until it is the open one.
   if (input.selectedTaskId !== input.taskId || !input.cardDrawn()) return { kind: "wait" };
   return { kind: "scroll" };

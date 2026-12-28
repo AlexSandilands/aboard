@@ -21,6 +21,7 @@ import {
   prepareBoardTransition,
   snapshotMotionSupported,
 } from "./lib/boardMotion.ts";
+import { isMobileNow } from "./hooks/useMediaQuery.ts";
 import { api } from "./lib/api.ts";
 import { panelTransitionType } from "./lib/boardMotion.logic.ts";
 import {
@@ -257,6 +258,7 @@ function boardPanelTransition(fromLocation: ParsedLocation | undefined, toLocati
     (fromLocation.search as { task?: unknown }).task,
     (toLocation.search as { task?: unknown }).task,
     (toLocation.search as { expanded?: unknown }).expanded,
+    isMobileNow(),
   );
 }
 

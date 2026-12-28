@@ -18,4 +18,9 @@ describe("panelTransitionType", () => {
     expect(panelTransitionType(undefined, "t1", undefined)).toBe("panel-open");
     expect(panelTransitionType("t1", undefined, undefined)).toBe("panel-close");
   });
+
+  it("runs none on a phone, where every task is in the window without the URL saying so", () => {
+    expect(panelTransitionType(undefined, "t1", undefined, true)).toBeNull();
+    expect(panelTransitionType("t1", undefined, undefined, true)).toBeNull();
+  });
 });

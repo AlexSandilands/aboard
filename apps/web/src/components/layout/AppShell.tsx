@@ -4,7 +4,6 @@ import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
 import { CommandPalette } from "~/components/command/CommandPalette";
 import {
   useCloseTask,
-  useJumpToTask,
   useOpenTask,
   useSelectedTaskId,
   useSetTaskExpanded,
@@ -26,6 +25,7 @@ import { usePastedMcpName } from "~/state/fleet";
 import { queryKeys, useBoardEvents } from "~/state/queries";
 import { anyDialogOpen, type DeletableTask, useDialogs, usePalette } from "~/state/ui";
 import { closeTaskWindow, dockTaskWindow } from "~/components/task/taskWindowExit";
+import { useJumpToOpenTask } from "~/components/task/useJumpToOpenTask";
 import { closeAppWindow } from "./AppRouteModal";
 import { isAppModalPath } from "./appModal.logic";
 import { ArchivedBanner } from "~/components/boards/ArchivedBanner";
@@ -97,9 +97,14 @@ export function AppShell({
   );
 }
 
-/** The card a key event came from: a board card with focus, not a control inside one. */
+/**
+ * The card a key event came from: a board card with focus, or a row of the list, whose title has it. Not from another
+ * control inside one.
+ */
 function focusedCardId(target: EventTarget | null): string | null {
-  return target instanceof HTMLElement ? (target.dataset.taskCard ?? null) : null;
+  if (!(target instanceof HTMLElement)) return null;
+  const card = target.matches("[data-row-title]") ? target.closest<HTMLElement>("[data-task-card]") : target;
+  return card?.dataset.taskCard ?? null;
 }
 
 const pickDeletable = ({ id, number, numberPrefix, title, kind, hold }: DeletableTask): DeletableTask => ({
@@ -135,7 +140,7 @@ function GlobalKeybindings({
 }) {
   const openSettings = useOpenSettings();
   const selectedTaskId = useSelectedTaskId();
-  const jumpToTask = useJumpToTask();
+  const jumpToTask = useJumpToOpenTask();
   const openTask = useOpenTask();
   const closeTask = useCloseTask();
   const expanded = useTaskExpanded();
@@ -171,10 +176,7 @@ function GlobalKeybindings({
         onBack?.();
         return;
       case "task.reveal":
-        if (!selectedTaskId) return;
-        // The window covers the board: dock the task first, then show its card.
-        if (expanded) void setExpanded(false).then(() => jumpToTask(selectedTaskId));
-        else jumpToTask(selectedTaskId);
+        if (selectedTaskId) jumpToTask(selectedTaskId);
         return;
       case "sidebar.toggle":
         toggleSidebar();
