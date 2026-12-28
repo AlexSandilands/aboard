@@ -51,7 +51,7 @@ export interface PlacedUserMcp extends UserMcp {
 export interface McpPlaces {
   machines: readonly string[];
   any: boolean;
-  /** `any` within these alone: what a list allows (ADR 0053), without machines kept for picked tasks. */
+  /** `any` within these alone: what a list allows (ADR 0054), without machines kept for picked tasks. */
   among?: readonly string[];
 }
 

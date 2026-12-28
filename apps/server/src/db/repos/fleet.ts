@@ -223,7 +223,7 @@ export function createFleetRepo(sql: Sql) {
           ...(stayed ? [from] : []),
         );
       }
-      // And in the lists of machines a task, a project or an automation may run on (ADR 0053).
+      // And in the lists of machines a task, a project or an automation may run on (ADR 0054).
       for (const table of ["projects", "tasks"] as const) {
         for (const rowid of giveInLists(table, "run_on", from, to)) {
           changed[table].push(sql.get<{ id: string }>(`SELECT id FROM ${table} WHERE rowid = ?`, rowid)!.id);

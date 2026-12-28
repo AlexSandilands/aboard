@@ -87,7 +87,7 @@ export type Placement =
   /**
    * A task on Any machine that hasn't gone yet: the board picks the machine when Sail or a session starts
    * it (ADR 0039). `source` says whose choice it follows, `list` the machines it picks among when they aren't all
-   * (ADR 0053), `runOn` the choice as it is stored.
+   * (ADR 0054), `runOn` the choice as it is stored.
    */
   | { state: "any"; source: RunOnSource; runOn: string; list?: ListWords }
   /** A machine holds it. `machine` is undefined when the board no longer lists it. */

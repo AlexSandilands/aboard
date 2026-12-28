@@ -70,7 +70,7 @@ describe("resolveRunOn", () => {
   });
 });
 
-describe("a list of machines (ADR 0053)", () => {
+describe("a list of machines (ADR 0054)", () => {
   const machines = [
     { id: "3", name: "Engine" },
     { id: "1", name: "Bridge" },

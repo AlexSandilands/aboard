@@ -19,6 +19,11 @@ import { loadSettings } from "./settings.ts";
 export const NOTIFICATION_RETENTION_DAYS = 30;
 /** Read notifications stay in the list, dimmed, this long after being read; unread ones until they are pruned. */
 export const READ_VISIBLE_DAYS = 7;
+/**
+ * Kinds whose key is the only record of what the user was told, so an unresolved one is kept past the retention, out of
+ * sight: without it the same tasks would be told of again.
+ */
+const KEPT_WHILE_OPEN: readonly NotificationKind[] = ["start_request"];
 const LIST_LIMIT = 100;
 
 const daysAgo = (now: Date, days: number): string => new Date(now.getTime() - days * 86_400_000).toISOString();
@@ -47,6 +52,10 @@ export interface NotificationsService {
   notify(input: NotifyInput): InboxNotification | null;
   /** Whether a notification with this dedupe key exists (read or not), so a producer can skip `notify`'s write. */
   has(dedupeKey: string): boolean;
+  /** The dedupe key of the newest notification that starts with `prefix` and isn't resolved, read or not. */
+  openKey(prefix: string): string | null;
+  /** Gives a notification another dedupe key: it stays as it is, read or not, and stands for something else. */
+  rekey(from: string, to: string): void;
   /** Newest first, with the unread count across all of them (not just this page). */
   list(opts?: { kind?: NotificationKind; limit?: number }): NotificationList;
   markRead(id: string): InboxNotification;
@@ -95,7 +104,7 @@ export function createNotificationsService(
       return core.write((fx) => {
         const now = core.now();
         // Pruned here rather than on a timer: nothing is added without passing through, and reads skip old rows.
-        repos.notifications.prune(cutoff(now));
+        repos.notifications.prune(cutoff(now), KEPT_WHILE_OPEN);
         if (repos.notifications.hasKey(input.dedupeKey)) return null;
         const notification: InboxNotification = {
           id: randomUUID(),
@@ -117,6 +126,8 @@ export function createNotificationsService(
     list,
 
     has: (dedupeKey) => repos.notifications.hasKey(dedupeKey),
+    openKey: (prefix) => repos.notifications.openKey(prefix),
+    rekey: (from, to) => core.write(() => repos.notifications.rekey(from, to)),
 
     markRead(id) {
       return core.write((fx) => {

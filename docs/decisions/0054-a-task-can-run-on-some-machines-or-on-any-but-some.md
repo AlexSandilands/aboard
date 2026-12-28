@@ -1,4 +1,4 @@
-# 0053 A task can run on some machines, or on any but some
+# 0054 A task can run on some machines, or on any but some
 
 Status: Accepted. Decided with the owner on 2026-12-27 (Alex). Two points that came up while building it, an agent on a
 left-out machine and an automation's own machine, were settled with the owner on 2026-12-28.

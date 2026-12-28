@@ -1,7 +1,7 @@
 import { emptyListReason, listAllows, onlyPickedTasks, type MachineList } from "@repo/contracts";
 import type { Services } from "../../services/types.ts";
 
-// Which machines a pick may choose from (docs/features/fleet.md#several-machines, ADR 0053): the list the user chose, if
+// Which machines a pick may choose from (docs/features/fleet.md#several-machines, ADR 0054): the list the user chose, if
 // any, and what each machine's Takes new work says. Every place that picks one asks here, so none reaches a machine the
 // user left out.
 

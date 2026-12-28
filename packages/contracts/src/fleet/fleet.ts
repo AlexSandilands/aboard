@@ -270,7 +270,7 @@ export function machineT3Unavailable(machineName: string, t3: MachineT3Status | 
 
 /**
  * Takes new work, a machine's setting. `yes`: anything. `picked`: only what the user picks it for, by naming it or
- * putting it on an "Only these" list, so Any machine leaves it out (ADR 0053). `no`: nothing new; it finishes what it
+ * putting it on an "Only these" list, so Any machine leaves it out (ADR 0054). `no`: nothing new; it finishes what it
  * holds.
  */
 export const TakesWork = z.enum(["yes", "picked", "no"]);

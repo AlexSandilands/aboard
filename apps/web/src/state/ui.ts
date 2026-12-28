@@ -459,6 +459,10 @@ interface DialogsState {
   imagePreview: ImagePreview | null;
   openImagePreview: (image: ImagePreview) => void;
   closeImagePreview: () => void;
+  /** "Start these tasks?": the tasks Sail is on for that wait for the owner's yes. */
+  startTasks: boolean;
+  openStartTasks: () => void;
+  closeStartTasks: () => void;
 }
 
 /** An epic about to be closed, the open tasks that close with it, and the task it is closed against, if any. */
@@ -485,7 +489,8 @@ export function anyDialogOpen(state: DialogsState): boolean {
     state.closeTaskAs !== null ||
     state.closeEpic !== null ||
     state.deleteTask !== null ||
-    state.imagePreview !== null
+    state.imagePreview !== null ||
+    state.startTasks
   );
 }
 
@@ -501,6 +506,7 @@ export const useDialogs = create<DialogsState>()((set) => ({
   closeEpic: null,
   deleteTask: null,
   imagePreview: null,
+  startTasks: false,
   openViewDialog: (viewDialog) => set({ viewDialog }),
   closeViewDialog: () => set({ viewDialog: null }),
   openReleaseNotes: (releaseNotes) => set({ releaseNotes }),
@@ -527,6 +533,8 @@ export const useDialogs = create<DialogsState>()((set) => ({
   closeDeleteTask: () => set({ deleteTask: null }),
   openImagePreview: (imagePreview) => set({ imagePreview }),
   closeImagePreview: () => set({ imagePreview: null }),
+  openStartTasks: () => set({ startTasks: true }),
+  closeStartTasks: () => set({ startTasks: false }),
 }));
 
 /** What the settings window's sidebar, header and page share. Not persisted. */

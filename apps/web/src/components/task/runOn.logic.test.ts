@@ -304,7 +304,7 @@ describe("Any machine (ADR 0039)", () => {
   });
 });
 
-describe("several machines (ADR 0053)", () => {
+describe("several machines (ADR 0054)", () => {
   const bridge = machine("bridge");
   const shuttle = { ...machine("shuttle"), takesWork: "picked" as const };
   const all = [engine, bridge, shuttle];

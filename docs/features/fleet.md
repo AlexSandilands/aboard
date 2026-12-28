@@ -1409,7 +1409,7 @@ and can be set to it, or to a [list](#several-machines), on the Automations page
 
 ### Several machines
 
-Between one machine and Any machine is a list ([ADR 0053](../decisions/0053-a-task-can-run-on-some-machines-or-on-any-but-some.md)):
+Between one machine and Any machine is a list ([ADR 0054](../decisions/0054-a-task-can-run-on-some-machines-or-on-any-but-some.md)):
 **Only these** ("engine or bridge") or **Any except these** ("Any but shuttle", a machine connected later included). It is
 [Any machine](#any-machine) with fewer to choose from: everything there holds for a list, and only the candidates differ.
 
@@ -2839,7 +2839,7 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 - **The pick only says where a task will run** ([ADR 0029](../decisions/0029-a-cloud-boards-pick-only-says-where.md));
   the task goes to its machine when it starts.
 - **A list of machines is Any machine with fewer to choose from**
-  ([ADR 0053](../decisions/0053-a-task-can-run-on-some-machines-or-on-any-but-some.md)), and it waits rather than go to a machine it leaves out.
+  ([ADR 0054](../decisions/0054-a-task-can-run-on-some-machines-or-on-any-but-some.md)), and it waits rather than go to a machine it leaves out.
 - **A project's folder on a machine is the user's choice, never a clone the runner made by itself**
   ([ADR 0019](../decisions/0019-user-chosen-checkout-per-machine.md)), so the agents, T3 Code and the user work in the
   same checkout there. It replaced mapping projects by remote and cloning on demand.

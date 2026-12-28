@@ -18,7 +18,7 @@ import { machineWorkWait } from "./workWait.ts";
 // `workPickCandidates`), with the operation's own need on top: a capability the machine must have said it has, and for
 // an operation in a project, a checkout of it there. A machine the caller prefers (the one that holds the task, the one
 // the user picked) wins whenever it can take it. Where the task's or the project's Runs on is a list, only its machines
-// are asked (ADR 0053).
+// are asked (ADR 0054).
 
 export type OperationFleet = Pick<FleetIntegration, "waitFor" | "can" | "reading">;
 

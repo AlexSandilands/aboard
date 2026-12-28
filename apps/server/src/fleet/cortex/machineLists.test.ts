@@ -17,7 +17,7 @@ import { pickFor, type PickFleet } from "./picking.ts";
 import { canTakeNow } from "./startOn.ts";
 import { sailPlace, taskWorkMachine, workMachine } from "./workWait.ts";
 
-// A list of machines (docs/features/fleet.md#several-machines, ADR 0053): Any machine with fewer to choose from, for a
+// A list of machines (docs/features/fleet.md#several-machines, ADR 0054): Any machine with fewer to choose from, for a
 // task, its epic and its project, and for everything that picks a machine; and Takes new work's middle setting.
 
 const PLAN = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };

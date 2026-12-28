@@ -4,7 +4,7 @@ import { ApprovingVersion } from "../access/approvals.ts";
 // Where a task runs (docs/features/fleet.md#choosing-the-machine): this machine, or a connected machine
 // that the task is handed to when it starts. The task's own choice wins, then its epic's (a cloud board's), then its
 // project's default, then this machine. On a cloud board each of them can also be Any machine, or a list of machines:
-// the board picks one when the task goes (machinePick.ts, ADRs 0039, 0053).
+// the board picks one when the task goes (machinePick.ts, ADRs 0039, 0054).
 
 /** `runOn` for this machine, said outright: a task set to it doesn't follow its project's default. */
 export const RUN_HERE = "here";
@@ -17,7 +17,7 @@ export const RunOn = z.string().trim().min(1).max(4000);
 export type RunOn = z.infer<typeof RunOn>;
 
 /**
- * Any machine with fewer to choose from (ADR 0053): `only` these machines, or any `except` these. Kept in the same place
+ * Any machine with fewer to choose from (ADR 0054): `only` these machines, or any `except` these. Kept in the same place
  * as the other choices, as `only:<id>,<id>` or `except:<id>,<id>`.
  */
 export interface MachineList {

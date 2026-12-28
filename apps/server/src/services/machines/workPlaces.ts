@@ -15,7 +15,7 @@ import { machineChoice } from "../projects.ts";
 
 // Where a cloud server's work without a task runs (ADRs 0032, 0044, docs/features/cortex.md#work-without-a-task): the
 // machine chosen for an automation, else the project's Runs on, either of which may be Any machine or a list of machines
-// (ADR 0053). The server decides every run itself; fleet/cortex/workWait.ts picks the machine for one on either.
+// (ADR 0054). The server decides every run itself; fleet/cortex/workWait.ts picks the machine for one on either.
 //
 // Before ADR 0044 a machine's own Sail ran some of it, given out in `sail_work`. Nothing is given out any more: what a
 // machine still had drains once it has said it let go (`release`), and until then the server leaves it alone (`ownerOf`).

@@ -149,7 +149,7 @@ function noneReason(skipped: Array<{ name: string; detail: string }>, none: stri
 /**
  * Picks the machine for a task on Any machine. Skips one that can't take a task now (`wait`), has no free slot, or whose fresh reading says its processor is 95% busy or more or 5% of its memory or less
  * is free. Of the rest: always on first, then the most free slots, then a fresh reading before a stale or missing one,
- * then the most spare processor and memory, then the name. A list of machines (ADR 0053) is fewer candidates, and `none`
+ * then the most spare processor and memory, then the name. A list of machines (ADR 0054) is fewer candidates, and `none`
  * says why there are none at all.
  */
 export function pickMachine(

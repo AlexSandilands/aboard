@@ -77,6 +77,22 @@ export function createNotificationsRepo(sql: Sql) {
         )
         .map((row) => row.dedupe_key);
     },
+    /** The dedupe key of the newest one that starts with `prefix` and isn't resolved, read or not. */
+    openKey(prefix: string): string | null {
+      return (
+        sql.get<{ dedupe_key: string }>(
+          `SELECT dedupe_key FROM notifications
+           WHERE substr(dedupe_key, 1, length(?)) = ? AND instr(dedupe_key, '${RESOLVED_MARK}') = 0
+           ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+          prefix,
+          prefix,
+        )?.dedupe_key ?? null
+      );
+    },
+    /** Gives a notification another dedupe key, and changes nothing the user sees of it. */
+    rekey(from: string, to: string): void {
+      sql.run("UPDATE notifications SET dedupe_key = ? WHERE dedupe_key = ?", to, from);
+    },
     insert(n: InboxNotification, dedupeKey: string): void {
       sql.insert("notifications", {
         id: n.id,
@@ -158,8 +174,14 @@ export function createNotificationsRepo(sql: Sql) {
     markKeyPrefixRead(prefix: string, at: string): number {
       return resolveWhere(sql, "substr(dedupe_key, 1, length(?)) = ?", [prefix, prefix], at);
     },
-    prune(before: string): void {
-      sql.run("DELETE FROM notifications WHERE created_at < ?", before);
+    /** Drops the ones made before `before`, but for those of the `keptOpen` kinds that aren't resolved. */
+    prune(before: string, keptOpen: readonly NotificationKind[]): void {
+      sql.run(
+        `DELETE FROM notifications WHERE created_at < ?
+         AND (instr(dedupe_key, '${RESOLVED_MARK}') > 0 OR kind NOT IN (SELECT value FROM json_each(?)))`,
+        before,
+        jsonList(keptOpen),
+      );
     },
   };
 }

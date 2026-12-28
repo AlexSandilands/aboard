@@ -16,7 +16,7 @@ export interface ResolvedWorkPlace {
   machineId: string | null;
   /** The choice is Any machine, or a list: each run picks its own (ADR 0044). */
   any: boolean;
-  /** The choice is a list: each run's pick keeps to it (ADR 0053). Absent for any other choice. */
+  /** The choice is a list: each run's pick keeps to it (ADR 0054). Absent for any other choice. */
   list?: MachineList;
   /** Whose choice it is: the automation's own (there), or the project's Runs on. */
   source: "automation" | "project" | null;
@@ -48,7 +48,7 @@ export function resolveWorkPlace(
  * Why the work doesn't run now. `no-machine`: none is chosen. `no-repository`: the project has no repository address, so
  * no machine can have a clone of it and there is none to choose. `none-free`: on Any machine, no machine can take it now
  * (the pick's reason says why). `left-out`: the project is a folder on a machine that the automation's own list leaves out
- * (ADR 0053), so there is nowhere it may run. `letting-go`: a machine that ran it by itself before ADR 0044 hasn't said it let go of it yet.
+ * (ADR 0054), so there is nowhere it may run. `letting-go`: a machine that ran it by itself before ADR 0044 hasn't said it let go of it yet.
  * The rest are the named machine's own (machineWait.ts).
  */
 export const WORK_WAIT_REASONS = [

@@ -2,7 +2,7 @@
 
 Status: Accepted. Amended by [0044](0044-cortex-decides-every-run-of-work-without-a-task.md): work without a task
 follows Any machine too, with a pick for each run and no go-ahead. Extended by
-[0053](0053-a-task-can-run-on-some-machines-or-on-any-but-some.md): a list can keep the pick to some machines. Superseded in part by what was built: the pick holds,
+[0054](0054-a-task-can-run-on-some-machines-or-on-any-but-some.md): a list can keep the pick to some machines. Superseded in part by what was built: the pick holds,
 but a machine doesn't ask before it starts, and silence alone never makes the board pick again while the hold stands (a
 release clears the pick, and a later start on Any machine picks afresh). Every pick was sent with its start, so the
 go-ahead was given the moment the task was picked and the board never waited for a question. #420 deleted what could

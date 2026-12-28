@@ -67,7 +67,7 @@ const epicMachine = (repos: Repos, task: Pick<TaskRecord, "parentId">): string |
 
 /**
  * The choice of machine the task follows, by the same rule as its start (chosenRunOn); empty for none. Any machine is a
- * choice (`any`), and so is a list: the machine the board picks when the task goes is no change of it (ADRs 0039, 0053).
+ * choice (`any`), and so is a list: the machine the board picks when the task goes is no change of it (ADRs 0039, 0054).
  * A machine that was removed is none, so a change of what the task follows instead is a change.
  */
 const machineFor = (repos: Repos, task: TaskRecord): string =>
