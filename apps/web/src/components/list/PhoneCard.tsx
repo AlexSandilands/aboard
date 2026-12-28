@@ -33,7 +33,8 @@ import { useTaskPress } from "./useTaskPress";
 
 const NO_MACHINES: Machine[] = [];
 
-const LABEL_LIMIT = 2;
+/** Fewer beside a project's name: with both, neither can be read. */
+const labelLimit = (showProject: boolean) => (showProject ? 1 : 2);
 
 export interface PhoneTaskProps {
   task: TaskSummary;
@@ -102,7 +103,7 @@ export const PhoneCard = memo(function PhoneCard({ task, showProject, showStatus
               Archived
             </Badge>
           ) : null}
-          {task.labels.slice(0, LABEL_LIMIT).map((label) => (
+          {task.labels.slice(0, labelLimit(showProject)).map((label) => (
             <LabelChip key={label} label={label} colors={labelColors} className="max-w-24 min-w-0 shrink" />
           ))}
           {pr ? <PrStatusChip link={pr} /> : null}

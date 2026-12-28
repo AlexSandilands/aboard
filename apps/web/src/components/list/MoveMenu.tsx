@@ -56,7 +56,9 @@ function MoveItems({ task }: { task: TaskSummary }) {
             <StatusMark status={value} />
             <MenuItemLabel>{label}</MenuItemLabel>
             {current ? (
-              <CheckIcon aria-label="Now" className="ms-auto size-3.5" />
+              <span className="ms-auto ps-3">
+                <CheckIcon aria-hidden className="size-3.5" />
+              </span>
             ) : needsPlan ? (
               <span className="ms-auto ps-3 text-xs text-muted-foreground">Needs a plan</span>
             ) : null}

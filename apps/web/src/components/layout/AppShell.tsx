@@ -25,6 +25,7 @@ import { isReadOnly } from "~/state/connection";
 import { usePastedMcpName } from "~/state/fleet";
 import { queryKeys, useBoardEvents } from "~/state/queries";
 import { anyDialogOpen, type DeletableTask, useDialogs, usePalette } from "~/state/ui";
+import { isMobileNow } from "~/hooks/useMediaQuery";
 import { closeTaskWindow, dockTaskWindow } from "~/components/task/taskWindowExit";
 import { closeAppWindow } from "./AppRouteModal";
 import { isAppModalPath } from "./appModal.logic";
@@ -173,7 +174,10 @@ function GlobalKeybindings({
       case "task.reveal":
         if (!selectedTaskId) return;
         // The window covers the board: dock the task first, then show its card.
-        if (expanded) void setExpanded(false).then(() => jumpToTask(selectedTaskId));
+        if (expanded && isMobileNow()) {
+          closeTaskWindow();
+          jumpToTask(selectedTaskId);
+        } else if (expanded) void setExpanded(false).then(() => jumpToTask(selectedTaskId));
         else jumpToTask(selectedTaskId);
         return;
       case "sidebar.toggle":

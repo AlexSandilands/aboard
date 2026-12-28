@@ -105,8 +105,8 @@ export function TaskPanelHeader({
   task: TaskDetail;
   layout?: TaskPanelLayout;
   onClose: () => void;
-  /** The window's Dock: back to the docked panel. */
-  onDock?: () => void;
+  /** The window's Dock: back to the docked panel. Left out on a phone, which has none. */
+  onDock?: (() => void) | undefined;
   onOpenPlanEditor: () => void;
 }) {
   const { mutate: updateTask } = useUpdateTask();
@@ -204,9 +204,11 @@ export function TaskPanelHeader({
         <SectionsMenu layout={layout} />
         {inWindow ? (
           <>
-            <TopBarButton label="Dock to the side" shortcut={expandShortcut} onClick={() => onDock?.()}>
-              <Minimize2Icon />
-            </TopBarButton>
+            {onDock ? (
+              <TopBarButton label="Dock to the side" shortcut={expandShortcut} onClick={onDock}>
+                <Minimize2Icon />
+              </TopBarButton>
+            ) : null}
             <TopBarButton label="Close task" onClick={onClose}>
               <XIcon />
             </TopBarButton>
