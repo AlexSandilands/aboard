@@ -47,8 +47,8 @@ export const DriverCapability = z.enum([
    */
   "readOnly",
   /**
-   * The lockdown for agents that read untrusted text: `readOnly`, plus file reads confined to the working folder and
-   * no shell beyond exact commands (and a board-only MCP config).
+   * The lockdown for agents that read untrusted text: `readOnly`, plus file reads confined to the working folder.
+   * Its only MCP server is the board's run tools.
    */
   "untrusted",
   /** A run with no tools at all (`access: "none"`). */

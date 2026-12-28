@@ -190,14 +190,19 @@ describe("headless agent", () => {
     // And only the built-in tools it needs, whatever the user's own settings allow.
     expect(closed.slice(closed.indexOf("--tools"), closed.indexOf("--tools") + 2)).toEqual([
       "--tools",
-      "Read,Grep,Glob,Bash",
+      "Read,Grep,Glob",
     ]);
     expect(open).not.toContain("--tools");
-    // git only in exact forms: diff, show and log take any path, and --output= writes to it.
     const allowed = closed.slice(closed.indexOf("--allowedTools") + 1, closed.indexOf("--disallowedTools"));
-    const git = allowed.filter((t) => t.startsWith("Bash(git"));
-    expect(git).toEqual(["Bash(git rev-parse HEAD)", "Bash(git status --short)", "Bash(git log --oneline -20)"]);
-    expect(git.some((t) => t.includes("*"))).toBe(false);
+    expect(allowed).toEqual(["Read(./**)", "Grep(./**)", "Glob(./**)"]);
+    // Its folder's git history comes from the board, and it is told which tool to call.
+    expect(closed).not.toContain("--append-system-prompt");
+    const served = agentArgs({
+      ...base,
+      untrusted: true,
+      runTools: { url: "http://x", configPath: "/tmp/run.json", workspace: true },
+    });
+    expect(after(served, "--append-system-prompt")).toContain(`git diff: mcp__${BRAND.id}-run__git_diff`);
     // Untrusted only means something for a read-only agent.
     expect(agentArgs({ ...base, access: "edit", untrusted: true })).not.toContain("--strict-mcp-config");
     expect(open).not.toContain("--setting-sources");
@@ -227,24 +232,23 @@ describe("headless agent", () => {
     expect(agentArgs(base)).not.toContain("--strict-mcp-config");
   });
 
-  it("gives neither reviewer a shell or an edit tool, so a broad Bash rule in the user's own settings allows nothing", () => {
+  it("gives no reviewer or untrusted run a shell or an edit tool, so a broad Bash rule in the user's own settings allows nothing", () => {
     const runTools = { url: "http://x", configPath: "/tmp/run.json", workspace: true };
-    const isolated = agentArgs({
-      access: "read-only",
-      isolated: true,
-      sessionId: SESSION,
-      model: null,
-      defaultBranch: null,
-      runTools,
-    });
+    const base = { access: "read-only", sessionId: SESSION, model: null, defaultBranch: null, runTools } as const;
+    const isolated = agentArgs({ ...base, isolated: true });
+    const files = ["Read", "Grep", "Glob"];
     // The user's settings are read (some carry the login) and allow rules add up, so what counts is which tools exist.
-    for (const args of [isolated, headlessArgs(null, null, [], runTools)]) {
+    for (const [args, allowed] of [
+      [isolated, files],
+      [headlessArgs(null, null, [], runTools), files],
+      [agentArgs({ ...base, untrusted: true }), files.map((tool) => `${tool}(./**)`)],
+      // Untrusted wins over isolated: its file tools stay in the folder.
+      [agentArgs({ ...base, isolated: true, untrusted: true }), files.map((tool) => `${tool}(./**)`)],
+    ] as const) {
       expect(after(args, "--tools")).toBe("Read,Grep,Glob");
       expect(after(args, "--setting-sources")).toBe("user");
       expect(args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"))).toEqual([
-        "Read",
-        "Grep",
-        "Glob",
+        ...allowed,
         `mcp__${BRAND.id}-run`,
       ]);
       expect(args).toEqual(expect.arrayContaining(["--strict-mcp-config", "/tmp/run.json"]));

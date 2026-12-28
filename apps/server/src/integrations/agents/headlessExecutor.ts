@@ -315,8 +315,9 @@ export function createHeadlessExecutor(deps: HeadlessExecutorDeps = {}): Headles
 
 /**
  * The run tools of a job: what it asked for, plus what the driver has the board serve in place of its CLI's own
- * (`HeadlessDriver.serves`): the run's folder for a read-only run, and the result tool for a run with an output schema. A no-tools run gets the result tool alone, nothing it asked for beyond it. Null when
- * that leaves nothing to serve.
+ * (`HeadlessDriver.serves`): the run's folder for a read-only run with no shell, and the result tool for a run with an
+ * output schema. A no-tools run gets the result tool alone, nothing it asked for beyond it. Null when that leaves
+ * nothing to serve.
  */
 export function withServedTools(
   driver: Pick<HeadlessDriver, "serves">,
@@ -324,10 +325,11 @@ export function withServedTools(
   readDirs: readonly string[],
 ): RunToolScope | null {
   const scope: RunToolScope = job.input.access === "none" ? {} : { ...job.runTools?.scope };
-  const isolated = Boolean(job.input.isolated) && !job.input.untrusted;
+  const { untrusted } = job.input;
+  const isolated = Boolean(job.input.isolated) && !untrusted;
   if (
     job.input.access === "read-only" &&
-    (driver.serves?.workspace === "isolated" ? isolated : driver.serves?.workspace)
+    (driver.serves?.workspace === "held-apart" ? isolated || untrusted : driver.serves?.workspace)
   )
     scope.workspace = { root: job.cwd, readDirs, ...(isolated ? { outerRepo: true } : {}) };
   if (driver.serves?.result && job.input.outputSchema) {

@@ -30,7 +30,7 @@ import {
 } from "./headlessAgent.ts";
 import { projectChecklistOperation } from "../../fleet/runner/checklistOperation.ts";
 import { codexDriver } from "./headlessDrivers.ts";
-import { createHeadlessExecutor } from "./headlessExecutor.ts";
+import { createHeadlessExecutor, withServedTools } from "./headlessExecutor.ts";
 import { runImportAgent, type ImportRun } from "./headlessImport.ts";
 import { createHeadlessReviewer } from "./headlessReview.ts";
 import { runStructured } from "./structuredRun.ts";
@@ -274,6 +274,33 @@ describe("headless executor seam", () => {
         input: { access: "read-only", budgetUsd: 1, sessionId: SESSION_ID, model: null, defaultBranch: null },
       }),
     ).rejects.toThrow("The board's run tools aren't available to the runner");
+  });
+});
+
+describe("the folder tools a run is served", () => {
+  const scopeOf = (
+    driver: Pick<HeadlessDriver, "serves">,
+    input: Partial<AgentArgsInput> & Pick<AgentArgsInput, "access">,
+  ) =>
+    withServedTools(
+      driver,
+      { cwd: "/w", input: { sessionId: SESSION_ID, model: null, defaultBranch: null, ...input } },
+      [],
+    );
+  const folder = { root: "/w", readDirs: [] };
+
+  it("go on Claude Code only to the runs with no shell, and git's outer repository only to the trusted ones", () => {
+    expect(scopeOf(claudeDriver, { access: "read-only", untrusted: true })).toEqual({ workspace: folder });
+    expect(scopeOf(claudeDriver, { access: "read-only", untrusted: true, isolated: true })).toEqual({
+      workspace: folder,
+    });
+    expect(scopeOf(claudeDriver, { access: "read-only", isolated: true })).toEqual({
+      workspace: { ...folder, outerRepo: true },
+    });
+    // These keep the shell, or have no tools at all.
+    expect(scopeOf(claudeDriver, { access: "read-only" })).toBeNull();
+    expect(scopeOf(claudeDriver, { access: "edit", untrusted: true })).toBeNull();
+    expect(scopeOf(claudeDriver, { access: "none", untrusted: true })).toBeNull();
   });
 });
 
