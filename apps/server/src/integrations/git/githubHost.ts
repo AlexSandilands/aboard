@@ -22,12 +22,19 @@ import { createGhLogins, type GithubLogin } from "./githubLogins.ts";
 import { createGithubReads } from "./githubReads.ts";
 import { createGithubRepoPrs } from "./githubRepoPrs.ts";
 import {
+  createGithubRequiredChecks,
+  mayMissRequired,
+  withMissingRequired,
+  type RequiredCheck,
+} from "./githubRequiredChecks.ts";
+import {
   allowedMergeMethods,
   GraphqlPr,
   GraphqlRepo,
   mapPrSnapshot,
   mapReviewThreadDetails,
   pollQuery,
+  reportedChecks,
   THREAD_STATE_QUERY,
   ThreadState,
 } from "./githubSnapshot.ts";
@@ -446,7 +453,8 @@ export function createGithubHost(
   };
   const login = deps.login ?? ghOnly();
   const api: GithubApi = createGithubApi({ login, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
-  const repoPrs = createGithubRepoPrs(api);
+  const requiredChecks = createGithubRequiredChecks(api);
+  const repoPrs = createGithubRepoPrs(api, requiredChecks);
   const ownAccounts = async (host: string): Promise<string[]> => {
     const { status, ownLogins } = login();
     await status.ensure();
@@ -508,6 +516,25 @@ export function createGithubHost(
   };
 
   /**
+   * One PR as the poll read it, with `checks` pending while a check its base branch requires hasn't reported
+   * (githubRequiredChecks.ts). The branch's rules are read only for a PR that would be passing while GitHub says it is
+   * blocked, or can't say yet, and not while the allowance runs low. Then, and when they can't be read, their last good
+   * answer stands in. A failure never costs the poll its snapshot.
+   */
+  const snapshotFrom = async (host: string, repo: string, pr: GraphqlPr, repository: GraphqlRepo) => {
+    const snapshot = mapPrSnapshot(pr, repository, login().ownLogins());
+    if (!mayMissRequired(snapshot)) return snapshot;
+    const reported = reportedChecks(pr);
+    let required: RequiredCheck[] | null = null;
+    if (reported && snapshot.baseRef) {
+      const branch = snapshot.baseRef;
+      const last = () => requiredChecks.last(host, repo, branch);
+      required = login().rateLimits.low(host, "rest") ? last() : await requiredChecks(host, repo, branch).catch(last);
+    }
+    return withMissingRequired(snapshot, reported, required);
+  };
+
+  /**
    * The snapshots with `noCi` set on the open PRs without checks whose repository has no CI (githubNoCi.ts). One more
    * request per batch, and only when there is such a PR. It decides only how long the merge gate waits, so a failure
    * leaves `noCi` unset and never the poll without its snapshots, and it isn't asked while the allowance runs low.
@@ -558,7 +585,7 @@ export function createGithubHost(
     if (!pr.success || !repo.success) throw new Error("GitHub returned an unexpected PR shape");
     const [snapshot] = await withCanMerge(
       ref.repo,
-      await withNoCi(ref.host, ref.repo, [ref.number], [mapPrSnapshot(pr.data, repo.data, login().ownLogins())]),
+      await withNoCi(ref.host, ref.repo, [ref.number], [await snapshotFrom(ref.host, ref.repo, pr.data, repo.data)]),
     );
     return snapshot!;
   };
@@ -662,16 +689,15 @@ export function createGithubHost(
       const { data, errors } = await api.graphqlBatch({ host, repo }, query, { owner, name, ...variables });
       const repository = (data as { repository?: Record<string, unknown> | null } | null)?.repository ?? null;
       const repoParsed = repository ? GraphqlRepo.safeParse(repository) : null;
-      const own = login().ownLogins();
-      const results = numbers.map((_, i) => {
+      const read = numbers.map(async (_, i) => {
         const pr = repository?.[`pr${i}`];
         const parsed = pr ? GraphqlPr.safeParse(pr) : null;
-        if (parsed?.success && repoParsed?.success) return mapPrSnapshot(parsed.data, repoParsed.data, own);
+        if (parsed?.success && repoParsed?.success) return snapshotFrom(host, repo, parsed.data, repoParsed.data);
         return {
           error: errorFor(errors, `pr${i}`) ?? (pr ? "GitHub returned an unexpected PR shape" : "PR not found"),
         };
       });
-      return withCanMerge(repo, await withNoCi(host, repo, numbers, results));
+      return withCanMerge(repo, await withNoCi(host, repo, numbers, await Promise.all(read)));
     },
     readSnapshot,
 
@@ -860,10 +886,10 @@ export function createGithubHost(
       await requireSignedIn(host);
       return asAppError(() => repoPrs.listOpenPrs(host, repo));
     },
-    async readRepoPr(ref) {
+    async readRepoPr(ref, options) {
       await requireSignedIn(ref.host);
       const own = login().ownLogins();
-      const pr = await asAppError(() => repoPrs.readRepoPr(ref, own));
+      const pr = await asAppError(() => repoPrs.readRepoPr(ref, own, options));
       return own.users.size > 0 ? { ...pr, owners: [...own.users] } : pr;
     },
     async unchangedSince(ref, base, head, baseRef) {

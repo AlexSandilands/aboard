@@ -5,6 +5,7 @@ import {
   type GithubAppOutcome,
   type GithubStatus,
   escapeHtml,
+  setupGithubPage,
 } from "@repo/contracts";
 import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
@@ -28,7 +29,7 @@ const Return = z.object({
  * Connecting Cortex's GitHub App (ADR 0034, docs/features/cortex.md#github): the owner's alone, at a signed-in browser,
  * as devices are. `…/connect` is a page whose button posts the app's manifest to GitHub. GitHub sends the browser back to
  * `…/callback` with the code and the state, and after the app is installed to `…/installed`; both answer with a redirect
- * to Settings. Only in the cortex role: a runner reaches GitHub with `gh`.
+ * to the page it started from: Settings, or the setup guide (`?from=setup`). Only in the cortex role: a runner reaches GitHub with `gh`.
  */
 export function registerGithubAppRoutes(app: Hono, { config, integrations, server }: AppContext): void {
   const githubApp = integrations.githubApp;
@@ -38,12 +39,16 @@ export function registerGithubAppRoutes(app: Hono, { config, integrations, serve
   // GitHub's return is to the server's address with no board in it, so Settings is the default board's. The connection
   // is every board's anyway.
   const settingsPage = (query = "") => `${origin()}/settings/source-control${query}#integrations.github`;
-  const settings = (outcome: GithubAppOutcome) => settingsPage(`?github=${outcome}`);
+  /** Where the browser lands with what happened: the page that connecting started from. */
+  const landing = (outcome: GithubAppOutcome) => {
+    const back = githubApp.back(outcome === "installed");
+    return back ? `${origin()}${back}&github=${outcome}` : settingsPage(`?github=${outcome}`);
+  };
 
   // GitHub's two returns come first, before the routes a page of this server alone calls: the browser comes back from
   // GitHub, another site, so with `local` sign-in it is no page of this server's (R3). The owner's still: a signed-in
   // browser, or with `local` this computer. The callback does nothing without the one-time state that the connect page
-  // set out with, and `installed` only sends the browser to Settings.
+  // set out with, and `installed` only sends the browser on.
   const returning: MiddlewareHandler = async (c, next) =>
     deviceOf(c)?.kind === "browser"
       ? next()
@@ -54,9 +59,9 @@ export function registerGithubAppRoutes(app: Hono, { config, integrations, serve
     try {
       query = parseQuery(c, Return);
     } catch {
-      return c.redirect(settings("failed"));
+      return c.redirect(landing("failed"));
     }
-    if (!query.code || !query.state) return c.redirect(settings("failed"));
+    if (!query.code || !query.state) return c.redirect(landing("failed"));
     try {
       const { installUrl } = await githubApp.finish(query.code, query.state);
       // Straight on to choosing its repositories: an app installed nowhere reaches nothing.
@@ -65,13 +70,13 @@ export function registerGithubAppRoutes(app: Hono, { config, integrations, serve
       const expired =
         error instanceof AppError && (error.details as { reason?: string } | undefined)?.reason === EXPIRED.reason;
       console.warn(`[github-app] connecting failed: ${messageOf(error)}`);
-      return c.redirect(settings(expired ? "expired" : "failed"));
+      return c.redirect(landing(expired ? "expired" : "failed"));
     }
   });
 
   // GitHub's setup URL, after the app is installed or its repositories changed. Nothing to store: which repositories the
   // app reaches is asked of GitHub each time.
-  app.get(`${GITHUB_APP_PATH}/installed`, returning, (c) => c.redirect(settings("installed")));
+  app.get(`${GITHUB_APP_PATH}/installed`, returning, (c) => c.redirect(landing("installed")));
 
   app.use(GITHUB_APP_PATH, ownerOnlyTo("connect GitHub"));
   app.use(`${GITHUB_APP_PATH}/*`, ownerOnlyTo("connect GitHub"));
@@ -89,10 +94,14 @@ export function registerGithubAppRoutes(app: Hono, { config, integrations, serve
   // Each time it is opened is a new start, whose state takes the place of the one before: it is never kept (page sends
   // no-store), and lapses after ten minutes.
   app.get(GITHUB_APP_CONNECT_PATH, (c) => {
-    const back = `<a class="button" href="${escapeHtml(settingsPage())}">Back to Settings</a>`;
+    const step = setupGithubPage({ from: c.req.query("from"), via: c.req.queries("via"), set: c.req.query("set") });
+    const setup = step === null ? undefined : `${server?.pagePath() ?? ""}${step}`;
+    const back = setup
+      ? `<a class="button" href="${escapeHtml(`${origin()}${setup}`)}">Back to setup</a>`
+      : `<a class="button" href="${escapeHtml(settingsPage())}">Back to Settings</a>`;
     const refused = server?.readOnly() ?? null;
     if (refused) return page(c, 409, "GitHub can't be connected here", refused, back);
-    const { action, manifest } = githubApp.start(origin());
+    const { action, manifest } = githubApp.start(origin(), setup);
     return page(
       c,
       200,

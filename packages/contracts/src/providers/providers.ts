@@ -20,10 +20,21 @@ export interface McpSetup {
   removeFirst?: string;
 }
 
+/** The file an agent app keeps its MCP servers in and the folder of its skills, the home folder written `~`. */
+export const ProviderPlaces = z.object({ config: z.string(), skills: z.string() });
+export type ProviderPlaces = z.infer<typeof ProviderPlaces>;
+
 export interface ProviderInfo {
   label: string;
   /** What it is, for the Add provider dialog. */
   blurb: string;
+  /** Where to get it. */
+  page: string;
+  /**
+   * What connecting it to the board writes to, where nothing says otherwise: the file of its MCP servers and the folder of
+   * its skills. A machine that keeps them elsewhere says so (`ProviderStatus.movedTo`). Null for T3 Code.
+   */
+  writes: ProviderPlaces | null;
   /** The CLI's name on PATH; null for T3 Code, which the board reaches over HTTP. */
   cli: string | null;
   /** The harness its sessions are, for the CLI providers. */
@@ -54,11 +65,15 @@ export interface ProviderInfo {
   offered: boolean;
 }
 
+const CODEX_CONFIG = "~/.codex/config.toml";
+
 /** Every provider, in the order the list and the Add dialog show them. */
 export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   "t3-code": {
     label: "T3 Code",
     blurb: "Thread links, live thread status, and starting tasks in T3 threads.",
+    page: "https://t3.codes",
+    writes: null,
     cli: null,
     harness: null,
     handoff: "t3-code",
@@ -72,6 +87,8 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   "claude-code": {
     label: "Claude Code",
     blurb: "New sessions from a task, the board reviewer, issue import and headless Sail runs.",
+    page: "https://claude.com/product/claude-code",
+    writes: { config: "~/.claude.json", skills: "~/.claude/skills" },
     cli: "claude",
     harness: "claude-code",
     handoff: "claude-code",
@@ -93,6 +110,8 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   codex: {
     label: "Codex",
     blurb: "New Codex sessions from a task, headless Sail runs on a Codex model, and reopening Codex sessions.",
+    page: "https://github.com/openai/codex",
+    writes: { config: CODEX_CONFIG, skills: "~/.codex/skills" },
     cli: "codex",
     harness: "codex",
     handoff: "codex",
@@ -101,7 +120,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     // wherever Codex is started from.
     mcpWithCredential: (name, url, token) => ({
       kind: "lines",
-      file: "~/.codex/config.toml",
+      file: CODEX_CONFIG,
       text: `[mcp_servers.${name}]\nurl = "${url}"\nhttp_headers = { Authorization = "Bearer ${token}" }`,
     }),
     detectsMcp: true,
@@ -112,6 +131,8 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   "copilot-cli": {
     label: "GitHub Copilot",
     blurb: "New Copilot CLI sessions from a task, and the MCP server in VS Code.",
+    page: "https://github.com/github/copilot-cli",
+    writes: { config: "~/.copilot/mcp-config.json", skills: "~/.copilot/skills" },
     cli: "copilot",
     harness: "copilot-cli",
     handoff: "copilot-cli",
@@ -129,6 +150,8 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
   antigravity: {
     label: "Antigravity",
     blurb: "Antigravity's agy CLI: headless Sail runs on an Antigravity model, the board's skills and its MCP server.",
+    page: "https://antigravity.google/download",
+    writes: { config: "~/.gemini/config/mcp_config.json", skills: "~/.gemini/config/skills" },
     cli: "agy",
     harness: "antigravity",
     handoff: "antigravity",
@@ -301,6 +324,11 @@ export const ProviderStatus = z.object({
     .nullable(),
   /** Only scanned for an added provider; null otherwise. */
   models: ProviderModelsStatus.nullable(),
+  /**
+   * Where connecting it writes there, when that isn't where `ProviderInfo.writes` says (CLAUDE_CONFIG_DIR, CODEX_HOME);
+   * null when it is. Left out where it wasn't looked at, as by a machine from before this: the place isn't known then.
+   */
+  movedTo: ProviderPlaces.nullable().optional(),
 });
 export type ProviderStatus = z.infer<typeof ProviderStatus>;
 

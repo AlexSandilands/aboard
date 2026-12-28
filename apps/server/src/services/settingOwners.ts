@@ -37,6 +37,7 @@ const USERS: Readonly<
   socialNetwork: "shared",
   trashRetentionDays: "shared",
   checkForUpdates: "shared",
+  setupGuide: "shared",
   // They filter by the board's projects.
   savedViews: "board",
   machineName: "board",

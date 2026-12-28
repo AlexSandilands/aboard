@@ -195,6 +195,19 @@ const WRITTEN: ReadonlyArray<Draft> = [
     "Opening a task from search, a link or a notification slides the board to its card. Off, only the panel opens.",
     ["jump", "find", "locate", "animation", "motion", "position"],
   ),
+  // General › Setup
+  draft(
+    "board.setup.guide",
+    "Setup guide",
+    "Goes through connecting your agents, GitHub, your projects and Sail, one step at a time. It can be run again.",
+    ["get started", "getting started", "onboarding", "first steps", "wizard", "tutorial", "install", "not set up"],
+  ),
+  draft(
+    "board.setup.path",
+    "Who starts your agents",
+    "Whether you start your agents or Sail does, as chosen in the setup guide. Changing it asks only for what is missing.",
+    ["setup guide", "path", "sail", "hands-off"],
+  ),
   // General › Notifications
   draft(
     "board.notifications.popups",

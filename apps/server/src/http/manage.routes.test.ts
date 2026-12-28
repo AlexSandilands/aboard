@@ -62,7 +62,12 @@ describe("a device that can't manage Cortex", () => {
   it("changes the app's settings but not Cortex's, not even beside one it may", async () => {
     const { h, manager, other } = await two();
     expect(await patch(other, { customHandoffs: [] })).toBe(200);
-    const closed = [{ timeZone: "Europe/Paris" }, { machineName: "x" }, { checkForUpdates: false }];
+    const closed = [
+      { timeZone: "Europe/Paris" },
+      { machineName: "x" },
+      { checkForUpdates: false },
+      { setupGuide: { opened: true } },
+    ];
     for (const input of closed) {
       expect([input, await patch(other, input)]).toEqual([input, 403]);
       expect([input, await patch(other, { customHandoffs: [], ...input })]).toEqual([input, 403]);

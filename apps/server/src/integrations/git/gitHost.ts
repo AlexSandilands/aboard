@@ -278,6 +278,11 @@ interface RepoPrPost {
   body: string;
 }
 
+export interface ReadRepoPrOptions {
+  /** Read what the base branch requires anew, not as it was up to minutes ago: for the last read before a post. */
+  freshRules?: boolean;
+}
+
 /**
  * Another person's open PR, read in full for Review PRs (docs/features/sail.md#other-peoples-prs): its history,
  * threads and checks, which the review's mode and approval gate are worked out from. Logins are lower-cased. Reads
@@ -638,7 +643,8 @@ export interface GitHost extends GitHostReads, GitHostCi {
    *
    * Checks: each check is judged by its newest run, as GitHub's merge box does. A run a newer one replaced (a cancelled
    * run, a re-run, a push re-triggering it) must not count, or a PR shows failing checks it no longer has. Only the
-   * checks the base branch requires decide `checks` when any is required; the rest go to `optionalChecks`.
+   * checks the base branch requires decide `checks` when any is required; the rest go to `optionalChecks`. A required check that hasn't reported
+   * yet keeps `checks` pending, also where the host doesn't list it.
    *
    * `noCi` is set only on an open PR without checks, and only when the host is sure none will come: no CI set up in the
    * repository, and none on this read of the head commit. Unsure, or the lookup failed, leaves it out, and the merge
@@ -681,7 +687,7 @@ export interface GitHost extends GitHostReads, GitHostCi {
   /** The repository's open PRs (the newest 100 by update), for Review PRs' other-people's-PRs source. */
   listOpenPrs(host: string, repo: string): Promise<OpenPrListing[]>;
   /** One PR in full: history, threads, checks. */
-  readRepoPr(ref: PrRef): Promise<RepoPr>;
+  readRepoPr(ref: PrRef, options?: ReadRepoPrOptions): Promise<RepoPr>;
   /**
    * Whether nothing the author wrote changed from `base` to `head`: only merges came in, or a rebase left the same
    * change against `baseRef`.

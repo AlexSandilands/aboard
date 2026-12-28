@@ -19,7 +19,7 @@ one to open it, and the button above it leads back.
 
 | Heading | Page | What is on it |
 | --- | --- | --- |
-| **App** | **General** | How the board opens a task, the pinned lane's height, [notifications](notifications.md), and [the desktop app](#updating-the-desktop-app) |
+| **App** | **General** | The [setup guide](install.md#the-setup-guide), how the board opens a task, the pinned lane's height, [notifications](notifications.md), and [the desktop app](#updating-the-desktop-app) |
 | | [**Appearance**](#appearance) | Themes, contrast, glass, motion and fonts |
 | | **Keybindings** | Your [shortcuts](using-the-board.md#keyboard) |
 | **Workflow** | [**Projects**](#settings-for-one-project) | Your projects, each with its own settings, and the archived ones |
@@ -46,6 +46,9 @@ You only see the pages that apply to you:
   [other computers can reach the board on yours](fleet.md#when-the-board-is-on-your-own-computer).
 - On a device that [can't manage Cortex](hosting.md#who-can-manage-cortex), **Server** is one page with a button that asks
   for it, and the Sail pages can only be read.
+
+An orange dot marks a page with something **not set up yet**. The page says what is missing at its top: **Set up** goes
+through it, and **Don't remind me** takes the mark away.
 
 ## Finding a setting
 
@@ -109,7 +112,8 @@ Switch on the ones you use. Until one is on, Sail starts no task. Pick one to se
   in. You install the CLI and sign in on the machine itself. Type a **command** only when the machine should run another CLI
   than the one on its PATH. For T3 Code, paste a pairing link once per machine and choose **Connect** ([T3 Code](t3-code.md)).
 - **Board access**: whether the agents you start yourself can read and update your tasks. Switching a provider on adds the
-  board's **MCP server** and [**skills**](#skills) on each machine that has it, also one that joins later.
+  board's **MCP server** on each machine that has it, and its [**skills**](#skills) on every machine, also on one that joins
+  later. It first shows which files it changes, and on which machines, and asks.
   - **Connect** does it where that hasn't happened: the provider was on before an update, or you took the board out by hand.
     The command it runs is under **Or run the command yourself**.
   - A board you switched off in the provider's own config doesn't count as connected; the page says how to switch it on again.

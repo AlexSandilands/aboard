@@ -10,6 +10,7 @@ import type {
 import { PrMergeState, isSailMarked, normalizeLogin, parseSailReply } from "@repo/contracts";
 import { z } from "zod";
 import type { ReviewThreadDetail } from "./gitHost.ts";
+import type { ReportedCheck } from "./githubRequiredChecks.ts";
 
 // What GitHub says about a pull request, read with GraphQL and mapped to the board's PrSnapshot: the poll's query and
 // the fresh read of a PR's review threads.
@@ -26,6 +27,8 @@ const RollupItem = z
     isRequired: z.boolean().nullish(),
     /** CheckRun only: the check's name, its run id (newer runs have higher ids) and its workflow's id, or the app's when it has no workflow. */
     name: z.string().nullish(),
+    /** StatusContext only: its name. */
+    context: z.string().nullish(),
     databaseId: z.number().nullish(),
     checkSuite: z
       .object({
@@ -341,6 +344,9 @@ function rollupItemState(item: z.infer<typeof RollupItem>): string {
   return item.conclusion ? item.conclusion.toUpperCase() : status === "COMPLETED" ? "SUCCESS" : "PENDING";
 }
 
+/** How many of a commit's checks the poll reads: GitHub's most per page. */
+const ROLLUP_PAGE = 100;
+
 type Rollup = ReadonlyArray<z.infer<typeof RollupItem>> | null | undefined;
 
 /**
@@ -398,6 +404,16 @@ export function mapOptionalChecks(rollup: Rollup): PrOptionalChecks | undefined 
   const pending = rest.filter((s) => PENDING.has(s)).length;
   const failing = rest.filter((s) => FAILING.has(s)).length;
   return pending + failing > 0 ? { pending, failing } : undefined;
+}
+
+/** The checks on the PR's head commit, or null when it may have more than the poll reads. */
+export function reportedChecks(input: GraphqlPr): ReportedCheck[] | null {
+  const items = GraphqlPr.parse(input).commits?.nodes.at(-1)?.commit.statusCheckRollup?.contexts.nodes ?? [];
+  if (items.length >= ROLLUP_PAGE) return null;
+  return items.flatMap((item) => {
+    const name = item.name ?? item.context;
+    return name ? [{ name, app: item.checkSuite?.app?.databaseId ?? null, isRequired: item.isRequired === true }] : [];
+  });
 }
 
 const asMergeState = (value: string | null | undefined): PrMergeState | undefined => {
@@ -505,10 +521,10 @@ const prFields = (
       reviews(last: 20) { nodes { databaseId state submittedAt authorAssociation viewerDidAuthor author { __typename login } body commit { oid } } }
       comments(last: 10) { nodes { databaseId createdAt authorAssociation viewerDidAuthor author { __typename login } body } }
       ${THREAD_FIELDS}
-      commits(last: 1) { nodes { commit { committedDate statusCheckRollup { contexts(first: 100) { nodes {
+      commits(last: 1) { nodes { commit { committedDate statusCheckRollup { contexts(first: ${ROLLUP_PAGE}) { nodes {
         __typename
         ... on CheckRun { name databaseId checkSuite { app { databaseId } workflowRun { workflow { databaseId } } } status conclusion isRequired(pullRequestNumber: ${numberVar}) }
-        ... on StatusContext { state isRequired(pullRequestNumber: ${numberVar}) }
+        ... on StatusContext { context state isRequired(pullRequestNumber: ${numberVar}) }
       } } } } } }`;
 
 /**

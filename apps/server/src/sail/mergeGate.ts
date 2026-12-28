@@ -9,6 +9,7 @@ import {
   isUnapproved,
   reviewsTaskPrs,
   reviewIsInProgress,
+  saysBlocked,
   type SailRun,
   type PrChanges,
   type PrRef,
@@ -186,7 +187,7 @@ function localReviewElsewhere(services: Services, task: TaskSummary, branch: str
  *   moment after a push): 10 minutes, or 1 in a repository known to have no CI (`checksWait`), and GitHub says it merges cleanly. With required checks, `checks` is their verdict
  *   alone (an optional check that is still running or failing is in `optionalChecks` and doesn't hold a merge back,
  *   as in GitHub's merge box); with none required, every check counts. GitHub's own `mergeState` backs that up: blocked
- *   (a required check not reported yet, say) holds the merge back unless it is only a required review;
+ *   (by unresolved conversations, say) holds the merge back unless it is only a required review;
  * - a branch somebody named isn't another open task's own.
  */
 export function notMergeable(
@@ -262,15 +263,15 @@ export function notMergeable(
       ? `${none}; if none do, that counts as passing at ${clockTime(new Date(until).toISOString())}`
       : `${none}; if its next read finds none, that counts as passing`;
   }
-  // A required check that hasn't reported yet isn't in the rollup, so `checks` can read passing while GitHub's merge box
-  // is blocked. A required review is the other usual cause and is the reviewer's to give, not a check, so it's left to
+  // A required check that hasn't reported keeps `checks` pending, but the branch's rules can't always be read, and
+  // others than checks block a merge too. A required review is the other usual cause and is the reviewer's to give, not a check, so it's left to
   // GitHub's own refusal at merge time.
   if (snapshot.mergeState === "blocked" && snapshot.reviewDecision !== "review_required") {
     // Unresolved conversations are the usual rule a PR with green checks still trips over (a repository can require
     // every one resolved); naming them tells the user what to do, where "a rule" sends them looking.
     return snapshot.unresolvedThreads
-      ? `GitHub says PR #${link.ref.number} is blocked: it has ${describeUnresolved(snapshot.unresolvedThreads)}, and the repository may require them resolved`
-      : `GitHub says PR #${link.ref.number} is blocked: a required check or rule isn't met yet`;
+      ? `${saysBlocked(link.ref.number)}: it has ${describeUnresolved(snapshot.unresolvedThreads)}, and the repository may require them resolved`
+      : `${saysBlocked(link.ref.number)}: a required check or rule isn't met yet`;
   }
   if (snapshot.mergeable !== "mergeable") {
     return snapshot.mergeable === "conflicting"

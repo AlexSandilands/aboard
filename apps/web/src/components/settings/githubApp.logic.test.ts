@@ -8,6 +8,7 @@ import {
   githubOutcome,
   githubOutcomeNote,
   githubRepositoryRow,
+  githubSetUp,
   installedOnText,
 } from "./githubApp.logic";
 
@@ -100,7 +101,19 @@ describe("this computer's gh in Settings", () => {
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ title: "GitHub CLI (gh)", badge: { text: badge }, command: "gh auth login" });
       expect(rows[0].description).toContain("or connect a GitHub App");
+      expect(ghRows(status, { orApp: false })[0].description).toContain("ign in with the command below.");
+      expect(ghRows(status, { orApp: false })[0].description).not.toContain("App");
     }
+  });
+
+  it("is set up with a login that works, whichever it is", () => {
+    const none = { state: "none" } as const;
+    expect(githubSetUp(undefined)).toBeUndefined();
+    expect(githubSetUp({ app: none, gh: signedOut })).toBe(false);
+    expect(githubSetUp({ app: none, gh: null })).toBe(false);
+    expect(githubSetUp({ app: { state: "unreadable" }, gh: null })).toBe(false);
+    expect(githubSetUp({ app: none, gh: gh() })).toBe(true);
+    expect(githubSetUp({ app: connected([]), gh: null })).toBe(true);
   });
 });
 

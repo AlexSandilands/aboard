@@ -7,7 +7,7 @@ import {
   redirect,
   type ParsedLocation,
 } from "@tanstack/react-router";
-import { BoardFilterParams, SAIL_ALL_RUNS, type TaskDetail } from "@repo/contracts";
+import { BoardFilterParams, SAIL_ALL_RUNS, SetupFrom, SetupSet, type TaskDetail } from "@repo/contracts";
 import { z } from "zod";
 import { resolveTaskNumber } from "./components/board/taskNumberLink.logic.ts";
 import { RunHistorySearch } from "./components/sail/runHistory.logic.ts";
@@ -30,6 +30,7 @@ import {
   providerOfTarget,
   settingsRedirect,
 } from "./components/settings/shell/settingsNav.logic.ts";
+import { type GuidePlace, isGuidePlace } from "./components/setup/setup.logic.ts";
 import { parseStatsPeriod } from "./components/stats/stats.logic.ts";
 
 /**
@@ -46,10 +47,13 @@ export type BoardSearch = z.infer<typeof BoardSearch>;
 
 // Only the board loads at the start. The windows over it are scripts of their own, run when first opened: they are
 // fetched before that, once the page is idle (lib/idlePreload.ts), so opening one waits for no network.
+// All but the setup guide, which most people open once.
 const SettingsWithoutPage = windowWithoutPage("Settings");
 const StatsWithoutPage = windowWithoutPage("Stats");
+const GuideWithoutPage = windowWithoutPage("Setup guide");
 const settingsPart = lazyPages(() => import("./components/settings/settingsWindow.ts"), SettingsWithoutPage);
 const statsPart = lazyPages(() => import("./components/stats/StatsPage.tsx"), StatsWithoutPage);
+const guidePart = lazyPages(() => import("./components/setup/GuideWindow.tsx"), GuideWithoutPage);
 const socialPart = lazyPages(() => import("./components/social/SocialFeedPage.tsx"), SocialFeedFailed);
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
@@ -180,6 +184,24 @@ const statsRoute = createRoute({
   pendingComponent: StatsWithoutPage,
 });
 
+/**
+ * `?step=` is where the guide is (a step, or its end; without it, the first question). `?from=` is where one step was
+ * opened from on its own, the last one first to go back to. `?set=` is what was picked on Sail's step, not switched on yet.
+ */
+const SetupSearch = z.object({
+  step: z.custom<GuidePlace>(isGuidePlace).optional().catch(undefined),
+  from: z.array(SetupFrom).optional().catch(undefined),
+  set: SetupSet.optional().catch(undefined),
+});
+
+const setupRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/setup",
+  validateSearch: (search) => SetupSearch.parse(search),
+  component: guidePart((script) => script.GuideWindow),
+  pendingComponent: GuideWithoutPage,
+});
+
 // Editors are sub-pages; "new" stands for one not saved yet.
 // A static path wins over `$customId`, so "import" never reads as an automation's id.
 export const customAutomationImportRoute = createRoute({
@@ -249,6 +271,7 @@ export const router = createRouter({
       boardRoute,
       socialRoute,
       statsRoute,
+      setupRoute,
       settingsRoute.addChildren([
         settingsIndexRoute,
         settingsPageRoute,

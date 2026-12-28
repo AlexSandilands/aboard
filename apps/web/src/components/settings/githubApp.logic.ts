@@ -39,17 +39,30 @@ export const ghInUse = (status: GithubStatus | undefined): GitHostStatus | null 
   status && status.app.state !== "connected" ? status.gh : null;
 
 /**
- * The rows of this computer's `gh` while it is the login in use: one for each host it is signed in to, else what it
- * takes to get there. The first is where a search for `gh` leads.
+ * Whether GitHub is set up, as the setup guide has it: a login that works. What an app is installed on is said beside it,
+ * as an organisation's owner may have to do that later. Undefined while it isn't known.
  */
-export function ghRows(gh: GitHostStatus, now = Date.now()): [GitHostRow, ...GitHostRow[]] {
+export function githubSetUp(status: GithubStatus | undefined): boolean | undefined {
+  if (!status) return undefined;
+  return status.app.state === "connected" || Boolean(status.gh?.authenticated);
+}
+
+/**
+ * The rows of this computer's `gh` while it is the login in use: one for each host it is signed in to, else what it
+ * takes to get there. The first is where a search for `gh` leads. `orApp`: the app is offered beside them.
+ */
+export function ghRows(
+  gh: GitHostStatus,
+  { now = Date.now(), orApp = true }: { now?: number; orApp?: boolean } = {},
+): [GitHostRow, ...GitHostRow[]] {
   const { cli, label } = gitHostDefinition(gh.kind);
   const title = `${cli.label} (${cli.name})`;
+  const instead = orApp ? `, or connect a ${label} App` : "";
   if (!gh.available) {
     return [
       {
         title,
-        description: `Not installed on this computer, so pull requests can't be read or merged. Install it from cli.github.com and sign in with the command below, or connect a ${label} App.`,
+        description: `Not installed on this computer, so pull requests can't be read or merged. Install it from cli.github.com and sign in with the command below${instead}.`,
         badge: { variant: "warning", text: "Not installed" },
         command: cli.loginCommand(),
       },
@@ -70,7 +83,7 @@ export function ghRows(gh: GitHostStatus, now = Date.now()): [GitHostRow, ...Git
     : [
         {
           title,
-          description: `Not signed in on this computer, so pull requests can't be read or merged. Sign in with the command below, or connect a ${label} App.`,
+          description: `Not signed in on this computer, so pull requests can't be read or merged. Sign in with the command below${instead}.`,
           badge: { variant: "warning", text: "Not signed in" },
           command: cli.loginCommand(),
         },

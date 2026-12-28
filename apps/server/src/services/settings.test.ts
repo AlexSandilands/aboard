@@ -331,3 +331,30 @@ describe("what the T3 token allows", () => {
     expect(settings.t3Access()).toBeNull();
   });
 });
+
+describe("the setup guide's setting", () => {
+  it("starts with no path and nothing said, and a partial write leaves the rest", () => {
+    const h = createTestHarness();
+    const none = { path: null, quiet: {}, buttonDismissed: false, opened: false };
+    expect(h.services.settings.get().setupGuide).toEqual(none);
+    h.services.settings.update({ setupGuide: { opened: true } });
+    h.services.settings.update({ setupGuide: { path: "sail", quiet: { github: true } } });
+    h.services.settings.update({ setupGuide: { quiet: { backup: true } } });
+    expect(h.services.settings.get().setupGuide).toEqual({
+      path: "sail",
+      quiet: { github: true, backup: true },
+      buttonDismissed: false,
+      opened: true,
+    });
+    expect(h.services.settings.update({ setupGuide: { quiet: { github: false } } }).setupGuide.quiet).toEqual({
+      github: false,
+      backup: true,
+    });
+  });
+
+  it("starts over when what is stored no longer parses", () => {
+    const h = createTestHarness();
+    createRepos(h.db).settings.set("setupGuide", { path: "someone", opened: true });
+    expect(h.services.settings.get().setupGuide.path).toBeNull();
+  });
+});

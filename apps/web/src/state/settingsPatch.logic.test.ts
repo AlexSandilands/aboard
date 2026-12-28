@@ -17,6 +17,7 @@ const baseSettings = (): AppSettings =>
       deep: { description: null, t3: null },
     },
     notifications: { switches: { needs_you: true, pull_requests: true } },
+    setupGuide: { path: "me", quiet: { github: true }, buttonDismissed: false, opened: true },
     keybindings: { "board.search": "mod+k" },
     machineName: "laptop",
     machineNameIsDefault: true,
@@ -24,6 +25,16 @@ const baseSettings = (): AppSettings =>
   }) as unknown as AppSettings;
 
 describe("applySettingsPatch", () => {
+  it("merges what is said to the setup guide, silenced steps one by one", () => {
+    const next = applySettingsPatch(baseSettings(), { setupGuide: { path: "sail", quiet: { backup: true } } });
+    expect(next.setupGuide).toEqual({
+      path: "sail",
+      quiet: { github: true, backup: true },
+      buttonDismissed: false,
+      opened: true,
+    });
+  });
+
   it("replaces plain fields and lists, and leaves the rest alone", () => {
     const settings = baseSettings();
     const next = applySettingsPatch(settings, {

@@ -48,6 +48,7 @@ const facts = (over: Partial<ServerFacts> = {}): ServerFacts => ({
   project: { project: repository, general: false },
   boards: { canManage: true },
   thisComputer: false,
+  setupGuide: { started: true },
   ...over,
 });
 
@@ -197,5 +198,13 @@ describe("absentSettings", () => {
       ...absentSettings(facts({ providers: switched(false), machines: 0, devices: undefined, project: null })),
     ];
     expect(all.filter((id) => !ids.has(id))).toEqual([]);
+  });
+
+  it("finds the setup guide where this device has it, and who starts the agents once that was chosen", () => {
+    const setup = (setupGuide: ServerFacts["setupGuide"]) =>
+      [...absentSettings(facts({ setupGuide }))].filter((id) => id.startsWith("board.setup"));
+    expect(setup({ started: true })).toEqual([]);
+    expect(setup({ started: false })).toEqual(["board.setup.path"]);
+    expect(setup(null)).toEqual(["board.setup", "board.setup.guide", "board.setup.path"]);
   });
 });

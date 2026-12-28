@@ -244,7 +244,8 @@ export function registerHostSlice(
       title: "A pull request's state",
       description:
         "Read one of the project's pull requests as it is now: state (open, draft, merged, closed), base and head " +
-        "branches with the full head commit, the checks' verdict, whether it can merge, the review decision, how " +
+        "branches with the full head commit, the checks' verdict (pending also while a required check hasn't " +
+        "reported, which pr_checks can't list yet), whether it can merge, the review decision, how " +
         "many review threads are unresolved, and auto-merge. Use it to judge whether a PR is stalled, and the head " +
         "commit to tell whether a Fix PRs run started on the current head.",
       inputSchema: { pr: prField },

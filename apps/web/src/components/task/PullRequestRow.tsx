@@ -1,4 +1,4 @@
-import { checksWaitText, prMergeAction, type TaskDetail, type TaskLink } from "@repo/contracts";
+import { checksWaitText, prMergeAction, saysBlocked, type TaskDetail, type TaskLink } from "@repo/contracts";
 import {
   BellOffIcon,
   ChevronDownIcon,
@@ -28,7 +28,7 @@ import { useDismissAttention, useMergePr, useRefreshLink } from "~/state/mutatio
 import { useDialogs } from "~/state/ui";
 import { handOverLinkId, notMergingLinkId, prFlags } from "./attentionFlags.logic";
 import { copyToClipboard } from "./InlineInput";
-import { checkedAgoLabel, CHECKS_WAIT_WHY, hostnameOf, prReviewLine } from "./links.logic";
+import { checkedAgoLabel, CHECKS_WAIT_WHY, hostnameOf, mergeBlockedLine, prReviewLine } from "./links.logic";
 import { PR_STATE, RemoveItem } from "./LinksSection";
 import { NowRow } from "./NowRow";
 import { StuckHandOverButton } from "./RunOn";
@@ -100,6 +100,10 @@ export function PullRequestRow({ task, link, onRemove }: { task: TaskDetail; lin
     parts.push({ key: "w", node: <span title={CHECKS_WAIT_WHY}>{checksWaitText(checksWait)}</span> });
   if (review)
     parts.push({ key: "r", node: <span className={REVIEW_TONE[snapshot?.reviewDecision ?? ""]}>{review}</span> });
+  // The warning under the line may say it already, with why.
+  const blocked =
+    link.ref && blocker?.reason.startsWith(saysBlocked(link.ref.number)) ? null : mergeBlockedLine(snapshot);
+  if (blocked) parts.push({ key: "b", node: blocked });
   if (snapshot?.state === "open" && snapshot.autoMerge) parts.push({ key: "a", node: "Auto-merge on" });
   const { primary } = slot;
   return (

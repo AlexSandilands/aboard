@@ -94,7 +94,7 @@ function setup() {
   let listError: Error | null = null;
   let reads = 0;
   let clock: Date | null = null;
-  let onRead: ((n: number) => void) | null = null;
+  let onRead: ((n: number, freshRules: boolean) => void) | null = null;
   const runner: Runner = {
     start: async (request): Promise<RunnerResult> => {
       requests.push(request);
@@ -114,9 +114,9 @@ function setup() {
       if (listError) throw listError;
       return [{ number: pr.number, author: pr.author, draft: pr.draft }];
     },
-    readRepoPr: async () => {
+    readRepoPr: async (_ref, options) => {
       reads += 1;
-      onRead?.(reads);
+      onRead?.(reads, options?.freshRules ?? false);
       const failure = readErrors.shift();
       if (failure) throw typeof failure === "string" ? new Error(failure) : failure;
       return pr;
@@ -235,7 +235,7 @@ function setup() {
     failReads: (...messages: Array<string | Error>) => (readErrors = messages),
     failList: (error: Error | null) => (listError = error),
     landThenFail: (on: boolean) => (landThenFail = on),
-    onRead: (fn: ((n: number) => void) | null) => {
+    onRead: (fn: ((n: number, freshRules: boolean) => void) | null) => {
       reads = 0;
       onRead = fn;
     },
@@ -393,6 +393,20 @@ describe("other people's PRs: facts read again before posting", () => {
     await t.pass();
     expect(t.reviews).toHaveLength(0);
     expect(t.comments[0]!.body).toContain("required checks not green: test");
+    expect(t.lastOutput()).toMatchObject({ outcome: "ready" });
+  });
+
+  it("doesn't approve when a check was made required meanwhile, which only a fresh read of the rules sees", async () => {
+    const t = setup();
+    t.turnOn();
+    const asked: boolean[] = [];
+    t.onRead((_n, freshRules) => {
+      asked.push(freshRules);
+      if (freshRules) t.setPr({ checks: { pending: [], failing: [], missing: ["security"], latestAt: hourAgo() } });
+    });
+    await t.pass();
+    expect(asked).toEqual([false, true]);
+    expect(t.reviews).toHaveLength(0);
     expect(t.lastOutput()).toMatchObject({ outcome: "ready" });
   });
 

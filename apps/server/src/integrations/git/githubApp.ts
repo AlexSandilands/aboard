@@ -33,6 +33,8 @@ export const GITHUB_APP_WEB = "https://github.com";
 export const GITHUB_APP_SECRET = "github-app";
 /** The state the browser was sent to GitHub with, while it is out there. */
 export const GITHUB_APP_STATE_SECRET = "github-app-state";
+/** Where the browser goes on once it is back, when that isn't Settings. */
+export const GITHUB_APP_BACK_SECRET = "github-app-back";
 
 /** What the board does on GitHub, and nothing more (docs/features/cortex.md#github). */
 export const GITHUB_APP_PERMISSIONS = {
@@ -51,6 +53,8 @@ export const GITHUB_APP_PERMISSIONS = {
 
 /** How long the owner has on GitHub's page before the state runs out. */
 export const STATE_TTL_MS = 10 * 60_000;
+/** How long where to go on is kept: the owner chooses the app's repositories after the state is used. */
+const BACK_TTL_MS = 60 * 60_000;
 /** A token is asked for again this long before GitHub's hour ends. */
 export const TOKEN_MARGIN_MS = 5 * 60_000;
 /** How long which installation a repository is in is remembered. Not long: an app installed or removed shows soon. */
@@ -84,6 +88,8 @@ const StoredState = z.object({
   /** Set once the state is used: the conversion under way, which stores its app only while this is still the state. */
   converting: z.string().optional(),
 });
+
+const StoredBack = z.object({ path: z.string().startsWith("/"), expiresAt: z.number() });
 
 const Conversion = z
   .object({
@@ -127,8 +133,11 @@ export interface GithubApp {
   /**
    * Starts the manifest flow: a fresh one-time state, kept until GitHub sends the browser back or it runs out, and the
    * form the browser posts to GitHub. `origin` is the server's public address, which GitHub sends the browser back to.
+   * `back` is the page to go on at then, kept here as GitHub's own address for it says nothing of that; Settings unless set.
    */
-  start(origin: string): GithubAppStart;
+  start(origin: string, back?: string): GithubAppStart;
+  /** The page `start` was given, while the browser may still come back from GitHub; `last` when it is back for good. */
+  back(last?: boolean): string | null;
   /**
    * GitHub's return: the state has to be the one `start` made, and still fresh; it can't be used again either way. The
    * code is traded for the app's key, which is kept sealed. Throws AppError.
@@ -487,16 +496,28 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
       };
     },
 
-    start(origin) {
+    start(origin, back) {
       const state = randomBytes(32).toString("base64url");
       deps.secrets.set(
         GITHUB_APP_STATE_SECRET,
         JSON.stringify({ hash: sha256(state).toString("hex"), expiresAt: now() + STATE_TTL_MS }),
       );
+      if (back) {
+        const kept: z.infer<typeof StoredBack> = { path: back, expiresAt: now() + BACK_TTL_MS };
+        deps.secrets.set(GITHUB_APP_BACK_SECRET, JSON.stringify(kept));
+      } else deps.secrets.remove(GITHUB_APP_BACK_SECRET);
       return {
         action: `${GITHUB_APP_WEB}/settings/apps/new?state=${encodeURIComponent(state)}`,
         manifest: JSON.stringify(githubAppManifest(origin)),
       };
+    },
+
+    back(last = false) {
+      const kept = deps.secrets.get(GITHUB_APP_BACK_SECRET);
+      if (kept.state !== "ok") return null;
+      if (last) deps.secrets.remove(GITHUB_APP_BACK_SECRET);
+      const read = StoredBack.safeParse(JSON.parse(kept.value));
+      return read.success && read.data.expiresAt > now() ? read.data.path : null;
     },
 
     async finish(code, state) {
@@ -572,6 +593,7 @@ export function createGithubApp(deps: GithubAppDeps): GithubApp {
       keepBot();
       deps.secrets.remove(GITHUB_APP_SECRET);
       deps.secrets.remove(GITHUB_APP_STATE_SECRET);
+      deps.secrets.remove(GITHUB_APP_BACK_SECRET);
       tokens.clear();
       installations.clear();
       jwt = null;
