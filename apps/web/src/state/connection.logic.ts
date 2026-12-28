@@ -18,22 +18,24 @@ export const reconnectDelay = (failures: number): number =>
   Math.min(RECONNECT_BASE_MS * 2 ** failures, RECONNECT_MAX_MS);
 
 /**
- * `opening`: the first connection hasn't been made, so there is no board to keep. `live`: updates come in. `dropped`:
- * they stopped, and may be back in a moment. `offline`: they are gone; the board is read-only.
+ * `opening`: there is no board yet, nor a connection. `live`: the board is there, and its updates come in or are about
+ * to. `dropped`: they stopped, and may be back in a moment. `offline`: they are gone; the board is read-only.
  */
 export type ConnectionPhase = "opening" | "live" | "dropped" | "offline";
 
 /**
- * `ready`: the stream is open. `lost`: it ended or went quiet. `grace-over`: it has been gone for OFFLINE_GRACE_MS.
+ * `shown`: the board was read, which can be before the stream first opens. `ready`: the stream is open. `lost`: it ended or went quiet. `grace-over`: it has been gone for OFFLINE_GRACE_MS.
  * `network-lost`: the browser says it has no network, which needs no grace.
  */
-export type ConnectionEvent = "ready" | "lost" | "grace-over" | "network-lost";
+export type ConnectionEvent = "shown" | "ready" | "lost" | "grace-over" | "network-lost";
 
 export function nextPhase(phase: ConnectionPhase, event: ConnectionEvent): ConnectionPhase {
   if (event === "ready") return "live";
   // A page that never got its board shows its own loading and error states.
-  if (phase === "opening") return "opening";
+  if (phase === "opening") return event === "shown" ? "live" : "opening";
   switch (event) {
+    case "shown":
+      return phase;
     case "lost":
       return phase === "live" ? "dropped" : phase;
     case "grace-over":

@@ -241,6 +241,21 @@ export function followDeviceReads(queryClient: QueryClient): { missed(): void; c
   };
 }
 
+/** Calls `then` once the board has been read, at once when it has. Returns what stops waiting. */
+export function whenBoardRead(queryClient: QueryClient, then: () => void): () => void {
+  const read = () => queryClient.getQueryData(queryKeys.board) !== undefined;
+  if (read()) {
+    then();
+    return () => {};
+  }
+  const stop = queryClient.getQueryCache().subscribe(() => {
+    if (!read()) return;
+    stop();
+    then();
+  });
+  return stop;
+}
+
 /** The stream closed: the board itself may be gone (deleted, archived), which only the boards list says. */
 export async function refetchAfterStreamClosed(queryClient: QueryClient): Promise<void> {
   await queryClient.invalidateQueries({ queryKey: queryKeys.boards });

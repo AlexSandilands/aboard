@@ -118,10 +118,12 @@ To measure a hidden page, don't use Playwright's own page: it keeps every page v
 
 A board goes offline when it loses its server ([Cortex](cortex.md#in-the-web-app)), wherever that server runs.
 
-`state/connection.logic.ts` has the phases: `opening` until the first `ready`, `live`, `dropped` when the stream breaks, and
-`offline` once that has lasted 4 seconds, so a restart or a short gap shows nothing. A stream with no message for 60
-seconds counts as broken (the server pings every 25), and so does the browser's `offline` event. A page that never got
-its first `ready` shows its ordinary errors instead: there is no last board to keep.
+`state/connection.logic.ts` has the phases: `opening` until the board was read or the first `ready` came, `live`,
+`dropped` when the stream breaks, and `offline` once that has lasted 4 seconds, so a restart or a short gap shows nothing. A stream with no message for 60
+seconds counts as broken (the server pings every 25), and so does the browser's `offline` event. A page whose
+board never came shows its ordinary errors instead: there is no last board to keep. One whose board came
+[before the stream opened](#the-first-load) goes offline like any other when the stream then can't open, with the 4 seconds
+counted from the board at the earliest.
 
 While offline (an [archived board](boards.md#the-web-app) is read-only in the same way, with a banner of its own):
 

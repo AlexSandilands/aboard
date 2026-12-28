@@ -75,6 +75,7 @@ import {
   followBoardReads,
   followDeviceReads,
   refetchAfterStreamClosed,
+  whenBoardRead,
   refetchesOf,
   refetchesWhileHidden,
 } from "./liveSync.logic";
@@ -904,6 +905,17 @@ export function useBoardEvents() {
       clearTimeout(retryTimer);
       connect();
     };
+    // The board can be on screen before the stream first opens. From then on losing the server counts, also when that was
+    // already so: its grace starts now, as before there was no board to say it of.
+    const onBoardRead = () => {
+      if (connectedOnce) return;
+      connection.send("shown");
+      heard();
+      if (graceTimer === undefined) return;
+      clearTimeout(graceTimer);
+      graceTimer = undefined;
+      lost();
+    };
     const onOffline = () => connection.send("network-lost");
     // Back on a network: don't wait out the browser's own delay. The stream may even have survived, and then a new one
     // costs nothing.
@@ -931,6 +943,7 @@ export function useBoardEvents() {
     };
 
     connect();
+    const stopWaiting = whenBoardRead(queryClient, onBoardRead);
     const stopWatching = onPageVisibility(onVisibility);
     const stopCatchingUp = catchUpWith(catchUp);
     window.addEventListener("offline", onOffline);
@@ -939,6 +952,7 @@ export function useBoardEvents() {
       stopped = true;
       boardReads.stop();
       deviceReads.stop();
+      stopWaiting();
       stopWatching();
       stopCatchingUp();
       window.removeEventListener("offline", onOffline);

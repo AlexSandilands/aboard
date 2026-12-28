@@ -162,6 +162,60 @@ describe("the page's event stream", () => {
   });
 });
 
+describe("a board that was read before its stream opened", () => {
+  const read = () => client.setQueryData(["board"], { projects: [], tasks: [] });
+  const start = async () => {
+    vi.useFakeTimers();
+    fetched.mockImplementation(() => Promise.resolve(json({})));
+    const { source } = await openPage("/b/k3f9x2ab/");
+    const { isOffline } = await import("./connection");
+    const fail = () => {
+      source().close();
+      source().emit("error");
+    };
+    return { source, isOffline, fail };
+  };
+
+  it("goes offline when the stream can't open, and reads everything again once it does", async () => {
+    const { source, isOffline, fail } = await start();
+    read();
+    await vi.advanceTimersByTimeAsync(0);
+    fail();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(isOffline()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(isOffline()).toBe(true);
+
+    const settings = cached(["settings"]);
+    source().emit("ready", { revision: "r-1" });
+    expect(isOffline()).toBe(false);
+    expect(settings()).toBe(true);
+    expect(client.getQueryState(["board"])?.isInvalidated).toBe(true);
+  });
+
+  it("gives a stream that failed before the board came its grace from then", async () => {
+    const { isOffline, fail } = await start();
+    fail();
+    await vi.advanceTimersByTimeAsync(20_000);
+    // No board yet: the page shows its own loading and error states.
+    expect(isOffline()).toBe(false);
+    read();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(isOffline()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(isOffline()).toBe(true);
+  });
+
+  it("goes offline when the stream neither opens nor fails", async () => {
+    const { isOffline } = await start();
+    read();
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(isOffline()).toBe(false);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(isOffline()).toBe(true);
+  });
+});
+
 describe("a hidden page", () => {
   const task = (id: string, title: string) => ({ id, projectId: "p", title, position: "a0" }) as TaskSummary;
   const upserted = (id: string, title: string): BoardEvent => ({ type: "task.upserted", task: task(id, title) });

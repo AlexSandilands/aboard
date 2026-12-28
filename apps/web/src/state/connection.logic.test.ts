@@ -18,6 +18,15 @@ describe("nextPhase", () => {
     expect(after("network-lost")).toBe("opening");
   });
 
+  it("counts losses once the board is there, though the stream never opened", () => {
+    expect(after("shown", "lost")).toBe("dropped");
+    expect(after("shown", "lost", "grace-over")).toBe("offline");
+    expect(after("shown", "network-lost")).toBe("offline");
+    expect(after("shown", "lost", "grace-over", "ready")).toBe("live");
+    // A board that is read again brings no updates back.
+    expect(after("ready", "lost", "grace-over", "shown")).toBe("offline");
+  });
+
   it("goes offline only once the grace is over", () => {
     expect(after("ready", "lost")).toBe("dropped");
     expect(after("ready", "lost", "lost")).toBe("dropped");
