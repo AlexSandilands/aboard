@@ -3,7 +3,7 @@
 The board has one swimlane per project and five columns: **Backlog → Planned → In Progress → Review →
 Done**. Agents move tasks along over MCP; you can do everything they can from the UI.
 
-![A task in Review with its labels, a PR with changes requested, review findings, Sail settings and its plan](../../.github/assets/task-panel.webp)
+![A task in Review beside the board: what it needs from you now, its pull request and last handover, then its description](../../.github/assets/task-panel.webp)
 
 ## The General project
 

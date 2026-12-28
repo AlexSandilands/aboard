@@ -786,7 +786,8 @@ export function EpicRunOnChip({ task }: { task: RunOnTask }) {
         }
       >
         <Icon className="text-muted-foreground" />
-        <span className="max-w-44 min-w-0 truncate">
+        {/* Beside the other buttons of an epic there is no room for a word in the narrowest panel. */}
+        <span className="max-w-44 min-w-0 truncate @max-[26rem]/bar:hidden">
           <span className="max-sm:hidden">{chip.full}</span>
           <span className="sm:hidden">{chip.short}</span>
         </span>

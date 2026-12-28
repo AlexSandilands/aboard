@@ -27,7 +27,7 @@ const STATUS_LABEL = Object.fromEntries(TASK_STATUSES.map((s) => [s.value, s.lab
 
 /** Top bar classes, shared with the loading skeleton so the layout doesn't shift. */
 export const PANEL_TOP_BAR_CLASS =
-  "drag-region flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2 border-b border-border ps-2.5 pe-3 wco:pe-(--workspace-native-controls-inset)";
+  "@container/bar drag-region flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2 border-b border-border ps-2.5 pe-3 wco:pe-(--workspace-native-controls-inset)";
 
 /**
  * The task window's top bar. No drag region: the window floats over the app. Full screen in the desktop shell (below
