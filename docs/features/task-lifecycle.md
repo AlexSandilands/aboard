@@ -82,8 +82,8 @@ A boolean column, not a third `kind`, so a manual task is still a task: it can s
 be blocked by them, and live in any project, General included. The rules are in `services/tasks.ts`:
 
 - No plan gate in `create`, `move` or `plans.gate` (deleting its last step outside Backlog is allowed).
-- It can't be flagged for Sail or auto-merge (`VALIDATION`); turning a task manual clears both flags, logged
-  as one `updated` entry naming `manual`, `sail` and `autoMerge`. An epic can't be manual, and `makeEpic`
+- It can't be flagged for Sail or say when it [checks with the user](#check-with-me) (`VALIDATION`); turning a task manual
+  clears those flags, logged as one `updated` entry naming `manual` and each that was set (`sail`, `autoMerge`, `mockupFirst`). An epic can't be manual, and `makeEpic`
   refuses a manual task.
 - Turning it back into a code task outside Backlog needs a plan, or it would sit past the gate with none.
 - `reviews.effectiveAutoReview` is false for it, so entering Review opens no round, and `openRound` refuses one
@@ -96,6 +96,36 @@ be blocked by them, and live in any project, General included. The rules are in 
   sessions. The web hides the hand-off menu (`showHandoffActions`).
 - Sail skips it in every automation that works on tasks (see [sail.md](sail.md#manual-tasks)),
   except the unblocked notification and Auto-archive.
+
+### Check with me
+
+When a task's agent stops for the user. It is one choice with the same words on every screen (`CHECK_CHOICES` in
+`packages/contracts/src/checkWithUser.ts`, which has all of its rules):
+
+| Choice                         | Stored                                         | What happens                                                                                                      |
+| ------------------------------ | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| **Never**                      | `autoMerge` true                               | Its PR may merge without the user: Sail's Merge ready PRs or an agent's [`merge_task_pr`](github-prs.md#merge_task_pr) |
+| **Before it merges** (default) | `autoMerge` null, or false once somebody chose | The user looks at the PR and merges it                                                                            |
+| **Mockup first**               | `mockupFirst` true                             | The user picks a version of a mockup before it is built, and looks again before it merges                         |
+
+- **Two flags, never both on.** Setting one clears the other, and a write with both on is refused. Everything that merges
+  reads `autoMerge` alone and asks whether it is true, so nothing that merges knows of the choice. The false only says that
+  the user was asked, so a planning agent doesn't ask again (`isCheckChosen`).
+- **A task that goes into its epic's own branch** ([delivery](epics.md#delivery)) merges there without asking, whatever
+  its flags say. It offers **With the epic** (the default) and **Mockup first**, which is a stop for the pick only.
+- **Epics and tasks for a person** have no such choice.
+- **What is enforced.** Only the merge. Mockup first is told to agents: in the hand-off prompts, by `get_task` and in the
+  shipped skills, with a hint while the plan has no step for the pick ([mcp.md](mcp.md)). Nothing is refused.
+- **It can change at any time**, also after the pick. It is part of what a yes is for
+  ([approval](cortex.md#approval)), but changing it later cancels no approval.
+
+**A Mockup first task stays in In Progress until there is code.** Its plan has a Mockup phase that ends with the step "The user
+picks a version" (`PICK_STEP`), and only outlines the build. The agent publishes the mockup, marks that step blocked and
+calls `request_attention` with the link. Meanwhile its Sail slot is free, as its thread is idle, no review round opens, as
+it isn't in Review, and Orchestrate leaves it alone (`waitsForPick`), also after the user dismissed the request. The user
+answers in the thread. Then the agent marks the step done, saves what was decided in the plan context, adds the build
+steps and builds it in the same thread, on a clean branch without the mockup's files. The added steps cancel no approval, as
+the task has started ([approval](cortex.md#approval)). It goes to Review once.
 
 ### Entering Review
 

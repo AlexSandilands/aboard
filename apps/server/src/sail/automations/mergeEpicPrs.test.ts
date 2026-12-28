@@ -1,4 +1,5 @@
 import {
+  checkFlags,
   NO_CHECKS_WAIT_MS,
   NO_CI_WAIT_MS,
   SAIL_MERGE_EPIC_PRS,
@@ -197,6 +198,18 @@ describe("merge into epic branch", () => {
     expect(s.tasks.summary(task.id).status).toBe("done");
     await pass();
     expect(merges).toHaveLength(1);
+  });
+
+  it("merges into the epic's branch whatever the task says about checking with the user", async () => {
+    for (const choice of ["with_epic", "never", "before_merge", "mockup_first"] as const) {
+      const { s, task, setPr, toReview, pass, turnOn, merges } = setup();
+      s.tasks.update(task.id, checkFlags(choice), "user");
+      setPr();
+      toReview();
+      turnOn();
+      await pass();
+      expect(merges).toHaveLength(1);
+    }
   });
 
   it("waits for Review, an open PR into the branch, passing checks and a clean merge", async () => {

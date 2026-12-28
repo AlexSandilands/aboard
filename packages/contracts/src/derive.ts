@@ -271,7 +271,7 @@ export const isLinkReasonKey = (key: string): boolean => key.startsWith("link:")
 /** The key of the reason a session link raises (`session_failed`, `session_needs_input`). */
 export const sessionReasonKey = (linkId: string): string => `link:${linkId}`;
 
-/** Compact plaintext rendering for agents: "1.2 [x] Write migrations". */
+/** Compact plaintext rendering for agents: "1.2 [x] Write migrations", with the ids set_plan takes back to keep a phase or step. */
 export function formatPlanText(phases: ReadonlyArray<PlanPhase>, current?: CurrentStep | null): string {
   const mark: Record<StepStatus, string> = {
     todo: "[ ]",
@@ -282,7 +282,7 @@ export function formatPlanText(phases: ReadonlyArray<PlanPhase>, current?: Curre
   };
   const lines: string[] = [];
   phases.forEach((phase, pi) => {
-    lines.push(`Phase ${pi + 1}: ${phase.title}`);
+    lines.push(`Phase ${pi + 1}: ${phase.title}  (id: ${phase.id})`);
     phase.steps.forEach((step, si) => {
       const here = current?.id === step.id ? "   <- current" : "";
       lines.push(`  ${pi + 1}.${si + 1} ${mark[step.status]} ${step.title}  (id: ${step.id})${here}`);

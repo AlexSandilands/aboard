@@ -1,4 +1,6 @@
 import {
+  CHECK_CHOICES,
+  checkChoice,
   taskLabel,
   LABEL_MAX_LENGTH,
   LABELS_PER_TASK_MAX,
@@ -113,6 +115,7 @@ export function createImportsService(
       );
       return [];
     }
+    const check = checkChoice(repos.tasks.get(taskId)!);
     const unable = tasks.makeEpic(taskId, IMPORT_ACTOR);
     if (unable) {
       tasks.addNote(
@@ -174,6 +177,11 @@ export function createImportsService(
       );
     }
     const lines: string[] = [];
+    if (check !== "before_merge") {
+      lines.push(
+        `This was set to check with the user "${CHECK_CHOICES[check].label}". An epic has no such choice, so none of its tasks got it: set it on them.`,
+      );
+    }
     if (joined.length) {
       lines.push(`Already on the board, so moved into this epic: ${joined.map((n) => `#${n}`).join(", ")}.`);
     }

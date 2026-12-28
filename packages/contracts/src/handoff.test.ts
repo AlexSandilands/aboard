@@ -15,6 +15,7 @@ import {
   taskShortUrl,
   workingBranchLine,
 } from "./handoff.ts";
+import { MOCKUP_FIRST_SUBAGENT, MOCKUP_FIRST_WORK, PICK_STEP } from "./checkWithUser.ts";
 import type { TaskLink, TaskSummary } from "./schemas.ts";
 import { EMPTY_MODEL_TIERS, type SuggestedModel } from "./providers/modelTiers.ts";
 
@@ -32,6 +33,24 @@ describe("taskHandoffPrompt", () => {
     expect(prompt).toContain('link(value: "<thread id>")');
     expect(prompt).toContain("t3_thread_configure");
     expect(prompt).toContain("its ticket with link");
+  });
+
+  it("tells a session on a Mockup first task to stop for the pick, and a planning one not to get it", () => {
+    const mockup = { ...task, mockupFirst: true };
+    const at = (mode: "work" | "plan", over: Partial<typeof mockup> & { autoMerge?: boolean } = {}) =>
+      taskHandoffPrompt({ task: { ...mockup, ...over }, boardUrl: "http://x", mode });
+    expect(at("work")).toContain(MOCKUP_FIRST_WORK);
+    expect(at("work")).toContain("no review round and no pull request");
+    expect(at("work", { mockupFirst: false })).not.toContain("Mockup first");
+    expect(at("plan")).toContain("don't get my pick now");
+    expect(at("plan")).toContain(`last step is "${PICK_STEP}"`);
+    expect(at("plan", { mockupFirst: false })).not.toContain("Mockup first");
+    // One that never checks may not wait for the user, so its questions are settled while planning.
+    expect(at("plan", { mockupFirst: false, autoMerge: true })).toContain("no step may wait for me");
+    // A subagent can't ask: it reports the link, and never flags the user by itself.
+    const subagent = taskHandoffPrompt({ task: mockup, boardUrl: "http://x", mode: "work", subagent: true });
+    expect(subagent).toContain(MOCKUP_FIRST_SUBAGENT);
+    expect(subagent).not.toContain("request_attention");
   });
 
   it("tells a work session not to start a blocked task", () => {

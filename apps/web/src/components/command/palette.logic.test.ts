@@ -4,7 +4,9 @@ import {
   filterBrowseEntries,
   filterItems,
   isPathQuery,
+  asksWhenToCheck,
   issueImportRow,
+  newTaskCheckFlags,
   movedTaskRow,
   normalizeDescription,
   queryForEntry,
@@ -198,6 +200,7 @@ describe("issueImportRow", () => {
       sourceUrl: "https://ghe.example.com/team/svc/milestone/3",
       title: "Import team/svc milestone 3 from GitHub",
       description: "Imports it as an epic of its open issues in the background",
+      epic: true,
     });
     expect(issueImportRow("https://github.com/acme/app/milestones", "backlog")).toBeNull();
     expect(issueImportRow("https://github.com/acme/app/milestone/3", "planned")).toBeNull();
@@ -209,6 +212,32 @@ describe("issueImportRow", () => {
     expect(issueImportRow("PROJ-123", "backlog")).toBeNull();
     expect(issueImportRow("UTF-8", "backlog", systems)).toBeNull();
     expect(issueImportRow("PROJ-123", "planned", systems)).toBeNull();
+  });
+});
+
+describe("newTaskCheckFlags", () => {
+  const kind = { flow: "backlog", manual: false, issue: null } as const;
+
+  it("sends the choice for a task, also one imported from an issue", () => {
+    const issue = issueImportRow("https://github.com/acme/app/issues/45", "backlog");
+    for (const task of [kind, { ...kind, issue }]) {
+      expect(asksWhenToCheck(task)).toBe(true);
+      expect(newTaskCheckFlags("never", task)).toEqual({ autoMerge: true, mockupFirst: false });
+      expect(newTaskCheckFlags(null, task)).toEqual({});
+    }
+  });
+
+  it("sends nothing it no longer shows: for a milestone, an epic or a manual task", () => {
+    const issue = issueImportRow("https://github.com/acme/app/milestone/3", "backlog");
+    for (const task of [
+      { ...kind, issue },
+      { ...kind, flow: "epic" as const },
+      { ...kind, manual: true },
+    ]) {
+      expect(asksWhenToCheck(task)).toBe(false);
+      expect(newTaskCheckFlags("never", task)).toEqual({});
+      expect(newTaskCheckFlags("mockup_first", task)).toEqual({});
+    }
   });
 });
 

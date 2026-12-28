@@ -101,7 +101,7 @@ describe("a yes passed on by an agent on a machine", () => {
     expect(agent.client.getInstructions()).toContain("lets agents on this machine pass on their yes");
     await s.make("Work", { sail: "on", autoMerge: "on" });
     const read = await agent.call("get_task", { task: "#1" });
-    expect(read.text).toContain("its pull request may merge without them (auto-merge is on)");
+    expect(read.text).toContain("its pull request may merge without them (it never checks with them)");
     const approved = await agent.call("approve_task", { task: "#1", version: versionIn(read.text) });
     expect(approved.text).toContain(
       '#1 "Work" is approved with the user\'s yes, passed on by Claude Code on engine. It came from an agent on engine.',
@@ -188,7 +188,7 @@ describe("a yes passed on by an agent on a machine", () => {
     ];
     // Sail's flag is no part of what is approved.
     await s.agent.call("update_task", { task: "#1", sail: "on" });
-    await s.agent.call("update_task", { task: "#2", autoMerge: "on" });
+    await s.agent.call("update_task", { task: "#2", checkWithUser: "never" });
     const done = await agent.call("approve_task", { tasks });
     expect(done.text).toContain("1 of 2 tasks is approved.");
     expect(done.text).toMatch(/- #2 is NOT approved\. CONFLICT: .*changed since/);
@@ -197,12 +197,30 @@ describe("a yes passed on by an agent on a machine", () => {
     expect(again.isError).toBe(false);
   });
 
+  it("refuses a yes to a task that was set to Mockup first, or back, after it was read", async () => {
+    const s = await setup();
+    await s.letPassOn(true);
+    const agent = await s.connect();
+    await s.make("One");
+    const read = async () => versionIn((await agent.call("get_task", { task: "#1" })).text);
+    const before = await read();
+    await s.agent.call("update_task", { task: "#1", checkWithUser: "mockup_first" });
+    const mockup = await read();
+    expect(mockup).not.toBe(before);
+    expect((await agent.call("approve_task", { task: "#1", version: before })).text).toContain("CONFLICT");
+    await s.agent.call("update_task", { task: "#1", checkWithUser: "before_merge" });
+    // Nobody having chosen and the user having chosen the default come to the same.
+    expect(await read()).toBe(before);
+    expect((await agent.call("approve_task", { task: "#1", version: mockup })).text).toContain("CONFLICT");
+    expect((await agent.call("approve_task", { task: "#1", version: before })).isError).toBe(false);
+  });
+
   it("keeps an approval when auto-merge is turned on after it, as the tool says, and cancels it for another text", async () => {
     const s = await setup();
     await s.letPassOn(true);
     const agent = await s.connect();
     const { description } = (await agent.client.listTools()).tools.find((tool) => tool.name === "approve_task")!;
-    expect(description).toContain("Turning auto-merge on afterwards doesn't: the approval stays");
+    expect(description).toContain("Setting checkWithUser to never afterwards doesn't: the approval stays");
     await s.make("Work");
     expect(s.task("#1").status).toBe("planned");
     const { version } = s.task("#1").gate!;

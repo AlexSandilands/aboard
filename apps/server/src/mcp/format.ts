@@ -69,6 +69,14 @@ import {
   originText,
   taskTarget,
   waitsToStart,
+  checkChoice,
+  type CheckChoice,
+  hasCheckChoice,
+  hasPickStep,
+  isCheckChosen,
+  MOCKUP_FIRST_WORK,
+  PICK_STEP,
+  pickIsMade,
 } from "@repo/contracts";
 
 /** A model choice as an agent writes it back: a tier, a custom model's id, or provider:model. */
@@ -614,6 +622,8 @@ export function labelHint(task: TaskDetail, labelsInUse: ReadonlyArray<LabelUsag
 export function captureStepHint(task: TaskDetail): string | null {
   if (!isUiTask(task) || task.kind === "epic" || task.manual || task.progress.total === 0) return null;
   if (task.resolution || task.archivedAt || task.status === "review" || task.status === "done") return null;
+  // Its build steps, this one among them, are added once the user has picked.
+  if (checkChoice(task) === "mockup_first" && !pickIsMade(task)) return null;
   const mentioned = task.phases.some((p) =>
     p.steps.some((s) => CAPTURE_WORDS.test(s.title) || CAPTURE_WORDS.test(s.notes ?? "")),
   );
@@ -626,6 +636,48 @@ export function captureStepHint(task: TaskDetail): string | null {
     "narrow width where relevant), look at every screenshot, fix what is wrong, then attach them with " +
     'update_step(step, status: "done", images: [absolute paths], captions: [what each shows]).'
   );
+}
+
+/** A nudge to add the step at which the user picks, to the plan of a Mockup first task that has none. */
+export function pickStepHint(task: TaskDetail): string | null {
+  if (checkChoice(task) !== "mockup_first" || task.progress.total === 0 || hasPickStep(task)) return null;
+  if (task.resolution || task.archivedAt || task.status === "review" || task.status === "done") return null;
+  return (
+    `This task is set to Mockup first, but no plan step is titled "${PICK_STEP}". Its agent stops there. If a step waits for ` +
+    "the pick under another title, rename it with update_step(step, title). If the plan has a Mockup phase, add the step " +
+    `at its end with add_steps(task: "${taskLabel(task)}", phase, steps). Otherwise put a Mockup phase that ends with it ` +
+    "ahead of the build with set_plan, as add_steps only adds a phase at the end: pass the Mockup phase first, then every " +
+    "phase and step to keep with its id, which keeps its status and notes. In a new plan only outline the build in the " +
+    "plan context: its steps are added after the pick."
+  );
+}
+
+/**
+ * When the task checks with the user; null where there is no choice. What a Mockup first task asks of its agent is said to
+ * one at work on it (`working`), as a planner is to implement nothing and a mutation's result comes back at every step.
+ */
+function checkLine(task: TaskDetail, working: boolean): string | null {
+  if (!hasCheckChoice(task) || task.status === "done" || task.archivedAt) return null;
+  const text: Record<CheckChoice, string> = {
+    never:
+      "never. merge_task_pr, or Sail's Merge ready PRs, may merge its PR into its target branch; into the default branch " +
+      "Sail does so only with Into main on",
+    before_merge: isCheckChosen(task)
+      ? "before it merges. They look at its PR and merge it"
+      : "before it merges (the default; the user hasn't chosen). They look at its PR and merge it",
+    with_epic: "with the epic. Its PR merges into the epic's branch without them, and they check the epic's PR",
+    mockup_first:
+      task.status === "review" || pickIsMade(task)
+        ? `mockup first. The pick is made: build what the plan says was decided. ${
+            taskTarget(task).source === "epic"
+              ? "Its PR then merges into the epic's branch without them"
+              : "They then look at its PR and merge it"
+          }`
+        : working && task.status === "in_progress"
+          ? `mockup first. ${MOCKUP_FIRST_WORK} A subagent doesn't ask the user: it leaves the link in the step's note, stops and reports it to its orchestrator`
+          : `mockup first. The user picks a version of a mockup, at the step "${PICK_STEP}", before it is built`,
+  };
+  return `Check with the user: ${text[checkChoice(task)]}`;
 }
 
 /**
@@ -1019,6 +1071,10 @@ export function renderTaskDetail(
     modelHint?: boolean;
     /** Asks for a screen capture step when a ui task's plan has none (captureStepHint). */
     captureHint?: boolean;
+    /** Asks for the step at which the user picks when a Mockup first task's plan has none (pickStepHint). */
+    pickHint?: boolean;
+    /** The caller may be at work on the task, or about to be: says all that a Mockup first one asks of its agent. */
+    working?: boolean;
     /** The harness calling, when it is one that can link its own session; the Missing links hint asks for it. */
     sessionHarness?: AgentHarness | null;
     /** The caller is starting work on the task: tell it how to link itself, whatever is linked already. */
@@ -1119,11 +1175,8 @@ export function renderTaskDetail(
     const which = operationModels.map(([op, choice]) => `${TASK_OPERATION_LABELS[op]} on ${how(choice)}`);
     lines.push(`Sail models: ${which.join(", ")} (set on this task)`);
   }
-  if (task.autoMerge !== null) {
-    lines.push(
-      `Auto-merge: ${task.autoMerge ? "on (merge_task_pr, or Sail's Merge ready PRs, may merge its PR into its target branch; into the default branch Sail does so only with Into main on)" : "off"}`,
-    );
-  }
+  const check = checkLine(task, opts.working ?? false);
+  if (check) lines.push(check);
   // An epic's task may have one with no flag: it merges into the epic's branch without.
   if (task.notMerging) lines.push(notMergingLine(task.notMerging, taskTarget(task).source === "epic"));
   // Nothing of Sail's is left to wait for on a finished task, and it leaves a manual one alone.
@@ -1244,6 +1297,8 @@ export function renderTaskDetail(
   if (model) lines.push("", "Missing suggested model:", `- ${model}`);
   const capture = opts.captureHint ? captureStepHint(task) : null;
   if (capture) lines.push("", "Missing screen capture step:", `- ${capture}`);
+  const pick = opts.pickHint ? pickStepHint(task) : null;
+  if (pick) lines.push("", "Missing step for the user's pick:", `- ${pick}`);
   const sail = opts.sailHint ? sailFlagHint(task) : null;
   if (sail) lines.push("", "Sail flag not set:", `- ${sail}`);
   if (opts.deliveryHint) lines.push("", "Epic delivery not chosen:", `- ${opts.deliveryHint}`);
@@ -1264,7 +1319,7 @@ export function renderTaskDetail(
 function mergesItself(task: TaskSummary, before = "and"): string {
   const merges = mergesUnasked(task);
   if (merges === "epic") return `, ${before} that its pull request may merge into its epic's branch without them`;
-  return merges ? `, ${before} that its pull request may merge without them (auto-merge is on)` : "";
+  return merges ? `, ${before} that its pull request may merge without them (it never checks with them)` : "";
 }
 
 /** For an app that read its tools before the owner let its machine pass on a yes: it learns of a new one as it connects. */
@@ -1346,6 +1401,8 @@ export function renderTaskShort(
     labelsInUse?: ReadonlyArray<LabelUsage>;
     modelHint?: boolean;
     captureHint?: boolean;
+    pickHint?: boolean;
+    working?: boolean;
     sailHint?: boolean;
     deliveryHint?: string | null;
     progress?: { now: number; closing?: boolean };

@@ -43,7 +43,7 @@ export function MergeTargets({
         />
         <SettingsRow
           title="Target branches"
-          description="Only tasks flagged Auto-merge, into the branch set on the task or its project."
+          description="Only tasks with Check with me set to Never, into the branch set on the task or its project."
           info="For example: #12 has the target branch develop. Its pull request merges into develop when it's ready, and into nothing else: if it goes into another branch, Sail doesn't merge it and says why. When the target is main itself, Main below has to be on too."
           status={flaggedStatus(info.targeted)}
           control={
@@ -60,8 +60,8 @@ export function MergeTargets({
             projectId={null}
             rejected={rejected}
             onConfig={onConfig}
-            description="Only tasks flagged Auto-merge. Off by default."
-            info="Their pull request merges into main when it's ready, one at a time per repository: the same check the merge_task_pr tool uses. Flag a task in its panel's Sail section (Sail may merge it), or ask an agent to. After each merge it reads the repository's other pull requests again, so one the merge left conflicting waits for a fix."
+            description="Only tasks with Check with me set to Never. Off by default."
+            info="Their pull request merges into main when it's ready, one at a time per repository: the same check the merge_task_pr tool uses. Set a task to Never in its panel's Sail section, or ask an agent to. After each merge it reads the repository's other pull requests again, so one the merge left conflicting waits for a fix."
             status={flaggedStatus(info.flagged)}
           />
         ) : null}

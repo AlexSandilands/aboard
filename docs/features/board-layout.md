@@ -345,12 +345,12 @@ Labels are under the title (`TaskLabels`).
 `SailSection` is where a task's Sail settings and runs are. Its header says when the task was approved ("Approved 1d
 ago"), with who did it in the tooltip; a task that still waits says so in its first row.
 
-`SailFlags` has two switches: **Sail may start it** (`sail`: whether Start planned tasks may start it) and **Sail may
-merge it** (`autoMerge`: whether its PR may merge into its target branch without the user: by `merge_task_pr`, or by
-Sail's Merge ready PRs, which needs Into main on too for the default branch). Under the second a warning line says why its
-open PR isn't merging, "Not merging yet: …", with a link to the setting when a switch is off
+`SailFlags` has a switch, **Sail may start it** (`sail`: whether Start planned tasks may start it), and a drop-down, **Check with
+me** ([what each choice does](task-lifecycle.md#check-with-me); `CheckWithMeSelect` in `task/CheckWithMe.tsx`, which the new
+task window has too). Its small line says what the choice means, and a warning line under it why an open PR that may
+merge without the user isn't merging, "Not merging yet: …", with a link to the setting when a switch is off
 ([why](sail.md#why-merge-it-isnt-merging)). The pull request's row in Now says the same, unless a flag on it
-already says that. A switch is on or off while the data keeps Default / On / Off:
+already says that. The switch is on or off while the data keeps Default / On / Off:
 off saves Default (null), which acts as Off (`automationUpdate`, `mayState`), and a stored explicit Off reads as off.
 The actions menu's "Mark as priority" and the card's star are shortcuts to Properties' **Priority**.
 
@@ -611,7 +611,7 @@ normally ends. The panel's PR row puts the same text in a hint on **Review requi
 
 Right-click, the Menu key or Shift+F10 on a card (or an epic's header, in its band or as a finished epic's card) opens its menu: **Move to**
 (the statuses, through `useSetTaskStatus`, so the plan gate still opens the plan editor; not offered for an epic, whose
-status follows its tasks), the **Turn Sail / auto-merge / auto-review on / off** items (`AutomationMenuItems`;
+status follows its tasks), the **Turn Sail / auto-review on / off** items and **Check with me** (`AutomationMenuItems`;
 see below), then the panel's More menu without **Jump to card** (the card is in view; a click opens it), which starts
 with **Open in window** ([the task window](#the-task-window)). The two share their items (`TaskMenuItems` in `components/task`),
 which take a `TaskSummary`, since a card has no more. Pin toggles are the panel's only. `CardContextMenu` wraps the card in a `ContextMenu`
@@ -633,11 +633,13 @@ offers both **Mark as priority** and **Remove priority** while a uniform one off
 - **Move to**: skips epics, archived cards and cards already there, and refuses planless cards outside Backlog like the
   server does (shown as "N without a plan" beside the status, and counted as skipped in the toast).
 - **Mark as priority / Remove priority**, **Archive / Unarchive**.
-- **Turn Sail / auto-merge / auto-review on / off** (`AutomationMenuItems`, the same component the single-card
-  menu uses with one card): skips epics, manual and archived cards, like the panel's Sail section. Sail and
-  auto-merge compare `=== true` and Off clears the flag to Default (it behaves like Off, and the panel keeps reading
-  "Default"). Auto-review compares the effective value (`task.autoReview ?? settings.autoReview`) and Off writes
+- **Turn Sail / auto-review on / off** (`AutomationMenuItems`, the same component the single-card
+  menu uses with one card): skips epics, manual and archived cards, like the panel's Sail section. Sail
+  compares `=== true` and Off clears the flag to Default (it behaves like Off). Auto-review compares the effective value (`task.autoReview ?? settings.autoReview`) and Off writes
   `false`, because clearing to Default would leave it on while the board's setting is on.
+- **Check with me** (`bulkChecks`, for the same cards): a submenu of the choices any of them has, with the one they all
+  share ticked. A card that doesn't have a choice (one that goes into its epic's own branch has no Never) stays as it is,
+  shown as "N can't" beside the choice and counted as skipped in the toast.
 - **Close as**: **Won't do**, or **Done by another task…**, which opens the close dialog for all of them against one
   task. Duplicate needs a task per card, so it is single-card only.
 - **Labels**: add (a find-or-create field and the labels in use) or remove one label.

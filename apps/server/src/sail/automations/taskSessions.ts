@@ -4,6 +4,7 @@ import {
   SAIL_TASK_SESSIONS,
   BRAND,
   activeWorkingBranch,
+  MOCKUP_FIRST_UNATTENDED,
   ranWhere,
   taskHandoffPrompt,
   taskLabel,
@@ -93,7 +94,7 @@ export function taskSessionPrompt(input: { task: TaskSummary; boardUrl: string; 
     "",
     "You were started by Sail and nobody is watching this session, so you can't ask the user anything, the " +
       "Sail flag included. If you need an answer, mark the current step blocked with a note saying what you " +
-      "need, and stop. Move the task to review when the work is done, and finish with an add_note handover. Never " +
+      `need, and stop. ${task.mockupFirst ? `${MOCKUP_FIRST_UNATTENDED} ` : ""}Move the task to review when the work is done, and finish with an add_note handover. Never ` +
       "force-push, never push to the default branch and never merge a pull request; fix conflicts with a merge, " +
       "not a rebase.",
   ].join("\n");

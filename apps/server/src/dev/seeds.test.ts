@@ -1,7 +1,15 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, codeBranch, planScreenshots, prMergeAction, taskTarget, waitsToStart } from "@repo/contracts";
+import {
+  BRAND,
+  codeBranch,
+  planScreenshots,
+  prMergeAction,
+  taskTarget,
+  waitsForPick,
+  waitsToStart,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createContext } from "../context.ts";
 import { readInstanceId } from "../instance.ts";
@@ -94,6 +102,7 @@ describe("seed scenarios", () => {
     const cancelled = details.filter((t) => t.events.some((entry) => entry.type === "approval_cancelled"));
     expect(cancelled.map((t) => t.title)).toEqual(["Remember the chosen delivery slot"]);
     expect(waiting.filter((t) => t.autoMerge)).toHaveLength(2);
+    expect(waiting.filter((t) => t.mockupFirst)).toHaveLength(1);
     expect(waiting.filter((t) => t.runOn)).toHaveLength(5);
   });
 
@@ -181,6 +190,11 @@ describe("seed scenarios", () => {
     expect(target("Log requests at the gateway")).toEqual(["feature/gateway", "epic"]);
     const done = details.find((t) => t.title === "Compress API responses")!;
     expect([done.status, codeBranch(done, null)]).toEqual(["done", "develop"]);
+  });
+
+  it("merging has a Mockup first task that waits for the pick", () => {
+    const { tasks } = seeded("merging");
+    expect(tasks.filter(waitsForPick).map((t) => t.title)).toEqual(["Redesign the product page"]);
   });
 
   it("merging has a ready PR, a busy one, a stuck one and those GitHub holds back", () => {

@@ -1,5 +1,12 @@
 // View-stack command palette, modelled on T3 Code's CommandPalette (MIT) — see NOTICE.
-import { taskLabel, TASK_STATUSES, type MovedAwayNow, type Project, type TaskSummary } from "@repo/contracts";
+import {
+  taskLabel,
+  TASK_STATUSES,
+  type CheckChoice,
+  type MovedAwayNow,
+  type Project,
+  type TaskSummary,
+} from "@repo/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
@@ -30,6 +37,7 @@ import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
 import { AttachmentThumbs } from "~/components/attachments/AttachmentThumbs";
 import { MarkdownInput, type MarkdownKey, useMarkdownInput } from "~/components/editor/MarkdownInput";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
+import { NewTaskCheck } from "~/components/task/CheckWithMe";
 import { Button } from "~/components/ui/button";
 import { CommandDialog, CommandDialogPopup } from "~/components/ui/command";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
@@ -73,6 +81,7 @@ import {
   PaletteResults,
 } from "./PaletteResults";
 import {
+  asksWhenToCheck,
   filterItems,
   issueImportRow,
   normalizeDescription,
@@ -80,6 +89,7 @@ import {
   queryForParent,
   startsBrowseFromRoot,
   movedTaskRow,
+  newTaskCheckFlags,
   taskSearchTerms,
 } from "./palette.logic";
 import { MachinePicker } from "~/components/machines/MachinePicker";
@@ -318,6 +328,8 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const [generation, setGeneration] = useState(0);
   // A manual task is a to-do for a person: it needs no plan, so the planned flow skips the plan editor.
   const [manual, setManual] = useState(false);
+  // When the next task checks with the user; null until they pick. Each task is asked for anew.
+  const [check, setCheck] = useState<CheckChoice | null>(null);
 
   const addProject = useAddProject();
   const newGeneralTask = useNewGeneralTask({ fromMenu: true });
@@ -337,6 +349,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
     setStack((current) => [...current, next]);
     setQuery(initialQueryFor(next));
     setDescription("");
+    setCheck(null);
     setHighlighted(null);
   }
 
@@ -345,6 +358,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
     setStack((current) => current.slice(0, -1));
     setQuery("");
     setDescription("");
+    setCheck(null);
     setHighlighted(null);
   }
 
@@ -453,6 +467,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
         ...(flow === "epic" ? { kind: "epic" as const } : {}),
         ...(epicId ? { epicId } : {}),
         ...(asManual ? { manual: true, ...(flow === "planned" ? { status: "planned" as const } : {}) } : {}),
+        ...newTaskCheckFlags(check, { flow, manual, issue }),
       },
       {
         onSuccess: (task) => {
@@ -472,6 +487,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
           });
           if (keepOpen) {
             setDescription("");
+            setCheck(null);
             replaceQuery("");
           } else {
             closePalette();
@@ -826,6 +842,10 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const titleProject = view.kind === "title" ? projectById.get(view.projectId) : undefined;
   const titleEpic = view.kind === "title" && view.epicId ? tasks.find((t) => t.id === view.epicId) : undefined;
   const importRow = view.kind === "title" ? issueImportRow(query, view.flow, ticketSystems) : null;
+  const checkRow =
+    view.kind === "title" && asksWhenToCheck({ flow: view.flow, manual, issue: importRow }) ? (
+      <NewTaskCheck epic={titleEpic} check={check} onChange={setCheck} />
+    ) : null;
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
     if (event.key === "Backspace" && query === "" && isSubmenu) {
@@ -984,11 +1004,14 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
             }
           />
           {importRow ? (
-            <ContextRow
-              icon={<ImportIcon className={ITEM_ICON_CLASS} />}
-              title={importRow.title}
-              description={importRow.description}
-            />
+            <>
+              <ContextRow
+                icon={<ImportIcon className={ITEM_ICON_CLASS} />}
+                title={importRow.title}
+                description={importRow.description}
+              />
+              {checkRow ? <div className="px-4 pb-3">{checkRow}</div> : null}
+            </>
           ) : (
             <div className="space-y-2 px-4 pb-3">
               {view.flow !== "epic" ? (
@@ -1012,6 +1035,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
                 </p>
               ) : null}
               {descriptionInput.mode === "plain" ? <AttachmentThumbs text={description} /> : null}
+              {checkRow}
             </div>
           )}
         </>

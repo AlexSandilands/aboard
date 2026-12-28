@@ -1,4 +1,16 @@
-import { CustomAction, customAutomationKey, SAIL_AUTO_ARCHIVE, type SailRun } from "@repo/contracts";
+import {
+  checkChoice,
+  checkFlags,
+  CustomAction,
+  customAutomationKey,
+  isUnapproved,
+  MOCKUP_FIRST_UNATTENDED,
+  MOCKUP_FIRST_WORK,
+  orchestrateNeedsLooking,
+  PICK_STEP,
+  SAIL_AUTO_ARCHIVE,
+  type SailRun,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRepos } from "../../db/repos/index.ts";
 import { createTestHarness } from "../../test/harness.ts";
@@ -10,6 +22,7 @@ import { NO_BASE_MERGE_CHECK, RunAbandonedError, type Automation, type Runner, t
 import { autoArchive } from "./autoArchive.ts";
 import { SAIL_START_PLANNED, START_POLL_MS, startPlanned } from "./startPlanned.ts";
 import { notStartable } from "../capacity.ts";
+import { asRequester } from "../../services/requester.ts";
 import { asOwner } from "../../test/signIn.ts";
 import { machineWorkingAgents } from "../limits.ts";
 import { liveAgent } from "../liveAgent.ts";
@@ -464,6 +477,66 @@ describe("start planned tasks: limits", () => {
     thread(a.id, "idle");
     await pass();
     expect(requests.map((r) => r.run.taskId)).toEqual([a.id, b.id]);
+  });
+
+  it("runs a Mockup first task in one thread: it stops for the pick, frees its slot, and goes to Review once", async () => {
+    const { s, machine, behaviour, task, pass, requests, turnOn, thread } = setup();
+    s.settings.update({ autoReview: true });
+    // The agent's calls come through the machine it runs on, which is what the approval goes by.
+    const asAgent = <T>(call: () => T): T => asRequester(s.machineTrust.requester(s.fleet.get(machine.id)), call);
+    behaviour.onStart = (_, taskId) => void asAgent(() => s.tasks.move(taskId, { status: "in_progress" }, "agent"));
+    const { id } = task("Redesign the menu", { noPlan: true });
+    const mockup = { phases: [{ title: "Mockup", steps: [{ title: "Draw three versions" }, { title: PICK_STEP }] }] };
+    asOwner(() => {
+      s.plans.setPlan(id, { ...mockup, context: "Build: outlined only" }, "user");
+      s.tasks.update(id, checkFlags("mockup_first"), "user");
+      s.tasks.move(id, { status: "planned" }, "user");
+    });
+    const next = task("Next");
+    turnOn();
+    await pass();
+    expect(requests.map((r) => r.run.taskId)).toEqual([id]);
+    expect(requests[0]!.prompt).toContain(MOCKUP_FIRST_WORK);
+    expect(requests[0]!.prompt).toContain(MOCKUP_FIRST_UNATTENDED);
+
+    // The agent shows the mockup and stops. The task stays where it is, and the next one gets the slot.
+    const step = (ref: string) => s.plans.resolveStepId(id, ref);
+    asAgent(() => {
+      s.plans.updateStep(step("1.1"), { status: "done" }, "agent");
+      s.plans.updateStep(step("1.2"), { status: "blocked", notes: "Which one?" }, "agent");
+      s.attention.request(id, "Pick a version: https://example.com/mockup", "agent");
+    });
+    thread(id, "idle");
+    await pass();
+    expect(requests.map((r) => r.run.taskId)).toEqual([id, next.id]);
+    expect(s.tasks.detail(id)).toMatchObject({ status: "in_progress", reviews: [] });
+    expect(orchestrateNeedsLooking(s.tasks.summary(id))).toBe(false);
+    // Dismissing the request isn't picking.
+    s.attention.clear(id, "user");
+    expect(orchestrateNeedsLooking(s.tasks.summary(id))).toBe(false);
+
+    // The pick is made: the build is added to the plan of a task that has started, which takes no approval back.
+    asAgent(() => {
+      s.plans.updateStep(step("1.2"), { status: "done" }, "agent");
+      s.tasks.update(id, { planContext: "Picked: version B" }, "agent");
+      const phase = s.plans.addPhase(id, "Build", "agent");
+      s.plans.addSteps(phase.id, [{ title: "Build version B" }], "agent");
+    });
+    expect(isUnapproved(s.tasks.summary(id))).toBe(false);
+    expect(orchestrateNeedsLooking(s.tasks.summary(id))).toBe(true);
+    await pass();
+    // Nobody starts a second thread for the build.
+    expect(requests.filter((r) => r.run.taskId === id)).toHaveLength(1);
+    expect(s.tasks.detail(id).reviews).toEqual([]);
+
+    asAgent(() => {
+      s.plans.updateStep(step("2.1"), { status: "done" }, "agent");
+      s.tasks.move(id, { status: "review" }, "agent");
+    });
+    expect(s.tasks.detail(id).reviews).toHaveLength(1);
+    // The user looks again before it merges.
+    expect(checkChoice(s.tasks.summary(id))).toBe("mockup_first");
+    expect(s.tasks.summary(id).autoMerge).not.toBe(true);
   });
 
   it("frees a machine's slot once its task is Done, though the machine still holds it while the thread works", async () => {

@@ -896,7 +896,7 @@ function generated(): Draft[] {
     draft(
       ORCHESTRATE_ID,
       "Orchestrate",
-      "Every few minutes, an agent looks over the project's work: nudges stalled threads, retries failed runs, merges ready tasks flagged for auto-merge, and flags what needs you.",
+      "Every few minutes, an agent looks over the project's work: nudges stalled threads, retries failed runs, lists pull requests that look ready to merge, and flags what needs you.",
       ["automation", "sail", "switch", "babysit", "next check", "run now", "run history", "handover"],
     ),
   ];

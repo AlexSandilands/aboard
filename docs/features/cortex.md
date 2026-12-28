@@ -916,9 +916,9 @@ Choosing a machine before the task starts approves nothing, and neither does mar
 step in the panel's [Now](board-layout.md#now) has no Start button while a task needs approval, so it isn't taken for one.)
 
 **A yes is for what was read.** `gate.version` names the task as it is: its text, its plan with the steps' notes, its project and
-whether auto-merge is on, then, after a dot, its machine. It is there only while there is something to approve. It comes back with the yes: as `approving` with
+when it [checks with the user](task-lifecycle.md#check-with-me), then, after a dot, its machine. It is there only while there is something to approve. It comes back with the yes: as `approving` with
 the board's starts, Sail-ons and moves to Planned, and as `version` in `approve_task`. If the task has changed since, a
-start or `approve_task` is refused with `CONFLICT`. Once approved, auto-merge is no part of what cancels the approval (`contentOf`). A Sail-on or a move still happens, and the task keeps waiting: the
+start or `approve_task` is refused with `CONFLICT`. Once approved, that choice is no part of what cancels the approval (`contentOf`). A Sail-on or a move still happens, and the task keeps waiting: the
 panel says the flag or the move didn't approve it (`approvals.ownerFlagged`). Each card of a bulk action or a drag sends
 its own version (`sailUpdate`, `moveUpdate` in the web's `automation.logic.ts`). Only the owner's own browser approves
 this way; an agent's flag or move approves nothing. Sail's health hint that flags several tasks at once sends no
@@ -989,7 +989,7 @@ epic, and one that changed after a yes included) is listed in **Start these task
 `startTasks.logic.ts`). It opens from the one row at the top of the sidebar's Needs attention, from the `start_request`
 [notification](notifications.md#what-produces-a-notification) and from the task's Sail section.
 
-- Each row is ticked and shows the number, title, project, where it came from, its machine (each one, for a [list](fleet.md#several-machines)) and whether Sail may merge it.
+- Each row is ticked and shows the number, title, project, where it came from, its machine (each one, for a [list](fleet.md#several-machines)) and when it checks with the owner.
   The title opens the task; the window keeps what it showed, so opened again it still says what changed, and what came in meanwhile is unticked.
   So is one that was answered or left the list and was flagged again.
 - **Start N tasks** sends each ticked task's `sail: true` with the version its row showed as it was ticked. The server answers with the

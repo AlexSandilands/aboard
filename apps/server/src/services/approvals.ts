@@ -157,7 +157,7 @@ const isHeldBack = (task: TaskRecord): boolean => isUncovered(task) || awaitsGo(
  * `TaskGate.version`: what a yes to the task would approve now. The steps' notes are in it too. They are where progress
  * is written, so a change to them cancels no approval, but nobody should say yes to notes they haven't seen. Auto-merge
  * too, as who says yes is told whether its pull request may merge without them; an epic's branch, where it merges with no
- * flag, is in `branchPart`.
+ * flag, is in `branchPart`. So is whether they get to pick from a mockup before it is built.
  */
 export function versionOf(
   repos: Repos,
@@ -175,6 +175,7 @@ export function versionOf(
     task.projectId,
     ...branchPart(repos, task),
     ...(task.autoMerge === true ? ["auto-merge"] : []),
+    ...(task.mockupFirst ? ["mockup first"] : []),
   ];
   // Apart, so that picking a machine while reading a task doesn't take over a text changed meanwhile (approvingFrom).
   return `${fingerprint(text).slice(0, TEXT_LENGTH)}.${fingerprint(machineFor(repos, task)).slice(0, MACHINE_LENGTH)}`;
