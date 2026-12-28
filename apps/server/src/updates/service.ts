@@ -45,6 +45,8 @@ export interface ServiceUpdate {
   checkBoards(boards: readonly BoardSummary[]): void;
   /** The new version works: the update is over, and the copy stays until the next one. */
   succeeded(): void;
+  /** The new version didn't start this time. Kept, so that it is known should the process end before `goBack`. */
+  didntStart(why: string): void;
   /** The new version doesn't work: the old release is next, and puts the copy back. */
   goBack(why: string): void;
   /**
@@ -101,7 +103,7 @@ export function createServiceUpdate(deps: {
       mark.why ??
       (starts === 0
         ? "it was cut short before the new version had started"
-        : `${mark.to} ended ${starts === 1 ? "once" : `${starts} times`} before it had started`);
+        : `${mark.to} ended ${starts === 1 ? "once" : `${starts} times`} while it was starting`);
     // Said first, and `current` next, so a start after a power cut here goes on with this and nothing else.
     if (mark.stage !== "back") files.setMark({ ...mark, stage: "back", why });
     install.pointAt(mark.fromRelease);
@@ -223,6 +225,11 @@ export function createServiceUpdate(deps: {
       logInfo(log, "update", `${mark.from} → ${mark.to}: every board opened, so the update is done`);
       record(mark, { result: "done", why: null, cameBack: false });
       install.keepOnly([mark.fromRelease, mark.toRelease]);
+    },
+
+    didntStart(why) {
+      const mark = files.mark();
+      if (mark) files.setMark({ ...mark, why });
     },
 
     goBack(why) {

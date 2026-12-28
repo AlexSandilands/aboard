@@ -199,6 +199,27 @@ describe.skipIf(process.platform === "win32")("Update now", { timeout: PROCESS_T
     expect((await api<NotificationList>(fourth, "/api/notifications")).items).toHaveLength(1);
   });
 
+  it("comes back when no board opens in it", async () => {
+    const s = installed();
+    const first = s.boot();
+    const cortex = await up(first.supervisor);
+    await offered(cortex);
+    await press(cortex);
+    await first.restarted;
+    await first.supervisor.close();
+    const [main] = boardsOnDisk(s.cortex.homeDir)!;
+    const db = new DatabaseSync(boardDatabase(s.cortex.homeDir, main!));
+    db.exec("PRAGMA foreign_keys = OFF; DROP TABLE tasks");
+    db.close();
+    const second = s.boot();
+    await second.supervisor.start();
+    // Nothing of a server that couldn't open is left to run on its closed databases, which would end the process.
+    await second.restarted;
+    await second.supervisor.close();
+    const back = await up(s.boot().supervisor);
+    expect((await read(back)).outcome).toMatchObject({ result: "failed", cameBack: true });
+  });
+
   it("goes on with this version when it can't switch to the new one", async () => {
     const s = installed();
     const { supervisor } = s.boot();

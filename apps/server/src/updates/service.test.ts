@@ -194,7 +194,17 @@ describe.skipIf(process.platform === "win32")("an update of Cortex, in its servi
     s.write("new");
     expect(boot(s, true)).toBe(OLD);
     expect(s.data()).toEqual(["old", "old", "old", "old"]);
-    expect(s.as(OLD).outcome()?.why).toBe(`${NEW} ended 3 times before it had started`);
+    expect(s.as(OLD).outcome()?.why).toBe(`${NEW} ended 3 times while it was starting`);
+  });
+
+  it("knows what went wrong when the new version ends after a try that failed", async () => {
+    const s = installed();
+    await upToRestart(s);
+    s.as(NEW).didntStart("no such column");
+    expect(s.as(NEW).atStart()).toBe("try");
+    s.install.pointAt(nameOf(OLD));
+    expect(boot(s, true)).toBe(OLD);
+    expect(s.as(OLD).outcome()?.why).toBe("no such column");
   });
 
   it("doesn't ask of the new version what the old one couldn't do", async () => {

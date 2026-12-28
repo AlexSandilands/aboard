@@ -111,6 +111,8 @@ export interface Mirror {
   changed(): void;
   /** Writes what waits, now: as the server stops, and before the first board's files go. */
   flush(): void;
+  /** Before the server's own database closes: what still waits is left to the next start. */
+  stop(): void;
 }
 
 /** Keeps the copy up to date. `first` is null once the first board is gone, and then there is nothing to keep. */
@@ -123,6 +125,7 @@ export function createMirror(
   /** What the last copy held, but for when a device was last used: that alone isn't worth a write a minute. */
   let last: string | null = null;
   let failed = false;
+  let stopped = false;
 
   const now = (): string =>
     JSON.stringify([
@@ -150,8 +153,13 @@ export function createMirror(
 
   return {
     changed() {
-      waiting ??= setImmediate(flush);
+      if (!stopped) waiting ??= setImmediate(flush);
     },
     flush,
+    stop() {
+      stopped = true;
+      if (waiting) clearImmediate(waiting);
+      waiting = null;
+    },
   };
 }

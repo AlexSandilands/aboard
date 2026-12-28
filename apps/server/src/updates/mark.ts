@@ -25,7 +25,7 @@ const UpdateMark = z.object({
   homes: z.array(z.string()),
   /** The boards that opened before the update, which the new version has to open. */
   boards: z.array(z.object({ id: z.string(), name: z.string() })),
-  /** With `back`: what went wrong. */
+  /** What went wrong: in the last try with `trying`, and what decided it with `back`. */
   why: z.string().nullable(),
 });
 export type UpdateMark = z.infer<typeof UpdateMark>;

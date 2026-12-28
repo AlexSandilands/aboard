@@ -521,11 +521,15 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     runtime.stop = null;
     runtime.ctx = null;
     ctx.bus.end();
-    if (!later) return ctx.db.close();
+    const end = () => {
+      ctx.bus.close();
+      ctx.db.close();
+    };
+    if (!later) return end();
     const close = () => {
       clearTimeout(timer);
       closing.delete(close);
-      ctx.db.close();
+      end();
     };
     const timer = setTimeout(close, CLOSE_AFTER_MS).unref();
     closing.add(close);
@@ -1172,6 +1176,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       for (const close of closing) close();
       for (const runtime of runtimes.values()) shut(runtime);
       machines.connections.close();
+      mirror.stop();
       store.close();
     },
   };
@@ -1261,6 +1266,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     host.projectMoves.recover();
   } catch (error) {
     for (const runtime of runtimes.values()) shut(runtime);
+    mirror.stop();
     store.close();
     throw error;
   }
