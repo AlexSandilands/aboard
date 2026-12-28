@@ -102,8 +102,11 @@ export function SailLimits() {
 
 const NO_MACHINES: SailMachine[] = [];
 
-/** One number for every machine. One that has its own (fleet.md#sail-on-the-machine) is named here and changed there. */
-function AgentsAtOnce({ engine }: { engine: SailEngineSettings }) {
+/**
+ * One number for every machine. One that has its own (fleet.md#sail-on-the-machine) is named here and changed there.
+ * `brief`: the setup guide's, with no line under it.
+ */
+export function AgentsAtOnce({ engine, brief = false }: { engine: SailEngineSettings; brief?: boolean }) {
   const update = useUpdateSailEngine();
   const machines = useSailMachines().data ?? NO_MACHINES;
   const several = machines.length > 1;
@@ -112,7 +115,7 @@ function AgentsAtOnce({ engine }: { engine: SailEngineSettings }) {
     <SettingsRow
       id="sail.limits.max-concurrent"
       title={several ? "Agents at once on each machine" : "Agents at once"}
-      description="How many Sail may have going together. Agents you start yourself don't count."
+      description={brief ? undefined : "How many Sail may have going together. Agents you start yourself don't count."}
       status={
         own ? (
           <span>

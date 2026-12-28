@@ -3,7 +3,7 @@ import { boardSearchAt, isAppModalPath, showsBoard } from "./appModal.logic";
 
 describe("isAppModalPath", () => {
   it("is true for Settings, its pages and editors, and Stats", () => {
-    for (const path of ["/settings", "/settings/general", "/settings/automations/custom/new", "/stats"])
+    for (const path of ["/settings", "/settings/general", "/settings/automations/custom/new", "/stats", "/setup"])
       expect(isAppModalPath(path)).toBe(true);
   });
 

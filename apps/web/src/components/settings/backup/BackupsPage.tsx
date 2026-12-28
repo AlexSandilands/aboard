@@ -8,6 +8,7 @@ import { MenuItem } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
 import { toastManager } from "~/components/ui/toast";
 import { useNow } from "~/hooks/useNow";
+import { useSetup, useSilence } from "~/components/setup/useSetupGuide";
 import { cn } from "~/lib/utils";
 import { useBackups, useDisconnectBackup, useRunBackup } from "~/state/backups";
 import { exportHref } from "~/state/boardFiles";
@@ -71,6 +72,8 @@ function Status({ backups, onOpen }: { backups: Backups; onOpen: (what: Open) =>
   const run = useRunBackup();
   const session = useSessionInfo().data;
   const now = useNow(30_000);
+  const reminds = useSetup()?.missing.includes("backup") ?? false;
+  const silence = useSilence();
   const { tone, title, line, notes, action } = backupNow(backups, { place: onlyPlace(session), now });
   const running = run.isPending || backups.status.running;
   const problem = run.error?.message;
@@ -118,9 +121,16 @@ function Status({ backups, onOpen }: { backups: Backups; onOpen: (what: Open) =>
               Replace the key…
             </Button>
           ) : action === "connect" ? (
-            <Button size="sm" onClick={() => onOpen("connect")}>
-              Connect GitHub…
-            </Button>
+            <>
+              {reminds ? (
+                <Button size="sm" variant="ghost-muted" onClick={() => silence("backup")}>
+                  Don&apos;t remind me
+                </Button>
+              ) : null}
+              <Button size="sm" onClick={() => onOpen("connect")}>
+                Connect GitHub…
+              </Button>
+            </>
           ) : null
         }
       />

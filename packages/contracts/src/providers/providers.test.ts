@@ -23,6 +23,15 @@ describe("offered providers", () => {
   });
 });
 
+describe("getting and connecting one", () => {
+  it("has a page for every offered provider, and what connecting writes for each but T3 Code", () => {
+    for (const id of OFFERED_PROVIDERS) {
+      expect(PROVIDERS[id].page).toMatch(/^https:\/\//);
+      expect(PROVIDERS[id].writes === null).toBe(PROVIDERS[id].mcpArgs === null);
+    }
+  });
+});
+
 describe("mcpWithCredential", () => {
   const setup = (id: keyof typeof PROVIDERS) =>
     PROVIDERS[id].mcpWithCredential?.("cortex", "https://board.example.com/mcp", "secret");

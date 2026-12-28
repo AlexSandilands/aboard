@@ -10,6 +10,8 @@ import { messageOf } from "../util.ts";
 export const GH_STATUS_INTERVAL_MS = 10 * 60_000;
 /** How soon the status is read again while gh couldn't reach a host: the network is likely back within seconds. */
 export const GH_STATUS_RETRY_MS = 30_000;
+/** How old it may be for whoever waits for it to be signed in: every open page asks, so not at each call. */
+export const GH_LOOK_AGAIN_MS = 5_000;
 
 const NOT_SIGNED_IN = `gh is not authenticated (run \`${GITHUB_HOST.cli.loginCommand()}\`)`;
 
@@ -24,9 +26,9 @@ export interface GhStatus {
   check(): Promise<GitHostStatus>;
   /**
    * The status, read again when older than GH_STATUS_INTERVAL_MS (GH_STATUS_RETRY_MS while a host was unreachable), or
-   * once a rate limit it saw has reset.
+   * once a rate limit it saw has reset. `maxAgeMs`: how old it may be instead.
    */
-  ensure(): Promise<GitHostStatus>;
+  ensure(maxAgeMs?: number): Promise<GitHostStatus>;
   /** The hosts gh is signed in to, on the last status read. */
   signedInHosts(): GitHostAccount[];
   /**
@@ -130,10 +132,11 @@ export function createGhStatus(runGh: RunGh, opts: { now?: () => number } = {}):
       return status;
     },
     check,
-    ensure: async () => {
+    ensure: async (maxAgeMs) => {
       const at = now();
       const reset = status.accounts.some((a) => a.rateLimit && Date.parse(a.rateLimit.resetAt) <= at);
-      const maxAge = status.accounts.some((a) => a.unreachable) ? GH_STATUS_RETRY_MS : GH_STATUS_INTERVAL_MS;
+      const maxAge =
+        maxAgeMs ?? (status.accounts.some((a) => a.unreachable) ? GH_STATUS_RETRY_MS : GH_STATUS_INTERVAL_MS);
       return checkedAt === 0 || reset || at - checkedAt > maxAge ? check() : status;
     },
     signedInHosts,

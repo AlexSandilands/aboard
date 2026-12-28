@@ -86,6 +86,7 @@ export function SettingsRow({
   infoLabel,
   status,
   control,
+  beside = false,
   resetAction,
   override,
   children,
@@ -100,6 +101,8 @@ export function SettingsRow({
   infoLabel?: string;
   status?: ReactNode;
   control?: ReactNode;
+  /** Keeps the control beside the title on a phone too: for a switch or a tick that means nothing under it. */
+  beside?: boolean;
   /** A SettingResetButton beside the title, shown while the setting differs from its default. */
   resetAction?: ReactNode;
   /** On the Projects page, a project's own value: marked, with a reset back to the board's. */
@@ -118,9 +121,10 @@ export function SettingsRow({
     >
       <div
         className={cn(
-          "flex flex-col gap-3",
+          beside ? "flex items-center gap-3" : "flex flex-col gap-3",
           // Without a control (a multiline field's sits in `children`) the title keeps the whole width.
           control &&
+            !beside &&
             "@min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_minmax(10rem,auto)] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-8",
         )}
       >
@@ -144,7 +148,13 @@ export function SettingsRow({
         </div>
         {control ? (
           // Stacked under the title it wraps: several buttons don't fit a phone's width beside the settings rail.
-          <div className="flex w-full min-w-0 shrink-0 flex-wrap items-center gap-2 @min-[32rem]/settings-row:w-auto @min-[32rem]/settings-row:flex-nowrap @min-[32rem]/settings-row:justify-end">
+          <div
+            className={cn(
+              "flex shrink-0 items-center gap-2",
+              !beside &&
+                "w-full min-w-0 flex-wrap @min-[32rem]/settings-row:w-auto @min-[32rem]/settings-row:flex-nowrap @min-[32rem]/settings-row:justify-end",
+            )}
+          >
             {control}
           </div>
         ) : null}

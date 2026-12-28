@@ -16,7 +16,7 @@ data dir, seeded from code. One command does all of it; don't rebuild it by hand
   (a caller on this computer is the owner, with no credential, so open the URL and `curl` its `/api` and `/mcp` as
   they are) and this computer's runner inside it, which joins it as a machine
   ([This computer's runner](../../../docs/features/cortex.md#this-computers-runner)). Its data, the runner's data and
-  a home folder for skills are in the sandbox dir; pollers off, T3 Code integration off, Vite with hot reload in
+  a home folder for agents' configs and skills are in the sandbox dir; pollers off, T3 Code integration off, Vite with hot reload in
   front. Use it for anything: web, server or contracts changes, and anything that writes.
 - **Cloud sign-in:** add `--stand-in`. The Cortex as in the cloud: everything needs a credential, and there is no
   runner. You click **Sign in** and pick **Sign in as the owner** (a stand-in for WorkOS), adding an agent under

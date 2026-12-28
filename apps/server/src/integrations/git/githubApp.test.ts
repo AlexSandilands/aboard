@@ -392,6 +392,51 @@ describe("the routes", () => {
     expect(((await (await browser.request(GITHUB_APP_PATH)).json()) as GithubStatus).app.state).toBe("none");
   });
 
+  it("go back to the setup guide when connecting started there, by what was kept here", async () => {
+    const github = createFakeGithubApp();
+    const h = createTestHarness({ role: "cortex", integrations: { githubFetch: github.fetch } });
+    const browser = await signInBrowser(h);
+    const path = (res: Response) => res.headers.get("location")!.replace("http://127.0.0.1:4317", "");
+    const installed = async () => path(await browser.request(`${GITHUB_APP_PATH}/installed?installation_id=1`));
+    const connect = async (from: string) => {
+      const res = await browser.request(`${GITHUB_APP_CONNECT_PATH}${from}`);
+      return { html: await res.clone().text(), state: stateOf(await connectForm(res)) };
+    };
+    const callback = (code: string, state: string) =>
+      browser.request(`${GITHUB_APP_PATH}/callback?${new URLSearchParams({ code, state }).toString()}`);
+    const settings = (outcome: string) => `/settings/source-control?github=${outcome}#integrations.github`;
+
+    const { html, state } = await connect("?from=setup");
+    expect(html).toContain('href="http://127.0.0.1:4317/setup?step=github"');
+    // What went wrong is said there too, and it can be tried again.
+    expect(path(await callback("spent", state))).toBe("/setup?step=github&github=expired");
+    const again = await connect("?from=setup");
+    expect((await callback(github.issueCode(), again.state)).headers.get("location")).toContain("/installations/new");
+    expect(await installed()).toBe("/setup?step=github&github=installed");
+    // Once: repositories changed on GitHub later are Settings'.
+    expect(await installed()).toBe(settings("installed"));
+
+    // On its own, the step still goes back to where it was opened, and through what.
+    const own = await connect("?from=setup&via=settings&via=end");
+    const step = `/setup?step=github&from=${encodeURIComponent('["settings","end"]')}`;
+    expect(own.html).toContain(`href="http://127.0.0.1:4317${step.replace("&", "&#38;")}"`);
+    expect(await installed()).toBe(`${step}&github=installed`);
+    // With what was picked on Sail's step meanwhile.
+    await connect("?from=setup&via=sail&set=assist");
+    expect(await installed()).toBe(
+      `/setup?step=github&from=${encodeURIComponent('["sail"]')}&set=assist&github=installed`,
+    );
+    await connect("?from=setup&via=//evil.example&set=evil");
+    expect(await installed()).toBe("/setup?step=github&github=installed");
+
+    // Started again from Settings, or from any other page an address names.
+    await connect("?from=setup");
+    await connect("");
+    expect(await installed()).toBe(settings("installed"));
+    await connect("?from=//evil.example");
+    expect(await installed()).toBe(settings("installed"));
+  });
+
   it("open GitHub from a page with one button, no script and nowhere else for its form to go", async () => {
     const github = createFakeGithubApp();
     const h = createTestHarness({ role: "cortex", integrations: { githubFetch: github.fetch } });

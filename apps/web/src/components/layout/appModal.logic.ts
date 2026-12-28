@@ -1,9 +1,11 @@
 /**
- * Whether a path renders in a floating window over the board (Settings and Stats), not as a page of its own.
+ * Whether a path renders in a floating window over the board (Settings, Stats and the setup guide), not as a page of its own.
  * The board stays mounted behind such a path and reads its search from where it was left, not from the URL.
  */
 export function isAppModalPath(pathname: string): boolean {
-  return pathname === "/settings" || pathname.startsWith("/settings/") || pathname === "/stats";
+  return (
+    pathname === "/settings" || pathname.startsWith("/settings/") || pathname === "/stats" || pathname === "/setup"
+  );
 }
 
 /** Whether the board is rendered for a path: on the board itself, and behind a window. */

@@ -16,7 +16,12 @@ const githubAppKey = [...queryKeys.integrations, "github-app"] as const;
 export function useGithubStatus(enabled = true) {
   return useQuery({
     queryKey: githubAppKey,
-    queryFn: ({ signal }) => api<GithubStatus>(GITHUB_APP_PATH, { signal }),
+    queryFn: async ({ signal, client }) => {
+      const status = await api<GithubStatus>(GITHUB_APP_PATH, { signal });
+      // The server looked at `gh` for this: what is set up goes by what it saw, and may have been read just before.
+      void client.invalidateQueries({ queryKey: queryKeys.setup });
+      return status;
+    },
     enabled,
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
@@ -32,7 +37,10 @@ export function useDisconnectGithub() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => api<void>(GITHUB_APP_PATH, { method: "DELETE" }),
-    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.integrations }),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: queryKeys.setup });
+      return client.invalidateQueries({ queryKey: queryKeys.integrations });
+    },
     onError: failed("Couldn't disconnect GitHub"),
   });
 }

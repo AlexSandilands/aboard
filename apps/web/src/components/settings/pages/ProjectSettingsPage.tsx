@@ -2,6 +2,7 @@ import type { Project } from "@repo/contracts";
 import { useLocation } from "@tanstack/react-router";
 import { ChevronRightIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { NotSetUp } from "~/components/setup/NotSetUp";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
@@ -119,6 +120,7 @@ export function ProjectSettingsPage() {
     <>
       <SettingsTopBar page="projects" />
       <SettingsScroller fit>
+        <NotSetUp page="projects" />
         {!board.data ? (
           <SettingsNote>{board.error ? board.error.message : "Loading projects..."}</SettingsNote>
         ) : (

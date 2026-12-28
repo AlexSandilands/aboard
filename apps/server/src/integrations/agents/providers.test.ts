@@ -7,7 +7,7 @@ import type {
 } from "@repo/contracts";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as absolute } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestHarness } from "../../test/harness.ts";
 import { agentMcpBlocker } from "../../fleet/runner/runnerWork.ts";
@@ -23,6 +23,7 @@ import {
   type ProviderProbes,
 } from "./providers.ts";
 import type { TerminalHost } from "../terminal.ts";
+import { harnessHomesFrom, type HarnessHomes } from "../../services/skillSync.ts";
 
 const LIST = [
   "Checking MCP server health...",
@@ -152,6 +153,7 @@ function service(
     onChange?: () => void;
     userHome?: string;
     checks?: ProviderChecks;
+    harnessHomes?: HarnessHomes;
   } = {},
 ) {
   const settings = {
@@ -192,6 +194,7 @@ function service(
     },
     ...(opts.now ? { now: opts.now } : {}),
     ...(opts.checks ? { checks: opts.checks } : {}),
+    ...(opts.harnessHomes ? { harnessHomes: opts.harnessHomes } : {}),
   });
   return {
     svc,
@@ -210,6 +213,34 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 const providerOf = (r: ProvidersStatus, id: string) => r.providers.find((p) => p.id === id)!;
 const claudeOf = (r: ProvidersStatus) => providerOf(r, "claude-code");
 const copilotOf = (r: ProvidersStatus) => providerOf(r, "copilot-cli");
+
+describe("where connecting writes", () => {
+  const moved = async (env: Record<string, string> = {}, userHome = homedir()) => {
+    const { svc } = service({}, { env, userHome, harnessHomes: harnessHomesFrom(env, userHome) });
+    return Object.fromEntries((await svc.current()).providers.map((p) => [p.id, p.movedTo]));
+  };
+
+  it("is where PROVIDERS says it is by default", async () => {
+    expect(await moved()).toEqual({
+      "t3-code": undefined,
+      "claude-code": null,
+      codex: null,
+      "copilot-cli": null,
+      antigravity: null,
+    });
+  });
+
+  it("is said for an app that keeps its files elsewhere", async () => {
+    const elsewhere = absolute("/srv/codex");
+    const found = await moved({ CLAUDE_CONFIG_DIR: join(homedir(), ".config", "claude"), CODEX_HOME: elsewhere });
+    expect(found["claude-code"]).toEqual({
+      config: "~/.config/claude/.claude.json",
+      skills: "~/.config/claude/skills",
+    });
+    expect(found.codex).toEqual({ config: join(elsewhere, "config.toml"), skills: join(elsewhere, "skills") });
+    expect(found.antigravity).toBeNull();
+  });
+});
 
 describe("providers: Claude Code", () => {
   it("finds the board's server by its URL under any name", async () => {

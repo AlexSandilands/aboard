@@ -23,6 +23,7 @@ import { ModelTiers, SuggestedModel, SuggestedModelInput } from "./providers/mod
 import { InboxNotification, NotificationSettings, UpdateNotificationSettingsInput } from "./notifications.ts";
 import { ProjectChecklist } from "./projectChecks.ts";
 import { ProviderSettings } from "./providers/providers.ts";
+import { SetupGuide } from "./setupGuide.ts";
 import { TaskPrReviewers } from "./reviews/prReview.ts";
 import { PlanSkillRef, ReviewSkillRef, TaskReview, TaskReviewSummary } from "./reviews/reviews.ts";
 import { SavedViews } from "./savedViews.ts";
@@ -1387,6 +1388,8 @@ export const AppSettings = z.object({
   trashRetentionDays: TrashRetentionDays,
   /** Cortex asks GitHub once a day whether a newer version is out (docs/features/cortex.md#new-versions). */
   checkForUpdates: z.boolean(),
+  /** What the user said to the setup guide: their path, and what not to remind them of. */
+  setupGuide: SetupGuide,
   /**
    * The zone Cortex's clock runs in. Null until a browser fills it in, when the server goes by its host's clock.
    */
@@ -1434,6 +1437,8 @@ export const UpdateSettingsInput = z.object({
   socialNetwork: z.boolean().optional(),
   trashRetentionDays: TrashRetentionDays.optional(),
   checkForUpdates: z.boolean().optional(),
+  /** Merges: what is left out stays, and so does each `quiet` left out. */
+  setupGuide: SetupGuide.partial().optional(),
   /** A cloud server's only. */
   timeZone: TimeZone.optional(),
   /** null goes back to the host name. */
@@ -1481,12 +1486,26 @@ export type T3ProjectCandidate = z.infer<typeof T3ProjectCandidate>;
 export const FsBrowseResult = z.object({
   path: z.string(),
   parentPath: z.string().nullable(),
-  entries: z.array(z.object({ name: z.string(), fullPath: z.string() })),
+  entries: z.array(
+    z.object({
+      name: z.string(),
+      fullPath: z.string(),
+      /**
+       * The folder is in a git repository, or the top of one; where it isn't, Sail works in the folder itself. Left out,
+       * as `repository` is, by a machine from before they were read.
+       */
+      git: z.boolean().optional(),
+      /** What its `origin` names (`github.com/owner/repo`), for the top of a main checkout; null for any other. */
+      repository: z.string().nullable().optional(),
+    }),
+  ),
   /**
    * The address of the repository the folder is a checkout of (`github.com/owner/repo`), by its `origin`: only for the
    * top of a main checkout. Null for any other folder; left out by a machine from before it was read.
    */
   repository: z.string().nullable().optional(),
+  /** The folder itself is in a git repository; left out by a machine from before it was read. */
+  git: z.boolean().optional(),
 });
 export type FsBrowseResult = z.infer<typeof FsBrowseResult>;
 

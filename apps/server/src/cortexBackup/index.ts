@@ -52,6 +52,8 @@ const KEPT_NOTICE = "backup_notice:kept:";
 
 export interface CortexBackup extends Restoring {
   view(): Backups;
+  /** Whether anything is backed up at all: to a repository, or a cloud server's bucket. Cheap, unlike `view`. */
+  keeps(): boolean;
   /**
    * Backs up now, joining a run in progress. A failure is recorded in the status, not thrown. `evenIf` is what the owner
    * goes on with when the backup is held.
@@ -522,6 +524,7 @@ export function createCortexBackup(
       },
     }),
     view,
+    keeps: () => state().repository !== null || host.readable().some(({ ctx }) => ctx.integrations.bucketStatus()),
 
     async run(evenIf) {
       host.refuseWhileLeaving("Nothing is backed up");

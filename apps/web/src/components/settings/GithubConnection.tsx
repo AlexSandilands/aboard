@@ -1,24 +1,14 @@
-import { BRAND, GITHUB_APP_CONNECT_PATH, type AppSettings, type GitHostStatus } from "@repo/contracts";
-import { useEffect, useState } from "react";
-import { Badge } from "~/components/ui/badge";
+import { BRAND, type AppSettings } from "@repo/contracts";
+import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
-import { toBoard } from "~/lib/boardAddress";
-import { useOffline } from "~/state/connection";
 import { useDisconnectGithub, useGithubStatus } from "~/state/githubApp";
 import { useUpdateSettings } from "~/state/mutations";
 import { DetailSection } from "./agents/SplitCard";
 import { Callout } from "./fleet/parts";
-import {
-  disconnectEffect,
-  ghInUse,
-  ghRows,
-  githubOutcome,
-  githubOutcomeNote,
-  installedOnText,
-} from "./githubApp.logic";
-import type { GitHostRow } from "./integrations.logic";
-import { CommandSnippet, SettingsNote, SettingsRow } from "./shell/settingsLayout";
+import { disconnectEffect, ghInUse, githubOutcomeNote, installedOnText } from "./githubApp.logic";
+import { ConnectGithubButton, GhRows, GithubLink, useGithubOutcome } from "./GithubParts";
+import { SettingsNote, SettingsRow } from "./shell/settingsLayout";
 
 /** The app's logo, as GitHub takes one: `favicons/a-card.svg` as a 200 × 200 PNG (docs/features/cortex.md#github). */
 const LOGO_PATH = "/logo.png";
@@ -42,61 +32,6 @@ function PollRow({ settings }: { settings: AppSettings }) {
   );
 }
 
-/** A link to GitHub, as a button: it opens there in a new tab. */
-export const GithubLink = ({ href, label }: { href: string; label: string }) => (
-  <Button size="sm" variant="outline" render={<a href={href} target="_blank" rel="noreferrer" aria-label={label} />}>
-    {label}
-  </Button>
-);
-
-/** What GitHub's return to Settings said, read once and then taken out of the address. */
-function useGithubOutcome() {
-  const [outcome, setOutcome] = useState(() => githubOutcome(window.location.search));
-  useEffect(() => {
-    if (!outcome) return;
-    const url = new URL(window.location.href);
-    url.searchParams.delete("github");
-    window.history.replaceState(window.history.state, "", url);
-  }, [outcome]);
-  return [outcome, () => setOutcome(null)] as const;
-}
-
-function GhRow({ row, installed, id }: { row: GitHostRow; installed: boolean; id?: string }) {
-  return (
-    <SettingsRow
-      id={id}
-      title={row.title}
-      description={row.description}
-      control={
-        <>
-          {installed ? null : <GithubLink href="https://cli.github.com" label="Get gh" />}
-          <Badge variant={row.badge.variant}>{row.badge.text}</Badge>
-        </>
-      }
-    >
-      {row.command ? (
-        <div className="max-w-xl pt-2">
-          <CommandSnippet command={row.command} />
-        </div>
-      ) : null}
-    </SettingsRow>
-  );
-}
-
-/** This computer's `gh`, which reaches GitHub while no app does (ADR 0049): who it is signed in as, or how to get there. */
-function GhRows({ gh }: { gh: GitHostStatus }) {
-  const [first, ...others] = ghRows(gh);
-  return (
-    <>
-      <GhRow id="integrations.github.gh" row={first} installed={gh.available} />
-      {others.map((row, i) => (
-        // One host each, in gh's order; two hosts may have the same account.
-        <GhRow key={`${row.title} ${String(i)}`} row={row} installed />
-      ))}
-    </>
-  );
-}
-
 /**
  * Settings › Source control & issues › GitHub: this computer's `gh` (ADR 0049), and the server's own GitHub App (ADR 0034), which
  * takes its place and is all that a server elsewhere has. Connecting and disconnecting the app are the owner's, and apply
@@ -107,22 +42,11 @@ export function GithubConnection({ settings }: { settings: AppSettings }) {
   const disconnect = useDisconnectGithub();
   const [confirming, setConfirming] = useState(false);
   const [outcome, dismissOutcome] = useGithubOutcome();
-  const offline = useOffline();
   const app = status.data?.app;
   const gh = status.data?.gh ?? null;
   const shownGh = status.error ? null : ghInUse(status.data);
   const note = outcome ? githubOutcomeNote(outcome) : null;
-  const connectButton = (label: string) => (
-    <Button
-      size="sm"
-      variant={gh ? "outline" : "default"}
-      // A link isn't switched off with the settings around it, and offline it would leave for a page nobody serves.
-      disabled={offline}
-      render={offline ? undefined : <a href={toBoard(GITHUB_APP_CONNECT_PATH)} aria-label={label} />}
-    >
-      {label}
-    </Button>
-  );
+  const connectButton = (label: string) => <ConnectGithubButton label={label} variant={gh ? "outline" : "default"} />;
   return (
     <DetailSection title="Connection">
       {note ? (
