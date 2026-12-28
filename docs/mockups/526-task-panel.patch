@@ -8,7 +8,7 @@ One page itself is apps/web/src/components/task/OnePage.tsx; apps/web/src/mock/ 
 
 diff --git a/apps/web/build.mjs b/apps/web/build.mjs
 new file mode 100644
-index 0000000..41ddc79
+index 00000000..41ddc795
 --- /dev/null
 +++ b/apps/web/build.mjs
 @@ -0,0 +1,25 @@
@@ -39,10 +39,10 @@ index 0000000..41ddc79
 +console.log((fs.statSync(out).size / 1e6).toFixed(2) + " MB", "js", (code.length / 1e6).toFixed(2), "css", (style.length / 1e6).toFixed(2));
 diff --git a/apps/web/shell.html b/apps/web/shell.html
 new file mode 100644
-index 0000000..b988b88
+index 00000000..c2faa9da
 --- /dev/null
 +++ b/apps/web/shell.html
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,129 @@
 +<!doctype html>
 +<html lang="en" data-mode="dark">
 +<head>
@@ -99,7 +99,7 @@ index 0000000..b988b88
 +<li>What matters now comes first, in one card: what needs you, the current step, the pull request, the last handover.</li>
 +<li>The pull request’s checks, review and conflicts are words, not small icons.</li>
 +<li>The description and the plan are open below it. Everything else is a folded row that says how things stand, as in Settings.</li>
-+<li>Text is as large as in Settings: 14 pixels for content, 12 for details. Today’s panel mostly uses 13 and 11.</li>
++<li>Text is as large as in Settings: 14 pixels for what you read, 12 for what is about it, and nothing else but the task’s title. Today’s panel mostly uses 13 and 11.</li>
 +</ul>
 +<h3>Where everything went</h3>
 +<table id="map"><thead><tr><th>In today’s panel</th><th>On One page</th></tr></thead><tbody></tbody></table>
@@ -121,8 +121,8 @@ index 0000000..b988b88
 +['Hand off, pinned actions, More','Beside the labels'],
 +['An agent’s request, flags with Retry and Dismiss, approval','Now, a row each'],
 +['Where it’s up to, last handover','Now. The handover opens to its full text'],
-+['Pull request (a row in Links)','Now, with the flags about it. Dismissing one is in its menu'],
-+['Why Sail isn’t merging it','Under the pull request, and in Sail'],
++['Pull request (a row in Links)','Now, with the flags about it. Refresh, when it was last checked and dismissing a flag are in its menu. Its title shows when it isn’t the task’s own'],
++['Why Sail isn’t merging it','In Sail, under its switch. Under the pull request too when that says something its own line doesn’t'],
 +['Dismissed flags, Restore','The last row of Now'],
 +['An epic’s tasks','Under Now'],
 +['Description (in Details)','A card of its own'],
@@ -130,10 +130,13 @@ index 0000000..b988b88
 +['Plan','A card under the description'],
 +['Local review, its switch and reviewer','Work'],
 +['Screenshots (new)','Work'],
-+['Sessions, Links, Relations','Work. A thread and a session look alike: its name, then what it is and when it was last active'],
++['Sessions, Links, Relations','Work. A thread and a session look alike: its name, then what it is and when it was last active. A link’s menu and a relation’s × show on hover, focus and touch'],
 +['Suggested model, due date, priority, for a person, target branch (in Details)','Settings: Properties'],
-+['Sail: may start, may merge, reviewers, models, runs','Settings: Sail. Its flag is only in Now, not here as well'],
++['Sail: may start, may merge, reviewers, models, runs','Settings: Sail. Reviewers and models are one folded line until the task picks its own. A run opens to its cost, session, exit code and output'],
 +['Usage, Logbook','History'],
++['How the task was approved','Sail’s header, with the details in its tooltip'],
++['Why a model was suggested','Not shown'],
++['What a setting does (its tooltip)','The info button beside its name, on hover, focus and touch'],
 +['Strip of section icons','Off to begin with. Customize sections turns it on'],
 +['Reordering sections by dragging','In Customize sections. Drag a whole group, or a section within a group or into another. In the large window, a card or group can also move to the other column'],
 +];
@@ -170,7 +173,7 @@ index 0000000..b988b88
 +load();
 +</script></body></html>
 diff --git a/apps/web/src/components/labels/LabelsSection.tsx b/apps/web/src/components/labels/LabelsSection.tsx
-index 074dbcb..b710bdd 100644
+index 074dbcb5..c1403448 100644
 --- a/apps/web/src/components/labels/LabelsSection.tsx
 +++ b/apps/web/src/components/labels/LabelsSection.tsx
 @@ -8,6 +8,7 @@ import { TaskSection } from "~/components/task/TaskSection";
@@ -181,68 +184,400 @@ index 074dbcb..b710bdd 100644
  import { cn } from "~/lib/utils";
  import { useEditLabels, useSetLabelColor } from "~/state/mutations";
  import { useBoard } from "~/state/queries";
-@@ -24,10 +25,10 @@ export function LabelsSection({ task }: { task: TaskDetail }) {
+@@ -24,26 +25,37 @@ export function LabelsSection({ task }: { task: TaskDetail }) {
    const colors = useLabelColors();
    const labels = task.labels;
  
--  return (
--    <TaskSection title="Labels" summary={labels.length > 0 && <LabelsSummary labels={labels} />}>
 +  const onePage = useOnePage();
 +  const chips = (
-       <EditingControls>
--        <div className="flex flex-wrap items-center gap-1 px-1.5">
-+        <div className={cn("flex flex-wrap items-center gap-1", !onePage && "px-1.5")}>
-           {labels.map((label) => (
-             <LabelChip
-               key={label}
-@@ -44,6 +45,11 @@ export function LabelsSection({ task }: { task: TaskDetail }) {
-           ) : null}
-         </div>
-       </EditingControls>
++    <EditingControls>
++      <div
++        className={cn(
++          "flex flex-wrap items-center gap-1",
++          !onePage && "px-1.5",
++          onePage && !labels.length && "-ms-1.5",
++        )}
++      >
++        {labels.map((label) => (
++          <LabelChip
++            key={label}
++            label={label}
++            colors={colors}
++            size="default"
++            onRemove={() => edit({ id: task.id, remove: label })}
++          >
++            <ColorPopover label={label} colors={colors} />
++          </LabelChip>
++        ))}
++        {labels.length < LABELS_PER_TASK_MAX ? (
++          <AddLabelPopover current={labels} onAdd={(label) => edit({ id: task.id, add: label })} />
++        ) : null}
++      </div>
++    </EditingControls>
 +  );
 +  if (onePage) return chips;
-+  return (
-+    <TaskSection title="Labels" summary={labels.length > 0 && <LabelsSummary labels={labels} />}>
+   return (
+     <TaskSection title="Labels" summary={labels.length > 0 && <LabelsSummary labels={labels} />}>
+-      <EditingControls>
+-        <div className="flex flex-wrap items-center gap-1 px-1.5">
+-          {labels.map((label) => (
+-            <LabelChip
+-              key={label}
+-              label={label}
+-              colors={colors}
+-              size="default"
+-              onRemove={() => edit({ id: task.id, remove: label })}
+-            >
+-              <ColorPopover label={label} colors={colors} />
+-            </LabelChip>
+-          ))}
+-          {labels.length < LABELS_PER_TASK_MAX ? (
+-            <AddLabelPopover current={labels} onAdd={(label) => edit({ id: task.id, add: label })} />
+-          ) : null}
+-        </div>
+-      </EditingControls>
 +      {chips}
      </TaskSection>
    );
  }
+diff --git a/apps/web/src/components/review/ReviewBadge.tsx b/apps/web/src/components/review/ReviewBadge.tsx
+index c490e7ab..d9704055 100644
+--- a/apps/web/src/components/review/ReviewBadge.tsx
++++ b/apps/web/src/components/review/ReviewBadge.tsx
+@@ -3,7 +3,7 @@ import { Badge } from "~/components/ui/badge";
+ import { reviewBadgeVariant } from "./review.logic";
+ 
+ /** Describes the badge for its tooltip: the label alone hides how many rounds it took. */
+-function reviewTitle(summary: TaskReviewSummary): string {
++export function reviewTitle(summary: TaskReviewSummary): string {
+   const open = Object.entries(summary.open)
+     .filter(([, n]) => n > 0)
+     .map(([severity, n]) => `${n} ${severity}`);
 diff --git a/apps/web/src/components/review/ReviewSection.tsx b/apps/web/src/components/review/ReviewSection.tsx
-index 51f5ef2..b650d53 100644
+index 51f5ef2b..89c13947 100644
 --- a/apps/web/src/components/review/ReviewSection.tsx
 +++ b/apps/web/src/components/review/ReviewSection.tsx
-@@ -126,7 +126,7 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
-         </EditingControls>
-       ) : null}
-       {latest && task.review ? (
--        <div className="flex flex-col gap-1 px-1.5">
-+        <div data-inset="1" className="flex flex-col gap-1 px-1.5">
-           <RoundHeader review={latest} badge={task.review} />
-           {latest.findings.length === 0 && latest.status === "submitted" ? (
-             <p className="px-1 py-1 text-xs text-muted-foreground">No findings.</p>
-@@ -140,7 +140,7 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
-           ) : null}
-         </div>
-       ) : (
--        <p className="px-3 pb-1 text-xs text-muted-foreground">{notReviewedText(effectiveOn, Boolean(task.hold))}</p>
-+        <p data-inset="0" className="px-3 pb-1 text-xs text-muted-foreground">{notReviewedText(effectiveOn, Boolean(task.hold))}</p>
-       )}
-     </TaskSection>
+@@ -5,16 +5,28 @@ import {
+   type TaskDetail,
+   type TaskReview,
+ } from "@repo/contracts";
+-import { CheckIcon, CopyIcon, PlayIcon, RotateCcwIcon, XIcon } from "lucide-react";
+-import { useState } from "react";
++import {
++  CheckIcon,
++  CopyIcon,
++  InfoIcon,
++  OctagonAlertIcon,
++  PlayIcon,
++  RotateCcwIcon,
++  TriangleAlertIcon,
++  XIcon,
++} from "lucide-react";
++import { useState, type ReactNode } from "react";
+ import { Markdown } from "~/components/markdown/Markdown";
+ import { copyPrompt, InlineInput } from "~/components/task/InlineInput";
+-import { ReviewModelPicker, Row } from "~/components/task/SailFlags";
++import { FLAG_TONE, IN_LINE, OneRow, PartHeading, SettingRow, type RowTone, WarningLine } from "~/components/task/OneRow";
++import { ReviewModelPicker, Row, useBoardReviewerProblem } from "~/components/task/SailFlags";
++import { useOnePage } from "~/mock/version";
+ import { automationUpdate, mayState, type AutomationChange } from "~/components/task/automation.logic";
+ import { PanelControl, ROW_HOVER_ACTION_CLASS } from "~/components/task/PanelControl";
+ import { TaskSection } from "~/components/task/TaskSection";
+-import { ReviewBadge } from "./ReviewBadge";
++import { ReviewBadge, reviewTitle } from "./ReviewBadge";
+ import { Badge } from "~/components/ui/badge";
++import { Button } from "~/components/ui/button";
+ import { Spinner } from "~/components/ui/spinner";
+ import { Switch } from "~/components/ui/switch";
+ import { toastManager } from "~/components/ui/toast";
+@@ -66,12 +78,24 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
+   const { mutate: startReview, isPending: starting } = useStartReview();
+   const { mutate: updateTask } = useUpdateTask();
+   const controls = reviewControls(task);
++  const onePage = useOnePage();
+ 
+   const latest = task.reviews.at(-1);
+   const earlierOpen = task.reviews.slice(0, -1).flatMap((r) => visibleFindings(r, false));
+   const effectiveOn = mayState(task, globalReview).review;
+   const change = (next: AutomationChange) => updateTask({ id: task.id, ...automationUpdate(next, globalReview) });
+ 
++  if (onePage) {
++    return (
++      <PageReview
++        task={task}
++        effectiveOn={effectiveOn}
++        change={change}
++        starting={starting}
++        onRun={() => startReview(task.id)}
++      />
++    );
++  }
+   return (
+     <TaskSection
+       title="Local review"
+@@ -146,6 +170,230 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
    );
-@@ -245,7 +245,7 @@ function FindingRow({ taskId, finding }: { taskId: string; finding: ReviewFindin
-         </EditingControls>
-       ) : null}
-       {expanded && hasDetail ? (
--        <div className="mt-1 flex flex-col gap-1 ps-1 text-muted-foreground">
-+        <div data-flush className="mt-1 flex flex-col gap-1 ps-1 text-muted-foreground">
-           {finding.body ? <Markdown size="xs">{finding.body}</Markdown> : null}
-           {finding.suggestion ? <Markdown size="xs">{`**Suggestion:** ${finding.suggestion}`}</Markdown> : null}
-           {finding.resolutionNote ? (
+ }
+ 
++const BADGE_TONE: Record<string, string> = {
++  warning: "text-warning-foreground",
++  error: "text-destructive-foreground",
++  success: "text-success-foreground",
++};
++
++/** One page: what the last round found, then the two settings, which are touched once. */
++function PageReview({
++  task,
++  effectiveOn,
++  change,
++  starting,
++  onRun,
++}: {
++  task: TaskDetail;
++  effectiveOn: boolean;
++  change: (next: AutomationChange) => void;
++  starting: boolean;
++  onRun: () => void;
++}) {
++  const controls = reviewControls(task);
++  const problem = useBoardReviewerProblem(task);
++  const latest = task.reviews.at(-1);
++  const badge = task.review;
++  const earlierOpen = task.reviews.slice(0, -1).flatMap((r) => visibleFindings(r, false));
++  // One state, one colour: the flag's, as in Now, when the review has raised one.
++  const flagged = task.attention.find((a) => a.kind.startsWith("review_"));
++  const state = badge ? (
++    <span
++      className={flagged ? FLAG_TONE[flagged.severity] : BADGE_TONE[reviewBadgeVariant(badge)]}
++      title={reviewTitle(badge)}
++    >
++      {reviewBadgeLabel(badge)}
++    </span>
++  ) : null;
++  return (
++    <TaskSection
++      title="Local review"
++      summary={state}
++      actions={
++        <EditingControls>
++          {controls.copyPrompt ? (
++            <Button
++              size={controls.runReview ? "icon-xs" : "xs"}
++              variant="ghost-muted"
++              aria-label="Copy prompt"
++              title="Copy the review loop prompt, to run it in an agent session on the machine with the task's checkout"
++              onClick={() => copyReviewPrompt(task.id)}
++            >
++              <CopyIcon />
++              {controls.runReview ? null : "Copy prompt"}
++            </Button>
++          ) : null}
++          {controls.runReview ? (
++            <Button
++              size="xs"
++              variant="ghost-muted"
++              title={`Open a new review round; an agent or the board's reviewer on ${task.hold?.machineName ?? "the machine"} picks it up`}
++              disabled={controls.runBusy}
++              busy={starting}
++              onClick={onRun}
++            >
++              <PlayIcon />
++              Run review
++            </Button>
++          ) : null}
++        </EditingControls>
++      }
++    >
++      {latest && badge ? (
++        <>
++          <PartHeading
++            first
++            title={[
++              badge.round === latest.round
++                ? `Round ${latest.round} of ${badge.maxRounds}`
++                : `Round ${latest.round}, ${badge.round} of ${badge.maxRounds} this cycle`,
++              latest.reviewer,
++              latest.skill,
++            ]
++              .filter(Boolean)
++              .join(" · ")}
++            end={<span className="shrink-0">{state}</span>}
++          />
++          <div className={cn(IN_LINE, "pb-1.5")}>
++            {latest.summary ? <Markdown size="sm">{latest.summary}</Markdown> : null}
++            {latest.error ? <p className="text-sm text-destructive-foreground">{latest.error}</p> : null}
++            {latest.findings.length === 0 && latest.status === "submitted" ? (
++              <p className="text-xs text-muted-foreground">No findings.</p>
++            ) : null}
++          </div>
++          <PageFindings taskId={task.id} findings={sortFindings(latest.findings)} />
++          {earlierOpen.length ? (
++            <>
++              <PartHeading title="Still open from earlier rounds" />
++              <PageFindings taskId={task.id} findings={sortFindings(earlierOpen)} />
++            </>
++          ) : null}
++        </>
++      ) : (
++        <p className={cn(IN_LINE, "py-1 text-xs text-muted-foreground")}>
++          {notReviewedText(effectiveOn, Boolean(task.hold))}
++        </p>
++      )}
++      {controls.settings ? (
++        <EditingControls>
++          <div aria-hidden className="ms-6 mt-2 mb-1.5 border-t border-border/50" />
++          <SettingRow
++            name="Auto-review"
++            info="Open a review round when the task moves to Review. It follows the board's Auto-review setting until you change it here"
++          >
++            <Switch
++              size="sm"
++              checked={effectiveOn}
++              aria-label="Auto-review"
++              onCheckedChange={(on) => change({ setting: "may", flag: "review", on })}
++            />
++          </SettingRow>
++          <SettingRow
++            name="Reviewer"
++            info="The model that reviews this task: a tier, a custom model or a provider's model. Inherit follows the project, then the board"
++            below={problem ? <WarningLine>{problem}</WarningLine> : null}
++          >
++            <ReviewModelPicker task={task} onChange={(model) => change({ setting: "reviewModel", model })} />
++          </SettingRow>
++        </EditingControls>
++      ) : null}
++    </TaskSection>
++  );
++}
++
++const SEVERITY: Record<ReviewFinding["severity"], { label: string; icon: ReactNode; tone: RowTone; ink: string }> = {
++  blocking: { label: "Blocking", icon: <OctagonAlertIcon />, tone: "error", ink: "text-destructive-foreground" },
++  major: { label: "Major", icon: <TriangleAlertIcon />, tone: "warning", ink: "text-warning-foreground" },
++  minor: { label: "Minor", icon: <InfoIcon />, tone: "muted", ink: "" },
++  nit: { label: "Nit", icon: <InfoIcon />, tone: "muted", ink: "" },
++};
++
++function PageFindings({ taskId, findings }: { taskId: string; findings: ReadonlyArray<ReviewFinding> }) {
++  return (
++    <ul>
++      {findings.map((f) => (
++        <li key={f.id}>
++          <PageFinding taskId={taskId} finding={f} />
++        </li>
++      ))}
++    </ul>
++  );
++}
++
++/** The finding in words first; how bad it is, its number and its place are the line about it. */
++function PageFinding({ taskId, finding }: { taskId: string; finding: ReviewFinding }) {
++  const { mutate: resolve } = useResolveFinding();
++  const isOpen = finding.status === "open";
++  const [expanded, setExpanded] = useState(isOpen);
++  const [declining, setDeclining] = useState(false);
++  const severity = SEVERITY[finding.severity];
++  const set = (status: ReviewFinding["status"], note?: string) =>
++    resolve({ taskId, finding: finding.id, status, ...(note ? { note } : {}) });
++  const about = [finding.label, findingLocation(finding)].filter(Boolean).join(" · ");
++  return (
++    <OneRow
++      icon={isOpen ? severity.icon : finding.status === "fixed" ? <CheckIcon /> : <XIcon />}
++      tone={isOpen ? severity.tone : "muted"}
++      name={<span className={isOpen ? undefined : "text-muted-foreground"}>{finding.title}</span>}
++      detail={
++        <>
++          {isOpen ? null : `${STATUS_LABEL[finding.status]} · `}
++          <span className={isOpen ? severity.ink : undefined}>{severity.label}</span> · {about}
++        </>
++      }
++      expanded={expanded}
++      target={{ onClick: () => setExpanded(!expanded) }}
++    >
++      {declining ? (
++        <EditingControls>
++          <InlineInput
++            value=""
++            placeholder="Why won't this be fixed?"
++            ariaLabel={`Reason for not fixing ${finding.label}`}
++            onCommit={(note) => {
++              setDeclining(false);
++              set("wont_fix", note);
++            }}
++            onCancel={() => setDeclining(false)}
++          />
++        </EditingControls>
++      ) : null}
++      {expanded ? (
++        <div className="space-y-1.5 pt-0.5">
++          {finding.body ? <Markdown size="sm">{finding.body}</Markdown> : null}
++          {finding.suggestion ? <Markdown size="sm">{`Suggestion: ${finding.suggestion}`}</Markdown> : null}
++          {finding.resolutionNote ? (
++            <Markdown size="sm">{`${STATUS_LABEL[finding.status]}${finding.resolvedBy ? ` by ${finding.resolvedBy}` : ""}: ${finding.resolutionNote}`}</Markdown>
++          ) : null}
++          {declining ? null : (
++            <EditingControls>
++              <div className="-ms-2 flex gap-0.5">
++                {isOpen ? (
++                  <>
++                    <Button size="xs" variant="ghost-muted" onClick={() => set("fixed")}>
++                      <CheckIcon />
++                      Mark fixed
++                    </Button>
++                    <Button size="xs" variant="ghost-muted" onClick={() => setDeclining(true)}>
++                      <XIcon />
++                      Won&apos;t fix…
++                    </Button>
++                  </>
++                ) : (
++                  <Button size="xs" variant="ghost-muted" onClick={() => set("open")}>
++                    <RotateCcwIcon />
++                    Reopen
++                  </Button>
++                )}
++              </div>
++            </EditingControls>
++          )}
++        </div>
++      ) : null}
++    </OneRow>
++  );
++}
++
+ function RoundHeader({ review, badge }: { review: TaskReview; badge: NonNullable<TaskDetail["review"]> }) {
+   return (
+     <div className="flex flex-col gap-1 px-1 pb-1">
 diff --git a/apps/web/src/components/sail/SailSection.tsx b/apps/web/src/components/sail/SailSection.tsx
-index b7e0617..792fb97 100644
+index b7e06177..cb955e8e 100644
 --- a/apps/web/src/components/sail/SailSection.tsx
 +++ b/apps/web/src/components/sail/SailSection.tsx
-@@ -28,6 +28,7 @@ import {
+@@ -1,12 +1,24 @@
+ import { canRetryRun, needsApproval, type AttentionReason, type SailRun, type TaskDetail } from "@repo/contracts";
+-import { ChevronRightIcon, RotateCwIcon, XIcon } from "lucide-react";
+-import { useId, useState } from "react";
++import {
++  ChevronRightIcon,
++  CircleCheckIcon,
++  CircleDashedIcon,
++  CircleSlashIcon,
++  CircleXIcon,
++  ClockIcon,
++  RotateCwIcon,
++  ShieldAlertIcon,
++  XIcon,
++} from "lucide-react";
++import { Fragment, useId, useState, type ReactNode } from "react";
+ import { AttentionIcon } from "~/components/board/attention";
+ import { isWebUrl } from "~/components/task/links.logic";
++import { ADD_ROW, IN_LINE, OneRow, PartHeading, type RowTone } from "~/components/task/OneRow";
+ import { SailFlags } from "~/components/task/SailFlags";
+ import { TaskSection } from "~/components/task/TaskSection";
+ import { Badge } from "~/components/ui/badge";
+ import { Button } from "~/components/ui/button";
++import { Spinner } from "~/components/ui/spinner";
+ import { cn } from "~/lib/utils";
+ import { formatElapsedDurationLabel, formatRelativeTimeLabel } from "~/lib/timestampFormat";
+ import { useDismissSailRun, useRetrySailRun } from "~/state/mutations";
+@@ -28,6 +40,7 @@ import {
    visibleRuns,
  } from "./sail.logic";
  import { RunReviewerLabel } from "./RunReviewerLabel";
@@ -250,7 +585,7 @@ index b7e0617..792fb97 100644
  import { EditingControls } from "~/components/layout/OfflineBanner";
  import { useReadOnly } from "~/state/connection";
  
-@@ -42,6 +43,7 @@ export function SailSection({ task }: { task: TaskDetail }) {
+@@ -42,10 +55,53 @@ export function SailSection({ task }: { task: TaskDetail }) {
    const overview = useSailOverview().data;
    const automations = overview?.automations ?? [];
    const epic = task.kind === "epic";
@@ -258,78 +593,219 @@ index b7e0617..792fb97 100644
    // Newest first. The run Dismiss belongs to is what the card and the collapsed header point at, so it is shown first.
    const { run: shown, flagged: shownFlagged } = summaryRun(runs, task.attention);
    const flag = dismissableRun(runs, task.attention);
-@@ -50,7 +52,8 @@ export function SailSection({ task }: { task: TaskDetail }) {
+   const flagged = task.attention.find((a) => a.kind === "sail");
++  if (onePage) {
++    const notice = gateNotice(task);
++    const approved = notice && !notice.needed ? notice : null;
++    return (
++      <TaskSection
++        title="Sail"
++        summary={shownFlagged ? "Needs attention" : notice?.needed ? "Needs approval" : null}
++        actions={
++          approved ? (
++            <span
++              className="flex items-center gap-1 pe-1.5 text-xs"
++              title={`${approved.text}, ${new Date(approved.at).toLocaleString()}`}
++            >
++              <CircleCheckIcon aria-hidden className="size-3.5 text-success" />
++              Approved <time dateTime={approved.at}>{formatRelativeTimeLabel(approved.at)}</time>
++              <span className="sr-only">{approved.text}</span>
++            </span>
++          ) : null
++        }
++      >
++        {notice?.needed ? (
++          <OneRow icon={<ShieldAlertIcon />} tone="warning" name="Needs approval" detail={notice.text} />
++        ) : null}
++        {epic || task.manual ? null : (
++          <EditingControls>
++            <SailFlags task={task} />
++          </EditingControls>
++        )}
++        {runs.length === 0 ? null : (
++          <PageRuns
++            key={task.id}
++            runs={runs}
++            first={epic || task.manual}
++            attention={task.attention}
++            title={(run) => automationTitle(automations, run.automation)}
++            retryable={(run) => canRetryRun(run, runs) && !pausedForRun(overview?.autoPaused, run)}
++          />
++        )}
++        {(epic || task.manual) && runs.length === 0 ? <p className={cn(IN_LINE, "text-xs")}>No runs</p> : null}
++      </TaskSection>
++    );
++  }
+   return (
      <TaskSection
        title="Sail"
-       summary={
--        shown ? (
-+        // One page says what Sail may do; its last run is in the section.
-+        onePage && !shownFlagged && !needsApproval(task) ? undefined : shown && (shownFlagged || !onePage) ? (
-           <Badge
-             variant={shownFlagged ? (flagged?.severity ?? "warning") : runStatusVariant(shown.status, shown.deferred)}
-             size="sm"
-@@ -71,7 +74,8 @@ export function SailSection({ task }: { task: TaskDetail }) {
-           <SailFlags task={task} />
-         </EditingControls>
-       )}
--      {flag && flagged ? <FlagNotice task={task} runId={flag.id} reason={flagged} /> : null}
-+      {/* On One page the flag is in Now, with the same buttons. */}
-+      {flag && flagged && !onePage ? <FlagNotice task={task} runId={flag.id} reason={flagged} /> : null}
-       {runs.length === 0 ? null : (
-         // Keyed by task, so Show older starts closed on each task while the fold choice carries over.
-         <RunList
-@@ -95,7 +99,7 @@ function Approval({ task }: { task: TaskDetail }) {
-   if (!notice) return null;
-   if (!notice.needed) {
-     return (
--      <p className="px-1.5 pb-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-+      <p data-after className="px-1.5 pb-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-         {notice.text},{" "}
-         <time dateTime={notice.at} title={new Date(notice.at).toLocaleString()}>
-           {formatRelativeTimeLabel(notice.at)}
-@@ -133,6 +137,7 @@ function RunList({
-   const setFolded = useTaskPanelPrefs((s) => s.setRunsFolded);
-   const [expanded, setExpanded] = useState(false);
-   const listId = useId();
-+  const onePage = useOnePage();
-   const { shown, hiddenCount, olderCount } = visibleRuns(runs, attention, { folded, expanded });
-   const toggleLabel = expanded ? "Show fewer" : `Show ${hiddenCount} older`;
-   return (
-@@ -143,7 +148,10 @@ function RunList({
-         aria-controls={listId}
-         title={folded ? "Show the runs" : "Fold the runs away; runs that need you still show"}
-         onClick={() => setFolded(!folded)}
--        className="flex h-6 w-fit cursor-pointer items-center gap-1 rounded-md px-1 text-2xs font-medium tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-+        className={cn(
-+          "flex h-6 w-fit cursor-pointer items-center gap-1 rounded-md px-1 text-2xs font-medium tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-+          onePage && "-mx-1 mt-3 mb-1",
-+        )}
-       >
-         <ChevronRightIcon aria-hidden className={cn("size-3 shrink-0 transition-transform", !folded && "rotate-90")} />
-         Runs
-@@ -152,7 +160,7 @@ function RunList({
-           <span className="normal-case tracking-normal text-muted-foreground/70">({hiddenCount} hidden)</span>
-         ) : null}
-       </button>
--      <ul id={listId} className="flex flex-col gap-1">
-+      <ul id={listId} className={cn("flex flex-col gap-1", onePage && "-mx-1 gap-2")}>
-         {shown.map((run) => (
-           <RunRow key={run.id} run={run} title={title(run)} retryable={retryable(run)} />
-         ))}
-@@ -161,7 +169,7 @@ function RunList({
-         <Button
-           size="xs"
-           variant="ghost"
--          className="w-fit text-muted-foreground"
-+          className={cn("w-fit text-muted-foreground", onePage && "-ms-2")}
-           aria-controls={listId}
-           onClick={() => setExpanded(!expanded)}
-         >
+@@ -245,6 +301,147 @@ function RunRow({ run, title, retryable }: { run: SailRun; title: string; retrya
+   );
+ }
+ 
++/** One page: the same runs, a row each. What the row leaves out (cost, session, output) opens under it. */
++function PageRuns({
++  runs,
++  first,
++  attention,
++  title,
++  retryable,
++}: {
++  runs: SailRun[];
++  first: boolean;
++  attention: TaskDetail["attention"];
++  title: (run: SailRun) => string;
++  retryable: (run: SailRun) => boolean;
++}) {
++  const folded = useTaskPanelPrefs((s) => s.runsFolded);
++  const setFolded = useTaskPanelPrefs((s) => s.setRunsFolded);
++  const [expanded, setExpanded] = useState(false);
++  const listId = useId();
++  const { shown, hiddenCount, olderCount } = visibleRuns(runs, attention, { folded, expanded });
++  return (
++    <>
++      <PartHeading
++        title="Runs"
++        count={runs.length}
++        first={first}
++        open={!folded}
++        onToggle={() => setFolded(!folded)}
++        controls={listId}
++        end={folded && hiddenCount > 0 && shown.length > 0 ? <span>{hiddenCount} folded away</span> : null}
++      />
++      <ul id={listId}>
++        {shown.map((run) => (
++          <li key={run.id}>
++            <PageRun run={run} title={title(run)} retryable={retryable(run)} />
++          </li>
++        ))}
++      </ul>
++      {!folded && olderCount > 0 ? (
++        <button type="button" aria-controls={listId} onClick={() => setExpanded(!expanded)} className={ADD_ROW}>
++          <span className="col-start-2 text-xs">{expanded ? "Show fewer" : `Show ${hiddenCount} older`}</span>
++        </button>
++      ) : null}
++    </>
++  );
++}
++
++function runLook(run: SailRun): { icon: ReactNode; tone: RowTone } {
++  switch (runStatusVariant(run.status, run.deferred)) {
++    case "error":
++      return { icon: <CircleXIcon />, tone: "error" };
++    case "success":
++      return { icon: <CircleCheckIcon />, tone: "success" };
++    case "warning":
++      return { icon: <ClockIcon />, tone: "warning" };
++    case "info":
++      return run.status === "running"
++        ? { icon: <Spinner size="sm" />, tone: "info" }
++        : { icon: <CircleDashedIcon />, tone: "info" };
++    default:
++      return { icon: <CircleSlashIcon />, tone: "muted" };
++  }
++}
++
++function PageRun({ run, title, retryable }: { run: SailRun; title: string; retryable: boolean }) {
++  const retry = useRetrySailRun();
++  const readOnly = useReadOnly();
++  const [open, setOpen] = useState(false);
++  const at = run.finishedAt ?? run.startedAt ?? run.createdAt;
++  const cost = formatCost(run.costUsd);
++  const label = runStatusLabel(run);
++  // Done and Failed are what the icon says; any other state is said in words too.
++  const plain = label === "Done" || label === "Failed";
++  const facts: Array<[string, ReactNode]> = [["Status", label]];
++  if (run.error && run.summary) facts.push(["Doing", run.summary]);
++  if (run.runner) facts.push(["Runner", run.runner]);
++  if (cost) facts.push(["Cost", cost]);
++  if (run.exitCode !== null) facts.push(["Exit code", run.exitCode]);
++  if (run.sessionId) facts.push(["Session", <SessionValue key="session" sessionId={run.sessionId} />]);
++  if (run.threadUrl && isOpenable(run.threadUrl))
++    facts.push(["Thread", <DetailLink key="thread" href={run.threadUrl} label={threadLinkLabel(run.threadUrl)} />]);
++  facts.push(["When", new Date(at).toLocaleString()]);
++  return (
++    <OneRow
++      {...runLook(run)}
++      name={
++        <span className="flex min-w-0 items-center gap-1.5">
++          <span className="sr-only">{label}: </span>
++          {title}
++          <RunReviewerLabel run={run} />
++          <RunMachineBadge run={run} />
++        </span>
++      }
++      detail={run.error ?? [plain ? null : label, run.summary].filter(Boolean).join(" · ")}
++      detailTone={run.error ? "error" : "muted"}
++      expanded={open}
++      target={{ onClick: () => setOpen(!open) }}
++      end={
++        <>
++          {retryable ? (
++            <Button
++              size="icon-xs"
++              variant="ghost-muted"
++              aria-label={`Retry ${title}`}
++              busy={retry.isPending}
++              disabled={readOnly}
++              title={retryTitle(run)}
++              onClick={() => retry.mutate(run.id)}
++            >
++              <RotateCwIcon />
++            </Button>
++          ) : null}
++          <span className="tabular-nums" title={new Date(at).toLocaleString()}>
++            {formatElapsedDurationLabel(at)}
++          </span>
++        </>
++      }
++    >
++      {open ? (
++        <div className="space-y-2 pt-0.5 text-xs text-muted-foreground">
++          <dl className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-1">
++            {facts.map(([term, value]) => (
++              <Fragment key={term}>
++                <dt>{term}</dt>
++                <dd className="text-foreground/85 wrap-anywhere">{value}</dd>
++              </Fragment>
++            ))}
++          </dl>
++          {run.detail ? (
++            <pre
++              aria-label={run.dryRun ? "What it would run" : "Output"}
++              className="max-h-48 overflow-auto rounded-md bg-muted/60 px-2 py-1.5 font-mono whitespace-pre-wrap wrap-anywhere text-foreground/85"
++            >
++              {run.detail}
++            </pre>
++          ) : null}
++        </div>
++      ) : null}
++    </OneRow>
++  );
++}
++
+ /** Frees the run's work for the engine's next pass, which acts again if there is still work to do. */
+ function RetryButton({ runId, title }: { runId: string; title: string }) {
+   const retry = useRetrySailRun();
 diff --git a/apps/web/src/components/task/DetailsSection.tsx b/apps/web/src/components/task/DetailsSection.tsx
-index 05ee75f..f063624 100644
+index 05ee75f0..27ebec70 100644
 --- a/apps/web/src/components/task/DetailsSection.tsx
 +++ b/apps/web/src/components/task/DetailsSection.tsx
-@@ -26,6 +26,7 @@ import { TaskSection } from "./TaskSection";
+@@ -15,10 +15,12 @@ import { usePanelTaskLinks } from "./PanelTaskLinks";
+ import { Button } from "~/components/ui/button";
+ import { Input } from "~/components/ui/input";
+ import { Switch } from "~/components/ui/switch";
+-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
++import { Select, SelectButton, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
+ import { useUpdateTask } from "~/state/mutations";
+ import { useSettings } from "~/state/queries";
+ import { dueDateLabel, dueStateClassName, dueStateOf, dueStateText } from "./dueDate.logic";
++import { cn } from "~/lib/utils";
++import { QUIET_CONTROL, valueInk } from "./OneRow";
+ import { Row } from "./SailFlags";
+ import { TargetBranchField } from "./TargetBranchPicker";
+ import { MarkdownEditor } from "./MarkdownEditor";
+@@ -26,6 +28,7 @@ import { TaskSection } from "./TaskSection";
  import { useReadsLarge } from "./taskLayout";
  import { EditingControls } from "~/components/layout/OfflineBanner";
  import { useReadOnly } from "~/state/connection";
@@ -337,7 +813,7 @@ index 05ee75f..f063624 100644
  
  /** The task's prose: what and why (description), then how (plan context). */
  export function DetailsSection({ task }: { task: TaskDetail }) {
-@@ -65,7 +66,7 @@ const TIER_ITEMS = [{ value: NO_TIER, label: "None" }, ...MODEL_TIERS.map((t) =>
+@@ -65,7 +68,7 @@ const TIER_ITEMS = [{ value: NO_TIER, label: "None" }, ...MODEL_TIERS.map((t) =>
   * The model tier the planner suggested for implementing the task, which the user can change or clear, and the custom
   * model one of its labels picks over the tier, when one does.
   */
@@ -346,23 +822,37 @@ index 05ee75f..f063624 100644
    const { mutate: updateTask } = useUpdateTask();
    const settings = useSettings().data;
    const modelTiers = settings?.modelTiers;
-@@ -73,10 +74,8 @@ function SuggestedModelField({ task }: { task: TaskDetail }) {
+@@ -73,31 +76,63 @@ function SuggestedModelField({ task }: { task: TaskDetail }) {
    const mapped = suggestion && modelTiers ? modelTierDescription(modelTiers, suggestion.tier) : null;
    const picked = settings ? resolveTaskModel(task, settings) : null;
    const byLabel = picked?.source === "label" ? picked : null;
--  return (
--    <div className="px-1.5 pb-1">
--      <div className="flex min-h-6 items-center gap-2">
--        <h4 className="shrink-0 text-2xs text-muted-foreground/80 select-none">Suggested model</h4>
 +  const onePage = useOnePage();
 +  const select = (
-         <Select
-           items={TIER_ITEMS}
-           value={suggestion?.tier ?? NO_TIER}
-@@ -98,6 +97,37 @@ function SuggestedModelField({ task }: { task: TaskDetail }) {
-             ))}
-           </SelectPopup>
-         </Select>
++    <Select
++      items={TIER_ITEMS}
++      value={suggestion?.tier ?? NO_TIER}
++      onValueChange={(value) => {
++        const tier = ModelTier.safeParse(value);
++        if ((tier.success ? tier.data : null) === (suggestion?.tier ?? null)) return;
++        // A reason explains the planner's tier; it doesn't carry over to one the user picked.
++        updateTask({ id: task.id, suggestedModel: tier.success ? { tier: tier.data } : null });
++      }}
++    >
++      <SelectTrigger
++        size="xs"
++        className={onePage ? cn(QUIET_CONTROL, valueInk(!!suggestion)) : "w-auto min-w-28"}
++        aria-label="Suggested model tier"
++      >
++        <SelectValue />
++      </SelectTrigger>
++      <SelectPopup>
++        {TIER_ITEMS.map((item) => (
++          <SelectItem key={item.value} value={item.value}>
++            {item.label}
++          </SelectItem>
++        ))}
++      </SelectPopup>
++    </Select>
 +  );
 +  const labelNote = byLabel ? (
 +    <p className="mt-1 text-xs leading-snug text-muted-foreground">
@@ -375,29 +865,49 @@ index 05ee75f..f063624 100644
 +      <Row
 +        label="Suggested model"
 +        hint="The model a session that works on this task starts on"
-+        description={mapped}
-+        below={
-+          <>
-+            {suggestion?.reason ? (
-+              <p className="mt-1 text-xs leading-normal text-muted-foreground/80">{suggestion.reason}</p>
-+            ) : null}
-+            {labelNote}
-+          </>
++        description={
++          mapped || labelNote ? (
++            <>
++              {mapped}
++              {labelNote}
++            </>
++          ) : null
 +        }
 +      >
 +        {select}
 +      </Row>
 +    );
 +  }
-+  return (
-+    <div className="px-1.5 pb-1">
-+      <div className="flex min-h-6 items-center gap-2">
-+        <h4 className="shrink-0 text-2xs text-muted-foreground/80 select-none">Suggested model</h4>
+   return (
+     <div className="px-1.5 pb-1">
+       <div className="flex min-h-6 items-center gap-2">
+         <h4 className="shrink-0 text-2xs text-muted-foreground/80 select-none">Suggested model</h4>
+-        <Select
+-          items={TIER_ITEMS}
+-          value={suggestion?.tier ?? NO_TIER}
+-          onValueChange={(value) => {
+-            const tier = ModelTier.safeParse(value);
+-            if ((tier.success ? tier.data : null) === (suggestion?.tier ?? null)) return;
+-            // A reason explains the planner's tier; it doesn't carry over to one the user picked.
+-            updateTask({ id: task.id, suggestedModel: tier.success ? { tier: tier.data } : null });
+-          }}
+-        >
+-          <SelectTrigger size="xs" className="w-auto min-w-28" aria-label="Suggested model tier">
+-            <SelectValue />
+-          </SelectTrigger>
+-          <SelectPopup>
+-            {TIER_ITEMS.map((item) => (
+-              <SelectItem key={item.value} value={item.value}>
+-                {item.label}
+-              </SelectItem>
+-            ))}
+-          </SelectPopup>
+-        </Select>
 +        {select}
          {mapped ? (
            <span className="min-w-0 truncate text-xs text-muted-foreground" title={mapped}>
              · {mapped}
-@@ -107,22 +137,22 @@ function SuggestedModelField({ task }: { task: TaskDetail }) {
+@@ -107,21 +142,17 @@ function SuggestedModelField({ task }: { task: TaskDetail }) {
        {suggestion?.reason ? (
          <p className="mt-1 text-xs leading-snug text-muted-foreground/80">{suggestion.reason}</p>
        ) : null}
@@ -419,30 +929,11 @@ index 05ee75f..f063624 100644
 +  const onePage = useOnePage();
    return (
 -    <div className="flex flex-col gap-1 px-1.5 pb-1">
--      <Row label="Priority" hint="Show the task in the priority lane above every project; Sail starts it first">
 +    <div className={onePage ? "contents" : "flex flex-col gap-1 px-1.5 pb-1"}>
-+      <Row
-+        label="Priority"
-+        hint="Show the task in the priority lane above every project; Sail starts it first"
-+        description="Above every project, and Sail starts it first"
-+      >
+       <Row label="Priority" hint="Show the task in the priority lane above every project; Sail starts it first">
          <Switch
            size="sm"
-           checked={task.priority}
-@@ -132,7 +162,11 @@ function TaskSwitches({ task }: { task: TaskDetail }) {
-           onCheckedChange={(priority) => updateTask({ id: task.id, priority })}
-         />
-       </Row>
--      <Row label="For a person" hint="A to-do for a person: it needs no plan, and agents and Sail leave it alone">
-+      <Row
-+        label="For a person"
-+        hint="A to-do for a person: it needs no plan, and agents and Sail leave it alone"
-+        description="Needs no plan; agents and Sail leave it alone"
-+      >
-         <Switch
-           size="sm"
-           checked={task.manual}
-@@ -145,14 +179,13 @@ function TaskSwitches({ task }: { task: TaskDetail }) {
+@@ -145,33 +176,89 @@ function TaskSwitches({ task }: { task: TaskDetail }) {
  }
  
  /** The optional due date: a native date input with a clear button. Reads amber when due today and red when overdue. */
@@ -451,57 +942,153 @@ index 05ee75f..f063624 100644
    const { mutate: updateTask } = useUpdateTask();
    const { dueDate } = task;
    const state = dueDate ? dueStateOf(dueDate) : null;
--  return (
--    <div className="px-1.5 pb-1">
--      <div className="flex min-h-6 items-center gap-2">
--        <h4 className="shrink-0 text-2xs text-muted-foreground/80 select-none">Due date</h4>
 +  const onePage = useOnePage();
 +  const controls = (
-+      <>
++    <>
++      <Input
++        size="sm"
++        type="date"
++        aria-label="Due date"
++        min="0001-01-01"
++        max="9999-12-31"
++        className="w-auto"
++        value={dueDate ?? ""}
++        onChange={(event) => {
++          // An emptied or half-typed input reports "", which is not a request to clear: that is the button.
++          const next = event.currentTarget.value;
++          if (next && next !== dueDate) updateTask({ id: task.id, dueDate: next });
++        }}
++      />
++      {dueDate && state ? (
++        <>
++          <span className={`text-xs ${dueStateClassName(state)}`}>
++            {state === "later" ? dueDateLabel(dueDate) : `${dueStateText(state)} · ${dueDateLabel(dueDate)}`}
++          </span>
++          <Button
++            variant="ghost-muted"
++            size="icon-xs"
++            aria-label="Clear due date"
++            onClick={() => updateTask({ id: task.id, dueDate: null })}
++          >
++            <XIcon />
++          </Button>
++        </>
++      ) : null}
++    </>
++  );
++  if (onePage) return <PageDueDate task={task} />;
+   return (
+     <div className="px-1.5 pb-1">
+       <div className="flex min-h-6 items-center gap-2">
+         <h4 className="shrink-0 text-2xs text-muted-foreground/80 select-none">Due date</h4>
++        {controls}
++      </div>
++    </div>
++  );
++}
++
++/** One page: the date in words, as the other values are; the browser's own field takes its place while it is picked. */
++function PageDueDate({ task }: { task: TaskDetail }) {
++  const { mutate: updateTask } = useUpdateTask();
++  const readOnly = useReadOnly();
++  const [picking, setPicking] = useState(false);
++  const { dueDate } = task;
++  const state = dueDate ? dueStateOf(dueDate) : null;
++  return (
++    <Row label="Due date" hint="When the task should be done">
++      {picking ? (
          <Input
++          autoFocus
            size="sm"
            type="date"
-@@ -182,6 +215,20 @@ function DueDateField({ task }: { task: TaskDetail }) {
+           aria-label="Due date"
+           min="0001-01-01"
+           max="9999-12-31"
+           className="w-auto"
+-          value={dueDate ?? ""}
++          defaultValue={dueDate ?? ""}
+           onChange={(event) => {
+-            // An emptied or half-typed input reports "", which is not a request to clear: that is the button.
+             const next = event.currentTarget.value;
+             if (next && next !== dueDate) updateTask({ id: task.id, dueDate: next });
+           }}
++          onBlur={() => setPicking(false)}
++          onKeyDown={(event) => {
++            if (event.key !== "Enter" && event.key !== "Escape") return;
++            event.preventDefault();
++            event.stopPropagation();
++            setPicking(false);
++          }}
+         />
+-        {dueDate && state ? (
+-          <>
+-            <span className={`text-xs ${dueStateClassName(state)}`}>
+-              {state === "later" ? dueDateLabel(dueDate) : `${dueStateText(state)} · ${dueDateLabel(dueDate)}`}
+-            </span>
++      ) : (
++        <span className="flex items-center gap-1">
++          {dueDate ? (
+             <Button
+               variant="ghost-muted"
+               size="icon-xs"
+@@ -180,10 +267,23 @@ function DueDateField({ task }: { task: TaskDetail }) {
+             >
+               <XIcon />
              </Button>
-           </>
-         ) : null}
-+      </>
-+  );
-+  if (onePage) {
-+    return (
-+      <Row label="Due date" hint="When the task should be done">
-+        {controls}
-+      </Row>
-+    );
-+  }
-+  return (
-+    <div className="px-1.5 pb-1">
-+      <div className="flex min-h-6 items-center gap-2">
-+        <h4 className="shrink-0 text-2xs text-muted-foreground/80 select-none">Due date</h4>
-+        {controls}
-       </div>
-     </div>
+-          </>
+-        ) : null}
+-      </div>
+-    </div>
++          ) : null}
++          <SelectButton
++            size="xs"
++            disabled={readOnly}
++            aria-label={`Due date: ${dueDate ? dueDateLabel(dueDate) : "none"}`}
++            className={cn(QUIET_CONTROL, valueInk(!!dueDate), state && state !== "later" && dueStateClassName(state))}
++            onClick={() => setPicking(true)}
++          >
++            {!dueDate || !state
++              ? "None"
++              : state === "later"
++                ? dueDateLabel(dueDate)
++                : `${dueStateText(state)} · ${dueDateLabel(dueDate)}`}
++          </SelectButton>
++        </span>
++      )}
++    </Row>
    );
+ }
+ 
 diff --git a/apps/web/src/components/task/EpicChildren.tsx b/apps/web/src/components/task/EpicChildren.tsx
-index 731c35e..84cd0e0 100644
+index 731c35ea..9f8b878c 100644
 --- a/apps/web/src/components/task/EpicChildren.tsx
 +++ b/apps/web/src/components/task/EpicChildren.tsx
-@@ -11,6 +11,8 @@ import { Button } from "~/components/ui/button";
+@@ -1,5 +1,6 @@
+ import { taskLabel, describeEpicRollup, TASK_STATUSES, type TaskDetail, type TaskSummary } from "@repo/contracts";
+-import { FilterIcon, PlusIcon } from "lucide-react";
++import { CircleCheckIcon, CircleDashedIcon, CircleDotIcon, CircleIcon, FilterIcon, PlusIcon } from "lucide-react";
++import type { ReactNode } from "react";
+ 
+ import { AttentionIcon } from "~/components/board/attention";
+ import { topAttention } from "~/components/board/board.logic";
+@@ -10,7 +11,10 @@ import { TaskSegments } from "~/components/board/TaskProgress";
+ import { Button } from "~/components/ui/button";
  import { cn } from "~/lib/utils";
  import { usePalette } from "~/state/ui";
++import { OneRow, StateWord } from "./OneRow";
  import { epicChildGroups, showOnBoardToggle } from "./epic.logic";
 +import { SettingsGroup } from "~/components/settings/shell/settingsLayout";
 +import { useOnePage } from "~/mock/version";
  import { EditingControls } from "~/components/layout/OfflineBanner";
  
  /**
-@@ -31,6 +33,73 @@ export function EpicChildren({
+@@ -31,6 +35,73 @@ export function EpicChildren({
    const showOnBoard = showOnBoardToggle(task.id, boardFilter);
    const rollup = task.rollup;
    const groups = epicChildGroups(task.children);
 +  const onePage = useOnePage();
 +  const buttons = (
-+    <div className="ms-auto flex shrink-0 items-center gap-1">
++    <div className={cn("ms-auto flex shrink-0 items-center gap-1", onePage && "-me-1.75")}>
 +      {task.children.length > 0 ? (
 +        <Button
 +          variant={showOnBoard.pressed ? "ghost" : "ghost-muted"}
@@ -548,13 +1135,13 @@ index 731c35e..84cd0e0 100644
 +            </p>
 +          ) : (
 +            groups.map(({ status, tasks }) => (
-+              <section key={status} aria-label={STATUS_LABEL[status]} className="px-1.5 pt-2.5 pb-1.5 sm:px-2.5">
-+                <h4 className="px-1.5 pb-1 text-xs text-muted-foreground">
-+                  {STATUS_LABEL[status]} <span className="tabular-nums text-muted-foreground/70">{tasks.length}</span>
++              <section key={status} aria-label={STATUS_LABEL[status]} className="px-3 pt-2 pb-1.5 sm:px-4">
++                <h4 className="flex min-h-7 items-center gap-1.5 text-xs font-medium text-muted-foreground">
++                  {STATUS_LABEL[status]} <span className="font-normal tabular-nums">{tasks.length}</span>
 +                </h4>
-+                <ul className="flex flex-col">
++                <ul>
 +                  {tasks.map((child) => (
-+                    <li key={child.id} className="px-1">
++                    <li key={child.id}>
 +                      <ChildRow task={child} onOpen={() => void openTask(child.id)} />
 +                    </li>
 +                  ))}
@@ -569,11 +1156,86 @@ index 731c35e..84cd0e0 100644
    return (
      <div className="rounded-xl border border-border/60 bg-card/40 p-3">
        <div className="flex items-center gap-2">
+@@ -97,11 +168,59 @@ const STATUS_LABEL = Object.fromEntries(TASK_STATUSES.map((s) => [s.value, s.lab
+   string
+ >;
+ 
++const STATUS_ICON: Record<TaskSummary["status"], ReactNode> = {
++  backlog: <CircleDashedIcon />,
++  planned: <CircleIcon />,
++  in_progress: <CircleDotIcon />,
++  review: <CircleDotIcon />,
++  done: <CircleCheckIcon />,
++};
++
+ function ChildRow({ task, onOpen }: { task: TaskSummary; onOpen: () => void }) {
+   const attention = topAttention(task.attention);
+   const threads = task.links.flatMap((l) => (l.kind === "t3_thread" && l.snapshot ? [l.snapshot] : []));
+   const thread = threads.find((t) => !t.settled && !t.archived) ?? null;
+   const threadStatus = thread ? THREAD_STATUS[thread.status] : null;
++  const onePage = useOnePage();
++  if (onePage) {
++    return (
++      <OneRow
++        icon={attention ? <AttentionIcon severity={attention.severity} className="size-4" /> : STATUS_ICON[task.status]}
++        className={cn(task.archivedAt && "opacity-60")}
++        title={attention?.message}
++        target={{ onClick: onOpen }}
++        name={
++          <span className="block truncate">
++            <span className="pe-1.5 text-muted-foreground tabular-nums">{taskLabel(task)}</span>
++            {task.title}
++          </span>
++        }
++        detail={
++          attention?.message ??
++          task.currentStep?.title ??
++          (task.progress.total > 0 ? null : task.resolution ? "Closed" : "No plan yet")
++        }
++        detailTone={attention ? attention.severity : "muted"}
++        end={
++          <>
++            {threadStatus ? (
++              <StateWord dot={threadStatus.dot} tone="text-muted-foreground">
++                {threadStatus.label}
++              </StateWord>
++            ) : null}
++            {task.progress.total > 0 ? (
++              <>
++                <span className="tabular-nums">
++                  {task.progress.done}/{task.progress.total}
++                </span>
++                <TaskSegments steps={task.stepStatuses} done={task.progress.done} total={task.progress.total} />
++              </>
++            ) : null}
++          </>
++        }
++      />
++    );
++  }
+   return (
+     <button
+       type="button"
 diff --git a/apps/web/src/components/task/LinksSection.tsx b/apps/web/src/components/task/LinksSection.tsx
-index de34417..bb50637 100644
+index de344175..155abcd2 100644
 --- a/apps/web/src/components/task/LinksSection.tsx
 +++ b/apps/web/src/components/task/LinksSection.tsx
-@@ -84,6 +84,7 @@ import { LinksSummary } from "./SectionSummaries";
+@@ -43,6 +43,7 @@ import { ClaudeAI } from "~/components/handoff/providerIcons";
+ import { T3Icon } from "~/components/sessions/SessionParts";
+ import { mergeButtonLabel } from "~/components/merge/merge.logic";
+ import { Badge } from "~/components/ui/badge";
++import { Button } from "~/components/ui/button";
+ import { Spinner } from "~/components/ui/spinner";
+ import { Input } from "~/components/ui/input";
+ import {
+@@ -78,12 +79,14 @@ import {
+   ticketLinkHref,
+   type PlainLink,
+ } from "./links.logic";
++import { ADD_ROW, OneRow } from "./OneRow";
+ import { PANEL_ICON_CLASS, PanelControl, PanelSplitGroup, ROW_HOVER_ACTION_CLASS } from "./PanelControl";
+ import { PanelLabel } from "./PanelLabel";
+ import { LinksSummary } from "./SectionSummaries";
  import { TaskSection } from "./TaskSection";
  import { EditingControls } from "~/components/layout/OfflineBanner";
  import { useReadOnly } from "~/state/connection";
@@ -581,7 +1243,7 @@ index de34417..bb50637 100644
  
  export const T3_UNDETECTED: T3IntegrationStatus = {
    detected: false,
-@@ -95,7 +96,7 @@ export const T3_UNDETECTED: T3IntegrationStatus = {
+@@ -95,7 +98,7 @@ export const T3_UNDETECTED: T3IntegrationStatus = {
  };
  
  // PR state colours from T3 (pullRequest/pullRequestIcons.tsx).
@@ -590,7 +1252,7 @@ index de34417..bb50637 100644
    open: { label: "Open", tone: "text-emerald-600 dark:text-emerald-300/90" },
    draft: { label: "Draft", tone: "text-zinc-500 dark:text-zinc-400/80" },
    closed: { label: "Closed", tone: "text-red-600 dark:text-red-300/90" },
-@@ -132,7 +133,10 @@ export function LinksSection({ task }: { task: TaskDetail }) {
+@@ -132,7 +135,10 @@ export function LinksSection({ task }: { task: TaskDetail }) {
    const settings = useSettings().data;
    const remove = useRemoveTaskLink(task.id);
    const t3 = board?.integrations.t3 ?? T3_UNDETECTED;
@@ -602,16 +1264,83 @@ index de34417..bb50637 100644
  
    return (
      <TaskSection
-@@ -149,7 +153,7 @@ export function LinksSection({ task }: { task: TaskDetail }) {
+@@ -149,7 +155,7 @@ export function LinksSection({ task }: { task: TaskDetail }) {
          </PanelControl>
        }
      >
 -      <div className="flex flex-col gap-0.5">
-+      <div data-pull className="flex flex-col gap-0.5">
++      <div className={onePage ? undefined : "flex flex-col gap-0.5"}>
          {links.map((link) => (
            <LinkRow key={link.id} task={task} link={link} settings={settings} onRemove={() => remove(link.id)} />
          ))}
-@@ -262,7 +266,7 @@ function RowWithMenu({
+@@ -172,6 +178,10 @@ function LinkRow({
+   settings: AppSettings | undefined;
+   onRemove: () => void;
+ }) {
++  const onePage = useOnePage();
++  if (onePage && (link.kind === "ticket" || link.kind === "url")) {
++    return <PageLink link={link} settings={settings} onRemove={onRemove} />;
++  }
+   switch (link.kind) {
+     case "pr":
+       return <PullRequestRow task={task} link={link} onRemove={onRemove} />;
+@@ -235,6 +245,55 @@ function LinkRow({
+   }
+ }
+ 
++/** One page: a ticket or a URL. What it is called, and on the right what it belongs to. */
++function PageLink({
++  link,
++  settings,
++  onRemove,
++}: {
++  link: Extract<PlainLink, { kind: "ticket" | "url" }>;
++  settings: AppSettings | undefined;
++  onRemove: () => void;
++}) {
++  const ticket = link.kind === "ticket";
++  const href = ticket ? ticketLinkHref(link, settings?.ticketSystems) : link.url;
++  const system = ticket
++    ? (settings?.ticketSystems.find((s) => s.id === link.ref.system)?.name ?? link.ref.system)
++    : null;
++  const artifact = !ticket && isClaudeArtifactUrl(link.url);
++  return (
++    <OneRow
++      icon={ticket ? <TicketIcon /> : <UrlIcon url={link.url} />}
++      title={ticket ? [system, href ?? link.ref.key].join(": ") : link.url}
++      name={
++        <span className="block truncate">
++          {ticket
++            ? [link.ref.key, link.label].filter(Boolean).join(" · ")
++            : (link.label ?? (artifact ? CLAUDE_ARTIFACT_LABEL : (hostnameOf(link.url) ?? link.url)))}
++        </span>
++      }
++      {...(href ? { target: linkProps(href) } : {})}
++      end={system ?? (artifact ? "Artifact" : null)}
++      menu={
++        <Menu>
++          <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label="Link actions" />}>
++            <EllipsisIcon />
++          </MenuTrigger>
++          <MenuPopup align="end">
++            <MenuItem
++              onClick={() => (ticket ? copyToClipboard(link.ref.key, "Ticket key") : copyToClipboard(link.url, "URL"))}
++            >
++              <CopyIcon />
++              {ticket ? "Copy key" : "Copy URL"}
++            </MenuItem>
++            <RemoveItem onRemove={onRemove} />
++          </MenuPopup>
++        </Menu>
++      }
++    />
++  );
++}
++
+ /** A link row whose actions live in a menu revealed on hover. */
+ function RowWithMenu({
+   href,
+@@ -262,7 +321,7 @@ function RowWithMenu({
    );
  }
  
@@ -620,7 +1349,7 @@ index de34417..bb50637 100644
    return (
      <Menu>
        <MenuTrigger
-@@ -289,7 +293,7 @@ export function RemoveItem({ onRemove }: { onRemove: () => void }) {
+@@ -289,7 +348,7 @@ export function RemoveItem({ onRemove }: { onRemove: () => void }) {
  }
  
  /** The current time, re-read every `everyMs`, so a "checked Ns ago" label keeps counting. */
@@ -629,7 +1358,7 @@ index de34417..bb50637 100644
    const [now, setNow] = useState(() => Date.now());
    useEffect(() => {
      const timer = setInterval(() => setNow(Date.now()), everyMs);
-@@ -299,7 +303,7 @@ function useNow(everyMs: number): number {
+@@ -299,7 +358,7 @@ function useNow(everyMs: number): number {
  }
  
  /** The checks icon's tooltip, with the checks that aren't required to merge beside it. */
@@ -638,7 +1367,7 @@ index de34417..bb50637 100644
    const parts = [
      optional?.pending ? `${optional.pending} optional running` : "",
      optional?.failing ? `${optional.failing} optional failing` : "",
-@@ -307,7 +311,7 @@ function checksHintLabel(label: string, optional: PrSnapshot["optionalChecks"]):
+@@ -307,7 +366,7 @@ function checksHintLabel(label: string, optional: PrSnapshot["optionalChecks"]):
    return parts.length > 0 ? `${label} (${parts.join(", ")})` : label;
  }
  
@@ -647,7 +1376,7 @@ index de34417..bb50637 100644
    task,
    link,
    onRemove,
-@@ -440,7 +444,7 @@ const NARROW_PANEL_HIDE = "@max-[620px]:hidden";
+@@ -440,7 +499,7 @@ const NARROW_PANEL_HIDE = "@max-[620px]:hidden";
  const COMPACT_PANEL_HIDE = "@max-[520px]:hidden";
  const COMPACT_PANEL_SHOW = "hidden @max-[520px]:flex";
  
@@ -656,7 +1385,7 @@ index de34417..bb50637 100644
    approved: { text: "Approved", tone: "text-success-foreground", Icon: UserRoundCheckIcon },
    changes_requested: { text: "Changes requested", tone: "text-warning-foreground", Icon: MessageSquareWarningIcon },
    review_required: { text: "Review required", tone: "text-muted-foreground", Icon: EyeIcon },
-@@ -477,7 +481,7 @@ function ChecksWait({ until }: { until: number }) {
+@@ -477,7 +536,7 @@ function ChecksWait({ until }: { until: number }) {
  }
  
  /** The PR's review decision: words in a wide panel, an icon with the words in its tooltip in a narrow one. */
@@ -665,7 +1394,7 @@ index de34417..bb50637 100644
    const decision = snapshot.reviewDecision;
    if (decision !== "approved" && decision !== "changes_requested" && decision !== "review_required") return null;
    const { text, tone, Icon } = REVIEW_STATUS[decision];
-@@ -580,7 +584,7 @@ function Hint({ label, className, children }: { label: string; className?: strin
+@@ -580,7 +639,7 @@ function Hint({ label, className, children }: { label: string; className?: strin
    );
  }
  
@@ -674,8 +1403,103 @@ index de34417..bb50637 100644
    taskId,
    ticketSystems,
    t3,
+@@ -592,6 +651,7 @@ function AddLinkPopover({
+   const [open, setOpen] = useState(false);
+   const [value, setValue] = useState("");
+   const { mutate: addLink, isPending } = useAddLink();
++  const onePage = useOnePage();
+   const classified = classifyLink(value, { ticketSystems, t3 });
+   const preview = describeLinkInput(classified, ticketSystems);
+   const PreviewIcon = preview ? LINK_KIND_ICON[preview.kind] : null;
+@@ -617,10 +677,17 @@ function AddLinkPopover({
+         if (!next) setValue("");
+       }}
+     >
+-      <PopoverTrigger render={<PanelControl part="row" tone="muted" />}>
+-        <PlusIcon className={PANEL_ICON_CLASS} />
+-        <PanelLabel>Add link</PanelLabel>
+-      </PopoverTrigger>
++      {onePage ? (
++        <PopoverTrigger className={ADD_ROW}>
++          <PlusIcon />
++          Add link
++        </PopoverTrigger>
++      ) : (
++        <PopoverTrigger render={<PanelControl part="row" tone="muted" />}>
++          <PlusIcon className={PANEL_ICON_CLASS} />
++          <PanelLabel>Add link</PanelLabel>
++        </PopoverTrigger>
++      )}
+       <PopoverPopup align="start" width="md" padding="compact">
+         <form
+           className="flex flex-col gap-2"
+diff --git a/apps/web/src/components/task/Logbook.tsx b/apps/web/src/components/task/Logbook.tsx
+index 04c4c88e..7207bdf0 100644
+--- a/apps/web/src/components/task/Logbook.tsx
++++ b/apps/web/src/components/task/Logbook.tsx
+@@ -24,6 +24,9 @@ import { Input } from "~/components/ui/input";
+ import { Spinner } from "~/components/ui/spinner";
+ import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
+ import { useAddNote } from "~/state/mutations";
++import { cn } from "~/lib/utils";
++import { useOnePage } from "~/mock/version";
++import { IN_LINE, OneRow } from "./OneRow";
+ import { describeEvent, type LogbookIcon } from "./logbook.logic";
+ import { stepIndexLabels } from "./plan.logic";
+ import { TaskSection } from "./TaskSection";
+@@ -64,6 +67,50 @@ export function Logbook({ task, projects }: { task: TaskDetail; projects: Readon
+     return [...task.events].reverse().map((event) => ({ event, line: describeEvent(event, ctx) }));
+   }, [task.events, task.phases, projects]);
+ 
++  const onePage = useOnePage();
++  if (onePage) {
++    return (
++      <TaskSection
++        title="Logbook"
++        actions={<span className="pe-1.5 text-xs text-muted-foreground tabular-nums">{task.events.length}</span>}
++      >
++        <EditingControls>
++          <div className={cn(IN_LINE, "pt-1 pb-1.5")}>
++            <AddNoteInput taskId={task.id} draft={draft} onDraftChange={setDraft} />
++          </div>
++        </EditingControls>
++        <ol>
++          {lines.map(({ event, line }) => (
++            <li key={event.id}>
++              <OneRow
++                dense
++                icon={ICONS[line.icon]}
++                name={
++                  <span className="text-muted-foreground">
++                    <span className="text-foreground/85">{actorTitle(event.actor)}</span> {line.text}
++                  </span>
++                }
++                end={
++                  <time dateTime={event.at} title={new Date(event.at).toLocaleString()} className="tabular-nums">
++                    {formatElapsedDurationLabel(event.at)}
++                  </time>
++                }
++              >
++                {line.quote ? (
++                  <Markdown size="sm" taskLinks={taskLinks}>
++                    {line.quote}
++                  </Markdown>
++                ) : null}
++              </OneRow>
++            </li>
++          ))}
++          {lines.length === 0 ? (
++            <li className={cn(IN_LINE, "py-1 text-xs text-muted-foreground")}>No entries yet.</li>
++          ) : null}
++        </ol>
++      </TaskSection>
++    );
++  }
+   return (
+     <TaskSection
+       title="Logbook"
 diff --git a/apps/web/src/components/task/ManagedSections.tsx b/apps/web/src/components/task/ManagedSections.tsx
-index 1ca4c73..44cefeb 100644
+index 1ca4c732..44cefeb4 100644
 --- a/apps/web/src/components/task/ManagedSections.tsx
 +++ b/apps/web/src/components/task/ManagedSections.tsx
 @@ -53,9 +53,11 @@ export interface SectionFrame {
@@ -693,11 +1517,19 @@ index 1ca4c73..44cefeb 100644
  
 diff --git a/apps/web/src/components/task/OnePage.tsx b/apps/web/src/components/task/OnePage.tsx
 new file mode 100644
-index 0000000..18aea54
+index 00000000..6eef4996
 --- /dev/null
 +++ b/apps/web/src/components/task/OnePage.tsx
-@@ -0,0 +1,1090 @@
-+import { actorTitle, needsApproval, prMergeAction, type AttentionReason, type Project, type TaskDetail, type TaskLink } from "@repo/contracts";
+@@ -0,0 +1,1065 @@
++import {
++  actorTitle,
++  needsApproval,
++  prMergeAction,
++  type AttentionReason,
++  type Project,
++  type TaskDetail,
++  type TaskLink,
++} from "@repo/contracts";
 +import {
 +  BellOffIcon,
 +  CheckIcon,
@@ -719,8 +1551,9 @@ index 0000000..18aea54
 +  ShieldCheckIcon,
 +  TriangleAlertIcon,
 +  WrenchIcon,
++  XIcon,
 +} from "lucide-react";
-+import { Fragment, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
++import { Fragment, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 +import { flushSync } from "react-dom";
 +
 +import { AttachmentThumbs } from "~/components/attachments/AttachmentThumbs";
@@ -777,7 +1610,8 @@ index 0000000..18aea54
 +import { ResolutionCallout } from "./ResolutionCallout";
 +import { StuckHandOverButton } from "./RunOn";
 +import { offersHandOver } from "./runOn.logic";
-+import { NotMergingNote } from "./SailFlags";
++import { OneRow, IN_LINE, WarningLine } from "./OneRow";
++import { NotMergingText } from "./SailFlags";
 +import {
 +  NAV_ATTRIBUTE,
 +  NAV_TOP,
@@ -916,14 +1750,7 @@ index 0000000..18aea54
 +          )}
 +        </div>
 +        {showSideNav ? (
-+          <TaskSectionNav
-+            task={task}
-+            exclude={[]}
-+            twoColumns={split}
-+            mainRef={mainRef}
-+            railRef={railRef}
-+            page={nav}
-+          />
++          <TaskSectionNav task={task} exclude={[]} twoColumns={split} mainRef={mainRef} railRef={railRef} page={nav} />
 +        ) : null}
 +      </div>
 +    </TaskLayoutContext>
@@ -1060,51 +1887,57 @@ index 0000000..18aea54
 +
 +/* ---------------------------------------------------------------- Now */
 +
-+const TILE_TONE = {
-+  muted: "bg-foreground/6 text-foreground/80 dark:bg-foreground/8",
-+  info: "bg-info/12 text-info-foreground dark:bg-info/20",
-+  warning: "bg-warning/12 text-warning-foreground dark:bg-warning/20",
-+  error: "bg-destructive/12 text-destructive-foreground dark:bg-destructive/20",
-+} as const;
-+
++/** Now's row: OneRow with a title of its own, and room for the one thing to do about it. */
 +function NowRow({
-+  icon,
-+  tone = "muted",
-+  title,
-+  line,
 +  actions,
-+  children,
-+}: {
-+  icon: ReactNode;
-+  tone?: keyof typeof TILE_TONE;
-+  title: ReactNode;
-+  line?: ReactNode;
-+  actions?: ReactNode;
-+  /** Under the row, in line with its title. */
-+  children?: ReactNode;
-+}) {
++  about,
++  name,
++  ...row
++}: Omit<ComponentProps<typeof OneRow>, "end"> & { actions?: ReactNode; about?: ReactNode }) {
 +  return (
-+    <div className="px-3 py-2.5 sm:px-4">
-+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2 @min-[460px]:flex-nowrap">
-+        <span
-+          aria-hidden
-+          className={cn(
-+            "inline-flex size-7 shrink-0 items-center justify-center rounded-lg [&_svg]:size-4",
-+            TILE_TONE[tone],
-+          )}
-+        >
-+          {icon}
-+        </span>
-+        <div className="flex min-w-0 flex-1 basis-44 flex-col gap-0.5 pt-1">
-+          <div className="text-sm font-medium text-foreground wrap-anywhere">{title}</div>
-+          {line ? <div className="text-xs leading-normal text-muted-foreground wrap-anywhere">{line}</div> : null}
-+        </div>
-+        {actions ? (
-+          <div className="ms-auto flex h-7 shrink-0 items-center gap-1.5">{actions}</div>
-+        ) : null}
-+      </div>
-+      {children ? <div className="ps-10">{children}</div> : null}
-+    </div>
++    <OneRow
++      strong
++      {...row}
++      name={
++        about ? (
++          <>
++            <span className="pe-1">{name}</span>{" "}
++            <span className="text-xs font-normal whitespace-nowrap text-muted-foreground">{about}</span>
++          </>
++        ) : (
++          name
++        )
++      }
++      className="px-3 py-1 sm:px-4"
++      end={actions}
++    />
++  );
++}
++
++/** Where a flag comes from is its short heading, and what it says goes below: "Review PRs: it failed" is two things. */
++function flagText(flag: AttentionReason): { name: string; message: string | null } {
++  const from = flagSection(flag.kind);
++  if (!from) return { name: flag.message, message: null };
++  const split = flag.kind === "sail" ? /^([^:]{1,40}): (.+)$/s.exec(flag.message) : null;
++  if (!split) return { name: from, message: flag.message };
++  return { name: `${from} · ${split[1]}`, message: split[2]!.charAt(0).toUpperCase() + split[2]!.slice(1) };
++}
++
++/** Dismiss is on every flag, so it is the quiet button beside the one that does something. */
++function DismissButton({ title, onClick }: { title: string; onClick: () => void }) {
++  const readOnly = useReadOnly();
++  return (
++    <Button
++      size="icon-xs"
++      variant="ghost-muted"
++      className="-me-1.5"
++      aria-label="Dismiss"
++      title={title}
++      disabled={readOnly}
++      onClick={onClick}
++    >
++      <XIcon />
++    </Button>
 +  );
 +}
 +
@@ -1137,6 +1970,7 @@ index 0000000..18aea54
 +            <Button
 +              size="xs"
 +              variant="ghost-muted"
++              className="-me-1.75"
 +              disabled={readOnly}
 +              title="Hide every flag on this task. One comes back if what raised it changes."
 +              onClick={() => dismiss({ taskId: task.id })}
@@ -1151,54 +1985,42 @@ index 0000000..18aea54
 +          <NowRow
 +            icon={<MessageCircleQuestionIcon />}
 +            tone="warning"
-+            title={
-+              <>
-+                {request.actor === "board" ? "The board" : actorTitle(request.actor)} asked you to look at this{" "}
-+                <span className="ps-1 text-xs font-normal whitespace-nowrap text-muted-foreground">
-+                  {formatRelativeTimeLabel(request.requestedAt)}
-+                </span>
-+              </>
-+            }
-+            actions={
-+              <Button size="xs" variant="outline" disabled={readOnly} onClick={() => dismissRequest(task.id)}>
-+                Dismiss
-+              </Button>
-+            }
++            name={`${request.actor === "board" ? "The board" : actorTitle(request.actor)} asked you to look at this`}
++            about={formatRelativeTimeLabel(request.requestedAt)}
++            actions={<DismissButton title="Dismiss" onClick={() => dismissRequest(task.id)} />}
 +          >
-+            <p className="pt-1 text-sm whitespace-pre-wrap text-foreground/85 wrap-anywhere">{request.message}</p>
++            <p className="text-sm whitespace-pre-wrap text-foreground/85 wrap-anywhere">{request.message}</p>
 +          </NowRow>
 +        ) : null}
 +        {notice?.needed ? (
-+          <NowRow icon={<ShieldAlertIcon />} tone="warning" title="Needs approval" line={notice.text} />
++          <NowRow icon={<ShieldAlertIcon />} tone="warning" name="Needs approval" detail={notice.text} />
 +        ) : null}
 +        {flags.map((flag) => (
 +          <NowRow
 +            key={flag.key}
 +            icon={flagIcon(flag)}
 +            tone={flag.severity === "error" ? "error" : "warning"}
-+            title={flag.message}
-+            line={flagSection(flag.kind)}
++            name={flagText(flag).name}
 +            actions={
 +              <>
 +                {flag.kind.startsWith("review_") ? (
 +                  <Button size="xs" variant="outline" title="Open Local review" onClick={() => showSection("review")}>
-+                    Show
++                    {flag.kind === "review_stuck" ? "Show findings" : "Show review"}
 +                  </Button>
 +                ) : null}
 +                {flag.kind === "sail" ? <FlagRetryButton task={task} /> : null}
 +                {flag === handOverFlag ? <StuckHandOverButton task={task} /> : null}
-+                <Button
-+                  size="xs"
-+                  variant="outline"
-+                  disabled={readOnly}
-+                  title="Hide this flag. It comes back if what raised it changes."
++                <DismissButton
++                  title="Dismiss. It comes back if what raised it changes."
 +                  onClick={() => dismiss({ taskId: task.id, key: flag.key })}
-+                >
-+                  Dismiss
-+                </Button>
++                />
 +              </>
 +            }
-+          />
++          >
++            {flagText(flag).message ? (
++              <p className="text-sm text-foreground/85 wrap-anywhere">{flagText(flag).message}</p>
++            ) : null}
++          </NowRow>
 +        ))}
 +        {noStep ? null : <StepRow task={task} actions={actions} onWritePlan={onWritePlan} />}
 +        {prs.map((link) => (
@@ -1242,8 +2064,10 @@ index 0000000..18aea54
 +    return (
 +      <NowRow
 +        icon={<ListTodoIcon />}
-+        title="No plan yet"
-+        line={task.status === "backlog" ? "Tasks need a plan before they can leave Backlog." : "This task has no steps."}
++        name="No plan yet"
++        detail={
++          task.status === "backlog" ? "Tasks need a plan before they can leave Backlog." : "This task has no steps."
++        }
 +        actions={
 +          <EditingControls>
 +            <Button size="xs" variant="outline" onClick={() => onWritePlan("paste")}>
@@ -1259,15 +2083,15 @@ index 0000000..18aea54
 +    );
 +  }
 +  if (!current) {
-+    return <NowRow icon={<CheckIcon className="text-success" />} title="All steps complete" line={progress} />;
++    return <NowRow icon={<CheckIcon />} tone="success" name="All steps complete" actions={progress} />;
 +  }
 +  const state = STEP_STATE[current.status as keyof typeof STEP_STATE] ?? "Up next";
 +  return (
 +    <NowRow
 +      icon={<StepStatusGlyph status={current.status} />}
 +      tone={current.status === "blocked" ? "warning" : current.status === "in_progress" ? "info" : "muted"}
-+      title={current.title}
-+      line={
++      name={current.title}
++      detail={
 +        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
 +          <span>
 +            {state} · {current.phaseTitle} · {current.index}
@@ -1304,58 +2128,31 @@ index 0000000..18aea54
 +  const taskLinks = usePanelTaskLinks();
 +  const text = withoutHeading(note.text);
 +  return (
-+    <div>
-+      <button
-+        type="button"
-+        aria-expanded={open}
-+        onClick={() => setOpen(!open)}
-+        className="flex w-full cursor-pointer items-start gap-3 rounded-xl px-3 py-2.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-4"
-+      >
-+        <span
-+          aria-hidden
-+          className={cn("inline-flex size-7 shrink-0 items-center justify-center rounded-lg", TILE_TONE.muted)}
-+        >
-+          <MessageSquareQuoteIcon className="size-4" />
-+        </span>
-+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 pt-1">
-+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-+            <span className="text-sm font-medium text-foreground">Last handover</span>
-+            <span className="text-xs text-muted-foreground">
-+              {note.actor} · {formatRelativeTimeLabel(note.at)}
-+            </span>
-+          </span>
-+          {open ? null : (
-+            <span className="line-clamp-2 text-xs leading-normal text-muted-foreground wrap-anywhere">
-+              {text.replace(/[*`]/g, "")}
-+            </span>
-+          )}
-+        </span>
-+        <ChevronDownIcon
-+          aria-hidden
-+          className={cn("mt-1.5 size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
-+        />
-+      </button>
++    <NowRow
++      icon={<MessageSquareQuoteIcon />}
++      name="Last handover"
++      about={`${note.actor} · ${formatRelativeTimeLabel(note.at)}`}
++      expanded={open}
++      target={{ onClick: () => setOpen(!open) }}
++    >
 +      {open ? (
-+        <div className="px-3 pb-3 sm:px-4">
-+          <div className="ps-10">
-+            <Markdown size="sm" taskLinks={taskLinks}>
-+              {text}
-+            </Markdown>
-+          </div>
-+        </div>
-+      ) : null}
-+    </div>
++        <Markdown size="sm" taskLinks={taskLinks}>
++          {text}
++        </Markdown>
++      ) : (
++        <p className="line-clamp-2 text-sm text-foreground/85 wrap-anywhere">{text.replace(/[*`]/g, "")}</p>
++      )}
++    </NowRow>
 +  );
 +}
 +
 +const CHECKS = {
-+  passing: { text: "Checks passing", tone: "text-success-foreground" },
++  passing: { text: "Checks passing", tone: "" },
 +  failing: { text: "Checks failing", tone: "text-destructive-foreground" },
-+  pending: { text: "Checks running", tone: "text-muted-foreground" },
++  pending: { text: "Checks running", tone: "" },
 +} as const;
 +
 +const REVIEW_TONE: Record<string, string> = {
-+  approved: "text-success-foreground",
 +  changes_requested: "text-warning-foreground",
 +};
 +
@@ -1382,8 +2179,11 @@ index 0000000..18aea54
 +  const checks = live && snapshot && snapshot.checks in CHECKS ? CHECKS[snapshot.checks as keyof typeof CHECKS] : null;
 +  const review = prReviewLine(snapshot);
 +  const parts: { key: string; node: ReactNode }[] = [];
-+  if (link.ref) parts.push({ key: "n", node: <span className="tabular-nums">#{link.ref.number}</span> });
-+  if (state) parts.push({ key: "s", node: <span className={state.tone}>{state.label}</span> });
++  // Nearly always the task's own title, a few lines up, so then the row says what it is instead.
++  const named = title !== task.title || !link.ref;
++  if (link.ref && named) parts.push({ key: "n", node: <span className="tabular-nums">#{link.ref.number}</span> });
++  // The icon has the state's colour; in the line only what is wrong has one.
++  if (state) parts.push({ key: "s", node: state.label });
 +  if (live && snapshot?.mergeable === "conflicting")
 +    parts.push({ key: "c", node: <span className="text-warning-foreground">Merge conflicts</span> });
 +  if (checks)
@@ -1399,23 +2199,15 @@ index 0000000..18aea54
 +  else if (checksWait !== null) parts.push({ key: "w", node: "Waiting for checks to start" });
 +  if (review)
 +    parts.push({ key: "r", node: <span className={REVIEW_TONE[snapshot?.reviewDecision ?? ""]}>{review}</span> });
-+  if (snapshot?.state === "open" && snapshot.autoMerge)
-+    parts.push({ key: "a", node: <span className="text-info-foreground">Auto-merge on</span> });
-+  if (checkedAgo && live) parts.push({ key: "t", node: <span className="tabular-nums">{checkedAgo}</span> });
++  if (snapshot?.state === "open" && snapshot.autoMerge) parts.push({ key: "a", node: "Auto-merge on" });
 +  const { primary } = slot;
 +  return (
 +    <NowRow
 +      icon={<GitPullRequestArrowIcon className={state?.tone} />}
-+      title={
-+        <a
-+          {...linkProps(link.url)}
-+          title={link.url}
-+          className="rounded-sm underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-+        >
-+          {title}
-+        </a>
-+      }
-+      line={
++      name={named ? title : `Pull request #${link.ref!.number}`}
++      title={`${title}\n${link.url}`}
++      target={linkProps(link.url)}
++      detail={
 +        <>
 +          {parts.map((part, index) => (
 +            <Fragment key={part.key}>
@@ -1455,22 +2247,8 @@ index 0000000..18aea54
 +            </Badge>
 +          ) : null}
 +          <span className="-me-1.5 flex items-center">
-+            {link.ref ? (
-+              <Button
-+                size="icon-xs"
-+                variant="ghost-muted"
-+                aria-label="Refresh pull request"
-+                title={checkedAgo ? `Refresh now (${checkedAgo})` : "Refresh now"}
-+                disabled={refreshing}
-+                onClick={() => refresh(link.id)}
-+              >
-+                <RefreshCwIcon className={cn(refreshing && "animate-spin")} />
-+              </Button>
-+            ) : null}
 +            <Menu>
-+              <MenuTrigger
-+                render={<Button size="icon-xs" variant="ghost-muted" aria-label="Pull request actions" />}
-+              >
++              <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label="Pull request actions" />}>
 +                <EllipsisIcon />
 +              </MenuTrigger>
 +              <MenuPopup align="end">
@@ -1511,6 +2289,12 @@ index 0000000..18aea54
 +                    Dismiss “{flag.message}”
 +                  </MenuItem>
 +                ))}
++                {link.ref ? (
++                  <MenuItem closeOnClick={false} disabled={refreshing} onClick={() => refresh(link.id)}>
++                    <RefreshCwIcon className={cn(refreshing && "animate-spin")} />
++                    {checkedAgo ? `Refresh, ${checkedAgo}` : "Refresh"}
++                  </MenuItem>
++                ) : null}
 +                <MenuItem onClick={() => copyToClipboard(link.url, "URL")}>
 +                  <CopyIcon />
 +                  Copy URL
@@ -1522,7 +2306,12 @@ index 0000000..18aea54
 +        </EditingControls>
 +      }
 +    >
-+      {live && task.notMerging ? <NotMergingNote notMerging={task.notMerging} /> : null}
++      {/* When the line above already says what is wrong, saying it again helps nobody; Sail's "may merge it" has it. */}
++      {live && task.notMerging && (flags.length === 0 || task.notMerging.setting || task.notMerging.orElse) ? (
++        <WarningLine>
++          <NotMergingText notMerging={task.notMerging} />
++        </WarningLine>
++      ) : null}
 +    </NowRow>
 +  );
 +}
@@ -1670,7 +2459,12 @@ index 0000000..18aea54
 +const firstWords = (text: string) =>
 +  text
 +    .split("\n")
-+    .map((line) => line.replace(/^[#>\-*\s]+/, "").replace(/[*`]/g, "").trim())
++    .map((line) =>
++      line
++        .replace(/^[#>\-*\s]+/, "")
++        .replace(/[*`]/g, "")
++        .trim(),
++    )
 +    .find((line) => line && !line.startsWith("[!")) ?? "";
 +
 +function Prose({
@@ -1734,7 +2528,9 @@ index 0000000..18aea54
 +}
 +
 +/** The plan as today's timeline draws it; its section makes the heading and the card. */
-+const PlanCard = ({ children }: { children: ReactNode }) => <div className="[&_section>div:last-child>*]:m-2">{children}</div>;
++const PlanCard = ({ children }: { children: ReactNode }) => (
++  <div className="[&_section>div:last-child>*]:mx-2 [&_section>div:last-child>*]:my-1.5">{children}</div>
++);
 +
 +/* ---------------------------------------------------------------- Properties and screenshots */
 +
@@ -1743,7 +2539,9 @@ index 0000000..18aea54
 +function propertiesSummary(task: TaskDetail): string {
 +  const model = task.suggestedModel ? `${TIER[task.suggestedModel.tier]} model` : "No model suggested";
 +  const extra = [
-+    task.dueDate ? `due ${new Date(`${task.dueDate}T00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : null,
++    task.dueDate
++      ? `due ${new Date(`${task.dueDate}T00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`
++      : null,
 +    task.priority ? "priority" : null,
 +    task.manual ? "for a person" : null,
 +  ].filter(Boolean);
@@ -1753,25 +2551,26 @@ index 0000000..18aea54
 +function Properties({ task }: { task: TaskDetail }) {
 +  return (
 +    <EditingControls>
-+      <div className="flex flex-col px-1.5">
-+        <SuggestedModelField task={task} />
-+        {task.kind === "epic" ? null : <DueDateField task={task} />}
-+        {task.kind === "epic" ? null : <TaskSwitches task={task} />}
-+        <TargetBranchField task={task} />
-+      </div>
++      <SuggestedModelField task={task} />
++      {task.kind === "epic" ? null : <DueDateField task={task} />}
++      {task.kind === "epic" ? null : <TaskSwitches task={task} />}
++      <TargetBranchField task={task} />
 +    </EditingControls>
 +  );
 +}
 +
 +/** A stand-in for #332's screenshots: where they will be, with drawn pictures. */
 +function Screenshots({ shots }: { shots: (typeof SHOTS)[number] }) {
-+  if (shots.length === 0) return <p className="px-1.5 text-xs text-muted-foreground">No screenshots yet</p>;
++  if (shots.length === 0)
++    return <p className={cn(IN_LINE, "py-1 text-xs text-muted-foreground")}>No screenshots yet</p>;
 +  return (
-+    <ul className="grid grid-cols-2 gap-3 px-1.5 @min-[460px]:grid-cols-3">
++    <ul className={cn(IN_LINE, "grid grid-cols-2 gap-3 pt-1 @min-[460px]:grid-cols-3")}>
 +      {shots.map(([title, step, kind]) => (
 +        <li key={title} className="min-w-0">
 +          <div className="flex aspect-4/3 items-stretch justify-center overflow-hidden rounded-lg border border-border/60 bg-muted/40 p-2">
-+            <div className={cn("flex flex-col gap-1.5 rounded bg-background p-2", kind === "phone" ? "w-2/5" : "w-full")}>
++            <div
++              className={cn("flex flex-col gap-1.5 rounded bg-background p-2", kind === "phone" ? "w-2/5" : "w-full")}
++            >
 +              <span className="h-1.5 w-1/2 rounded-full bg-foreground/30" />
 +              {(kind === "detail" ? [1, 0.8, 0.6] : [1, 1, 1, 1]).map((w, i) => (
 +                <span key={i} className="h-1.5 rounded-full bg-foreground/12" style={{ width: `${w * 100}%` }} />
@@ -1787,9 +2586,317 @@ index 0000000..18aea54
 +    </ul>
 +  );
 +}
+diff --git a/apps/web/src/components/task/OneRow.tsx b/apps/web/src/components/task/OneRow.tsx
+new file mode 100644
+index 00000000..ebb5c486
+--- /dev/null
++++ b/apps/web/src/components/task/OneRow.tsx
+@@ -0,0 +1,302 @@
++import { ChevronRightIcon, TriangleAlertIcon } from "lucide-react";
++import type { ComponentProps, ReactNode } from "react";
++
++import { InfoHover } from "~/components/settings/shell/settingsLayout";
++import { cn } from "~/lib/utils";
++
++/*
++ * One page (mockup): the one row every section is made of.
++ *
++ *   [icon]  name                                    end
++ *           detail
++ *           children
++ *
++ * The icon stands under the section's chevron and the name under its title, so an open section has two left edges
++ * and one right edge. Sizes: 14px for what is read (name, children), 12px for what is about it (detail, end).
++ */
++
++/** The grid a row and everything lined up with one uses: the icon's column, then the text. */
++const GRID = "grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2";
++
++/** For what isn't a row but starts in line with the rows' names. */
++export const IN_LINE = "ps-6";
++
++const TONE = {
++  muted: "text-muted-foreground",
++  info: "text-info-foreground",
++  success: "text-success",
++  warning: "text-warning-foreground",
++  error: "text-destructive-foreground",
++} as const;
++export type RowTone = keyof typeof TONE;
++/** A flag's colour wherever One page shows it: the folded section, the open one and Now. */
++export const FLAG_TONE = { warning: TONE.warning, error: TONE.error };
++
++/** A quiet value with a chevron, in place of a boxed select: the box shows on hover and focus. */
++export const QUIET_CONTROL =
++  "w-auto min-w-0 max-w-56 border-transparent bg-transparent px-1.75 text-xs shadow-none before:hidden hover:bg-accent dark:bg-transparent dark:hover:bg-accent -me-1.75 [&_svg]:size-3.5!";
++/** What is set on this task reads bright; what it takes from elsewhere, or doesn't have, reads muted. */
++export const valueInk = (set: boolean) => (set ? "text-foreground/85" : "text-muted-foreground");
++
++export function OneRow({
++  icon,
++  tone = "muted",
++  name,
++  strong = false,
++  detail,
++  detailTone = "muted",
++  end,
++  menu,
++  menuShown = false,
++  target,
++  expanded,
++  dense = false,
++  centered = false,
++  className,
++  children,
++  ...group
++}: {
++  icon?: ReactNode;
++  tone?: RowTone;
++  name: ReactNode;
++  /** Now's rows: a title of its own rather than a line of a section. */
++  strong?: boolean;
++  detail?: ReactNode;
++  detailTone?: RowTone;
++  /** The row's state, value or control, on the right edge. */
++  end?: ReactNode;
++  /** A row's own menu or remove button. It shows on hover and focus, and always on touch or with `menuShown`. */
++  menu?: ReactNode;
++  menuShown?: boolean;
++  /** Makes the whole head of the row press this: a link, or a button. */
++  target?: ComponentProps<"a"> | (ComponentProps<"button"> & { href?: undefined });
++  /** Set on a row that opens in place; draws the chevron. */
++  expanded?: boolean;
++  dense?: boolean;
++  /** The icon and the end stand midway beside both lines, for a row that is one thing to press (a session). */
++  centered?: boolean;
++} & Omit<ComponentProps<"div">, "name">) {
++  // The head is pressed through the name, whose ::after covers it, so the menu and the controls stay their own.
++  const press =
++    "block w-full cursor-pointer text-start outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring disabled:cursor-default aria-disabled:cursor-default";
++  const text = cn(
++    "min-w-0 text-sm leading-5 wrap-anywhere",
++    strong ? "font-medium text-foreground" : "text-foreground/85",
++  );
++  const detailLine = detail ? (
++    <div
++      className={cn(
++        "col-start-2 mt-0.5 min-w-0 text-xs leading-4 wrap-anywhere",
++        // Buttons are taller on a phone, and would touch this line.
++        strong && end && "max-sm:mt-1.5",
++        TONE[detailTone],
++      )}
++    >
++      {detail}
++    </div>
++  ) : null;
++  return (
++    <div {...group} data-row className={className}>
++      <div
++        className={cn(
++          GRID,
++          "group/row relative -mx-2 rounded-lg px-2",
++          dense ? "py-1" : "py-1.5",
++          target && "hover:bg-foreground/4 has-[[data-popup-open]]:bg-foreground/4",
++        )}
++      >
++        <span
++          className={cn(
++            "flex h-5 items-center justify-center [&_svg]:size-4 [&_svg]:shrink-0",
++            centered && "self-center",
++            TONE[tone],
++          )}
++        >
++          {icon}
++        </span>
++        {/* The detail has the whole width under the name and the controls, so a button never squeezes it. */}
++        <div className={cn("flex min-w-0 gap-x-3", centered ? "items-center" : "items-start")}>
++          <div className="min-w-0 flex-1">
++            {target ? (
++              target.href === undefined ? (
++                <button
++                  type="button"
++                  aria-expanded={expanded}
++                  {...(target as ComponentProps<"button">)}
++                  className={cn(text, press)}
++                >
++                  {name}
++                </button>
++              ) : (
++                <a {...target} className={cn(text, press)}>
++                  {name}
++                </a>
++              )
++            ) : (
++              <div className={text}>{name}</div>
++            )}
++            {centered ? detailLine : null}
++          </div>
++          {end || expanded !== undefined || menu ? (
++            <div
++              className={cn(
++                "relative flex h-5 max-w-3/5 shrink-0 items-center justify-end gap-2 text-xs text-muted-foreground",
++                target && "pointer-events-none [&_:is(a,button)]:pointer-events-auto",
++                menu &&
++                  (menuShown
++                    ? "pe-6"
++                    : "group-focus-within/row:pe-6 group-hover/row:pe-6 has-[[data-popup-open]]:pe-6 pointer-coarse:pe-6"),
++              )}
++            >
++              {end}
++              {expanded !== undefined ? (
++                <ChevronRightIcon
++                  aria-hidden
++                  className={cn(
++                    "-me-0.5 size-4 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
++                    expanded && "rotate-90",
++                  )}
++                />
++              ) : null}
++              {menu ? (
++                <span
++                  className={cn(
++                    "absolute end-0 -me-1 flex",
++                    !menuShown &&
++                      "opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100",
++                  )}
++                >
++                  {menu}
++                </span>
++              ) : null}
++            </div>
++          ) : null}
++        </div>
++        {centered ? null : detailLine}
++      </div>
++      {children ? <div className={cn(IN_LINE, "pt-0.5 pb-1.5")}>{children}</div> : null}
++    </div>
++  );
++}
++
++/** One setting: its name, what is true of it on this task, and its control. What it does is behind the info button. */
++export function SettingRow({
++  name,
++  info,
++  detail,
++  below,
++  children,
++  ...group
++}: {
++  name: string;
++  info?: ReactNode;
++  detail?: ReactNode;
++  /** Something wrong with it, under the whole row. */
++  below?: ReactNode;
++  children: ReactNode;
++} & Omit<ComponentProps<"div">, "children">) {
++  return (
++    <OneRow
++      role="group"
++      aria-label={name}
++      {...group}
++      name={
++        info ? (
++          <span className="flex items-center gap-1">
++            {name}
++            <span className="flex h-5 opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100">
++              <InfoHover label={`About ${name}`}>{info}</InfoHover>
++            </span>
++          </span>
++        ) : (
++          name
++        )
++      }
++      detail={detail}
++      end={children}
++    >
++      {below}
++    </OneRow>
++  );
++}
++
++/** Something that is in the way: only the sign is yellow, so the words stay easy to read. */
++export function WarningLine({ children }: { children: ReactNode }) {
++  return (
++    <span className="flex items-start gap-1.5 text-xs leading-4 text-muted-foreground">
++      <TriangleAlertIcon aria-hidden className="mt-px size-3.5 shrink-0 text-warning-foreground" />
++      <span className="min-w-0 wrap-anywhere">{children}</span>
++    </span>
++  );
++}
++
++/** Names a second part of a section, under a hairline. With `onToggle` it folds that part. */
++export function PartHeading({
++  id,
++  title,
++  count,
++  end,
++  open,
++  onToggle,
++  first = false,
++  controls,
++}: {
++  id?: string;
++  title: ReactNode;
++  count?: number;
++  end?: ReactNode;
++  open?: boolean;
++  onToggle?: () => void;
++  first?: boolean;
++  controls?: string;
++}) {
++  const label = (
++    <>
++      {title}
++      {count === undefined ? null : <span className="ps-1.5 font-normal tabular-nums">{count}</span>}
++    </>
++  );
++  return (
++    <div className={cn("ms-6", !first && "mt-2 border-t border-border/50 pt-2")}>
++      <div className="relative flex min-h-7 items-center justify-between gap-3 text-xs text-muted-foreground">
++        <h4 id={id} className={cn("min-w-0 font-medium", onToggle ? "truncate" : "wrap-anywhere")}>
++          {onToggle ? (
++            <button
++              type="button"
++              aria-expanded={open}
++              aria-controls={controls}
++              onClick={onToggle}
++              className="cursor-pointer outline-none after:absolute after:inset-y-0 after:end-0 after:-start-6 after:rounded-md hover:text-foreground focus-visible:after:ring-2 focus-visible:after:ring-ring"
++            >
++              <ChevronRightIcon
++                aria-hidden
++                className={cn(
++                  "absolute top-1/2 -start-6 size-4 -translate-y-1/2 transition-transform duration-150 motion-reduce:transition-none",
++                  open && "rotate-90",
++                )}
++              />
++              {label}
++            </button>
++          ) : (
++            label
++          )}
++        </h4>
++        {end}
++      </div>
++    </div>
++  );
++}
++
++/** "+ Add link" and the like, as the last row of a list. */
++export const ADD_ROW =
++  "-mx-2 grid min-h-8 w-[calc(100%+1rem)] cursor-pointer grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2 rounded-lg px-2 text-start text-sm text-muted-foreground outline-none hover:bg-foreground/4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4";
++
++/** A dot and a word: how something that runs is doing. */
++export function StateWord({ dot, tone, children }: { dot: string; tone: string; children: ReactNode }) {
++  return (
++    <span className={cn("flex shrink-0 items-center gap-1.5", tone)}>
++      <span aria-hidden className={cn("size-1.5 rounded-full", dot)} />
++      {children}
++    </span>
++  );
++}
 diff --git a/apps/web/src/components/task/PageSectionsMenu.tsx b/apps/web/src/components/task/PageSectionsMenu.tsx
 new file mode 100644
-index 0000000..f4ca001
+index 00000000..f4ca001d
 --- /dev/null
 +++ b/apps/web/src/components/task/PageSectionsMenu.tsx
 @@ -0,0 +1,279 @@
@@ -2072,27 +3179,358 @@ index 0000000..f4ca001
 +    </li>
 +  );
 +}
+diff --git a/apps/web/src/components/task/PlanPhaseGroup.tsx b/apps/web/src/components/task/PlanPhaseGroup.tsx
+index b6aed0c8..75b0401e 100644
+--- a/apps/web/src/components/task/PlanPhaseGroup.tsx
++++ b/apps/web/src/components/task/PlanPhaseGroup.tsx
+@@ -12,6 +12,7 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/compone
+ import { cn } from "~/lib/utils";
+ import { ConfirmDialog } from "./ConfirmDialog";
+ import { InlineInput } from "./InlineInput";
++import { useOnePage } from "~/mock/version";
+ import { PHASE_DROP_PREFIX } from "./plan.logic";
+ import { PlanStepRow } from "./PlanStepRow";
+ import { StepSegments } from "./StepVisuals";
+@@ -43,6 +44,7 @@ export function PlanPhaseGroup({
+   actions: PlanActions;
+ }) {
+   const readOnly = useReadOnly();
++  const onePage = useOnePage();
+   const [renaming, setRenaming] = useState(false);
+   const [addingStep, setAddingStep] = useState(false);
+   const [confirmDelete, setConfirmDelete] = useState(false);
+@@ -62,6 +64,8 @@ export function PlanPhaseGroup({
+         ref={setNodeRef}
+         className={cn(
+           "group/row flex h-8 min-w-0 items-center gap-1.5 rounded-lg pe-1",
++          // The menu takes its room when it shows, so the counts stand on the page's right edge.
++          onePage && "relative pe-2 focus-within:pe-7 hover:pe-7 has-[[data-popup-open]]:pe-7 pointer-coarse:pe-7",
+           HOVER_SURFACE,
+           dropHighlight && "bg-primary/6 ring-1 ring-primary/30",
+         )}
+@@ -85,16 +89,31 @@ export function PlanPhaseGroup({
+         ) : (
+           <CollapsibleTrigger
+             onDoubleClick={() => !readOnly && setRenaming(true)}
+-            className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg ps-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
++            className={cn(
++              "flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg ps-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
++              onePage && "gap-2 ps-2",
++            )}
+           >
+             <ChevronRightIcon
+-              className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")}
++              className={cn(
++                onePage ? "size-4" : "size-3.5",
++                "shrink-0 text-muted-foreground transition-transform",
++                open && "rotate-90",
++              )}
+             />
+-            <span className="shrink-0 font-mono text-2xs text-muted-foreground/60 tabular-nums">{phaseIndex + 1}</span>
++            <span
++              className={cn(
++                "shrink-0 font-mono text-2xs text-muted-foreground/60 tabular-nums",
++                onePage && "font-sans text-sm text-muted-foreground",
++              )}
++            >
++              {phaseIndex + 1}
++            </span>
+             <span
+               className={cn(
+                 "min-w-0 truncate text-[13px] font-medium",
+                 complete ? "text-muted-foreground/70" : "text-foreground/85",
++                onePage && complete && "text-muted-foreground",
+               )}
+             >
+               {phase.title}
+@@ -104,7 +123,7 @@ export function PlanPhaseGroup({
+         <span
+           className={cn(
+             "shrink-0 text-2xs tabular-nums",
+-            complete ? "text-success-foreground" : "text-muted-foreground",
++            complete && !onePage ? "text-success-foreground" : "text-muted-foreground",
+           )}
+         >
+           {done}/{steps.length}
+@@ -114,7 +133,10 @@ export function PlanPhaseGroup({
+           <Menu>
+             <MenuTrigger
+               aria-label={`Actions for phase ${phase.title}`}
+-              className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none group-hover/row:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:opacity-100 pointer-coarse:opacity-100"
++              className={cn(
++                "flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none group-hover/row:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:opacity-100 pointer-coarse:opacity-100",
++                onePage && "absolute end-0.5",
++              )}
+             >
+               <EllipsisIcon className="size-3.5" />
+             </MenuTrigger>
+@@ -196,6 +218,7 @@ function AddStepRow({
+   onAddingChange: (adding: boolean) => void;
+   onAdd: (title: string) => Promise<unknown>;
+ }) {
++  const onePage = useOnePage();
+   const [draft, setDraft] = useState("");
+   const added = useAdding(`steps:${phaseId}`, onAdd);
+   const rows = (
+@@ -214,6 +237,7 @@ function AddStepRow({
+           className={cn(
+             "flex h-7 w-full items-center gap-1.5 rounded-lg ps-5 text-left text-xs text-muted-foreground/70 outline-none hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+             HOVER_SURFACE,
++            onePage && "h-8 ps-7 text-sm text-muted-foreground",
+           )}
+         >
+           <span className="flex w-6 justify-center">
+diff --git a/apps/web/src/components/task/PlanStepRow.tsx b/apps/web/src/components/task/PlanStepRow.tsx
+index ef6af003..e7ebc56f 100644
+--- a/apps/web/src/components/task/PlanStepRow.tsx
++++ b/apps/web/src/components/task/PlanStepRow.tsx
+@@ -12,6 +12,7 @@ import {
+ import { useState } from "react";
+ 
+ import { Markdown } from "~/components/markdown/Markdown";
++import { useOnePage } from "~/mock/version";
+ import { usePanelTaskLinks } from "./PanelTaskLinks";
+ import { Badge } from "~/components/ui/badge";
+ import { InlineButton } from "~/components/ui/button";
+@@ -64,6 +65,7 @@ export function PlanStepRow({
+ }) {
+   const { setNodeRef, transform, transition, isDragging, attributes, listeners } = useSortable({ id: step.id });
+   const readOnly = useReadOnly();
++  const onePage = useOnePage();
+   const [expanded, setExpanded] = useState(false);
+   const [editingTitle, setEditingTitle] = useState(false);
+   const [editingNotes, setEditingNotes] = useState(false);
+@@ -91,6 +93,7 @@ export function PlanStepRow({
+         className={cn(
+           "relative flex items-stretch rounded-lg pe-1",
+           // Inset ring: the collapsible panel clips overflow.
++          onePage && "ps-2",
+           isCurrent && "bg-primary/6 ring-1 ring-inset ring-primary/20",
+         )}
+         onContextMenu={(event) => {
+@@ -156,7 +159,7 @@ export function PlanStepRow({
+                   onClick={() => setEditingTitle(true)}
+                   className={cn(
+                     "min-w-0 cursor-text rounded-sm py-1 text-left text-[13px] leading-snug wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring",
+-                    STEP_TITLE_TONE[step.status],
++                    onePage ? PAGE_STEP_TONE[step.status] : STEP_TITLE_TONE[step.status],
+                     isCurrent && "font-medium",
+                   )}
+                 >
+@@ -220,7 +223,7 @@ export function PlanStepRow({
+           ) : null}
+         </div>
+ 
+-        <div className="flex h-8 shrink-0 items-center gap-0.5">
++        <div className={cn("flex h-8 shrink-0 items-center gap-0.5", onePage && "flex-row-reverse")}>
+           <button
+             type="button"
+             aria-expanded={expanded}
+@@ -278,6 +281,15 @@ export function PlanStepRow({
+   );
+ }
+ 
++/** One page: a step to do is read like any other text, and only what is over steps back. */
++const PAGE_STEP_TONE: Record<StepStatus, string> = {
++  done: "text-muted-foreground",
++  skipped: "text-muted-foreground line-through",
++  todo: "text-foreground/85",
++  in_progress: "text-foreground",
++  blocked: "text-foreground",
++};
++
+ function StepNode({ step, onCycle }: { step: PlanStep; onCycle: () => void }) {
+   const next = cycleStepStatus(step.status);
+   return (
+diff --git a/apps/web/src/components/task/PlanTimeline.tsx b/apps/web/src/components/task/PlanTimeline.tsx
+index 6cefc2c9..675a42cb 100644
+--- a/apps/web/src/components/task/PlanTimeline.tsx
++++ b/apps/web/src/components/task/PlanTimeline.tsx
+@@ -18,6 +18,7 @@ import { useMemo, useState } from "react";
+ import { createPortal } from "react-dom";
+ 
+ import { Button } from "~/components/ui/button";
++import { useOnePage } from "~/mock/version";
+ import { AddingRows } from "./AddingRows";
+ import { useAdding } from "./useAdding";
+ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
+@@ -211,6 +212,7 @@ function PlanPhases({ task, actions }: { task: TaskDetail; actions: PlanActions
+ }
+ 
+ function AddPhaseRow({ taskId, onAdd }: { taskId: string; onAdd: (title: string) => Promise<unknown> }) {
++  const onePage = useOnePage();
+   const [adding, setAdding] = useState(false);
+   const [draft, setDraft] = useState("");
+   const added = useAdding(`phases:${taskId}`, onAdd);
+@@ -264,9 +266,10 @@ function AddPhaseRow({ taskId, onAdd }: { taskId: string; onAdd: (title: string)
+         onClick={() => setAdding(true)}
+         className={cn(
+           "mt-1 flex h-8 w-full items-center gap-1.5 rounded-lg ps-1 text-left text-[13px] font-medium text-muted-foreground/70 outline-none hover:bg-black/[0.035] hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.04]",
++          onePage && "mt-0 gap-2 ps-2 font-normal text-muted-foreground",
+         )}
+       >
+-        <PlusIcon className="size-3.5" />
++        <PlusIcon className={onePage ? "size-4" : "size-3.5"} />
+         Add phase
+       </button>
+     </>
+diff --git a/apps/web/src/components/task/PrReviewersControl.tsx b/apps/web/src/components/task/PrReviewersControl.tsx
+index 2cd5d73c..b079ed9a 100644
+--- a/apps/web/src/components/task/PrReviewersControl.tsx
++++ b/apps/web/src/components/task/PrReviewersControl.tsx
+@@ -21,6 +21,8 @@ import { Button } from "~/components/ui/button";
+ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+ import { cn } from "~/lib/utils";
+ import { useSailEpicScope, useSailOverview, useSailScope, useOperationSettings } from "~/state/queries";
++import { useOnePage } from "~/mock/version";
++import { QUIET_CONTROL, valueInk } from "./OneRow";
+ import {
+   offersCount,
+   prReviewersLabel,
+@@ -54,6 +56,7 @@ export function PrReviewersControl({
+   task: TaskDetail;
+   onChange: (change: PrReviewersChange) => void;
+ }) {
++  const onePage = useOnePage();
+   const settings = useOperationSettings("prReview");
+   const automation = useSailOverview().data?.automations.find((a) => a.key === SAIL_REVIEW_PRS);
+   // Read where the server resolves a task's reviewers: its epic's scope (which layers the project's and the board's),
+@@ -94,7 +97,13 @@ export function PrReviewersControl({
+   return (
+     <Popover>
+       <PopoverTrigger
+-        render={<ComposerControl size="xs" aria-label="PR reviewers" className="-ms-1.75 min-w-0" />}
++        render={
++          <ComposerControl
++            size="xs"
++            aria-label="PR reviewers"
++            className={onePage ? cn(QUIET_CONTROL, valueInk(!!value)) : "-ms-1.75 min-w-0"}
++          />
++        }
+         title={on.map((o) => o.label).join("\n")}
+       >
+         <span className="flex items-center">
 diff --git a/apps/web/src/components/task/RelationsSection.tsx b/apps/web/src/components/task/RelationsSection.tsx
-index b053d95..9eef69a 100644
+index b053d95f..b024053c 100644
 --- a/apps/web/src/components/task/RelationsSection.tsx
 +++ b/apps/web/src/components/task/RelationsSection.tsx
-@@ -93,9 +93,9 @@ function RelationGroup({
-         </EditingControls>
-       </div>
-       {relations.length === 0 ? (
--        <p className="px-1.5 pb-1 text-xs text-muted-foreground">{emptyText}</p>
-+        <p data-flush className="px-1.5 pb-1 text-xs text-muted-foreground">{emptyText}</p>
-       ) : (
--        <ul className="flex flex-col">
-+        <ul data-outset className="flex flex-col">
-           {relations.map((relation) => (
-             <RelationRow key={relation.id} relation={relation} onOpen={onOpen} onRemove={onRemove} />
-           ))}
+@@ -1,6 +1,6 @@
+ import { taskLabel, TASK_STATUSES, type TaskDetail, type TaskRelation, type TaskSummary } from "@repo/contracts";
+-import { PlusIcon, XIcon } from "lucide-react";
+-import { useMemo, useState, type KeyboardEvent } from "react";
++import { CircleCheckIcon, CircleDashedIcon, CircleDotIcon, CircleIcon, PlusIcon, XIcon } from "lucide-react";
++import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+ 
+ import { matchesTaskSearch } from "~/components/board/board.logic";
+ import { useOpenTask } from "~/components/board/boardNavigation";
+@@ -11,6 +11,8 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+ import { cn } from "~/lib/utils";
+ import { useUpdateTask } from "~/state/mutations";
+ import { useBoard } from "~/state/queries";
++import { useOnePage } from "~/mock/version";
++import { OneRow, PartHeading } from "./OneRow";
+ import { PanelControl } from "./PanelControl";
+ import { RelationsSummary } from "./SectionSummaries";
+ import { TaskSection } from "./TaskSection";
+@@ -20,6 +22,13 @@ const STATUS_LABEL = Object.fromEntries(TASK_STATUSES.map((s) => [s.value, s.lab
+   TaskSummary["status"],
+   string
+ >;
++const RELATION_ICON: Record<TaskSummary["status"], ReactNode> = {
++  backlog: <CircleDashedIcon />,
++  planned: <CircleIcon />,
++  in_progress: <CircleDotIcon />,
++  review: <CircleDotIcon />,
++  done: <CircleCheckIcon />,
++};
+ /** The picker lists this many matches; typing narrows them. */
+ const PICKER_LIMIT = 30;
+ 
+@@ -31,13 +40,14 @@ const PICKER_LIMIT = 30;
+ export function RelationsSection({ task }: { task: TaskDetail }) {
+   const { mutate: update } = useUpdateTask();
+   const openTask = useOpenTask();
++  const onePage = useOnePage();
+   // Archived tasks aren't on the board, but a relation to one still stands and can be removed.
+   return (
+     <TaskSection
+       title="Relations"
+-      summary={(task.blockedBy.length > 0 || task.blocks.length > 0) && <RelationsSummary task={task} />}
++      summary={!onePage && (task.blockedBy.length > 0 || task.blocks.length > 0) && <RelationsSummary task={task} />}
+     >
+-      <div className="flex flex-col gap-2 px-1.5">
++      <div className={onePage ? undefined : "flex flex-col gap-2 px-1.5"}>
+         <RelationGroup
+           title="Blocked by"
+           side="blockers"
+@@ -82,6 +92,55 @@ function RelationGroup({
+   onAdd: (id: string) => void;
+   onRemove: (id: string) => void;
+ }) {
++  const onePage = useOnePage();
++  if (onePage) {
++    return (
++      <section aria-label={title}>
++        <PartHeading
++          first={side === "blockers"}
++          title={title}
++          count={relations.length || undefined}
++          end={
++            <span className="-me-1.5 flex shrink-0 items-center gap-1.5">
++              {relations.length === 0 ? "Nothing" : null}
++              <EditingControls>
++                <AddRelationPopover task={task} side={side} onAdd={onAdd} />
++              </EditingControls>
++            </span>
++          }
++        />
++        <ul>
++          {relations.map((relation) => (
++            <li key={relation.id}>
++              <OneRow
++                icon={RELATION_ICON[relation.status]}
++                target={{ onClick: () => onOpen(relation.id) }}
++                name={
++                  <span className={cn("block truncate", relation.archived && "text-muted-foreground")}>
++                    <span className="pe-1.5 text-muted-foreground tabular-nums">{taskLabel(relation)}</span>
++                    {relation.title}
++                  </span>
++                }
++                end={`${STATUS_LABEL[relation.status]}${relation.archived ? " · archived" : ""}`}
++                menu={
++                  <EditingControls>
++                    <Button
++                      variant="ghost-muted"
++                      size="icon-xs"
++                      aria-label={`Remove ${taskLabel(relation)} ${relation.title}`}
++                      onClick={() => onRemove(relation.id)}
++                    >
++                      <XIcon />
++                    </Button>
++                  </EditingControls>
++                }
++              />
++            </li>
++          ))}
++        </ul>
++      </section>
++    );
++  }
+   return (
+     <section aria-label={title}>
+       <div className="flex min-h-7 items-center justify-between gap-2">
 diff --git a/apps/web/src/components/task/SailFlags.tsx b/apps/web/src/components/task/SailFlags.tsx
-index 5dae956..f7f1520 100644
+index 5dae9569..7a53bbd1 100644
 --- a/apps/web/src/components/task/SailFlags.tsx
 +++ b/apps/web/src/components/task/SailFlags.tsx
-@@ -12,6 +12,8 @@ import { TriangleAlertIcon } from "lucide-react";
+@@ -6,16 +6,20 @@ import {
+   type TaskDetail,
+   type TaskOperationId,
+ } from "@repo/contracts";
+-import { useId, type ReactNode } from "react";
++import { useId, useState, type ReactNode } from "react";
+ 
+ import { TriangleAlertIcon } from "lucide-react";
  import { inheritDetail, resolvesTo } from "~/components/models/choicePicker.logic";
  import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
  import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
@@ -2101,118 +3539,211 @@ index 5dae956..f7f1520 100644
  import { useEditPrReviewers, useUpdateTask } from "~/state/mutations";
  import { useBoard, useSettings } from "~/state/queries";
  import { cn } from "~/lib/utils";
-@@ -59,10 +61,34 @@ export function SailFlags({ task }: { task: TaskDetail }) {
+ import { automationUpdate, MAY_FLAGS, mayState, type AutomationChange } from "./automation.logic";
++import { gateNotice } from "~/components/sail/gate.logic";
++import { PartHeading, QUIET_CONTROL, SettingRow, valueInk, WarningLine } from "./OneRow";
+ import { PrReviewersControl } from "./PrReviewersControl";
+ import { TaskOperationPicker } from "./TaskOperationPicker";
+ 
+@@ -59,7 +63,9 @@ export function SailFlags({ task }: { task: TaskDetail }) {
    const change = (next: AutomationChange, onError?: () => void) =>
      updateTask({ id: task.id, ...automationUpdate(next, globalReview, task) }, onError ? { onError } : undefined);
    const may = mayState(task, globalReview);
 +  const onePage = useOnePage();
    if (task.manual) return null;
++  if (onePage) return <OnePageFlags task={task} may={may} change={change} editReviewers={editReviewers} />;
    return (
--    <div className="flex flex-col gap-1 px-1.5 pb-1">
--      <Row label="Sail may" hint="What Sail and agents may do with this task without a person">
-+    <div className={cn("flex flex-col px-1.5 pb-1", !onePage && "gap-1")}>
-+      {onePage ? <SubHeading>What Sail may do</SubHeading> : null}
-+      {onePage
-+        ? MAY_FLAGS.map(({ flag, hint }) => (
-+            <Row
-+              key={flag}
-+              label={flag === "start" ? "Start it" : "Merge it"}
-+              hint={hint}
-+              description={
-+                flag === "start"
-+                  ? "Sail may start this task once it is planned"
-+                  : "Its pull request may merge into main without you"
-+              }
-+              below={flag === "merge" && task.notMerging ? <NotMergingNote notMerging={task.notMerging} /> : null}
-+            >
-+              <Switch
-+                size="sm"
-+                checked={may[flag]}
-+                aria-label={flag === "start" ? "Sail may start it" : "Sail may merge it"}
-+                onCheckedChange={(on) => change({ setting: "may", flag, on })}
-+              />
-+            </Row>
-+          ))
-+        : null}
-+      {onePage ? null : <Row label="Sail may" hint="What Sail and agents may do with this task without a person">
-         <div role="group" aria-label="Sail may" className="flex flex-wrap gap-1.5">
-           {MAY_FLAGS.map(({ flag, label, hint }) => (
-             <button
-@@ -82,8 +108,9 @@ export function SailFlags({ task }: { task: TaskDetail }) {
-             </button>
-           ))}
-         </div>
--      </Row>
--      {task.notMerging ? <NotMergingNote notMerging={task.notMerging} /> : null}
-+      </Row>}
-+      {task.notMerging && !onePage ? <NotMergingNote notMerging={task.notMerging} /> : null}
-+      {onePage ? <SubHeading>Who does the work</SubHeading> : null}
-       <Row
-         label="PR reviewers"
-         hint="How many independent reviewers Review PRs runs on this task's pull request, or which models"
-@@ -105,11 +132,12 @@ export function SailFlags({ task }: { task: TaskDetail }) {
+     <div className="flex flex-col gap-1 px-1.5 pb-1">
+       <Row label="Sail may" hint="What Sail and agents may do with this task without a person">
+@@ -104,13 +110,100 @@ export function SailFlags({ task }: { task: TaskDetail }) {
+   );
  }
  
++/**
++ * One page: the two switches, each with how it stands on this task, then who does the work. Nearly every task takes all
++ * of that from Sail, so it is one folded line that says so, and opens by itself where the task picks its own.
++ */
++function OnePageFlags({
++  task,
++  may,
++  change,
++  editReviewers,
++}: {
++  task: TaskDetail;
++  may: ReturnType<typeof mayState>;
++  change: (next: AutomationChange, onError?: () => void) => void;
++  editReviewers: ReturnType<typeof useEditPrReviewers>["mutate"];
++}) {
++  const own = OPERATION_ROWS.filter(({ op }) => task.operationModels?.[op]).length + (task.prReviewers ? 1 : 0);
++  const [choice, setChoice] = useState<boolean | null>(null);
++  const open = choice ?? own > 0;
++  const notice = gateNotice(task);
++  // That it is approved is in the section's header; here is only what approving it still leaves to do.
++  const approval = notice && !notice.needed ? notice.go : null;
++  return (
++    <>
++      {MAY_FLAGS.map(({ flag, hint }) => {
++        const name = flag === "start" ? "Sail may start it" : "Sail may merge it";
++        return (
++          <SettingRow
++            key={flag}
++            name={name}
++            info={hint}
++            detail={
++              flag === "start" ? approval : task.notMerging ? (
++                <WarningLine>
++                  <NotMergingText notMerging={task.notMerging} />
++                </WarningLine>
++              ) : null
++            }
++          >
++            <Switch
++              size="sm"
++              checked={may[flag]}
++              aria-label={name}
++              onCheckedChange={(on) => change({ setting: "may", flag, on })}
++            />
++          </SettingRow>
++        );
++      })}
++      <PartHeading
++        title="Reviewers and models"
++        open={open}
++        onToggle={() => setChoice(!open)}
++        end={<span className="shrink-0">{own ? `${own} set here` : "Inherited"}</span>}
++      />
++      {open ? (
++        <>
++          <SettingRow
++            name="PR reviewers"
++            info="How many independent reviewers Review PRs runs on this task's pull request, or which models"
++          >
++            <PrReviewersControl task={task} onChange={(picked) => editReviewers({ id: task.id, change: picked })} />
++          </SettingRow>
++          {OPERATION_ROWS.map(({ op, label, hint }) => (
++            <SettingRow key={op} name={label} info={hint}>
++              <TaskOperationPicker
++                task={task}
++                op={op}
++                label={label}
++                onChange={(picked, onError) => change({ setting: "operationModel", op, choice: picked }, onError)}
++              />
++            </SettingRow>
++          ))}
++        </>
++      ) : null}
++    </>
++  );
++}
++
  /** Why Sail isn't merging its PR, under the chips and in line with them. The server words it (whyNotMerging). */
 -function NotMergingNote({ notMerging: { reason, setting, orElse } }: { notMerging: NotMerging }) {
-+export function NotMergingNote({ notMerging: { reason, setting, orElse } }: { notMerging: NotMerging }) {
-+  const onePage = useOnePage();
++export function NotMergingNote({ notMerging }: { notMerging: NotMerging }) {
++  return (
++    <p className="ps-26 pb-0.5 text-xs wrap-anywhere text-muted-foreground">
++      <NotMergingText notMerging={notMerging} />
++    </p>
++  );
++}
++
++export function NotMergingText({ notMerging: { reason, setting, orElse } }: { notMerging: NotMerging }) {
    const openSettings = useOpenSettings();
++  const onePage = useOnePage();
    const link = setting ? NOT_MERGING_SETTINGS[setting] : null;
    return (
 -    <p className="ps-26 pb-0.5 text-xs wrap-anywhere text-muted-foreground">
-+    <p className={cn("text-xs wrap-anywhere text-muted-foreground", onePage ? "pt-1" : "ps-26 pb-0.5")}>
-       Not merging yet: {reason}.{orElse ? ` Merge it yourself, or ${orElse}.` : null}
+-      Not merging yet: {reason}.{orElse ? ` Merge it yourself, or ${orElse}.` : null}
++    <>
++      <span className={onePage ? "font-medium text-foreground/85" : undefined}>Not merging yet:</span> {reason}.
++      {orElse ? ` Merge it yourself, or ${orElse}.` : null}
        {link ? (
          <>
-@@ -127,8 +155,44 @@ function NotMergingNote({ notMerging: { reason, setting, orElse } }: { notMergin
+           {" "}
+@@ -123,12 +216,31 @@ function NotMergingNote({ notMerging: { reason, setting, orElse } }: { notMergin
+           </button>
+         </>
+       ) : null}
+-    </p>
++    </>
    );
  }
  
 -export function Row({ label, hint, children }: { label: string; hint: string; children: ReactNode }) {
-+/** One page: names a part of an open section, over its rows. */
-+export const SubHeading = ({ children }: { children: ReactNode }) => (
-+  <h4 className="pt-4 pb-1 text-xs font-medium text-muted-foreground first:pt-0">{children}</h4>
-+);
-+
 +export function Row({
 +  label,
 +  hint,
 +  description,
-+  below,
 +  children,
 +}: {
 +  label: string;
 +  hint: string;
-+  /** One page: a line under the label, and one under the whole row. */
++  /** One page: what is true of it on this task, under the label. */
 +  description?: ReactNode;
-+  below?: ReactNode;
 +  children: ReactNode;
 +}) {
    const hintId = useId();
 +  const onePage = useOnePage();
 +  if (onePage) {
 +    return (
-+      <div data-row role="group" aria-label={label} aria-describedby={hintId} title={hint} className="py-1">
-+        <div className="flex min-h-7 min-w-0 items-center justify-between gap-x-4 gap-y-1.5 @max-[330px]:flex-wrap">
-+          <div className="min-w-0 flex-1 space-y-0.5">
-+            <h4 className="text-sm font-normal text-foreground/85">{label}</h4>
-+            {description ? <p className="text-xs leading-normal text-muted-foreground/80">{description}</p> : null}
-+          </div>
-+          <div className="flex min-w-0 max-w-full shrink-0 items-center justify-end gap-2">{children}</div>
-+        </div>
-+        {below}
-+        <span id={hintId} className="sr-only">
-+          {hint}
-+        </span>
-+      </div>
++      <SettingRow name={label} info={hint} detail={description}>
++        {children}
++      </SettingRow>
 +    );
 +  }
    return (
      // The hint is also the mouse tooltip; describing the group makes it reach keyboard and screen-reader users.
      <div
+@@ -159,11 +271,31 @@ export function ReviewModelPicker({
+   onChange: (next: ModelChoice | null) => void;
+ }) {
+   const settings = useSettings().data;
++  const onePage = useOnePage();
+   const project = useBoard().data?.projects.find((p) => p.id === task.projectId);
+   if (!settings) return null;
+   const ctx = { task, projectOverride: project?.reviewModel ?? null, taskOverride: task.reviewModel };
+   // The override drives the board reviewer too, which needs more of its provider than the subagent does.
+   const board = resolvesTo("boardReviewer", ctx, settings);
++  const inherited = inheritDetail("reviewer", { ...ctx, taskOverride: null }, settings);
++  if (onePage) {
++    return (
++      <ModelChoicePicker
++        op="reviewer"
++        value={task.reviewModel}
++        inherit={{ label: "Inherit", detail: inherited }}
++        ariaLabel={`Reviewer model for this task${task.reviewModel ? "" : ", inherited"}`}
++        size="xs"
++        className={cn(QUIET_CONTROL, valueInk(!!task.reviewModel))}
++        display={
++          task.reviewModel || !resolvesTo("reviewer", { ...ctx, taskOverride: null }, settings).ok
++            ? null
++            : { label: inherited, icon: { kind: "inherit" }, suffix: null }
++        }
++        onChange={(next) => onChange(overrideValue(next))}
++      />
++    );
++  }
+   return (
+     <>
+       <ModelChoicePicker
+@@ -184,3 +316,16 @@ export function ReviewModelPicker({
+     </>
+   );
+ }
++
++/** One page: what keeps the board's own reviewer from running this task's review, in words rather than a tooltip. */
++export function useBoardReviewerProblem(task: TaskDetail): string | null {
++  const settings = useSettings().data;
++  const project = useBoard().data?.projects.find((p) => p.id === task.projectId);
++  if (!settings) return null;
++  const board = resolvesTo(
++    "boardReviewer",
++    { task, projectOverride: project?.reviewModel ?? null, taskOverride: task.reviewModel },
++    settings,
++  );
++  return board.ok ? null : board.text;
++}
 diff --git a/apps/web/src/components/task/SectionsMenu.tsx b/apps/web/src/components/task/SectionsMenu.tsx
-index 63fad28..fbf0400 100644
+index 63fad285..fbf04009 100644
 --- a/apps/web/src/components/task/SectionsMenu.tsx
 +++ b/apps/web/src/components/task/SectionsMenu.tsx
 @@ -29,7 +29,10 @@ import { Switch } from "~/components/ui/switch";
@@ -2268,19 +3799,35 @@ index 63fad28..fbf0400 100644
                <RotateCcwIcon />
              </Button>
 diff --git a/apps/web/src/components/task/SessionsSection.tsx b/apps/web/src/components/task/SessionsSection.tsx
-index bf8e05d..1e954e5 100644
+index bf8e05de..cbdd3948 100644
 --- a/apps/web/src/components/task/SessionsSection.tsx
 +++ b/apps/web/src/components/task/SessionsSection.tsx
-@@ -8,7 +8,7 @@ import {
+@@ -7,8 +7,8 @@ import {
+   leftBehind,
    taskLabel,
  } from "@repo/contracts";
- import { ChevronDownIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
+-import { ChevronDownIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
 -import { useState } from "react";
-+import { useState, type ComponentProps, type ReactNode } from "react";
++import { ChevronDownIcon, CopyIcon, EllipsisIcon, ExternalLinkIcon } from "lucide-react";
++import { useState, type ComponentProps, type ReactElement, type ReactNode } from "react";
  
  import { MachineLabel } from "~/components/sessions/MachineLabel";
  import { HarnessIcon, SessionMenuItems, T3Icon } from "~/components/sessions/SessionParts";
-@@ -57,6 +57,7 @@ import { PanelLabel } from "./PanelLabel";
+@@ -33,6 +33,7 @@ import {
+   MenuSubTrigger,
+   MenuTrigger,
+ } from "~/components/ui/menu";
++import { Button } from "~/components/ui/button";
+ import { Spinner } from "~/components/ui/spinner";
+ import { linkProps, openHref, t3LinkTargets } from "~/lib/t3Links";
+ import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
+@@ -52,11 +53,13 @@ import {
+   threadStatusPresentation,
+   threadTitle,
+ } from "./links.logic";
++import { ADD_ROW, IN_LINE, OneRow, StateWord } from "./OneRow";
+ import { PANEL_ICON_CLASS, PanelControl, PanelSplitGroup, PanelSplitSeparator } from "./PanelControl";
+ import { PanelLabel } from "./PanelLabel";
  import { SessionsSummary } from "./SectionSummaries";
  import { TaskSection } from "./TaskSection";
  import { useReadOnly } from "~/state/connection";
@@ -2288,48 +3835,72 @@ index bf8e05d..1e954e5 100644
  
  /** The task's T3 threads and agent sessions, in a section of their own so Links stays PRs, issues, tickets and URLs. */
  export function SessionsSection({ task }: { task: TaskDetail }) {
-@@ -90,7 +91,7 @@ export function SessionsSection({ task }: { task: TaskDetail }) {
+@@ -65,6 +68,7 @@ export function SessionsSection({ task }: { task: TaskDetail }) {
+   const remove = useRemoveTaskLink(task.id);
+   const t3 = board?.integrations.t3 ?? T3_UNDETECTED;
+   const [showAll, setShowAll] = useState(false);
++  const onePage = useOnePage();
+   const { sessionRows, folded } = groupLinks(task.links);
+   const threads = sessionRows.filter((row) => row.kind === "t3_thread");
+   // One thread keeps the compact row; several get details so they can be told apart.
+@@ -88,9 +92,9 @@ export function SessionsSection({ task }: { task: TaskDetail }) {
+         sessionRows.length > 0 && <SessionsSummary rows={sessionRows} taskId={task.id} t3={t3} settings={settings} />
+       }
      >
-       <div className="flex flex-col gap-0.5">
+-      <div className="flex flex-col gap-0.5">
++      <div className={onePage ? undefined : "flex flex-col gap-0.5"}>
          {sessionRows.length === 0 ? (
 -          <p className="px-2.5 py-1 text-xs text-muted-foreground">No coding sessions yet</p>
-+          <p data-inset="0" className="px-2.5 py-1 text-xs text-muted-foreground">No coding sessions yet</p>
++          <p className={cn("px-2.5 py-1 text-xs text-muted-foreground", onePage && IN_LINE)}>No coding sessions yet</p>
          ) : null}
          {shown.map((row) =>
            row.kind === "t3_thread" ? (
-@@ -179,6 +180,57 @@ function T3ThreadRow({
+@@ -115,7 +119,11 @@ export function SessionsSection({ task }: { task: TaskDetail }) {
+             />
+           ),
+         )}
+-        {sessionRows.length > SESSION_PREVIEW_COUNT ? (
++        {sessionRows.length > SESSION_PREVIEW_COUNT && onePage ? (
++          <button type="button" aria-expanded={showAll} className={ADD_ROW} onClick={() => setShowAll(!showAll)}>
++            <span className="col-start-2 text-xs">{showAll ? "Show fewer" : `Show ${hidden} more`}</span>
++          </button>
++        ) : sessionRows.length > SESSION_PREVIEW_COUNT ? (
+           <PanelControl
+             part="meta"
+             tone="muted"
+@@ -179,6 +187,57 @@ function T3ThreadRow({
      </span>
    ) : null;
    const machineLabel = link.ref.machine ? <MachineLabel name={link.ref.machine.name} /> : null;
 +  const menu = (
 +    <>
-+          {targets.secondary ? (
-+            <MenuItem onClick={() => openHref(targets.secondary!.href)}>
-+              <ExternalLinkIcon />
-+              {targets.secondary.label}
-+            </MenuItem>
-+          ) : null}
-+          <MenuItem onClick={() => copyToClipboard(link.ref.threadId, "thread id")}>
-+            <CopyIcon />
-+            Copy thread id
-+          </MenuItem>
-+          {sessions.length > 0 ? (
-+            <>
-+              <MenuSeparator />
-+              <MenuGroup>
-+                <MenuGroupLabel>Claude Code sessions</MenuGroupLabel>
-+                {sessions.map((session) => (
-+                  <FoldedSession
-+                    key={session.id}
-+                    link={session}
-+                    onOpen={(mode) => open(session, mode)}
-+                    onRemove={() => onRemoveSession(session.id)}
-+                  />
-+                ))}
-+              </MenuGroup>
-+            </>
-+          ) : null}
-+          <RemoveItem onRemove={onRemove} />
++      {targets.secondary ? (
++        <MenuItem onClick={() => openHref(targets.secondary!.href)}>
++          <ExternalLinkIcon />
++          {targets.secondary.label}
++        </MenuItem>
++      ) : null}
++      <MenuItem onClick={() => copyToClipboard(link.ref.threadId, "thread id")}>
++        <CopyIcon />
++        Copy thread id
++      </MenuItem>
++      {sessions.length > 0 ? (
++        <>
++          <MenuSeparator />
++          <MenuGroup>
++            <MenuGroupLabel>Claude Code sessions</MenuGroupLabel>
++            {sessions.map((session) => (
++              <FoldedSession
++                key={session.id}
++                link={session}
++                onOpen={(mode) => open(session, mode)}
++                onRemove={() => onRemoveSession(session.id)}
++              />
++            ))}
++          </MenuGroup>
++        </>
++      ) : null}
++      <RemoveItem onRemove={onRemove} />
 +    </>
 +  );
 +  const onePage = useOnePage();
@@ -2355,7 +3926,7 @@ index bf8e05d..1e954e5 100644
    return (
      <PanelSplitGroup className={cn(dimmed && "opacity-60 hover:opacity-100 has-[[data-popup-open]]:opacity-100")}>
        <PanelControl
-@@ -226,35 +278,7 @@ function T3ThreadRow({
+@@ -226,35 +285,7 @@ function T3ThreadRow({
          >
            <ChevronDownIcon className={PANEL_ICON_CLASS} />
          </MenuTrigger>
@@ -2392,22 +3963,22 @@ index bf8e05d..1e954e5 100644
        </Menu>
      </PanelSplitGroup>
    );
-@@ -313,6 +337,55 @@ function SessionRow({
+@@ -313,6 +344,59 @@ function SessionRow({
    const readOnly = useReadOnly();
    // A session on a machine is opened by asking the machine, which resumes it in tmux there.
    const available = Boolean(link.ref.machine) && !movedFrom;
 +  const menu = (
 +    <>
-+          <SessionMenuItems link={link} includeOpen={false} onOpen={(mode) => open(link, mode)} />
-+          <MenuItem onClick={() => copyToClipboard(link.ref.sessionId, "session id")}>
-+            <CopyIcon />
-+            Copy session id
-+          </MenuItem>
-+          <MenuItem onClick={() => copyToClipboard(link.ref.cwd, "folder")}>
-+            <CopyIcon />
-+            Copy folder
-+          </MenuItem>
-+          <RemoveItem onRemove={onRemove} />
++      <SessionMenuItems link={link} includeOpen={false} onOpen={(mode) => open(link, mode)} />
++      <MenuItem onClick={() => copyToClipboard(link.ref.sessionId, "session id")}>
++        <CopyIcon />
++        Copy session id
++      </MenuItem>
++      <MenuItem onClick={() => copyToClipboard(link.ref.cwd, "folder")}>
++        <CopyIcon />
++        Copy folder
++      </MenuItem>
++      <RemoveItem onRemove={onRemove} />
 +    </>
 +  );
 +  const title = movedFrom
@@ -2429,7 +4000,11 @@ index bf8e05d..1e954e5 100644
 +        name={name ?? `${harness} session`}
 +        about={[
 +          harness,
-+          link.ref.machine ? `on ${link.ref.machine.name === "This machine" ? "this machine" : link.ref.machine.name}` : movedFrom ? "on this machine" : null,
++          link.ref.machine
++            ? `on ${link.ref.machine.name === "This machine" ? "this machine" : link.ref.machine.name}`
++            : movedFrom
++              ? "on this machine"
++              : null,
 +          folderName(link.ref.cwd),
 +        ]}
 +        status={status}
@@ -2448,7 +4023,7 @@ index bf8e05d..1e954e5 100644
    return (
      <PanelSplitGroup className={cn(isSettledSession(link.snapshot) && "opacity-80 hover:opacity-100")}>
        <PanelControl
-@@ -355,18 +428,57 @@ function SessionRow({
+@@ -355,19 +439,62 @@ function SessionRow({
          <MenuTrigger render={<PanelControl part="secondary" aria-label="More session actions" />}>
            <ChevronDownIcon className={PANEL_ICON_CLASS} />
          </MenuTrigger>
@@ -2465,10 +4040,10 @@ index bf8e05d..1e954e5 100644
 -          <RemoveItem onRemove={onRemove} />
 -        </MenuPopup>
 +        <MenuPopup align="end">{menu}</MenuPopup>
-+      </Menu>
-+    </PanelSplitGroup>
-+  );
-+}
+       </Menu>
+     </PanelSplitGroup>
+   );
+ }
 +
 +/**
 + * One page: a thread or a session, both alike. Its name over what it is, and its status and menu centred on the two
@@ -2493,44 +4068,52 @@ index bf8e05d..1e954e5 100644
 +  menuLabel: string;
 +  menu: ReactNode;
 +}) {
++  const { render, title, disabled, ...press } = control;
++  const href = render ? (render as ReactElement<ComponentProps<"a">>).props : null;
 +  return (
-+    <PanelSplitGroup className={cn(dimmed && "opacity-70 hover:opacity-100 has-[[data-popup-open]]:opacity-100")}>
-+      <PanelControl part="primary" className="h-12 px-1.5" {...control}>
-+        <span className="flex size-4 shrink-0 items-center justify-center">{icon}</span>
-+        <span className="flex min-w-0 flex-1 flex-col text-start">
-+          <span className="truncate leading-5">{name}</span>
-+          <span className="truncate text-xs leading-4 font-normal text-muted-foreground">
-+            {about.filter(Boolean).join(" · ")}
-+          </span>
-+        </span>
-+        {status ? (
-+          <span className={cn("flex shrink-0 items-center gap-1.5 text-xs font-normal", status.colorClass)}>
-+            <span aria-hidden className={cn("size-1.5 rounded-full", status.dotClass)} />
++    <OneRow
++      centered
++      icon={icon}
++      title={title}
++      name={<span className={cn("block truncate", dimmed && "text-muted-foreground")}>{name}</span>}
++      detail={<span className="block truncate">{about.filter(Boolean).join(" · ")}</span>}
++      target={href ?? { ...press, disabled }}
++      end={
++        status ? (
++          // Colour is for one that waits on you or is at work; one that has stopped needs none.
++          <StateWord dot={status.dotClass} tone={dimmed ? "text-muted-foreground" : status.colorClass}>
 +            {status.label}
-+          </span>
-+        ) : null}
-+      </PanelControl>
-+      <Menu>
-+        <MenuTrigger render={<PanelControl part="secondary" className="h-12" aria-label={menuLabel} />}>
-+          <ChevronDownIcon className={PANEL_ICON_CLASS} />
-+        </MenuTrigger>
-+        <MenuPopup align="end">{menu}</MenuPopup>
-       </Menu>
-     </PanelSplitGroup>
-   );
++          </StateWord>
++        ) : null
++      }
++      menuShown
++      menu={
++        <Menu>
++          <MenuTrigger render={<Button size="icon-xs" variant="ghost-muted" aria-label={menuLabel} />}>
++            <EllipsisIcon />
++          </MenuTrigger>
++          <MenuPopup align="end">{menu}</MenuPopup>
++        </Menu>
++      }
++    />
++  );
++}
 diff --git a/apps/web/src/components/task/TargetBranchPicker.tsx b/apps/web/src/components/task/TargetBranchPicker.tsx
-index 88b143c..ab04f20 100644
+index 88b143cb..f413e839 100644
 --- a/apps/web/src/components/task/TargetBranchPicker.tsx
 +++ b/apps/web/src/components/task/TargetBranchPicker.tsx
-@@ -9,6 +9,7 @@ import { useDebouncedValue } from "~/hooks/useDebouncedValue";
+@@ -8,7 +8,10 @@ import { Spinner } from "~/components/ui/spinner";
+ import { useDebouncedValue } from "~/hooks/useDebouncedValue";
  import { useUpdateTask } from "~/state/mutations";
  import { useBoard, useProjectBranches } from "~/state/queries";
++import { cn } from "~/lib/utils";
++import { QUIET_CONTROL, valueInk } from "./OneRow";
  import { Row } from "./SailFlags";
 +import { useOnePage } from "~/mock/version";
  import { branchChoices, followedTarget, prElsewhere, targetGone, targetLabel } from "./targetBranch.logic";
  
  const TYPING_MS = 250;
-@@ -190,11 +191,13 @@ export function TargetBranchField({ task }: { task: TaskDetail }) {
+@@ -190,19 +193,22 @@ export function TargetBranchField({ task }: { task: TaskDetail }) {
    const elsewhere = prElsewhere(task);
    const gone = targetGone(task);
    const started = task.status === "in_progress" || task.status === "review";
@@ -2541,11 +4124,22 @@ index 88b143c..ab04f20 100644
        <Row
          label="Target branch"
          hint="The branch this task starts from, is reviewed against and opens its pull request into"
-+        description={onePage ? from : null}
++        // "Default branch" is the repository's: only a branch from elsewhere needs its source said.
++        description={onePage && (task.targetBranch || task.parent) ? from : null}
        >
-         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
++        <div className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5", onePage && "flex-none")}>
            <TargetBranchPicker
-@@ -215,15 +218,15 @@ export function TargetBranchField({ task }: { task: TaskDetail }) {
+             projectId={task.projectId}
+             value={task.targetBranch ?? null}
+             inherit={followedTarget(task)}
+             ariaLabel={`Target branch: ${branch}, ${from}`}
+-            className="w-auto max-w-56 min-w-28"
++            className={onePage ? cn(QUIET_CONTROL, valueInk(!!task.targetBranch)) : "w-auto max-w-56 min-w-28"}
+             busy={isPending}
+             disabled={task.status === "done" || task.archivedAt !== null}
+             footer={
+@@ -215,15 +221,27 @@ export function TargetBranchField({ task }: { task: TaskDetail }) {
                <span className="truncate">{branch}</span>
              </span>
            </TargetBranchPicker>
@@ -2555,17 +4149,82 @@ index 88b143c..ab04f20 100644
        </Row>
        {gone ? (
 -        <p className="ps-26 pb-0.5 text-xs wrap-anywhere text-warning-foreground">
-+        <p className={onePage ? "pb-2 text-xs wrap-anywhere text-warning-foreground" : "ps-26 pb-0.5 text-xs wrap-anywhere text-warning-foreground"}>
++        <p
++          className={
++            onePage
++              ? "ps-6 pb-1.5 text-xs wrap-anywhere text-warning-foreground"
++              : "ps-26 pb-0.5 text-xs wrap-anywhere text-warning-foreground"
++          }
++        >
            {gone} was deleted on GitHub. Pick another branch, or push it again.
          </p>
        ) : elsewhere ? (
 -        <p className="ps-26 pb-0.5 text-xs wrap-anywhere text-warning-foreground">
-+        <p className={onePage ? "pb-2 text-xs wrap-anywhere text-warning-foreground" : "ps-26 pb-0.5 text-xs wrap-anywhere text-warning-foreground"}>
++        <p
++          className={
++            onePage
++              ? "ps-6 pb-1.5 text-xs wrap-anywhere text-warning-foreground"
++              : "ps-26 pb-0.5 text-xs wrap-anywhere text-warning-foreground"
++          }
++        >
            PR #{elsewhere.number} goes into {elsewhere.base}, not {elsewhere.target}. Sail won&apos;t merge it until its
            base is changed on GitHub.
          </p>
+diff --git a/apps/web/src/components/task/TaskOperationPicker.tsx b/apps/web/src/components/task/TaskOperationPicker.tsx
+index e78126d7..43573762 100644
+--- a/apps/web/src/components/task/TaskOperationPicker.tsx
++++ b/apps/web/src/components/task/TaskOperationPicker.tsx
+@@ -11,7 +11,7 @@ import {
+ import { useState } from "react";
+ import { entryFor } from "~/components/sail/sail.logic";
+ import { setOption } from "~/components/handoff/handoff.logic";
+-import { inheritDetail } from "~/components/models/choicePicker.logic";
++import { inheritDetail, resolvesTo } from "~/components/models/choicePicker.logic";
+ import { EffortColumn } from "~/components/models/EffortColumn";
+ import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
+ import { t3EffortColumn, t3PickerModel, t3SelectionForKey } from "~/components/models/t3Picker.logic";
+@@ -24,6 +24,9 @@ import {
+   useSettingsSelect,
+   useT3ModelCatalog,
+ } from "~/state/queries";
++import { useOnePage } from "~/mock/version";
++import { cn } from "~/lib/utils";
++import { QUIET_CONTROL, valueInk } from "./OneRow";
+ import { choiceForModel, inheritText, pickerValue, runsSuffix, t3Choice } from "./taskOperationPicker.logic";
+ 
+ /** The automation whose runs an operation is, when one is: custom automations each have their own. */
+@@ -86,6 +89,7 @@ export function TaskOperationPicker({
+   const [wantCatalog, setWantCatalog] = useState(false);
+   const catalog = useT3ModelCatalog(t3Offered && t3Ready && wantCatalog);
+   const config = useAutomationConfig(task, AUTOMATION_OF[op]);
++  const onePage = useOnePage();
+   if (!settings) return null;
+   const automationModel = ModelChoiceSchema.safeParse(config?.modelChoice).data;
+   const runner = config ? (RunnerChoice.safeParse(config.runner).data ?? null) : null;
+@@ -98,11 +102,18 @@ export function TaskOperationPicker({
+       op={op}
+       value={pickerValue(choice)}
+       inherit={{ label: "Inherit", detail: inheritText(detail, runner) }}
+-      ariaLabel={`${label} model for this task`}
++      ariaLabel={`${label} model for this task${onePage && !choice ? ", inherited" : ""}`}
+       size="xs"
+-      className="-ms-1.75 min-w-28"
++      className={onePage ? cn(QUIET_CONTROL, valueInk(!!choice)) : "-ms-1.75 min-w-28"}
+       suffix={runsSuffix(choice)}
+-      display={picked ? { label: picked.label, icon: { kind: "t3code" }, suffix: null } : null}
++      display={
++        picked
++          ? { label: picked.label, icon: { kind: "t3code" }, suffix: null }
++          : onePage && !choice && resolvesTo(op, { task, automation: [automationModel] }, settings).ok
++            ? // "Inherit" says nothing about what will run, so One page names it, still marked as inherited.
++              { label: inheritText(detail, runner), icon: { kind: "inherit" }, suffix: null }
++            : null
++      }
+       onChange={(next) => pick(choiceForModel(next))}
+       {...(t3Offered
+         ? {
 diff --git a/apps/web/src/components/task/TaskPanel.tsx b/apps/web/src/components/task/TaskPanel.tsx
-index 293c8cb..f4b310d 100644
+index 293c8cb2..f4b310dc 100644
 --- a/apps/web/src/components/task/TaskPanel.tsx
 +++ b/apps/web/src/components/task/TaskPanel.tsx
 @@ -46,6 +46,9 @@ import { TaskActions } from "./TaskActions";
@@ -2631,7 +4290,7 @@ index 293c8cb..f4b310d 100644
      <TaskLayoutContext value={{ layout }}>
        <div className="flex size-full">
 diff --git a/apps/web/src/components/task/TaskPanelHeader.tsx b/apps/web/src/components/task/TaskPanelHeader.tsx
-index 807a0fe..51d6ed9 100644
+index 807a0feb..51d6ed94 100644
 --- a/apps/web/src/components/task/TaskPanelHeader.tsx
 +++ b/apps/web/src/components/task/TaskPanelHeader.tsx
 @@ -13,6 +13,8 @@ import { Separator } from "~/components/ui/separator";
@@ -2663,20 +4322,21 @@ index 807a0fe..51d6ed9 100644
          <Tooltip>
            <TooltipTrigger render={<span className="min-w-0 truncate text-xs text-muted-foreground" />}>
 diff --git a/apps/web/src/components/task/TaskSection.tsx b/apps/web/src/components/task/TaskSection.tsx
-index 66c3080..afba75b 100644
+index 66c30809..7f776680 100644
 --- a/apps/web/src/components/task/TaskSection.tsx
 +++ b/apps/web/src/components/task/TaskSection.tsx
-@@ -4,7 +4,8 @@ import { useId, type ReactNode } from "react";
+@@ -4,7 +4,9 @@ import { useId, type ReactNode } from "react";
  
  import { AttentionIcon } from "~/components/board/attention";
  import { cn } from "~/lib/utils";
 -import { useSectionFrame } from "./ManagedSections";
 +import { SettingsGroup } from "~/components/settings/shell/settingsLayout";
++import { FLAG_TONE } from "./OneRow";
 +import { useSectionFrame, type SectionFrame } from "./ManagedSections";
  
  /** How wide a side-column section grows in the main column: about the docked panel's default width. */
  const SECTION_CAP_CLASS = "max-w-[34rem]";
-@@ -35,6 +36,13 @@ export function TaskSection({
+@@ -35,6 +37,13 @@ export function TaskSection({
    const rich = !expanded && frame && summary ? summary : null;
    const attention = frame?.attention ?? null;
    const capped = frame?.capped ?? false;
@@ -2690,7 +4350,7 @@ index 66c3080..afba75b 100644
    return (
      <section
        aria-labelledby={headingId}
-@@ -120,3 +128,119 @@ export function TaskSection({
+@@ -120,3 +129,122 @@ export function TaskSection({
      </section>
    );
  }
@@ -2747,7 +4407,12 @@ index 66c3080..afba75b 100644
 +              )}
 +            </button>
 +          </h3>
-+          <div className="flex min-h-7 min-w-0 items-center justify-end gap-1.5 overflow-hidden">
++          <div
++            className={cn(
++              "flex min-h-7 min-w-0 items-center justify-end gap-1.5 overflow-hidden",
++              expanded && "-me-1.75",
++            )}
++          >
 +            {expanded ? actions : summary}
 +          </div>
 +        </div>
@@ -2755,63 +4420,61 @@ index 66c3080..afba75b 100644
 +      </section>
 +    );
 +  }
++  // Folded, a section is a row like those inside one: its name on the left, how it stands on the right edge.
++  const state = expanded ? null : (
++    <span
++      className={cn(
++        "flex min-w-0 items-center gap-1.5 text-xs",
++        attention ? FLAG_TONE[attention.severity] : "text-muted-foreground",
++      )}
++    >
++      {attention ? <AttentionIcon severity={attention.severity} className="text-current" /> : null}
++      {summary || <span className="min-w-0 truncate">{frame.summary}</span>}
++    </span>
++  );
 +  return (
 +    <section aria-labelledby={headingId}>
 +      <div
 +        className={cn(
-+          "flex min-w-0 items-center gap-2 px-3 sm:px-4",
-+          expanded && "bg-foreground/4",
-+          expanded && actions && "@max-[380px]:flex-wrap @max-[380px]:gap-y-0 @max-[380px]:pb-1",
++          "relative flex min-w-0 items-center justify-between gap-3 px-3 sm:px-4",
++          // Opaque, since the section's own content goes under it while it is read.
++          expanded && "sticky top-0 z-10 bg-[color-mix(in_srgb,var(--foreground)_5%,var(--background))]",
 +        )}
 +      >
-+        <h3 className={cn("flex min-w-0", summary ? "shrink-0" : "flex-1", expanded && actions && "@max-[380px]:basis-28")}>
++        <h3 className="flex shrink-0">
 +          <button
 +            type="button"
 +            id={headingId}
 +            aria-expanded={expanded}
++            aria-describedby={expanded ? undefined : `${headingId}-state`}
 +            onClick={onToggle}
 +            title={attention?.message}
-+            className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
++            className="flex min-h-11 cursor-pointer items-center gap-2 text-start outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
 +          >
 +            {chevron}
-+            <span className={cn("shrink-0 text-sm", expanded ? "font-semibold" : "font-medium")}>{title}</span>
-+            {attention ? <AttentionIcon severity={attention.severity} /> : null}
-+            {expanded ? null : (
-+              <span className={cn("min-w-0 truncate text-xs text-muted-foreground", summary ? "sr-only" : null)}>
-+                {frame.summary}
-+              </span>
-+            )}
++            <span className={cn("text-sm text-foreground", expanded ? "font-semibold" : "font-medium")}>{title}</span>
 +          </button>
 +        </h3>
-+        {summary && !expanded ? (
-+          <>
-+            {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- a pointer shortcut; the toggle button is the keyboard route */}
-+            <div
-+              className="-mx-0.5 flex min-w-0 cursor-pointer items-center gap-1 overflow-hidden px-0.5 py-1"
-+              onClick={onToggle}
-+            >
-+              {summary}
-+            </div>
-+            <button
-+              type="button"
-+              tabIndex={-1}
-+              aria-hidden
-+              onClick={onToggle}
-+              className="min-h-11 min-w-1 flex-1 cursor-pointer outline-none"
-+            />
-+          </>
-+        ) : null}
-+        {actions && expanded ? (
-+          <div className="ms-auto flex min-w-0 shrink-0 items-center justify-end gap-1">{actions}</div>
++        {state ? (
++          <div
++            id={`${headingId}-state`}
++            className="pointer-events-none relative flex min-w-0 justify-end overflow-hidden py-1 [&_:is(a,button)]:pointer-events-auto"
++          >
++            {state}
++          </div>
++        ) : actions ? (
++          // A step brighter than muted, which the tint behind it would take under 4.5:1 in some light themes.
++          <div className="relative -me-1.5 flex min-w-0 shrink-0 items-center justify-end gap-0.5 [&_:is(button,span):not(:hover)]:text-foreground/70">
++            {actions}
++          </div>
 +        ) : null}
 +      </div>
-+      {/* In line with the title, so what belongs to the section reads as under it. */}
-+      {expanded ? <div className="ps-7.5 pe-1.5 pt-2.5 pb-4 sm:ps-8.5 sm:pe-2.5">{children}</div> : null}
++      {expanded ? <div className="px-3 pt-2 pb-4 sm:px-4">{children}</div> : null}
 +    </section>
 +  );
 +}
 diff --git a/apps/web/src/components/task/TaskSectionNav.tsx b/apps/web/src/components/task/TaskSectionNav.tsx
-index 587cb03..e7c4dc3 100644
+index 587cb03d..e7c4dc39 100644
 --- a/apps/web/src/components/task/TaskSectionNav.tsx
 +++ b/apps/web/src/components/task/TaskSectionNav.tsx
 @@ -30,6 +30,7 @@ import {
@@ -2855,7 +4518,7 @@ index 587cb03..e7c4dc3 100644
  
    // A short panel scrolls the strip: keep the marked entry in view. The strip alone, where scrollIntoView would
 diff --git a/apps/web/src/components/task/TaskTitle.tsx b/apps/web/src/components/task/TaskTitle.tsx
-index cf0473e..4b80bce 100644
+index cf0473e7..4b80bce1 100644
 --- a/apps/web/src/components/task/TaskTitle.tsx
 +++ b/apps/web/src/components/task/TaskTitle.tsx
 @@ -8,6 +8,8 @@ import { ProjectFavicon } from "~/components/project/ProjectFavicon";
@@ -2963,23 +4626,43 @@ index cf0473e..4b80bce 100644
 +  );
 +}
 diff --git a/apps/web/src/components/task/UsageSection.tsx b/apps/web/src/components/task/UsageSection.tsx
-index 5e35c4d..48876f1 100644
+index 5e35c4df..3f1b375f 100644
 --- a/apps/web/src/components/task/UsageSection.tsx
 +++ b/apps/web/src/components/task/UsageSection.tsx
-@@ -48,9 +48,9 @@ export function UsageSection({ task }: { task: TaskDetail }) {
+@@ -6,6 +6,7 @@ import { MachineLabel } from "~/components/sessions/MachineLabel";
+ import { HarnessIcon, T3Icon } from "~/components/sessions/SessionParts";
+ import { SERIES_COLORS } from "~/components/stats/chartParts";
+ import { cn } from "~/lib/utils";
++import { useOnePage } from "~/mock/version";
+ import { useSailOverview } from "~/state/queries";
+ import { PANEL_ICON_CLASS, PanelControl } from "./PanelControl";
+ import { PanelLabel } from "./PanelLabel";
+@@ -45,12 +46,20 @@ export function UsageSection({ task }: { task: TaskDetail }) {
+   const automationTitle = (key: string) => automationTitleOf(catalogue, key);
+   // Without a cost or tokens ("Not tracked", "None") the header's plain text says it.
+   const summary = usageSummaryParts(usage);
++  const onePage = useOnePage();
++  // One page: folded, it says the cost in grey like the other rows.
++  const folded = onePage ? (
++    <span className="tabular-nums">{summary?.headline}</span>
++  ) : summary ? (
++    <UsageSummary parts={summary} />
++  ) : null;
    return (
-     <TaskSection title="Usage" summary={summary ? <UsageSummary parts={summary} /> : null}>
+-    <TaskSection title="Usage" summary={summary ? <UsageSummary parts={summary} /> : null}>
++    <TaskSection title="Usage" summary={summary ? folded : null}>
        {!usage ? (
 -        <p className="px-2.5 py-1 text-xs text-muted-foreground">No tokens read yet</p>
-+        <p data-inset="0" className="px-2.5 py-1 text-xs text-muted-foreground">No tokens read yet</p>
++        <p className={cn("py-1 text-xs text-muted-foreground", onePage ? "ps-6" : "px-2.5")}>No tokens read yet</p>
        ) : (
 -        <div className="flex flex-col gap-2">
-+        <div data-pull className="flex flex-col gap-2">
++        // One page: its own 10px padding is taken back, so the text starts under the section's title.
++        <div className={cn("flex flex-col gap-2", onePage && "-me-2.5 ps-3.5 pt-1")}>
            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 px-2.5">
              <span className="text-lg font-semibold tabular-nums">
                {formatCost(usage.costUsd, usage.costSource) ?? "No price"}
 diff --git a/apps/web/src/components/task/WhereItsUpTo.tsx b/apps/web/src/components/task/WhereItsUpTo.tsx
-index 0abefb5..1f56fc7 100644
+index 0abefb58..1f56fc78 100644
 --- a/apps/web/src/components/task/WhereItsUpTo.tsx
 +++ b/apps/web/src/components/task/WhereItsUpTo.tsx
 @@ -134,7 +134,7 @@ export function WhereItsUpTo({
@@ -3002,7 +4685,7 @@ index 0abefb5..1f56fc7 100644
          </div>
 diff --git a/apps/web/src/components/task/onePageLayout.ts b/apps/web/src/components/task/onePageLayout.ts
 new file mode 100644
-index 0000000..af57954
+index 00000000..af579543
 --- /dev/null
 +++ b/apps/web/src/components/task/onePageLayout.ts
 @@ -0,0 +1,81 @@
@@ -3088,7 +4771,7 @@ index 0000000..af57954
 +  reset: () => set(DEFAULT),
 +};
 diff --git a/apps/web/src/hooks/useTheme.ts b/apps/web/src/hooks/useTheme.ts
-index 420b5ee..edac29d 100644
+index 420b5eea..edac29d3 100644
 --- a/apps/web/src/hooks/useTheme.ts
 +++ b/apps/web/src/hooks/useTheme.ts
 @@ -318,3 +318,9 @@ export function useTheme() {
@@ -3102,57 +4785,41 @@ index 420b5ee..edac29d 100644
 +  if (themeId !== undefined) setThemeId(themeId);
 +};
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index 1b9eba6..3eb1b66 100644
+index 1b9eba6f..95d05487 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
-@@ -2101,3 +2101,58 @@ html[data-task-docking] [data-panel-contents] > * {
+@@ -2101,3 +2101,38 @@ html[data-task-docking] [data-panel-contents] > * {
      scale: 0.9;
    }
  }
 +
-+/* One page (mockup): the panel's small sizes go up to those of Settings: 12px details, 14px content. */
-+[data-one-page] {
-+  --text-2xs: 0.75rem;
-+  --text-2xs--line-height: calc(1 / 0.75);
++/* One page (mockup). Two sizes for everything but the task's own title: 14px for what is read, 12px for what is about
++   it. The panel's 10, 11 and 13px sizes, from parts it shares with today's panel, move to those. (The utilities have
++   their size written in, `@theme inline`, so setting `--text-2xs` here would do nothing.) */
++[data-one-page] .text-2xs {
++  font-size: 0.75rem;
++  line-height: 1rem;
 +}
 +[data-one-page] .text-\[13px\] {
 +  font-size: 0.875rem;
 +}
-+/* An open section: what is in it starts in line with its title, whatever room its own rows keep for hovering. */
-+[data-one-page] [data-pull] {
-+  margin-inline: -0.25rem;
++[data-one-page] [data-slot="badge"] {
++  height: 1.25rem;
++  font-size: 0.75rem;
 +}
-+[data-one-page] [data-inset="1"] {
-+  padding: 0.5rem 0.125rem 0;
-+}
-+[data-one-page] [data-inset="0"] {
-+  padding-inline: 0.375rem;
-+}
-+[data-one-page] [data-flush] {
-+  padding-inline: 0;
-+}
-+[data-one-page] [data-outset] {
-+  margin-inline: -0.375rem;
-+}
-+[data-one-page] [data-after] {
-+  padding-bottom: 1rem;
++/* One family too: a number or a path is not code. Code in text and output blocks keep the mono font. */
++[data-one-page] .font-mono:not(pre, pre *, .markdown *) {
++  font-family: inherit;
 +}
 +
-+/* A document inside the page: its headings stay below the task's title. */
-+[data-one-page] .markdown.markdown :is(h1, h2, h3) {
-+  margin: 1.1rem 0 0.4rem;
++/* A document inside the page: its headings are bold text in it, never larger than the section's own title. */
++[data-one-page] .markdown.markdown :is(h1, h2, h3, h4) {
++  margin: 1rem 0 0.375rem;
 +  border: 0;
 +  padding: 0;
-+  line-height: 1.35;
-+}
-+[data-one-page] .markdown.markdown h1 {
-+  font-size: 1.0625rem;
-+}
-+[data-one-page] .markdown.markdown h2 {
-+  font-size: 1rem;
-+}
-+[data-one-page] .markdown.markdown h3 {
-+  font-size: 0.9375rem;
++  font-size: 1em;
++  font-weight: 600;
++  line-height: 1.4;
 +}
 +[data-one-page] .markdown.markdown > :first-child {
 +  margin-top: 0;
@@ -3160,12 +4827,8 @@ index 1b9eba6..3eb1b66 100644
 +[data-one-page] .markdown.markdown > :last-child {
 +  margin-bottom: 0;
 +}
-+[data-one-page] .uppercase {
-+  letter-spacing: 0;
-+  text-transform: none;
-+}
 diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
-index a6d6f1f..e5cd440 100644
+index a6d6f1f4..e5cd4407 100644
 --- a/apps/web/src/main.tsx
 +++ b/apps/web/src/main.tsx
 @@ -1,6 +1,9 @@
@@ -3209,7 +4872,7 @@ index a6d6f1f..e5cd440 100644
  );
 diff --git a/apps/web/src/mock/bar.ts b/apps/web/src/mock/bar.ts
 new file mode 100644
-index 0000000..1799ebc
+index 00000000..1799ebc1
 --- /dev/null
 +++ b/apps/web/src/mock/bar.ts
 @@ -0,0 +1,47 @@
@@ -3262,7 +4925,7 @@ index 0000000..1799ebc
 +}
 diff --git a/apps/web/src/mock/data.ts b/apps/web/src/mock/data.ts
 new file mode 100644
-index 0000000..be0d7de
+index 00000000..be0d7ded
 --- /dev/null
 +++ b/apps/web/src/mock/data.ts
 @@ -0,0 +1,571 @@
@@ -3839,7 +5502,7 @@ index 0000000..be0d7de
 +};
 diff --git a/apps/web/src/mock/icons.tsx b/apps/web/src/mock/icons.tsx
 new file mode 100644
-index 0000000..f4e681a
+index 00000000..f4e681a4
 --- /dev/null
 +++ b/apps/web/src/mock/icons.tsx
 @@ -0,0 +1,11 @@
@@ -3856,7 +5519,7 @@ index 0000000..f4e681a
 +}
 diff --git a/apps/web/src/mock/panelWidth.ts b/apps/web/src/mock/panelWidth.ts
 new file mode 100644
-index 0000000..ab0a98d
+index 00000000..ab0a98d3
 --- /dev/null
 +++ b/apps/web/src/mock/panelWidth.ts
 @@ -0,0 +1,4 @@
@@ -3866,7 +5529,7 @@ index 0000000..ab0a98d
 +export const setPanelWidth = (px: number) => usePanelWidth.setState({ px });
 diff --git a/apps/web/src/mock/rec.json b/apps/web/src/mock/rec.json
 new file mode 100644
-index 0000000..649324d
+index 00000000..649324df
 --- /dev/null
 +++ b/apps/web/src/mock/rec.json
 @@ -0,0 +1 @@
@@ -3874,7 +5537,7 @@ index 0000000..649324d
 \ No newline at end of file
 diff --git a/apps/web/src/mock/server.ts b/apps/web/src/mock/server.ts
 new file mode 100644
-index 0000000..8b8d69c
+index 00000000..8b8d69cd
 --- /dev/null
 +++ b/apps/web/src/mock/server.ts
 @@ -0,0 +1,215 @@
@@ -4095,7 +5758,7 @@ index 0000000..8b8d69c
 +};
 diff --git a/apps/web/src/mock/version.ts b/apps/web/src/mock/version.ts
 new file mode 100644
-index 0000000..6d27203
+index 00000000..6d27203c
 --- /dev/null
 +++ b/apps/web/src/mock/version.ts
 @@ -0,0 +1,5 @@
@@ -4105,7 +5768,7 @@ index 0000000..6d27203
 +export const useVersion = create<{ version: Version }>()(() => ({ version: "one" }));
 +export const useOnePage = () => useVersion((s) => s.version === "one");
 diff --git a/apps/web/src/router.tsx b/apps/web/src/router.tsx
-index 02f6aef..1d9055f 100644
+index 02f6aefd..1d9055ff 100644
 --- a/apps/web/src/router.tsx
 +++ b/apps/web/src/router.tsx
 @@ -1,4 +1,6 @@
@@ -4136,7 +5799,7 @@ index 02f6aef..1d9055f 100644
      appRoute.addChildren([
        boardRoute,
 diff --git a/apps/web/vite.config.ts b/apps/web/vite.config.ts
-index 80c972a..b7c275a 100644
+index 80c972a4..b7c275a4 100644
 --- a/apps/web/vite.config.ts
 +++ b/apps/web/vite.config.ts
 @@ -1,3 +1,4 @@
