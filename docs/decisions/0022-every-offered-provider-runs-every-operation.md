@@ -1,7 +1,8 @@
 # 0022 A provider the board offers runs every operation by itself, or isn't offered
 
 Status: Accepted. The digest it names was removed in #E15. Which provider reads the user's own MCP servers was decided
-again on 2026-12-24 (#25).
+again on 2026-12-24 (#25). PR reviews need an isolated read-only run instead of the untrusted lockdown since
+[0055](0055-pr-reviewers-read-everything-but-strangers-comments.md).
 
 ## Context
 

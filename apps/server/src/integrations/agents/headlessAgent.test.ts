@@ -7,6 +7,7 @@ import {
   mcpWaitEnv,
   parseAgentOutput,
   pushDenyRules,
+  READ_ONLY_TOOLS,
   runToolsMcpConfig,
 } from "./headlessAgent.ts";
 
@@ -208,7 +209,13 @@ describe("headless agent", () => {
     expect(args).toEqual(expect.arrayContaining(["--strict-mcp-config", "--setting-sources", "user"]));
     expect(args).toContain("--no-session-persistence");
     expect(args).not.toContain(`mcp__${BRAND.id}`);
-    expect(args).toContain("Bash(git diff *)");
+    // It reads any file and git's history, and has only the built-in tools it needs, whatever the user's settings allow.
+    const allowed = args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"));
+    expect(allowed).toEqual(READ_ONLY_TOOLS);
+    expect(allowed).toEqual(
+      expect.arrayContaining(["Read", "Bash(git log *)", "Bash(git show *)", "Bash(git diff *)"]),
+    );
+    expect(after(args, "--tools")).toBe("Read,Grep,Glob,Bash");
     // Its run tools are the only server it gets.
     const tools = agentArgs({ ...base, isolated: true, runTools: { url: "http://x", configPath: "/tmp/run.json" } });
     expect(tools.slice(tools.indexOf("--strict-mcp-config"), tools.indexOf("--strict-mcp-config") + 3)).toEqual([
@@ -219,6 +226,15 @@ describe("headless agent", () => {
     // Without it, a read-only agent keeps the user's servers, the board's included.
     expect(agentArgs(base)).toContain(`mcp__${BRAND.id}`);
     expect(agentArgs(base)).not.toContain("--strict-mcp-config");
+  });
+
+  it("denies git's --output, which writes a file, in every read-only run", () => {
+    const base = { access: "read-only", sessionId: SESSION, model: null, defaultBranch: null } as const;
+    for (const input of [base, { ...base, isolated: true }, { ...base, untrusted: true }]) {
+      const args = agentArgs(input);
+      expect(args.slice(args.indexOf("--disallowedTools") + 1)).toContain("Bash(git *--output*)");
+    }
+    expect(agentArgs({ ...base, access: "edit" })).not.toContain("Bash(git *--output*)");
   });
 
   it("can have no tools at all: none built in, no MCP servers, nothing allowed", () => {

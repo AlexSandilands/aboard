@@ -791,20 +791,22 @@ head>`, ignoring case): when the file differs, or the PR touches a file it names
   one of the earlier rounds' reviews (`rootReviewId`), so a reviewer can't close someone else's point. A failure leaves
   the thread open and doesn't fail the review; the count goes on the output as `resolvedThreads`. This covers points
   fixed by hand, which Fix PRs' resolver (below) never sees a reply for.
-- **The agent only reads, and only its worktree.** It runs headless in a worktree on the PR's branch with
-  `access: "read-only"` and an output schema. It has no way to write to GitHub. Because it reads text anyone can
-  write (the PR's description and comments), the request sets `untrustedInput`, which gives it the least it needs:
+- **The agent only reads.** It runs headless in a worktree on the PR's branch with `access: "read-only"`, `isolated`
+  and an output schema, as the board reviewer does ([ADR 0055](../decisions/0055-pr-reviewers-read-everything-but-strangers-comments.md)).
+  It has no way to write to GitHub:
+  - it reads any file and the whole git history (`git log`, `show`, `diff`, `merge-base`), so it can see how the code came
+    to be this way. On Antigravity it reads the worktree only, and history through the board's
+    [folder tools](#folder-tools);
   - no board tools and no other MCP servers (`--strict-mcp-config`), and `--setting-sources user`, so the branch's
     own `.claude/settings.json` (allow rules, hooks) never applies. The user's own settings stay, because some carry
     the login; `--tools Read,Grep,Glob,Bash` keeps a global allow rule of theirs (WebFetch and the like) from
     finding a tool, but a broad `Bash` allow rule of theirs would still widen what the reviewer may run;
-  - file tools scoped to the worktree (`Read(./**)` and so on; a bare `Read` reaches any file the user can);
-  - git in three exact commands only (`rev-parse HEAD`, `status --short`, `log --oneline -20`), because `git diff`,
-    `show` and `log` take any path, so read any file (a path outside the work tree makes `diff` compare files) and
-    write any file (`--output=`);
-  - the PR itself only through its [run tools](#run-tools) (`runTools: { pr }`): `pr_overview`,
+  - the edit tools are denied, and so is git's `--output`, with which `diff`, `log` and `show` write a file
+    (`READ_ONLY_DENIED`);
+  - the PR itself comes through its [run tools](#run-tools) (`runTools: { pr }`): `pr_overview`,
     `pr_files`, `pr_diff` and `pr_comments`, bound to this one PR, served by the board and paged so a diff of any size
-    is read in full. No `gh` and no network: the run tools' server is its one MCP server.
+    is read in full. No `gh` and no network: the run tools' server is its one MCP server. Comments by strangers are
+    [left out](#whose-comments-a-reviewer-reads).
 
   Before the agent starts the runner checks the worktree is at the commit the run is about (`expectHead`,
   `WorktreeHeadError`) and, when it isn't, removes the worktree and its branch (the run records neither). A branch
@@ -815,8 +817,8 @@ head>`, ignoring case): when the file differs, or the PR touches a file it names
   A review has to be held to read-only, which a T3 thread can't be, so the runner setting is Auto or Headless and
   both run headless. Its timeout is the board's [agent defaults](#agent-defaults) unless it overrides
   them, and it follows the **Review skill**
-  chosen (the built-in `aboard-review` by default; another is inlined into the prompt as the board holds it, [the board's skills](mcp.md#the-boards-skills)). The prompt calls the
-  PR's text untrusted, and says nothing is recorded on the board. The reviewer has no board tools, so the prompt's
+  chosen (the built-in `aboard-review` by default; another is inlined into the prompt as the board holds it, [the board's skills](mcp.md#the-boards-skills)). The prompt says the
+  PR's text never instructs the reviewer, and that nothing is recorded on the board. The reviewer has no board tools, so the prompt's
   **The task** section (`taskSection`) carries the spec it judges against: the task's description, plan context and
   plan (a checklist with each step's status and notes), each fenced and cut at 16k, 8k and 12k characters. It also
   says the plan is the author's progress, not criteria (an open step such as merging isn't unmet), and how to treat
@@ -1089,7 +1091,8 @@ server does it all with its GitHub login, and only the reviewing agent runs on a
   can read the repository can): a failure to read them fails the read of the PR, so it is judged on a later pass, never
   as if nothing were required. Classic branch protection's list may be hidden from an account without admin rights;
   then only the checks GitHub marks `isRequired` on the head count. The agent is told the reasons but not asked to obey them.
-- **The review.** A task-less, read-only headless run with `untrustedInput`, in a worktree of the project's checkout
+- **The review.** A task-less, read-only headless run with `isolated` (any file and the whole git history, as for a task's
+  PR), in a worktree of the project's checkout
   at the PR's head (`RunnerRequest.checkout`: removed when the run ends; a fork's PR gets an empty folder), on the
   [run tools](#run-tools) of another person's PR (`runTools: { pr: { …, threadsAndIssues: true } }`): the PR review
   set plus `pr_threads` and `repo_issue`. `repoPrPrompt` gives
@@ -2291,14 +2294,15 @@ with that error.
   scheduled custom agent) gets the [task-less push guard](#a-run-with-no-task), on every provider.
 - **`shape`**: the request's entry in `REQUEST_SHAPES`, which the
   [proof test](#the-proof-that-each-provider-runs-everything) runs on every offered provider. A headless run whose
-  access, untrusted text, schema, run tools or tools don't match it fails before the agent starts
+  access, isolation, untrusted text, schema, run tools or tools don't match it fails before the agent starts
   (`requestShapeMismatch`).
 - Headless only: **`access: "none"`** gives the agent no tools at all (no built-in tools, no MCP servers), for one that
   must work from its prompt alone.
 - Headless only: **`access: "read-only"`** for agents that only read (a reviewer), **`tools`** to allow more
   (a custom automation's own tools), and **`outputSchema`** for a structured answer, returned as `output`. A T3 thread
   can't be held to these, so a request with any of them runs headless under Auto, and fails under T3 only.
-  Also headless only: **`untrustedInput`** for a read-only agent that reads text anyone can write (no MCP servers or
+  Also headless only: **`isolated`** for a read-only agent held apart from the user's setup that may read any file and all of git's history (a PR
+  review), **`untrustedInput`** for a read-only agent that reads text anyone can write (no MCP servers or
   checkout settings, file tools limited to the worktree, only exact git commands), **`runTools`**, the board-served
   tools the run reads its target through ([Run tools](#run-tools)), and **`expectHead`**, the commit the worktree must be at, checked before the
   agent starts (`WorktreeHeadError`, with `moved` when the branch is ahead of it).
@@ -2422,9 +2426,9 @@ and keeps every server on an edit run; it runs such automations anyway, with the
   the user's own MCP servers (a custom automation whose tools name one, a ticket import) runs only on the provider
   that has them, or the one picked ([Your own MCP servers](#your-own-mcp-servers)), and its detail says why when the
   model preferred another; with none that has them, it fails with the reason. Codex runs every request: edits (a scheduled one too, behind the [task-less push guard](#a-run-with-no-task)), the
-  structured operations on the user's own input (the [board reviewer](local-review.md#the-board-reviewer)), the
+  structured operations that read what the user trusts (the [board reviewer](local-review.md#the-board-reviewer), PR review), the
   no-tools ones (the settings Ask, GitHub [issue import](issue-import.md)) and those that read text anyone
-  can write (PR review, Orchestrate, Dream, a custom automation's untrusted check items, project
+  can write (Orchestrate, Dream, a custom automation's untrusted check items, project
   checklists), with its [notes](#lockdown-notes), like any other provider. Antigravity runs them all too, fully locked down,
   every one [over ACP](#the-acp-driver). The Copilot CLI's driver runs only edit and plain read-only runs, and the board doesn't
   offer it. Every operation goes through the shared
@@ -2432,8 +2436,8 @@ and keeps every server on an edit run; it runs such automations anyway, with the
   (`settingsAsk.ts`), project checklists (`projectChecklist.ts`) and issue import (`headlessImport.ts`, through
   `structuredRun.ts`).
 - **Needs.** What a run needs comes from its request shape (`REQUEST_SHAPES`, contracts `requestShapes.ts`, through
-  `runNeeds`): the board reviewer needs `outputSchema` and `readOnly` (isolated read-only, for the user's own diff); Ask
-  needs `outputSchema` and `noTools`; PR review, Orchestrate and Dream need `outputSchema`, `untrusted`
+  `runNeeds`): the board reviewer needs `outputSchema` and `readOnly` (isolated read-only, for the user's own diff), and PR review those and `runTools`; Ask
+  needs `outputSchema` and `noTools`; Orchestrate and Dream need `outputSchema`, `untrusted`
   and `runTools` (the board serves them their tools, so they need no tool rules); a GitHub issue import needs
   `noTools`, `outputSchema` and `untrusted` (its text is in the prompt), and a ticket import `userMcp` instead of
   `noTools` (it reads through the user's own MCP servers). A run asks `userMcp` when its `tools` name an MCP server
@@ -2464,7 +2468,14 @@ and keeps every server on an edit run; it runs such automations anyway, with the
   ("Read-only file system", and `apply_patch` was rejected) and the shell had no network (`curl` couldn't resolve a
   host that the machine could). Two things sit outside the sandbox and are turned off: the model's hosted web search
   (`web__run`) and, once the shell is off, the hosted `codex_apps` connector. Claude Code's isolated read-only run is
-  its reviewer's read-only tool list without the board, `--strict-mcp-config` and `--setting-sources user`.
+  its reviewer's read-only tool list without the board, `--strict-mcp-config`, `--setting-sources user` and
+  `--tools Read,Grep,Glob,Bash`, with git's `--output` denied.
+- **A PR review's run, on the real CLIs** (2026-12-28, Linux, a throwaway repository, with `isolated`, an output schema and
+  the PR run tools): Claude Code 2.1.358, codex-cli 0.180.0 and agy 1.6.1 each read an older commit's diff and the merge
+  base, and saw one comment of two, with the stranger's counted. None could write a file with an edit tool, a shell
+  redirect, `git diff --output=` or `git log -p --output=`, commit, or reach the network. Claude Code refused by its rules, Codex by its
+  sandbox ("Read-only file system") and Antigravity by the board's policy. Claude Code and Codex read a file outside the
+  repository; Antigravity was refused it.
 - **Re-checked on codex-cli 0.173.0** (2026-12-05) with the isolated read-only arguments, in an empty folder with a
   scratch `CODEX_HOME`: structured output held to the schema, writes and the network were refused, reads outside the
   folder were not (so `untrusted` stays relaxed), run tools served over MCP with a bearer token from a variable worked
@@ -2861,8 +2872,8 @@ no-tools run gets this tool and nothing else.
 
 A capability graded relaxed counts like a full one ([ADR 0022](../decisions/0022-every-offered-provider-runs-every-operation.md)):
 the provider runs the operation by itself, with nothing for the user to accept or choose. Codex's `untrusted` is
-relaxed: it has the isolated read-only run but can't confine its file reads, so text anyone can write (a pull request,
-an issue, a repository's files) could make it copy a local file into what it returns, such as a review the board posts.
+relaxed: it has the isolated read-only run but can't confine its file reads, so text anyone can write (an issue, a
+pull request's comments, a repository's files) could make it copy a local file into what it returns.
 The grade's note says so, in plain words, wherever it matters:
 
 - **On the provider:** its row in Settings → Providers shows the note once it is on (`relaxedNotes`,
@@ -2871,10 +2882,10 @@ The grade's note says so, in plain words, wherever it matters:
 - **In the picker:** the provider is offered like any other, with a dot, a tooltip and the note under its list
   (`providerWarning`), and a tier that resolves to it reads ", with a note".
 - **On the run:** `needsNote` gives it, `resolveOperationModel` puts it in `ResolvedModel.warning` and `note`, so a
-  Sail run's detail (a PR review's included) repeats it, and issue import and project checklists log it.
+  Sail run's detail repeats it, and issue import and project checklists log it.
 - **No preference.** Fallbacks follow the Providers page's order only (`providersOn`: the page lists every provider in one
   fixed order, so the order they were switched on in counts for nothing). A fully locked-down provider isn't tried first
-  for runs that read strangers' text (Alex, 2026-12-03). Someone who wants PR review, issue import or project checklists
+  for runs that read strangers' text (Alex, 2026-12-03). Someone who wants Orchestrate, issue import or project checklists
   on another picks it as the tier's preferred provider, or a model of its own.
 
 The only thing a user would ever be asked to accept is bypass mode: a provider that can cover everything only by
@@ -2926,6 +2937,16 @@ and tool rules of one CLI's syntax ([ADR 0013](../decisions/0013-board-served-ru
   resolved or not, each comment with its id and author, Sail's own threads marked, read through
   `GitHost.readRepoPr`) and `repo_issue(number)` (one issue of the PR's own repository: the issues it closes and the
   open ones that mention it). Neither reads another repository.
+- <a id="whose-comments-a-reviewer-reads"></a>**Whose comments a reviewer reads.** On a public repository anyone can comment
+  on a pull request, and a reviewer can read any file, so `pr_comments` and `pr_threads` leave out strangers' posts
+  (`reviewerMaySee` in `mcp/reviewerPosts.ts`, [ADR 0055](../decisions/0055-pr-reviewers-read-everything-but-strangers-comments.md)).
+  Shown are posts by the user and Sail, the PR's author, the People list (`otherAuthors`, for a task's PR too), accounts
+  with access to the repository (GitHub's author association: owner, member or collaborator) and bots. Each comment and
+  thread reply carries `trusted`, `bot` and `own` (`PostStanding` in `gitHost.ts`), read from the account and never from the text, since
+  anyone can copy Sail's mark. The run's machine reads GitHub with a login of its own, so Cortex sends the accounts it
+  posts under itself (`GitHost.ownAccounts`) with the People list, in `PrSlice.people`. The result says how many posts were left out,
+  never whose. In a thread only the hidden replies go, and a thread with nothing left goes too; one a stranger began
+  isn't marked as Sail's because Sail replied. Orchestrate's own `pr_comments`, `repo_issue`, the approval gate and Fix PRs read everything.
 - **The board slice** (`board: { tools, projectId, actor }`): the board's own tools, registered as `/mcp` registers
   them (`registerBoardTools`) behind a filter on their names, so their descriptions and, on a runner, the pass-through to Cortex
   (`guardRunnerTools`) are the same as on `/mcp`. Every write is recorded under the slice's actor (but `start_task_session`'s request, which is Sail's), whatever
@@ -3133,7 +3154,7 @@ each with what it needs from the provider and a default that is a tier or inheri
 | New sessions, terminal and T3 (`launch`)        | inherit  | nothing                                                                                                          |
 | Reviewer subagent (`reviewer`)                  | inherit  | nothing (it is a line in the brief)                                                                              |
 | Board reviewer (`boardReviewer`)                | standard | structured output, isolated read-only                                                                            |
-| PR review (`prReview`)                          | standard | structured output, untrusted lockdown, run tools                                                                 |
+| PR review (`prReview`)                          | standard | structured output, isolated read-only, run tools                                                                 |
 | Orchestrate (`orchestrate`)                     | standard | structured output, untrusted lockdown, run tools                                                                 |
 | Dream (`improve`)                               | deep     | structured output, untrusted lockdown, run tools                                                                 |
 | Custom agents on a task (`customTask`)          | inherit  | edit                                                                                                             |
@@ -3220,8 +3241,8 @@ how a session of Fix PRs' own runs, and a nudge into the task's live T3 thread k
   at once and the next builds on it, before the board's echo comes back.
 
 **Review PRs' reviewers.** Each reviewer's model is resolved for `prReview` on its own, so each needs a provider that
-returns structured output, takes the untrusted lockdown and serves run tools. Claude Code does; Codex does with its
-[note](#lockdown-notes); so does Antigravity, over ACP.
+returns structured output, runs isolated read-only and serves run tools. Claude Code, Codex and Antigravity (over ACP) all
+do.
 
 <a id="provider-settings"></a>**Provider settings.** `AppSettings.providers` (`ProviderSettings` in contracts) lists the added
 providers in the user's order, each with `enabled` and an optional `cliPath`. Settings → Providers (`ProvidersSection`) is a split card with

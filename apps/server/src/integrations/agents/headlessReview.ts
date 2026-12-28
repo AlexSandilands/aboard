@@ -9,7 +9,7 @@ import {
   requestLockdown,
 } from "@repo/contracts";
 import { z } from "zod";
-import { READ_ONLY_TOOLS, type RunAgent } from "./headlessAgent.ts";
+import { READ_ONLY_BUILTINS, READ_ONLY_DENIED, READ_ONLY_TOOLS, type RunAgent } from "./headlessAgent.ts";
 import { asHeadlessExecutor, type HeadlessExecutor } from "./headlessExecutor.ts";
 import { runStructured } from "./structuredRun.ts";
 
@@ -62,12 +62,12 @@ export function headlessArgs(
     "--allowedTools",
     ...READ_ONLY_TOOLS,
     "--disallowedTools",
-    "Edit",
-    "Write",
-    "NotebookEdit",
+    ...READ_ONLY_DENIED,
     ...(addDirs.length ? ["--add-dir", ...addDirs] : []),
     // No MCP servers: the user's config may register this board, and the reviewer must not record twice.
     "--strict-mcp-config",
+    "--tools",
+    READ_ONLY_BUILTINS,
     "--no-session-persistence",
   ];
 }

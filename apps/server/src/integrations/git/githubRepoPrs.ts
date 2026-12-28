@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { OpenPrListing, PostedComment, RepoPr } from "./gitHost.ts";
 import type { GithubApi, GithubAt } from "./githubApi.ts";
 import { COMPARE_FILE_LIMIT, compareCommits, repoPath } from "./githubCompare.ts";
-import { isBotOf, NO_OWN_LOGINS, type OwnLogins } from "./githubSnapshot.ts";
+import { hasRepoAccess, isBot, isBotOf, NO_OWN_LOGINS, type OwnLogins } from "./githubSnapshot.ts";
 
 // GitHub's side of Review PRs' other-people's-PRs source (docs/features/sail.md#other-peoples-prs): the open PRs of
 // a repository, one PR read in full (history, threads, checks), whether a push changed anything the author wrote, and
@@ -51,7 +51,7 @@ export const REPO_PR_QUERY = `query RepoPullRequest($owner: String!, $name: Stri
       reviews(last: 100) { nodes { databaseId author { __typename login } state body submittedAt commit { oid } } }
       comments(last: 100) { nodes { id databaseId url author { __typename login } body createdAt lastEditedAt } }
       reviewThreads(first: 100) { nodes { id isResolved viewerCanResolve
-        comments(first: 50) { nodes { databaseId author { __typename login } body createdAt path line } }
+        comments(first: 50) { nodes { databaseId authorAssociation author { __typename login } body createdAt path line } }
       } }
       timelineItems(last: 100, itemTypes: [REVIEW_DISMISSED_EVENT, CROSS_REFERENCED_EVENT]) { nodes {
         kind: __typename
@@ -157,6 +157,7 @@ export const RepoPrData = z.object({
           comments: nodes(
             z.object({
               databaseId: z.number().nullish(),
+              authorAssociation: z.string().nullish(),
               author: Login,
               body: z.string().nullish(),
               createdAt: z.string(),
@@ -355,6 +356,9 @@ export function mapRepoPr(
                 createdAt: c.createdAt,
                 path: c.path ?? null,
                 line: c.line ?? null,
+                trusted: hasRepoAccess(c.authorAssociation),
+                bot: isBot(c.author),
+                own: poster(c.author, c.body) === viewer || own.users.has(lower(c.author) ?? ""),
               },
             ]
           : [],

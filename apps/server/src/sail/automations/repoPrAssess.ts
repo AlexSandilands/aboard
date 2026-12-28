@@ -38,6 +38,14 @@ export function otherPrsSettings(config: Record<string, unknown>): OtherPrsSetti
   };
 }
 
+/**
+ * Whose comments a reviewer reads whatever access GitHub shows them to have (mcp/reviewerPosts.ts), for either kind of
+ * PR: the People list, and `own`, the accounts Sail's reviews are posted under.
+ */
+export const reviewerPeople = (config: Record<string, unknown>, own: readonly string[]): string[] => [
+  ...new Set([...parseLogins(config.otherAuthors), ...own]),
+];
+
 /** The hand-off Sail last posted since the latest resume: the comment to edit when the same reason holds again. */
 export interface LastHandoff {
   commentId: number;

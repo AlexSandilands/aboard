@@ -43,6 +43,15 @@ export const READ_ONLY_TOOLS = [
   "Bash(git rev-parse *)",
 ];
 
+/** The built-in tools a run held apart has at all, so a global allow rule of the user's (WebFetch, say) finds no tool. */
+export const READ_ONLY_BUILTINS = "Read,Grep,Glob,Bash";
+
+/**
+ * What every read-only agent is denied, whatever allows it: the edit tools, and git's `--output`, which makes `diff`,
+ * `log` and `show` write their result to any file. Matched as the command is written, so a guard rail like pushDenyRules.
+ */
+export const READ_ONLY_DENIED = ["Edit", "Write", "NotebookEdit", "Bash(git *--output*)"];
+
 /** What an agent with edit access may use without asking. `--permission-mode acceptEdits` covers file edits. */
 export const EDIT_TOOLS = [
   "Read",
@@ -98,7 +107,7 @@ export function pushDenyRules(defaultBranch: string | null): string[] {
  * What an agent that reads untrusted text may use, instead of the read-only list. The file tools reach only the working
  * directory (a bare `Read` reaches any file the user can). git is limited to three exact commands: `git diff`, `show`
  * and `log` take any path, so they read any file (a path outside the work tree makes `diff` compare files) and write
- * any file (`--output=`). The change itself comes from the board's run tools (a PR review's `pr_diff`).
+ * any file (`--output=`). What it works on comes from the board's run tools (Orchestrate's `pr_diff`).
  */
 const UNTRUSTED_TOOLS = [
   "Read(./**)",
@@ -144,8 +153,9 @@ export interface AgentArgsInput {
   outputSchemaPath?: string;
   /**
    * A read-only run held apart from the user's setup (the `readOnly` capability): none of their MCP servers, the
-   * checkout's settings or a CLI's own hosted tools; only the run tools, when it has them. For the user's own input
-   * (a task's diff, a settings question); `untrusted` locks down further. Read-only agents only.
+   * checkout's settings or a CLI's own hosted tools; only the run tools, when it has them. It may read any file and all
+   * of git's history. For input the user trusts (a task's diff, a PR review); `untrusted` locks down further.
+   * Read-only agents only.
    */
   isolated?: boolean;
   /** Nothing to resume: the CLI keeps no session (a reviewer's verdict, a settings answer). */
@@ -269,7 +279,7 @@ export function agentArgs(input: AgentArgsInput): string[] {
           ...(input.tools ?? []),
         ]),
     "--disallowedTools",
-    ...(readOnly ? ["Edit", "Write", "NotebookEdit"] : []),
+    ...(readOnly ? READ_ONLY_DENIED : []),
     ...pushDenyRules(input.defaultBranch),
     ...(input.deniedTools ?? []),
     // The user's other entries for a board: a rule naming the server alone takes away all of its tools.
@@ -279,26 +289,19 @@ export function agentArgs(input: AgentArgsInput): string[] {
     // anything or run hooks, for anyone who can push to it. The user's own settings stay (some set up the login), so
     // only the built-in tools it needs are available: a global allow rule for WebFetch or the like finds no tool.
     // With run tools, those are the only MCP servers it gets.
-    ...(lockedDown
+    ...(lockedDown || isolated
       ? [
           "--strict-mcp-config",
           ...(mcpConfigs.length > 0 ? ["--mcp-config", ...mcpConfigs] : []),
           "--setting-sources",
           "user",
           "--tools",
-          "Read,Grep,Glob,Bash",
+          READ_ONLY_BUILTINS,
         ]
-      : isolated
-        ? [
-            "--strict-mcp-config",
-            ...(mcpConfigs.length > 0 ? ["--mcp-config", ...mcpConfigs] : []),
-            "--setting-sources",
-            "user",
-          ]
-        : // Any other run keeps the user's servers and gets the run's on top.
-          mcpConfigs.length > 0
-          ? ["--mcp-config", ...mcpConfigs]
-          : []),
+      : // Any other run keeps the user's servers and gets the run's on top.
+        mcpConfigs.length > 0
+        ? ["--mcp-config", ...mcpConfigs]
+        : []),
     ...(input.budgetUsd === undefined ? [] : ["--max-budget-usd", String(input.budgetUsd)]),
     "--session-id",
     input.sessionId,

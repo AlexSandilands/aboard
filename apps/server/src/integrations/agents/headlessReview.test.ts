@@ -17,11 +17,13 @@ describe("headless review", () => {
     expect(args[args.indexOf("--permission-mode") + 1]).toBe("dontAsk");
     expect(args).not.toContain("--max-budget-usd");
     expect(args).toContain("Bash(git diff *)");
-    expect(args.slice(args.indexOf("--disallowedTools") + 1, args.indexOf("--disallowedTools") + 4)).toEqual([
+    expect(args.slice(args.indexOf("--disallowedTools") + 1, args.indexOf("--disallowedTools") + 5)).toEqual([
       "Edit",
       "Write",
       "NotebookEdit",
+      "Bash(git *--output*)",
     ]);
+    expect(args[args.indexOf("--tools") + 1]).toBe("Read,Grep,Glob,Bash");
     expect(JSON.parse(args[args.indexOf("--json-schema") + 1]!)).toMatchObject({ required: ["summary", "findings"] });
   });
 

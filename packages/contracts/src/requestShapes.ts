@@ -2,7 +2,7 @@ import type { AgentHarness } from "./providers/agentSessions.ts";
 import { type OperationId, type OperationNeed, runNeeds, type RunShape } from "./operations.ts";
 
 // Every request the board makes of a headless provider, as data: what each automation and integration asks (access,
-// untrusted text, an output schema, run tools, tools of its own). The call sites name their entry, the runner checks a
+// lockdown, an output schema, run tools, tools of its own). The call sites name their entry, the runner checks a
 // request against it, and requestShapes.test.ts proves each offered provider alone runs every one, or the pair is on
 // NOT_YET with the task that removes it (AGENTS.md, "No provider gaps"; ADR 0022).
 // See docs/features/sail.md#the-proof-that-each-provider-runs-everything.
@@ -28,12 +28,12 @@ export const REQUEST_SHAPES = {
   prReview: {
     operation: "prReview",
     where: "Review PRs (sail/automations/reviewPrs.ts)",
-    shape: { access: "read-only", untrusted: true, runTools: true, outputSchema: true },
+    shape: { access: "read-only", isolated: true, runTools: true, outputSchema: true },
   },
   repoPrReview: {
     operation: "prReview",
     where: "Review a repository's PRs (sail/automations/repoPrs.ts)",
-    shape: { access: "read-only", untrusted: true, runTools: true, outputSchema: true },
+    shape: { access: "read-only", isolated: true, runTools: true, outputSchema: true },
   },
   orchestrate: {
     operation: "orchestrate",

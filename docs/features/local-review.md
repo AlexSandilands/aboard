@@ -208,7 +208,8 @@ and an isolated read-only run, not the untrusted lockdown.
 
 - **Read-only:** `--permission-mode dontAsk` with `--allowedTools` limited to Read, Grep, Glob and read-only
   git (`git diff`, `log`, `show`, `status`, `merge-base`, `rev-parse`). Edit, Write and NotebookEdit are
-  disallowed outright.
+  disallowed outright, and so is git's `--output`, which writes a file. `--tools Read,Grep,Glob,Bash` keeps an allow rule
+  of the user's (WebFetch, say) from finding a tool.
 - **No MCP servers** (`--strict-mcp-config`). Your global config may register this board, and the reviewer
   must not record the round itself as well. The task's text is included in the prompt instead.
 - **Screenshots:** when the task has images attached (the screen capture of a UI change, see

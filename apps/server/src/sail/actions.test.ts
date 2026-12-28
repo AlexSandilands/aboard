@@ -1661,7 +1661,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       await expect(readFile(schemaPath, "utf8")).rejects.toThrow("ENOENT");
     });
 
-    it("runs a PR review on Codex alone with nothing chosen, with its note in the run's detail", async () => {
+    it("runs a PR review on Codex alone with nothing chosen, with no note about its reads", async () => {
       const { h, jobs, start, patches } = setup({
         agent: async () =>
           [
@@ -1673,15 +1673,21 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
       h.services.settings.update({ providers: [{ id: "codex", enabled: true }] });
       await start({
         options: { runner: "headless" },
+        operation: "prReview",
+        shape: "prReview",
         access: "read-only",
-        untrustedInput: true,
+        isolated: true,
+        runTools: { pr: { host: "github.com", repo: "acme/app", number: 7 } },
         outputSchema: { type: "object", properties: {} },
       });
       expect(jobs[0]!.command).toBe("codex");
-      expect(patches.some((p) => p.detail?.includes("Codex can't confine its file reads"))).toBe(true);
+      expect(jobs[0]!.args).toEqual(
+        expect.arrayContaining(["--sandbox", "read-only", "--ignore-user-config", "--ignore-rules"]),
+      );
+      expect(patches.some((p) => p.detail?.includes("Codex can't confine its file reads"))).toBe(false);
     });
 
-    it("runs a PR review on a Codex model typed for it, with the note in the run's detail", async () => {
+    it("runs a locked-down run on a Codex model typed for it, with the note in the run's detail", async () => {
       const { h, task, jobs, start, patches } = setup({
         agent: async () =>
           [

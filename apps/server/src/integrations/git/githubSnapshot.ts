@@ -159,6 +159,10 @@ const CAN_MERGE = new Set(["ADMIN", "MAINTAIN", "WRITE"]);
 /** Authors whose reviews the fix automation acts on: people the repository gave access, not anyone who can comment. */
 const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
+/** Whether GitHub's author association (REST's or GraphQL's) says the author has access to the repository. */
+export const hasRepoAccess = (association: string | null | undefined): boolean =>
+  TRUSTED.has(association?.toUpperCase() ?? "");
+
 const REVIEW_STATES: Record<string, PrReviewInfo["state"]> = {
   APPROVED: "approved",
   CHANGES_REQUESTED: "changes_requested",
@@ -177,15 +181,18 @@ export interface OwnLogins {
 }
 export const NO_OWN_LOGINS: OwnLogins = { users: new Set(), bots: new Set() };
 
-/** Whether one of `bots` (normalized logins) wrote it. */
-export function isBotOf(
-  author: { __typename?: string | null | undefined; login: string } | null | undefined,
-  bots: ReadonlySet<string>,
-): boolean {
+type GraphqlAuthor = { __typename?: string | null | undefined; login: string } | null | undefined;
+
+/** Whether a bot wrote it, by the account's type: a person can have a bot's name. */
+export function isBot(author: GraphqlAuthor): boolean {
   if (!author) return false;
-  const { __typename: type, login } = author;
-  return type === "Bot" && bots.has(normalizeLogin(login));
+  const { __typename: type } = author;
+  return type === "Bot";
 }
+
+/** Whether one of `bots` (normalized logins) wrote it. */
+export const isBotOf = (author: GraphqlAuthor, bots: ReadonlySet<string>): boolean =>
+  author != null && isBot(author) && bots.has(normalizeLogin(author.login));
 
 /** Whether the signed-in account wrote it, or one of `own`. */
 const isOwn = (
@@ -210,7 +217,7 @@ function mapReviews(
         state,
         submittedAt: node.submittedAt ?? null,
         own: isOwn(node, own),
-        trusted: TRUSTED.has(node.authorAssociation?.toUpperCase() ?? ""),
+        trusted: hasRepoAccess(node.authorAssociation),
         hasBody: (node.body ?? "").trim() !== "",
         marked: isSailMarked(node.body),
         commitOid: node.commit?.oid ?? null,
@@ -232,7 +239,7 @@ function mapConversationComments(
             author: c.author?.login ?? null,
             createdAt: c.createdAt,
             own: isOwn(c, own),
-            trusted: TRUSTED.has(c.authorAssociation?.toUpperCase() ?? ""),
+            trusted: hasRepoAccess(c.authorAssociation),
             marked: isSailMarked(c.body),
           },
         ]
@@ -268,7 +275,7 @@ function mapReviewComments(threads: z.infer<typeof GraphqlPr>["reviewThreads"], 
               createdAt: c.createdAt,
               reviewId: c.pullRequestReview?.databaseId ?? null,
               own: isOwn(c, own),
-              trusted: TRUSTED.has(c.authorAssociation?.toUpperCase() ?? ""),
+              trusted: hasRepoAccess(c.authorAssociation),
             },
           ]
         : [],
@@ -292,7 +299,7 @@ export function mapReviewThreads(
         ownLast: isOwn(newest, own),
         lastReviewId: newest?.pullRequestReview?.databaseId ?? null,
         lastAuthor: newest ? (newest.author?.login ?? "") : null,
-        lastTrusted: TRUSTED.has(newest?.authorAssociation?.toUpperCase() ?? ""),
+        lastTrusted: hasRepoAccess(newest?.authorAssociation),
       },
     ];
   });
