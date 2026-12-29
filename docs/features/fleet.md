@@ -1249,7 +1249,10 @@ While a machine holds a task, Cortex still has the task and does everything to i
   (`agentSessions.statusOf`, `t3.threadStatus`), and stores each on its link. Two harnesses' sessions with one id are asked
   about in separate requests, as an older runner answers with the id alone, and a thread's status goes only to a link that
   names the runner's T3 Code environment, where the runner says which it is. When the machine can't say, nothing is judged
-  that pass; when only its T3 Code can't, no task with a thread there is.
+  that pass; when only its T3 Code can't, no task with a thread there is. An epic's own sessions and threads are asked about
+  too, by the machine their links name (`links.ofEpicsOn`), as no machine holds an epic; an archived one's only until they
+  read quiet. Once a machine is removed or replaced by a new install, nothing reads the old install's links again, so those of
+  epics and held tasks that said an agent works become `unknown`, or `idle` for a thread (`holds.forgetInstall`).
 - **Archiving, deleting and moving it** to another project happen at once, as for any task. An archived task is let
   go like a finished one ([below](#handing-a-finished-task-back)).
 

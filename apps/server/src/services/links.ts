@@ -586,6 +586,8 @@ export function createLinksService(
     agentsOnMachines: () =>
       repos.links.agentsOnMachines().map((row) => ({ machineId: row.machine_id, link: toLink(row) })),
 
+    ofEpicsOn: (instanceId) => repos.links.ofEpicsOn(instanceId).map(toLink),
+
     unreadAgents: () => repos.links.unreadAgents().map(toLink),
 
     foundOn(linkId, { was, machine, snapshot, readAt }) {

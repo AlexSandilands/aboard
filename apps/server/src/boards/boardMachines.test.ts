@@ -625,6 +625,17 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
       return other.services.tasks.setRunOn(made.id, only(fresh.machine.id), "user");
     });
 
+    // Sessions on the old install, of an epic and of the task held there.
+    const epic = asOwner(() => other.services.tasks.createEpic({ projectId: project.id, title: "Epic" }, [], "user"));
+    const sessions = [epic.id, task.id].map((id, i) => {
+      const at = { id: old.machine.instanceId, name: "engine" };
+      const sessionId = `6f0c1d2e-3a4b-4c5d-8e9f-0a1b2c3d4e5${i}`;
+      const agentSession = { harness: "claude-code" as const, sessionId, cwd: "/w", machine: at };
+      const link = other.services.links.add(id, { agentSession }, "claude");
+      other.services.links.setSnapshot(link.id, { status: "busy", inApp: false });
+      return link.id;
+    });
+
     // An archived board hears of it once it is opened again.
     const shelf = (await server.boards!.create({ name: "Shelf", color: 4 })).id;
     const shelved = boardCtx(server, shelf).services.projects.create({
@@ -654,6 +665,8 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
       [old.machine.id, instanceId],
       [spare.id, spare.instanceId],
     ]);
+    // Nothing reads those sessions again, so none is left saying that it works.
+    for (const id of sessions) expect(other.services.links.get(id)).toMatchObject({ snapshot: { status: "unknown" } });
     expect(other.services.projects.get(errands.id).runOn).toBe(machineListValue("except", [old.machine.id]));
     expect(other.services.tasks.summary(listed.id)).toMatchObject({
       runOn: only(old.machine.id),

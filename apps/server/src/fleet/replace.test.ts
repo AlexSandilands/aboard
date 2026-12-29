@@ -299,6 +299,25 @@ describe("replacing a machine", () => {
     expect(t.services.devices.active(t.devices.engine)).toBe(false);
   });
 
+  it("no longer says that a session on the old install works", async () => {
+    const t = await setup();
+    const { task } = await t.startOnEngine("Ship it");
+    const epic = asOwner(() =>
+      t.services.tasks.createEpic({ projectId: task.projectId, title: "Checkout" }, [], "user"),
+    );
+    const links = [task, epic].map(({ id }, i) => {
+      const sessionId = `6f0c1d2e-3a4b-4c5d-8e9f-0a1b2c3d4e5${i}`;
+      const machine = { id: t.machine.instanceId, name: "engine" };
+      const agentSession = { harness: "claude-code" as const, sessionId, cwd: "/w", machine };
+      const link = t.services.links.add(id, { agentSession }, "claude");
+      t.services.links.setSnapshot(link.id, { status: "busy", inApp: false });
+      return link.id;
+    });
+    await t.wipe();
+    await t.replace();
+    for (const id of links) expect(t.services.links.get(id)).toMatchObject({ snapshot: { status: "unknown" } });
+  });
+
   it("ends the old install's runs, and reads the new one's log from where it was", async () => {
     const t = await setup();
     const { task } = await t.startOnEngine("Ship it");
