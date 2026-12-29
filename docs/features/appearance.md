@@ -133,12 +133,13 @@ copied from T3 Code, the board's own with skies of their own (Bridge's midnight 
 sun setting through a crimson glow, Tide's dusk harbour), a step deeper in dark mode. T3 Chat's night art, pink
 sidebar divider and finer grain tile went with its card.
 
-The sidebar banners themselves are in `components/stage/` (`STAGE_BANNERS`). `SidebarStageBackdrop` draws one
-96 px high behind the brand row and the search field, and the `sidebar-stage-backdrop` utility fades it into the
-sidebar by the bottom of the search field, sooner in a light theme so the search text stays readable. **Firefly** (`FireflyArt.tsx`) is the
-board's own: a cartoon firefly with a glowing tail crossing a navy starry sky, its dotted flight loop behind it. It is
-still art with fixed colours (it doesn't follow the theme), the bug ends by x 208 so it stays whole at the narrowest
-sidebar, and the stars are a 300-unit tile so a wider sidebar shows more sky. It is in the daily rotation.
+The sidebar banners themselves are in `components/stage/` (`STAGE_BANNERS`). `SidebarStageBackdrop` draws one 96 px
+high behind the brand row and the search field, and the `sidebar-stage-backdrop` utility fades it into the sidebar by
+the bottom of the search field, sooner in a light theme so the search text stays readable. **Firefly**
+(`FireflyArt.tsx`) is the board's own: a cartoon firefly with a glowing tail crossing a navy starry sky, its dotted
+flight loop behind it. It is still art with fixed colours (it doesn't follow the theme), the bug ends by x 208 so it
+stays whole at the narrowest sidebar, and the stars are a 300-unit tile so a wider sidebar shows more sky. It is in
+the daily rotation.
 
 Storage events on any of the keys re-apply, so other tabs follow. The OS appearance is watched for System.
 
