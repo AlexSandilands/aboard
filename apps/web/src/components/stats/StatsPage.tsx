@@ -256,7 +256,7 @@ function StatsBody({
   const hashDone = useRef(false);
   useEffect(() => {
     if (hashDone.current || !charted) return;
-    const id = decodeURIComponent(window.location.hash.slice(1));
+    const id = hashId();
     const section = statsSectionOf(id);
     if (!section) {
       hashDone.current = true;
@@ -379,12 +379,16 @@ const RUN_STATUSES = [
   ["in_progress", "In progress", SERIES_COLORS.info, ["queued", "running"]],
 ] as const;
 
+/** The section or card id in the URL hash, if any. */
+const hashId = (): string => decodeURIComponent(window.location.hash.slice(1));
+
 /**
  * False until the component has been painted once. The page draws its first section alone, so its charts show without
- * waiting for the others, which are below the fold.
+ * waiting for the others, which are below the fold. Opened on a link to a section or card it is true at once: the jump
+ * there needs the page's full height, or a card low in the first section stops short of the top.
  */
 function useAfterFirstPaint(): boolean {
-  const [painted, setPainted] = useState(false);
+  const [painted, setPainted] = useState(() => statsSectionOf(hashId()) !== null);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     // A frame's callback runs before its paint, and a timer set there after it.

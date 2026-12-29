@@ -314,8 +314,10 @@ The first chart should be on screen within half a second of the click, however s
 
 - The request starts as the page is opened (`loadStats`, in the route's loader), not once the window has rendered.
 - The page draws its first section alone, and the ones below it just after that is painted (`useAfterFirstPaint`).
-- The server reads friction counted by SQLite (`logbook.frictionBetween`), not every Logbook entry of the period, and
-  looks up each model's price once per read.
+  Opened on a link to a section or card, it draws them all at once, as the jump needs the page's full height.
+- SQLite picks the friction events and their kind (`logbook.frictionBetween`), so the server no longer reads every
+  Logbook entry of the period to find them; `weekly` still counts them, a row each.
+- Each model's price is looked up once per read.
 
 To measure it, run `pnpm sandbox --prod --bundle --seed large-stats`: a year of use with 512 tasks, 62,000 Logbook
 entries, 8,000 Sail runs and 11,000 usage rows (`dev/statsLargeSeed.ts`). On that data the first chart took 443 ms before
