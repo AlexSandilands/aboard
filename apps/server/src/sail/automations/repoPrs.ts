@@ -124,6 +124,7 @@ export const OTHER_PRS_ADVANCED_FIELDS: SailField[] = [
     label: "Sensitive paths",
     kind: "text",
     multiline: true,
+    code: true,
     help: "PRs that change one of these always wait for your approval.",
     info: "Comma separated: a name ending in / is a folder, a name with no / matches in any folder (*.lock), and * and ** are wildcards.",
   },
