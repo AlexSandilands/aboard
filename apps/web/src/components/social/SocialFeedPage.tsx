@@ -2,7 +2,8 @@ import { taskLabel } from "@repo/contracts";
 import type { SocialPost } from "@repo/contracts";
 import { useMemo } from "react";
 import { useOpenTask } from "~/components/board/boardNavigation";
-import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
+import { SidebarSizeButton } from "~/components/sidebar/SidebarSizeButton";
+import { useSidebar } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { useSocialFeed } from "~/state/queries";
@@ -20,7 +21,7 @@ export function SocialFeedPage() {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="drag-region flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2 ps-(--workspace-gutter-start) pe-(--workspace-gutter-end) wco:pe-(--workspace-native-controls-inset)">
-        {isMobile || !open ? <SidebarTrigger variant="ghost-muted" size="icon-sm" aria-label="Toggle sidebar" /> : null}
+        {isMobile || !open ? <SidebarSizeButton /> : null}
         <h1 className="truncate text-sm font-medium">Social network</h1>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">

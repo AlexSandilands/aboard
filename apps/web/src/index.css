@@ -866,6 +866,56 @@ html:active-view-transition-type(sidebar-open, sidebar-close)::view-transition-o
   opacity: 0;
 }
 
+/* Between full and the rail the sidebar stays in place, so its group doesn't move. The full one slides over the edge, up
+   to the rail's width, with its right edge in step with the board; the rail fades in or out on top of it. */
+html:active-view-transition-type(sidebar-rail) {
+  &::view-transition-old(app-sidebar),
+  &::view-transition-new(app-sidebar) {
+    inline-size: auto;
+    mix-blend-mode: normal;
+  }
+}
+
+html:active-view-transition-type(sidebar-rail):active-view-transition-type(sidebar-open) {
+  &::view-transition-new(app-sidebar) {
+    animation: sidebar-from-rail var(--slide-duration) var(--slide-easing) both;
+  }
+
+  &::view-transition-old(app-sidebar) {
+    z-index: 1;
+    animation: sidebar-rail-fade calc(var(--slide-duration) / 3) linear reverse both;
+  }
+}
+
+html:active-view-transition-type(sidebar-rail):active-view-transition-type(sidebar-close) {
+  &::view-transition-old(app-sidebar) {
+    animation: sidebar-to-rail var(--slide-duration) var(--slide-easing) both;
+  }
+
+  &::view-transition-new(app-sidebar) {
+    animation: sidebar-rail-fade calc(var(--slide-duration) / 3) linear both;
+  }
+}
+
+/* 3rem is the rail's width (SIDEBAR_WIDTH_ICON). */
+@keyframes sidebar-from-rail {
+  from {
+    transform: translateX(calc(-100% + 3rem));
+  }
+}
+
+@keyframes sidebar-to-rail {
+  to {
+    transform: translateX(calc(-100% + 3rem));
+  }
+}
+
+@keyframes sidebar-rail-fade {
+  from {
+    opacity: 0;
+  }
+}
+
 @keyframes panel-slide-in {
   from {
     transform: translateX(100%);

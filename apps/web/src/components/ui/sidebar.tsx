@@ -2,10 +2,10 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
-import { PanelLeftCloseIcon, PanelLeftIcon } from "lucide-react";
+import { PanelLeftCloseIcon, PanelLeftIcon, PanelLeftOpenIcon } from "lucide-react";
 import * as React from "react";
 import { flushSync } from "react-dom";
-import { sidebarSnapshotMotion, startSidebarTransition } from "~/lib/boardMotion";
+import { type SidebarMotion, sidebarSnapshotMotion, startSidebarTransition } from "~/lib/boardMotion";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
 import { Input, type InputProps } from "~/components/ui/input";
@@ -14,10 +14,21 @@ import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "~/
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useResizeDrag } from "~/hooks/useResizeDrag";
 import { useIsMobile } from "~/hooks/useMediaQuery";
-import { finishSlides, slideDuration, slideOffset, slidesOn, startSlide } from "~/lib/slide";
+import { finishSlides, slideDuration, slideOffset, slidesOn, startReveal, startSlide } from "~/lib/slide";
 import { gapStartWidth, slideStartOffset } from "~/lib/slide.logic";
 import { readStoredNumber, writeStoredNumber } from "~/lib/storage";
-import { resolveSidebarState, type ResponsiveSidebarState } from "./sidebarState";
+import {
+  DEFAULT_SIDEBAR_SIZING,
+  RAIL_WIDTH,
+  resolveSidebarState,
+  type ResponsiveSidebarState,
+  type SidebarSize,
+  type SidebarSizing,
+  sizeAtWidth,
+  toggleHidden,
+  toggleSize,
+  withSize,
+} from "./sidebarState";
 
 const SIDEBAR_WIDTH = "16rem";
 const SIDEBAR_WIDTH_MOBILE = "calc(100vw - var(--spacing(3)))";
@@ -26,14 +37,29 @@ const SIDEBAR_RESIZE_DEFAULT_MIN_WIDTH = 208;
 
 type SidebarContextProps = {
   state: ResponsiveSidebarState;
+  size: SidebarSize;
+  /** Whether it shows at all on a computer, in full or as the rail. */
   open: boolean;
-  setOpen: (open: boolean) => void;
+  /** The sidebar draws its rail: at that size, or hidden and coming back at it. Never on a phone. */
+  rail: boolean;
+  /** Whether it has a rail to shrink to. */
+  hasRail: boolean;
+  setSize: (size: SidebarSize) => void;
+  /** Changes the size under a drag of the edge: at once, without motion. `shown` is what a hidden one comes back as. */
+  snapTo: (size: SidebarSize, shown?: SidebarSizing["shown"]) => void;
+  /** Set while the edge is dragged; the button and the shortcuts then do nothing. */
+  draggingRef: React.RefObject<boolean>;
+  /** The last size came from a drag, so nothing slides to it. */
+  snappedRef: React.RefObject<boolean>;
   openMobile: boolean;
   mobileSheetMounted: boolean;
   setMobileSheetElement: (element: HTMLDivElement | null) => void;
   setOpenMobile: (open: boolean) => void;
   isMobile: boolean;
+  /** Between full and the rail; from hidden, back to what it was. On a phone, the sheet. */
   toggleSidebar: () => void;
+  /** Hides it, or brings it back. */
+  toggleSidebarHidden: () => void;
 };
 
 type SidebarResizableOptions = {
@@ -83,62 +109,81 @@ function useSidebar() {
   return context;
 }
 
-function useSidebarVisibility() {
-  const { isMobile, open, openMobile } = useSidebar();
-  return isMobile ? openMobile : open;
-}
-
 /**
  * Slides the sidebar in or out with the main area making room at the same time (see `lib/slide.ts`): the gap beside
- * it is the room, the container the mover. The container keeps its width, so its contents never re-wrap. Only the
- * offcanvas sidebar slides; the others change at once.
+ * it is the room, the container the mover. The container keeps its width, so its contents never re-wrap. Between full
+ * and the rail it stays where it is and its right edge moves, over contents already laid out at their new width.
  */
-function useSidebarSlide(
-  sidebarRef: React.RefObject<HTMLElement | null>,
-  side: "left" | "right",
-  collapsible: "offcanvas" | "icon" | "none",
-) {
-  const { open } = useSidebar();
-  const previousOpen = React.useRef(open);
+function useSidebarSlide(sidebarRef: React.RefObject<HTMLElement | null>, side: "left" | "right") {
+  const { size, snappedRef } = useSidebar();
+  const previousSize = React.useRef(size);
   React.useLayoutEffect(() => {
-    if (previousOpen.current === open) return;
-    previousOpen.current = open;
+    const previous = previousSize.current;
+    if (previous === size) return;
+    previousSize.current = size;
+    if (snappedRef.current) return;
     const sidebar = sidebarRef.current;
-    // Over the board with snapshot motion, a View Transition moves the sidebar and the board (setOpen, index.css).
+    // Over the board with snapshot motion, a View Transition moves the sidebar and the board (setSize, index.css).
     const duration = sidebarSnapshotMotion() ? 0 : slideDuration();
-    if (!sidebar || duration === 0 || collapsible !== "offcanvas") return;
+    if (!sidebar || duration === 0) return;
     const container = sidebar.querySelector<HTMLElement>("[data-slot='sidebar-container']");
+    const inner = sidebar.querySelector<HTMLElement>("[data-slot='sidebar-inner']");
     const gap = sidebar.querySelector<HTMLElement>("[data-slot='sidebar-gap']");
-    if (!container || !gap) return;
+    if (!container || !inner || !gap) return;
+    const sliding = slidesOn(container, gap).length > 0;
+    if (size !== "hidden" && previous !== "hidden") {
+      // The classes have already given it its new width, unless a slide still holds the old one.
+      const from = sliding ? gap.getBoundingClientRect().width : widthOf(container, previous);
+      startReveal({ box: container, content: inner, room: gap, from, to: widthOf(container, size), duration });
+      return;
+    }
+    const opening = size !== "hidden";
     // The container's class has already moved it to its new place; the slide starts it from where it was.
-    const current = slidesOn(container, gap).length > 0 ? slideOffset(container) : 0;
+    const current = sliding ? slideOffset(container) : 0;
     const width = container.offsetWidth;
-    const from = slideStartOffset({ current, width, opening: open, side });
+    const from = slideStartOffset({ current, width, opening, side });
     startSlide({
       mover: container,
       room: gap,
       from,
       to: 0,
-      roomFrom: gapStartWidth({ from, width, opening: open }),
-      roomTo: open ? width : 0,
+      roomFrom: gapStartWidth({ from, width, opening }),
+      roomTo: opening ? width : 0,
       width,
       duration,
     });
-  }, [open, side, collapsible, sidebarRef]);
+  }, [size, side, snappedRef, sidebarRef]);
+}
+
+/** The width the sidebar has at a size, whatever it is drawn at now. */
+function widthOf(container: HTMLElement, size: "full" | "rail"): number {
+  if (size === "rail") return RAIL_WIDTH;
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:absolute;visibility:hidden;width:var(--sidebar-width)";
+  container.append(probe);
+  const width = probe.offsetWidth;
+  probe.remove();
+  return width;
+}
+
+function sidebarMotion(from: SidebarSize, to: SidebarSize): SidebarMotion {
+  if (from !== "hidden" && to !== "hidden") return to === "full" ? "from-rail" : "to-rail";
+  return to === "hidden" ? "close" : "open";
 }
 
 function SidebarProvider({
-  defaultOpen = true,
-  open: openProp,
-  onOpenChange: setOpenProp,
+  sizing: sizingProp,
+  onSizingChange,
+  hasRail = false,
   className,
   style,
   children,
   ...props
 }: React.ComponentProps<"div"> & {
-  defaultOpen?: boolean;
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
+  /** The size, for a caller that keeps it. */
+  sizing?: SidebarSizing;
+  onSizingChange?: (sizing: SidebarSizing) => void;
+  hasRail?: boolean;
 }) {
   const isMobile = useIsMobile();
   const [openMobile, setOpenMobile] = React.useState(false);
@@ -147,55 +192,86 @@ function SidebarProvider({
     setMobileSheetMounted(element !== null);
   }, []);
 
-  // This is the internal state of the sidebar.
-  // We use openProp and setOpenProp for control from outside the component.
-  const [_open, _setOpen] = React.useState(defaultOpen);
-  const open = openProp ?? _open;
+  const [ownSizing, setOwnSizing] = React.useState(DEFAULT_SIDEBAR_SIZING);
+  const sizing = sizingProp ?? ownSizing;
+  const { size, shown } = sizing;
+  const draggingRef = React.useRef(false);
+  const snappedRef = React.useRef(false);
+  const apply = onSizingChange ?? setOwnSizing;
   // With snapshot motion the change applies only once the transition has captured the old state, a frame or more
-  // later: a second toggle before then starts from the state the first one asked for, not the stale `open`.
-  const pendingOpen = React.useRef<boolean | null>(null);
-  const setOpen = React.useCallback(
-    (value: boolean | ((value: boolean) => boolean)) => {
-      const current = pendingOpen.current ?? open;
-      const openState = typeof value === "function" ? value(current) : value;
-      const apply = () => {
+  // later: a second toggle before then starts from the state the first one asked for, not the stale `sizing`.
+  const pending = React.useRef<SidebarSizing | null>(null);
+  const change = React.useCallback(
+    (update: (current: SidebarSizing) => SidebarSizing) => {
+      if (draggingRef.current) return;
+      const current = pending.current ?? sizing;
+      const next = update(current);
+      if (next.size === current.size) return;
+      pending.current = next;
+      const commit = () => {
         // A skipped transition still applies its change first; it must not clear the newer request.
-        if (pendingOpen.current === openState) pendingOpen.current = null;
-        if (setOpenProp) {
-          setOpenProp(openState);
-        } else {
-          _setOpen(openState);
-        }
+        if (pending.current === next) pending.current = null;
+        snappedRef.current = false;
+        apply(next);
       };
-      if (openState === current) return;
-      pendingOpen.current = openState;
-      if (!startSidebarTransition(openState, () => flushSync(apply))) apply();
+      if (!startSidebarTransition(sidebarMotion(current.size, next.size), () => flushSync(commit))) commit();
     },
-    [setOpenProp, open],
+    [apply, sizing],
   );
-
-  // Helper to toggle the sidebar.
+  const setSize = React.useCallback((to: SidebarSize) => change((current) => withSize(current, to)), [change]);
+  const snapTo = React.useCallback(
+    (to: SidebarSize, back?: SidebarSizing["shown"]) => {
+      snappedRef.current = true;
+      apply({ ...withSize(sizing, to), ...(back ? { shown: back } : {}) });
+    },
+    [apply, sizing],
+  );
   const toggleSidebar = React.useCallback(() => {
-    return isMobile ? setOpenMobile((value) => !value) : setOpen((value) => !value);
-  }, [isMobile, setOpen]);
+    if (isMobile) setOpenMobile((value) => !value);
+    else change((current) => toggleSize(current, hasRail));
+  }, [isMobile, change, hasRail]);
+  const toggleSidebarHidden = React.useCallback(() => {
+    if (isMobile) setOpenMobile((value) => !value);
+    else change(toggleHidden);
+  }, [isMobile, change]);
 
   // We add a state so that we can do data-state="expanded" or "collapsed".
   // This makes it easier to style the sidebar with Tailwind classes.
-  const state = resolveSidebarState({ isMobile, open, openMobile });
+  const state = resolveSidebarState({ isMobile, size, openMobile });
 
   const contextValue = React.useMemo<SidebarContextProps>(
     () => ({
       isMobile,
-      open,
+      size,
+      open: size !== "hidden",
+      rail: !isMobile && shown === "rail",
+      hasRail,
+      setSize,
+      snapTo,
+      draggingRef,
+      snappedRef,
       openMobile,
       mobileSheetMounted,
       setMobileSheetElement,
-      setOpen,
       setOpenMobile,
       state,
       toggleSidebar,
+      toggleSidebarHidden,
     }),
-    [state, open, setOpen, isMobile, openMobile, mobileSheetMounted, setMobileSheetElement, toggleSidebar],
+    [
+      state,
+      size,
+      shown,
+      hasRail,
+      setSize,
+      snapTo,
+      isMobile,
+      openMobile,
+      mobileSheetMounted,
+      setMobileSheetElement,
+      toggleSidebar,
+      toggleSidebarHidden,
+    ],
   );
 
   return (
@@ -231,12 +307,13 @@ function Sidebar({
 }: React.ComponentProps<"div"> & {
   side?: "left" | "right";
   variant?: "sidebar" | "floating" | "inset";
-  collapsible?: "offcanvas" | "icon" | "none";
+  /** "none" stays as it is; otherwise the provider's size rules. */
+  collapsible?: "offcanvas" | "none";
   resizable?: boolean | SidebarResizableOptions;
 }) {
-  const { isMobile, state, openMobile, setOpenMobile, setMobileSheetElement } = useSidebar();
+  const { isMobile, state, size, rail, openMobile, setOpenMobile, setMobileSheetElement } = useSidebar();
   const sidebarRef = React.useRef<HTMLDivElement>(null);
-  useSidebarSlide(sidebarRef, side, collapsible);
+  useSidebarSlide(sidebarRef, side);
   const resolvedResizable = React.useMemo<SidebarResolvedResizableOptions | null>(() => {
     if (isMobile || collapsible === "none" || !resizable) {
       return null;
@@ -312,7 +389,9 @@ function Sidebar({
       <div
         className="group peer hidden text-sidebar-foreground md:block"
         ref={sidebarRef}
-        data-collapsible={state === "collapsed" ? collapsible : ""}
+        data-collapsible={{ full: "", rail: "icon", hidden: "offcanvas" }[size]}
+        // Also while hidden, so it keeps its width as it slides away and back.
+        data-rail={rail || undefined}
         data-side={side}
         data-slot="sidebar"
         data-state={state}
@@ -333,7 +412,7 @@ function Sidebar({
         />
         <div
           className={cn(
-            "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) md:flex",
+            "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) group-data-rail:w-(--sidebar-width-icon) md:flex",
             // Moves with a translate, so its contents keep their full width; useSidebarSlide animates the move.
             side === "left"
               ? "left-0 group-data-[collapsible=offcanvas]:-translate-x-full"
@@ -361,15 +440,16 @@ function Sidebar({
 }
 
 function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<typeof Button>) {
-  const { toggleSidebar } = useSidebar();
-  const isOpen = useSidebarVisibility();
+  const { toggleSidebar, state, rail, open } = useSidebar();
+  const expanded = state === "expanded";
+  const Icon = expanded ? PanelLeftCloseIcon : rail && open ? PanelLeftOpenIcon : PanelLeftIcon;
 
   return (
     <Button
       className={className}
       data-sidebar="trigger"
       data-slot="sidebar-trigger"
-      aria-pressed={isOpen}
+      aria-pressed={expanded}
       onClick={(event) => {
         onClick?.(event);
         toggleSidebar();
@@ -378,7 +458,7 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
       variant="ghost"
       {...props}
     >
-      {isOpen ? <PanelLeftCloseIcon className="size-4" /> : <PanelLeftIcon className="size-4" />}
+      <Icon className="size-4" />
       <span className="sr-only">Toggle Sidebar</span>
     </Button>
   );
@@ -398,7 +478,8 @@ function SidebarRail({
   onPointerUp,
   ...props
 }: React.ComponentProps<"button">) {
-  const { open, toggleSidebar } = useSidebar();
+  const { size, open, rail: isRail, hasRail, toggleSidebar, snapTo, draggingRef } = useSidebar();
+  const latestSnapTo = React.useRef(snapTo);
   const sidebarInstance = React.use(SidebarInstanceContext);
   const railRef = React.useRef<HTMLButtonElement | null>(null);
   const suppressClickRef = React.useRef(false);
@@ -406,7 +487,11 @@ function SidebarRail({
   const latestResizable = React.useRef(resolvedResizable);
   const canResize = resolvedResizable !== null && open;
   const railLabel = canResize ? "Resize Sidebar" : "Toggle Sidebar";
-  const railTitle = canResize ? "Drag to resize sidebar" : "Toggle Sidebar";
+  const railTitle = canResize
+    ? size === "rail"
+      ? "Drag or click to widen the sidebar"
+      : "Drag to resize sidebar"
+    : "Toggle Sidebar";
   const resize = useResizeDrag<HTMLButtonElement>((event) => {
     if (!resolvedResizable || !open) return null;
     const rail = event.currentTarget;
@@ -416,20 +501,24 @@ function SidebarRail({
     if (!wrapper || !sidebarRoot || !sidebarContainer) return null;
 
     const side = sidebarInstance?.side ?? "left";
-    let width = clampSidebarWidth(sidebarContainer.getBoundingClientRect().width, resolvedResizable);
+    let dragSize = size;
+    const shownBefore = isRail ? "rail" : "full";
+    // A slide still running would hold the gap's width against the drag.
+    finishSlides();
+    let width = sidebarContainer.getBoundingClientRect().width;
+    if (size === "full") width = clampSidebarWidth(width, resolvedResizable);
+    suppressClickRef.current = false;
+    draggingRef.current = true;
     // Drag frames write width to the gap and container only. Changing the
     // inherited --sidebar-width on the wrapper restyles the whole app, so it is
     // written once when the drag commits.
-    const widthTargets = [sidebarRoot.querySelector<HTMLElement>("[data-slot='sidebar-gap']"), sidebarContainer].filter(
-      (element): element is HTMLElement => element !== null,
-    );
+    const gap = sidebarRoot.querySelector<HTMLElement>("[data-slot='sidebar-gap']");
+    const widthTargets = [gap, sidebarContainer].filter((element): element is HTMLElement => element !== null);
     const setTargetWidth = (value: number) => {
       widthTargets.forEach((element) => {
         element.style.setProperty("width", `${value}px`);
       });
     };
-    // A slide still running would hold the gap's width against the drag.
-    finishSlides();
     setTargetWidth(width);
 
     return {
@@ -438,6 +527,18 @@ function SidebarRail({
       resize(value) {
         const options = latestResizable.current;
         if (!options) return width;
+        // Dragged narrow it snaps to the rail and then away, and back again on the way out.
+        const target = hasRail ? sizeAtWidth(value, options.minWidth) : "full";
+        if (target !== dragSize) {
+          dragSize = target;
+          latestSnapTo.current(target);
+        }
+        if (target !== "full") {
+          width = RAIL_WIDTH;
+          setTargetWidth(RAIL_WIDTH);
+          if (target === "hidden") gap?.style.setProperty("width", "0px");
+          return width;
+        }
         const nextWidth = clampSidebarWidth(value, options);
         const accepted =
           options.shouldAcceptWidth?.({
@@ -455,27 +556,30 @@ function SidebarRail({
         return width;
       },
       finish(finalWidth, moved) {
-        wrapper.style.setProperty("--sidebar-width", `${finalWidth}px`);
         suppressClickRef.current = moved;
+        // It crossed the rail on its way out, but comes back as it was before the drag.
+        if (dragSize === "hidden") latestSnapTo.current("hidden", shownBefore);
+        if (dragSize !== "full") return;
+        wrapper.style.setProperty("--sidebar-width", `${finalWidth}px`);
         const options = latestResizable.current;
         if (options?.storageKey) writeStoredNumber(options.storageKey, finalWidth);
         options?.onResize?.(finalWidth);
       },
       cleanup() {
+        draggingRef.current = false;
         widthTargets.forEach((element) => {
           element.style.removeProperty("width");
         });
       },
     };
-    // Toggling the sidebar cancels a drag so the inline width never pins a
-    // collapsed sidebar open.
-  }, String(open));
+  });
   const refreshResize = resize.refresh;
   React.useLayoutEffect(() => {
     latestResizable.current = resolvedResizable;
+    latestSnapTo.current = snapTo;
     // Bounds follow the window; keep an active drag's inline width inside them.
     refreshResize();
-  }, [resolvedResizable, refreshResize]);
+  }, [resolvedResizable, snapTo, refreshResize]);
 
   const handleClick = React.useCallback(
     (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -486,13 +590,13 @@ function SidebarRail({
         event.preventDefault();
         return;
       }
-      if (resolvedResizable && open) {
+      if (resolvedResizable && size === "full") {
         event.preventDefault();
         return;
       }
       toggleSidebar();
     },
-    [onClick, open, resolvedResizable, toggleSidebar],
+    [onClick, size, resolvedResizable, toggleSidebar],
   );
 
   React.useLayoutEffect(() => {
@@ -831,5 +935,4 @@ export {
   SidebarRail,
   SidebarTrigger,
   useSidebar,
-  useSidebarVisibility,
 };

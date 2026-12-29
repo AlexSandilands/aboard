@@ -65,26 +65,60 @@ export function startSlide(input: {
   slide.addEventListener("finish", () => {
     input.mover.style.willChange = "";
   });
+  startTogether([slide, room], moving);
+  return { slide };
+}
+
+/**
+ * Moves the right edge of `box`, which stays where it is, from `from` to `to` px wide with `room` beside it, cancelling
+ * any slide already on them: the sidebar between full and its rail. `content` is laid out at the final width all along,
+ * so it is uncovered or cut off rather than re-wrapped.
+ */
+export function startReveal(input: {
+  box: HTMLElement;
+  content: HTMLElement;
+  room: HTMLElement;
+  from: number;
+  to: number;
+  duration: number;
+}) {
+  const running = slidesOn(input.box, input.content, input.room);
+  const moving = running.some((animation) => animation.playState === "running");
+  for (const animation of running) animation.cancel();
+  input.box.style.willChange = "";
+  const timing: KeyframeAnimationOptions = { duration: input.duration, easing: SLIDE_EASING, id: SLIDE_ID };
+  const widths = [input.from, input.to].map((width) => ({ width: `${width}px` }));
+  const animations = [
+    input.box.animate(
+      widths.map((frame) => ({ ...frame, overflow: "clip" })),
+      timing,
+    ),
+    input.room.animate(widths, timing),
+    input.content.animate({ width: [`${input.to}px`, `${input.to}px`] }, timing),
+  ];
+  startTogether(animations, moving);
+}
+
+/** Starts the animations of one slide on one clock: at once when it turns a moving one around, else from rest (see startSlide). */
+function startTogether(animations: Animation[], moving: boolean) {
   const start = () => {
     // One start time, so the board and the slide can't drift apart by a frame.
     const now = document.timeline.currentTime;
-    for (const animation of [slide, room]) {
+    for (const animation of animations) {
       animation.play();
       animation.startTime = now;
     }
   };
   if (moving) {
     start();
-  } else {
-    slide.pause();
-    room.pause();
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        if (slide.playState === "paused") start();
-      }),
-    );
+    return;
   }
-  return { slide };
+  for (const animation of animations) animation.pause();
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      if (animations[0]?.playState === "paused") start();
+    }),
+  );
 }
 
 /**

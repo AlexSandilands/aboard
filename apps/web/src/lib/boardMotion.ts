@@ -39,14 +39,24 @@ export function sidebarSnapshotMotion(): boolean {
   return boardSnapshotMotion() && document.querySelector("[data-board-scroll]") !== null;
 }
 
+/** How the sidebar changes: in from the edge or out to it, or between full and its rail, where it stays in place. */
+export type SidebarMotion = "open" | "close" | "from-rail" | "to-rail";
+
+const SIDEBAR_TRANSITION_TYPES: Record<SidebarMotion, string[]> = {
+  open: ["sidebar-open"],
+  close: ["sidebar-close"],
+  "from-rail": ["sidebar-open", "sidebar-rail"],
+  "to-rail": ["sidebar-close", "sidebar-rail"],
+};
+
 /**
- * Opens or closes the sidebar in a View Transition, `update` applying the change. Returns false, doing nothing, when
+ * Changes the sidebar's size in a View Transition, `update` applying the change. Returns false, doing nothing, when
  * the sidebar doesn't move with snapshot motion (see sidebarSnapshotMotion).
  */
-export function startSidebarTransition(opening: boolean, update: () => void): boolean {
+export function startSidebarTransition(motion: SidebarMotion, update: () => void): boolean {
   if (!sidebarSnapshotMotion()) return false;
   prepareBoardTransition("sidebar");
-  document.startViewTransition({ update, types: [opening ? "sidebar-open" : "sidebar-close"] });
+  document.startViewTransition({ update, types: SIDEBAR_TRANSITION_TYPES[motion] });
   return true;
 }
 

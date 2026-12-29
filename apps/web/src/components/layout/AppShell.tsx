@@ -19,11 +19,12 @@ import { useOpenSettings } from "~/components/settings/shell/settingsNavigation"
 import { useFillTimeZone } from "~/components/settings/useFillTimeZone";
 import { AppSidebar } from "~/components/sidebar/AppSidebar";
 import { Sidebar, SidebarInset, SidebarProvider, SidebarRail, useSidebar } from "~/components/ui/sidebar";
+import type { SidebarSizing } from "~/components/ui/sidebarState";
 import { pagePath } from "~/lib/boardAddress";
 import { isReadOnly } from "~/state/connection";
 import { usePastedMcpName } from "~/state/fleet";
 import { queryKeys, useBoardEvents } from "~/state/queries";
-import { anyDialogOpen, type DeletableTask, useDialogs, usePalette } from "~/state/ui";
+import { anyDialogOpen, type DeletableTask, useDialogs, usePalette, useSidebarSizing } from "~/state/ui";
 import { closeTaskWindow, dockTaskWindow } from "~/components/task/taskWindowExit";
 import { useJumpToOpenTask } from "~/components/task/useJumpToOpenTask";
 import { closeAppWindow } from "./AppRouteModal";
@@ -39,8 +40,10 @@ const SIDEBAR_WIDTH_STORAGE_KEY = storageKey("sidebar-width");
 /** The main area keeps at least this much room when the sidebar is dragged wider. */
 const MAIN_CONTENT_MIN_WIDTH = 480;
 
+const saveSidebarSizing = (sizing: SidebarSizing) => useSidebarSizing.setState(sizing);
+
 /**
- * The frame every page shares: the resizable projects sidebar (off-canvas on narrow windows), the main area, the
+ * The frame every page shares: the projects sidebar (full, a rail or hidden; a sheet on narrow windows), the main area, the
  * palette, the app dialogs, live sync and the app-wide shortcuts. `background` is set while a window (Settings,
  * Stats) is open over it: the sidebar and the main area are then inert. `onBack` is what Escape does when nothing
  * nearer the focus wants it; null when it does nothing. `newTaskProjectId` is where N puts a new task.
@@ -60,9 +63,10 @@ export function AppShell({
   useNotificationDelivery();
   useFillTimeZone();
   usePastedMcpName();
+  const sizing = useSidebarSizing();
 
   return (
-    <SidebarProvider className="h-dvh! min-h-0!">
+    <SidebarProvider className="h-dvh! min-h-0!" hasRail sizing={sizing} onSizingChange={saveSidebarSizing}>
       <Sidebar
         side="left"
         collapsible="offcanvas"
@@ -120,7 +124,8 @@ const pickDeletable = ({ id, number, numberPrefix, title, kind, hold }: Deletabl
  * App-wide shortcuts, from the registry in `packages/contracts/src/keybindings.ts` with the user's overrides applied
  * (Settings → Keybindings). By default Ctrl/Cmd+K opens the palette, Ctrl/Cmd+, opens Settings, N starts a new
  * task (in the scoped project), J jumps to the open task's card on the board, Esc goes back (closes the detail panel,
- * or the Settings or Stats window), Ctrl/Cmd+B shows or hides the sidebar and Ctrl/Cmd+Alt+B closes the task panel or reopens the last task.
+ * or the Settings or Stats window), Ctrl/Cmd+B shrinks the sidebar to its rail of icons or shows it in full, Ctrl/Cmd+Shift+B hides
+ * it or brings it back and Ctrl/Cmd+Alt+B closes the task panel or reopens the last task.
  * A component, not a hook, so it sits inside the SidebarProvider.
  *
  * It listens in the capture phase because card controls stop their keydowns from bubbling, which
@@ -145,7 +150,7 @@ function GlobalKeybindings({
   const closeTask = useCloseTask();
   const expanded = useTaskExpanded();
   const setExpanded = useSetTaskExpanded();
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar, toggleSidebarHidden } = useSidebar();
   // The task the panel last showed, which panel.toggle reopens.
   const lastTaskId = useRef(selectedTaskId);
   useEffect(() => {
@@ -180,6 +185,9 @@ function GlobalKeybindings({
         return;
       case "sidebar.toggle":
         toggleSidebar();
+        return;
+      case "sidebar.hide":
+        toggleSidebarHidden();
         return;
       case "panel.toggle":
         // The panel behind a window stays as it is.

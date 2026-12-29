@@ -25,6 +25,7 @@ function SidebarUtilityItem({
   mark?: SettingsMark | null;
   onClick: () => void;
 }) {
+  const { rail } = useSidebar();
   return (
     <SidebarMenuItem className="shrink-0">
       <Tooltip>
@@ -38,20 +39,20 @@ function SidebarUtilityItem({
             </SidebarMenuButton>
           }
         />
-        <TooltipPopup side="top">{mark ? `${label}: ${mark.label}` : label}</TooltipPopup>
+        <TooltipPopup side={rail ? "right" : "top"}>{mark ? `${label}: ${mark.label}` : label}</TooltipPopup>
       </Tooltip>
     </SidebarMenuItem>
   );
 }
 
-/** Bottom row of the sidebar: settings, stats and the light/dark theme flip; on the social page, just Back. */
+/** Bottom row of the sidebar, a column on the rail: settings, stats and the light/dark theme flip; on the social page, just Back. */
 export function SidebarFooterMenu() {
   const { resolvedTheme, setTheme } = useTheme();
   const openSettings = useOpenSettings();
   const openStats = useOpenStats();
   const notSetUp = useNotSetUpPages().size > 0;
   const asks = useManageAsks().length;
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { isMobile, rail, setOpenMobile } = useSidebar();
   const leaveSocial = useLeaveSocial();
   const inSocial = useInSocial();
   const nextTheme = resolvedTheme === "dark" ? "light" : "dark";
@@ -61,13 +62,15 @@ export function SidebarFooterMenu() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
+              size={rail ? "icon" : "default"}
+              aria-label={rail ? "Back" : undefined}
               onClick={() => {
                 if (isMobile) setOpenMobile(false);
                 leaveSocial();
               }}
             >
               <ArrowLeftIcon />
-              <span>Back</span>
+              {rail ? null : <span>Back</span>}
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
@@ -75,7 +78,7 @@ export function SidebarFooterMenu() {
     );
   return (
     <SidebarFooter>
-      <SidebarMenu className="flex-row items-center">
+      <SidebarMenu className={rail ? "items-center" : "flex-row items-center"}>
         <SidebarUtilityItem
           icon={<SettingsIcon />}
           label="Settings"

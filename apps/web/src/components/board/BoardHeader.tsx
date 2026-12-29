@@ -13,7 +13,8 @@ import { PauseSailButton } from "~/components/sail/PauseSailButton";
 import { SetUpButton } from "~/components/setup/SetUpButton";
 import { Button } from "~/components/ui/button";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
-import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
+import { SidebarSizeButton } from "~/components/sidebar/SidebarSizeButton";
+import { useSidebar } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { activeView } from "~/components/views/views.logic";
 import { cn } from "~/lib/utils";
@@ -54,9 +55,7 @@ export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scope
         atRightEdge && "wco:pe-(--workspace-native-controls-inset)",
       )}
     >
-      {isMobile || !open ? (
-        <SidebarTrigger data-vt-left variant="ghost-muted" size="icon-sm" aria-label="Toggle sidebar" />
-      ) : null}
+      {isMobile || !open ? <SidebarSizeButton /> : null}
       {/* A long board name gives way before the filters beside it do, down to its dot and arrows. */}
       <h1 data-vt-left className="flex min-w-10 shrink-[999] text-sm font-medium">
         <BoardSwitcher />
@@ -84,7 +83,7 @@ export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scope
           <div className="contents @max-[45rem]/topbar:hidden">
             <SetUpButton />
           </div>
-          {/* With the sidebar closed its trigger is in the bar, and there is less room to stay on in. */}
+          {/* With the sidebar hidden its trigger is in the bar, and there is less room to stay on in. */}
           <div className={cn("contents", open ? "@max-[14rem]/topbar:hidden" : "@max-xs/topbar:hidden")}>
             <NewTaskButton />
           </div>

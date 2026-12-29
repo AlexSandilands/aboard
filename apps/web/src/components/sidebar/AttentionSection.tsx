@@ -1,7 +1,7 @@
 import { taskLabel } from "@repo/contracts";
 // Row styling adapted from T3 Code's SidebarThreadRow (Sidebar.tsx), MIT — see NOTICE.
 import type { AttentionReason, Project, TaskSummary } from "@repo/contracts";
-import { memo, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-header";
 import { SailIcon } from "~/components/sail/SailIcon";
@@ -32,53 +32,84 @@ export function AttentionSection({
   projects: ReadonlyArray<Project>;
 }) {
   const [expanded, setExpanded] = useState(true);
-  const items = useMemo(() => attentionItems(tasks), [tasks]);
-  const waiting = useMemo(() => tasksToStart(tasks).length, [tasks]);
-  const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
-  const selectedTaskId = useSelectedTaskId();
-  const openTask = useOpenTask();
-  if (items.length === 0 && waiting === 0) return null;
+  const attention = useAttention(tasks);
+  if (attention.count === 0) return null;
 
   return (
     <SidebarGroup>
       <CollapsibleSectionHeader
         expanded={expanded}
         onClick={() => setExpanded((value) => !value)}
-        accessory={<span className="shrink-0 text-2xs tabular-nums">{items.length + (waiting > 0 ? 1 : 0)}</span>}
+        accessory={<span className="shrink-0 text-2xs tabular-nums">{attention.count}</span>}
       >
         Needs attention
       </CollapsibleSectionHeader>
-      {expanded ? (
-        <ul className="flex flex-col">
-          {waiting > 0 ? <StartTasksRow waiting={waiting} /> : null}
-          {items.map((item) =>
-            item.type === "thread" ? (
-              <ThreadAttentionRow
-                key={item.key}
-                item={item}
-                project={projectById.get(item.tasks[0]!.projectId) ?? null}
-                selectedTaskId={selectedTaskId}
-                onOpen={openTask}
-              />
-            ) : (
-              <AttentionRow
-                key={item.key}
-                task={item.task}
-                reasons={item.reasons}
-                project={projectById.get(item.task.projectId) ?? null}
-                selected={item.task.id === selectedTaskId}
-                onOpen={openTask}
-              />
-            ),
-          )}
-        </ul>
-      ) : null}
+      {expanded ? <AttentionList {...attention} projects={projects} /> : null}
     </SidebarGroup>
   );
 }
 
+/** What needs attention, how many rows that is, and the worst of it. */
+export function useAttention(tasks: ReadonlyArray<TaskSummary>) {
+  const items = useMemo(() => attentionItems(tasks), [tasks]);
+  const waiting = useMemo(() => tasksToStart(tasks).length, [tasks]);
+  const failed = tasks.some((task) => topAttention(task.attention)?.severity === "error");
+  const severity: AttentionReason["severity"] = failed ? "error" : "warning";
+  return { items, waiting, severity, count: items.length + (waiting > 0 ? 1 : 0) };
+}
+
+/** The rows of "Needs attention", in the sidebar or in the panel beside the rail. */
+export function AttentionList({
+  items,
+  waiting,
+  projects,
+  onPick,
+}: {
+  items: ReadonlyArray<AttentionItem>;
+  /** How many tasks wait for a yes to start. */
+  waiting: number;
+  projects: ReadonlyArray<Project>;
+  onPick?: () => void;
+}) {
+  const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  const selectedTaskId = useSelectedTaskId();
+  const openTask = useOpenTask();
+  const open = useCallback(
+    (taskId: string) => {
+      onPick?.();
+      return openTask(taskId);
+    },
+    [openTask, onPick],
+  );
+  return (
+    <ul className="flex flex-col">
+      {waiting > 0 ? <StartTasksRow waiting={waiting} onPick={onPick} /> : null}
+      {items.map((item) =>
+        item.type === "thread" ? (
+          <ThreadAttentionRow
+            key={item.key}
+            item={item}
+            project={projectById.get(item.tasks[0]!.projectId) ?? null}
+            selectedTaskId={selectedTaskId}
+            onOpen={open}
+          />
+        ) : (
+          <AttentionRow
+            key={item.key}
+            task={item.task}
+            reasons={item.reasons}
+            project={projectById.get(item.task.projectId) ?? null}
+            selected={item.task.id === selectedTaskId}
+            onOpen={open}
+          />
+        ),
+      )}
+    </ul>
+  );
+}
+
 /** The tasks Sail is on for that wait for the owner's yes: one row however many, which opens "Start these tasks?". */
-function StartTasksRow({ waiting }: { waiting: number }) {
+function StartTasksRow({ waiting, onPick }: { waiting: number; onPick: (() => void) | undefined }) {
   const { setOpenMobile } = useSidebar();
   return (
     <li className="list-none py-0.5">
@@ -88,6 +119,7 @@ function StartTasksRow({ waiting }: { waiting: number }) {
         onClick={() => {
           // On a narrow window the sidebar is a sheet, which would cover a task opened from the window.
           setOpenMobile(false);
+          onPick?.();
           useDialogs.getState().openStartTasks();
         }}
       >

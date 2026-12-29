@@ -65,6 +65,7 @@ import {
   type SavedListView,
   type TasksView,
 } from "~/components/list/list.logic";
+import { DEFAULT_SIDEBAR_SIZING, readSidebarSizing, type SidebarSizing } from "~/components/ui/sidebarState";
 import { DEFAULT_APPEARANCE_PREFS, normalizeAppearancePrefs, type AppearancePrefs } from "~/theme/appearance.logic";
 
 /** Persisted board view preferences. The filters are not here: they are the board's URL params. */
@@ -708,6 +709,14 @@ interface ListViewState extends SavedListView {
   setTab: (tab: ListTab) => void;
   setPage: (page: TaskStatus) => void;
 }
+
+/** The sidebar's size on this device: full, the rail or hidden. Its full width is kept by the sidebar itself. */
+export const useSidebarSizing = create<SidebarSizing>()(
+  persist(() => DEFAULT_SIDEBAR_SIZING, {
+    name: storageKey("sidebar"),
+    merge: (persisted) => readSidebarSizing(persisted),
+  }),
+);
 
 export const useListView = create<ListViewState>()(
   persist(

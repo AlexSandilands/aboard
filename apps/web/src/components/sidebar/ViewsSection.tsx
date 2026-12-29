@@ -16,19 +16,9 @@ export function ViewsSection() {
   const [expanded, setExpanded] = useState(true);
   const views = useSavedViews();
   const params = useBoardFilterParams();
-  const apply = useApplyFilterParams();
   const { isMobile, setOpenMobile } = useSidebar();
-  const { remove } = useViewActions();
-  // Views are a server setting with no live event: read them again when the window is back, so a view saved in another
-  // window is on the list before this one edits it.
-  const queryClient = useQueryClient();
-  useEffect(() => {
-    const refresh = () => void queryClient.invalidateQueries({ queryKey: queryKeys.settings });
-    window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
-  }, [queryClient]);
+  useFreshViews();
   if (views.length === 0) return null;
-  const active = activeView(views, params);
 
   return (
     <SidebarGroup>
@@ -40,23 +30,60 @@ export function ViewsSection() {
         Views
       </CollapsibleSectionHeader>
       {expanded ? (
-        <SidebarMenu>
-          {views.map((view) => (
-            <ViewRow
-              key={view.id}
-              view={view}
-              active={view.id === active?.id}
-              onApply={() => {
-                void apply(view.filters);
-                if (isMobile) setOpenMobile(false);
-              }}
-              onRename={() => useDialogs.getState().openViewDialog({ kind: "rename", viewId: view.id })}
-              onDelete={() => remove(view.id)}
-            />
-          ))}
-        </SidebarMenu>
+        <ViewsList
+          views={views}
+          active={activeView(views, params)}
+          onPick={() => {
+            if (isMobile) setOpenMobile(false);
+          }}
+        />
       ) : null}
     </SidebarGroup>
+  );
+}
+
+/**
+ * Views are a server setting with no live event: read them again when the window is back, so a view saved in another
+ * window is on the list before this one edits it.
+ */
+export function useFreshViews() {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    const refresh = () => void queryClient.invalidateQueries({ queryKey: queryKeys.settings });
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [queryClient]);
+}
+
+/** The saved views as rows, in the sidebar or in the panel beside the rail. */
+export function ViewsList({
+  views,
+  active,
+  onPick,
+}: {
+  views: ReadonlyArray<SavedView>;
+  active: SavedView | null;
+  /** A view was applied. */
+  onPick: () => void;
+}) {
+  const apply = useApplyFilterParams();
+  const { remove } = useViewActions();
+  return (
+    <SidebarMenu>
+      {views.map((view) => (
+        <ViewRow
+          key={view.id}
+          view={view}
+          active={view.id === active?.id}
+          onApply={() => {
+            void apply(view.filters);
+            onPick();
+          }}
+          onRename={() => useDialogs.getState().openViewDialog({ kind: "rename", viewId: view.id })}
+          onDelete={() => remove(view.id)}
+        />
+      ))}
+    </SidebarMenu>
   );
 }
 

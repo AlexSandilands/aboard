@@ -231,6 +231,17 @@ export function useSetProjectScope() {
 }
 
 /** Scrolls the board to a project's lane (lanes carry `id="lane-<projectId>"`). */
-export function scrollToLane(projectId: string) {
-  document.getElementById(`lane-${projectId}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+function scrollToLane(projectId: string): boolean {
+  const lane = document.getElementById(`lane-${projectId}`);
+  lane?.scrollIntoView({ block: "start", behavior: "smooth" });
+  return lane !== null;
+}
+
+/** The same for a lane that may only just be joining the board: looks for it again for up to a second. */
+export function jumpToLane(projectId: string) {
+  const until = performance.now() + 1000;
+  const look = () => {
+    if (!scrollToLane(projectId) && performance.now() < until) requestAnimationFrame(look);
+  };
+  look();
 }
