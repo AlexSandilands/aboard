@@ -346,7 +346,10 @@ function serveRunner(
   const ctx = stores.first;
   return {
     fetch: (request, env, pairing) => stores.fetch(request, env, pairing),
-    start: () => stores.start(),
+    start: () => {
+      hosting.resume();
+      stores.start();
+    },
     close: () => {
       void hosting.close();
       stores.close();

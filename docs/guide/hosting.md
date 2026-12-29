@@ -138,14 +138,20 @@ Set the server up with Railway's CLI or by hand. Once it runs, sign in at its ad
 variables under **Variables** (the WorkOS ones can then stay empty), and redeploy.
 
 - **With Railway's CLI.** The repo has the same setup as a file, [`.railway/railway.ts`](../../.railway/railway.ts).
-  1. In a checkout, after `pnpm install`: `railway login`, `railway init`, `railway config plan` to see what it makes, then
+  1. The file runs the `:latest` image. While there is none yet, because only release candidates have come out, write the
+     version of one as `VERSION` in it, such as `1.5.0-rc.1`.
+  2. In a checkout, after `pnpm install`: `railway login`, `railway init`, `railway config plan` to see what it makes, then
      `railway config apply`. The first deployment fails, since it has no address and no keys yet.
-  2. Under the service's **Settings → Networking**, click **Generate Domain** with port 4319, and add the address to WorkOS
+  3. Under the service's **Settings → Networking**, click **Generate Domain** with port 4319, and add the address to WorkOS
      ([WorkOS](#workos), step 3).
-  3. Under **Variables**, add `ABOARD_WORKOS_API_KEY`, `ABOARD_WORKOS_CLIENT_ID` and `ABOARD_OWNER_EMAIL` (or
+  4. Under **Variables**, add `ABOARD_WORKOS_API_KEY`, `ABOARD_WORKOS_CLIENT_ID` and `ABOARD_OWNER_EMAIL` (or
      [another way's](#sign-in) variables), then click **Deploy**. A deployment keeps the address it started with, so after changing the domain, **Redeploy**.
-  4. In the service's **Backups** tab, check that the **Daily** schedule is on, or switch it on. That is what you
+  5. In the service's **Backups** tab, check that the **Daily** schedule is on, or switch it on. That is what you
      [go back to an earlier day](#going-back-to-an-earlier-time) with.
+  6. Before you ever apply the file again, run `railway config plan`. Railway chose the disk's region and size when it made
+     it, and the file doesn't name them, so the plan shows a destructive change that clears both. Don't apply that:
+     write the two values it shows as `DISK` in the file, such as `{ region: "asia-southeast1-eqsg3a", sizeMB: 50_000 }`,
+     and plan again until the disk isn't in it. Give `VERSION` the version you run too, if you changed it on Railway.
 - **By hand.** Make a service from the Docker image, attach a volume at `/data`, set `PORT` to `4319`, set the health check
   path to `/api/health`, generate a domain with port 4319, then set the [sign-in variables](#sign-in), the cookie secret too, and deploy. For backups,
   switch on the **Daily** schedule in the service's **Backups** tab, add a bucket to the project, and set the
@@ -668,9 +674,12 @@ on it and choose **Move…**. It goes to either:
 - **A server you installed** as above, at its address, signed in there as its owner. It has to be empty: no tasks,
   projects or machines yet. You say yes to the move on it.
 
-Every board here is read-only while it moves, so wait for agents to finish first: the move says what is still running.
-A line at the top of the Cortex page says how far it is. Once
-the new server runs, **Check and finish…** there lists your machines (they follow it by themselves) and, moving to passkeys, a link
+The images in your tasks are copied first, and you and your agents can keep working. Then every board here is read-only
+while the rest is copied, usually for a minute or so. If agents are still at work at that point, the move goes on hold and says
+which: your boards stay open, and you press **Try again** once they have finished. The images already copied are kept for
+a day. A line at the top of the Cortex page says how far the move is.
+
+Once the new server runs, **Check and finish…** there lists your machines (they follow it by themselves) and, moving to passkeys, a link
 that adds your passkey there: passkeys belong to an address. Sign in there and look around, then **Finish the move**, or
 **Roll back** to carry on here. Apps you connected by signing in have to connect again at the new address. Once you
 roll back, the new server keeps its copy read-only for a week, and only what you signed in with there still opens it:

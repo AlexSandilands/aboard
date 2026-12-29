@@ -4,7 +4,9 @@ Status: Accepted. Amended by #419 for a roll back: the new host shuts every pers
 the copy out of it (every device but the machines', every passkey and passkey setup code), so only credentials made
 there open the copy it keeps for the week, and the owner signs in there again to read it. Machines keep theirs: they
 open no board, and the week's send-back needs them. This replaced forwarding each revoke made on the old host to the new
-one. A new host refuses a roll back only before it changes anything ([Moving the server](../features/server-moves.md#roll-back-and-move-back))
+one. A new host refuses a roll back only before it changes anything ([Moving the server](../features/server-moves.md#roll-back-and-move-back)).
+Amended by #577 for the order: the images go before the old Cortex goes read-only, and work running there counts only then,
+where it puts the move on hold ([Images first](../features/server-moves.md#images-first))
 
 Amends [0037](0037-a-board-moves-by-copy-and-the-old-one-goes-off-first.md), which moves one board between a computer and
 Cortex and leaves devices and machines behind, with a move of the whole server from one Cortex to another. Builds on
@@ -56,17 +58,20 @@ it runs on, and a passkey is bound to the address it was made at.
 
 0037's order, for every board at once:
 
-1. **Checks.** Refused while anything runs on any board (0037's `running`) or a machine holds a task (`held`); with
-   the target's own refusals (not empty, no service, older than this server, unreachable).
-2. **The old Cortex goes read-only.** Every board is archived as moving, before anything is copied: no timers, nothing
-   new starts. The checks run again as they are archived.
-3. **The copy**: each database as a consistent copy (`VACUUM INTO`) and each image, every file with its SHA-256, in
-   parts of at most 4 MB that are each sent again on a failure. A copy interrupted carries on from the first part
-   missing.
-4. **The new Cortex builds it apart**: in a folder of its own, every file checked against its hash, every database
+1. **Checks.** The target's own refusals: not empty, no service, older than this server, unreachable.
+2. **The images go ahead**, while every board still runs. They are most of the files and don't change once pasted; sent
+   after the lock, they kept a real server's boards read-only for eight of nine minutes (#577). It is a head start only:
+   what counts is the list made in step 4. A target from before this gets them with the rest.
+3. **The old Cortex goes read-only.** Every board is archived as moving, all at once: no timers, nothing new starts.
+   While anything runs on any board (0037's `running`) none is, and the move is on hold: the images stay on the new host
+   for up to a day, until the owner tries again or cancels.
+4. **The copy**: each database as a consistent copy (`VACUUM INTO`) and each image, every file with its SHA-256, in
+   parts of at most 4 MB that are each sent again on a failure, several at once. Only what the new Cortex lacks by its
+   hash is sent, so an image added, changed or deleted since step 2 ends up right, and a copy interrupted carries on.
+5. **The new Cortex builds it apart**: in a folder of its own, every file checked against its hash, every database
    opened and checked (integrity, row counts against the manifest), the boards the move archived turned back on in the
    copy, and the secrets sealed again under its own key.
-5. **The switch.** The new Cortex replaces its data with the copy and starts again on it; the old one waits until the
+6. **The switch.** The new Cortex replaces its data with the copy and starts again on it; the old one waits until the
    new one answers as the moved server, then re-points the runners.
 
 ### Secrets and sign-in
@@ -120,7 +125,7 @@ it runs on, and a passkey is bound to the address it was made at.
   default).
 - The receiving side of a joined machine is a runner that hosts a Cortex for the length of the copy, the only time a
   runner does.
-- A server move can't run beside a board move or a project move, and none of those can start while one runs.
+- A server move can't go read-only beside a board move or a project move, and none of those can start once it has.
 - Moving back is a full move the other way; there is never a merge of what both sides did.
 
 ## Alternatives considered
@@ -132,5 +137,7 @@ it runs on, and a passkey is bound to the address it was made at.
 | A new `moved` frame on the connection | A runner too old for it can't decode it and drops the connection; a Fleet call answers 404 instead |
 | Carry the cookie secret | Each host has its own (a `local` Cortex keeps one in its data dir unless a secret is supplied), and sealing again needs neither |
 | Keep `local` sign-in on the new host | It lets in whoever is on that computer, the wrong owner on a shared or always-on machine |
+| Start by itself once the work that held it ended | The boards would go read-only at a moment nobody chose, perhaps as the owner works on them |
+| Bundle small images into one request | With the images sent before the lock and several at once, the read-only time no longer depends on them |
 | Delete the old copy at once | Leaves nothing to go back to if the new host turns out wrong |
 | Swap the data while the server runs | Every board's context, cache and timer would have to be rebuilt in place; starting again does it |

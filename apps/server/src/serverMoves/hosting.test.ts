@@ -1,15 +1,18 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { BRAND, SERVER_MOVE_KEEP_MS } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { BRAND, SERVER_MOVE_KEEP_MS, type ServerMoveHostRequest, type ServerMoveSignIn } from "@repo/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SERVER_DB_FILE } from "../boards/onDisk.ts";
 import type { RunningServer } from "../server.ts";
 import { serverConfig } from "../test/serverConfig.ts";
 import { readPrivateJson } from "../privateFile.ts";
 import { createServerMoveHosting } from "./hosting.ts";
+import type { ServerMoveHooks } from "./index.ts";
 import { cantHost } from "./sender.ts";
+import { serverMoveDir } from "./snapshot.ts";
+import { requestSwitch, stagedDir } from "./staged.ts";
 import { signInFilePath, writeSignInFile, type StoredSignIn } from "./signInFile.ts";
 
 // A joined machine's side of a server move, apart from a move: what it says of itself, and the copy a server left on it.
@@ -323,5 +326,218 @@ describe("a Move back that ends before the switch", () => {
     await here.stop();
     // A second try starts that Cortex as it signed in, with the secret its secrets are sealed under.
     expect(readPrivateJson(signInFilePath(runnerHome))).toEqual(tailnet);
+  });
+});
+
+/** A machine whose Cortexes are stand-ins: `running` has the ones not stopped, each with the hooks the runner set. */
+function standIns(runnerHome = temp("runner"), homeDir = temp("cortex"), now = () => new Date()) {
+  const running: Array<{ moveId: string; hooks: Partial<ServerMoveHooks> }> = [];
+  const here = createServerMoveHosting({
+    runnerHome,
+    cortexConfig: () => serverConfig({ role: "cortex", homeDir, port: 4400 }),
+    start: () => {
+      // One data dir and one port: a second Cortex there would fail.
+      if (running.length > 0) return Promise.reject(new Error("the port is taken"));
+      const cortex: (typeof running)[number] = { moveId: "", hooks: {} };
+      running.push(cortex);
+      return Promise.resolve({
+        url: "http://127.0.0.1:4400",
+        fetch: () => Response.json({}),
+        close: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          running.splice(running.indexOf(cortex), 1);
+        },
+        onServerMove: (hooks: Partial<ServerMoveHooks>) => void Object.assign(cortex.hooks, hooks),
+        boards: {
+          serverMoves: { receiver: { acceptKey: ({ moveId }: { moveId: string }) => void (cortex.moveId = moveId) } },
+        },
+      } as unknown as RunningServer);
+    },
+    switchToCortex: () => {},
+    log: quiet,
+    now,
+  });
+  return { here, runnerHome, running, moves: () => running.map((c) => c.moveId) };
+}
+
+const hostRequest = (over: Partial<ServerMoveHostRequest> = {}): ServerMoveHostRequest => ({
+  moveId: "abcdefgh12345678",
+  keyHash: "hash",
+  from: "https://nuc.tail1.ts.net",
+  backFrom: null,
+  signIn: { kind: "passkey", publicUrl: "https://new.example", ownerEmail: "", oidc: null, workos: null },
+  ...over,
+});
+
+describe("a move that ended while its machine couldn't be told", () => {
+  const next = hostRequest({ moveId: "secondmove123456" });
+
+  it("lets go of the Cortex started for it once that Cortex gives the move up", async () => {
+    const { here, runnerHome, running, moves } = standIns();
+    await here.start(hostRequest());
+    const ended = running[0]!.hooks.ended!;
+    // An earlier move in the same data isn't the one it runs for. A start waits for whatever that began.
+    ended("anothermove12345");
+    await here.start(hostRequest());
+    expect(moves()).toEqual(["abcdefgh12345678"]);
+
+    ended("abcdefgh12345678");
+    // Any server's: nothing is moving here now.
+    const other = { ...next, from: "https://another.example" };
+    await here.start(other);
+    expect(moves()).toEqual(["secondmove123456"]);
+    // Said again, late: the Cortex of the next move stays.
+    ended("abcdefgh12345678");
+    await here.start(other);
+    expect(moves()).toEqual(["secondmove123456"]);
+
+    running[0]!.hooks.ended!("secondmove123456");
+    await vi.waitFor(() => expect(moves()).toEqual([]));
+    await here.close();
+    expect(existsSync(signInFilePath(runnerHome))).toBe(false);
+  });
+
+  it("makes way for the same server's next move, and not for another server's", async () => {
+    const { here, moves } = standIns();
+    await here.start(hostRequest());
+    await expect(here.start(hostRequest({ ...next, from: "https://another.example" }))).rejects.toThrow(
+      "Another server is moving here",
+    );
+    expect(moves()).toEqual(["abcdefgh12345678"]);
+    await here.start(next);
+    expect(moves()).toEqual(["secondmove123456"]);
+  });
+});
+
+describe("a provider's secrets, which the old Cortex sends once", () => {
+  const publicUrl = "https://new.example";
+  const none = { publicUrl, ownerEmail: "owner@example.com", oidc: null, workos: null };
+  const oidc = { issuer: "https://id.example", clientId: "client", clientSecret: "oidc-secret" };
+  const workos = { apiKey: "workos-key", clientId: "client" };
+  const storedIn = (runnerHome: string) => readPrivateJson(signInFilePath(runnerHome)) as StoredSignIn;
+
+  /** The move's sign-in as a machine keeps it, after its runner started again and was asked again with `signIn`. */
+  async function askedAgain(first: ServerMoveSignIn, signIn: ServerMoveSignIn) {
+    const before = standIns();
+    await before.here.start(hostRequest({ signIn: first }));
+    const kept = storedIn(before.runnerHome);
+    // As the runner stops: the file stays, unlike when the move ends.
+    await before.here.close();
+    const after = standIns(before.runnerHome);
+    await after.here.start(hostRequest({ signIn }));
+    return { kept, now: storedIn(before.runnerHome) };
+  }
+
+  it.each<[string, ServerMoveSignIn]>([
+    ["OpenID Connect", { ...none, kind: "oidc", oidc }],
+    ["WorkOS", { ...none, kind: "workos", workos }],
+  ])("are kept for %s when the runner starts again before the switch", async (_, signIn) => {
+    const { kept, now } = await askedAgain(signIn, { ...signIn, oidc: null, workos: null });
+    expect(kept).toMatchObject(signIn);
+    expect(now).toEqual(kept);
+  });
+
+  it.each<[string, ServerMoveSignIn]>([
+    ["another provider", { ...none, kind: "workos" }],
+    ["another address", { ...none, kind: "oidc", publicUrl: "https://other.example" }],
+  ])("aren't taken for %s", async (_, signIn) => {
+    const { now } = await askedAgain({ ...none, kind: "oidc", oidc }, signIn);
+    expect(now).toMatchObject({ kind: signIn.kind, publicUrl: signIn.publicUrl, oidc: null, workos: null });
+  });
+});
+
+describe("a move whose runner stopped", () => {
+  const MOVE = "abcdefgh12345678";
+  const tailnet: StoredSignIn = {
+    kind: "tailscale",
+    publicUrl: "https://engine.tail1.ts.net",
+    ownerEmail: "",
+    oidc: null,
+    workos: null,
+    cookieSecret: "kept-secret",
+  };
+
+  /** A runner that stopped while it hosted a move, with what the Cortex it started had by then. */
+  async function stopped(
+    row: { state: string; copyUntil?: number } | null,
+    request = hostRequest(),
+    had: StoredSignIn | null = null,
+  ) {
+    const [runnerHome, homeDir] = [temp("runner"), temp("cortex")];
+    if (had) writeSignInFile(runnerHome, had);
+    const before = standIns(runnerHome, homeDir);
+    await before.here.start(request);
+    const images = join(serverMoveDir(homeDir, request.moveId), "incoming");
+    mkdirSync(images, { recursive: true });
+    const db = new DatabaseSync(join(homeDir, SERVER_DB_FILE));
+    db.exec("CREATE TABLE server_moves (id TEXT PRIMARY KEY, side TEXT, state TEXT, data_json TEXT)");
+    if (row) {
+      const data = { copyUntil: new Date(row.copyUntil ?? Date.now() + 60_000).toISOString() };
+      db.prepare("INSERT INTO server_moves VALUES (?, 'to', ?, ?)").run(MOVE, row.state, JSON.stringify(data));
+    }
+    db.close();
+    await before.here.close();
+    return {
+      homeDir,
+      again: (now?: () => Date) => standIns(runnerHome, homeDir, now),
+      kept: () => ({ images: existsSync(images), signIn: existsSync(signInFilePath(runnerHome)) }),
+      signIn: () => readPrivateJson(signInFilePath(runnerHome)),
+    };
+  }
+
+  it.each([["allowed"], ["built"]])("keeps what came of one %s until its time is over", async (state) => {
+    const until = Date.now() + 60_000;
+    const machine = await stopped({ state, copyUntil: until });
+    await machine.again(() => new Date(until - 1)).here.sweep();
+    expect(machine.kept()).toEqual({ images: true, signIn: true });
+    await machine.again(() => new Date(until)).here.sweep();
+    expect(machine.kept()).toEqual({ images: false, signIn: false });
+  });
+
+  it.each([
+    ["was cancelled there", { state: "cancelled" }],
+    ["never reached the new Cortex", null],
+  ])("clears up at once after one that %s", async (_, row) => {
+    const machine = await stopped(row);
+    await machine.again().here.sweep();
+    expect(machine.kept()).toEqual({ images: false, signIn: false });
+  });
+
+  it.each<[string, StoredSignIn | null]>([
+    ["the sign-in from before", tailnet],
+    ["none where there was none before", null],
+  ])("puts back %s a Move back, though it was started there twice", async (_, had) => {
+    const request = hostRequest({ backFrom: "ponmlkjihgfedcba" });
+    const machine = await stopped({ state: "allowed" }, request, had);
+    const second = machine.again();
+    await second.here.start(request);
+    await second.here.stop();
+    expect(machine.kept().images).toBe(false);
+    expect(machine.signIn()).toEqual(had);
+  });
+
+  it.each([["switching"], ["arrived"], ["on"]])("touches nothing of one that is %s", async (state) => {
+    const machine = await stopped({ state, copyUntil: 0 });
+    await machine.again().here.sweep();
+    expect(machine.kept()).toEqual({ images: true, signIn: true });
+  });
+
+  it("touches nothing once the switch was asked for, though the move doesn't say so yet", async () => {
+    const machine = await stopped({ state: "built", copyUntil: 0 });
+    mkdirSync(stagedDir(machine.homeDir, MOVE), { recursive: true });
+    requestSwitch(machine.homeDir, MOVE);
+    await machine.again().here.sweep();
+    expect(machine.kept()).toEqual({ images: true, signIn: true });
+  });
+
+  it("makes way for the next move, which gets nothing of its sign-in", async () => {
+    const oidc = { issuer: "https://id.example", clientId: "client", clientSecret: "oidc-secret" };
+    const signIn: ServerMoveSignIn = { ...hostRequest().signIn, kind: "oidc", oidc };
+    const machine = await stopped({ state: "allowed" }, hostRequest({ signIn }));
+    const next = machine.again();
+    await next.here.start(hostRequest({ moveId: "secondmove123456", signIn: { ...signIn, oidc: null } }));
+    expect(next.moves()).toEqual(["secondmove123456"]);
+    expect(machine.kept().images).toBe(false);
+    expect(machine.signIn()).toMatchObject({ kind: "oidc", oidc: null });
   });
 });

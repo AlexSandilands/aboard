@@ -43,6 +43,8 @@ export const SERVER_MOVE_COPY_MS = 60 * 60_000;
 /** How long the old copy is kept, archived and read-only, with Move back on the new host. */
 export const SERVER_MOVE_KEEP_DAYS = 7;
 export const SERVER_MOVE_KEEP_MS = SERVER_MOVE_KEEP_DAYS * 24 * 60 * 60_000;
+/** How long the images sent ahead wait for the work here to end, before the move ends and the new host drops them. */
+export const SERVER_MOVE_HOLD_MS = 24 * 60 * 60_000;
 /** How long the new Cortex has to start on the copy after the switch, before the old one turns itself back on. */
 export const SERVER_MOVE_ARRIVE_MS = 5 * 60_000;
 /** Files travel in pieces of at most this, so a proxy's limit on a body isn't met and a failed one is sent again. */
@@ -127,6 +129,8 @@ export const ServerMoveHello = z.object({
   protocol: z.number().int(),
   serverSchema: z.number().int(),
   boardSchema: z.string(),
+  /** It takes images before the manifest, while the old Cortex's boards still run. One from before that doesn't say. */
+  imagesFirst: z.boolean().default(false),
 });
 export type ServerMoveHello = z.infer<typeof ServerMoveHello>;
 
@@ -201,6 +205,15 @@ export const ServerMoveMissing = z.object({
   files: z.array(z.tuple([z.number().int(), z.array(z.number().int())])),
 });
 export type ServerMoveMissing = z.infer<typeof ServerMoveMissing>;
+
+/**
+ * `POST /server-moves/<id>/images`: the images the old Cortex sends while its boards still run, known by their content
+ * alone, answered with a `ServerMoveMissing` of this list. What is kept of them the manifest then doesn't miss.
+ */
+export const ServerMoveImages = z.object({
+  files: z.array(ServerMoveFile.pick({ bytes: true, sha256: true, parts: true })).max(200_000),
+});
+export type ServerMoveImages = z.infer<typeof ServerMoveImages>;
 
 /** `POST /server-moves/<id>/confirm`: the old Cortex let go; the key the new one keeps for Move back. */
 export const ServerMoveConfirm = z.object({
@@ -343,6 +356,9 @@ export type ServerMovePreview = z.infer<typeof ServerMovePreview>;
  * - `allowing`: waiting for the owner's yes on the new Cortex.
  * - `checking`, `starting` (a machine's Cortex), `archiving`, `copying`, `building`, `switching` (it starts again on the
  *   copy), `confirming`: under way.
+ * - `images`: the images go ahead, with every board still open.
+ * - `on-hold`: the images are there, and something at work here (`refusals`) keeps the boards from going read-only: they
+ *   stay open until the owner tries again.
  * - `verifying`: switched; the owner checks the runners and their sign-in, then finishes or rolls back.
  * - `waiting`: the new Cortex can't be reached; it is asked again.
  * - `rolling-back`: going back to the old Cortex.
@@ -352,6 +368,8 @@ export const ServerMoveStage = z.enum([
   "allowing",
   "checking",
   "starting",
+  "images",
+  "on-hold",
   "archiving",
   "copying",
   "building",
@@ -384,6 +402,14 @@ export const ServerMoveRunnerView = z.object({
 });
 export type ServerMoveRunnerView = z.infer<typeof ServerMoveRunnerView>;
 
+export const ServerMoveProgress = z.object({
+  done: z.number().int(),
+  total: z.number().int(),
+  bytes: z.number().int(),
+  totalBytes: z.number().int(),
+});
+export type ServerMoveProgress = z.infer<typeof ServerMoveProgress>;
+
 /** A move as the wizard shows it, on the Cortex that leaves. */
 export const ServerMoveView = z.object({
   id: ServerMoveId,
@@ -393,8 +419,10 @@ export const ServerMoveView = z.object({
   /** The new host's address, once it is known. */
   address: z.string().nullable(),
   stage: ServerMoveStage,
-  /** Files copied of all there are, while copying. */
-  progress: z.object({ done: z.number().int(), total: z.number().int() }).nullable(),
+  /** What is copied of this part of the move (the images, then the rest), in files and in bytes. */
+  progress: ServerMoveProgress.nullable(),
+  /** Every board here is archived for the move. Until then people and agents keep working. */
+  readOnly: z.boolean(),
   error: z.string().nullable(),
   refusals: z.array(BoardMoveRefusal),
   signIn: z.string().nullable(),
