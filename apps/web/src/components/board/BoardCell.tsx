@@ -77,7 +77,8 @@ export const BoardCell = memo(function BoardCell({
     <div
       ref={setNodeRef}
       data-vt-move
-      data-board-cell
+      // A range of picked cards stays in one column (see pickPress).
+      data-board-cell={status}
       style={gridRow ? { gridRow } : undefined}
       data-drop-state={dropState ?? undefined}
       className={cn(

@@ -1,8 +1,10 @@
 import { TASK_STATUSES, type TaskStatus, type TaskSummary } from "@repo/contracts";
 import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { memo, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { pickedShare } from "~/components/board/boardSelection.logic";
+import { PickBox } from "~/components/board/PickBox";
 import { cn } from "~/lib/utils";
-import { useListView } from "~/state/ui";
+import { useBoardPick, useListView } from "~/state/ui";
 import {
   emptyBecause,
   groupsCount,
@@ -119,7 +121,7 @@ export function TaskTable({
           <NothingHere elsewhere={elsewhere} onShowAll={() => pickTab("all")} />
         )}
         {empty && otherRows.length === 0 ? null : (
-          <div role="table" aria-label="Tasks" className="pb-6">
+          <div role="table" aria-label="Tasks" className="pb-6 group-data-picking/area:pb-20">
             <ColumnHeader />
             {tab === "all" ? (
               shown.map(({ value, label }) => (
@@ -141,7 +143,8 @@ export function TaskTable({
             {otherRows.length > 0 ? (
               <div role="rowgroup" aria-label="In other projects">
                 <div role="row" className={BAR}>
-                  <div role="cell" className="flex items-center gap-2 ps-[22px]">
+                  <SectionBox tasks={otherRows} label="In other projects" />
+                  <div role="cell" className={cn("flex items-center gap-2", BAR_START)}>
                     <h2 className="font-semibold">In other projects</h2>
                     <span className="text-muted-foreground tabular-nums">{otherRows.length}</span>
                   </div>
@@ -193,6 +196,37 @@ const selectedIn = (tasks: ReadonlyArray<TaskSummary>, selectedTaskId: string | 
 
 const BAR =
   "sticky top-[34px] z-10 flex h-[29px] items-center border-b border-border/65 bg-[color-mix(in_srgb,var(--muted)_60%,var(--background))] text-[12.5px] whitespace-nowrap";
+
+/** Where a bar's title starts. While tasks are picked it makes room for the section's box, in line with the rows'. */
+const BAR_START = "ps-[22px] group-data-picking/area:ps-[50px] group-data-picking/area:@max-[440px]/list:ps-[42px]";
+
+/** Picks all of a section's tasks, a folded one's too, or none of them. Only there while something is picked. */
+function SectionBox({ tasks, label }: { tasks: ReadonlyArray<TaskSummary>; label: string }) {
+  const share = useBoardPick((s) =>
+    s.picked.length === 0 || tasks.length === 0
+      ? null
+      : pickedShare(
+          s.picked,
+          tasks.map((t) => t.id),
+        ),
+  );
+  if (share === null) return null;
+  return (
+    <div role="cell" className="absolute inset-y-0 start-0 z-1 w-[50px] @max-[440px]/list:w-[42px]">
+      <PickBox
+        share={share}
+        label={`Pick all in ${label}`}
+        onPick={() =>
+          useBoardPick.getState().setPicked(
+            tasks.map((t) => t.id),
+            share !== "all",
+          )
+        }
+        className="size-full justify-end pe-2.5"
+      />
+    </div>
+  );
+}
 
 /** What each column a heading sorts by is called, and where the heading is left out for want of room. */
 const COLUMNS: Record<ListColumn, { label: string; cell?: string; hiddenOnly?: string }> = {
@@ -329,13 +363,17 @@ function Section({
   return (
     <div role="rowgroup" aria-label={label} data-list-section={status}>
       <div role="row" className={BAR}>
+        <SectionBox tasks={rows.tasks} label={label} />
         <div role="cell" className="flex h-full min-w-0 flex-1">
           <h2 className="flex flex-1">
             <button
               type="button"
               aria-expanded={!folded}
               onClick={() => onFold(!folded)}
-              className="flex flex-1 cursor-pointer items-center gap-2 ps-[22px] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              className={cn(
+                "flex flex-1 cursor-pointer items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                BAR_START,
+              )}
             >
               <span className="font-semibold">{label}</span>
               <span className="text-muted-foreground tabular-nums">{rows.tasks.length}</span>

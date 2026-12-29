@@ -516,14 +516,14 @@ task drops it (`withClosedTask`).
 - **Ways in.** Double-click a card, Alt+click a card, **Open in window** in the shared task menu (the card's right-click
   menu and the panel's More menu, epics included; in the window's own menu it reads **Dock to the side**), the expand
   button at the end of the panel's top bar, and `panel.expand` (default `f`), a toggle for the open task. Nothing is
-  added to the card. The two pointer gestures sit beside the Ctrl/⌘ pick in `boardSelection.logic.ts`
+  added to the card. The two pointer gestures sit beside [picking](bulk-select.md) in `boardSelection.logic.ts`
   (`cardClickOpens`): a plain click opens the docked panel at once, as before, and the second click of a double-click
   (`event.detail === 2`, no `dblclick`, so single clicks wait for nothing) expands the task the _first_ click opened
   (Board remembers it by id), whichever card is under the pointer by then. While the board narrows for the panel its
   View Transition snapshot takes that second click, which lands on `<html>`, or in Firefox on whatever is under the
   pointer by then; a window listener (`useDoubleClickOutsideCards`) catches it, unless it lands on a control. Alt+click opens the window in one step; an Alt or repeated press
-  starts no drag and selects no text (`isWindowPress`). Shift is left alone: holding it shows the full dependency
-  chains. Some Linux window managers take Alt+click; double-click, the menu and `f` cover them.
+  starts no drag and selects no text (`isWindowPress`). Shift isn't used for it: Shift+click picks a
+  range. Some Linux window managers take Alt+click; double-click, the menu and `f` cover them.
 - **Closing.** The dock button, `f` (`dockTaskWindow`) and the browser's Back dock the task again. Esc (the `back`
   shortcut: `AppFrame` closes the window before the task) and a press on the backdrop go back to how the board was
   when the window opened (`taskHomeIsPanel` in `lib/windowZoom.ts`, recorded with the window's source in
@@ -744,7 +744,7 @@ set apart, on every task; the bulk menu ends with **Delete N tasks…** ([task-l
 its [number](task-lifecycle.md#numbering) and nothing else. The project scope, the filters and `expanded` stay out,
 since the link names a task, not a view of the board, and they made it hundreds of characters long.
 
-With two or more cards picked (Ctrl/⌘-click, any task card; see [agent-handoff.md](agent-handoff.md#plan-tasks-several-tasks-at-once)),
+With two or more cards [picked](bulk-select.md) (any task card),
 right-clicking a **picked** card opens the bulk menu, headed "N tasks"; right-clicking an unpicked card opens its own.
 Each item applies to the picked cards it fits (`bulkMenu.logic.ts`) and is left out when it fits none, so a mixed pick
 offers both **Mark as priority** and **Remove priority** while a uniform one offers only the one that does something:
@@ -769,7 +769,9 @@ offers both **Mark as priority** and **Remove priority** while a uniform one off
   a planning session can take (one entry per project when they span several).
 
 Actions run the existing mutations once per card (`useBulkActions`), so optimistic moves and their rollback still work,
-and end in one summary toast ("Moved 2 tasks to Review, 1 skipped (no plan)"). The pick stays until a plain click or Esc.
+and end in one summary toast ("Moved 2 tasks to Review, 1 skipped (no plan)"). The pick stays until a plain click or Esc, or until its tasks are archived. The bar over
+the bottom of the view has the most used of these, and this menu under **More**. On touch, where a long press opens the card's own menu,
+that has **Select** to start a pick.
 
 ### The settings page
 

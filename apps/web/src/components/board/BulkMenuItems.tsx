@@ -52,7 +52,7 @@ import {
 import { isPlannable } from "./boardSelection.logic";
 
 /**
- * The card menu for two or more picked cards: the actions that make sense for many at once, each applying to the picked
+ * The card menu for two or more picked cards, also under More in the bar (PickArea): the actions that make sense for many at once, each applying to the picked
  * cards it fits. An item that fits none is left out, so a pick that mixes, say, priority and other cards offers both Mark
  * and Remove, and a uniform one only the one that does something. Each runs the board's own mutations and ends in one summary toast.
  */
@@ -68,7 +68,7 @@ export function BulkMenuItems({ tasks }: { tasks: readonly TaskSummary[] }) {
   const unmark = bulkPriority(tasks, false);
   const wontDo = bulkWontDo(tasks);
   const boardMove = canMoveTasks(useBoards().data) ? bulkToBoard(tasks) : null;
-  const moves = TASK_STATUSES.map((status) => ({ status, plan: bulkMove(tasks, status.value) }));
+  const moves = TASK_STATUSES.map((status) => bulkMove(tasks, status.value));
 
   return (
     <>
@@ -76,29 +76,14 @@ export function BulkMenuItems({ tasks }: { tasks: readonly TaskSummary[] }) {
         <MenuGroupLabel>{taskCount(tasks.length)}</MenuGroupLabel>
       </MenuGroup>
       {/* Epics and archived cards don't move; a pick of only those has nothing to offer here. */}
-      {moves.some((m) => m.plan.move.length || m.plan.refused.length) ? (
+      {moves.some((m) => m.move.length || m.refused.length) ? (
         <MenuSub>
           <MenuSubTrigger>
             <MoveRightIcon />
             Move to
           </MenuSubTrigger>
           <MenuSubPopup>
-            {moves.map(({ status, plan }) => {
-              return (
-                <MenuItem
-                  key={status.value}
-                  disabled={plan.move.length === 0}
-                  onClick={() => void actions.move(tasks, status.value, status.label)}
-                >
-                  <MenuItemLabel>{status.label}</MenuItemLabel>
-                  {plan.refused.length ? (
-                    <span className="ms-auto ps-3 text-xs text-muted-foreground">
-                      {plan.refused.length} without a plan
-                    </span>
-                  ) : null}
-                </MenuItem>
-              );
-            })}
+            <BulkMoveItems tasks={tasks} />
           </MenuSubPopup>
         </MenuSub>
       ) : null}
@@ -166,8 +151,7 @@ export function BulkMenuItems({ tasks }: { tasks: readonly TaskSummary[] }) {
           Labels
         </MenuSubTrigger>
         <MenuSubPopup>
-          <LabelSub tasks={tasks} mode="add" />
-          <LabelSub tasks={tasks} mode="remove" />
+          <BulkLabelItems tasks={tasks} />
         </MenuSubPopup>
       </MenuSub>
       <MenuSeparator />
@@ -220,6 +204,35 @@ export function BulkMenuItems({ tasks }: { tasks: readonly TaskSummary[] }) {
         <Trash2Icon />
         Delete {taskCount(tasks.length)}…
       </MenuItem>
+    </>
+  );
+}
+
+/** The statuses to move the picked cards to, each with how many can't go there. */
+export function BulkMoveItems({ tasks }: { tasks: readonly TaskSummary[] }) {
+  const actions = useBulkActions();
+  return TASK_STATUSES.map((status) => {
+    const plan = bulkMove(tasks, status.value);
+    return (
+      <MenuItem
+        key={status.value}
+        disabled={plan.move.length === 0}
+        onClick={() => void actions.move(tasks, status.value, status.label)}
+      >
+        <MenuItemLabel>{status.label}</MenuItemLabel>
+        {plan.refused.length ? (
+          <span className="ms-auto ps-3 text-xs text-muted-foreground">{plan.refused.length} without a plan</span>
+        ) : null}
+      </MenuItem>
+    );
+  });
+}
+
+export function BulkLabelItems({ tasks }: { tasks: readonly TaskSummary[] }) {
+  return (
+    <>
+      <LabelSub tasks={tasks} mode="add" />
+      <LabelSub tasks={tasks} mode="remove" />
     </>
   );
 }
