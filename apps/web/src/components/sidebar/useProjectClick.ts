@@ -1,9 +1,5 @@
-import {
-  jumpToLane,
-  useAppliedProjectFilter,
-  useSetProjectScope,
-  useShowBoard,
-} from "~/components/board/boardNavigation";
+import { useAppliedProjectFilter, useSetProjectScope, useShowBoard } from "~/components/board/boardNavigation";
+import { jumpToLane } from "~/components/board/jumpToLane";
 import { useTasksView } from "~/components/list/useTasksView";
 import { useSidebar } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
@@ -30,7 +26,8 @@ export function useProjectClick() {
     }
     if (!jump || (await jumpToLane(projectId, offBoard || next !== null))) return;
     const title = titles?.find((p) => p.id === projectId)?.title ?? "That project";
-    toastManager.add({ type: "info", title: `${title} has no tasks that match the filters.` });
+    // Not that nothing matches: its matching tasks may all be in the priority lane.
+    toastManager.add({ type: "info", title: `${title} has no lane of its own with these filters.` });
   };
   return {
     scope,

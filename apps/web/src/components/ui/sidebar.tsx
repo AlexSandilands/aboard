@@ -166,6 +166,12 @@ function widthOf(container: HTMLElement, size: "full" | "rail"): number {
   return width;
 }
 
+/** The button that brings a hidden sidebar back, in the top bar; null while the sidebar shows. */
+function topBarSidebarTrigger(): HTMLElement | null {
+  const triggers = document.querySelectorAll<HTMLElement>("[data-sidebar='trigger']");
+  return [...triggers].find((trigger) => !trigger.closest("[data-slot='sidebar-container']")) ?? null;
+}
+
 function sidebarMotion(from: SidebarSize, to: SidebarSize): SidebarMotion {
   if (from !== "hidden" && to !== "hidden") return to === "full" ? "from-rail" : "to-rail";
   return to === "hidden" ? "close" : "open";
@@ -302,6 +308,7 @@ function Sidebar({
   collapsible = "offcanvas",
   resizable = false,
   className,
+  inert,
   children,
   ...props
 }: React.ComponentProps<"div"> & {
@@ -314,6 +321,10 @@ function Sidebar({
   const { isMobile, state, size, rail, openMobile, setOpenMobile, setMobileSheetElement } = useSidebar();
   const sidebarRef = React.useRef<HTMLDivElement>(null);
   useSidebarSlide(sidebarRef, side);
+  // Hidden, the sidebar is inert: focus left in it goes to the button that brings it back.
+  React.useLayoutEffect(() => {
+    if (size === "hidden" && sidebarRef.current?.contains(document.activeElement)) topBarSidebarTrigger()?.focus();
+  }, [size]);
   const resolvedResizable = React.useMemo<SidebarResolvedResizableOptions | null>(() => {
     if (isMobile || collapsible === "none" || !resizable) {
       return null;
@@ -342,6 +353,7 @@ function Sidebar({
             className,
           )}
           data-slot="sidebar"
+          inert={inert}
           {...props}
         >
           {children}
@@ -375,7 +387,7 @@ function Sidebar({
               <SheetTitle>Sidebar</SheetTitle>
               <SheetDescription>Displays the mobile sidebar.</SheetDescription>
             </SheetHeader>
-            <div className="flex h-full w-full flex-col" {...props}>
+            <div className="flex h-full w-full flex-col" inert={inert} {...props}>
               {children}
             </div>
           </SheetPopup>
@@ -424,6 +436,7 @@ function Sidebar({
             className,
           )}
           data-slot="sidebar-container"
+          inert={inert || size === "hidden"}
           {...props}
         >
           <div
@@ -935,5 +948,6 @@ export {
   SidebarProvider,
   SidebarRail,
   SidebarTrigger,
+  topBarSidebarTrigger,
   useSidebar,
 };

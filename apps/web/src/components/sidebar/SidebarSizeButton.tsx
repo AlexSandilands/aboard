@@ -1,7 +1,7 @@
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
 import { ContextMenu, ContextMenuPopup, ContextMenuTrigger } from "~/components/ui/context-menu";
 import { MenuRadioGroup, MenuRadioItem, MenuShortcut } from "~/components/ui/menu";
-import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
+import { topBarSidebarTrigger, SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import type { SidebarSize } from "~/components/ui/sidebarState";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 
@@ -40,7 +40,7 @@ export function SidebarSizeButton({ className }: { className?: string }) {
           Right-click for all sizes
         </TooltipPopup>
       </Tooltip>
-      <ContextMenuPopup className="min-w-52">
+      <ContextMenuPopup className="min-w-52" finalFocus={() => topBarSidebarTrigger() ?? true}>
         <MenuRadioGroup value={size} onValueChange={(value: SidebarSize) => setSize(value)}>
           <SizeItem value="full" label="Full" shortcut={size === "full" ? null : toggleShortcut} />
           <SizeItem value="rail" label="Icons only" shortcut={size === "full" ? toggleShortcut : null} />

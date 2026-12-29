@@ -119,6 +119,27 @@ export function visibleFrom(boxTop: number, headerHeight: number, laneBottom: nu
   return Math.max(boxTop + headerHeight, laneBottom ?? 0);
 }
 
+/**
+ * Where to scroll the board so a project's lane starts at the first line that can be seen: under the column header, and
+ * under the pinned priority lane, which stays over the lanes wherever the board is scrolled. That lane folds up to
+ * `pinnedMaxHeight` as the board scrolls, so a taller one counts as already folded: under its full height the lane
+ * could be out of view. Null when it is there, or as near as the board scrolls.
+ */
+export function laneScrollTop(at: {
+  laneTop: number;
+  headerBottom: number;
+  /** Null when no lane is pinned. */
+  pinnedBottom: number | null;
+  pinnedMaxHeight: number;
+  scrollTop: number;
+  maxScrollTop: number;
+}): number | null {
+  const covered = Math.min(at.pinnedBottom ?? 0, at.headerBottom + at.pinnedMaxHeight);
+  const wanted = at.scrollTop + at.laneTop - Math.max(at.headerBottom, covered);
+  const top = Math.min(Math.max(wanted, 0), at.maxScrollTop);
+  return Math.abs(top - at.scrollTop) < 1 ? null : top;
+}
+
 /** How many frames in a row nothing may have moved before an instant reveal has landed. */
 export const SETTLE_FRAMES = 3;
 /** Longest an instant reveal keeps aiming at a card that won't keep still. */

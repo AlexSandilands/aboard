@@ -91,6 +91,8 @@ function ProjectRow({
         {...handle}
         isActive={shown}
         aria-current={shown || undefined}
+        // A touch screen has no hover to show the buttons, so there they always show, beside the count.
+        className={onJump ? "[@media(hover:none)]:pe-15" : "[@media(hover:none)]:pe-8"}
         onClick={onSelect}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -101,17 +103,18 @@ function ProjectRow({
         <span
           className={
             onJump
-              ? "min-w-0 flex-1 truncate group-has-focus-visible/menu-item:pe-7 [@media(hover:none)]:group-focus-within/menu-item:pe-7 group-hover/menu-item:pe-7"
+              ? "min-w-0 flex-1 truncate group-has-focus-visible/menu-item:pe-7 group-hover/menu-item:pe-7"
               : "min-w-0 flex-1 truncate"
           }
         >
           {project.title}
         </span>
-        <span className="ms-auto shrink-0 pe-0.5 text-xs tabular-nums text-sidebar-muted-foreground/70 group-has-focus-visible/menu-item:opacity-0  [@media(hover:none)]:group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0">
+        <span className="ms-auto shrink-0 pe-0.5 text-xs tabular-nums text-sidebar-muted-foreground/70 group-has-focus-visible/menu-item:opacity-0 group-hover/menu-item:opacity-0">
           {openCount > 0 ? openCount : ""}
         </span>
       </SidebarMenuButton>
-      <div className="absolute end-1 top-1/2 flex -translate-y-1/2 items-center opacity-0 group-has-focus-visible/menu-item:opacity-100 [@media(hover:none)]:group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100">
+      {/* Unseen, they let a tap through to the project. */}
+      <div className="pointer-events-none absolute end-1 top-1/2 flex -translate-y-1/2 items-center opacity-0 group-has-focus-visible/menu-item:pointer-events-auto group-has-focus-visible/menu-item:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 group-hover/menu-item:pointer-events-auto group-hover/menu-item:opacity-100">
         {onJump ? <JumpToProjectButton project={project} onJump={onJump} /> : null}
         <ProjectSettingsButton project={project} onOpen={openSettings} />
       </div>

@@ -327,7 +327,8 @@ between **Full**, **Icons only** and **Hidden**, or drag the sidebar's edge. The
 the sidebar opens over the board instead.
 
 On the rail, point at a project for its name, how many tasks are open, and its settings. A red or amber dot means one of its
-tasks needs attention, and a faded icon has nothing open. Search, Needs attention and Views open beside the rail.
+tasks needs attention. An icon is faded when the project has nothing open, or when you are showing other projects only; the
+projects you picked are never faded. Search, Needs attention and Views open beside the rail.
 
 ## Filters and saved views
 

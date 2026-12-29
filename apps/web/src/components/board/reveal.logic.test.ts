@@ -4,6 +4,7 @@ import type { EpicBand, Lane, LaneCells } from "./board.logic";
 import { cellKey } from "./dnd.logic";
 import {
   advanceReveal,
+  laneScrollTop,
   REVEAL_EXPIRY_MS,
   revealProgressFor,
   revealScrollTarget,
@@ -267,6 +268,40 @@ describe("visibleFrom", () => {
 
   it("ignores a lane that ends above the header's bottom", () => {
     expect(visibleFrom(50, 37, 60)).toBe(87);
+  });
+});
+
+describe("laneScrollTop", () => {
+  const at = {
+    laneTop: 900,
+    headerBottom: 90,
+    pinnedBottom: null,
+    pinnedMaxHeight: 300,
+    scrollTop: 100,
+    maxScrollTop: 5000,
+  };
+
+  it("puts the lane under the column header", () => {
+    expect(laneScrollTop(at)).toBe(100 + 900 - 90);
+    expect(laneScrollTop({ ...at, laneTop: -400, scrollTop: 1000 })).toBe(1000 - 400 - 90);
+  });
+
+  it("puts the lane under the pinned priority lane", () => {
+    expect(laneScrollTop({ ...at, pinnedBottom: 250 })).toBe(100 + 900 - 250);
+  });
+
+  it("counts a pinned lane that hasn't folded up yet at its folded height", () => {
+    expect(laneScrollTop({ ...at, scrollTop: 0, pinnedBottom: 1100, laneTop: 1100 })).toBe(1100 - 390);
+  });
+
+  it("leaves the board alone when the lane is there, or as near as it scrolls", () => {
+    expect(laneScrollTop({ ...at, laneTop: 250.4, pinnedBottom: 250 })).toBeNull();
+    expect(laneScrollTop({ ...at, scrollTop: 5000 })).toBeNull();
+    expect(laneScrollTop({ ...at, scrollTop: 0, laneTop: 60 })).toBeNull();
+  });
+
+  it("stops at the end of the board", () => {
+    expect(laneScrollTop({ ...at, maxScrollTop: 600 })).toBe(600);
   });
 });
 

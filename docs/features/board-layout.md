@@ -164,9 +164,12 @@ The sidebar lists every project in lane order: drag to reorder. A click means th
 - **Click** shows that project alone; click it again to show every project.
 - **Ctrl/⌘+click** adds or removes one.
 - **Alt+click**, or the target button beside the settings cog, goes to the project's lane, on the board only, as the list
-  has no lanes. A project the scope leaves out joins it first; `jumpToLane` waits for its lane to be there, and a message
-  says so when other filters leave it out.
+  has no lanes. A project the scope leaves out joins it first; `jumpToLane` waits for its lane to be there and puts it below
+  the column header and the pinned priority lane (`laneScrollTop`). With other filters on, the project may have no lane, as
+  nothing matches or all that does is in the priority lane: a message says it has none.
 - **Show all**, on the Projects line while a scope is on, clears it.
+- **On a touch screen** the target button and the cog always show, as there is no hover. Elsewhere they take no taps until
+  they show.
 
 The shown projects are marked and none leaves the list, so the row under the pointer stays where it is. In progress, all
 projects suspends the scope: nothing is marked, and a click ends that filter. The project filter menu sets the same scope
@@ -183,12 +186,12 @@ has a sheet, always with the full rows.
   back. Dragging the edge snaps to the rail halfway below the least full width, and hides it at the window's edge
   (`sizeAtWidth`); the button and the shortcuts do nothing during a drag.
 - **Hidden.** The button moves to the top bar and brings back the size that was there (`shown`). Dragged shut, that is the
-  size before the drag.
+  size before the drag. A hidden sidebar is inert, and focus left in it goes to the button in the top bar.
 - **The rail** (`SidebarRailContent`). Search, Needs attention (with its count) and Views each open a panel beside it with
   what the full sidebar has, the project filter menu in Search's. Pointing at a project, tapping it or reaching it with the
   keyboard shows a label with its name, open count, target button and settings cog. A project with nothing open is dimmed, as are
   the ones a scope leaves out; a red or amber dot (`projectAttention`) marks one with a task that needs attention. **Show all**
-  is above the footer, so filtering doesn't move the icons under the pointer.
+  is above the footer, its room kept while nothing is filtered, so filtering doesn't move the icons under the pointer.
 
 ### Collapsing columns
 

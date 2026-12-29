@@ -2,8 +2,8 @@ import { revealScrollTarget, settleReveal, type SettleProgress, visibleFrom } fr
 
 /** Longest a smooth scroll is waited on before the card flashes anyway (browsers without `scrollend`). */
 const SCROLL_SETTLE_MS = 1200;
-/** What counts as the user taking over from an instant reveal: a scroll (by wheel, touch or scrollbar), a click, a key. */
-const USER_INPUT = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+/** What counts as the user taking over from an instant reveal or a jump to a lane: a scroll (by wheel, touch or scrollbar), a click, a key. */
+export const USER_INPUT = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
 /** Ends the instant reveal still aiming, if any, so a newer reveal never fights it over the scroll. */
 let endInstantReveal: (() => void) | null = null;
@@ -134,7 +134,7 @@ function liveCard(scroller: HTMLElement, card: Element): Element | null {
 }
 
 /** Calls `done` once the box has stopped scrolling, or after a moment where `scrollend` doesn't exist or never comes. */
-function whenScrollSettled(scroller: HTMLElement, done: () => void): void {
+export function whenScrollSettled(scroller: HTMLElement, done: () => void): void {
   let settled = false;
   const settle = () => {
     if (settled) return;

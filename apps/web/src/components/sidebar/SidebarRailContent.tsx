@@ -49,14 +49,12 @@ export function SidebarRailContent({ board }: { board: BoardSnapshot | undefined
           )}
         </SidebarGroup>
       </SidebarContent>
-      {/* Under the projects, so filtering doesn't move the icons from under the pointer. */}
-      {click.scope.length > 0 ? (
-        <SidebarGroup className="pb-0">
-          <RailButton label="Show all projects" onClick={click.showAll}>
-            <ListRestartIcon />
-          </RailButton>
-        </SidebarGroup>
-      ) : null}
+      {/* Under the projects, its room kept while nothing is filtered, so filtering doesn't move the icons from under the pointer. */}
+      <SidebarGroup className={cn("pb-0", click.scope.length === 0 && "invisible")}>
+        <RailButton label="Show all projects" onClick={click.showAll}>
+          <ListRestartIcon />
+        </RailButton>
+      </SidebarGroup>
     </>
   );
 }
