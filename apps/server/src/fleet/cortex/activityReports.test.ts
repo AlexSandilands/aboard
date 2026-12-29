@@ -1,5 +1,5 @@
 import type { ActivityReport, Machine, MachineCapability, MachineCheckout, Project } from "@repo/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Services } from "../../services/types.ts";
 import { createActivityReports } from "./activityReports.ts";
 import type { FleetIntegration } from "./index.ts";
@@ -44,6 +44,7 @@ function setup() {
       store: (m: string, p: string, report: ActivityReport) => {
         if (failStore.on) throw new Error("disk full");
         stored.set(`${m}/${p}`, report.readTo);
+        return true;
       },
     },
   } as unknown as Services;
@@ -55,6 +56,8 @@ function setup() {
   const sent: Array<{ machine: string; project: string; since: string | null }> = [];
   let inFlight = 0;
   let mostAtOnce = 0;
+  /** Machines that answer only when their entry is called. */
+  const held = new Map<string, () => void>();
   const work = {
     taskless: async (
       machine: string,
@@ -65,12 +68,17 @@ function setup() {
       sent.push({ machine, project: target.projectId, since: args.since });
       inFlight += 1;
       mostAtOnce = Math.max(mostAtOnce, inFlight);
-      await new Promise((resolve) => setTimeout(resolve, 1));
+      await new Promise<void>((resolve) => {
+        if (held.has(machine)) held.set(machine, resolve);
+        else setTimeout(resolve, 1);
+      });
       inFlight -= 1;
       return { commits: [], usage: [], readTo: new Date(clock.now).toISOString() };
     },
   } as unknown as Pick<RemoteWork, "taskless">;
+  const events: string[] = [];
   const reports = createActivityReports({
+    bus: { publish: (event) => void events.push(event.type) },
     services: () => services,
     fleet,
     work,
@@ -78,7 +86,7 @@ function setup() {
     log: { warn: () => {} },
   });
   const sentTo = () => sent.map((s) => `${s.machine}/${s.project}`).sort();
-  return { clock, machines, cannot, stored, failStore, sent, sentTo, reports, mostAt: () => mostAtOnce };
+  return { clock, events, held, machines, cannot, stored, failStore, sent, sentTo, reports, mostAt: () => mostAtOnce };
 }
 
 describe("activity reports", () => {
@@ -142,25 +150,97 @@ describe("activity reports", () => {
     expect(sent.filter((s) => s.machine === "m1")).toEqual([{ machine: "m1", project: "p1", since: null }]);
   });
 
-  it("reads for Stats only what is older than 15 minutes, in the projects asked for, and waits for it", async () => {
+  it("reads for Stats only what is older than 15 minutes, in the projects asked for", async () => {
     const { reports, sentTo, sent, clock } = setup();
-    await reports.freshen(["p2"]);
+    expect(reports.freshen(["p2"])).toBe(true);
+    await reports.idle();
     expect(sentTo()).toEqual(["m2/p2"]);
     sent.length = 0;
     clock.now += 14 * 60_000;
-    await reports.freshen(null);
+    expect(reports.freshen(null)).toBe(true);
+    await reports.idle();
     expect(sentTo()).toEqual(["m1/p1", "m2/p3"]);
+    expect(reports.freshen(null)).toBe(false);
     sent.length = 0;
     clock.now += 2 * 60_000;
-    await reports.freshen(null);
+    reports.freshen(null);
+    await reports.idle();
     expect(sentTo()).toEqual(["m2/p2"]);
   });
 
-  it("doesn't hold Stats up past its wait", async () => {
-    const { reports } = setup();
-    const started = Date.now();
-    await reports.freshen(null, 0);
-    expect(Date.now() - started).toBeLessThan(1000);
+  it("asks the machines after Stats is answered, and tells it once when they all have", async () => {
+    const { reports, sent, events, held } = setup();
+    held.set("m1", () => {});
+    expect(reports.freshen(null)).toBe(true);
+    // Working out what to send takes time on a large project: not before the answer.
+    expect(sent).toEqual([]);
+    await vi.waitFor(() => expect(sent).toHaveLength(3));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(events).toEqual([]);
+    held.get("m1")!();
     await reports.idle();
+    expect(events).toEqual(["stats.changed"]);
+  });
+
+  it("asks once for two pages open at once, and joins a read already under way", async () => {
+    const { reports, sentTo, events, held } = setup();
+    held.set("m1", () => {});
+    held.set("m2", () => {});
+    reports.connected("m1");
+    expect(reports.freshen(null)).toBe(true);
+    expect(reports.freshen(["p1"])).toBe(true);
+    await vi.waitFor(() => expect(sentTo()).toEqual(["m1/p1", "m2/p2"]));
+    expect(reports.freshen(["p2"])).toBe(true);
+    held.get("m1")!();
+    held.get("m2")!();
+    await vi.waitFor(() => expect(sentTo()).toEqual(["m1/p1", "m2/p2", "m2/p3"]));
+    held.get("m2")!();
+    await reports.idle();
+    expect(sentTo()).toEqual(["m1/p1", "m2/p2", "m2/p3"]);
+    expect(events).toEqual(["stats.changed"]);
+  });
+
+  it("tells Stats of the others' answers while one machine doesn't answer, once", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const { reports, sent, events, held } = setup();
+      held.set("m1", () => {});
+      reports.freshen(null);
+      await vi.waitFor(() => expect(sent).toHaveLength(3));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      vi.advanceTimersByTime(10_000);
+      expect(events).toEqual(["stats.changed"]);
+      // Nothing new since.
+      vi.advanceTimersByTime(60_000);
+      expect(events).toHaveLength(1);
+      expect(reports.freshen(null)).toBe(true);
+      reports.stop();
+      held.get("m1")!();
+      await reports.idle();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tells Stats when a read failed too, and doesn't ask again at once", async () => {
+    const { reports, events, failStore } = setup();
+    failStore.on = true;
+    expect(reports.freshen(null)).toBe(true);
+    await reports.idle();
+    expect(events).toEqual(["stats.changed"]);
+    expect(reports.freshen(null)).toBe(false);
+  });
+
+  it("asks nobody and tells nobody with no machine connected, or for a read Stats didn't ask for", async () => {
+    const { reports, machines, sent, events } = setup();
+    reports.connected("m1");
+    await reports.idle();
+    expect(events).toEqual([]);
+    sent.length = 0;
+    for (const m of machines) m.connection = "disconnected" as Machine["connection"];
+    expect(reports.freshen(null)).toBe(false);
+    await reports.idle();
+    expect(sent).toEqual([]);
+    expect(events).toEqual([]);
   });
 });

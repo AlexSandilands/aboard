@@ -978,9 +978,12 @@ export function useSocialFeed() {
   });
 }
 
+/** How often Stats asks again while machines are read, in case the event that says they answered came before the answer. */
+const STATS_READING_MS = 30_000;
+
 /**
- * Weekly stats for the stats page. Only a new time zone is pushed to them, so they are read when the page opens, when
- * the period or projects change (a new key) and when the window regains focus.
+ * Weekly stats for the stats page. Only a new time zone and what machines answered since it opened are pushed to them, so
+ * they are read when the page opens, when the period or projects change (a new key) and when the window regains focus.
  */
 export function useStats(weeks: StatsPeriod, projectIds: ReadonlyArray<string>) {
   return useQuery({
@@ -992,6 +995,7 @@ export function useStats(weeks: StatsPeriod, projectIds: ReadonlyArray<string>) 
     },
     staleTime: 0,
     refetchOnWindowFocus: "always",
+    refetchInterval: (query) => (query.state.data?.readingMachines ? STATS_READING_MS : false),
     // A project that no longer exists answers 404 for good; one retry is for everything else.
     retry: (failures, error) => !(error instanceof ApiError && error.status === 404) && failures < 1,
     // Keeps the old charts up (dimmed by the page) while another period or project loads.

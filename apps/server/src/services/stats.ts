@@ -34,6 +34,9 @@ import {
 } from "./modelComparison.ts";
 import type { AttributedUsage, UsageService } from "./usage.ts";
 
+/** The numbers of `GET /api/stats`; whether machines are being read for newer ones is the route's to add. */
+export type WeeklyStats = Omit<StatsResponse, "readingMachines">;
+
 /**
  * Weekly trends over the board's history, read from the Logbook, reviews, Sail runs and links, and from what the
  * machines said was made in their checkouts for commits.
@@ -44,7 +47,7 @@ export interface StatsService {
    * One week is shown by day instead: the last 7 days ending today, against the 7 before. `projectIds` limits it to
    * those projects (a 404 for an unknown one); none is the whole board.
    */
-  weekly(weeks: StatsPeriod, projectIds?: ReadonlyArray<string>): Promise<StatsResponse>;
+  weekly(weeks: StatsPeriod, projectIds?: ReadonlyArray<string>): Promise<WeeklyStats>;
 }
 
 type Aggregate = "sum" | "median" | "mean";

@@ -26,6 +26,7 @@ import { CART_DRAWER_DESIGN, EDGE_CACHE_CONTEXT, INVOICE_PDFS_SPEC, REFUNDS_RATE
 import { ageLinks, seedModelPrices, seedUsage } from "./usageSeed.ts";
 import { cartPicture } from "./seedImages.ts";
 import { seedLarge, type LargeSeedOptions } from "./largeSeed.ts";
+import { seedLargeStats } from "./statsLargeSeed.ts";
 import { transaction, type Db } from "../db/database.ts";
 import type { Services } from "../services/types.ts";
 import { LOCAL_OWNER } from "../http/caller.ts";
@@ -2322,6 +2323,9 @@ const personal: Scenario = (s) => {
 /** The size of a board in use for months, seeded with its database (`seedLarge`), for measuring the server. */
 const large: Scenario = () => {};
 
+/** `large` with a year of all that Stats reads, seeded with its database (`seedLargeStats`), for measuring Stats. */
+const largeStats: Scenario = () => {};
+
 /** Crowded links: cards with several sessions and PRs, and epic headers of each width, link count and delivery state. */
 const epics: Scenario = (s) => {
   const project = s.projects.create({ title: "Storefront", repository: acme("storefront") });
@@ -2457,6 +2461,7 @@ export const SCENARIOS = {
   dense,
   huge,
   large,
+  "large-stats": largeStats,
   sail,
   crowded,
   epics,
@@ -2521,7 +2526,9 @@ export function seedDatabase(dbPath: string, scenario: ScenarioName, opts: SeedO
       asRequester(requesterOf(LOCAL_OWNER), () =>
         scenario === "large"
           ? seedLarge(ctx.services, ctx.db, opts.largeMachines ? { machines: opts.largeMachines } : {})
-          : SCENARIOS[scenario](ctx.services, { dataDir: dirname(dbPath), ...opts }),
+          : scenario === "large-stats"
+            ? seedLargeStats(ctx.services, ctx.db)
+            : SCENARIOS[scenario](ctx.services, { dataDir: dirname(dbPath), ...opts }),
       );
       if (scenario === "stats") {
         seedUsage(ctx.services, ctx.db, { cwd: opts.thisComputer?.folder });

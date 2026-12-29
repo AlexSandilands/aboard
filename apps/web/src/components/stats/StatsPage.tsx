@@ -120,7 +120,16 @@ export function StatsPage() {
         header={
           // On a phone the controls take a row of their own under the title and the close button.
           <header className={cn(APP_WINDOW_HEADER_CLASS, "max-sm:h-auto max-sm:flex-wrap max-sm:py-2")}>
-            <h1 className="truncate text-sm font-medium max-sm:flex-1">Stats</h1>
+            <div className="flex min-w-0 items-center gap-2 max-sm:flex-1">
+              <h1 className="shrink-0 text-sm font-medium">Stats</h1>
+              {/* Beside the title, where it comes and goes without moving the controls or the charts. */}
+              <p role="status" className="truncate text-xs text-muted-foreground">
+                {stats.data?.readingMachines ? "Asking your machines for the latest…" : null}
+              </p>
+              {stats.isFetching && stats.data && !stats.data.readingMachines ? (
+                <Spinner size="sm" tone="muted" aria-label="Refreshing" />
+              ) : null}
+            </div>
             <div className="ms-auto flex min-w-0 shrink-0 items-center gap-2 max-sm:order-3 max-sm:ms-0 max-sm:w-full">
               <ProjectScopeCombobox
                 projects={projects}
@@ -162,7 +171,6 @@ export function StatsPage() {
                   </Toggle>
                 ))}
               </ToggleGroup>
-              {stats.isFetching && stats.data ? <Spinner size="sm" tone="muted" aria-label="Refreshing" /> : null}
             </div>
             <AppRouteModalClose />
           </header>

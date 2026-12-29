@@ -44,6 +44,7 @@ const IGNORED_EVENTS: ReadonlySet<string> = new Set([
   "labels.colors_changed",
   "notification.created",
   "notifications.changed",
+  "stats.changed",
 ]);
 
 export interface SailEngine {
