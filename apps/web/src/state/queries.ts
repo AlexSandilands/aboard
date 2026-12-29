@@ -82,7 +82,15 @@ import {
 import { catchUpWith, followedWhileHidden, isFollowedWhileHidden, onPageVisibility, pageHidden } from "./hiddenPage";
 import { type Gap, MissedEvents } from "./missedEvents.logic";
 import { isOffline, useConnection } from "./connection";
-import { type ManageState, OFFLINE_GRACE_MS, SILENCE_MS, manageState, reconnectDelay } from "./connection.logic";
+import {
+  CONNECT_TIMEOUT_MS,
+  type ManageState,
+  OFFLINE_GRACE_MS,
+  QUIET_MS,
+  SILENCE_MS,
+  manageState,
+  reconnectDelay,
+} from "./connection.logic";
 import { withPendingSettingsWrites } from "./settingsWrites";
 import { patchServerCopy, serverCopyOf } from "./optimistic";
 import { queryKeys, type SailRunsScope } from "./queryKeys";
@@ -778,17 +786,30 @@ export function useBoardEvents() {
     let connectedOnce = false;
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
     let silenceTimer: ReturnType<typeof setTimeout> | undefined;
+    let attemptTimer: ReturnType<typeof setTimeout> | undefined;
+    /** The stream is broken, from when that was noticed until the next `ready`. */
+    let down = false;
+    /** By the clock, not a timer: a hidden page's timers are slowed or stopped. */
+    let lastHeard = Date.now();
+    const quiet = () => Date.now() - lastHeard > QUIET_MS;
     const connection = useConnection.getState();
     const boardReads = followBoardReads(queryClient, earlyBoardRevision);
     const deviceReads = followDeviceReads(queryClient);
     const missed = new MissedEvents();
 
+    const stopGrace = () => {
+      clearTimeout(graceTimer);
+      graceTimer = undefined;
+    };
+    // Only time on screen counts: a phone cuts a hidden page's connection, which says nothing of the server.
     const lost = () => {
+      down = true;
       connection.send("lost");
-      graceTimer ??= setTimeout(() => connection.send("grace-over"), OFFLINE_GRACE_MS);
+      if (!pageHidden()) graceTimer ??= setTimeout(() => connection.send("grace-over"), OFFLINE_GRACE_MS);
     };
     /** Every event, pings included, puts off the moment the stream counts as dead. */
     const heard = () => {
+      lastHeard = Date.now();
       clearTimeout(silenceTimer);
       silenceTimer = setTimeout(reopen, SILENCE_MS);
     };
@@ -806,13 +827,15 @@ export function useBoardEvents() {
     };
     const onReady = (message: MessageEvent) => {
       failures = 0;
-      clearTimeout(graceTimer);
-      graceTimer = undefined;
-      const wasOffline = isOffline();
+      down = false;
+      clearTimeout(attemptTimer);
+      stopGrace();
+      // A hidden page never goes offline, however long it was away: when it last heard something says so.
+      const longGap = isOffline() || quiet();
       connection.send("ready");
       heard();
-      if (wasOffline || connectedOnce) {
-        const gap = wasOffline ? "offline" : "blink";
+      if (longGap || connectedOnce) {
+        const gap = longGap ? "offline" : "blink";
         if (pageHidden()) {
           missed.lost(gap);
           deviceReads.missed();
@@ -882,7 +905,13 @@ export function useBoardEvents() {
       if (gap) readMissed(gap);
     };
     const onVisibility = () => {
-      if (!pageHidden()) applyMissed();
+      if (pageHidden()) return stopGrace();
+      applyMissed();
+      if (!down && !quiet()) return;
+      // Don't wait out a retry's delay, and give this attempt the whole wait.
+      failures = 0;
+      stopGrace();
+      reopen();
     };
     const catchUp = async () => {
       applyMissed();
@@ -895,7 +924,9 @@ export function useBoardEvents() {
     // the dev server restarts) closes it for good, leaving the board silently stale. Reopen it then.
     const onError = () => {
       lost();
-      if (source?.readyState !== EventSource.CLOSED) return;
+      // The browser's own next try can get stuck like any other.
+      if (source?.readyState !== EventSource.CLOSED) return limitAttempt();
+      clearTimeout(attemptTimer);
       // An error response doesn't say which: a request does, and goes to sign in when the session is over. The board
       // itself may be gone (deleted, archived): the boards list says so, and the page then shows it closed.
       void api(SESSION_PATH).catch(() => {});
@@ -903,6 +934,11 @@ export function useBoardEvents() {
       clearTimeout(retryTimer);
       retryTimer = setTimeout(connect, reconnectDelay(failures));
       failures += 1;
+    };
+    // A request on a network that just changed can hang for minutes before the browser gives up on it.
+    const limitAttempt = () => {
+      clearTimeout(attemptTimer);
+      attemptTimer = setTimeout(reopen, CONNECT_TIMEOUT_MS);
     };
     const reopen = () => {
       lost();
@@ -914,13 +950,12 @@ export function useBoardEvents() {
     const onBoardRead = () => {
       if (connectedOnce) return;
       connection.send("shown");
-      heard();
-      if (graceTimer === undefined) return;
-      clearTimeout(graceTimer);
-      graceTimer = undefined;
+      if (!down) return;
+      stopGrace();
       lost();
     };
-    const onOffline = () => connection.send("network-lost");
+    // Going from Wi-Fi to mobile data says this too, so it gets the same wait as any other loss.
+    const onOffline = () => lost();
     // Back on a network: don't wait out the browser's own delay. The stream may even have survived, and then a new one
     // costs nothing.
     const onOnline = () => reopen();
@@ -932,6 +967,7 @@ export function useBoardEvents() {
       source.addEventListener("ready", onReady);
       source.addEventListener("message", onMessage);
       source.addEventListener("error", onError);
+      limitAttempt();
     };
     // The stream names the page's board, as every request does (`boardReady`): opened on the server's default, it
     // would reconnect to another board once this one is archived. Until the server says, try again as a lost stream does.
@@ -964,6 +1000,7 @@ export function useBoardEvents() {
       clearTimeout(retryTimer);
       clearTimeout(graceTimer);
       clearTimeout(silenceTimer);
+      clearTimeout(attemptTimer);
       source?.close();
     };
   }, [queryClient]);

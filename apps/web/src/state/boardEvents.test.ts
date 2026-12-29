@@ -61,7 +61,11 @@ async function openPage(pathname: string) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.stubGlobal("location", { pathname, origin: "http://127.0.0.1:4317", search: "", hash: "" });
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
-  vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {} });
+  network = new Map();
+  vi.stubGlobal("window", {
+    addEventListener: (type: string, listener: () => void) => network.set(type, listener),
+    removeEventListener: (type: string) => network.delete(type),
+  });
   vi.stubGlobal("EventSource", FakeSource);
   page = { hidden: false, listeners: new Set() };
   vi.stubGlobal("document", {
@@ -80,6 +84,8 @@ async function openPage(pathname: string) {
   return { source: () => FakeSource.opened.at(-1)! };
 }
 
+/** What the page does when the browser says it is `offline` or `online`. */
+let network: Map<string, () => void>;
 let page: { hidden: boolean; listeners: Set<() => void> };
 const setHidden = (hidden: boolean) => {
   page.hidden = hidden;
@@ -157,7 +163,7 @@ describe("the page's event stream", () => {
     // The board may be gone or archived: the list says so.
     await vi.waitFor(() => expect(boards()).toBe(true));
     expect(settings()).toBe(false);
-    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(5_000);
     expect(FakeSource.opened).toHaveLength(2);
     expect(source().url).toBe("/b/k3f9x2ab/events");
     source().emit("ready");
@@ -184,7 +190,7 @@ describe("a board that was read before its stream opened", () => {
     read();
     await vi.advanceTimersByTimeAsync(0);
     fail();
-    await vi.advanceTimersByTimeAsync(3_000);
+    await vi.advanceTimersByTimeAsync(7_000);
     expect(isOffline()).toBe(false);
     await vi.advanceTimersByTimeAsync(1_500);
     expect(isOffline()).toBe(true);
@@ -203,7 +209,7 @@ describe("a board that was read before its stream opened", () => {
     // No board yet: the page shows its own loading and error states.
     expect(isOffline()).toBe(false);
     read();
-    await vi.advanceTimersByTimeAsync(3_000);
+    await vi.advanceTimersByTimeAsync(7_000);
     expect(isOffline()).toBe(false);
     await vi.advanceTimersByTimeAsync(1_500);
     expect(isOffline()).toBe(true);
@@ -212,10 +218,133 @@ describe("a board that was read before its stream opened", () => {
   it("goes offline when the stream neither opens nor fails", async () => {
     const { isOffline } = await start();
     read();
-    await vi.advanceTimersByTimeAsync(59_000);
+    // The attempt is given up after 10 seconds, and the wait starts then.
+    await vi.advanceTimersByTimeAsync(17_000);
     expect(isOffline()).toBe(false);
-    await vi.advanceTimersByTimeAsync(6_000);
+    await vi.advanceTimersByTimeAsync(1_500);
     expect(isOffline()).toBe(true);
+  });
+});
+
+describe("a board that loses its stream", () => {
+  const start = async () => {
+    vi.useFakeTimers();
+    fetched.mockImplementation(() => Promise.resolve(json({})));
+    const { source } = await openPage("/b/k3f9x2ab/");
+    const { isOffline } = await import("./connection");
+    source().emit("ready");
+    const fail = () => {
+      source().close();
+      source().emit("error");
+    };
+    /** Time passes on the clock while no timer runs, as in a page the phone froze. */
+    const freeze = (ms: number) => vi.setSystemTime(Date.now() + ms);
+    return { source, isOffline, fail, freeze, pass: (ms: number) => vi.advanceTimersByTimeAsync(ms) };
+  };
+
+  it("doesn't go offline when it was cut off while hidden and reconnects once shown", async () => {
+    const { source, isOffline, fail, pass } = await start();
+    const movedTasks = cached(["movedTasks"]);
+    setHidden(true);
+    fail();
+    for (let i = 0; i < 60; i++) {
+      await pass(5_000);
+      if (source().readyState !== FakeSource.CLOSED) fail();
+    }
+    expect(isOffline()).toBe(false);
+
+    const before = FakeSource.opened.length;
+    setHidden(false);
+    expect(FakeSource.opened).toHaveLength(before + 1);
+    await pass(7_000);
+    expect(isOffline()).toBe(false);
+    source().emit("ready");
+    // Minutes away: also what no event covers.
+    expect(movedTasks()).toBe(true);
+    await pass(9_000);
+    expect(isOffline()).toBe(false);
+  });
+
+  it("drops the wait that ran when it was hidden, and gives a whole one once shown", async () => {
+    const { isOffline, fail, pass } = await start();
+    fail();
+    await pass(7_000);
+    setHidden(true);
+    await pass(60_000);
+    setHidden(false);
+    await pass(7_000);
+    expect(isOffline()).toBe(false);
+    await pass(1_500);
+    expect(isOffline()).toBe(true);
+  });
+
+  it("opens a silent stream again when shown, though no error said it broke", async () => {
+    const { source, isOffline, freeze } = await start();
+    const movedTasks = cached(["movedTasks"]);
+    setHidden(true);
+    freeze(5 * 60_000);
+    setHidden(false);
+    expect(FakeSource.opened).toHaveLength(2);
+    source().emit("ready");
+    expect(isOffline()).toBe(false);
+    expect(movedTasks()).toBe(true);
+  });
+
+  it("leaves a healthy stream alone when shown", async () => {
+    const { source, pass } = await start();
+    setHidden(true);
+    await pass(25_000);
+    source().emit("ping");
+    await pass(20_000);
+    setHidden(false);
+    expect(FakeSource.opened).toHaveLength(1);
+  });
+
+  it("doesn't go offline for a short network drop, but does for a long one", async () => {
+    const { source, isOffline, pass } = await start();
+    const movedTasks = cached(["movedTasks"]);
+    network.get("offline")!();
+    await pass(5_000);
+    network.get("online")!();
+    expect(FakeSource.opened).toHaveLength(2);
+    source().emit("ready");
+    await pass(9_000);
+    expect(isOffline()).toBe(false);
+    // A blink, after which only what events cover is read again.
+    expect(movedTasks()).toBe(false);
+
+    network.get("offline")!();
+    expect(isOffline()).toBe(false);
+    await pass(8_500);
+    expect(isOffline()).toBe(true);
+  });
+
+  it("gives up on an attempt that gets no answer in 10 seconds, the browser's own included", async () => {
+    const { source, pass } = await start();
+    network.get("online")!();
+    expect(FakeSource.opened).toHaveLength(2);
+    await pass(10_500);
+    expect(FakeSource.opened).toHaveLength(3);
+    // Not closed: the browser tries again by itself.
+    source().emit("error");
+    await pass(10_500);
+    expect(FakeSource.opened).toHaveLength(4);
+    source().emit("ready");
+    await pass(20_000);
+    expect(FakeSource.opened).toHaveLength(4);
+  });
+
+  it("stays offline through being hidden and shown, until the stream is back", async () => {
+    const { source, isOffline, fail, pass } = await start();
+    fail();
+    await pass(8_500);
+    expect(isOffline()).toBe(true);
+    setHidden(true);
+    await pass(60_000);
+    setHidden(false);
+    expect(isOffline()).toBe(true);
+    source().emit("ready");
+    expect(isOffline()).toBe(false);
   });
 });
 

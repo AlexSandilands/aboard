@@ -61,9 +61,10 @@ board counts that machine as disconnected; a change in either is a `task.upserte
   `useBoardTask`, `useBoardProject`), never `useBoard()`, which renders on every change to any task.
 - **Hidden pages** put most of this off: see [below](#hidden-pages).
 - **Reconnect:** EventSource retries by itself; if it gives up, the hook reconnects with backoff (500 ms
-  doubling to 5 s) and refetches the boards list, so a page whose board was deleted or archived shows it closed. On a
+  doubling to 5 s), at once when the page is shown again, and refetches the boards list, so a page whose board was deleted or archived shows it closed. On a
   `ready` after a reconnect, however short, it invalidates `RECONNECT_REFETCHES`: the board, the settings, every task
-  query and every query an event refetches. There's no replay ([ADR 0005](../decisions/0005-sse-without-replay.md)).
+  query and every query an event refetches. After [going offline](#offline), or when the stream was last heard over 30
+  seconds ago, it invalidates every query. There's no replay ([ADR 0005](../decisions/0005-sse-without-replay.md)).
 - **Events during a read** (`followBoardReads`): a read of the board is never cancelled for an event, since under
   steady traffic it would never finish. A board event heard while the board is read, the first time or after a
   reconnect, may be older or newer than what the read returns, so once that read lands the board is read once more,
@@ -124,10 +125,21 @@ To measure a hidden page, don't use Playwright's own page: it keeps every page v
 A board goes offline when it loses its server ([Cortex](cortex.md#in-the-web-app)), wherever that server runs.
 
 `state/connection.logic.ts` has the phases: `opening` until the board was read or the first `ready` came, `live`,
-`dropped` when the stream breaks, and `offline` once that has lasted 4 seconds, so a restart or a short gap shows nothing. A stream with no message for 60
-seconds counts as broken (the server pings every 25), and so does the browser's `offline` event. A page whose
-board never came shows its ordinary errors instead: there is no last board to keep. One whose board came
-[before the stream opened](#the-first-load) goes offline like any other when the stream then can't open, with the 4 seconds
+`dropped` when the stream breaks, and `offline` once that has lasted 8 seconds, so a restart or a short gap shows
+nothing: until then the board can be edited, and an edit that doesn't reach the server fails with an error. A stream
+with no message for 60 seconds counts as broken (the server pings every 25), and so does the browser's `offline`
+event, which gets the same 8 seconds: a phone going from Wi-Fi to mobile data sends it too.
+
+**Only time on screen counts.** A phone cuts the connection of a page in the background, which says nothing of the server.
+Hiding the page stops the wait. When it is shown again, a stream that broke, or was last heard over 30 seconds ago, is
+opened again at once with a whole new wait; a healthy one is left alone. That goes by the clock, since a hidden page's
+timers are slowed or stopped. A board that was offline already stays so until the next `ready`.
+
+**An attempt that hangs** is given up after 10 seconds without a `ready`, and another is made. After a change of network the
+browser itself can wait minutes.
+
+A page whose board never came shows its ordinary errors instead: there is no last board to keep. One whose board came
+[before the stream opened](#the-first-load) goes offline like any other when the stream then can't open, with the 8 seconds
 counted from the board at the earliest.
 
 While offline (an [archived board](boards.md#the-web-app) is read-only in the same way, with a banner of its own):
@@ -146,7 +158,7 @@ While offline (an [archived board](boards.md#the-web-app) is read-only in the sa
   copies them, filters, the search. Nothing is stored, so a reload needs the
   server.
 
-The hook keeps trying, at once when the browser says it is online again. The next `ready` lifts the banner and
+The hook keeps trying, at once when the browser says it is online again or the page is shown. The next `ready` lifts the banner and
 invalidates every query. Edits aren't queued: mutations use `networkMode: "always"`, since TanStack Query would
 otherwise hold one back and send it later, over what others changed meanwhile.
 

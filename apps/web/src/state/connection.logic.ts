@@ -3,10 +3,19 @@
 import type { BoardList } from "@repo/contracts";
 
 /**
- * How long live updates may be gone before the board says so. A proxy ending a long request, or a restart during an
- * update, is over sooner, and a banner that flashes by would only startle.
+ * How long live updates may be gone, with the page on screen, before the board says so. A proxy ending a long request, a
+ * restart during an update, or a phone changing networks is over sooner, and a banner that flashes by would only startle.
  */
-export const OFFLINE_GRACE_MS = 4_000;
+export const OFFLINE_GRACE_MS = 8_000;
+
+/** How long an attempt to open the stream may go without its `ready` before another is made. */
+export const CONNECT_TIMEOUT_MS = 10_000;
+
+/**
+ * Longer than the 25 seconds between the server's pings: a page shown again after hearing nothing for this long doesn't
+ * trust its stream, and a stream that comes back after it has everything read again.
+ */
+export const QUIET_MS = 30_000;
 
 /** The server pings every 25 seconds, so a stream this quiet is dead even when the browser hasn't noticed. */
 export const SILENCE_MS = 60_000;
@@ -24,10 +33,10 @@ export const reconnectDelay = (failures: number): number =>
 export type ConnectionPhase = "opening" | "live" | "dropped" | "offline";
 
 /**
- * `shown`: the board was read, which can be before the stream first opens. `ready`: the stream is open. `lost`: it ended or went quiet. `grace-over`: it has been gone for OFFLINE_GRACE_MS.
- * `network-lost`: the browser says it has no network, which needs no grace.
+ * `shown`: the board was read, which can be before the stream first opens. `ready`: the stream is open. `lost`: it ended or went quiet. `grace-over`: it has been
+ * gone for OFFLINE_GRACE_MS.
  */
-export type ConnectionEvent = "shown" | "ready" | "lost" | "grace-over" | "network-lost";
+export type ConnectionEvent = "shown" | "ready" | "lost" | "grace-over";
 
 export function nextPhase(phase: ConnectionPhase, event: ConnectionEvent): ConnectionPhase {
   if (event === "ready") return "live";
@@ -40,8 +49,6 @@ export function nextPhase(phase: ConnectionPhase, event: ConnectionEvent): Conne
       return phase === "live" ? "dropped" : phase;
     case "grace-over":
       return phase === "dropped" ? "offline" : phase;
-    case "network-lost":
-      return "offline";
   }
 }
 
