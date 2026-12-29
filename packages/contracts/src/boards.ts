@@ -73,22 +73,17 @@ const inAddress = (name: string): string =>
 
 /**
  * What each board goes by in the address of its pages, by its id. `boards` is all of a server's, oldest first: of two names that come to
- * the same, the older board has it and the other gets `-2`. Never another board's id, as an id in an address counts first.
+ * the same, the older board has it and the other gets `-2`, so a new board never takes one that is in use. Never another board's id, as an id in an address counts first.
  */
 export function boardAddressNames(boards: readonly BoardRef[]): Map<string, string> {
   const ids = new Set(boards.map(({ id }) => id));
-  const wanted = new Set(boards.map(({ name }) => inAddress(name)));
   const names = new Map<string, string>();
   const used = new Set<string>();
   for (const { id, name } of boards) {
     const base = inAddress(name);
     const free = (candidate: string) => !used.has(candidate) && (candidate === id || !ids.has(candidate));
     let found = base || id;
-    for (let n = 2; !free(found); n += 1) {
-      // One that is another board's own name is left to that board.
-      while (wanted.has(`${base}-${n}`)) n += 1;
-      found = `${base}-${n}`;
-    }
+    for (let n = 2; !free(found); n += 1) found = `${base}-${n}`;
     used.add(found);
     names.set(id, found);
   }

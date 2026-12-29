@@ -123,7 +123,7 @@ describe("the board of a page", () => {
       const replaceState = inApp({});
       const page = await at("/b/personal/settings?task=3#plan", "k3f9x2ab");
       expect(replaceState.mock.calls).toEqual([[{ key: "a" }, "", "/b/k3f9x2ab/settings?task=3#plan"]]);
-      expect(page.boardBase).toBe("/b/k3f9x2ab");
+      expect(page.boardBase()).toBe("/b/k3f9x2ab");
       expect(page.idStaysInAddress).toBe(true);
       page.tellDesktopBoard();
       await at("/b/k3f9x2ab/", "k3f9x2ab");

@@ -29,7 +29,7 @@ export function AppFrame() {
   useThisBoard();
   const list = useBoards().data;
   // A server that can't say which boards it has shows its trouble on the board itself.
-  return list && isClosed(pageBoard(list, list.current, boardBase)) ? <ClosedBoard list={list} /> : <OpenBoard />;
+  return list && isClosed(pageBoard(list, list.current, boardBase())) ? <ClosedBoard list={list} /> : <OpenBoard />;
 }
 
 function OpenBoard() {

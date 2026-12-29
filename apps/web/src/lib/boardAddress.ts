@@ -10,8 +10,8 @@ import {
 import { desktopBridge } from "./desktopBridge";
 
 // Which of the server's boards this page is (docs/features/boards.md#addresses). The address says it by the board's name,
-// so two tabs can be on two boards; it can't change while the page is open, as going to another board loads the page anew.
-// Everything else goes by the board's id, which a rename doesn't change.
+// so two tabs can be on two boards; going to another board loads the page anew, while a rename only changes the name in the
+// address. Everything else goes by the board's id, which a rename doesn't change.
 
 /** The board as the address has it: its name there, or its id in development; null at an address without a board. */
 const named = splitPagePath(typeof location === "undefined" ? "/" : location.pathname).board;
@@ -37,15 +37,30 @@ export const idStaysInAddress = ((): boolean => {
   return bridge !== null && !bridge.boardShown;
 })();
 
-/** In front of the pages of this board: `/b/<name>`, or nothing at an address without a board. */
-export const boardBase: string = named ? boardBasePath(idStaysInAddress && pinned ? pinned : named) : "";
-if (named && boardBase !== boardBasePath(named)) {
+let base: string = named ? boardBasePath(idStaysInAddress && pinned ? pinned : named) : "";
+if (named && base !== boardBasePath(named)) {
   const { pathname, search, hash } = location;
-  history.replaceState(history.state, "", `${boardBase}${splitPagePath(pathname).path}${search}${hash}`);
+  history.replaceState(history.state, "", `${base}${splitPagePath(pathname).path}${search}${hash}`);
 }
 
+/** In front of the pages of this board: `/b/<name>`, or nothing at an address without a board. */
+export const boardBase = (): string => base;
+
+/** Takes the board's new address after a rename, as the boards list has it (`/b/<name>/`); `stayOnBoard` puts it in the address bar. */
+export function boardRenamed(path: string): void {
+  base = path.replace(/\/$/, "");
+}
+
+/** For the router: a page at any name is this board's, as Back can lead to one from before a rename. */
+export const withoutBoard = {
+  input: ({ url }: { url: URL }): URL => {
+    url.pathname = splitPagePath(url.pathname).path;
+    return url;
+  },
+};
+
 /** Where a page of this board's is: `path` starts with a slash. */
-export const onBoard = (path: string): string => `${boardBase}${path}`;
+export const onBoard = (path: string): string => `${base}${path}`;
 
 /** Takes the board the server's list says this page is on; the first answer stands. Returns the page's board, empty for none. */
 export function pinBoard({ boards, current }: Pick<BoardList, "boards" | "current">): string {
@@ -61,10 +76,10 @@ export const boardCame = ({ boards }: Pick<BoardList, "boards">): boolean =>
 export const boardKnown = (): boolean => pinned !== null;
 
 /** Where a program path (`/api/…`, `/events`) of this board is: under the board's id once that is known. */
-export const toBoard = (path: string): string => `${pinned ? boardBasePath(pinned) : boardBase}${path}`;
+export const toBoard = (path: string): string => `${pinned ? boardBasePath(pinned) : base}${path}`;
 
 /** In front of the paths a program outside this page calls, and of links that last: by the board's id. */
-export const lastingBase = (): string => (named && pinned ? boardBasePath(pinned) : boardBase);
+export const lastingBase = (): string => (named && pinned ? boardBasePath(pinned) : base);
 
 /** This board's address, for prompts and links that are used outside this page. */
 export const boardUrl = (): string => `${location.origin}${lastingBase()}`;

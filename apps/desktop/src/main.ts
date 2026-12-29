@@ -642,7 +642,10 @@ function createWindow(show: boolean): BrowserWindow {
     onNavigated(url);
   });
   win.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
-    if (isMainFrame) onNavigated(url);
+    if (!isMainFrame) return;
+    // Still the same page, so the same board: a rename changes the name in its address in place.
+    if (boardOnPage) boardOnPage = saidBoard(url, boardOnPage) ?? boardOnPage;
+    onNavigated(url);
   });
   win.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
     // -3 is a load that was replaced by another, which isn't a failure.

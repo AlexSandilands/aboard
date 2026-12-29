@@ -70,6 +70,8 @@ describe("board pages", () => {
     const personal = "https://cortex.example.com/b/personal/";
     expect(choiceOfUrl(personal, null)).toEqual({ board: "personal" });
     expect(choiceOfUrl(personal, saidBoard(personal, { board: "k3f9x2ab" }))).toEqual({ board: "k3f9x2ab" });
+    // Renamed to that while it was open: the page is the same board's still.
+    expect(choiceOfUrl(personal, saidBoard(personal, said!))).toEqual({ board: "k3f9x2ab" });
     // Nothing to remember at an address without a board, or from no address.
     expect(saidBoard("https://cortex.example.com/", { board: "k3f9x2ab" })).toBeNull();
     expect(saidBoard("", { board: "k3f9x2ab" })).toBeNull();

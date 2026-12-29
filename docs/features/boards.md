@@ -91,7 +91,7 @@ went.
 
 - **The name in an address** (`boardAddressNames` in contracts) is the board's in lower case without accents, anything else
   a dash: "My Work!" is `my-work`. One with no Latin letter or digit left has its id. Of two that come to the same, the older
-  board has it and the other gets `-2`. `path` on the boards list is this address.
+  board has it and the other gets `-2`, so making a board never changes another's address. `path` on the boards list is this address.
 - **An address is looked up by id first, then by name** (`atAddress`), as `personal` could be either. No board is given an
   address that is another's id.
 - **A page at `/b/<id>/…` goes on to the name**, with the rest of the address kept (`boards/pages.ts`). So links with the
@@ -121,7 +121,8 @@ asked. It goes in front of every request (`toBoard`) and in the key of what the 
 
 The server's list decides what a page shows (`components/boards/boards.logic.ts`, read by `useThisBoard` in
 `state/boards.ts`). A page stays with the board it was opened on: when that is at another address by now, as after a
-rename, or after archiving the first board, it loads the same page there.
+rename or after archiving the first board, it goes on there. A rename changes the address in place (`stayOnBoard`), so nothing that is
+being typed in another open page is lost; only between `/` and `/b/<name>/` is the page loaded anew.
 
 - **The switcher** (`BoardSwitcher`) is the top bar's title while there is another board to go to: the open board's
   dot and name, cut off when long. With one board the title is "Board". Archived boards aren't in it, apart from the

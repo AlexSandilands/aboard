@@ -34,8 +34,8 @@ describe("a board's name in its address", () => {
     expect(named("Work", "Work!", "¡Work!")).toEqual(["work", "work-2", "work-3"]);
   });
 
-  it("leaves a number to the board whose own name has it", () => {
-    expect(named("Work", "Work!", "Work 2")).toEqual(["work", "work-3", "work-2"]);
+  it("is not taken from an older board by a new one, a numbered one included", () => {
+    expect(named("Work", "Work!", "Work 2")).toEqual(["work", "work-2", "work-2-2"]);
     expect(named("Work 2", "Work-2", "Work", "Work!")).toEqual(["work-2", "work-2-2", "work", "work-3"]);
   });
 
