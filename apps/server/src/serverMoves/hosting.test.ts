@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -11,6 +11,8 @@ import { readPrivateJson } from "../privateFile.ts";
 import { createServerMoveHosting } from "./hosting.ts";
 import type { ServerMoveHooks } from "./index.ts";
 import { cantHost } from "./sender.ts";
+import { serverMoveDir } from "./snapshot.ts";
+import { requestSwitch, stagedDir } from "./staged.ts";
 import { signInFilePath, writeSignInFile, type StoredSignIn } from "./signInFile.ts";
 
 // A joined machine's side of a server move, apart from a move: what it says of itself, and the copy a server left on it.
@@ -328,11 +330,11 @@ describe("a Move back that ends before the switch", () => {
 });
 
 /** A machine whose Cortexes are stand-ins: `running` has the ones not stopped, each with the hooks the runner set. */
-function standIns(runnerHome = temp("runner")) {
+function standIns(runnerHome = temp("runner"), homeDir = temp("cortex"), now = () => new Date()) {
   const running: Array<{ moveId: string; hooks: Partial<ServerMoveHooks> }> = [];
   const here = createServerMoveHosting({
     runnerHome,
-    cortexConfig: () => serverConfig({ role: "cortex", homeDir: temp("cortex"), port: 4400 }),
+    cortexConfig: () => serverConfig({ role: "cortex", homeDir, port: 4400 }),
     start: () => {
       // One data dir and one port: a second Cortex there would fail.
       if (running.length > 0) return Promise.reject(new Error("the port is taken"));
@@ -353,7 +355,7 @@ function standIns(runnerHome = temp("runner")) {
     },
     switchToCortex: () => {},
     log: quiet,
-    now: () => new Date(),
+    now,
   });
   return { here, runnerHome, running, moves: () => running.map((c) => c.moveId) };
 }
@@ -441,5 +443,101 @@ describe("a provider's secrets, which the old Cortex sends once", () => {
   ])("aren't taken for %s", async (_, signIn) => {
     const { now } = await askedAgain({ ...none, kind: "oidc", oidc }, signIn);
     expect(now).toMatchObject({ kind: signIn.kind, publicUrl: signIn.publicUrl, oidc: null, workos: null });
+  });
+});
+
+describe("a move whose runner stopped", () => {
+  const MOVE = "abcdefgh12345678";
+  const tailnet: StoredSignIn = {
+    kind: "tailscale",
+    publicUrl: "https://engine.tail1.ts.net",
+    ownerEmail: "",
+    oidc: null,
+    workos: null,
+    cookieSecret: "kept-secret",
+  };
+
+  /** A runner that stopped while it hosted a move, with what the Cortex it started had by then. */
+  async function stopped(
+    row: { state: string; copyUntil?: number } | null,
+    request = hostRequest(),
+    had: StoredSignIn | null = null,
+  ) {
+    const [runnerHome, homeDir] = [temp("runner"), temp("cortex")];
+    if (had) writeSignInFile(runnerHome, had);
+    const before = standIns(runnerHome, homeDir);
+    await before.here.start(request);
+    const images = join(serverMoveDir(homeDir, request.moveId), "incoming");
+    mkdirSync(images, { recursive: true });
+    const db = new DatabaseSync(join(homeDir, SERVER_DB_FILE));
+    db.exec("CREATE TABLE server_moves (id TEXT PRIMARY KEY, side TEXT, state TEXT, data_json TEXT)");
+    if (row) {
+      const data = { copyUntil: new Date(row.copyUntil ?? Date.now() + 60_000).toISOString() };
+      db.prepare("INSERT INTO server_moves VALUES (?, 'to', ?, ?)").run(MOVE, row.state, JSON.stringify(data));
+    }
+    db.close();
+    await before.here.close();
+    return {
+      homeDir,
+      again: (now?: () => Date) => standIns(runnerHome, homeDir, now),
+      kept: () => ({ images: existsSync(images), signIn: existsSync(signInFilePath(runnerHome)) }),
+      signIn: () => readPrivateJson(signInFilePath(runnerHome)),
+    };
+  }
+
+  it.each([["allowed"], ["built"]])("keeps what came of one %s until its time is over", async (state) => {
+    const until = Date.now() + 60_000;
+    const machine = await stopped({ state, copyUntil: until });
+    await machine.again(() => new Date(until - 1)).here.sweep();
+    expect(machine.kept()).toEqual({ images: true, signIn: true });
+    await machine.again(() => new Date(until)).here.sweep();
+    expect(machine.kept()).toEqual({ images: false, signIn: false });
+  });
+
+  it.each([
+    ["was cancelled there", { state: "cancelled" }],
+    ["never reached the new Cortex", null],
+  ])("clears up at once after one that %s", async (_, row) => {
+    const machine = await stopped(row);
+    await machine.again().here.sweep();
+    expect(machine.kept()).toEqual({ images: false, signIn: false });
+  });
+
+  it.each<[string, StoredSignIn | null]>([
+    ["the sign-in from before", tailnet],
+    ["none where there was none before", null],
+  ])("puts back %s a Move back, though it was started there twice", async (_, had) => {
+    const request = hostRequest({ backFrom: "ponmlkjihgfedcba" });
+    const machine = await stopped({ state: "allowed" }, request, had);
+    const second = machine.again();
+    await second.here.start(request);
+    await second.here.stop();
+    expect(machine.kept().images).toBe(false);
+    expect(machine.signIn()).toEqual(had);
+  });
+
+  it.each([["switching"], ["arrived"], ["on"]])("touches nothing of one that is %s", async (state) => {
+    const machine = await stopped({ state, copyUntil: 0 });
+    await machine.again().here.sweep();
+    expect(machine.kept()).toEqual({ images: true, signIn: true });
+  });
+
+  it("touches nothing once the switch was asked for, though the move doesn't say so yet", async () => {
+    const machine = await stopped({ state: "built", copyUntil: 0 });
+    mkdirSync(stagedDir(machine.homeDir, MOVE), { recursive: true });
+    requestSwitch(machine.homeDir, MOVE);
+    await machine.again().here.sweep();
+    expect(machine.kept()).toEqual({ images: true, signIn: true });
+  });
+
+  it("makes way for the next move, which gets nothing of its sign-in", async () => {
+    const oidc = { issuer: "https://id.example", clientId: "client", clientSecret: "oidc-secret" };
+    const signIn: ServerMoveSignIn = { ...hostRequest().signIn, kind: "oidc", oidc };
+    const machine = await stopped({ state: "allowed" }, hostRequest({ signIn }));
+    const next = machine.again();
+    await next.here.start(hostRequest({ moveId: "secondmove123456", signIn: { ...signIn, oidc: null } }));
+    expect(next.moves()).toEqual(["secondmove123456"]);
+    expect(machine.kept().images).toBe(false);
+    expect(machine.signIn()).toMatchObject({ kind: "oidc", oidc: null });
   });
 });

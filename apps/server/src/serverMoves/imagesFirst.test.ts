@@ -25,7 +25,7 @@ import { PNG, freePort, ownerBrowser } from "../test/moves.ts";
 import { serverConfig } from "../test/serverConfig.ts";
 import { cortex, seed, startMove, until, type Browser } from "../test/serverMoves.ts";
 import { SERVER_WAIT } from "../test/timeouts.ts";
-import { signInFileEnv } from "./signInFile.ts";
+import { signInFileEnv, signInFilePath } from "./signInFile.ts";
 import { serverMoveDir } from "./snapshot.ts";
 
 // The first part of a server move (docs/features/server-moves.md#images-first): the images go while the boards still
@@ -108,6 +108,89 @@ async function pair(oldSide: Parameters<typeof cortex>[0] = {}, newSide: Paramet
   const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
   const start = () => startMove(atOld, atNew, fresh.now().server.url);
   return { old, fresh, task, second, atOld, start };
+}
+
+/** A move on hold, as an agent is at work, to a joined machine that has the images by now; `now` is the machine's clock. */
+async function heldOnMachine(now?: () => Date) {
+  const old = await cortex();
+  const { task } = await seed(old.now());
+  const agent = work(old.now().server.ctx, task.id);
+  const cortexHome = mkdtempSync(join(tmpdir(), `${BRAND.id}-cortex-`));
+  const runnerHome = mkdtempSync(join(tmpdir(), `${BRAND.id}-runner-`));
+  const cortexPort = await freePort();
+  let moved: Promise<RunningServer> | null = null;
+  const cortexConfig = () =>
+    serverConfig({
+      role: "cortex",
+      homeDir: cortexHome,
+      port: cortexPort,
+      signIn: loadSignIn(
+        { [brandEnv("SIGN_IN")]: "local", ...signInFileEnv(runnerHome) },
+        { bind: "loopback", proxy: null },
+      ),
+    });
+  const service: ServiceParts = {
+    runner: () => null,
+    cortexConfig,
+    switchToCortex: () => void (moved = startServer(cortexConfig(), withoutProcesses())),
+  };
+  const startRunner = () =>
+    startServer(
+      serverConfig({ role: "runner", homeDir: runnerHome }),
+      withoutProcesses({
+        log: { warn: () => {}, info: () => {} },
+        runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
+        ...(now ? { now } : {}),
+      }),
+      service,
+    );
+  const { token } = old.now().server.ctx.services.devices.add({ kind: "runner", name: "laptop" });
+  createConnectionFile(runnerHome).write({
+    url: old.now().server.url,
+    token,
+    board: { instanceId: old.now().server.ctx.instanceId, name: "Main" },
+  });
+  let runner: RunningServer | null = await startRunner();
+  const stop = async () => {
+    const running = runner;
+    runner = null;
+    await running?.close();
+  };
+  const end = async () => {
+    await moved?.then((s) => s.close());
+    await stop();
+    rmSync(cortexHome, { recursive: true, force: true });
+    rmSync(runnerHome, { recursive: true, force: true });
+  };
+  try {
+    const joined = await vi.waitFor(() => {
+      const machines = old.now().host.store.machines.all();
+      const found = machines.find((m) => m.routes.length > 0);
+      expect(found).toBeDefined();
+      return found!;
+    }, SERVER_WAIT);
+    const atOld = await ownerBrowser(old.now());
+    const url = `http://127.0.0.1:${cortexPort}`;
+    const signIn = { kind: "passkey", publicUrl: url, ownerEmail: "", oidc: null, workos: null };
+    const { move } = await atOld.json<StartedServerMove>(LOCAL_SERVER_MOVES_PATH, {
+      method: "POST",
+      json: { target: { kind: "machine", machineId: joined.id, signIn } },
+    });
+    await until(atOld, "on-hold");
+    const incoming = join(serverMoveDir(cortexHome, move.id), "incoming");
+    const start = async () => void (runner = await startRunner());
+    return {
+      old,
+      task,
+      agent,
+      atOld,
+      move,
+      machine: { url, runnerHome, incoming, start, stop, end, moved: () => moved },
+    };
+  } catch (error) {
+    await end();
+    throw error;
+  }
 }
 
 describe("the images of a server move", () => {
@@ -499,93 +582,54 @@ describe("the images of a server move", () => {
   }, 60_000);
 
   it("are kept on a machine whose runner starts again before the boards lock", async () => {
-    const old = await cortex();
-    const { task } = await seed(old.now());
-    const agent = work(old.now().server.ctx, task.id);
-    const cortexHome = mkdtempSync(join(tmpdir(), `${BRAND.id}-cortex-`));
-    const runnerHome = mkdtempSync(join(tmpdir(), `${BRAND.id}-runner-`));
-    const cortexPort = await freePort();
-    let moved: Promise<RunningServer> | null = null;
-    const cortexConfig = () =>
-      serverConfig({
-        role: "cortex",
-        homeDir: cortexHome,
-        port: cortexPort,
-        signIn: loadSignIn(
-          { [brandEnv("SIGN_IN")]: "local", ...signInFileEnv(runnerHome) },
-          { bind: "loopback", proxy: null },
-        ),
-      });
-    const service: ServiceParts = {
-      runner: () => null,
-      cortexConfig,
-      switchToCortex: () => void (moved = startServer(cortexConfig(), withoutProcesses())),
-    };
-    const startRunner = () =>
-      startServer(
-        serverConfig({ role: "runner", homeDir: runnerHome }),
-        withoutProcesses({
-          log: { warn: () => {}, info: () => {} },
-          runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
-        }),
-        service,
-      );
-    const { token } = old.now().server.ctx.services.devices.add({ kind: "runner", name: "laptop" });
-    createConnectionFile(runnerHome).write({
-      url: old.now().server.url,
-      token,
-      board: { instanceId: old.now().server.ctx.instanceId, name: "Main" },
-    });
-    let runner = await startRunner();
+    const { old, task, agent, atOld, move, machine } = await heldOnMachine();
     try {
-      const machine = await vi.waitFor(() => {
-        const found = old
-          .now()
-          .host.store.machines.all()
-          .find((m) => m.routes.length > 0);
-        expect(found).toBeDefined();
-        return found!;
-      }, SERVER_WAIT);
-      const atOld = await ownerBrowser(old.now());
-      const { move } = await atOld.json<StartedServerMove>(LOCAL_SERVER_MOVES_PATH, {
-        method: "POST",
-        json: {
-          target: {
-            kind: "machine",
-            machineId: machine.id,
-            signIn: {
-              kind: "passkey",
-              publicUrl: `http://127.0.0.1:${cortexPort}`,
-              ownerEmail: "",
-              oidc: null,
-              workos: null,
-            },
-          },
-        },
-      });
-      await until(atOld, "on-hold");
-      const incoming = join(serverMoveDir(cortexHome, move.id), "incoming");
-      expect(readdirSync(incoming)).toHaveLength(1);
-
-      await runner.close();
-      runner = await startRunner();
+      expect(readdirSync(machine.incoming)).toHaveLength(1);
+      await machine.stop();
+      await machine.start();
       // The new Cortex runs there again, which keeps what came for as long as it hears of the move.
       await vi.waitFor(async () => {
         await old.now().host.serverMoves!.sender.sweep();
-        expect((await fetch(`http://127.0.0.1:${cortexPort}${SERVER_MOVE_HELLO_PATH}`)).status).toBe(200);
+        expect((await fetch(`${machine.url}${SERVER_MOVE_HELLO_PATH}`)).status).toBe(200);
       }, SERVER_WAIT);
-      expect(readdirSync(incoming)).toHaveLength(1);
+      expect(readdirSync(machine.incoming)).toHaveLength(1);
       agent.stop();
       await act(atOld, move, "retry");
       await until(atOld, "verifying");
-      const ctx = ((await moved!).boards as BoardHost).contexts()[0]!;
+      const ctx = ((await machine.moved()!).boards as BoardHost).contexts()[0]!;
       expect(ctx.services.tasks.detail(task.id).title).toBe("Do it");
       expect(ctx.services.attachments.forTask(task.id)).toHaveLength(1);
     } finally {
-      await (moved as Promise<RunningServer> | null)?.then((s) => s.close());
-      await runner.close();
-      rmSync(cortexHome, { recursive: true, force: true });
-      rmSync(runnerHome, { recursive: true, force: true });
+      await machine.end();
+    }
+  }, 45_000);
+
+  it("don't stay on a machine that was off when the owner cancelled, nor does the sign-in", async () => {
+    let clock = Date.now();
+    const { atOld, move, machine } = await heldOnMachine(() => new Date(clock));
+    try {
+      const signIn = signInFilePath(machine.runnerHome);
+      expect(readdirSync(machine.incoming)).toHaveLength(1);
+      expect(existsSync(signIn)).toBe(true);
+      await machine.stop();
+      expect((await act(atOld, move, "cancel")).stage).toBe("cancelled");
+
+      // Back in time for a move that goes on, for all it knows: it keeps what came.
+      await machine.start();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(readdirSync(machine.incoming)).toHaveLength(1);
+      expect(existsSync(signIn)).toBe(true);
+      await machine.stop();
+
+      clock += 90 * 60_000;
+      await machine.start();
+      await vi.waitFor(() => {
+        expect(existsSync(machine.incoming)).toBe(false);
+        expect(readdirSync(machine.runnerHome)).not.toContain("hosted-server-move.json");
+      }, SERVER_WAIT);
+      expect(existsSync(signIn)).toBe(false);
+    } finally {
+      await machine.end();
     }
   }, 45_000);
 });

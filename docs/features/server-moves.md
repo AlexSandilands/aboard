@@ -162,6 +162,12 @@ A move that ends before the switch stops that Cortex: the old one asks for it (`
 machine, the new Cortex says so itself once the move is cancelled there or ran out of time (`ended` in `ServerMoveHooks`).
 The same server's next move to that machine doesn't wait for that: it takes the place of the one before.
 
+That Cortex ends with the runner, so the runner keeps what it needs to clear up without it in `hosted-server-move.json`
+(private) in its data dir (`hostedMove.ts`): the move, and the sign-in from before it. As it starts, and once a minute,
+it reads how the move stands in the Cortex data, and once the move was cancelled or its time (`copyUntil`) ran out it
+deletes what came and puts that sign-in back. From the commit on it touches nothing there. So a machine that was off when
+the owner cancelled keeps neither the images nor a provider's secrets.
+
 ### Re-pointing
 
 - **Machines**: `POST /fleet/server-moved {url}` over each connection. The runner checks the new address takes its
@@ -286,6 +292,7 @@ See [ADR 0043](../decisions/0043-a-whole-server-moves-by-copy-and-the-old-one-st
 | [apps/server/src/serverMoves/receiver.ts](../../apps/server/src/serverMoves/receiver.ts)                                                     | The new Cortex: the key, the files, build, switch, confirm, roll back            |
 | [apps/server/src/serverMoves/snapshot.ts](../../apps/server/src/serverMoves/snapshot.ts)                                                     | The copy: files, hashes, parts                                                   |
 | [apps/server/src/serverMoves/hosting.ts](../../apps/server/src/serverMoves/hosting.ts)                                                       | A joined machine's runner: hosting the new Cortex, the relay, following the move |
+| [apps/server/src/serverMoves/hostedMove.ts](../../apps/server/src/serverMoves/hostedMove.ts) | What the runner keeps of the move it hosts, to clear up after a stop |
 | [apps/server/src/serverMoves/signInFile.ts](../../apps/server/src/serverMoves/signInFile.ts)                                                 | The sign-in a moved Cortex starts with on a machine                              |
 | [apps/server/src/http/routes/serverMoves.ts](../../apps/server/src/http/routes/serverMoves.ts)                                               | `/api/server-moves`, `/auth/server-move` and the keyed `/server-moves` API       |
 | [apps/server/src/http/routes/serverMoveHosting.ts](../../apps/server/src/http/routes/serverMoveHosting.ts)                                   | The runner's `/fleet/server-move*` and `/fleet/server-moved`                     |
