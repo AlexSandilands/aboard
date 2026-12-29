@@ -14,7 +14,11 @@ import {
 import { useState, type ReactNode } from "react";
 import { BellBadge, NotificationRow } from "~/components/notifications/NotificationsBell";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
+import { DEFAULT_CARD_LAYOUT } from "~/components/board/cardLayout.logic";
+import { EPIC_FRAME_CLASS, EPIC_HEADER_CLASS } from "~/components/board/epicStyle.logic";
+import { ExampleCard, type ExampleTask } from "~/components/settings/card/exampleCard";
 import { HarnessIcon, T3Icon } from "~/components/sessions/SessionParts";
+import { STATUS_LOOK } from "~/components/sessions/statusLook.logic";
 import { MachinePicker } from "~/components/machines/MachinePicker";
 import { AppRouteModal, AppRouteModalClose } from "~/components/layout/AppRouteModal";
 import { ProjectIconPickerDialog } from "~/components/project/ProjectIconPickerDialog";
@@ -124,6 +128,26 @@ const BADGE_VARIANTS = [
 ] as const;
 const FRUITS = ["Apple", "Banana", "Cherry", "Dragonfruit", "Elderberry"];
 const PROJECT_NAMES = ["storefront", "t3code", "shop tools", "acme", "a2b"];
+const CARD_STATE: ExampleTask = {
+  number: 128,
+  title: "Rewrite the cart drawer",
+  time: "3h",
+  steps: ["done", "done", "in_progress", "todo"],
+  currentStep: "Render the drawer from the store",
+};
+const CARD_STATES: ReadonlyArray<{ note: string; task: ExampleTask }> = [
+  { note: "A thread or session at work", task: { ...CARD_STATE, thread: { from: "t3", dot: null } } },
+  { note: "A Sail run, with no session", task: { ...CARD_STATE, sail: true } },
+  {
+    note: "At work, and something needs you",
+    task: { ...CARD_STATE, attention: "warning", thread: { from: "claude-code", dot: null } },
+  },
+  {
+    note: "Waits for you",
+    task: { ...CARD_STATE, attention: "warning", thread: { from: "claude-code", dot: STATUS_LOOK.needsUser.dotClass } },
+  },
+  { note: "Only open", task: { ...CARD_STATE, thread: { from: "claude-code", dot: STATUS_LOOK.quiet.dotClass } } },
+];
 const SAIL_ROWS = [
   {
     row: {
@@ -458,6 +482,29 @@ export function StyleGallery() {
           <span className="text-2xs text-muted-foreground">
             {formatElapsedDurationLabel(SAMPLE_STARTED_AT)} · {formatRelativeTimeLabel(SAMPLE_UPDATED_AT)}
           </span>
+        </Section>
+
+        <Section title="Cards: an agent working">
+          {CARD_STATES.map(({ note, task }) => (
+            <div key={note} className="flex w-64 flex-col gap-1">
+              <span className="text-xs text-muted-foreground">{note}</span>
+              <ExampleCard task={task} layout={DEFAULT_CARD_LAYOUT} />
+            </div>
+          ))}
+          <div className="flex w-full flex-col gap-1">
+            <span className="text-xs text-muted-foreground">An epic&apos;s header</span>
+            <div className={EPIC_FRAME_CLASS}>
+              <div
+                className={cn(
+                  "flex h-8 items-center rounded-b-xl px-2 text-sm font-medium",
+                  EPIC_HEADER_CLASS,
+                  "agent-glow",
+                )}
+              >
+                One-page checkout
+              </div>
+            </div>
+          </div>
         </Section>
 
         <Section title="Inputs">

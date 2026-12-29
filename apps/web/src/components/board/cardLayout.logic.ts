@@ -41,7 +41,7 @@ export const CARD_PARTS = {
   progress: { name: "Progress", when: "Shows once there is a plan, with the current step.", kind: "text" },
   prs: {
     name: "Pull requests",
-    when: "Shows when one is linked. Merge and Fix stay when you take it off.",
+    when: "Shows when one is linked. Fix stays when you take it off, and so does Merge if cards show it.",
     kind: "text",
   },
   thread: { name: "Thread or session", when: "Shows when an agent has worked on it.", kind: "chip" },

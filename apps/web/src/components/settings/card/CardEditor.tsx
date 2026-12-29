@@ -548,7 +548,7 @@ function EditedLine({ area, line, numbered }: { area: CardArea; line: number; nu
           key={item}
           data-stays={item}
           className="flex h-6 items-center px-1"
-          title="Merge and Fix stay on the card"
+          title="Fix stays on the card, and Merge where you show it"
         >
           {drawPrAction()}
         </span>,

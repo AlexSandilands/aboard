@@ -133,6 +133,8 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
   them with their titles and statuses, in the order of [a card's links](board-layout.md#links-on-cards), so one waiting
   for the user is the last to be hidden, and the +N then has a warning dot. The row measures itself (`EpicLinks`, `fittingChips`) and always keeps room for the +N. The
   title keeps a least width and ends in "…", and the number and `done/total` are never cut or covered.
+- The header [glows](board-layout.md#the-glow-of-a-card-an-agent-works-on) while an agent works in one of the epic's own sessions and, while it is
+  folded, on one of its tasks.
 - Drag and drop is per **row**: a project's loose cards, or one band (`Row` in `board.logic.ts`; the drag
   data carries `rowId`). Cards change status by dragging within their band, but not across a band's edge;
   that is refused like a drag into another project. While a band's card is dragged, the band covers every

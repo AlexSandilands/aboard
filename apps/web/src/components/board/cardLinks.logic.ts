@@ -1,4 +1,11 @@
-import { isRunningSession, isWaitingSession, prRowSlot, type TaskLink, type TaskSummary } from "@repo/contracts";
+import {
+  isRunningSession,
+  isWaitingSession,
+  prRowSlot,
+  type PrRowSlot,
+  type TaskLink,
+  type TaskSummary,
+} from "@repo/contracts";
 import { groupLinks, isActiveThread } from "~/components/task/links.logic";
 import { isSettledSession } from "~/components/sessions/sessions.logic";
 
@@ -61,17 +68,29 @@ export type PrLink = Extract<TaskLink, { kind: "pr" }>;
 export const canFixPr = (task: Pick<TaskSummary, "kind" | "archivedAt">, link: PrLink): boolean =>
   !!link.ref && task.kind !== "epic" && task.archivedAt === null;
 
+/**
+ * The action a card offers of a PR's slot: Merge only where the user has it on cards (Settings › General › Board). Fix in
+ * and what Sail is doing always show.
+ */
+export const cardPrAction = (slot: Pick<PrRowSlot, "primary">, showMerge: boolean): PrRowSlot["primary"] =>
+  slot.primary?.kind === "merge" && !showMerge ? null : slot.primary;
+
 /** The PRs that offer Merge or Fix, which stay on the card when its pull requests are taken off it. */
-export const prsWithAction = (task: Pick<TaskSummary, "kind" | "archivedAt" | "status" | "links">): PrLink[] =>
+export const prsWithAction = (
+  task: Pick<TaskSummary, "kind" | "archivedAt" | "status" | "links">,
+  showMerge: boolean,
+): PrLink[] =>
   task.links.filter((link): link is PrLink => {
     if (link.kind !== "pr") return false;
     // What Sail is doing changes which action it is, not whether there is one.
     const canFix = canFixPr(task, link);
-    return prRowSlot({ taskStatus: task.status, snapshot: link.snapshot, canFix, sail: null }).primary !== null;
+    const slot = prRowSlot({ taskStatus: task.status, snapshot: link.snapshot, canFix, sail: null });
+    return cardPrAction(slot, showMerge) !== null;
   });
 
-/** Rem taken by a thread's or session's chip, and by the "+N" button, in an epic's header; both have fixed widths. */
-export const EPIC_CHIP_REM = 2.125;
+/** Rem taken by a thread's or session's chip, and by the "+N" button, in an epic's header; both have fixed widths. A chip with
+ * its spinner fills it. */
+export const EPIC_CHIP_REM = 2.25;
 /** Rem between them. */
 export const EPIC_CHIP_GAP_REM = 0.25;
 

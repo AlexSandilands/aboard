@@ -1,6 +1,6 @@
-import { taskLabel, describeEpicRollup } from "@repo/contracts";
+import { taskLabel, describeEpicRollup, type TaskSummary } from "@repo/contracts";
 import { ChevronRightIcon, GroupIcon } from "lucide-react";
-import { memo, type CSSProperties, type MouseEvent } from "react";
+import { memo, useRef, type CSSProperties, type MouseEvent } from "react";
 import { SailEpicButton } from "~/components/sail/SailEpicButton";
 import { EpicBranchBadge } from "~/components/task/EpicDelivery";
 import { Button } from "~/components/ui/button";
@@ -13,6 +13,7 @@ import { CardContextMenu } from "./CardContextMenu";
 import { useBoardContext } from "./BoardContext";
 import type { OverCell } from "./dnd.logic";
 import { EpicActions } from "./EpicActions";
+import { AgentWorkingText, useEpicWorking } from "./EpicWorking";
 import { EpicRollupBar } from "./EpicRollupBar";
 import { opensFromHeader, type HeaderClickTarget } from "./epicHeader.logic";
 import {
@@ -22,6 +23,8 @@ import {
   EPIC_HEADER_CLASS,
   epicAccentStyle,
 } from "./epicStyle.logic";
+
+const NO_TASKS: ReadonlyArray<TaskSummary> = [];
 
 const TITLE_BUTTON_CLASS =
   "flex h-6 items-center gap-1.5 rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -54,6 +57,8 @@ export const EpicBand = memo(function EpicBand({
   const collapsed = useBoardView((s) => !!s.collapsedEpics[band.id]) && !expanded;
   const toggleEpicCollapsed = useBoardView((s) => s.toggleEpicCollapsed);
   const { epic } = band;
+  const header = useRef<HTMLElement>(null);
+  const working = useEpicWorking(header, epic, collapsed ? Object.values(band.cells).flat() : NO_TASKS);
   const rollup = epic.rollup ?? {
     total: 0,
     done: 0,
@@ -92,6 +97,7 @@ export const EpicBand = memo(function EpicBand({
       <GroupIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{taskLabel(epic)}</span>
       <span className="min-w-0 truncate text-sm font-medium text-foreground/90">{epic.title}</span>
+      {working ? <AgentWorkingText /> : null}
     </>
   );
   // A compact header drops "done" to leave room for the badge and links; the roll-up's tooltip says it in full.
@@ -123,12 +129,14 @@ export const EpicBand = memo(function EpicBand({
         {/* The whole header opens the epic, for the pointer; the title button is the keyboard and screen reader way. */}
         {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- a larger pointer target for the title button, which keyboards use */}
         <header
+          ref={header}
           // The marker the dependency lines look for: they end on the header, which stays when the band is collapsed.
           data-task-card={epic.id}
           data-vt-frame
           className={cn(
             "col-span-full flex min-w-0 cursor-pointer ps-1 pe-2",
             EPIC_HEADER_CLASS,
+            working && "agent-glow",
             collapsed && "rounded-b-xl",
             narrow ? "flex-col gap-0.5 py-1" : "h-8 items-center gap-1.5",
           )}

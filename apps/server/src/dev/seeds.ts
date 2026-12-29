@@ -2445,6 +2445,100 @@ const epics: Scenario = (s) => {
   epic(`Merged and finished ${long}`, ["done"], 8, "merged");
 };
 
+/**
+ * What makes a card glow (an agent at work on its task) and what doesn't, beside each other: one task per state, priority
+ * tasks for the one-line cards, epics that glow for their own session or for a task inside, and enough at work at once to
+ * judge the whole board. A running Sail run can't be seeded, so the style gallery shows that one.
+ */
+const working: Scenario = (s) => {
+  const project = s.projects.create({ title: "Storefront", repository: acme("storefront") });
+  const now = new Date().toISOString();
+  let count = 0;
+  const thread = (taskId: string, status: T3ThreadSnapshot["status"]) => {
+    const link = s.links.add(taskId, { value: `t3code://threads/sandbox-env/working-${(count += 1)}` }, AGENT);
+    const title = s.tasks.summary(taskId).title;
+    s.links.setSnapshot(link.id, { status, title, lastActivityAt: now, model: "claude-opus", branch: null });
+  };
+  const session = (
+    taskId: string,
+    status: AgentSessionSnapshot["status"],
+    harness: AgentHarness = "claude-code",
+    on?: { id: string; name: string },
+    inApp = false,
+  ) => {
+    const sessionId = `00000000-0000-4000-8000-${String(700 + (count += 1)).padStart(12, "0")}`;
+    const agentSession = { harness, sessionId, cwd: "/home/you/work/storefront", ...(on ? { machine: on } : {}) };
+    const link = s.links.add(taskId, { agentSession }, AGENT);
+    s.links.setSnapshot(link.id, { status, inApp, lastActivityAt: now });
+  };
+  const task = (title: string, status: TaskStatus = "in_progress", epicId?: string) =>
+    addTask(s, project.id, { title, status, epicId, labels: ["ui"] });
+
+  // At work.
+  thread(task("Thread at work"), "working");
+  thread(task("Thread waiting for its subagents"), "waiting");
+  session(task("Claude session at work"), "busy");
+  const both = task("One session waits for you, another works");
+  thread(both, "input");
+  thread(both, "working");
+  thread(task("Planning in a thread", "backlog"), "working");
+  thread(task("Starting soon, planned in a thread", "planned"), "working");
+  const inReview = task("In review, with its pull request ready", "review");
+  thread(inReview, "working");
+  const pr = s.links.add(inReview, { value: "https://github.com/acme/storefront/pull/21" }, AGENT);
+  s.links.setSnapshot(pr.id, {
+    state: "open",
+    title: "In review, with its pull request ready",
+    checks: "passing",
+    reviewDecision: "approved",
+    mergeable: "mergeable",
+    mergeMethods: ["squash"],
+    autoMergeAllowed: true,
+    canMerge: true,
+    autoMerge: null,
+    baseRef: "main",
+    defaultBranch: "main",
+    headRef: "feat/part-21",
+    headOid: "head-21",
+    updatedAt: now,
+  });
+  for (const [title, status] of [
+    ["Priority, thread at work", "in_progress"],
+    ["Priority, session at work", "review"],
+  ] as const) {
+    const id = task(title, status);
+    s.tasks.update(id, { priority: true }, "user");
+    if (status === "review") session(id, "busy");
+    else thread(id, "working");
+  }
+
+  // Not at work.
+  const asking = task("Thread waiting for you");
+  thread(asking, "input");
+  // The session T3 Code runs for it, which is in the middle of a turn while the thread asks.
+  session(asking, "busy", "claude-code", undefined, true);
+  session(task("Codex session, only open"), "running", "codex");
+  thread(task("Thread done"), "done");
+  const engine = s.fleet.add({
+    instanceId: "00000000-0000-4000-8000-00000000e201",
+    name: "Engine",
+    prefix: "E",
+    routes: [{ kind: "socket", deviceId: "seed-engine" }],
+  });
+  const away = task("At work when its machine went offline");
+  session(away, "busy", "claude-code", { id: engine.id, name: engine.name });
+  s.holds.place(away, engine.id, "user");
+
+  const epic = (title: string) => s.tasks.create({ projectId: project.id, title, kind: "epic", actor: AGENT }).id;
+  const own = epic("Epic with its own thread at work");
+  task("Nothing on this one", "planned", own);
+  task("Nor on this one", "in_progress", own);
+  thread(own, "working");
+  const inside = epic("Epic with a task at work: fold it");
+  thread(task("At work inside the epic", "in_progress", inside), "working");
+  task("Not started", "planned", inside);
+};
+
 export const SCENARIOS = {
   personal,
   screenshots,
@@ -2467,6 +2561,7 @@ export const SCENARIOS = {
   sail,
   crowded,
   epics,
+  working,
 } satisfies Record<string, Scenario>;
 export type ScenarioName = keyof typeof SCENARIOS;
 

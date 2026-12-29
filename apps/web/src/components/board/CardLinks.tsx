@@ -5,7 +5,6 @@ import {
   type PrRowSlot,
   type PrSnapshot,
   type T3IntegrationStatus,
-  type T3ThreadStatus,
   type TaskLink,
   type TaskSummary,
 } from "@repo/contracts";
@@ -23,9 +22,11 @@ import type { ReactNode, SyntheticEvent } from "react";
 import { FixInMenuItems, usePrSlot } from "~/components/handoff/FixPrMenu";
 import { fixChipLabel } from "~/components/handoff/fixPr.logic";
 import { mergeButtonLabel, mergeChipLabel } from "~/components/merge/merge.logic";
-import { HarnessIcon, SessionMenuItems, T3Icon } from "~/components/sessions/SessionParts";
-import { sessionStatusPresentation, sessionTitle, type SessionLink } from "~/components/sessions/sessions.logic";
+import { HarnessIcon, SessionMenuItems, StatusMark, T3Icon } from "~/components/sessions/SessionParts";
+import { sessionTitle, type SessionLink } from "~/components/sessions/sessions.logic";
+import type { StatusLook } from "~/components/sessions/statusLook.logic";
 import { useSessionActions } from "~/components/sessions/useSessionActions";
+import { useSessionLook, useStatusLook } from "~/components/sessions/useStatusLook";
 import { mergeBlockedLine, prReviewLine } from "~/components/task/links.logic";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
@@ -33,9 +34,9 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { linkProps, t3LinkTargets } from "~/lib/t3Links";
 import { cn } from "~/lib/utils";
 import { useChecksWait } from "~/hooks/useChecksWait";
-import { useDialogs } from "~/state/ui";
+import { useAppearance, useDialogs } from "~/state/ui";
 import { useBoardContext } from "./BoardContext";
-import type { ActivityLink, PrLink } from "./cardLinks.logic";
+import { cardPrAction, type ActivityLink, type PrLink } from "./cardLinks.logic";
 import { CardRun } from "./CardRun";
 
 // PR state colours from T3 Code's pullRequestIcons.tsx (MIT) — see NOTICE.
@@ -52,30 +53,20 @@ const CHECKS: Record<Exclude<PrSnapshot["checks"], "none">, { label: string; dot
   passing: { label: "Checks passing", dot: "bg-emerald-500" },
 };
 
-export const THREAD_STATUS: Record<T3ThreadStatus, { label: string; dot: string }> = {
-  working: { label: "Working", dot: "bg-primary" },
-  waiting: { label: "Waiting", dot: "bg-muted-foreground/60" },
-  input: { label: "Needs input", dot: "bg-warning" },
-  approval: { label: "Needs approval", dot: "bg-warning" },
-  failed: { label: "Failed", dot: "bg-error" },
-  done: { label: "Done", dot: "bg-success" },
-  idle: { label: "Idle", dot: "bg-muted-foreground/40" },
-};
-
 export const chipClassName =
   "inline-flex h-5 min-w-0 shrink-0 items-center gap-1 rounded-md px-1 text-xs font-medium text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 const rowClassName =
   "flex min-h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-start text-sm text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
-function RowText({ title, status, dotClass }: { title: string; status: string | null; dotClass: string | null }) {
+function RowText({ title, status }: { title: string; status: StatusLook | null }) {
   return (
     <>
       <span className="min-w-0 flex-1 truncate">{title}</span>
       {status ? (
         <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-          {dotClass ? <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", dotClass)} /> : null}
-          {status}
+          <StatusMark look={status} />
+          {status.label}
         </span>
       ) : null}
     </>
@@ -86,7 +77,7 @@ function RowText({ title, status, dotClass }: { title: string; status: string | 
 const stop = (event: SyntheticEvent) => event.stopPropagation();
 export const linkHandlers = { onClick: stop, onPointerDown: stop, onKeyDown: stop };
 
-/** The task's PR chips, each with the one action it offers: merge, fix in a session, or Sail's state. */
+/** The task's PR chips, each with the one action it offers: fix in a session, Sail's state, or merge where that is on. */
 export function CardPrs({ task, links }: { task: TaskSummary; links: readonly PrLink[] }) {
   return (
     // Several PRs, each with its action, can be wider than the card: they wrap rather than run past its edge.
@@ -146,10 +137,11 @@ export function PrGroup({ chip, action }: { chip: ReactNode; action: ReactNode }
   );
 }
 
-/** The one action a PR offers. `named` says which PR it is of, on a task with several: their numbers may not show. */
+/** The one action a PR offers on a card (`cardPrAction`). `named` says which PR it is of, on a task with several: their numbers may not show. */
 function PrAction({ task, link, named = false }: { task: TaskSummary; link: PrLink; named?: boolean }) {
   const slot = usePrSlot(task, link);
-  const { primary } = slot;
+  const showMerge = useAppearance((s) => s.mergeOnCards);
+  const primary = cardPrAction(slot, showMerge);
   if (!primary) return null;
   const number = named ? link.ref?.number : undefined;
   return primary.kind === "merge" ? (
@@ -301,13 +293,13 @@ export function ThreadButton({
   row?: boolean;
 }) {
   const target = t3LinkTargets(link.ref, t3, settings).primary;
-  const status = link.snapshot ? THREAD_STATUS[link.snapshot.status] : null;
+  const status = useStatusLook(link);
   const title = link.snapshot?.title ?? link.label ?? "T3 Code thread";
   if (row) {
     return (
       <a {...linkProps(target.href)} title={target.label} className={cn(rowClassName, className)}>
         <T3Icon />
-        <RowText title={title} status={status?.label ?? null} dotClass={status?.dot ?? null} />
+        <RowText title={title} status={status} />
       </a>
     );
   }
@@ -324,7 +316,7 @@ export function ThreadButton({
         }
       >
         <T3Icon />
-        {status ? <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", status.dot)} /> : null}
+        {status ? <StatusMark look={status} /> : null}
       </TooltipTrigger>
       <TooltipPopup>
         <span className="flex flex-col gap-0.5">
@@ -349,7 +341,7 @@ export function SessionChip({
   row?: boolean;
 }) {
   const { open } = useSessionActions(taskId, { fromMenu: true });
-  const status = sessionStatusPresentation(link.snapshot);
+  const status = useSessionLook(link);
   const menu = (
     <MenuPopup align="start" {...linkHandlers}>
       <SessionMenuItems link={link} onOpen={(mode) => open(link, mode)} />
@@ -368,7 +360,7 @@ export function SessionChip({
           }
         >
           <HarnessIcon harness={link.ref.harness} />
-          <RowText title={sessionTitle(link)} status={status.label} dotClass={status.dotClass} />
+          <RowText title={sessionTitle(link)} status={status} />
         </MenuTrigger>
         {menu}
       </Menu>
@@ -392,7 +384,7 @@ export function SessionChip({
           }
         >
           <HarnessIcon harness={link.ref.harness} />
-          <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", status.dotClass)} />
+          <StatusMark look={status} />
         </TooltipTrigger>
         <TooltipPopup>
           <span className="flex flex-col gap-0.5">

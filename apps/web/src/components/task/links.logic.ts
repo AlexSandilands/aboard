@@ -93,52 +93,6 @@ export function ticketLinkHref(
   );
 }
 
-export interface ThreadStatusPresentation {
-  label: string;
-  colorClass: string;
-  dotClass: string;
-}
-
-/** Live T3 thread status, coloured like T3's sidebar status pills. Idle shows nothing. */
-export function threadStatusPresentation(status: T3ThreadStatus): ThreadStatusPresentation | null {
-  switch (status) {
-    case "working":
-      return {
-        label: "Working",
-        colorClass: "text-sky-600 dark:text-sky-300/80",
-        dotClass: "bg-sky-500 dark:bg-sky-300/80",
-      };
-    case "waiting":
-      return { label: "Waiting", colorClass: "text-muted-foreground", dotClass: "bg-muted-foreground" };
-    case "input":
-      return {
-        label: "Awaiting Input",
-        colorClass: "text-indigo-600 dark:text-indigo-300/90",
-        dotClass: "bg-indigo-500 dark:bg-indigo-300/90",
-      };
-    case "approval":
-      return {
-        label: "Pending Approval",
-        colorClass: "text-amber-600 dark:text-amber-300/90",
-        dotClass: "bg-amber-500 dark:bg-amber-300/90",
-      };
-    case "failed":
-      return {
-        label: "Failed",
-        colorClass: "text-red-600 dark:text-red-300/90",
-        dotClass: "bg-red-500 dark:bg-red-300/90",
-      };
-    case "done":
-      return {
-        label: "Completed",
-        colorClass: "text-emerald-600 dark:text-emerald-300/90",
-        dotClass: "bg-emerald-500 dark:bg-emerald-300/90",
-      };
-    case "idle":
-      return null;
-  }
-}
-
 type ThreadLink = Extract<TaskLink, { kind: "t3_thread" }>;
 
 /** What a thread is called: its title now, else the one its link keeps (or was given). Null when neither is known. */

@@ -54,8 +54,8 @@ epics and the [list view](list-view.md) don't use it.
   two. Saved layouts get it beside the part it follows on the standard card, or where a space is before it there, beside the
   part that follows it (`normalizeCardLayout`).
 - **Always on** (`locked`): the number, the "needs you" mark, the blocked lock, the import spinner and Archived or Moved.
-  They can move, but not leave. The title is no part: it is always under the first line. **Merge** and **Fix in** also
-  stay when the pull requests are taken off (`prsWithAction`), as they are what the task waits for.
+  They can move, but not leave. The title is no part: it is always under the first line. **Fix in**, and **Merge** where
+  [it is on](#the-merge-button-on-cards), also stay when the pull requests are taken off (`prsWithAction`), as they are what the task waits for.
 - **Spaces.** A small one sets two parts apart and goes when the part before it isn't showing. A filling one (`wide`)
   takes the rest of its line, so what follows sits at the right edge, and stays when nothing is before it. The standard card
   has two: before the time, star and archive button, and before the [Sail icon](#the-cards-sail-icon) and hand-off button. There are no fixed slots on the right.
@@ -71,6 +71,31 @@ epics and the [list view](list-view.md) don't use it.
 
 What can be taken off is still in the card's [right-click menu](#the-card-menu): the hand-offs, the priority and archiving.
 
+#### The glow of a card an agent works on
+
+A card glows while an agent works on its task: a border and a soft light inside its edge in `--primary`, breathing
+(`.agent-glow` in `index.css`), and its screen reader label says "agent working". There is one glow and no second colour,
+since a theme's `--primary` and `--warning` can be nearly the same.
+
+- **What counts** (`isAgentWorking` in `agentWorking.logic.ts`, `useAgentWorking`): a T3 thread that is `working`, or `waiting` for its own
+  subagents; a CLI session that is `busy`; a Sail run that has started. All of the task's links count, not only the one the card shows.
+- **What doesn't:** a queued run; a session that is only `running`, which is all Codex and Copilot say of one that is
+  open; one that waits for the user; and what a machine that is offline last said. A session T3 Code runs (`inApp`) is left to the
+  task's thread, as it still says `busy` while the thread asks the user something.
+- **Where:** full cards, the pinned priority lane's one-line cards, and an epic's header, for the epic's own sessions and, while it is folded, for
+  its tasks too (`useEpicWorking`). The panel has only the [status marks](agent-sessions.md#on-the-card-and-in-the-panel).
+- **With "needs you":** the glow takes the place of the attention outline, and the warning icon stays.
+- It is drawn inside the edge, because cards use `content-visibility: auto`, which clips what is outside. Only its opacity
+  moves, and it pauses off screen; under reduced motion it stays, still ([style](../reference/style.md)).
+
+`pnpm sandbox --seed working` has a card in each state, and `/__gallery` shows them with a Sail run.
+
+#### The Merge button on cards
+
+**Settings → General → Merge button on cards** (`mergeOnCards` in the `appearance` store, off by default) puts **Merge**
+beside the pull request on a card in Review. Off, the pull request is merged from the task's panel. **Fix in** and what Sail is
+doing to a pull request show either way (`cardPrAction`).
+
 #### The card editor
 
 **Settings → Appearance → Cards** has a row whose button is a picture of the card. It opens the editor on a screen of its
@@ -83,7 +108,7 @@ own, `/settings/appearance/card` (`CardEditorPage`), with example cards under it
   would move away. `autoScroll` is off with `layoutShiftCompensation` too: dnd-kit scrolls the page otherwise when a part
   leaves its line. The editor scrolls at the window's edge itself.
 - **Off the card** is a box below it (`Tray`). Dropping a part there, its **×** or Delete takes it off, and a click there
-  puts it back where it was. A space can always be dragged out of the box. The **Merge** and **Fix** that stay of pull
+  puts it back where it was. A space can always be dragged out of the box. The **Fix**, and the **Merge** if it is on, that stay of pull
   requests that are off can't be moved themselves, but parts go on either side of them (`hasSpot`, `data-stays`).
 - **Clicking a space** makes it fill its line, and again makes it small.
 - **Keyboard:** Enter lifts a part (or switches a space between small and filling), the arrows move it, Enter puts it
@@ -1102,7 +1127,7 @@ They live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
 - `card-layout` holds [what a task card shows](#what-a-task-card-shows), one layout for every board. The standard card is saved as
   `null`, so a later version's standard card reaches whoever hasn't changed theirs. It is read through
   `normalizeCardLayout`, which drops ids it doesn't know and repeats, and puts back any part that is missing.
-- `appearance` holds the sidebar banner, `scrollToTask`, and the contrast, glass, panel animation and font prefs
+- `appearance` holds the sidebar banner, `scrollToTask`, `mergeOnCards`, and the contrast, glass, panel animation and font prefs
   ([appearance.md](appearance.md); the theme itself has its own keys there).
 - `task-panel` holds the pinned actions, the page's layout, whether runs are folded and the side nav's switch. Read the
   layout through `useSectionLayout`, which validates it and keeps it referentially stable. It is at version 4:

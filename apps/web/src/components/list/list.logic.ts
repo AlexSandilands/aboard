@@ -4,7 +4,6 @@ import {
   type BoardSnapshot,
   type EpicRollup,
   type PrSnapshot,
-  type TaskLink,
   type TaskStatus,
   type TaskSummary,
 } from "@repo/contracts";
@@ -16,6 +15,7 @@ import {
   type BoardFilters,
   type Lane,
 } from "~/components/board/board.logic";
+import { workingLinks } from "~/components/board/agentWorking.logic";
 import { activeFilterCount, type FilterState } from "~/components/board/boardFilters.logic";
 import {
   byNewestCreated,
@@ -177,15 +177,10 @@ export function taskNow(task: TaskSummary, sailRuns: boolean): TaskNow | null {
   const reason = topAttention(task.attention);
   if (reason) return { kind: "attention", reason };
   if (waitsToStart(task)) return { kind: "approval" };
-  if (sailRuns || task.links.some(isBusyLink)) return { kind: "working" };
+  if (sailRuns || workingLinks(task.links).length > 0) return { kind: "working" };
   const label = blockedLabel(task);
   return label ? { kind: "blocked", label } : null;
 }
-
-/** Whether the link is a thread or session with an agent at work in it. */
-const isBusyLink = (link: TaskLink): boolean =>
-  (link.kind === "t3_thread" && link.snapshot?.status === "working") ||
-  (link.kind === "agent_session" && link.snapshot?.status === "busy");
 
 /** The columns of a computer's list that its headings sort by. */
 export type ListColumn = "number" | "task" | "progress" | "now" | "labels" | "pr" | "updated";

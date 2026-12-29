@@ -294,7 +294,8 @@ order as T3 Code's PR panel. Only a task in **Review** whose PR the account can 
 4. checks not passing (a required one that hasn't reported included), and the repo allows auto-merge: **Enable auto-merge**;
 5. otherwise: **Merge**.
 
-The panel's PR row shows the button; the card shows a merge icon next to the PR chip. While the PR has something to fix
+The panel's PR row shows the button; the card shows a merge icon next to the PR chip when
+[Merge button on cards](board-layout.md#the-merge-button-on-cards) is on, which it isn't by default. While the PR has something to fix
 the slot is Fix in → instead, and Merge is in the row's menu ([below](#fixing-a-pr-by-hand)). Both open
 `MergePrDialog`, where the method can be changed. It offers the method last picked for the repo
 (`useMergeMethods`, in local storage), else squash, merge, rebase, whichever the repo allows. A rebase of an
