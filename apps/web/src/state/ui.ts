@@ -17,7 +17,14 @@ import { create } from "zustand";
 import type { BoardSearch } from "~/router";
 import { persist } from "zustand/middleware";
 import type { PickResolution } from "~/components/task/CloseTaskDialog";
-import { pickRange, returnPicked, setPicked, togglePicked, type Picked } from "~/components/board/boardSelection.logic";
+import {
+  pickRange,
+  returnPicked,
+  setPicked,
+  togglePicked,
+  type Picked,
+  type TakenFromPick,
+} from "~/components/board/boardSelection.logic";
 import {
   DEFAULT_CARD_LAYOUT,
   normalizeCardLayout,
@@ -153,7 +160,7 @@ interface BoardPickState extends Picked {
   /** Adds all of these, or takes them out. */
   setPicked: (taskIds: readonly string[], on: boolean) => void;
   /** Puts back what `setPicked` took out for a change the server then refused. */
-  returnPicked: (taskIds: readonly string[]) => void;
+  returnPicked: (change: TakenFromPick) => void;
   clearPicked: () => void;
 }
 
@@ -163,7 +170,7 @@ export const useBoardPick = create<BoardPickState>()((set) => ({
   togglePicked: (taskId) => set((s) => togglePicked(s, taskId)),
   pickRange: (shown, taskId, options) => set((s) => pickRange(s, shown, taskId, options)),
   setPicked: (taskIds, on) => set((s) => setPicked(s, taskIds, on)),
-  returnPicked: (taskIds) => set((s) => returnPicked(s, taskIds)),
+  returnPicked: (change) => set((s) => returnPicked(s, change)),
   clearPicked: () => set((s) => (s.picked.length ? { picked: [], anchor: null } : s)),
 }));
 

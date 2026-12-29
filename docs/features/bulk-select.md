@@ -62,7 +62,8 @@ and the icons stay; on the narrowest phones Priority and Archive are only under 
 Move to. It works from one picked task up, while the card menu turns into the bulk menu from two.
 
 It counts the picked tasks that still exist, also ones a filter or a fold hides. Archived tasks leave the pick at once, so another can be
-made while they save, and any the server refuses come back to it. The last of them going any other way drops the pick. While the board is read-only only **Clear** works.
+made while they save, and any the server refuses come back to it, with the
+anchor unless another pick was made. The last of them going any other way drops the pick. While the board is read-only only **Clear** works.
 
 ## Decisions
 

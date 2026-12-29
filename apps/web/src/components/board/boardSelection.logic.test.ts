@@ -135,12 +135,39 @@ describe("where a range counts from after taking some out", () => {
 });
 
 describe("tasks a refused change puts back", () => {
-  it("join what was picked since, which a range still counts from", () => {
-    expect(returnPicked({ picked: ["x", "y"], anchor: "y" }, ["b"])).toEqual({ picked: ["x", "y", "b"], anchor: "y" });
+  const shown = ["1", "2", "3", "4", "5", "6"];
+  // The change gets its tasks in number order, whatever order they were picked in.
+  const before = { picked: ["1", "5"], anchor: "5" };
+  const taken = ["1", "5"];
+  const none = { picked: [], anchor: null };
+
+  it("bring back where a range counts from", () => {
+    const pick = returnPicked(setPicked(before, taken, false), { before, taken, refused: taken });
+    expect(pick).toEqual(before);
+    expect(pickRange(pick, shown, "6").picked).toEqual(["5", "6"]);
   });
 
-  it("are the pick when there is no other", () => {
-    expect(returnPicked({ picked: [], anchor: null }, ["b", "c"])).toEqual({ picked: ["b", "c"], anchor: "b" });
+  it("count from the last one still picked when the anchor did go", () => {
+    expect(returnPicked(none, { before, taken, refused: ["1"] })).toEqual({ picked: ["1"], anchor: "1" });
+    const three = { picked: ["5", "2", "1"], anchor: "1" };
+    const pick = returnPicked(none, { before: three, taken: ["1", "2", "5"], refused: ["2", "5"] });
+    expect(pick).toEqual({ picked: ["5", "2"], anchor: "2" });
+  });
+
+  it("bring the anchor back when the change took only part of the pick", () => {
+    const mixed = { picked: ["3", "5"], anchor: "5" };
+    const pick = returnPicked(setPicked(mixed, ["5"], false), { before: mixed, taken: ["5"], refused: ["5"] });
+    expect(pick).toEqual(mixed);
+  });
+
+  it("join what was picked since, which a range still counts from", () => {
+    const since = { picked: ["2", "3"], anchor: "3" };
+    expect(returnPicked(since, { before, taken, refused: ["1"] })).toEqual({ picked: ["2", "3", "1"], anchor: "3" });
+  });
+
+  it("come back with their anchor after the rest of the pick was dropped", () => {
+    const mixed = { picked: ["3", "1", "5"], anchor: "5" };
+    expect(returnPicked(none, { before: mixed, taken, refused: taken })).toEqual({ picked: ["1", "5"], anchor: "5" });
   });
 });
 

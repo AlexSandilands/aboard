@@ -102,11 +102,31 @@ export function pickRange(
 export const setPicked = (pick: Picked, ids: readonly string[], on: boolean): Picked =>
   on ? { picked: [...new Set([...pick.picked, ...ids])], anchor: ids[0] ?? pick.anchor } : withoutPicked(pick, ids);
 
-/** The pick with `ids` back in it, which a refused change had taken out. What was picked since stays, and its anchor. */
-export const returnPicked = (pick: Picked, ids: readonly string[]): Picked => ({
-  picked: [...new Set([...pick.picked, ...ids])],
-  anchor: pick.anchor ?? ids[0] ?? null,
-});
+/** A change that took tasks out of the pick: the pick before it, the tasks it took, and the ones the server refused. */
+export interface TakenFromPick {
+  before: Picked;
+  taken: readonly string[];
+  refused: readonly string[];
+}
+
+/**
+ * The pick with the refused tasks back in it. A pick left alone since is again as it was, without the tasks that did go. One
+ * made since stays, and a range still counts from its anchor.
+ */
+export function returnPicked(pick: Picked, { before, taken, refused }: TakenFromPick): Picked {
+  const left = withoutPicked(before, taken);
+  const same = pick.anchor === left.anchor && pick.picked.join() === left.picked.join();
+  if (same)
+    return withoutPicked(
+      before,
+      taken.filter((id) => !refused.includes(id)),
+    );
+  const back = withoutPicked(
+    before,
+    before.picked.filter((id) => !refused.includes(id)),
+  );
+  return { picked: [...new Set([...pick.picked, ...back.picked])], anchor: pick.anchor ?? back.anchor };
+}
 
 /** A card a range may take in: its task and that task's project. */
 export interface ShownCard {

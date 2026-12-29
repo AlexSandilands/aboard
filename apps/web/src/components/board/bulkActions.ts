@@ -95,13 +95,11 @@ export function useBulkActions() {
   const archive = async (tasks: readonly TaskSummary[], archived: boolean) => {
     // They leave the pick as they leave the view, at once, so what is picked while this runs is a pick of its own. The
     // ones the server refused come back to both, to try again.
-    const pick = useBoardPick.getState();
-    pick.setPicked(
-      tasks.map((t) => t.id),
-      false,
-    );
+    const before = useBoardPick.getState();
+    const taken = tasks.map((t) => t.id);
+    before.setPicked(taken, false);
     const { ok, failed, refused } = await runAll(tasks, (t) => updateTask({ id: t.id, archived }));
-    if (failed > 0) pick.returnPicked(refused.map((t) => t.id));
+    if (failed > 0) before.returnPicked({ before, taken, refused: refused.map((t) => t.id) });
     toast(
       bulkSummary((n) => `${archived ? "Archived" : "Unarchived"} ${n}`, { ok, failed }),
       { ok, failed },
