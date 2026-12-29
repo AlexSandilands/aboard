@@ -219,6 +219,47 @@ describe("start_task_thread on Cortex", () => {
     expect(launches()).toEqual([]);
   });
 
+  it("keeps a quick plan's depth in the fallback, with no subagent to start work instead", async () => {
+    const { board, project, plan, laptop, call } = await setup();
+    // One without a plan, which would fall back to planning with the user, and one with, which would start work.
+    for (const made of [{ title: "Unplanned" }, { title: "Planned", plan }]) {
+      const task = asOwner(() => {
+        const created = board.services.tasks.create({ projectId: project.id, ...made });
+        board.services.tasks.setRunOn(created.id, laptop.id, "user");
+        return created;
+      });
+      const refused = await call("start_task_thread", { task: taskLabel(task), planDepth: "quick" });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain(`get_handoff_prompt("${taskLabel(task)}", planDepth: "quick")`);
+      expect(refused.text).not.toContain("subagent");
+    }
+  });
+
+  it("keeps the asked mode in the fallback when agents may not start threads or the launch fails", async () => {
+    const off = await setup({ letAgents: false });
+    const one = await off.heldTask();
+    const notLet = await off.call("start_task_thread", { task: taskLabel(one), planDepth: "quick" });
+    expect(notLet.text).toContain(`get_handoff_prompt("${taskLabel(one)}", planDepth: "quick")`);
+    expect(notLet.text).not.toContain("subagent");
+    const withUser = await off.call("start_task_thread", { task: taskLabel(one), mode: "plan" });
+    expect(withUser.text).toContain(`get_handoff_prompt("${taskLabel(one)}", mode: "plan")`);
+    const work = await off.call("start_task_thread", { task: taskLabel(one) });
+    expect(work.text).toContain(`get_handoff_prompt("${taskLabel(one)}", subagent: true)`);
+
+    const { heldTask, call } = await setup();
+    const two = await heldTask();
+    // The machine has only Claude Code, so the launch itself refuses.
+    const failed = await call("start_task_thread", {
+      task: taskLabel(two),
+      via: "session",
+      harness: "codex",
+      planDepth: "quick",
+    });
+    expect(failed.isError).toBe(true);
+    expect(failed.text).toContain(`get_handoff_prompt("${taskLabel(two)}", planDepth: "quick")`);
+    expect(failed.text).not.toContain("subagent");
+  });
+
   it("refuses an app added by hand, a machine at Ask, and an agent of another machine (M3)", async () => {
     const { board, machine, heldTask, asClient, call, launches, t3 } = await setup();
     const task = await heldTask();

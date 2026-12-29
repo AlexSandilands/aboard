@@ -9,6 +9,8 @@ import {
   implementingThread,
   T3_RUNTIME_MODES,
   type HandoffMode,
+  type PlanDepth,
+  type TaskSummary,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import type { TaskLaunched } from "../../integrations/agents/taskLaunch.ts";
@@ -32,9 +34,16 @@ import {
 // oxlint-disable-next-line eslint/no-control-regex -- git refuses control characters in ref names, so must we
 const BRANCH = /^(?!-)(?!.*\.\.)(?!.*\/\/)(?!.*@\{)[^\s~^:?*[\\\x00-\x1f\x7f]+(?<![./]|\.lock)$/;
 
-const fallback = (ref: string) =>
-  `Start it another way: a subagent with get_handoff_prompt(${ref}, subagent: true), or give the user ` +
-  `get_handoff_prompt(${ref}) to paste into a new session.`;
+/** The other ways to start the same session: only work has a subagent's prompt, and the prompt keeps what was asked. */
+function otherWays(task: TaskSummary, mode: HandoffMode, planDepth: PlanDepth | undefined): string {
+  const ref = `"${taskLabel(task)}"`;
+  const asked =
+    planDepth === "quick" ? ', planDepth: "quick"' : mode === defaultHandoffMode(task) ? "" : `, mode: "${mode}"`;
+  const paste = `give the user get_handoff_prompt(${ref}${asked}) to paste into a new session.`;
+  return mode === "work"
+    ? `Start it another way: a subagent with get_handoff_prompt(${ref}, subagent: true), or ${paste}`
+    : `Start it another way: ${paste}`;
+}
 
 /** Failures after which T3 may have started the thread anyway (keepsCommandId on the web side). */
 const MAYBE_STARTED = new Set(["unreachable", "protocol-after-send"]);
@@ -141,7 +150,8 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
         const mode: HandoffMode = askedMode(args) ?? defaultHandoffMode(task);
         const problem = handoffModeError(task, mode);
         if (problem) throw new AppError("VALIDATION", problem);
-        assertLet(fallback(ref));
+        const fallback = otherWays(task, mode, args.planDepth);
+        assertLet(fallback);
         const refused = startRefusal(services, task, mode);
         if (refused) throw new AppError(refused.code, refused.message);
         if (ctx.config.role === "cortex") {
@@ -150,7 +160,7 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
             where = ctx.integrations.launchWhere(task.id, via);
           } catch (error) {
             if (!(error instanceof AppError)) throw error;
-            throw new AppError(error.code, `${sentence(error.message)}. ${fallback(ref)}`, error.details);
+            throw new AppError(error.code, `${sentence(error.message)}. ${fallback}`, error.details);
           }
           assertMayDirect(where);
         }
@@ -178,7 +188,7 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
                 "arguments: it returns that thread rather than starting another. Don't start the task another way."
               : error.code === "NEEDS_APPROVAL"
                 ? "Tell the user, and don't start the task another way."
-                : fallback(ref);
+                : fallback;
           throw new AppError(error.code, `${sentence(error.message)}. ${next}`, error.details);
         }
         const prompt = args.planDepth === "quick" ? "quick plan" : mode;

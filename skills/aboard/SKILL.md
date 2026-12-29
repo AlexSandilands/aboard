@@ -145,8 +145,9 @@ number from before the move is answered with where the task is now and its uuid.
 
    **Quick plans.** When the prompt or the user asks for a quick plan, show no draft and ask nothing: take the sensible
    default for every open point, list those under **Decided without asking** in the plan `context`, save the plan with its
-   tier (and labels, when there are none), move the task to `planned` and stop. Leave the Sail flag, Check with the user,
-   priority and the machine alone, and end with what only the user can decide, the plan, and which of those aren't set.
+   tier (and labels, when there are none), move the task to `planned` only when it is in Backlog, and
+   stop. Leave the Sail flag, Check with the user, priority and the machine alone, and end with what only the user can
+   decide, the plan, and which of those aren't set.
    `get_handoff_prompt(task, planDepth: "quick")` returns the prompt for one, `start_task_thread` takes it too, and
    both take it only when the user wants the task planned that way.
 
