@@ -75,7 +75,8 @@ first click sorts the way most wanted of that column:
 
 `sortTasks` goes by that column alone: priority tasks and projects aren't put first. A task with nothing in the column is last in
 both directions, and ties go to the newest created. Each status is sorted on its own (`sortGroups`), and **In other projects**, which
-mixes statuses, as one list. The list keeps its scroll position while it is sorted (`useStillWhileSorted`).
+mixes statuses, as one list. The list keeps its scroll position as a click or a live
+update moves rows in it (`useStillWhileSorted`).
 
 Where the sorted column has no room, a **Sorted by …** button beside the Task heading says so and ends the sort (`HiddenSort`). A phone has no
 headings and ignores the sort.

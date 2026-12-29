@@ -82,7 +82,7 @@ export function TaskTable({
     scroller: () => scroller.current,
     covered: tab === "all" ? HEADER_HEIGHT + BAR_HEIGHT : HEADER_HEIGHT,
   });
-  useStillWhileSorted(scroller);
+  useStillWhileSorted(scroller, groups, others);
   const pickTab = (next: ListTab) => {
     setTab(next);
     scroller.current?.scrollTo({ top: 0 });
@@ -157,26 +157,33 @@ export function TaskTable({
 }
 
 /**
- * Keeps the list where it is scrolled to as a heading sorts it. The browser holds on to a row in view while others move,
- * which would take the list along to wherever the sort put that row.
+ * Keeps the list where it is scrolled to as its rows change places: when a heading sorts it, and when an update sorts a
+ * task elsewhere while it is sorted. The browser holds on to a row in view while others move, which would take the list
+ * along to wherever the sort put that row.
  */
-function useStillWhileSorted(scroller: RefObject<HTMLElement | null>) {
+function useStillWhileSorted(
+  scroller: RefObject<HTMLElement | null>,
+  groups: ListGroups,
+  others: ReadonlyArray<TaskSummary>,
+) {
   const sort = useListView((s) => s.sort);
+  const lastSort = useRef(sort);
   useLayoutEffect(() => {
     const box = scroller.current;
-    if (!box) return;
+    const resorted = lastSort.current !== sort;
+    lastSort.current = sort;
+    // In the board's order the browser's hold is welcome: what comes in above then doesn't push the rows down.
+    if (!box || (!sort && !resorted)) return;
     box.style.setProperty("overflow-anchor", "none");
     // The first frame lays the rows out in their new order; after it the browser may hold on again.
     let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        box.style.removeProperty("overflow-anchor");
-      });
+      frame = requestAnimationFrame(() => box.style.removeProperty("overflow-anchor"));
     });
     return () => {
       cancelAnimationFrame(frame);
       box.style.removeProperty("overflow-anchor");
     };
-  }, [scroller, sort]);
+  }, [scroller, sort, groups, others]);
 }
 
 /** The selected task's id where it is one of `tasks`, so opening a task redraws only the sections it leaves and enters. */
