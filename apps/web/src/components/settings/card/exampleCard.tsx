@@ -20,18 +20,19 @@ import { automationTone, type CardAutomationState } from "~/components/board/car
 import { type CardLayout, type CardPart, isOff } from "~/components/board/cardLayout.logic";
 import { CardLines, type CardPartNodes } from "~/components/board/CardLines";
 import { chipClassName, PrGroup } from "~/components/board/CardLinks";
-import { cardAttentionClassName, cardSurfaceClassName } from "~/components/board/TaskCard";
+import { cardAttentionClassName, cardSurfaceClassName, cardWorkingClassName } from "~/components/board/TaskCard";
 import { ProgressLine } from "~/components/board/TaskProgress";
 import { LabelChip } from "~/components/labels/LabelChip";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { machineTone } from "~/components/sessions/machineTone";
-import { HarnessIcon, T3Icon } from "~/components/sessions/SessionParts";
+import { HarnessIcon, StatusMark, T3Icon } from "~/components/sessions/SessionParts";
 import { dueStateClassName } from "~/components/task/dueDate.logic";
 import { Badge } from "~/components/ui/badge";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
+import { useAppearance } from "~/state/ui";
 
-interface ExampleTask {
+export interface ExampleTask {
   number: number;
   title: string;
   time: string;
@@ -56,7 +57,8 @@ interface ExampleTask {
   steps?: StepStatus[];
   currentStep?: string;
   pr?: { number: number; dot: string; action?: "merge" | "fix" };
-  thread?: { from: "t3" | "claude-code"; dot: string };
+  /** Its dot, or null for the spinner of one with an agent at work in it. */
+  thread?: { from: "t3" | "claude-code"; dot: string | null };
   /** Whether Sail starts it and whether it merges by itself, on a task that has these settings. */
   automation?: CardAutomationState;
   handoff?: boolean;
@@ -67,6 +69,9 @@ const iconButton =
 const quiet = "flex shrink-0 items-center gap-1 text-muted-foreground";
 
 function PrAction({ action }: { action: "merge" | "fix" }) {
+  const showMerge = useAppearance((s) => s.mergeOnCards);
+  // As on the board, which leaves Merge off until it is switched on.
+  if (action === "merge" && !showMerge) return null;
   const Icon = action === "merge" ? GitMergeIcon : WrenchIcon;
   return (
     <span className={cn(chipClassName, "text-primary")}>
@@ -222,7 +227,7 @@ const DRAW: Record<CardPart, (task: ExampleTask) => ReactNode> = {
     thread && (
       <span className={chipClassName}>
         {thread.from === "t3" ? <T3Icon /> : <HarnessIcon harness={thread.from} />}
-        <span className={cn("size-1.5 shrink-0 rounded-full", thread.dot)} />
+        <StatusMark look={{ dotClass: thread.dot }} />
       </span>
     ),
   automation: ({ automation }) =>
@@ -265,14 +270,14 @@ const EVERYTHING: ExampleTask = {
   steps: ["done", "done", "done", "in_progress", "todo", "todo"],
   currentStep: "Merge the two baskets on sign-in",
   pr: { number: 341, dot: "bg-emerald-500", action: "merge" },
-  thread: { from: "t3", dot: "bg-primary" },
+  thread: { from: "t3", dot: null },
   automation: { starts: true, merges: true },
   handoff: true,
 };
 export const EVERYTHING_TITLE = EVERYTHING.title;
 export const drawEverything = (part: CardPart): ReactNode => DRAW[part](EVERYTHING);
 /** What stays when the pull requests are taken off. */
-export const drawPrAction = (): ReactNode => <PrAction action="merge" />;
+export const drawPrAction = (): ReactNode => <PrAction action="fix" />;
 
 /** A task well under way, for the button that opens the editor. */
 export const BUSY_TASK: ExampleTask = {
@@ -288,7 +293,7 @@ export const BUSY_TASK: ExampleTask = {
   steps: ["done", "done", "done", "in_progress", "todo", "todo"],
   currentStep: "Merge the two baskets on sign-in",
   pr: { number: 341, dot: "bg-emerald-500", action: "merge" },
-  thread: { from: "t3", dot: "bg-primary" },
+  thread: { from: "t3", dot: null },
   automation: { starts: true, merges: true },
   handoff: true,
 };
@@ -386,16 +391,19 @@ export const EXAMPLE_BOARD: ReadonlyArray<{
 
 /** A made-up task as its card on the board, drawn from the layout by the same code. */
 export function ExampleCard({ task, layout }: { task: ExampleTask; layout: CardLayout }) {
+  const showMerge = useAppearance((s) => s.mergeOnCards);
   const parts: CardPartNodes = {};
   for (const [part, draw] of Object.entries(DRAW) as Array<[CardPart, (typeof DRAW)[CardPart]]>)
     parts[part] = draw(task);
-  if (isOff(layout, "prs")) parts.prs = task.pr?.action && <PrAction action={task.pr.action} />;
+  const action = task.pr?.action === "merge" && !showMerge ? undefined : task.pr?.action;
+  if (isOff(layout, "prs")) parts.prs = action && <PrAction action={action} />;
+  const working = task.sail || task.thread?.dot === null;
   return (
     <div
       className={cn(
         cardSurfaceClassName,
         "group/card bg-card/40",
-        task.attention && cardAttentionClassName[task.attention],
+        working ? cardWorkingClassName : task.attention && cardAttentionClassName[task.attention],
       )}
     >
       <CardLines layout={layout} title={task.title} parts={parts} />

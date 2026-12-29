@@ -2,11 +2,13 @@ import type { AgentHarness, TaskHold } from "@repo/contracts";
 import { CopyIcon, SquareTerminalIcon } from "lucide-react";
 import { Antigravity, ClaudeAI, CopilotCli, OpenAI, T3Code } from "~/components/handoff/providerIcons";
 import { MenuItem } from "~/components/ui/menu";
+import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
 import { heldHandoffClis, type HandoffCli } from "~/components/handoff/handoff.logic";
 import { useFleet } from "~/state/fleet";
 import { useSettings } from "~/state/queries";
 import type { SessionLink } from "./sessions.logic";
+import type { StatusLook } from "./statusLook.logic";
 import { copyResumeCommand } from "./useSessionActions";
 import { useReadOnly } from "~/state/connection";
 
@@ -27,6 +29,15 @@ export function HarnessIcon({ harness, className }: { harness: AgentHarness; cla
 /** T3 Code's mark, sized like HarnessIcon. */
 export function T3Icon({ className }: { className?: string }) {
   return <T3Code aria-hidden className={cn("size-3.5 shrink-0", className)} />;
+}
+
+/** The status of a thread or session: a spinner while an agent is at work in it, else a dot. Its words are beside it. */
+export function StatusMark({ look }: { look: Pick<StatusLook, "dotClass"> }) {
+  return look.dotClass === null ? (
+    <Spinner aria-hidden role="presentation" className="size-2.5 shrink-0 stroke-3 text-primary" />
+  ) : (
+    <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", look.dotClass)} />
+  );
 }
 
 const NONE: HandoffCli[] = [];

@@ -761,6 +761,9 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
    * finished task may be let go is judged on it, and only on what it read: each held task's hold and its links there as
    * they were asked about (`ReadLinks`), without those whose T3 Code threads it couldn't read. Null when the machine
    * couldn't be asked: nothing is judged then.
+   *
+   * An epic's own sessions and threads there are asked about too, by the machine their links name, as no machine holds
+   * an epic. There is nothing to let go of for one, so they aren't in the answer.
    */
   async function readLinksThere(machineId: string): Promise<ReadLinks | null> {
     const s = services();
@@ -769,7 +772,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     // nothing back (its sessions became unknown as it was released).
     const asked: ReadLinks = new Map();
     const reviewing = new Set<string>();
-    const links = s.holds.forMachine(machineId).flatMap((hold) => {
+    const held = s.holds.forMachine(machineId).flatMap((hold) => {
       try {
         const task = s.tasks.summary(hold.taskId);
         const found = task.links.filter((link) => linkMachineOf(link) === instanceId);
@@ -782,12 +785,20 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         return [];
       }
     });
+    const ofEpics = s.links.ofEpicsOn(instanceId);
+    const epicLinks = new Set(ofEpics.map((l) => l.id));
+    const links = [...held, ...ofEpics];
     const sessions = links.flatMap((l) => (l.kind === "agent_session" ? [l] : []));
     const threads = links.flatMap((l) => (l.kind === "t3_thread" ? [l] : []));
     if (!sessions.length && !threads.length) return asked;
-    const stillAsked = (taskId: string) =>
-      asked.get(taskId)?.generation === services().holds.generation(taskId) &&
-      services().holds.get(taskId)?.machineId === machineId;
+    const stillAsked = ({ id, taskId }: { id: string; taskId: string }) => {
+      // Only that it wasn't unlinked meanwhile: `setSnapshot` refuses one that names another machine by now.
+      if (epicLinks.has(id)) return isLinked(id);
+      return (
+        asked.get(taskId)?.generation === services().holds.generation(taskId) &&
+        services().holds.get(taskId)?.machineId === machineId
+      );
+    };
     const threadIds = [...new Set(threads.map((l) => l.ref.threadId))];
     /** Tasks with a thread its T3 Code couldn't be asked about: what is stored of it may be from before it worked. */
     const unread = new Set<string>();
@@ -812,7 +823,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         const threadStatus = new Map(reply.threads.map((r) => [r.threadId, r.snapshot]));
         for (const link of page.sessions) {
           const snapshot = sessionStatus.get(link.ref.sessionId.toLowerCase());
-          if (snapshot && stillAsked(link.taskId)) s.links.setSnapshot(link.id, snapshot, read);
+          if (snapshot && stillAsked(link)) s.links.setSnapshot(link.id, snapshot, read);
         }
         const inPage = new Set(page.threads);
         for (const link of threads) {
@@ -824,7 +835,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           // Another T3 Code's thread, which may have the id of one here. A runner from before it said doesn't tell.
           if (reply.environmentId && link.ref.environmentId !== reply.environmentId) continue;
           const snapshot = threadStatus.get(link.ref.threadId);
-          if (snapshot && stillAsked(link.taskId)) s.links.setSnapshot(link.id, snapshot, read);
+          if (snapshot && stillAsked(link)) s.links.setSnapshot(link.id, snapshot, read);
         }
       }
       // Only now: their sessions' statuses are stored all the same.
@@ -848,6 +859,15 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       return services()
         .tasks.summary(taskId)
         .links.every((link) => linkMachineOf(link) !== instanceId || seen.links.has(link.id));
+    } catch {
+      return false;
+    }
+  };
+
+  const isLinked = (linkId: string): boolean => {
+    try {
+      services().links.get(linkId);
+      return true;
     } catch {
       return false;
     }

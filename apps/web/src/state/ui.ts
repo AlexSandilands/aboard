@@ -188,6 +188,9 @@ interface AppearanceState extends AppearancePrefs {
   /** Opening a task from outside the board (search, a link, a notification) scrolls the board to its card. */
   scrollToTask: boolean;
   setScrollToTask: (value: boolean) => void;
+  /** Cards in Review offer Merge beside their pull request. Fix in is there either way. */
+  mergeOnCards: boolean;
+  setMergeOnCards: (value: boolean) => void;
   /** Sets one or more of the prefs; values are clamped to their ranges. */
   setPrefs: (prefs: Partial<AppearancePrefs>) => void;
 }
@@ -210,12 +213,19 @@ export const useAppearance = create<AppearanceState>()(
       setBanner: (banner) => set({ banner }),
       scrollToTask: true,
       setScrollToTask: (scrollToTask) => set({ scrollToTask }),
+      mergeOnCards: false,
+      setMergeOnCards: (mergeOnCards) => set({ mergeOnCards }),
       ...DEFAULT_APPEARANCE_PREFS,
       setPrefs: (prefs) => set((s) => normalizeAppearancePrefs({ ...prefsOf(s), ...prefs })),
     }),
     {
       name: storageKey("appearance"),
-      partialize: (s) => ({ banner: s.banner, scrollToTask: s.scrollToTask, ...prefsOf(s) }),
+      partialize: (s) => ({
+        banner: s.banner,
+        scrollToTask: s.scrollToTask,
+        mergeOnCards: s.mergeOnCards,
+        ...prefsOf(s),
+      }),
       // Saves from before these prefs have none; a hand-edited one may be out of range.
       merge: (persisted, current) => {
         const saved = (persisted ?? {}) as Partial<AppearanceState>;

@@ -109,6 +109,11 @@ export interface HoldsService {
   catchUp(taskId: string, below: number, from?: number | null): number | null;
   forMachine(machineId: string): HoldRecord[];
   /**
+   * The machine's install is gone, by being removed or replaced: nothing reads its sessions and threads again, so what
+   * those of epics and of the tasks still held there last said no longer holds.
+   */
+  forgetInstall(machine: Pick<MachineRecord, "id" | "instanceId">): void;
+  /**
    * Hands a task to a machine (ADR 0042): records that the task runs there from now on, with nothing sent. With `from`,
    * it moves there from that machine at once; the caller has that one stop and push. Throws VALIDATION for a task that
    * can't be handed over (an epic, a manual or archived task) and CONFLICT for one held by another machine than `from`.
@@ -247,8 +252,9 @@ export function createHoldsService(
   };
 
   /**
-   * The machine's sessions on the task are read there and reach Cortex only while it holds the task. One that still
-   * says it runs would say so for good, so it becomes unknown: Cortex can't tell.
+   * The machine's sessions on the task are read there and reach Cortex only while it holds the task, or for an
+   * epic, while the machine is there at all. One that still says it runs would say so for good, so it becomes unknown:
+   * Cortex can't tell.
    */
   const forgetMachineSessions = (taskId: string, instanceId: string): void => {
     for (const row of repos.links.forTasks([taskId])) {
@@ -502,6 +508,16 @@ export function createHoldsService(
           loseHold(taskOf(taskId), machine, `${taskLabel(taskOf(taskId))} was taken back from ${machine.name}`);
         dropHold(taskId, machine, actor, why, fx);
         return true;
+      });
+    },
+
+    forgetInstall({ id, instanceId }) {
+      core.write((fx) => {
+        const epics = repos.links.ofEpicsOn(instanceId).map((l) => l.task_id);
+        for (const taskId of new Set([...epics, ...holds.forMachine(id).map((h) => h.taskId)])) {
+          forgetMachineSessions(taskId, instanceId);
+          fx.task(taskId);
+        }
       });
     },
 

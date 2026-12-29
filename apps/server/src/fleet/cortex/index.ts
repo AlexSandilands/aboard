@@ -791,6 +791,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     for (const hold of deps.services().holds.forMachine(id)) {
       deps.services().holds.unplace(hold.taskId, "user", { forced: true });
     }
+    // Nor does anything read an epic's sessions there again.
+    deps.services().holds.forgetInstall(machine);
     // And its runs going as the board last heard: nothing will end them now.
     deps.services().sail.endMachineRuns(id, `${machine.name} was removed before this run finished`);
     fleet().remove(id);

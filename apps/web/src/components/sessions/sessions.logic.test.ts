@@ -1,15 +1,16 @@
-import type { AgentSessionRef, TaskLink } from "@repo/contracts";
+import type { AgentSessionRef, AgentSessionStatus, TaskLink } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   folderName,
   isSailSession,
   machineLabelText,
   sessionName,
-  sessionStatusPresentation,
+  sessionStatusLook,
   sessionTitle,
   sessionWarning,
   type SessionLink,
 } from "./sessions.logic";
+import { threadStatusLook, whileOffline } from "./statusLook.logic";
 
 const ID = "b76a4a91-3196-48df-a421-9a32d5ac9978";
 
@@ -63,9 +64,24 @@ describe("sessions", () => {
 
   it("shows a Sail session as finished or failed, with when it ended", () => {
     const endedAt = new Date(Date.now() - 5 * 60_000).toISOString();
-    expect(sessionStatusPresentation({ status: "finished", inApp: false, endedAt }).label).toBe("Finished 5m ago");
-    expect(sessionStatusPresentation({ status: "failed", inApp: false, endedAt }).label).toBe("Failed 5m ago");
-    expect(sessionStatusPresentation({ status: "finished", inApp: false }).label).toBe("Finished");
+    expect(sessionStatusLook({ status: "finished", inApp: false, endedAt }).label).toBe("Finished 5m ago");
+    expect(sessionStatusLook({ status: "failed", inApp: false, endedAt }).label).toBe("Failed 5m ago");
+    expect(sessionStatusLook({ status: "finished", inApp: false }).label).toBe("Finished");
+  });
+
+  it("shows a spinner only for one at work, and one only known to be running as open", () => {
+    const look = (status: AgentSessionStatus) => sessionStatusLook({ status, inApp: false });
+    expect(look("busy")).toMatchObject({ label: "Working", dotClass: null });
+    expect(look("running")).toEqual({ ...look("idle"), label: "Open" });
+    // The same as a T3 thread's.
+    expect(look("busy")).toEqual(threadStatusLook("working"));
+    expect(look("input")).toEqual(threadStatusLook("input"));
+    expect(look("approval")).toEqual(threadStatusLook("approval"));
+    expect(look("idle")).toEqual(threadStatusLook("idle"));
+    expect(threadStatusLook("waiting").dotClass).toBeNull();
+    // Nothing spins once the machine is offline.
+    expect(whileOffline(look("busy"))).toMatchObject({ label: "Working when last seen", dotClass: expect.any(String) });
+    expect(whileOffline(look("idle"))).toEqual(look("idle"));
   });
 
   it("offers fork for Claude and the T3 thread for a session inside T3", () => {

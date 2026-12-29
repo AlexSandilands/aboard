@@ -317,7 +317,11 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
   /** Copies the list's machine into a board, which takes it up. */
   const mirrorInto = (board: MachineBoard, machine: ServerMachineRecord): void => {
     try {
-      board.ctx.services.fleet.mirror(machine);
+      const { fleet, holds } = board.ctx.services;
+      const before = fleet.list().find((m) => m.id === machine.id);
+      fleet.mirror(machine);
+      // Replaced by a new install: the board's row is the last that says which one it was.
+      if (before && before.instanceId !== machine.instanceId) holds.forgetInstall(before);
       board.ctx.integrations.fleet.machinesChanged(machine.id);
     } catch (error) {
       log.warn(`[fleet] board ${board.id} couldn't take up ${machine.name}: ${messageOf(error)}`);

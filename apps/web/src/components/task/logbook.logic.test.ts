@@ -1,7 +1,7 @@
 import type { LogbookEntry } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { describeEvent, type LogbookContext } from "./logbook.logic";
-import { describeLinkInput, threadStatusPresentation, ticketLinkHref } from "./links.logic";
+import { describeLinkInput, ticketLinkHref } from "./links.logic";
 import { classifyLink, TICKET_SYSTEM_PRESETS } from "@repo/contracts";
 
 const JIRA = { ...TICKET_SYSTEM_PRESETS[0]!.system, linkTemplate: "https://jira.example.com/browse/{key}" };
@@ -252,11 +252,6 @@ describe("links logic", () => {
     expect(ticketLinkHref({ ...base, url: "https://j.example.com/browse/ABC-1" }, null)).toBe(
       "https://j.example.com/browse/ABC-1",
     );
-  });
-
-  it("hides idle thread status", () => {
-    expect(threadStatusPresentation("idle")).toBeNull();
-    expect(threadStatusPresentation("input")?.label).toBe("Awaiting Input");
   });
 });
 

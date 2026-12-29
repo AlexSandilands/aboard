@@ -10,16 +10,17 @@ import {
 import { CopyIcon, EllipsisIcon, ExternalLinkIcon } from "lucide-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 
-import { HarnessIcon, SessionMenuItems, T3Icon } from "~/components/sessions/SessionParts";
+import { HarnessIcon, SessionMenuItems, StatusMark, T3Icon } from "~/components/sessions/SessionParts";
 import {
   folderName,
   isSettledSession,
   sessionName,
-  sessionStatusPresentation,
   sessionTitle,
   type SessionLink,
 } from "~/components/sessions/sessions.logic";
+import type { StatusLook } from "~/components/sessions/statusLook.logic";
 import { useSessionActions } from "~/components/sessions/useSessionActions";
+import { useSessionLook, useStatusLook } from "~/components/sessions/useStatusLook";
 import {
   Menu,
   MenuGroup,
@@ -49,7 +50,6 @@ import {
   SESSION_PREVIEW_COUNT,
   threadDetails,
   threadModelsDiffer,
-  threadStatusPresentation,
   threadTitle,
 } from "./links.logic";
 import { ADD_ROW, IN_LINE, OneRow, StateWord } from "~/components/shared/OneRow";
@@ -149,7 +149,7 @@ function T3ThreadRow({
   const { open } = useSessionActions(taskId, { fromMenu: true });
   const targets = t3LinkTargets(link.ref, t3, settings);
   const snapshot = link.snapshot;
-  const status = snapshot ? threadStatusPresentation(snapshot.status) : null;
+  const status = useStatusLook(link);
   const dimmed = !isActiveThread(snapshot);
   const menu = (
     <>
@@ -214,14 +214,14 @@ function FoldedSession({
   onOpen: (mode: "resume" | "fork") => void;
   onRemove: () => void;
 }) {
-  const status = sessionStatusPresentation(link.snapshot);
+  const status = useSessionLook(link);
   return (
     <MenuSub>
       <MenuSubTrigger>
         <HarnessIcon harness={link.ref.harness} />
         <span className="min-w-0 max-w-56 truncate">{sessionTitle(link)}</span>
         <span className={cn("flex shrink-0 items-center gap-1.5 text-xs", status.colorClass)}>
-          <span aria-hidden className={cn("size-1.5 rounded-full", status.dotClass)} />
+          <StatusMark look={status} />
           {status.label}
         </span>
       </MenuSubTrigger>
@@ -251,7 +251,7 @@ function SessionRow({
   onRemove: () => void;
 }) {
   const { open, opening } = useSessionActions(taskId);
-  const status = sessionStatusPresentation(link.snapshot);
+  const status = useSessionLook(link);
   const harness = AGENT_HARNESSES[link.ref.harness].label;
   const name = sessionName(link);
   const readOnly = useReadOnly();
@@ -331,7 +331,7 @@ function WorkRow({
   icon: ReactNode;
   name: string;
   about: ReadonlyArray<string | null>;
-  status: { label: string; colorClass: string; dotClass: string } | null;
+  status: StatusLook | null;
   dimmed: boolean;
   title: string;
   target: ComponentProps<typeof OneRow>["target"];
@@ -349,7 +349,7 @@ function WorkRow({
       end={
         status ? (
           // Colour is for one that waits on you or is at work; one that has stopped needs none.
-          <StateWord dot={status.dotClass} tone={dimmed ? "text-muted-foreground" : status.colorClass}>
+          <StateWord mark={<StatusMark look={status} />} tone={dimmed ? "text-muted-foreground" : status.colorClass}>
             {status.label}
           </StateWord>
         ) : null

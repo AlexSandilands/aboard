@@ -44,7 +44,7 @@ folded, except while filters or a search narrow the list; empty sections are lef
 | Number   | With the machine's letter ([board-layout.md](board-layout.md#where-a-task-runs-on-the-card-and-panel))   |
 | Task     | The project's icon, the title, the priority star, Manual and Archived                                  |
 | Progress | The segments, the count and the current step                                                           |
-| Now      | One thing (`taskNow`): what needs the user, else Working (not for Codex and Copilot, which only say that a session is open), else a lock. Also how a Done task was closed, and the due date |
+| Now      | One thing (`taskNow`): what needs the user, else Working (not for Codex and Copilot, which only say that a session is open; the same test as [the card's glow](board-layout.md#the-glow-of-a-card-an-agent-works-on)), else a lock. Also how a Done task was closed, and the due date |
 | Labels   | Two, then **+N**                                                                                       |
 | PR       | The first, then **+N**                                                                                 |
 | Updated  | How long ago, kept up to date ([Speed](#speed))                                                        |

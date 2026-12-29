@@ -209,6 +209,12 @@ const WRITTEN: ReadonlyArray<Draft> = [
     ["pin", "sticky", "priority", "max height", "small", "medium", "large", "size"],
   ),
   draft(
+    "board.appearance.merge-on-cards",
+    "Merge button on cards",
+    "Shows Merge beside the pull request on a card in Review. Off, you merge it in the task. Fix in shows either way.",
+    ["merge", "pull request", "PR", "GitHub", "card", "review", "button", "hide"],
+  ),
+  draft(
     "board.appearance.scroll-to-task",
     "Scroll to a task when opening it",
     "Opening a task from search, a link or a notification slides the board to its card. Off, only the panel opens.",

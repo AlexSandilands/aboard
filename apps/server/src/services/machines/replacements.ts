@@ -142,6 +142,7 @@ export function createReplacementsService(
 
         // The old install first, while the record still says which one that is.
         settleOld(old, actor);
+        deps.holds().forgetInstall(old);
         const revoked = new Set([
           ...old.routes.flatMap((r) => (r.kind === "socket" ? [r.deviceId] : [])),
           ...deps.devices.ofInstance(old.instanceId).map((d) => d.id),

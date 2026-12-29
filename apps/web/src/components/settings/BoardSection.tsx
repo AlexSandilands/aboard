@@ -9,6 +9,7 @@ export function BoardSection() {
   return (
     <SettingsSection id="board.view.settings" title="Board">
       <ScrollToTaskRow />
+      <MergeOnCardsRow />
       <PinnedLaneHeightRow />
     </SettingsSection>
   );
@@ -23,6 +24,19 @@ function ScrollToTaskRow() {
       title="Scroll to a task when opening it"
       description="Slide the board to the card. Off, only the panel opens."
       control={<Switch checked={scroll} onCheckedChange={setScroll} aria-label="Scroll to a task when opening it" />}
+    />
+  );
+}
+
+function MergeOnCardsRow() {
+  const shown = useAppearance((s) => s.mergeOnCards);
+  const setShown = useAppearance((s) => s.setMergeOnCards);
+  return (
+    <SettingsRow
+      id="board.appearance.merge-on-cards"
+      title="Merge button on cards"
+      description="Merge a pull request from its card in Review. Off, you merge it in the task."
+      control={<Switch checked={shown} onCheckedChange={setShown} aria-label="Merge button on cards" />}
     />
   );
 }

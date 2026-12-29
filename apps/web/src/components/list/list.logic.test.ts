@@ -200,19 +200,12 @@ describe("taskNow", () => {
     expect(taskNow(blocked, false)).toEqual({ kind: "blocked", label: "Blocked by #4" });
     expect(taskNow(task("a"), false)).toBeNull();
   });
-
-  it("sees a thread or session at work", () => {
-    const link = (kind: string, status: string) => ({ id: "l", kind, snapshot: { status } }) as unknown as TaskLink;
-    expect(taskNow(task("a", { links: [link("t3_thread", "working")] }), false)).toEqual({ kind: "working" });
-    expect(taskNow(task("a", { links: [link("agent_session", "busy")] }), false)).toEqual({ kind: "working" });
-    expect(taskNow(task("a", { links: [link("t3_thread", "idle")] }), false)).toBeNull();
-  });
 });
 
 describe("sortTasks", () => {
   const none = () => false;
-  const sorted = (tasks: TaskSummary[], column: ListColumn, direction: ListSort["direction"], sailRuns = none) =>
-    ids(sortTasks(tasks, { column, direction }, sailRuns));
+  const sorted = (tasks: TaskSummary[], column: ListColumn, direction: ListSort["direction"], working = none) =>
+    ids(sortTasks(tasks, { column, direction }, working));
 
   it("leaves the tasks as they are without a sort", () => {
     const tasks = [task("b"), task("a")];
@@ -265,10 +258,10 @@ describe("sortTasks", () => {
       task("asks", { attention: [reason("agent_request")] }),
       task("failed", { attention: [reason("session_failed", "error")] }),
     ];
-    const sailRuns = (id: string) => id === "sailing";
+    const working = ({ id }: TaskSummary) => id === "sailing";
     const order = ["failed", "asks", "waits", "sailing", "locked"];
-    expect(ids(sortTasks(tasks, { column: "now", direction: "asc" }, sailRuns))).toEqual([...order, "quiet"]);
-    expect(ids(sortTasks(tasks, { column: "now", direction: "desc" }, sailRuns))).toEqual([
+    expect(ids(sortTasks(tasks, { column: "now", direction: "asc" }, working))).toEqual([...order, "quiet"]);
+    expect(ids(sortTasks(tasks, { column: "now", direction: "desc" }, working))).toEqual([
       ...order.toReversed(),
       "quiet",
     ]);

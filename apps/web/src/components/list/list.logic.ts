@@ -4,7 +4,6 @@ import {
   type BoardSnapshot,
   type EpicRollup,
   type PrSnapshot,
-  type TaskLink,
   type TaskStatus,
   type TaskSummary,
 } from "@repo/contracts";
@@ -172,20 +171,15 @@ export type TaskNow =
   | { kind: "working" }
   | { kind: "blocked"; label: string };
 
-/** `sailRuns`: whether a Sail run is working on the task. */
-export function taskNow(task: TaskSummary, sailRuns: boolean): TaskNow | null {
+/** `working`: whether an agent is working on the task (`isAgentWorking`). */
+export function taskNow(task: TaskSummary, working: boolean): TaskNow | null {
   const reason = topAttention(task.attention);
   if (reason) return { kind: "attention", reason };
   if (waitsToStart(task)) return { kind: "approval" };
-  if (sailRuns || task.links.some(isBusyLink)) return { kind: "working" };
+  if (working) return { kind: "working" };
   const label = blockedLabel(task);
   return label ? { kind: "blocked", label } : null;
 }
-
-/** Whether the link is a thread or session with an agent at work in it. */
-const isBusyLink = (link: TaskLink): boolean =>
-  (link.kind === "t3_thread" && link.snapshot?.status === "working") ||
-  (link.kind === "agent_session" && link.snapshot?.status === "busy");
 
 /** The columns of a computer's list that its headings sort by. */
 export type ListColumn = "number" | "task" | "progress" | "now" | "labels" | "pr" | "updated";
@@ -197,14 +191,14 @@ export interface ListSort {
   direction: SortDirection;
 }
 
-/** What a task has in a column, to compare by, or null for nothing. `sailRuns`: whether a Sail run is working on it. */
-type SortKey = (task: TaskSummary, sailRuns: boolean) => string | number | null;
+/** What a task has in a column, to compare by, or null for nothing. `working`: whether an agent is working on it. */
+type SortKey = (task: TaskSummary, working: boolean) => string | number | null;
 
 const NOW_RANK: Record<TaskNow["kind"], number> = { attention: 1, approval: 2, working: 3, blocked: 4 };
 
 /** What needs the user most is lowest, so that it comes first as the column is sorted upwards. */
-const nowKey: SortKey = (task, sailRuns) => {
-  const now = taskNow(task, sailRuns);
+const nowKey: SortKey = (task, working) => {
+  const now = taskNow(task, working);
   if (!now) return null;
   return now.kind === "attention" && now.reason.severity === "error" ? 0 : NOW_RANK[now.kind];
 };
@@ -241,13 +235,13 @@ const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "accen
 export function sortTasks(
   tasks: ReadonlyArray<TaskSummary>,
   sort: ListSort | null,
-  sailRuns: (taskId: string) => boolean,
+  isWorking: (task: TaskSummary) => boolean,
 ): ReadonlyArray<TaskSummary> {
   if (!sort) return tasks;
   const { key } = SORT_COLUMNS[sort.column];
   const sign = sort.direction === "asc" ? 1 : -1;
   return tasks
-    .map((task) => ({ task, key: key(task, sailRuns(task.id)) }))
+    .map((task) => ({ task, key: key(task, isWorking(task)) }))
     .sort((a, b) => {
       const ties = () => byNewestCreated(a.task, b.task) || byPosition(a.task, b.task);
       if (a.key === null || b.key === null) return Number(a.key === null) - Number(b.key === null) || ties();
@@ -261,11 +255,11 @@ export function sortTasks(
 export function sortGroups(
   groups: ListGroups,
   sort: ListSort | null,
-  sailRuns: (taskId: string) => boolean,
+  isWorking: (task: TaskSummary) => boolean,
 ): ListGroups {
   if (!sort) return groups;
   const sorted: Record<TaskStatus, ReadonlyArray<TaskSummary>> = { ...groups };
-  for (const status of STATUS_ORDER) sorted[status] = sortTasks(groups[status], sort, sailRuns);
+  for (const status of STATUS_ORDER) sorted[status] = sortTasks(groups[status], sort, isWorking);
   return sorted;
 }
 

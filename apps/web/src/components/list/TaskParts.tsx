@@ -3,16 +3,16 @@ import { LockIcon, StarIcon, TriangleAlertIcon } from "lucide-react";
 import { useMemo } from "react";
 import { ATTENTION_TONE, AttentionIcon } from "~/components/board/attention";
 import { attentionLabel } from "~/components/board/board.logic";
+import { useAgentWorking } from "~/components/board/useAgentWorking";
 import { cn } from "~/lib/utils";
-import { useTaskActiveRuns } from "~/state/queries";
 import { splitMatches, taskNow, type TaskNow } from "./list.logic";
 
 // What a computer's rows and a phone's cards both show of a task.
 
-/** What is going on with a task (see `taskNow`), Sail's runs included. */
+/** What is going on with a task (see `taskNow`). */
 export function useTaskNow(task: TaskSummary): TaskNow | null {
-  const sailRuns = useTaskActiveRuns(task.id).length > 0;
-  return useMemo(() => taskNow(task, sailRuns), [task, sailRuns]);
+  const working = useAgentWorking([task]);
+  return useMemo(() => taskNow(task, working), [task, working]);
 }
 
 /** That, in a word or two with its icon. `iconOnly` leaves the words to a tooltip and to screen readers. */
