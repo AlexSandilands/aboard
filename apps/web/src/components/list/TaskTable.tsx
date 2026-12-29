@@ -288,14 +288,18 @@ function HiddenSort({ sort }: { sort: ListSort }) {
     <button
       type="button"
       aria-label={`Sorted by ${label}, ${ARIA_SORT[sort.direction]}. Back to the board's order`}
-      title="Back to the board's order"
+      title={`Sorted by ${label}. Click for the board's order`}
       onClick={() => setSort(null)}
       className={cn(
         "me-2 h-6 min-w-0 cursor-pointer items-center gap-1 rounded-sm bg-secondary px-1.5 text-secondary-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
         hiddenOnly,
       )}
     >
-      <span className="truncate">Sorted by {label}</span>
+      <span className="truncate">
+        {/* The first to go where it is tight: the column's name is what has to be read. */}
+        <span className="@max-[460px]/list:hidden">Sorted by </span>
+        {label}
+      </span>
       <Arrow aria-hidden className="size-3 shrink-0" />
       <XIcon aria-hidden className="size-3 shrink-0 opacity-70" />
     </button>

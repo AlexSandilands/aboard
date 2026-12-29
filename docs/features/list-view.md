@@ -78,7 +78,8 @@ both directions, and ties go to the newest created. Each status is sorted on its
 mixes statuses, as one list. The list keeps its scroll position as a click or a live
 update moves rows in it (`useStillWhileSorted`).
 
-Where the sorted column has no room, a **Sorted by …** button beside the Task heading says so and ends the sort (`HiddenSort`). A phone has no
+Where the sorted column has no room, a **Sorted by …** button beside the Task heading says so and ends the sort (`HiddenSort`); in a tight
+list it has the column's name alone. A phone has no
 headings and ignores the sort.
 
 ### On a phone
