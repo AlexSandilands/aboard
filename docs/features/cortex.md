@@ -445,7 +445,7 @@ does allows it. It covers the Server pages of Settings, Sail's automations and A
 - **Asking.** `POST /api/session/ask` puts a time on the device's row (`asked_at`), so asking twice is one ask, and signing
   out ends it. Devices that can manage read the open ones as `asks` in `/api/session`, and show them in
   [the bell and as a pop-up](notifications.md#asks-to-manage-cortex) and on top of Where you're signed in, with **Allow** and
-  **Not now**. An ask answered on one goes from all of them.
+  **Not now**, and Settings and its button [show that one waits](notifications.md#asks-to-manage-cortex). An ask answered on one goes from all of them.
 - **`devices.changed`** goes to every board's live updates when a device is added, renamed, signed out, asks or is
   allowed. The web app then reads `/api/session` again, so the Server pages open or close by themselves.
 - **In the web app** (`useManageState` and what is made from it in `state/queries.ts`), which only hides what the server refuses: the

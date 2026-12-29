@@ -1,6 +1,7 @@
 import { getSchema } from "@tiptap/core";
 import { Placeholder } from "@tiptap/extensions";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { history, undo } from "@tiptap/pm/history";
 import { EditorState } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 
@@ -332,5 +333,27 @@ describe("parseAttachmentToken", () => {
     expect(parseAttachmentToken(`![shot](attachment:${ID})`)).toEqual({ id: ID, alt: "shot" });
     expect(parseAttachmentToken(`x ![shot](attachment:${ID})`)).toBeNull();
     expect(parseAttachmentToken("")).toBeNull();
+  });
+});
+
+describe("spelling", () => {
+  it("isn't checked in code", () => {
+    const { marks, nodes } = schema;
+    expect(marks.code!.spec.toDOM!(marks.code!.create(), true)).toEqual(["code", { spellcheck: "false" }, 0]);
+    expect(nodes.codeBlock!.spec.toDOM!(nodes.codeBlock!.create())).toMatchObject([
+      "pre",
+      { spellcheck: "false" },
+      expect.anything(),
+    ]);
+  });
+
+  it("saves a replaced word, and one undo puts it back", () => {
+    const start = EditorState.create({ doc: markdownToDoc(schema, "Run `npx` on teh **cart**"), plugins: [history()] });
+    const at = 1 + start.doc.textContent.indexOf("teh");
+    const replaced = start.apply(start.tr.insertText("the", at, at + 3));
+    expect(docToMarkdown(replaced.doc)).toBe("Run `npx` on the **cart**");
+    let undone = replaced;
+    undo(replaced, (tr) => (undone = replaced.apply(tr)));
+    expect(docToMarkdown(undone.doc)).toBe("Run `npx` on teh **cart**");
   });
 });

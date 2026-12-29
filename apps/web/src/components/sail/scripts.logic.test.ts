@@ -2,6 +2,7 @@ import { customEnvName, CustomScriptLanguage } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   isStarter,
+  isWriting,
   itemsSummary,
   languageOfFile,
   SCRIPT_LANGUAGES,
@@ -93,5 +94,13 @@ describe("testableProjects", () => {
       { id: "general", repository: null, onMachine: null },
     ];
     expect(testableProjects(projects).map((p) => p.id)).toEqual(["repo", "folder"]);
+  });
+});
+
+describe("isWriting", () => {
+  it("checks the spelling of prompts and skills, never of a script", () => {
+    expect(isWriting("text")).toBe(true);
+    expect(isWriting("markdown")).toBe(true);
+    for (const { value } of SCRIPT_LANGUAGES) expect(isWriting(value)).toBe(false);
   });
 });
