@@ -17,6 +17,10 @@ The 1w view shows one bar or point per day instead of per week: the last 7 days,
 Both are in the address, so a link or a browser bookmark opens the same view. The charts refresh when you come
 back to the window and when you change either choice.
 
+Stats opens with the numbers the board already has. When it hasn't heard from your machines for a while, it asks them for
+their newest commits and token use: "Asking your machines for the latest…" shows beside the title until they have
+answered, and then the charts update by themselves.
+
 ## Reading it
 
 Each section has a few headline numbers and charts. A headline shows the total over the period and how it

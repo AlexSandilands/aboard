@@ -243,8 +243,8 @@ export function createLinksRepo(sql: Sql) {
     },
     /**
      * Agent sessions and T3 threads first linked to a task in the window, with the task's project and what ran them:
-     * the session's harness, or `t3_thread`. One linked again later, or to
-     * other tasks, counts only where it was first linked.
+     * the session's harness, or `t3_thread`. One linked again later, or to other tasks, counts only where it was
+     * first linked.
      */
     sessionsStartedBetween(from: string, to: string): { projectId: string; at: string; harness: string }[] {
       return sql

@@ -10,12 +10,12 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const YEAR = 364 * DAY;
 const MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
-const SIZE = { tasks: 500, logbookEntries: 60_000, runs: 8_000 };
-const COMMITS = 8_000;
+const LARGE_STATS = { tasks: 500, logbookEntries: 60_000, runs: 8_000, commits: 8_000 };
+export type LargeStatsSize = typeof LARGE_STATS;
 
-export function seedLargeStats(s: Services, db: Db): void {
+export function seedLargeStats(s: Services, db: Db, size: LargeStatsSize = LARGE_STATS): void {
   const now = Date.now();
-  seedLarge(s, db, SIZE);
+  seedLarge(s, db, { tasks: size.tasks, logbookEntries: size.logbookEntries, runs: size.runs });
   const at = (ms: number) => new Date(ms).toISOString();
   const day = (ms: number) => at(ms).slice(0, 10);
   const id = (kind: number, n: number) => `0000000${kind}-0000-4000-9000-${String(n).padStart(12, "0")}`;
@@ -136,7 +136,7 @@ export function seedLargeStats(s: Services, db: Db): void {
     `INSERT INTO machine_commits (project_id, hash, patch_id, authored_at, machine_id, task_id, branch, subject)
      VALUES (?, ?, ?, ?, ?, ?, 'main', 'A made-up commit')`,
   );
-  for (let i = 0; i < COMMITS; i++) {
+  for (let i = 0; i < size.commits; i++) {
     const task = tasks[i % tasks.length]!;
     // Every tenth is a rebase of the one before it in the project: the same patch.
     const patch = i % 10 === 9 ? i - tasks.length : i;

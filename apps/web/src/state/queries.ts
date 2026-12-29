@@ -993,7 +993,8 @@ function statsQuery(weeks: StatsPeriod, projectIds: ReadonlyArray<string>) {
       if (projectIds.length) query.set("projectIds", projectIds.join(","));
       return api<StatsResponse>(`/api/stats?${query}`, { signal });
     },
-    staleTime: 0,
+    // Long enough for the page to take the answer of a read started as it opened (`loadStats`) and not ask again.
+    staleTime: 2_000,
     // A project that no longer exists answers 404 for good; one retry is for everything else.
     retry: (failures: number, error: Error) => !(error instanceof ApiError && error.status === 404) && failures < 1,
   };
@@ -1003,11 +1004,15 @@ function statsQuery(weeks: StatsPeriod, projectIds: ReadonlyArray<string>) {
 export const loadStats = (queryClient: QueryClient, weeks: StatsPeriod, projectIds: ReadonlyArray<string>): void =>
   void queryClient.prefetchQuery(statsQuery(weeks, projectIds));
 
+/** How often the open page asks again: only while machines are being read. */
+export const statsPollMs = (data: Pick<StatsResponse, "readingMachines"> | undefined): number | false =>
+  data?.readingMachines ? STATS_READING_MS : false;
+
 export function useStats(weeks: StatsPeriod, projectIds: ReadonlyArray<string>) {
   return useQuery({
     ...statsQuery(weeks, projectIds),
     refetchOnWindowFocus: "always",
-    refetchInterval: (query) => (query.state.data?.readingMachines ? STATS_READING_MS : false),
+    refetchInterval: (query) => statsPollMs(query.state.data),
     // Keeps the old charts up (dimmed by the page) while another period or project loads.
     placeholderData: (previous) => previous,
   });

@@ -85,8 +85,9 @@ export function createActivityReports(deps: {
     return [...ids];
   };
 
-  /** Not read for `olderThanMs`, and not failed lately. */
+  /** Not read for `olderThanMs`, not failed lately, and not queued or being read now. */
   const due = (machineId: string, projectId: string, olderThanMs: number): boolean => {
+    if (reading.has(key(machineId, projectId))) return false;
     const failed = failedAt.get(key(machineId, projectId));
     if (failed !== undefined && now() - failed < FAILED_WAIT_MS) return false;
     const stored = deps.services().activity.lastStored(machineId, projectId);
@@ -199,7 +200,7 @@ export function createActivityReports(deps: {
         const projects = projectsOn(m.id).filter((p) => !asked || asked.has(p));
         void read(
           m.id,
-          projects.filter((p) => !reading.has(key(m.id, p)) && due(m.id, p, ACTIVITY_STALE_MS)),
+          projects.filter((p) => due(m.id, p, ACTIVITY_STALE_MS)),
         );
         // One already under way brings something new too, whoever asked for it.
         for (const pair of projects.map((p) => key(m.id, p))) {

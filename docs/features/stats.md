@@ -290,7 +290,7 @@ The sections are 40 px (`space-y-10`) apart; the gaps inside a section are small
 labels read "Mon 13", the tooltips "Mon, Oct 13", and the titles and blurbs say "per day" / "each day"; the page
 passes the bucket kind to the charts through `BucketKindContext`, and the tiles compare with "previous week".
 
-`useStats(weeks, projectIds)` reads `GET /api/stats`. The numbers aren't pushed over SSE, so it is stale at once
+`useStats(weeks, projectIds)` reads `GET /api/stats`. The numbers aren't pushed over SSE, so it is stale after two seconds
 and refetches when the window regains focus and when the period or projects change (a new query key). While a new key
 loads, the previous charts stay up, dimmed. It also refetches on `stats.changed`, when the machines being read have
 answered ([When](#commits)), and every 30 seconds until then in case that event was missed. Meanwhile a line beside the

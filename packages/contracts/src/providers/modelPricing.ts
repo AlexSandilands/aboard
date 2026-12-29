@@ -267,17 +267,7 @@ export function resolveModelPrice(model: string | null, fetched: PriceTable | nu
   return fromBuiltIn?.price ?? null;
 }
 
-/** Dollars at list prices, or null when the model has no price. Premium requests are never priced. */
-export function estimateCostUsd(
-  model: string | null,
-  tokens: TokenUsage,
-  fetched: PriceTable | null = null,
-): number | null {
-  const price = resolveModelPrice(model, fetched);
-  return price && costAtPrice(price, tokens);
-}
-
-/** What the tokens cost at a price `resolveModelPrice` found. */
+/** Dollars at a list price `resolveModelPrice` found. Premium requests are never priced. */
 export function costAtPrice(price: ModelPrice, tokens: TokenUsage): number {
   return (
     (tokens.input * price.input +

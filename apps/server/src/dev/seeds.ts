@@ -26,7 +26,7 @@ import { CART_DRAWER_DESIGN, EDGE_CACHE_CONTEXT, INVOICE_PDFS_SPEC, REFUNDS_RATE
 import { ageLinks, seedModelPrices, seedUsage } from "./usageSeed.ts";
 import { cartPicture } from "./seedImages.ts";
 import { seedLarge, type LargeSeedOptions } from "./largeSeed.ts";
-import { seedLargeStats } from "./statsLargeSeed.ts";
+import { seedLargeStats, type LargeStatsSize } from "./statsLargeSeed.ts";
 import { transaction, type Db } from "../db/database.ts";
 import type { Services } from "../services/types.ts";
 import { LOCAL_OWNER } from "../http/caller.ts";
@@ -57,6 +57,8 @@ export interface SeedOptions {
   runnerDataDir?: string;
   /** The machines of the `large` board, for one that is to connect with real runners. */
   largeMachines?: LargeSeedOptions["machines"];
+  /** The size of the `large-stats` board, for a test that only needs to know it can be seeded. */
+  largeStatsSize?: LargeStatsSize;
 }
 
 type Scenario = (s: Services, opts: SeedOptions) => void;
@@ -2527,7 +2529,7 @@ export function seedDatabase(dbPath: string, scenario: ScenarioName, opts: SeedO
         scenario === "large"
           ? seedLarge(ctx.services, ctx.db, opts.largeMachines ? { machines: opts.largeMachines } : {})
           : scenario === "large-stats"
-            ? seedLargeStats(ctx.services, ctx.db)
+            ? seedLargeStats(ctx.services, ctx.db, opts.largeStatsSize)
             : SCENARIOS[scenario](ctx.services, { dataDir: dirname(dbPath), ...opts }),
       );
       if (scenario === "stats") {

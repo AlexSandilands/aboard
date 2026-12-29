@@ -222,6 +222,19 @@ describe("activity reports", () => {
     }
   });
 
+  it("doesn't queue a read the schedule finds due while it is still going", async () => {
+    const { reports, events, held, sentTo } = setup();
+    held.set("m1", () => {});
+    expect(reports.freshen(["p1"])).toBe(true);
+    await vi.waitFor(() => expect(sentTo()).toEqual(["m1/p1"]));
+    reports.start();
+    reports.stop();
+    held.get("m1")!();
+    await reports.idle();
+    expect(sentTo().filter((s) => s === "m1/p1")).toHaveLength(1);
+    expect(events).toEqual(["stats.changed"]);
+  });
+
   it("tells Stats when a read failed too, and doesn't ask again at once", async () => {
     const { reports, events, failStore } = setup();
     failStore.on = true;
