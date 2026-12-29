@@ -63,22 +63,29 @@ function PickBar() {
       <div
         role="toolbar"
         aria-label="Picked tasks"
-        className="dropdown-glass pointer-events-auto flex max-w-full items-center gap-0.5 rounded-xl p-1.5 ps-3 whitespace-nowrap shadow-[0_10px_30px_-8px_rgb(0_0_0/35%)] select-none motion-safe:animate-pick-bar"
+        className="dropdown-glass pointer-events-auto flex max-w-full items-center justify-center gap-0.5 @max-[130px]/bar:flex-wrap rounded-xl p-1.5 ps-3 whitespace-nowrap shadow-[0_10px_30px_-8px_rgb(0_0_0/35%)] select-none motion-safe:animate-pick-bar"
       >
         <span role="status" className="pe-2 text-sm font-semibold tabular-nums">
           {tasks.length}
-          <span className="@max-[420px]/bar:sr-only"> selected</span>
+          <span className="@max-[480px]/bar:sr-only"> selected</span>
         </span>
-        <BarMenu icon={MoveRightIcon} label="Move to" wordy disabled={readOnly || !canMove}>
+        <BarMenu
+          icon={MoveRightIcon}
+          label="Move to"
+          wordy
+          hiding="@max-[170px]/bar:hidden"
+          disabled={readOnly || !canMove}
+        >
           <BulkMoveItems tasks={tasks} />
         </BarMenu>
-        <BarMenu icon={TagIcon} label="Labels" disabled={readOnly}>
+        <BarMenu icon={TagIcon} label="Labels" hiding="@max-[210px]/bar:hidden" disabled={readOnly}>
           <BulkLabelItems tasks={tasks} />
         </BarMenu>
         <BarButton
           icon={StarIcon}
           label={mark.length || !unmark.length ? "Mark as priority" : "Remove priority"}
           word="Priority"
+          hiding="@max-[350px]/bar:hidden"
           filled={mark.length === 0 && unmark.length > 0}
           disabled={readOnly || (!mark.length && !unmark.length)}
           onClick={() => void (mark.length ? actions.setPriority(mark, true) : actions.setPriority(unmark, false))}
@@ -87,6 +94,7 @@ function PickBar() {
           <BarButton
             icon={ArchiveIcon}
             label="Archive"
+            hiding="@max-[350px]/bar:hidden"
             disabled={readOnly}
             onClick={() => void actions.archive(archive, true)}
           />
@@ -94,6 +102,7 @@ function PickBar() {
           <BarButton
             icon={ArchiveRestoreIcon}
             label="Unarchive"
+            hiding="@max-[350px]/bar:hidden"
             disabled={readOnly}
             onClick={() => void actions.archive(tasks, false)}
           />
@@ -101,7 +110,7 @@ function PickBar() {
         <BarMenu icon={EllipsisIcon} label="More" disabled={readOnly}>
           <BulkMenuItems tasks={tasks} />
         </BarMenu>
-        <span aria-hidden className="mx-1 h-4.5 w-px bg-border" />
+        <span aria-hidden className="mx-1 h-4.5 w-px bg-border @max-[210px]/bar:hidden" />
         <BarButton icon={XIcon} label="Clear" onClick={() => useBoardPick.getState().clearPicked()} />
       </div>
     </div>
@@ -115,10 +124,20 @@ interface BarItem {
   word?: string;
   /** Keeps its word where the others are down to their icons. */
   wordy?: boolean;
+  /** Where the bar has too little room for it, it is left out: under More it is still at hand. */
+  hiding?: string;
   filled?: boolean;
 }
 
-function BarButton({ icon: Icon, label, word, wordy, filled, ...props }: BarItem & ComponentProps<typeof Button>) {
+function BarButton({
+  icon: Icon,
+  label,
+  word,
+  wordy,
+  hiding,
+  filled,
+  ...props
+}: BarItem & ComponentProps<typeof Button>) {
   return (
     <Button
       variant="ghost"
@@ -126,10 +145,10 @@ function BarButton({ icon: Icon, label, word, wordy, filled, ...props }: BarItem
       aria-label={label}
       title={label}
       {...props}
-      className="px-2 max-md:h-11 max-md:min-w-11"
+      className={cn("px-2 max-md:h-11 max-md:min-w-11", hiding)}
     >
       <Icon className={cn(filled && "fill-current text-warning")} />
-      <span className={wordy ? "@max-[420px]/bar:hidden" : "@max-[640px]/bar:hidden"}>{word ?? label}</span>
+      <span className={wordy ? "@max-[480px]/bar:hidden" : "@max-[640px]/bar:hidden"}>{word ?? label}</span>
     </Button>
   );
 }

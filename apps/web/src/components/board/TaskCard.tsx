@@ -428,6 +428,7 @@ export const SortableTaskCard = memo(function SortableTaskCard({
         aria-current={selected || undefined}
         data-task-card={task.id}
         data-pickable
+        data-project-id={task.projectId}
         className={cn(
           taskCardClassName(task, selected),
           "group/card",

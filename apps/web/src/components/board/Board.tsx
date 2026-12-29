@@ -50,11 +50,12 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { isMobileNow, useIsMobile } from "~/hooks/useMediaQuery";
 import { reportStart } from "~/lib/startReport";
 import { afterSlides, finishSlides } from "~/lib/slide";
+import { isEditableTarget, isInsidePopup } from "~/components/layout/keyboard";
 import { cn } from "~/lib/utils";
 import { isReadOnly } from "~/state/connection";
 import { isPlanRequired, useMoveTask, useUpdateProject, useUpdateTask } from "~/state/mutations";
 import { queryKeys, useBoard } from "~/state/queries";
-import { anyDialogOpen, useBoardPick, useBoardView, useDialogs, useReveal } from "~/state/ui";
+import { anyDialogOpen, useBoardPick, useBoardView, useDialogs, usePalette, useReveal } from "~/state/ui";
 import {
   COLUMN_PREVIEW_COUNT,
   columnCounts,
@@ -197,15 +198,16 @@ export function Board() {
     if (!boardTasks) return;
     useBoardView.getState().pruneCollapsedEpics(new Set(boardTasks.filter((t) => t.kind === "epic").map((t) => t.id)));
   }, [boardTasks]);
-  // Esc drops the pick, and leaves the open task be until it is pressed again. Dialogs and menus handle their own Esc
-  // first, and so does a window over the board (Settings, Stats, the task window), where Esc closes the window.
+  // Esc drops the pick, and leaves the open task be until it is pressed again. Dialogs, menus and fields have their own
+  // Esc, and so does a window over the board (Settings, Stats, the task window), where Esc closes the window.
   const hasPick = useBoardPick((s) => s.picked.length > 0);
   const taskWindow = useTaskExpanded();
   useEffect(() => {
     if (!hasPick || taskWindow) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || anyDialogOpen(useDialogs.getState())) return;
-      if (isAppModalPath(pagePath())) return;
+      if (isAppModalPath(pagePath()) || usePalette.getState().open) return;
+      if (isInsidePopup(event.target) || isEditableTarget(event.target)) return;
       event.preventDefault();
       useBoardPick.getState().clearPicked();
     };

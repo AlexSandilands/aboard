@@ -19,7 +19,8 @@ import { bulkMove, bulkSummary, referenceList, type BulkCheck, type BulkMove } f
 async function runAll<T>(tasks: readonly T[], fn: (task: T) => Promise<unknown>) {
   const results = await Promise.allSettled(tasks.map(fn));
   const failed = results.filter((r) => r.status === "rejected").length;
-  return { ok: results.length - failed, failed };
+  const refused = tasks.filter((_, i) => results[i]?.status === "rejected");
+  return { ok: results.length - failed, failed, refused };
 }
 
 function toast(title: string, counts: { ok: number; skipped?: number; unapproved?: number; failed?: number }) {
@@ -92,9 +93,15 @@ export function useBulkActions() {
   };
 
   const archive = async (tasks: readonly TaskSummary[], archived: boolean) => {
-    const { ok, failed } = await runAll(tasks, (t) => updateTask({ id: t.id, archived }));
-    // They leave the board. With one the server refused, the pick stays to try again.
-    if (archived && failed === 0) useBoardPick.getState().clearPicked();
+    // They leave the pick as they leave the view, at once, so what is picked while this runs is a pick of its own. The
+    // ones the server refused come back to both, to try again.
+    const pick = useBoardPick.getState();
+    pick.setPicked(
+      tasks.map((t) => t.id),
+      false,
+    );
+    const { ok, failed, refused } = await runAll(tasks, (t) => updateTask({ id: t.id, archived }));
+    if (failed > 0) pick.returnPicked(refused.map((t) => t.id));
     toast(
       bulkSummary((n) => `${archived ? "Archived" : "Unarchived"} ${n}`, { ok, failed }),
       { ok, failed },

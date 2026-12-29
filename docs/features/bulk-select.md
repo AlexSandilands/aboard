@@ -21,23 +21,24 @@ with them. The pick also decides what the [card menu](board-layout.md#the-card-m
 | Shift+↑ / ↓ on a row's title     | Moves on and takes the pick along                                          |
 | Space on a row's title           | Adds or removes it                                                         |
 | Ctrl/⌘+Enter on a card or title  | Adds or removes it                                                         |
-| Long press in the phone's list   | Starts picking; then a tap adds or removes                                 |
+| Long press in the phone's list   | Starts picking; then a tap adds or removes. A mouse opens the task there too, unless it clicks the tick |
 | **Select** in a card's menu, on touch | The same, where a long press opens that menu                          |
 | A plain click, Esc or **Clear**  | Drops the pick                                                             |
 
 The range (`pickRange` in `boardSelection.logic.ts`) goes by the order on screen. It counts from the anchor: the last one picked by itself, which
-stays while ranges grow, shrink and turn around it. With nothing picked, a Shift+click counts from the open task. When the
+stays while ranges grow, shrink and turn around it. When that one is taken out, it is the last one still picked. With nothing picked, a Shift+click counts from the open task. When the
 anchor isn't among the ones shown, just the one clicked is picked.
 
 In the list the range runs across the sections that aren't folded; on a phone it stays on the page. On the board it stays in
-one column of one lane, epic bands included. `shownAround` reads that order from the page when it is needed, by
-`data-pickable`, `data-board-cell` (its status) and the lane's id, so no row has to know its neighbours. An epic can't be
+one column of one lane and one project (the priority lane mixes them), epic bands included. `shownAround` reads that order from the page when it is needed, by
+`data-pickable`, `data-board-cell` (its status), `data-project-id` and the lane's id, so no row has to know its neighbours. An epic can't be
 picked, nor can the tasks listed in a finished epic's card.
 
 A press with Ctrl/⌘ or Shift starts no drag, and Shift selects no text. Holding Shift over a card also draws its whole
 [chain of dependencies](relations.md); the two don't get in each other's way.
 
-Esc drops the pick and leaves the open task alone; a second Esc closes that. In the task window it closes the window first.
+Esc drops the pick and leaves the open task alone; a second Esc closes that. In the task window it closes the window first, and in a
+menu, a dialog, the command palette or a field it only does what it does there.
 
 ### What it looks like
 
@@ -57,10 +58,11 @@ rows it changes and no others.
 `PickBar` floats over the bottom, and the view gets room to scroll its last row out from under it. It has **Move to**, **Labels**, **Priority**,
 **Archive** and **More**, which is the whole bulk menu of the card menu (`BulkMenuItems`). All of them run the same bulk actions
 (`useBulkActions`), so each applies to the picked tasks it fits and ends in one message. Where the bar has little room its words go
-and the icons stay. It works from one picked task up, while the card menu turns into the bulk menu from two.
+and the icons stay; on the narrowest phones Priority and Archive are only under More, and in a list the open task leaves a strip of, so are Labels and
+Move to. It works from one picked task up, while the card menu turns into the bulk menu from two.
 
-It counts the picked tasks that still exist, also ones a filter or a fold hides. Archiving them drops the pick, as does the last of them going any
-other way. While the board is read-only only **Clear** works.
+It counts the picked tasks that still exist, also ones a filter or a fold hides. Archived tasks leave the pick at once, so another can be
+made while they save, and any the server refuses come back to it. The last of them going any other way drops the pick. While the board is read-only only **Clear** works.
 
 ## Decisions
 
@@ -83,6 +85,6 @@ All under `apps/web/src/`.
 | `components/board/pickPress.ts`                      | A click that picks, and the order on screen                           |
 | `components/board/PickArea.tsx`, `usePickedTasks.ts` | The bar, and the tasks it is about                                    |
 | `components/board/PickBox.tsx`                       | The tick box and the picked colours                                   |
-| `components/board/useLongPress.ts`                   | A long press that doesn't open the menu                               |
+| `components/board/useLongPress.ts`, `longPress.logic.ts` (tested) | A long press that doesn't open the menu                               |
 | `components/board/BulkMenuItems.tsx`, `bulkActions.ts`, `bulkMenu.logic.ts` | The bulk actions, shared with the card menu    |
 | `components/list/useTaskPress.ts`, `TaskRow.tsx`, `TaskTable.tsx` | Clicks and keys of a row, the rows' and sections' boxes  |

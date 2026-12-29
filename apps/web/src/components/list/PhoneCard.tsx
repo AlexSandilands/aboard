@@ -8,7 +8,8 @@ import { useEpicFilter } from "~/components/board/boardNavigation";
 import { CardContextMenu, SingleMenuItems } from "~/components/board/CardContextMenu";
 import { cardLinks } from "~/components/board/cardLinks.logic";
 import { linkHandlers, PrStatusChip } from "~/components/board/CardLinks";
-import { PICKED_CARD, PICKED_ROW, PickMark } from "~/components/board/PickBox";
+import { PICKED_CARD, PICKED_ROW, PickBox } from "~/components/board/PickBox";
+import { pickOnBox } from "~/components/board/pickPress";
 import { blockedLabel } from "~/components/board/dependencies.logic";
 import { DueChip } from "~/components/board/TaskCard";
 import { Elapsed } from "~/components/board/Elapsed";
@@ -352,9 +353,14 @@ function More({ task, picked, className }: { task: TaskSummary; picked: boolean;
           </MenuPopup>
         </Menu>
       </div>
-      <span className="hidden size-11 items-center justify-center group-data-picking/area:flex">
-        <PickMark share={picked ? "all" : "none"} className="size-5 rounded-full" />
-      </span>
+      {/* A control of its own, as a mouse in a narrow window opens the task anywhere else on the card. */}
+      <PickBox
+        share={picked ? "all" : "none"}
+        label={`Pick ${taskLabel(task)}`}
+        onPick={(event) => pickOnBox(event, task.id)}
+        className="hidden size-11 justify-center group-data-picking/area:flex"
+        markClassName="size-5 rounded-full"
+      />
     </div>
   );
 }

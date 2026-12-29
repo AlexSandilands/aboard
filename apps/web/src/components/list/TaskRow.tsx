@@ -5,7 +5,7 @@ import { CardContextMenu } from "~/components/board/CardContextMenu";
 import { cardLinks } from "~/components/board/cardLinks.logic";
 import { PrStatusChip } from "~/components/board/CardLinks";
 import { PICKED_OPEN_ROW, PICKED_ROW, PickBox } from "~/components/board/PickBox";
-import { shownAround } from "~/components/board/pickPress";
+import { pickOnBox, shownAround } from "~/components/board/pickPress";
 import { DueChip, ResolutionChip } from "~/components/board/TaskCard";
 import { Elapsed } from "~/components/board/Elapsed";
 import { TaskSegments } from "~/components/board/TaskProgress";
@@ -137,12 +137,7 @@ export const TaskRow = memo(function TaskRow({
             label={`Pick ${taskLabel(task)}`}
             // The keyboard has Space on the title: a second stop in every row would be in its way.
             tabIndex={-1}
-            onPick={(event) => {
-              const pick = useBoardPick.getState();
-              if (!event.shiftKey) return pick.togglePicked(task.id);
-              const { ids, openId } = shownAround(event.currentTarget);
-              pick.pickRange(ids, task.id, { from: openId, add: true });
-            }}
+            onPick={(event) => pickOnBox(event, task.id)}
             className="pointer-events-none absolute inset-0 justify-end pe-2.5 opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-data-picking/area:pointer-events-auto group-data-picking/area:opacity-100"
           />
           <span className="sr-only">{STATUS_LABELS[task.status]}</span>

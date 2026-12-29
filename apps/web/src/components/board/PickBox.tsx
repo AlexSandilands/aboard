@@ -40,12 +40,14 @@ export function PickBox({
   onPick,
   tabIndex,
   className,
+  markClassName,
 }: {
   share: PickedShare;
   label: string;
   onPick: (event: MouseEvent<HTMLButtonElement>) => void;
   tabIndex?: number;
   className?: string;
+  markClassName?: string;
 }) {
   return (
     <button
@@ -64,7 +66,7 @@ export function PickBox({
         className,
       )}
     >
-      <PickMark share={share} />
+      <PickMark share={share} className={markClassName} />
     </button>
   );
 }

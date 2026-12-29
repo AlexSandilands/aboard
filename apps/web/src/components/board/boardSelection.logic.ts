@@ -53,15 +53,30 @@ export const isWindowPress = (event: { altKey: boolean; detail: number }): boole
 /** Whether a planning session can take the task: the cards the lane's planning button and the picker count. */
 export const isPlannable = (task: TaskSummary): boolean => planTaskProblem(task) === null;
 
-/** `picked` with `id` added, or removed when it was there. */
-export const togglePicked = (picked: readonly string[], id: string): string[] =>
-  picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id];
+/**
+ * Whether a click is a finger's (or a pen's on a touch screen), which has no keys to hold: once something is picked, it
+ * picks too. A mouse and a key open the task at every width. Safari long gave a click no `pointerType`, so then the device
+ * decides; a key's click counts no presses.
+ */
+export const isTap = (click: { pointerType?: string; detail: number }, coarsePointer: boolean): boolean =>
+  click.pointerType === "touch" || (click.pointerType !== "mouse" && click.detail > 0 && coarsePointer);
 
 /** The picked cards, and the one the next range counts from: the last one picked by itself. */
 export interface Picked {
   picked: string[];
   anchor: string | null;
 }
+
+/** With some taken out, a range counts from the same card if that is still picked, else from the last one that is. */
+function withoutPicked({ picked, anchor }: Picked, ids: readonly string[]): Picked {
+  const these = new Set(ids);
+  const left = picked.filter((id) => !these.has(id));
+  return { picked: left, anchor: anchor !== null && left.includes(anchor) ? anchor : (left.at(-1) ?? null) };
+}
+
+/** The pick with `id` added, or taken out when it was there. */
+export const togglePicked = (pick: Picked, id: string): Picked =>
+  pick.picked.includes(id) ? withoutPicked(pick, [id]) : { picked: [...pick.picked, id], anchor: id };
 
 /**
  * The pick after a range up to `id`, with `shown` the cards it can take in, in the order they are on screen. `from` is
@@ -83,10 +98,26 @@ export function pickRange(
   return { picked: add ? [...new Set([...picked, ...range])] : range, anchor: found ? wanted : id };
 }
 
-/** `picked` with all of `ids` added, or taken out. */
-export function setPicked(picked: readonly string[], ids: readonly string[], on: boolean): string[] {
-  const these = new Set(ids);
-  return on ? [...new Set([...picked, ...ids])] : picked.filter((id) => !these.has(id));
+/** The pick with all of `ids` added, or taken out. A range after adding a section counts from its first task. */
+export const setPicked = (pick: Picked, ids: readonly string[], on: boolean): Picked =>
+  on ? { picked: [...new Set([...pick.picked, ...ids])], anchor: ids[0] ?? pick.anchor } : withoutPicked(pick, ids);
+
+/** The pick with `ids` back in it, which a refused change had taken out. What was picked since stays, and its anchor. */
+export const returnPicked = (pick: Picked, ids: readonly string[]): Picked => ({
+  picked: [...new Set([...pick.picked, ...ids])],
+  anchor: pick.anchor ?? ids[0] ?? null,
+});
+
+/** A card a range may take in: its task and that task's project. */
+export interface ShownCard {
+  id: string;
+  projectId: string | undefined;
+}
+
+/** The cards of the board's column a range up to `id` can take in: those of its project, as the priority lane mixes them. */
+export function sameProject(cards: readonly ShownCard[], id: string): ShownCard[] {
+  const projectId = cards.find((card) => card.id === id)?.projectId;
+  return cards.filter((card) => card.projectId === projectId);
 }
 
 /** How many of a section's tasks are picked, for its box: none, some or all of them. */

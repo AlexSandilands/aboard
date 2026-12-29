@@ -4,12 +4,15 @@ import {
   cardClickOpens,
   isPlannable,
   isPickClick,
+  isTap,
   isWindowPress,
   pickedAmong,
   pickedShare,
   pickMode,
   pickRange,
   plannableTasks,
+  returnPicked,
+  sameProject,
   setPicked,
   togglePicked,
 } from "./boardSelection.logic";
@@ -63,7 +66,7 @@ describe("picking cards to plan", () => {
 
   it("keeps every picked card in the pick, but the planning picker ticks only the plannable ones", () => {
     const tasks = [task({ number: 2 }), task({ number: 3, status: "done" }), task({ number: 4, kind: "epic" })];
-    const picked = togglePicked(togglePicked(togglePicked([], "t-2"), "t-3"), "t-4");
+    const picked = ["t-2", "t-3", "t-4"].reduce(togglePicked, { picked: [], anchor: null }).picked;
     expect(picked).toEqual(["t-2", "t-3", "t-4"]);
     expect(pickedAmong(picked, plannableTasks(tasks, "p-1"))).toEqual(["t-2"]);
   });
@@ -106,6 +109,78 @@ describe("picking a range", () => {
   });
 });
 
+describe("where a range counts from after taking some out", () => {
+  const shown = ["a", "b", "c", "d", "e", "f"];
+
+  it("is the last one still picked, not the one taken out", () => {
+    const pick = ["a", "d", "d"].reduce(togglePicked, { picked: [], anchor: null });
+    expect(pick).toEqual({ picked: ["a"], anchor: "a" });
+    expect(pickRange(pick, shown, "c").picked).toEqual(["a", "b", "c"]);
+  });
+
+  it("stays when another one is taken out", () => {
+    expect(togglePicked({ picked: ["a", "d"], anchor: "d" }, "a")).toEqual({ picked: ["d"], anchor: "d" });
+  });
+
+  it("is the last one still picked after a section with it is taken out", () => {
+    const pick = setPicked({ picked: ["a", "d", "e"], anchor: "d" }, ["d", "e"], false);
+    expect(pick).toEqual({ picked: ["a"], anchor: "a" });
+    expect(pickRange(pick, shown, "b").picked).toEqual(["a", "b"]);
+  });
+
+  it("is none once nothing is picked", () => {
+    expect(togglePicked({ picked: ["a"], anchor: "a" }, "a")).toEqual({ picked: [], anchor: null });
+    expect(setPicked({ picked: ["a", "b"], anchor: "a" }, ["a", "b"], false)).toEqual({ picked: [], anchor: null });
+  });
+});
+
+describe("tasks a refused change puts back", () => {
+  it("join what was picked since, which a range still counts from", () => {
+    expect(returnPicked({ picked: ["x", "y"], anchor: "y" }, ["b"])).toEqual({ picked: ["x", "y", "b"], anchor: "y" });
+  });
+
+  it("are the pick when there is no other", () => {
+    expect(returnPicked({ picked: [], anchor: null }, ["b", "c"])).toEqual({ picked: ["b", "c"], anchor: "b" });
+  });
+});
+
+describe("a range in the priority lane, which mixes projects", () => {
+  const cards = [
+    { id: "a1", projectId: "a" },
+    { id: "b1", projectId: "b" },
+    { id: "a2", projectId: "a" },
+    { id: "b2", projectId: "b" },
+  ];
+  const upTo = (id: string) => sameProject(cards, id).map((c) => c.id);
+  const none = { picked: [], anchor: null };
+
+  it("leaves out another project's cards in between", () => {
+    expect(pickRange({ picked: ["a1"], anchor: "a1" }, upTo("a2"), "a2").picked).toEqual(["a1", "a2"]);
+  });
+
+  it("doesn't start at another project's card, picked or open", () => {
+    expect(pickRange({ picked: ["a1"], anchor: "a1" }, upTo("b2"), "b2").picked).toEqual(["b2"]);
+    expect(pickRange(none, upTo("b2"), "b2", { from: "a1" }).picked).toEqual(["b2"]);
+    expect(pickRange(none, upTo("b2"), "b2", { from: "b1" }).picked).toEqual(["b1", "b2"]);
+  });
+});
+
+describe("a tap", () => {
+  it("is a finger's click, not a mouse's or a key's, whatever the device", () => {
+    for (const coarse of [true, false]) {
+      expect(isTap({ pointerType: "touch", detail: 1 }, coarse)).toBe(true);
+      expect(isTap({ pointerType: "mouse", detail: 1 }, coarse)).toBe(false);
+      expect(isTap({ pointerType: "", detail: 0 }, coarse)).toBe(false);
+    }
+  });
+
+  it("goes by the device where the browser doesn't say", () => {
+    expect(isTap({ detail: 1 }, true)).toBe(true);
+    expect(isTap({ detail: 1 }, false)).toBe(false);
+    expect(isTap({ detail: 0 }, true)).toBe(false);
+  });
+});
+
 describe("a section's box", () => {
   it("says how many of its tasks are picked", () => {
     expect(pickedShare(["x"], ["a", "b"])).toBe("none");
@@ -114,8 +189,9 @@ describe("a section's box", () => {
   });
 
   it("adds or takes out all of them and leaves the rest of the pick", () => {
-    expect(setPicked(["x", "a"], ["a", "b"], true)).toEqual(["x", "a", "b"]);
-    expect(setPicked(["x", "a"], ["a", "b"], false)).toEqual(["x"]);
+    const pick = { picked: ["x", "a"], anchor: "x" };
+    expect(setPicked(pick, ["a", "b"], true)).toEqual({ picked: ["x", "a", "b"], anchor: "a" });
+    expect(setPicked(pick, ["a", "b"], false)).toEqual({ picked: ["x"], anchor: "x" });
   });
 });
 

@@ -17,7 +17,7 @@ import { create } from "zustand";
 import type { BoardSearch } from "~/router";
 import { persist } from "zustand/middleware";
 import type { PickResolution } from "~/components/task/CloseTaskDialog";
-import { pickRange, setPicked, togglePicked, type Picked } from "~/components/board/boardSelection.logic";
+import { pickRange, returnPicked, setPicked, togglePicked, type Picked } from "~/components/board/boardSelection.logic";
 import {
   DEFAULT_CARD_LAYOUT,
   normalizeCardLayout,
@@ -152,17 +152,18 @@ interface BoardPickState extends Picked {
   pickRange: (shown: readonly string[], taskId: string, options?: { from?: string | null; add?: boolean }) => void;
   /** Adds all of these, or takes them out. */
   setPicked: (taskIds: readonly string[], on: boolean) => void;
+  /** Puts back what `setPicked` took out for a change the server then refused. */
+  returnPicked: (taskIds: readonly string[]) => void;
   clearPicked: () => void;
 }
 
 export const useBoardPick = create<BoardPickState>()((set) => ({
   picked: [],
   anchor: null,
-  togglePicked: (taskId) => set((s) => ({ picked: togglePicked(s.picked, taskId), anchor: taskId })),
+  togglePicked: (taskId) => set((s) => togglePicked(s, taskId)),
   pickRange: (shown, taskId, options) => set((s) => pickRange(s, shown, taskId, options)),
-  // A range after a section's box counts from the section's first task.
-  setPicked: (taskIds, on) =>
-    set((s) => ({ picked: setPicked(s.picked, taskIds, on), anchor: on ? (taskIds[0] ?? s.anchor) : s.anchor })),
+  setPicked: (taskIds, on) => set((s) => setPicked(s, taskIds, on)),
+  returnPicked: (taskIds) => set((s) => returnPicked(s, taskIds)),
   clearPicked: () => set((s) => (s.picked.length ? { picked: [], anchor: null } : s)),
 }));
 

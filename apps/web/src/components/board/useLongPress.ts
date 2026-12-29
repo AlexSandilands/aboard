@@ -1,9 +1,5 @@
-import { useEffect, useRef, type MouseEvent, type TouchEvent } from "react";
-
-/** As long as the menu's own long press, which this stands in for. */
-const LONG_PRESS_MS = 500;
-/** A finger that has moved this far is scrolling. */
-const MOVED_PX = 10;
+import { useEffect, useState, type MouseEvent, type TouchEvent } from "react";
+import { createLongPress } from "./longPress.logic";
 
 /** What Base UI adds to the events of its parts: it leaves out its own handling of one it is called on. */
 interface BaseUIEvent {
@@ -15,52 +11,33 @@ interface BaseUIEvent {
  * and the Menu key still open it.
  */
 export function useLongPress(onLongPress: () => void) {
-  const press = useRef<{ x: number; y: number; timer: number; done: boolean } | null>(null);
-  const cancel = () => {
-    if (press.current) window.clearTimeout(press.current.timer);
-  };
-  useEffect(() => cancel, []);
+  const [press] = useState(createLongPress);
+  useEffect(() => press.cancel, [press]);
   return {
     onTouchStart: (event: TouchEvent & BaseUIEvent) => {
       event.preventBaseUIHandler?.();
-      cancel();
-      press.current = null;
-      const touch = event.touches[0];
-      // A control in the card has its own press, and so has its menu.
-      if (event.touches.length !== 1 || !touch || !isInside(event) || isOwnControl(event)) return;
-      const started = { x: touch.clientX, y: touch.clientY, timer: 0, done: false };
-      started.timer = window.setTimeout(() => {
-        started.done = true;
-        onLongPress();
-      }, LONG_PRESS_MS);
-      press.current = started;
+      press.start(
+        Array.from(event.touches, pointOf),
+        { inCard: isInside(event), onControl: isOwnControl(event) },
+        onLongPress,
+      );
     },
     onTouchMove: (event: TouchEvent) => {
-      const touch = event.touches[0];
-      const from = press.current;
-      if (!touch || !from) return;
-      if (Math.hypot(touch.clientX - from.x, touch.clientY - from.y) > MOVED_PX) cancel();
+      if (event.touches[0]) press.move(pointOf(event.touches[0]));
     },
     onTouchEnd: (event: TouchEvent) => {
-      cancel();
-      // No click after it, which would open the task or take the pick back.
-      if (press.current?.done) event.preventDefault();
-      press.current = null;
+      if (press.end()) event.preventDefault();
     },
-    onTouchCancel: () => {
-      cancel();
-      press.current = null;
-    },
-    // Android asks for a menu at a long press too, also at one in the card's open menu.
+    onTouchCancel: press.cancel,
     onContextMenu: (event: MouseEvent & BaseUIEvent) => {
-      if (!press.current && isInside(event)) return;
+      if (!press.keepsMenuShut(isInside(event))) return;
       event.preventDefault();
       event.preventBaseUIHandler?.();
     },
   };
 }
 
-/** Whether it happened in the card itself: React passes on what happens in a menu opened from it too. */
+const pointOf = (touch: { clientX: number; clientY: number }) => ({ x: touch.clientX, y: touch.clientY });
 const isInside = (event: TouchEvent | MouseEvent) => event.currentTarget.contains(event.target as Node);
 const isOwnControl = (event: TouchEvent) =>
   (event.target as Element).closest("a, button:not([data-row-title])") !== null;
