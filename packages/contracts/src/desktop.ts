@@ -301,6 +301,12 @@ function parseUrl(text: string): ParsedUrl | null {
 }
 
 /**
+ * Whether an address is loopback, which is another server on every computer: a computer's own Cortex has one, and a
+ * server moved back to it answers there alone.
+ */
+export const isLoopbackAddress = (text: string): boolean => LOOPBACK_HOSTS.has(parseUrl(text)?.hostname ?? "");
+
+/**
  * A Cortex address as typed (`cortex.example.com`, `https://cortex.example.com/`) as the origin the app keeps, or why it
  * can't be one. https only, except on this computer, to try one; and the server's own address, not a page of it.
  */

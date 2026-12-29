@@ -109,7 +109,7 @@ browser. So the pages offer two things of the app's own, in place of nothing or 
   (`serverSwitch.logic.ts`), and so does a development shell, whose `getServerChoice` offers neither.
 - **The app asks first**, in a dialog of its own that names both addresses, Cancel the default (`moveFollower.ts`). The
   address comes from a page, and it decides which Cortex this computer runs tasks for too. An address that isn't a bare https
-  one, this computer's own Cortex or the one on screen is refused without a question. One dialog shows at a time, and a
+  one, a loopback one or the one on screen is refused without a question. One dialog shows at a time, and a
   second click changes nothing.
 - **On yes it does what following a move does** (`followMovedServer` in `main.ts`): checks the address, switches as **Somewhere
   else**, and shows the new Cortex's sign-in. An address that doesn't answer shows the Cortex address page with the
@@ -127,8 +127,12 @@ browser. So the pages offer two things of the app's own, in place of nothing or 
   and says to move that server or switch it off first (`ownServerProblem`).
 - **The whole server, once its move is finished.** `serverMovedTo` in the boards' list, which everyone gets, names the new
   address from **Finish the move** on, while no board runs here (`followAddress`). Before that the owner can still roll back, and
-  **Check and finish…** is on the old server, so the link stays. It stays too for a board an older version moved alone. The address in the banner's
+  **Check and finish…** is on the old server, so the link stays. It stays too for a board an older version moved alone, also when the
+  server went elsewhere later: the open board's own move must name the same address. The address in the banner's
   words is a link in every case, which opens the browser.
+- **Not to a server moved back to a computer's own address** (`local` sign-in, `http://127.0.0.1:<port>`). That address is another
+  server on every computer, and the app can't tell whether it is on the right one. So the banner says the address works
+  only on that computer, and the app adds to choose **This computer** there, under **Change…** (`showBackHere`).
 
 ### Attach or spawn
 

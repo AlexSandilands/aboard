@@ -1,4 +1,9 @@
-import { parseCortexAddress, type DesktopFollowResult, type DesktopServerChoice } from "@repo/contracts";
+import {
+  isLoopbackAddress,
+  parseCortexAddress,
+  type DesktopFollowResult,
+  type DesktopServerChoice,
+} from "@repo/contracts";
 import type { DesktopSetup } from "./localServer.logic.ts";
 import type { ThisComputerQuestion } from "./thisComputer.ts";
 
@@ -12,8 +17,6 @@ export interface MoveFollowerDeps {
   setup: () => DesktopSetup | null;
   /** The Cortex the app shows, as an origin. */
   cortexUrl: () => string | null;
-  /** This computer's own Cortex, which only the first run chooses. */
-  ownCortexUrl: string;
   /** Why this address can't be chosen while this computer runs a server in the background (`ownServerProblem`), or null. */
   ownServerProblem: (to: string) => string | null;
   /** Another choice of where the server runs is under way. */
@@ -51,8 +54,11 @@ export function createMoveFollower(deps: MoveFollowerDeps) {
     if ("error" in parsed) return failed(parsed.error);
     const to = parsed.url;
     if (to === from) return failed("This app shows that server already.");
-    if (to === deps.ownCortexUrl) {
-      return failed("That is this computer's own server. Choose it under Settings › Cortex › Change….");
+    // Another server on every computer: this page's is on the computer the server runs on, which the app can't tell.
+    if (isLoopbackAddress(to)) {
+      return failed(
+        "That address works only on the computer the server runs on. There, choose This computer under Change… in Settings › Cortex.",
+      );
     }
     const own = deps.ownServerProblem(to);
     if (own) return failed(own);

@@ -15,7 +15,6 @@ function setup(over: Partial<MoveFollowerDeps> & { answer?: boolean } = {}) {
     canChoose: true,
     setup: () => "elsewhere",
     cortexUrl: () => OLD,
-    ownCortexUrl: OWN,
     ownServerProblem: () => null,
     choosing: () => choosing,
     ask: (question) => {
@@ -81,6 +80,8 @@ describe("Switch this app to it", () => {
       42,
       OLD,
       OWN,
+      // Another computer's own server, on the port it was given there.
+      "http://localhost:4400",
     ];
     for (const address of refused) {
       const { outcome } = await follower.follow(address);

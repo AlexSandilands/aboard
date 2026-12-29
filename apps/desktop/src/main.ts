@@ -1639,7 +1639,6 @@ const moveFollower = createMoveFollower({
   canChoose,
   setup: chosenSetup,
   cortexUrl: () => prefs.cortexUrl,
-  ownCortexUrl: localCortexUrl(process.env),
   ownServerProblem: ownServerProblemAt,
   choosing: () => choosing,
   ask: askInDialog,

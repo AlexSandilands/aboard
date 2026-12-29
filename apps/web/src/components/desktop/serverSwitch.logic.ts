@@ -1,4 +1,11 @@
-import { parseCortexAddress, type BoardList, type DesktopBridge, type DesktopServerChoice } from "@repo/contracts";
+import {
+  isLoopbackAddress,
+  parseCortexAddress,
+  type BoardList,
+  type BoardMove,
+  type DesktopBridge,
+  type DesktopServerChoice,
+} from "@repo/contracts";
 
 // Switching the desktop app to another server from a page (docs/features/desktop.md#switching-from-a-page).
 
@@ -14,13 +21,26 @@ export function serverSwitchBridgeOf(bridge: DesktopBridge | null): ServerSwitch
 
 /**
  * The address the pages offer to switch the app to: where the whole server went, once its owner has finished the move.
- * Null keeps their links: when only the open board moved, by itself in an older version, or while the owner can still
- * roll back, which would leave the app on a server that is given up.
+ * Null keeps their links:
+ * - while the owner can still roll back, which would leave the app on a server that is given up;
+ * - when the open board (`moved`) went somewhere else, moved by itself in an older version before the rest went;
+ * - for a loopback address, a computer's own Cortex moved back to it: only the app on that computer can show it, and
+ *   not as one elsewhere (`movedLine` and `showBackHere` say how).
  */
 export function followAddress(
   list: Pick<BoardList, "serverMovedTo"> | undefined,
+  moved: BoardMove | null,
   choice: DesktopServerChoice | null,
 ): string | null {
-  const to = choice?.canFollow ? list?.serverMovedTo : null;
-  return to && !("error" in parseCortexAddress(to)) ? to : null;
+  const to = choice?.canFollow && moved?.state === "moved" ? originOf(list?.serverMovedTo) : null;
+  return to && to === originOf(moved?.to) && !isLoopbackAddress(to) ? to : null;
+}
+
+/** Whether to say how the app shows a board that moved back to a computer's own Cortex, in place of the switch. */
+export const showBackHere = (moved: BoardMove | null, choice: DesktopServerChoice | null): boolean =>
+  Boolean(choice?.canFollow) && moved?.state === "moved" && isLoopbackAddress(moved.to);
+
+function originOf(address: string | null | undefined): string | null {
+  const parsed = parseCortexAddress(address ?? "");
+  return "error" in parsed ? null : parsed.url;
 }

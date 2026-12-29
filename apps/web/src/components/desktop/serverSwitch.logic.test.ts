@@ -1,30 +1,52 @@
 import type { DesktopBridge } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { followAddress, serverSwitchBridgeOf } from "./serverSwitch.logic";
+import { followAddress, serverSwitchBridgeOf, showBackHere } from "./serverSwitch.logic";
 
 const NEW = "https://board.example.com";
 const all = { canChoose: true, canFollow: true };
 
+const gone = (to: string, state: "moving" | "moved" = "moved") => ({ state, to, at: "2026-12-29T00:00:00.000Z" });
+
 describe("where the pages offer to switch the app to", () => {
-  it("is where the whole server went", () => {
-    expect(followAddress({ serverMovedTo: NEW }, all)).toBe(NEW);
+  it("is where the whole server went, the open board with it", () => {
+    expect(followAddress({ serverMovedTo: NEW }, gone(NEW), all)).toBe(NEW);
   });
 
   it("is nowhere while the move isn't finished, when one board moved alone, and from an older server", () => {
-    expect(followAddress({ serverMovedTo: null }, all)).toBeNull();
-    expect(followAddress({}, all)).toBeNull();
-    expect(followAddress(undefined, all)).toBeNull();
+    expect(followAddress({ serverMovedTo: null }, gone(NEW), all)).toBeNull();
+    expect(followAddress({}, gone(NEW), all)).toBeNull();
+    expect(followAddress(undefined, gone(NEW), all)).toBeNull();
+    expect(followAddress({ serverMovedTo: NEW }, gone(NEW, "moving"), all)).toBeNull();
+    expect(followAddress({ serverMovedTo: NEW }, null, all)).toBeNull();
+  });
+
+  it("is nowhere for a board that moved by itself before the server went somewhere else", () => {
+    for (const to of ["https://other.example.com", "https://other.example.com/b/abc/", `${NEW}/b/abc/`, "studio-mac"]) {
+      expect(followAddress({ serverMovedTo: NEW }, gone(to), all)).toBeNull();
+    }
   });
 
   it("is nowhere for an address the app wouldn't take", () => {
-    expect(followAddress({ serverMovedTo: "studio-mac.local/b/abc" }, all)).toBeNull();
-    expect(followAddress({ serverMovedTo: "http://board.example.com" }, all)).toBeNull();
+    for (const to of ["studio-mac.local/b/abc", "http://board.example.com"]) {
+      expect(followAddress({ serverMovedTo: to }, gone(to), all)).toBeNull();
+    }
+  });
+
+  it("is nowhere for a server moved back to a computer's own address, on that computer or another: the page says how", () => {
+    const own = "http://127.0.0.1:4319";
+    expect(followAddress({ serverMovedTo: own }, gone(own), all)).toBeNull();
+    expect(showBackHere(gone(own), all)).toBe(true);
+    // Not in a browser, nor for any other move.
+    expect(showBackHere(gone(own), null)).toBe(false);
+    expect(showBackHere(gone(own, "moving"), all)).toBe(false);
+    expect(showBackHere(gone(NEW), all)).toBe(false);
+    expect(showBackHere(null, all)).toBe(false);
   });
 
   it("is nowhere in a browser, an older app, a development shell, and an app that runs the server", () => {
-    expect(followAddress({ serverMovedTo: NEW }, null)).toBeNull();
-    expect(followAddress({ serverMovedTo: NEW }, { canChoose: false, canFollow: false })).toBeNull();
-    expect(followAddress({ serverMovedTo: NEW }, { canChoose: true, canFollow: false })).toBeNull();
+    for (const choice of [null, { canChoose: false, canFollow: false }, { canChoose: true, canFollow: false }]) {
+      expect(followAddress({ serverMovedTo: NEW }, gone(NEW), choice)).toBeNull();
+    }
   });
 });
 
