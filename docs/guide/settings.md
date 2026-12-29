@@ -50,6 +50,10 @@ You only see the pages that apply to you:
 An orange dot marks a page with something **not set up yet**. The page says what is missing at its top: **Set up** goes
 through it, and **Don't remind me** takes the mark away.
 
+A number marks a page where something **waits for you**: suggested changes on **Skills**, and devices that
+[ask to manage Cortex](hosting.md#who-can-manage-cortex) on **Sign-in & devices**. Where the list is only icons, the
+number is a blue dot.
+
 ## Finding a setting
 
 Type in the box above the list, or press **/** or **Ctrl/Cmd F** to jump to it. It searches every setting by its name, by
