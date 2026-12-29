@@ -49,10 +49,11 @@ Both writes return all overrides. `PUT` publishes `labels.colors_changed`, which
 
 ### Filtering and search
 
-- The board filter menu lists the labels on cards in scope, with counts. Selecting several shows cards
-  with **any** of them. The selection lives in the URL as `?labels=a,b`, like `?project=`, and shows as
-  removable chips in the header while it has room for them. Lanes with no match are hidden, as with the other filters.
-- The sidebar search, the Ctrl+K palette, `list_tasks`' `query` and `GET /api/tasks?q=` all match label
+- The [filter panel](saved-views.md#the-filter-field) lists the labels on tasks and epics in scope (archived ones too while they show) and the chosen ones, the most used first, with counts of tasks. Selecting
+  several shows cards with **any** of them; **Without** leaves them out instead. The selection lives in the URL as
+  `?labels=a,b` and `?not=label:c`, and can be typed as `label:a,b -label:c`. Lanes with no match are hidden, as with the
+  other filters.
+- The board's search, the Ctrl+K palette, `list_tasks`' `query` and `GET /api/tasks?q=` all match label
   names.
 - `list_tasks(labels)` and `GET /api/tasks?labels=a,b` filter by any of the labels. Filter terms are
   normalised but not capped or validated: a term that normalises to nothing matches nothing.
@@ -109,5 +110,5 @@ Cards show the first three labels and `+N` for the rest.
 | `apps/server/src/mcp/format.ts`                             | Labels in renders, `labelHint` (Missing labels)                      |
 | `apps/web/src/components/labels/labels.logic.ts`            | Hashed hue, chip style, suggestions, `?labels=` parsing (tested)     |
 | `apps/web/src/components/labels/LabelChip.tsx`, `TaskLabels.tsx`    | Chips, the colour picker, the labels under the panel's title |
-| `apps/web/src/components/board/BoardHeader.tsx`             | Label filter menu and active filter chips                            |
+| `apps/web/src/components/filter/`                           | The label filter ([saved-views.md](saved-views.md#code-map))         |
 | `apps/web/src/state/mutations.ts`                           | `useEditLabels`, `useSetLabelColor`                                  |

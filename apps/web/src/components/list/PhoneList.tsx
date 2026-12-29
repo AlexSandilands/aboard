@@ -1,10 +1,11 @@
 import { TASK_STATUSES, type TaskStatus, type TaskSummary } from "@repo/contracts";
 import { memo, useDeferredValue, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { STATUS_ORDER } from "~/components/board/board.logic";
+import { NoMatches } from "~/components/filter/FilterResults";
 import { cn } from "~/lib/utils";
 import { useListView } from "~/state/ui";
 import { attentionDot, emptyBecause, flattenGroups, pageAt, type ListGroups } from "./list.logic";
-import { ListEmpty, NothingHere } from "./ListEmpty";
+import { NothingHere } from "./ListEmpty";
 import { PhoneCard, PhoneRow } from "./PhoneCard";
 import { StatusTabs } from "./StatusTabs";
 import { useKeepFocus } from "./useKeepFocus";
@@ -146,7 +147,7 @@ function Pages({ groups, others, narrowed, showProject, search }: PhoneListProps
             {!drawAll && value !== page ? null : groups[value].length > 0 ? (
               <Tasks tasks={groups[value]} showProject={showProject} showStatus={false} search={search} />
             ) : because === "filters" ? (
-              <ListEmpty />
+              <NoMatches />
             ) : (
               <NothingHere />
             )}
@@ -191,7 +192,7 @@ function Results({ groups, others, showProject, search }: PhoneListProps) {
           <Tasks tasks={others} showProject showStatus search={search} />
         </>
       ) : null}
-      {found.length + others.length === 0 ? <ListEmpty /> : null}
+      {found.length + others.length === 0 ? <NoMatches /> : null}
     </div>
   );
 }

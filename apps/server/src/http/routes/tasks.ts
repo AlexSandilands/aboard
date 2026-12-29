@@ -37,6 +37,8 @@ const TaskListQuery = z.object({
   attention: queryFlag,
 });
 
+const DescriptionSearchQuery = z.object({ q: z.string().max(1000), includeArchived: queryFlag });
+
 const DeleteTaskQuery = z.object({ withTasks: queryFlag });
 
 /** A custom hand-off's id: the launch options then start on its model, for the dialog it opens. */
@@ -75,6 +77,15 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
           attentionOnly: q.attention,
         }),
       );
+    }),
+  );
+  // What the board's own search can't see: the page has no descriptions (saved-views.md#descriptions). Registered before
+  // /api/tasks/:id, like the trash.
+  app.get(
+    "/api/tasks/search",
+    handle((c) => {
+      const { q, includeArchived } = parseQuery(c, DescriptionSearchQuery);
+      return c.json(services.tasks.searchDescriptions(q, { includeArchived }));
     }),
   );
   // Handing a task to a connected machine and taking it back (fleet.md#held-tasks).

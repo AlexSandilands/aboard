@@ -24,7 +24,14 @@ import { pagePath } from "~/lib/boardAddress";
 import { isReadOnly } from "~/state/connection";
 import { usePastedMcpName } from "~/state/fleet";
 import { queryKeys, useBoardEvents } from "~/state/queries";
-import { anyDialogOpen, type DeletableTask, useDialogs, usePalette, useSidebarSizing } from "~/state/ui";
+import {
+  anyDialogOpen,
+  type DeletableTask,
+  useDialogs,
+  useFilterPanel,
+  usePalette,
+  useSidebarSizing,
+} from "~/state/ui";
 import { closeTaskWindow, dockTaskWindow } from "~/components/task/taskWindowExit";
 import { useJumpToOpenTask } from "~/components/task/useJumpToOpenTask";
 import { closeAppWindow } from "./AppRouteModal";
@@ -167,6 +174,11 @@ function GlobalKeybindings({
     switch (command) {
       case "palette.open":
         if (!palette.open) palette.openPalette();
+        return;
+      case "filter.open":
+        // The filters are the board's: off it, as on the social feed, there is no field to open, and under the task window
+        // it couldn't be seen.
+        if (pagePath() === "/" && !expanded) useFilterPanel.getState().setOpen(true);
         return;
       case "idea.new":
         if (isReadOnly()) return;

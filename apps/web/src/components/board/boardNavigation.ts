@@ -3,7 +3,7 @@ import { pagePath } from "~/lib/boardAddress";
 import { useMatch, useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
 import { boardSearchAt } from "~/components/layout/appModal.logic";
-import { formatLabelFilter, parseLabelFilter } from "~/components/labels/labels.logic";
+import { filtersOf, filterTerms, type FilterTerm, type TypedText } from "~/components/filter/filterTerms.logic";
 import type { BoardSearch } from "~/router";
 import { noteTaskOpened, noteWindowSource } from "~/lib/windowZoom";
 import { isMobileNow, useIsMobile } from "~/hooks/useMediaQuery";
@@ -86,21 +86,6 @@ export function useAppliedProjectFilter(): ReadonlyArray<string> {
   return appliedProjectScope(useProjectFilter(), useBoardFilters().inProgress);
 }
 
-/** `?labels=`: the labels the board is filtered to (any of them). */
-export function useLabelFilter(): string[] {
-  const raw = useBoardSearch((search) => search.labels);
-  return useMemo(() => parseLabelFilter(raw), [raw]);
-}
-
-export function useSetLabelFilter() {
-  const navigate = useNavigate();
-  return useCallback(
-    (labels: ReadonlyArray<string>) =>
-      navigate({ to: "/", search: (prev) => ({ ...boardSearchFrom(prev), labels: formatLabelFilter(labels) }) }),
-    [navigate],
-  );
-}
-
 /**
  * Opens a task in the panel and scrolls the board to its card (when the setting is on). A click on the card itself
  * passes `reveal: false`: the card is already under the pointer. `expanded` true opens it in the task window, false
@@ -174,20 +159,32 @@ export function useBoardFilters(): FilterState {
   return useMemo(() => readFilters(params), [params]);
 }
 
-/** Changes some filters and leaves the rest, the project scope and the open task as they are. */
-export function useSetBoardFilters() {
+/** Changes the filters as the typed ones they are in the filter field, the project scope among them, and what is typed. */
+export function useChangeFilterTerms() {
   const navigate = useNavigate();
+  const order = useProjectIds();
   return useCallback(
-    (patch: Partial<FilterState>, options?: { replace?: boolean }) =>
+    (
+      {
+        update,
+        typed,
+      }: { update?: ((terms: ReadonlyArray<FilterTerm>) => ReadonlyArray<FilterTerm>) | undefined; typed: TypedText },
+      options?: { replace?: boolean },
+    ) =>
       navigate({
         to: "/",
         replace: options?.replace,
         search: (prev) => {
           const base = boardSearchFrom(prev);
-          return { ...base, ...filterParams({ ...readFilters(base), ...patch }, base.project) };
+          const filters = readFilters(base);
+          if (!update) return { ...base, ...filterParams({ ...filters, ...typed }, base.project) };
+          const terms = filterTerms({ filters, projectIds: parseProjectScope(base.project, order) });
+          const next = filtersOf(update(terms), typed);
+          const project = order ? formatProjectScope(next.projectIds, order) : next.projectIds.join(",");
+          return { ...base, ...filterParams(next.filters, project) };
         },
       }),
-    [navigate],
+    [navigate, order],
   );
 }
 

@@ -529,12 +529,12 @@
 @utility sidebar-stage-backdrop {
   --stage-fade: var(--sidebar-stage-fade, var(--app-chrome-background));
   /* The mask and the tint below multiply, so both start late and run long: the art carries on
-     behind the search field instead of ending in an edge above it. */
+     behind the first heading instead of ending in an edge above it. */
   --stage-mask: linear-gradient(to bottom, black 0%, black 40%, transparent 92%);
   mask-image: var(--stage-mask);
   -webkit-mask-image: var(--stage-mask);
 
-  /* Dark art over a light sidebar greys the search text: let it go sooner. */
+  /* Dark art over a light sidebar greys its text: let it go sooner. */
   @variant light {
     --stage-mask: linear-gradient(to bottom, black 0%, black 36%, transparent 76%);
   }

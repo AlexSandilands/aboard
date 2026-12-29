@@ -13,6 +13,7 @@ type EventType = BoardEvent["type"];
 export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>> = {
   "task.upserted": [
     queryKeys.archivedTasks,
+    queryKeys.descriptionSearchAll,
     queryKeys.trash,
     // A rule's "last task" line follows that task (done, archived).
     queryKeys.recurring,

@@ -498,7 +498,7 @@ approval, however it is flagged, so nothing that came in by itself runs on your 
 you [trust the machine](#trusting-a-machine).
 
 - The task's **Sail** section says **Needs approval** and where the task came from. To see all of them, turn on **Needs
-  approval** in the board's filter menu.
+  approval** under **Show** in the board's filters.
 - To approve one, do what you would to have it done: turn **Sail** on for it, move it to **Planned**, or start it with
   **New T3 Code thread** in its hand-off menu, which approves and starts it in one go. There is no separate Approve button.
 - What you approve is the task as you see it. If an agent changes it while you have it open, a start is refused, so you

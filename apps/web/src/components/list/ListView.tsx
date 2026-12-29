@@ -1,4 +1,4 @@
-import type { BoardSnapshot } from "@repo/contracts";
+import { searchWords, type BoardSnapshot } from "@repo/contracts";
 import { useDeferredValue } from "react";
 import { BoardContext } from "~/components/board/BoardContext";
 import { NoProjects } from "~/components/board/BoardEmpty";
@@ -6,6 +6,7 @@ import { useBoardFilters, useSelectedTaskId } from "~/components/board/boardNavi
 import { PickArea } from "~/components/board/PickArea";
 import { useBoardFlip } from "~/components/board/cardMotion";
 import { useCardContext } from "~/components/board/useCardContext";
+import { DescriptionsContext } from "~/components/filter/DescriptionExcerpt";
 import { useIsMobile } from "~/hooks/useMediaQuery";
 import { useListView } from "~/state/ui";
 import { EpicHeading } from "./EpicHeading";
@@ -34,23 +35,26 @@ export default function ListView({
   const sort = useListView((s) => s.sort);
   // Deferred like the board's: the panel's slide starts before the row's highlight is drawn.
   const selectedTaskId = useDeferredValue(useSelectedTaskId());
-  const { groups, others } = useListTasks(board, projectFilter, phone ? null : sort);
+  const { groups, others, descriptions } = useListTasks(board, projectFilter, phone ? null : sort);
   if (board.projects.length === 0) return <NoProjects />;
   const shown = {
     groups,
     others,
     narrowed: isNarrowed(filters),
     showProject: board.projects.length > 1 && projectFilter.length !== 1,
-    search: filters.text,
+    // A typed filter that can't be applied searches for nothing.
+    search: searchWords(filters.text).length > 0 ? filters.text : "",
   };
   return (
     <BoardContext value={context}>
-      <div className="@container/list flex min-h-0 flex-1 flex-col">
-        <EpicHeading />
-        <PickArea>
-          {phone ? <PhoneList {...shown} /> : <TaskTable {...shown} selectedTaskId={selectedTaskId} />}
-        </PickArea>
-      </div>
+      <DescriptionsContext value={descriptions.found}>
+        <div className="@container/list flex min-h-0 flex-1 flex-col">
+          <EpicHeading />
+          <PickArea>
+            {phone ? <PhoneList {...shown} /> : <TaskTable {...shown} selectedTaskId={selectedTaskId} />}
+          </PickArea>
+        </div>
+      </DescriptionsContext>
     </BoardContext>
   );
 }

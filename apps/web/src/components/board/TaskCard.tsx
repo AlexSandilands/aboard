@@ -38,6 +38,7 @@ import { PICKED_CARD, PICKED_OPEN_CARD, PickMark } from "./PickBox";
 import { CardActivity, CardPrActions, CardPrs, chipClassName, linkHandlers, PrStatusChip } from "./CardLinks";
 import { activityLinks, prsWithAction } from "./cardLinks.logic";
 import { canStartT3Thread, showHandoffActions } from "~/components/handoff/handoff.logic";
+import { DescriptionExcerpt } from "~/components/filter/DescriptionExcerpt";
 import { HandoffMenu } from "~/components/handoff/HandoffActions";
 import { LabelChip } from "~/components/labels/LabelChip";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
@@ -170,7 +171,14 @@ function TaskCardLines({ task, archivable = false, showProject = false }: Omit<T
       </EditingControls>
     ),
   };
-  return <CardLines layout={layout} title={task.title} parts={parts} />;
+  return (
+    <CardLines
+      layout={layout}
+      title={task.title}
+      parts={parts}
+      note={<DescriptionExcerpt taskId={task.id} className="line-clamp-2 [overflow-wrap:anywhere]" />}
+    />
+  );
 }
 
 /** A card on one line: number, project, title and the cues that matter at a glance (a PR, blocked, needs attention). */

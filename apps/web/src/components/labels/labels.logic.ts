@@ -78,8 +78,3 @@ export function parseLabelFilter(value: string | undefined): string[] {
 export function formatLabelFilter(labels: ReadonlyArray<string>): string | undefined {
   return labels.length ? labels.join(",") : undefined;
 }
-
-/** Adds the label to the selection, or removes it if it is already there. */
-export function toggleLabel(selected: ReadonlyArray<string>, label: string): string[] {
-  return selected.includes(label) ? selected.filter((l) => l !== label) : [...selected, label];
-}

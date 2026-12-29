@@ -40,6 +40,7 @@ import { toLink } from "../db/repos/links.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import { AppError, deletedError, notFound, planRequired } from "../errors.ts";
 import { pointerOf } from "../projectMoves/pointers.ts";
+import { searchDescriptions } from "./descriptionSearch.ts";
 import { positionAmong, type Core, type Effects } from "./core.ts";
 import { withSuggestedModel, type PlansModule } from "./plans.ts";
 import { assembleSummaries, epicMergeOf, listTasks, readSummaries, taskRef, type AssembledTask } from "./summaries.ts";
@@ -550,6 +551,9 @@ export function createTasksService(
         .filter((t) => !query.epicId || t.record.parentId === query.epicId)
         .map((t) => t.summary);
     },
+
+    searchDescriptions: (search, { includeArchived = false } = {}) =>
+      searchDescriptions(repos, includeArchived ? repos.tasks.list({ includeArchived }) : listTasks(repos), search),
 
     readAhead: () => inPieces(readSummaries(repos)),
 

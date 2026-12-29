@@ -1,4 +1,4 @@
-import type { AttentionReason, BoardSnapshot, Project, TaskSummary } from "@repo/contracts";
+import type { AttentionReason, BoardFilterParams, BoardSnapshot, Project, TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   attentionDetail,
@@ -18,7 +18,7 @@ import {
   screenshotsLabel,
   visibleCellTasks,
 } from "./board.logic";
-import type { TaskOwnFilters } from "./boardFilters.logic";
+import { EMPTY_FILTERS, readFilters, type TaskOwnFilters } from "./boardFilters.logic";
 
 function project(id: string): Project {
   return {
@@ -129,6 +129,13 @@ describe("matchesTaskSearch", () => {
     expect(matchesTaskSearch(jira, "#43")).toBe(false);
     expect(matchesTaskSearch(jira, "logout")).toBe(false);
     expect(matchesTaskSearch(jira, "  ")).toBe(true);
+  });
+
+  it("needs every word, anywhere, and a quoted phrase as it is", () => {
+    expect(matchesTaskSearch(jira, "redirect fix 42")).toBe(true);
+    expect(matchesTaskSearch(jira, "redirect logout")).toBe(false);
+    expect(matchesTaskSearch(jira, '"login redirect"')).toBe(true);
+    expect(matchesTaskSearch(jira, '"redirect login"')).toBe(false);
   });
 
   it("matches labels", () => {
@@ -664,10 +671,38 @@ describe("buildLanes: in progress only", () => {
   });
 });
 
+describe("buildLanes: descriptions", () => {
+  it("shows what the server found, under the same filters, and not an epic's tasks for its own description", () => {
+    const parent = { id: "e", number: 1, title: "e" };
+    const tasks = [
+      task("e", { kind: "epic" }),
+      task("a", { parent }),
+      task("b", { labels: ["ui"] }),
+      task("c"),
+      task("d", { title: "Rate limit" }),
+    ];
+    const descriptions = new Map(["e", "b", "c"].map((id) => [id, "the rate limit"]));
+    const [lane] = buildLanes(board(tasks), { ...noFilters, search: "limit rate", descriptions });
+    expect(lane!.bands.map((band) => [band.id, band.cells.backlog])).toEqual([["e", []]]);
+    expect(lane!.cells.backlog.map((t) => t.id).sort()).toEqual(["b", "c", "d"]);
+    const [ui] = buildLanes(board(tasks), { ...noFilters, search: "limit rate", descriptions, labels: ["ui"] });
+    expect(ui!.cells.backlog.map((t) => t.id)).toEqual(["b"]);
+  });
+});
+
+describe("buildLanes: a search from before there were typed filters", () => {
+  it("still finds the text it has", () => {
+    const tasks = [task("a", { title: "Support label:bug in the search" }), task("b", { labels: ["bug"] })];
+    const { text } = readFilters({ q: "label:bug" });
+    const [lane] = buildLanes(board(tasks), { ...noFilters, search: text });
+    expect(lane!.cells.backlog.map((t) => t.id)).toEqual(["a"]);
+  });
+});
+
 describe("buildLanes: task filters", () => {
   const ids = (lanes: ReturnType<typeof buildLanes>) =>
     lanes.flatMap((l) => STATUS_ALL.flatMap((s) => l.cells[s].map((t) => t.id)));
-  const own: TaskOwnFilters = { statuses: [], tiers: [], sail: [], approval: false, blocked: false, priority: false };
+  const own: TaskOwnFilters = EMPTY_FILTERS;
 
   it("filters by status, tier, Sail flag and blocked", () => {
     const tasks = [
@@ -683,6 +718,99 @@ describe("buildLanes: task filters", () => {
     expect(run({ tiers: ["none"] })).toEqual(["c", "b"]);
     expect(run({ sail: ["on"] })).toEqual(["a"]);
     expect(run({ statuses: ["review"], blocked: true })).toEqual(["a"]);
+  });
+
+  it("leaves out by the card itself, an epic without tasks among them", () => {
+    const parent = { id: "e", number: 1, title: "e" };
+    const tasks = [
+      task("e", { kind: "epic", labels: ["docs"] }),
+      task("a", { parent }),
+      task("b", { parent, labels: ["docs"] }),
+      task("f", { kind: "epic", labels: ["docs"] }),
+      task("g", { kind: "epic" }),
+    ];
+    const lanes = buildLanes(board(tasks), { ...noFilters, taskFilters: readFilters({ not: "label:docs" }) });
+    expect(lanes[0]!.bands.map((band) => [band.id, band.cells.backlog.map((t) => t.id)])).toEqual([
+      ["e", ["a"]],
+      ["g", []],
+    ]);
+  });
+
+  it("leaves no empty band for an epic whose tasks are all left out", () => {
+    const parent = { id: "e", number: 1, title: "e" };
+    const child = task("a", {
+      parent,
+      labels: ["docs"],
+      blocked: true,
+      suggestedModel: { tier: "deep", reason: null },
+      progress: { done: 0, total: 2 },
+    });
+    const tasks = [task("e", { kind: "epic" }), child];
+    const lanes = (not: string, search = "") =>
+      buildLanes(board(tasks), { ...noFilters, search, taskFilters: readFilters({ not }) });
+    for (const not of ["tier:deep", "is:blocked", "has:plan", "label:docs", "status:backlog"])
+      expect([not, lanes(not)]).toEqual([not, []]);
+    expect(lanes("tier:deep", "e")).toEqual([]);
+    expect(lanes("tier:light")[0]!.bands.map((b) => b.id)).toEqual(["e"]);
+  });
+
+  it("leaves no empty band when a minus filter takes the tasks that the other filters keep", () => {
+    const parent = { id: "e", number: 1, title: "e" };
+    const tasks = [
+      task("e", { kind: "epic", status: "backlog" }),
+      task("a", { parent, status: "backlog", labels: ["docs"] }),
+      task("b", { parent, status: "planned" }),
+    ];
+    const lanes = (params: BoardFilterParams) =>
+      buildLanes(board(tasks), { ...noFilters, taskFilters: readFilters(params) });
+    expect(lanes({ status: "backlog", not: "label:docs" })).toEqual([]);
+    expect(lanes({ status: "backlog", not: "label:ui" })[0]!.bands.map((b) => b.id)).toEqual(["e"]);
+
+    // Also when the task it took was in the priority lane.
+    const urgent = tasks.map((t) => (t.id === "a" ? { ...t, priority: true } : t));
+    const taskFilters = readFilters({ status: "backlog", not: "label:docs" });
+    expect(buildLanes(board(urgent), { ...noFilters, priorityLane: true, taskFilters })).toEqual([]);
+  });
+
+  it("keeps an epic found by its description, whatever a minus filter does with its tasks", () => {
+    const parent = { id: "e", number: 1, title: "e" };
+    const tasks = [
+      task("e", { kind: "epic" }),
+      task("a", { parent, labels: ["docs"] }),
+      task("b", { parent, labels: ["ui"] }),
+    ];
+    const bands = (not: string) =>
+      buildLanes(board(tasks), {
+        ...noFilters,
+        search: "abandonment",
+        descriptions: new Map([["e", "abandonment"]]),
+        taskFilters: readFilters({ not }),
+      }).flatMap((lane) => lane.bands.map((band) => band.id));
+    expect(bands("label:api")).toEqual(["e"]);
+    expect(bands("label:docs")).toEqual(["e"]);
+    expect(bands("label:docs,label:ui")).toEqual(["e"]);
+  });
+
+  it("leaves no empty band for the one epic filtered to when another filter takes its tasks", () => {
+    const parent = { id: "e", number: 1, title: "e" };
+    const tasks = [task("e", { kind: "epic", title: "Checkout" }), task("a", { parent, labels: ["docs"] }), task("b")];
+    const bands = (params: BoardFilterParams, search = "") =>
+      buildLanes(board(tasks), {
+        ...noFilters,
+        search,
+        epicId: "e",
+        labels: readFilters(params).labels,
+        taskFilters: readFilters(params),
+      }).flatMap((lane) => lane.bands.map((band) => [band.id, band.cells.backlog.length]));
+    expect(bands({})).toEqual([["e", 1]]);
+    expect(bands({ labels: "docs" })).toEqual([["e", 1]]);
+    expect(bands({}, "checkout")).toEqual([["e", 1]]);
+    for (const params of [{ not: "label:docs" }, { status: "done" }, { labels: "ui" }, { tier: "deep" }])
+      expect([params, bands(params)]).toEqual([params, []]);
+    expect(bands({}, "payment")).toEqual([]);
+    // One without tasks still shows while it alone is asked for.
+    const empty = buildLanes(board([task("f", { kind: "epic" })]), { ...noFilters, epicId: "f" });
+    expect(empty[0]!.bands.map((band) => band.id)).toEqual(["f"]);
   });
 
   it("filters to tasks that need approval, and leaves no epic band without one", () => {

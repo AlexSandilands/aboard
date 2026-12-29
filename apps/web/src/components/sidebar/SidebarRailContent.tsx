@@ -1,9 +1,9 @@
 import type { BoardSnapshot, Project } from "@repo/contracts";
-import { BookmarkIcon, FolderPlusIcon, ListRestartIcon, SearchIcon } from "lucide-react";
+import { BookmarkIcon, FolderPlusIcon, ListRestartIcon } from "lucide-react";
 import { type MouseEvent, type ReactNode, useMemo, useState } from "react";
 import { AttentionIcon } from "~/components/board/attention";
 import { openTaskCounts } from "~/components/board/board.logic";
-import { useBoardFilterParams, useBoardFilters } from "~/components/board/boardNavigation";
+import { useBoardFilterParams } from "~/components/board/boardNavigation";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { StatusDot } from "~/components/settings/shell/settingsLayout";
@@ -20,7 +20,6 @@ import { useSavedViews } from "~/state/views";
 import { AttentionList, useAttention } from "./AttentionSection";
 import { projectAttention } from "./projects.logic";
 import { JumpToProjectButton, ProjectSettingsButton } from "./ProjectsSection";
-import { SidebarSearchHeader } from "./SidebarSearchHeader";
 import { SortableProjects, useSortableProject } from "./SortableProjects";
 import { useProjectClick } from "./useProjectClick";
 import { useFreshViews, ViewsList } from "./ViewsSection";
@@ -34,7 +33,6 @@ export function SidebarRailContent({ board }: { board: BoardSnapshot | undefined
         fixedHeader={
           // Lifted above the stage backdrop, whose fade bleeds below the brand row.
           <SidebarGroup className="z-[1] gap-1">
-            <RailSearch projects={board?.projects ?? []} />
             {board ? <RailAttention board={board} /> : null}
             <RailViews />
             <div aria-hidden className="mx-1 mt-1 h-px bg-sidebar-border/60" />
@@ -111,15 +109,6 @@ function RailPanel({
         </div>
       </PopoverPopup>
     </Popover>
-  );
-}
-
-function RailSearch({ projects }: { projects: ReadonlyArray<Project> }) {
-  const searching = useBoardFilters().text !== "";
-  return (
-    <RailPanel label="Search" icon={<SearchIcon />} active={searching} width="md">
-      {() => <SidebarSearchHeader projects={projects} addProject={false} />}
-    </RailPanel>
   );
 }
 

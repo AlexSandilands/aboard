@@ -248,10 +248,9 @@ it: nothing may wait for the delay without saying so.
 
 ### UI state
 
-State that isn't server data lives in zustand stores in `state/ui.ts`: board filters (not the search),
-column collapse, appearance, pinned panel actions, the panel's section layout, the palette's last
-project and the last project scope are persisted under `storageKey(...)`; dialogs and panel requests aren't. The label and project
-filters live in the URL (`?labels=`, `?project=`). See [board-layout.md](board-layout.md).
+State that isn't server data lives in zustand stores in `state/ui.ts`: column collapse, appearance, pinned panel actions, the panel's section layout, the palette's last
+project and the last project scope are persisted under `storageKey(...)`; dialogs and panel requests aren't. The board's filters
+and its search live in the URL ([saved-views.md](saved-views.md#filters-are-url-params)).
 
 ## Decisions
 

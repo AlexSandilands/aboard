@@ -1,7 +1,9 @@
 import type { BoardSnapshot, Project } from "@repo/contracts";
-import { FolderPlusIcon, LocateFixedIcon, SettingsIcon } from "lucide-react";
-import { type MouseEvent, useMemo, useState } from "react";
+import { FolderPlusIcon, ListFilterIcon, ListRestartIcon, LocateFixedIcon, SettingsIcon } from "lucide-react";
+import { type MouseEvent, type RefObject, useMemo, useRef, useState } from "react";
 import { openTaskCounts } from "~/components/board/board.logic";
+import { useProjectFilter, useSetProjectScope } from "~/components/board/boardNavigation";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { Button } from "~/components/ui/button";
@@ -9,31 +11,58 @@ import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-he
 import { SidebarGroup, SidebarMenuButton } from "~/components/ui/sidebar";
 import { useReadOnly } from "~/state/connection";
 import { usePalette } from "~/state/ui";
+import { cn } from "~/lib/utils";
+import { ProjectScopeCombobox } from "~/components/project/ProjectScopeCombobox";
+import { useApplyProjectOrder } from "~/components/project/useApplyProjectOrder";
+import { SidebarHeaderIconButton } from "./SidebarHeaderIconButton";
 import { SortableProjects, useSortableProject } from "./SortableProjects";
 import { useProjectClick } from "./useProjectClick";
 
 /**
  * "Projects": drag to reorder lanes, click to show one alone (see `clickProject`). Every project stays listed, with the
- * shown ones marked. On the board the target button goes to a project's lane.
+ * shown ones marked. On the board the target button goes to a project's lane. Beside the heading are the project filter
+ * and Add project.
  */
 export function ProjectsSection({ board }: { board: BoardSnapshot }) {
   const [expanded, setExpanded] = useState(true);
   const readOnly = useReadOnly();
   const { scope, hasLanes, onSelect, onJump, showAll } = useProjectClick();
   const counts = useMemo(() => openTaskCounts(board.tasks), [board.tasks]);
+  const headingRef = useRef<HTMLDivElement>(null);
 
   return (
     <SidebarGroup>
-      <div className="flex items-center">
-        <div className="min-w-0 flex-1">
+      <div className="@container/projects flex items-center">
+        <div ref={headingRef} className="min-w-0 flex-1">
           <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded((value) => !value)}>
             Projects
           </CollapsibleSectionHeader>
         </div>
         {scope.length > 0 ? (
-          <Button variant="ghost-muted" size="xs" onClick={showAll}>
-            Show all
+          <Button
+            variant="ghost-muted"
+            size="xs"
+            aria-label="Show all projects"
+            title="Show all projects"
+            onClick={showAll}
+          >
+            {/* Beside a narrow sidebar's heading the words would cover its arrow. */}
+            <ListRestartIcon className="@min-[14rem]/projects:hidden" />
+            <span className="@max-[14rem]/projects:hidden">Show all</span>
           </Button>
+        ) : null}
+        {board.projects.length > 0 ? (
+          <>
+            <ProjectFilter projects={board.projects} anchor={headingRef} />
+            <EditingControls hideWhenArchived>
+              <SidebarHeaderIconButton
+                label="Add project"
+                onClick={() => usePalette.getState().openPalette({ kind: "add-project" })}
+              >
+                <FolderPlusIcon />
+              </SidebarHeaderIconButton>
+            </EditingControls>
+          </>
         ) : null}
       </div>
       {!expanded ? null : board.projects.length === 0 ? (
@@ -64,6 +93,40 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
         </SortableProjects>
       )}
     </SidebarGroup>
+  );
+}
+
+/** Ticks which projects show, and reorders them. In colour while some are ticked. */
+function ProjectFilter({
+  projects,
+  anchor,
+}: {
+  projects: ReadonlyArray<Project>;
+  anchor: RefObject<HTMLDivElement | null>;
+}) {
+  const selectedIds = useProjectFilter();
+  const setProjectScope = useSetProjectScope();
+  const applyProjectOrder = useApplyProjectOrder();
+  const ticked = projects.filter((p) => selectedIds.includes(p.id));
+  return (
+    <ProjectScopeCombobox
+      projects={projects}
+      selectedIds={selectedIds}
+      onChange={(next) => void setProjectScope(next)}
+      onReorder={applyProjectOrder}
+      anchor={anchor}
+      trigger={
+        <SidebarHeaderIconButton
+          label={
+            ticked.length === 0
+              ? "Filter board by project"
+              : `Filter board by projects: ${ticked.map((p) => p.title).join(", ")}`
+          }
+        />
+      }
+    >
+      <ListFilterIcon className={cn("size-4", ticked.length > 0 && "text-primary!")} />
+    </ProjectScopeCombobox>
   );
 }
 

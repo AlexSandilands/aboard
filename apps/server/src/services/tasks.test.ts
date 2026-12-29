@@ -6,6 +6,7 @@ import {
   type UpdateTaskInput,
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
+import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
 import { TEST_JIRA } from "../test/fixtures.ts";
 import { createTestHarness } from "../test/harness.ts";
@@ -44,6 +45,32 @@ describe("tasks", () => {
     expect(s.tasks.resolveId(`#${planned.number}`)).toBe(planned.id);
     expect(s.tasks.resolveId(String(backlog.number))).toBe(backlog.id);
     expect(planned.events.map((e) => e.type)).toEqual(["created", "plan_set"]);
+  });
+
+  it("finds the tasks a search needs the description of, with the text around the word", () => {
+    const { s, db, project } = setup();
+    const add = (title: string, description: string, labels: string[] = []) =>
+      s.tasks.create({ projectId: project.id, title, description, labels }).id;
+    const hit = add("Slow page", "## Why\n\n- The **rate** Limit is hit every ![shot](attachment:limit) day", ["api"]);
+    add("Rate limit", "the rate limit");
+    add("Other", "a rate and nothing else ![limit](attachment:x)");
+    const archived = add("Old", "rate limit");
+    s.tasks.update(archived, { archived: true }, "user");
+    expect(s.tasks.searchDescriptions("rate limit")).toEqual([
+      { id: hit, excerpt: "Why The rate Limit is hit every day" },
+    ]);
+    expect(s.tasks.searchDescriptions('"rate limit" api #').map((h) => h.id)).toEqual([]);
+    expect(s.tasks.searchDescriptions("rate limit", { includeArchived: true }).map((h) => h.id)).toContain(archived);
+    // What is written like a filter is a word here: the page asks only for words.
+    expect(s.tasks.searchDescriptions("rate label:api")).toEqual([]);
+    const literal = add("Search", "it should take label:api as typed");
+    expect(s.tasks.searchDescriptions('"label:api"').map((h) => h.id)).toEqual([literal]);
+    // A number a machine gave, with a word of the description.
+    const { tasks } = createRepos(db);
+    tasks.update({ ...tasks.get(literal)!, number: 7, numberPrefix: "E" });
+    for (const search of ["#E7 typed", "typed e7"])
+      expect(s.tasks.searchDescriptions(search).map((h) => h.id)).toEqual([literal]);
+    expect(s.tasks.searchDescriptions("#F7 typed")).toEqual([]);
   });
 
   it("gates leaving backlog on having plan steps", () => {

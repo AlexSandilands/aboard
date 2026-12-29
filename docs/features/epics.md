@@ -140,7 +140,8 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
   that is refused like a drag into another project. While a band's card is dragged, the band covers every
   column so the card can go anywhere.
 - Filters keep the tasks that match in their band, and all of an epic's tasks when the epic itself matches.
-  `?epic=<id>` shows only that band, with a chip in the board header to clear it.
+  `?epic=<id>` shows only that band, also when the epic has no tasks. With other filters that none of its tasks pass, the
+  board says that nothing matches.
 - Under bands, a lane with no loose cards hides its empty loose row.
 - **A finished epic is a card, not a band.** Once an epic is Done, its band would sit above everything in Done and
   several of them would push the column down. So it drops into the lane's Done cell as one card (`EpicCard.tsx`),

@@ -16,6 +16,7 @@ import { boardStorage } from "~/lib/boardStorage";
 import { create } from "zustand";
 import type { BoardSearch } from "~/router";
 import { persist } from "zustand/middleware";
+import type { CategoryId } from "~/components/filter/filterSuggest.logic";
 import type { PickResolution } from "~/components/task/CloseTaskDialog";
 import {
   pickRange,
@@ -412,6 +413,22 @@ export const usePalette = create<PaletteState>()(
     { name: "palette", storage: boardStorage(), partialize: ({ lastProjectId }) => ({ lastProjectId }) },
   ),
 );
+
+interface FilterFieldState {
+  open: boolean;
+  /** The kind of filter whose choices the panel shows. A phone starts with the list of kinds. */
+  category: CategoryId;
+  setOpen: (open: boolean) => void;
+  setCategory: (category: CategoryId) => void;
+}
+
+/** The filter field in the top bar, which its shortcut and a phone's chips open from elsewhere. */
+export const useFilterPanel = create<FilterFieldState>()((set) => ({
+  open: false,
+  category: "label",
+  setOpen: (open) => set({ open }),
+  setCategory: (category) => set({ category }),
+}));
 
 /**
  * The board's last project scope, so a restart (the desktop shell always loads the bare board URL) can put it back.

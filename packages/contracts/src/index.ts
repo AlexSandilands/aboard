@@ -114,6 +114,7 @@ export * from "./projectChecks.ts";
 export * from "./repoVerify.ts";
 export * from "./reviews/baseMergeCheck.ts";
 export * from "./taskNumbers.ts";
+export * from "./taskSearch.ts";
 export * from "./fleet/runOn.ts";
 export * from "./fleet/workPlace.ts";
 export * from "./fleet/workingCopies.ts";

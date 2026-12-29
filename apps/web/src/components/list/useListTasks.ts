@@ -1,9 +1,9 @@
 import type { BoardSnapshot, TaskSummary } from "@repo/contracts";
 import { useMemo, useState } from "react";
 import { isAgentWorking } from "~/components/board/agentWorking.logic";
-import { useBoardFilters } from "~/components/board/boardNavigation";
-import { laneFilters, useBoardLanes } from "~/components/board/useBoardLanes";
 import { useOfflineMachines } from "~/components/board/useAgentWorking";
+import { useBoardLanes } from "~/components/board/useBoardLanes";
+import type { DescriptionSearch } from "~/components/filter/descriptionSearch.logic";
 import { useBoardView } from "~/state/ui";
 import {
   listGroups,
@@ -23,10 +23,9 @@ export function useListTasks(
   board: BoardSnapshot,
   projectIds: ReadonlyArray<string>,
   sort: ListSort | null,
-): { groups: ListGroups; others: ReadonlyArray<TaskSummary> } {
-  const filters = useBoardFilters();
+): { groups: ListGroups; others: ReadonlyArray<TaskSummary>; descriptions: DescriptionSearch } {
   const sorts = useBoardView((s) => s.columnSorts);
-  const { lanes, archivedTasks } = useBoardLanes(board, projectIds, { priorityLane: false });
+  const { lanes, archivedTasks, applied, descriptions } = useBoardLanes(board, projectIds, { priorityLane: false });
   const runs = board.sail.active;
   const offline = useOfflineMachines();
   const built = useMemo(() => {
@@ -46,12 +45,10 @@ export function useListTasks(
   }
   const others = useMemo(
     () =>
-      sortTasks(
-        otherProjectMatches(board, laneFilters(filters, projectIds, false), archivedTasks, sorts),
-        sort,
-        (task) => isAgentWorking(task, runs, offline),
+      sortTasks(otherProjectMatches(board, applied, archivedTasks, sorts), sort, (task) =>
+        isAgentWorking(task, runs, offline),
       ),
-    [board, filters, projectIds, archivedTasks, sorts, sort, runs, offline],
+    [board, applied, archivedTasks, sorts, sort, runs, offline],
   );
-  return { groups, others };
+  return { groups, others, descriptions };
 }

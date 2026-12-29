@@ -18,6 +18,7 @@ import {
   type OrchestrateState,
   type BoardEvent,
   type BoardSnapshot,
+  type DescriptionHit,
   type FsBrowseResult,
   type ProjectBranches,
   type ProjectIconCandidates,
@@ -374,6 +375,25 @@ export function useArchivedTasks(enabled: boolean) {
     queryFn: async ({ signal }) =>
       (await api<TaskSummary[]>("/api/tasks?includeArchived=true", { signal })).filter((t) => t.archivedAt),
     enabled,
+  });
+}
+
+/**
+ * What a search finds by description, which the board's page doesn't have. `text` is the search with its typing paused.
+ * An answer that never comes only leaves these out, so nothing is said about it.
+ */
+export function useDescriptionHits(text: string, archived: boolean) {
+  return useQuery({
+    queryKey: queryKeys.descriptionSearch(text, archived),
+    queryFn: async ({ signal }) => {
+      const query = new URLSearchParams({ q: text, ...(archived ? { includeArchived: "true" } : {}) });
+      const hits = await api<DescriptionHit[]>(`/api/tasks/search?${query}`, { signal });
+      return new Map(hits.map((hit) => [hit.id, hit.excerpt]));
+    },
+    enabled: text !== "",
+    staleTime: 30_000,
+    gcTime: 60_000,
+    retry: false,
   });
 }
 

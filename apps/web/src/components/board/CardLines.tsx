@@ -37,7 +37,18 @@ const TEXT: Partial<Record<CardItem, string>> = {
 };
 
 /** A card's title and the lines around it, each part where the layout has it. */
-export function CardLines({ layout, title, parts }: { layout: CardLayout; title: string; parts: CardPartNodes }) {
+export function CardLines({
+  layout,
+  title,
+  parts,
+  note,
+}: {
+  layout: CardLayout;
+  title: string;
+  parts: CardPartNodes;
+  /** Under the title, whatever the layout. */
+  note?: ReactNode;
+}) {
   const lines = shownLines(layout, shownBy(parts));
   const draw = (line: (typeof lines)[number]) =>
     line.blank ? (
@@ -72,6 +83,7 @@ export function CardLines({ layout, title, parts }: { layout: CardLayout; title:
       <p className="line-clamp-2 min-h-[2lh] text-sm font-medium text-foreground/90 [overflow-wrap:anywhere]">
         {title}
       </p>
+      {note}
       {lines.filter((line) => line.area !== "top").map(draw)}
     </div>
   );

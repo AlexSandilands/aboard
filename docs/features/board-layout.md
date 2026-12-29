@@ -139,7 +139,7 @@ stand-in `PRIORITY_PROJECT` and whose row id is `PRIORITY_ROW_ID`, "priority"). 
   has no bands: a card of an epic shows the epic on the card as it does anywhere, and the epic's band loses it.
 - **Filters.** A project scope (`?project=`) doesn't hide the lane, since it is for the tasks you want whatever you
   are looking at. The card filters (search, needs attention, has PR, labels, the epic filter, in progress only, and the
-  status, tier, Sail, blocked and priority filters) apply
+  status, tier, Sail, blocked, priority, date and other task filters) apply
   to its cards like any other. A lane with no cards isn't built.
 
 - **Cards** name their project in a small chip. Order is by project (the board's order), then position.
@@ -178,7 +178,7 @@ stand-in `PRIORITY_PROJECT` and whose row id is `PRIORITY_ROW_ID`, "priority"). 
 
 ### In progress, all projects
 
-The filter menu's **In progress, all projects** (`?inprogress=true`) shows only In Progress cards,
+The filter **In progress, all projects** (`?inprogress=true`, typed `is:active`) shows only In Progress cards,
 across every project: it ignores a project scope while it is on (the scope returns when it is turned off, and choosing a project in the
 sidebar turns it off). Epic
 bands keep only their In Progress tasks, and the priority lane holds its In Progress ones.
@@ -195,13 +195,13 @@ The sidebar lists every project in lane order: drag to reorder. A click means th
   has no lanes. A project the scope leaves out joins it first; `jumpToLane` waits for its lane to be there and puts it below
   the column header and the pinned priority lane (`laneScrollTop`). With other filters on, the project may have no lane, as
   nothing matches or all that does is in the priority lane: a message says it has none.
-- **Show all**, on the Projects line while a scope is on, clears it.
+- **Show all**, on the Projects line while a scope is on, clears it. In a narrow sidebar it is an icon.
 - **On a touch screen** the target button and the cog always show, as there is no hover. Elsewhere they take no taps until
   they show.
 
 The shown projects are marked and none leaves the list, so the row under the pointer stays where it is. In progress, all
-projects suspends the scope: nothing is marked, and a click ends that filter. The project filter menu sets the same scope
-and reorders the same order. From the keyboard Enter clicks a project and Space picks it up to move it
+projects suspends the scope: nothing is marked, and a click ends that filter. The project filter menu beside the heading sets
+the same scope and reorders the same order, and **Add project** is next to it. From the keyboard Enter clicks a project and Space picks it up to move it
 (`SortableProjects`, which the rail shares). The scope is remembered across restarts.
 
 ### The sidebar's sizes
@@ -215,8 +215,8 @@ has a sheet, always with the full rows.
   (`sizeAtWidth`); the button and the shortcuts do nothing during a drag.
 - **Hidden.** The button moves to the top bar and brings back the size that was there (`shown`). Dragged shut, that is the
   size before the drag. A hidden sidebar is inert, and focus left in it goes to the button in the top bar.
-- **The rail** (`SidebarRailContent`). Search, Needs attention (with its count) and Views each open a panel beside it with
-  what the full sidebar has, the project filter menu in Search's. Pointing at a project, tapping it or reaching it with the
+- **The rail** (`SidebarRailContent`). Needs attention (with its count) and Views each open a panel beside it with what the
+  full sidebar has. It has no project filter menu: clicks set the scope, as does the top bar's filter field. Pointing at a project, tapping it or reaching it with the
   keyboard shows a label with its name, open count, target button and settings cog. A project with nothing open is dimmed, as are
   the ones a scope leaves out; a red or amber dot (`projectAttention`) marks one with a task that needs attention. **Show all**
   is above the footer, its room kept while nothing is filtered, so filtering doesn't move the icons under the pointer.
@@ -1098,7 +1098,7 @@ Code's keybindings: a command, a key and a `when`, and when several match a key 
   reaches everyone who didn't customise it. `PATCH /api/settings` replaces the whole map; loading drops entries for
   commands that no longer exist or values that no longer parse. They are in `EXPORTED_SETTINGS`, so backups carry them.
 - **Dispatch.** `resolveKeybindings` merges defaults and overrides into `ResolvedKeybinding`s (a `when` that doesn't
-  parse falls back to the default); `resolveCommand` picks the command. `palette.open`, `sidebar.toggle`, `sidebar.hide` and `panel.toggle` are `immediate`, and so is any
+  parse falls back to the default); `resolveCommand` picks the command. `palette.open`, `filter.open`, `sidebar.toggle`, `sidebar.hide` and `panel.toggle` are `immediate`, and so is any
   command the user moved to a key with Ctrl/Cmd or Alt (browsers keep print, find and save there): it runs in the
   keydown and prevents its default. The rest wait to see whether something nearer the focus claimed the key
   (see the comment on `GlobalKeybindings` in `AppShell`). Keys are stored normalized (each modifier once, in the order mod,
@@ -1121,7 +1121,7 @@ is one sub-section per `group` of the registry, taken from
   so edits in a row don't lose each other). Sub-sections have ids `keybindings.<group>` and rows
   `keybindings.<group>.<command>`, which the settings index generates from the registry.
 - **Showing them.** `useShortcutLabel(command)` gives the current key as text (`Ctrl+K`, `⌘K`) for the board
-  header's search button, the close-panel, new-task and sidebar tooltips, the sidebar's size menu, and the palette rows for New task and Settings:
+  header's search and filter buttons, the close-panel, new-task and sidebar tooltips, the sidebar's size menu, and the palette rows for New task and Settings:
   Board (`PaletteItem.shortcut`). The desktop app has no menu accelerator for these, so there is nothing to keep in sync.
 
 To add a command: add it to `KeybindingCommand` and `DEFAULT_KEYBINDINGS`, run it in `GlobalKeybindings`'s `run`
@@ -1130,7 +1130,7 @@ To add a command: add it to `KeybindingCommand` and `DEFAULT_KEYBINDINGS`, run i
 ### What loads when
 
 The board is the first download. Settings with its editors, Stats, the social feed, the run history and the rich editor are
-scripts of their own, and so is the [list view](list-view.md) (`lazyPages` in `components/layout/lazyPage.tsx`, or an `import()` that can be tried again), run when first opened, as code that has run
+scripts of their own, and so are the [list view](list-view.md) and the [filter panel](saved-views.md#the-filter-field) (`lazyPages` in `components/layout/lazyPage.tsx`, or an `import()` that can be tried again), run when first opened, as code that has run
 stays in memory. Once the page is idle their files are fetched with `modulepreload`, which doesn't run them, so they
 open without a wait and also while the board is [offline](live-sync.md#offline): `IDLE_CHUNKS` in `vite.config.ts` lists
 them, the build names their files in `index.html`, and `lib/idlePreload.ts` fetches those. An import of one of them from

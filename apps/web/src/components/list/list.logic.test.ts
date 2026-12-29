@@ -9,9 +9,9 @@ import {
   emptyBecause,
   epicSummary,
   flattenGroups,
-  hasFiltersBesidesSearch,
   isFolded,
   isNarrowed,
+  laneTaskCount,
   listGroups,
   listRevealStep,
   needAction,
@@ -24,6 +24,7 @@ import {
   readListView,
   reuseUnchangedGroups,
   shownStep,
+  shownTaskCount,
   sortGroups,
   sortTasks,
   splitMatches,
@@ -132,6 +133,24 @@ describe("listGroups", () => {
   });
 });
 
+describe("laneTaskCount", () => {
+  it("counts loose tasks, those in bands and those of finished epics, but no epics", () => {
+    const parent = (id: string) => ({ id, number: 1, title: id }) as TaskSummary["parent"];
+    const tasks = [
+      task("loose"),
+      task("open", { kind: "epic" }),
+      task("a", { parent: parent("open"), status: "review" }),
+      task("b", { parent: parent("open") }),
+      task("finished", { kind: "epic", status: "done" }),
+      task("c", { parent: parent("finished"), status: "done" }),
+      task("empty", { kind: "epic", projectId: "q" }),
+    ];
+    expect(laneTaskCount(buildLanes(board(tasks), noFilters))).toBe(4);
+    expect(laneTaskCount(buildLanes(board([task("empty", { kind: "epic" })]), noFilters))).toBe(0);
+    expect(laneTaskCount([])).toBe(0);
+  });
+});
+
 describe("otherProjectMatches", () => {
   const tasks = [
     task("mine pay"),
@@ -156,6 +175,27 @@ describe("otherProjectMatches", () => {
     expect(otherProjectMatches(board(tasks), { ...noFilters, projectIds: ["p", "q"], search: "pay" }, [], {})).toEqual(
       [],
     );
+  });
+});
+
+describe("shownTaskCount", () => {
+  const tasks = [
+    task("mine pay"),
+    task("their pay", { projectId: "q" }),
+    task("their urgent pay", { projectId: "q", priority: true }),
+  ];
+  const count = (view: "board" | "list", filters: Partial<BoardFilters>) =>
+    shownTaskCount(view, board(tasks), { ...noFilters, ...filters });
+
+  it("counts the board's priority lane, which has other projects' tasks too", () => {
+    expect(count("board", { projectIds: ["p"] })).toBe(2);
+    expect(count("list", { projectIds: ["p"] })).toBe(1);
+  });
+
+  it("counts what a search finds in other projects on the list", () => {
+    expect(count("list", { projectIds: ["p"], search: "pay" })).toBe(3);
+    expect(count("board", { projectIds: ["p"], search: "pay" })).toBe(2);
+    expect(count("list", { search: "pay" })).toBe(3);
   });
 });
 
@@ -395,6 +435,8 @@ describe("isNarrowed", () => {
     expect(isNarrowed(readFilters({}))).toBe(false);
     expect(isNarrowed(readFilters({ archived: true }))).toBe(false);
     expect(isNarrowed(readFilters({ q: "pay" }))).toBe(true);
+    expect(isNarrowed(readFilters({ mistakes: "status:reviw" }))).toBe(false);
+    expect(isNarrowed(readFilters({ not: "label:docs" }))).toBe(true);
   });
 });
 
@@ -457,15 +499,18 @@ describe("splitMatches", () => {
   it("marks every match, whatever its case, and keeps the title's own letters", () => {
     expect(marked("Pay later, pay now", "PAY")).toBe("[Pay] later, [pay] now");
     expect(marked("Pay", " pay ")).toBe("[Pay]");
+    expect(marked("İstanbul pay", "pay")).toBe("İstanbul [pay]");
+  });
+
+  it("marks each word and phrase, but no typed filter", () => {
+    expect(marked("Rate limits (per minute)", '(per "rate limit" status:reviw minute')).toBe(
+      "[Rate limit]s [(per] [minute])",
+    );
   });
 
   it("leaves a title alone that the search found by something else", () => {
     expect(splitMatches("Pay later", "#12")).toEqual([{ text: "Pay later", match: false }]);
     expect(splitMatches("Pay later", "")).toEqual([{ text: "Pay later", match: false }]);
-  });
-
-  it("marks nothing where lower case would shift the letters", () => {
-    expect(marked("İstanbul pay", "pay")).toBe("İstanbul pay");
   });
 });
 
@@ -546,10 +591,5 @@ describe("what a row says", () => {
     const byStatus = { backlog: 1, planned: 0, in_progress: 1, review: 0, done: 2 };
     expect(epicSummary({ total: 4, byStatus })).toBe("2 of 4 done · 1 in progress");
     expect(epicSummary({ total: 0, byStatus })).toBe("No tasks yet");
-  });
-
-  it("blames an empty list on the filters only when there are any besides the search", () => {
-    expect(hasFiltersBesidesSearch(readFilters({ q: "pay" }))).toBe(false);
-    expect(hasFiltersBesidesSearch(readFilters({ q: "pay", labels: "ui" }))).toBe(true);
   });
 });
