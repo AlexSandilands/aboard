@@ -41,7 +41,7 @@ export interface Choice {
   count: number | null;
 }
 
-/** The tasks the choices are counted in: `scoped` to the chosen projects, but for the choice of project itself. */
+/** The tasks the choices are counted in: `scoped` to the chosen projects, but for the filters that look at every project. */
 export interface CountedTasks {
   all: ReadonlyArray<TaskSummary>;
   scoped: ReadonlyArray<TaskSummary>;
@@ -74,12 +74,15 @@ function valuesOf(key: FilterKey, names: FilterNames): ReadonlyArray<string> {
 
 /** What a key can be set to, with its counts. Labels come by use, the rest in the order the board has them. */
 export function choicesOf(key: FilterKey, names: FilterNames, tasks: CountedTasks): Choice[] {
-  const counted = (key === "project" ? tasks.all : tasks.scoped).filter((task) => task.kind !== "epic");
+  const inTasks = (value: string) => {
+    // These two look at every project, whichever are chosen.
+    const counted = key === "project" || (key === "is" && value === "active") ? tasks.all : tasks.scoped;
+    return counted.filter((task) => task.kind !== "epic" && taskHas(task, { key, value }, 0)).length;
+  };
   const choices = valuesOf(key, names).map((value): Choice => ({
     key,
     value,
-    count:
-      isDateKey(key) || value === "archived" ? null : counted.filter((task) => taskHas(task, { key, value }, 0)).length,
+    count: isDateKey(key) || (key === "is" && value === "archived") ? null : inTasks(value),
   }));
   if (key !== "label") return choices;
   return choices.sort((a, b) => b.count! - a.count! || (a.value < b.value ? -1 : 1));

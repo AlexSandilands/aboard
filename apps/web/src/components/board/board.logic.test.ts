@@ -1,4 +1,4 @@
-import type { AttentionReason, BoardSnapshot, Project, TaskSummary } from "@repo/contracts";
+import type { AttentionReason, BoardFilterParams, BoardSnapshot, Project, TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   attentionDetail,
@@ -745,7 +745,20 @@ describe("buildLanes: task filters", () => {
     expect(lanes("tier:light")[0]!.bands.map((b) => b.id)).toEqual(["e"]);
   });
 
-  it("keeps an epic found by itself while a minus filter leaves any of its tasks", () => {
+  it("leaves no empty band when a minus filter takes the tasks that the other filters keep", () => {
+    const parent = { id: "e", number: 1, title: "e" };
+    const tasks = [
+      task("e", { kind: "epic", status: "backlog" }),
+      task("a", { parent, status: "backlog", labels: ["docs"] }),
+      task("b", { parent, status: "planned" }),
+    ];
+    const lanes = (params: BoardFilterParams) =>
+      buildLanes(board(tasks), { ...noFilters, taskFilters: readFilters(params) });
+    expect(lanes({ status: "backlog", not: "label:docs" })).toEqual([]);
+    expect(lanes({ status: "backlog", not: "label:ui" })[0]!.bands.map((b) => b.id)).toEqual(["e"]);
+  });
+
+  it("keeps an epic found by its description, whatever a minus filter does with its tasks", () => {
     const parent = { id: "e", number: 1, title: "e" };
     const tasks = [
       task("e", { kind: "epic" }),
@@ -761,7 +774,7 @@ describe("buildLanes: task filters", () => {
       }).flatMap((lane) => lane.bands.map((band) => band.id));
     expect(bands("label:api")).toEqual(["e"]);
     expect(bands("label:docs")).toEqual(["e"]);
-    expect(bands("label:docs,label:ui")).toEqual([]);
+    expect(bands("label:docs,label:ui")).toEqual(["e"]);
   });
 
   it("filters to tasks that need approval, and leaves no epic band without one", () => {

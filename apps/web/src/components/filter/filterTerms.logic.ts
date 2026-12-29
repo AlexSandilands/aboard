@@ -1,4 +1,5 @@
 import {
+  closeQuote,
   normalizeLabel,
   parseTaskNumberRef,
   readFilterToken,
@@ -296,6 +297,7 @@ export function readToken(token: string, names: FilterNames): { term: FilterTerm
   const typed = readFilterToken(token);
   if (!typed) return null;
   const { key, not } = typed;
+  token = closeQuote(token);
   const parts = typedValues(typed.value);
   const values = parts.map((part) => readValue(key, part, not, names));
   const wrong = parts.find((_, i) => values[i] === null);
@@ -318,14 +320,18 @@ export function splitText(text: string, names: FilterNames): { words: string; mi
       continue;
     }
     const read = readToken(token, names);
-    mistakes.push(read && "mistake" in read ? read.mistake : { token, key: typed.key, not: typed.not, wrong: null });
+    mistakes.push(
+      read && "mistake" in read
+        ? read.mistake
+        : { token: closeQuote(token), key: typed.key, not: typed.not, wrong: null },
+    );
   }
   return { words: words.join(" "), mistakes };
 }
 
-/** The words and the mistakes as one text again: what `?q=` holds. */
+/** The words and the mistakes as one text again: what `?q=` holds. A phrase still being typed is closed in it. */
 export const joinText = (words: string, mistakes: ReadonlyArray<Pick<Mistake, "token">>): string =>
-  [words.trim(), ...mistakes.map((mistake) => mistake.token)].filter(Boolean).join(" ");
+  [words.trim(), ...mistakes.map((mistake) => mistake.token)].filter(Boolean).map(closeQuote).join(" ");
 
 /** The word being typed: the last one, unless a space follows it. A quote that isn't closed yet keeps it open. */
 export function lastWord(text: string): string {

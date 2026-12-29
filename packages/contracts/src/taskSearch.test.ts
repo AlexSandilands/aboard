@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { excerptAround, readableDescription, readFilterToken, searchTokens, searchWords } from "./taskSearch.ts";
+import {
+  closeQuote,
+  excerptAround,
+  readableDescription,
+  readFilterToken,
+  searchTokens,
+  searchWords,
+} from "./taskSearch.ts";
 
 describe("searchTokens", () => {
   it("cuts text into words, phrases and typed filters", () => {
@@ -16,6 +23,15 @@ describe("searchTokens", () => {
   it("takes a quote that isn't closed yet to the end", () => {
     expect(searchTokens('fix "one pa')).toEqual(["fix", '"one pa']);
     expect(searchTokens("  ")).toEqual([]);
+  });
+});
+
+describe("closeQuote", () => {
+  it("closes a phrase or a value that is still open, and leaves the rest", () => {
+    expect(closeQuote('fix "one pa')).toBe('fix "one pa"');
+    expect(closeQuote('label:"nope')).toBe('label:"nope"');
+    expect(closeQuote('5" "rate')).toBe('5" "rate"');
+    for (const text of ["", "rate", '"one page"', 'label:"nope"', '"one" 5"']) expect(closeQuote(text)).toBe(text);
   });
 });
 

@@ -1,6 +1,6 @@
 import type { TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { choicesOf, labelsInUse, suggest, type Suggestion } from "./filterSuggest.logic";
+import { choicesOf, labelsInUse, suggest, type CountedTasks, type Suggestion } from "./filterSuggest.logic";
 import type { FilterNames } from "./filterTerms.logic";
 
 const task = (overrides: Partial<TaskSummary>) =>
@@ -49,8 +49,10 @@ describe("choicesOf", () => {
     ]);
   });
 
-  it("counts within the chosen projects, but for the projects", () => {
+  it("counts within the chosen projects, but for the projects and what is in progress in all of them", () => {
     const scoped = { all, scoped: all.slice(0, 1) };
+    const active = (counted: CountedTasks) => choicesOf("is", names, counted).find((c) => c.value === "active")!.count;
+    expect(active({ all: [task({ status: "in_progress" })], scoped: [] })).toBe(1);
     expect(choicesOf("label", names, scoped)[0]!.count).toBe(1);
     expect(choicesOf("project", names, { all, scoped: [] })[0]!.count).toBe(1);
   });

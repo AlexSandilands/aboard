@@ -28,6 +28,14 @@ const TOKEN = /-?[a-z]+:(?:"[^"]*"?|[^\s"])*|"[^"]*"?|\S+/gi;
 /** The text cut into words, phrases and typed filters, each as it was written. */
 export const searchTokens = (text: string): string[] => text.match(TOKEN) ?? [];
 
+/** The text with its last quote closed, so that what is put after it isn't read as part of the phrase. */
+export function closeQuote(text: string): string {
+  const last = searchTokens(text).at(-1) ?? "";
+  // Within a plain word (`5"`) a quote opens nothing.
+  const open = /^(?:"|-?[a-z]+:)/i.test(last) && last.split('"').length % 2 === 0;
+  return open ? `${text}"` : text;
+}
+
 export interface FilterToken {
   key: FilterKey;
   /** What is after the colon, as typed. */

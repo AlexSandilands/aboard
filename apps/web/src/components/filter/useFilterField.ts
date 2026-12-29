@@ -1,4 +1,4 @@
-import type { FilterKey, SavedView } from "@repo/contracts";
+import { closeQuote, type FilterKey, type SavedView } from "@repo/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   useApplyFilterParams,
@@ -137,7 +137,9 @@ export function useFilterField(): FilterField {
         update: addAll(instead ? [instead] : []),
       }),
     edit: (token) => {
-      const typed = [draft.trim(), "token" in token ? token.token : termText(token, names)].filter(Boolean).join(" ");
+      const typed = [closeQuote(draft.trim()), "token" in token ? token.token : termText(token, names)]
+        .filter(Boolean)
+        .join(" ");
       if ("token" in token)
         write(typed, { tokens: splitText(latest(), names).mistakes.filter((other) => other.token !== token.token) });
       else write(typed, { update: (now) => now.filter((other) => termId(other) !== termId(token)) });

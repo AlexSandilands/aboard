@@ -107,6 +107,14 @@ describe("typed filters", () => {
     ]);
     expect(joinText(words, mistakes)).toBe("rate limit status:reviw label:bug");
   });
+
+  it("keeps the mistakes apart from a phrase or a value whose quote is still open", () => {
+    const text = joinText('fix "rate lim', [{ token: 'label:"nope' }, { token: "status:reviw" }]);
+    const { words, mistakes } = splitText(text, names);
+    expect(words).toBe('fix "rate lim"');
+    expect(mistakes.map((mistake) => mistake.token)).toEqual(['label:"nope"', "status:reviw"]);
+    expect(takeTerms('label:"nope', names, true).mistakes[0]!.token).toBe('label:"nope"');
+  });
 });
 
 describe("terms", () => {
