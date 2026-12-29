@@ -154,15 +154,16 @@ While offline (an [archived board](boards.md#the-web-app) is read-only in the sa
 - In Settings the header, with Close and the way back, and the list stay on. A page that is one form (Tasks, a project's
   sections, an editor) is switched off whole; Sail's automations and runs are mostly for reading, so there only the
   controls that change something are.
-- A task that wasn't opened before says so instead of loading. The browser may not even ask for it: without a network
-  TanStack Query holds a query back.
+- A task that wasn't opened before says so instead of loading. Reading it could hang.
 - What only reads goes on working: tasks already loaded, the plan's phases and notes, links and what
   copies them, filters, the search. Nothing is stored, so a reload needs the
   server.
 
 The hook keeps trying, at once when the browser says it is online again or the page is shown. The next `ready` lifts the banner and
-invalidates every query. Edits aren't queued: mutations use `networkMode: "always"`, since TanStack Query would
-otherwise hold one back and send it later, over what others changed meanwhile.
+invalidates every query. Queries and mutations use `networkMode: "always"` (`state/queryDefaults.ts`), so the browser
+saying it has no network holds neither back. A server on this computer still answers, so the board there goes on as
+usual, and an edit isn't sent later, over what others changed meanwhile. A query that failed is read again when the
+network returns.
 
 ### Mutations
 

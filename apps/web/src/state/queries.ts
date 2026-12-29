@@ -805,6 +805,8 @@ export function useBoardEvents() {
     // Only time on screen counts: a phone cuts a hidden page's connection, which says nothing of the server.
     const lost = () => {
       down = true;
+      // From here the attempts have their own limits: this would cut one short.
+      clearTimeout(silenceTimer);
       connection.send("lost");
       if (!pageHidden()) graceTimer ??= setTimeout(() => connection.send("grace-over"), OFFLINE_GRACE_MS);
     };

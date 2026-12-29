@@ -235,7 +235,7 @@ export function TaskPanelContent({
   }, [seenPlanEditorRequest]);
 
   const readOnly = useReadOnly();
-  // Offline it may never ask at all: a query waits for the browser's network.
+  // Offline a read can hang, so don't wait for it to fail.
   const neverOpened = readOnly && !detail.data;
   if (detail.isPending && !neverOpened) return <PanelSkeleton layout={layout} onClose={onClose} />;
   // A definite NOT_FOUND wins over a cached detail: the task moved to another board or was deleted.

@@ -1,8 +1,9 @@
 import { BOARDS_PATH, type BoardEvent, type BoardSnapshot, type TaskSummary } from "@repo/contracts";
-import { QueryClient } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import type * as ReactQuery from "@tanstack/react-query";
 import type * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { queryDefaults } from "./queryDefaults";
 
 // The page's event stream (docs/features/live-sync.md): which board it opens on, what each event refetches, and how it
 // comes back after the server closed it. `useBoardEvents` runs its effect here as React would, once, with no DOM.
@@ -102,6 +103,7 @@ const cached = (key: readonly unknown[]) => {
 afterEach(() => {
   for (const cleanup of cleanups) cleanup();
   cleanups = [];
+  onlineManager.setOnline(true);
   fetched.mockReset();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -327,6 +329,44 @@ describe("a board that loses its stream", () => {
     expect(isOffline()).toBe(false);
   });
 
+  it("keeps an open task fresh from such a server, and loads one that wasn't opened before", async () => {
+    const { source, pass } = await start();
+    client.setDefaultOptions(queryDefaults);
+    const read = vi.fn<() => Promise<string>>(async () => "detail");
+    const open = (id: string) =>
+      cleanups.push(new QueryObserver(client, { queryKey: ["task", id], queryFn: read }).subscribe(() => {}));
+    open("t1");
+    await pass(0);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    onlineManager.setOnline(false);
+    network.get("offline")!();
+    source().emit("ready");
+    await pass(0);
+    expect(read).toHaveBeenCalledTimes(2);
+    source().send({ type: "task.detail_changed", taskId: "t1" });
+    await pass(0);
+    expect(read).toHaveBeenCalledTimes(3);
+    open("t2");
+    await pass(0);
+    expect(client.getQueryData(["task", "t2"])).toBe("detail");
+  });
+
+  it("gives the first attempt after being shown its whole time, though the old stream's silence was about to count", async () => {
+    const { source, isOffline, pass } = await start();
+    setHidden(true);
+    await pass(58_000);
+    setHidden(false);
+    expect(FakeSource.opened).toHaveLength(2);
+    await pass(3_500);
+    expect(FakeSource.opened).toHaveLength(2);
+    await pass(1_000);
+    expect(FakeSource.opened).toHaveLength(3);
+    source().emit("ready");
+    await pass(9_000);
+    expect(isOffline()).toBe(false);
+  });
+
   it("has a second attempt in time when the first one after being shown hangs", async () => {
     const { source, isOffline, fail, pass } = await start();
     setHidden(true);
@@ -495,7 +535,6 @@ describe("a hidden page", () => {
     const { caughtUp } = await import("./hiddenPage");
     source().emit("ready");
     fill();
-    const { QueryObserver } = await vi.importActual<typeof ReactQuery>("@tanstack/react-query");
     let land!: (board: BoardSnapshot) => void;
     const read = vi.fn<() => Promise<BoardSnapshot>>(() => new Promise((resolve) => (land = resolve)));
     const observer = new QueryObserver(client, { queryKey: ["board"], queryFn: read, staleTime: Infinity });
@@ -520,7 +559,6 @@ describe("a hidden page", () => {
     source().emit("ready");
     fill();
     vi.useFakeTimers();
-    const { QueryObserver } = await vi.importActual<typeof ReactQuery>("@tanstack/react-query");
     const queryFn = () => new Promise<BoardSnapshot>(() => {});
     cleanups.push(new QueryObserver(client, { queryKey: ["board"], queryFn, staleTime: Infinity }).subscribe(() => {}));
     setHidden(true);
