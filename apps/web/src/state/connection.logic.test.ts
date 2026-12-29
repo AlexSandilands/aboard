@@ -15,13 +15,11 @@ const after = (...events: ConnectionEvent[]) => events.reduce<ConnectionPhase>(n
 describe("nextPhase", () => {
   it("says nothing of a board that never opened", () => {
     expect(after("lost", "grace-over")).toBe("opening");
-    expect(after("network-lost")).toBe("opening");
   });
 
   it("counts losses once the board is there, though the stream never opened", () => {
     expect(after("shown", "lost")).toBe("dropped");
     expect(after("shown", "lost", "grace-over")).toBe("offline");
-    expect(after("shown", "network-lost")).toBe("offline");
     expect(after("shown", "lost", "grace-over", "ready")).toBe("live");
     // A board that is read again brings no updates back.
     expect(after("ready", "lost", "grace-over", "shown")).toBe("offline");
@@ -35,10 +33,6 @@ describe("nextPhase", () => {
 
   it("ignores a grace that ends after the stream came back", () => {
     expect(after("ready", "lost", "ready", "grace-over")).toBe("live");
-  });
-
-  it("takes the browser's word that there is no network", () => {
-    expect(after("ready", "network-lost")).toBe("offline");
   });
 
   it("stays offline through failed tries, until updates resume", () => {

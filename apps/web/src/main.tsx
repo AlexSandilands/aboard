@@ -13,6 +13,7 @@ import { syncDocumentWindowControlsOverlayClass } from "./lib/windowControlsOver
 import { restoredProjectScope } from "./components/board/projectScope.logic.ts";
 import { restoreBoardScope } from "./components/board/projectScopeRestore.ts";
 import { router } from "./router.tsx";
+import { queryDefaults } from "./state/queryDefaults.ts";
 import { useProjectScope, useSettingsNav } from "./state/ui.ts";
 import { refetchOnFocus } from "./state/windowFocus.ts";
 import { initAppearance } from "./theme/appearance.ts";
@@ -49,14 +50,7 @@ function restoreProjectScope() {
   router.history.replace(`${onBoard(pathname)}?${params}${window.location.hash}`);
 }
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: { staleTime: Infinity, refetchOnWindowFocus: false, retry: 1 },
-    // Sent or refused at once. By default an edit made without a network waits and is sent when it returns, by which time
-    // it may overwrite someone else's.
-    mutations: { networkMode: "always" },
-  },
-});
+const queryClient = new QueryClient({ defaultOptions: queryDefaults });
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
