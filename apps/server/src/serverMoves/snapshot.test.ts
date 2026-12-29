@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { BRAND, SERVER_MOVE_PART_BYTES, ServerMoveManifest } from "@repo/contracts";
+import { BRAND, SERVER_MOVE_MAX_BYTES, SERVER_MOVE_PART_BYTES, ServerMoveManifest } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardFolder } from "../boards/folders.ts";
 import { migrationNames } from "../db/database.ts";
@@ -12,6 +12,7 @@ import { TEST_SIGN_IN } from "../test/harness.ts";
 import { DISK_TEST_TIMEOUT } from "../test/timeouts.ts";
 import {
   assemble,
+  checkSize,
   imagesMissing,
   keepOnly,
   listImages,
@@ -159,6 +160,12 @@ describe("the images that go ahead of a server move's copy", () => {
       ServerMoveManifest,
       "files"
     > as ServerMoveManifest;
+
+  it("are refused before any goes when they are more than a move takes", () => {
+    const half = { bytes: SERVER_MOVE_MAX_BYTES / 2 };
+    expect(() => checkSize([half, half])).not.toThrow();
+    expect(() => checkSize([half, half, { bytes: 1 }])).toThrow("17 GB, more than a move takes");
+  });
 
   it("lists each image once by its content, and leaves out one deleted meanwhile", async () => {
     const [first, second] = [temp(), temp()];

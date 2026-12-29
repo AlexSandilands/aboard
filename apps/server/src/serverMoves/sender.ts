@@ -51,6 +51,7 @@ import { isLocked, receiverDataOf, senderDataOf, type SenderData } from "./journ
 import { deviceOfMachine, machinesOf, repointMachines, requestMachine } from "./runners.ts";
 import { Unreachable, createNewCortexCalls, forgotMove, viaRunner } from "./senderCalls.ts";
 import {
+  checkSize,
   listImages,
   makeSnapshot,
   partLength,
@@ -83,15 +84,15 @@ class Held extends Error {
 class MoreBoards extends Error {}
 
 /** A project's or tasks' move between boards under way: it would be stopped half done. */
-const MOVING = "A project or tasks are being moved to another board. Wait for that move to end, then move the server.";
+const MOVING = "A project or tasks are being moved to another board. Wait for that move to end.";
 /** A bring or import under way: the copy would miss its boards, and an undo here would leave them there. */
-const BRINGING = "Boards are being brought in. Wait for that to end, then move the server.";
+const BRINGING = "Boards are being brought in. Wait for that to end.";
 const ALLOW_MS = 10 * 60_000;
 /** Where a move ends: nothing is sent to the new Cortex with its key after these. */
 const ENDED = new Set<ServerMoveStage>(["failed", "cancelled", "rolled-back", "done"]);
 const TRIES = 3;
-/** While people and agents work here: no more on its way than one part takes, so a machine's calls don't wait behind it. */
-const IMAGES_AT_ONCE: AtOnce = { parts: 8, bytes: SERVER_MOVE_PART_BYTES };
+/** While people and agents work here: little on its way, as the calls to a joined machine wait behind it on a slow line. */
+const IMAGES_AT_ONCE: AtOnce = { parts: 8, bytes: SERVER_MOVE_PART_BYTES / 4 };
 /** Once the boards are read-only: the line is the move's. */
 const REST_AT_ONCE: AtOnce = { parts: 8, bytes: 4 * SERVER_MOVE_PART_BYTES };
 const RETRY_MS = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000];
@@ -295,10 +296,14 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     save(id, { archived: [], locked: false });
   }
 
-  /** Ends a move before the switch: the new Cortex drops the copy, the boards here run again. */
+  /**
+   * Ends a move before the switch: the boards here run again, then the new Cortex drops the copy. In that order, as what
+   * is on its way to a machine goes before the call that ends it there, and the new Cortex runs nothing before a commit.
+   */
   async function abort(id: string, why: string, stage: "failed" | "cancelled"): Promise<void> {
     const move = recordOf(id);
     const data = dataOf(move);
+    await turnBackOn(id);
     if (data.remoteId || data.targetKind === "machine") {
       const cancelThere = () => json(move, "POST", remotePath(move, "/cancel"), { json: { why } });
       await cancelThere()
@@ -315,7 +320,6 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         () => undefined,
       );
     }
-    await turnBackOn(id);
     rmSync(serverMoveDir(config.homeDir, id), { recursive: true, force: true });
     if (stage === "cancelled") save(id, { stage, error: null, refusals: [] });
     else fail(id, `${why}. ${isLocked(data) ? "The server runs here again, as it was." : "Nothing changed here."}`);
@@ -326,12 +330,14 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     if (why) throw new Aborted(why);
   }
 
-  async function startOnMachine(id: string): Promise<void> {
+  /** Starts the new Cortex on the machine, unless `goesOn` says the move went another way while the machine was asked. */
+  async function startOnMachine(id: string, goesOn = () => true): Promise<void> {
     const move = recordOf(id);
     const data = dataOf(move);
     const machine = machineOf(data.machineId);
     const info = await hostInfo(machine);
     if (!info) throw new Unreachable(`${machine.name} isn't connected`);
+    if (!goesOn()) throw new Unreachable(`${machine.name} isn't started again, as the move goes on without this`);
     const why = cantHost(info, Boolean(data.backFrom));
     if (why) throw new AppError("CONFLICT", why);
     const kept = providerSecrets.get(id);
@@ -407,6 +413,8 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
    */
   async function sendImages(id: string): Promise<void> {
     const images = await listImages(store.boards.all().map((record) => ({ folder: boardFolder(config, record) })));
+    // Said before anything is sent, not once hours of images are there.
+    checkSize(images);
     stopIfAborting(id);
     const move = recordOf(id);
     const list: ServerMoveImages = {
@@ -644,12 +652,12 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
    * The new Cortex's hello. On a machine whose runner started again before the switch, it isn't running any more: it is
    * started again on what came so far.
    */
-  async function reach(id: string): Promise<ServerMoveHello> {
+  async function reach(id: string, goesOn?: () => boolean): Promise<ServerMoveHello> {
     try {
       return await hello(recordOf(id));
     } catch (error) {
       if (!(error instanceof Unreachable) || dataOf(recordOf(id)).targetKind !== "machine") throw error;
-      await startOnMachine(id);
+      await startOnMachine(id, goesOn);
       return hello(recordOf(id));
     }
   }
@@ -658,11 +666,13 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
   async function keepHeld(id: string): Promise<void> {
     const { heldAt } = dataOf(recordOf(id));
     let why: string | null = null;
+    // Unless the owner tries again or cancels meanwhile: that goes on.
+    const stillHeld = () => !closed && !driving.has(id) && dataOf(recordOf(id)).stage === "on-hold";
     if (Date.parse(heldAt!) + SERVER_MOVE_HOLD_MS <= now().getTime()) {
       why = "Something was still at work here after a day on hold";
     } else {
       try {
-        await reach(id);
+        await reach(id, stillHeld);
         await json(recordOf(id), "POST", remotePath(recordOf(id), "/wait"), { json: {} });
       } catch (error) {
         // Asked again at the next sweep.
@@ -670,8 +680,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         why = messageOf(error);
       }
     }
-    // The owner tried again or cancelled meanwhile: that goes on.
-    if (why === null || closed || driving.has(id) || dataOf(recordOf(id)).stage !== "on-hold") return;
+    if (why === null || !stillHeld()) return;
     const run = abort(id, why, "failed").finally(() => driving.delete(id));
     driving.set(id, run);
     await run;

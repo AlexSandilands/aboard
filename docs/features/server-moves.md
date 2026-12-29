@@ -93,9 +93,10 @@ anything is locked (`sendImages` in `sender.ts`):
 - **A new host too old for this** doesn't say `imagesFirst` in its hello. It gets every file after the lock, and work under
   way refuses the start or, if it began since, ends the move.
 
-**Several files go at once** in both parts (`atOnce.ts`): 8, with at most 4 MB on their way while people work, so a
-machine's own calls over the same connection don't wait behind them, and 16 MB once the boards are read-only. Each part
-has three tries. **Cancel move** ends it at once, without waiting for what is on its way. How far it is, is kept in memory
+**Several files go at once** in both parts (`atOnce.ts`): 8, with at most 1 MB on their way while people work (a larger
+image goes alone, in parts of 4 MB), and 16 MB once the boards are read-only. The calls to a joined machine go over the
+same connection and wait behind it: 1 MB takes about 3 seconds at 3 Mbit/s. Each part has three tries. **Cancel move**
+turns the boards back on at once, without waiting for what is on its way; the new host drops the copy after that. How far it is, is kept in memory
 only: after a restart the new host says again what it lacks.
 
 ### How long it takes

@@ -192,13 +192,9 @@ export interface MovingBoards {
   /** Removes the files of a staged board, unless it is on the list. */
   dropStaged(id: string): void;
   /**
-   * Archives a board to leave this server, even the last one that runs, marked as moving to `to`. Throws CONFLICT,
-   * naming what is in the way, while anything is at work for it or a machine holds one of its tasks.
-   */
-  leave(id: string, move: { to: string }): Promise<void>;
-  /**
-   * `leave` for several boards at once: each is checked, and either all are archived, with `commit` written in the same
-   * transaction, or none is and it throws CONFLICT naming what is in the way. Archived boards are left as they are.
+   * Archives boards to leave this server, even the last one that runs, marked as moving to `to`. Each is checked, and
+   * either all are archived, with `commit` written in the same transaction, or none is and it throws CONFLICT naming what
+   * is at work. Archived boards are left as they are.
    */
   leaveAll(ids: string[], move: { to: string }, commit: () => void): Promise<void>;
   /** The move is done: the board stays archived, marked as moved to `to`. */
@@ -806,27 +802,6 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       if (store.boards.get(id) || inMemory) return;
       rmSync(boardFolder(config, stagedRecord(id)), { recursive: true, force: true });
     },
-    leave: (id, { to }) =>
-      inTurn(() => {
-        const record = recordOf(id);
-        if (record.archivedAt !== null) {
-          throw new AppError("CONFLICT", `"${record.name}" is archived. Restore it before moving it.`);
-        }
-        const ctx = runtimes.get(id)?.ctx;
-        if (!ctx) throw new AppError("CONFLICT", `"${record.name}" can't be opened, so it can't be moved`);
-        // Again as it goes off: something may have started since the owner looked.
-        const refusals = moveRefusals(ctx);
-        if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
-        const at = new Date().toISOString();
-        ctx.integrations.fleetSync.beforeReadOnly();
-        store.write(() => {
-          store.boards.setArchived(id, at);
-          store.boards.setMoved(id, { state: "moving", to, at });
-        });
-        reopen(id);
-        logInfo(log, "boards", `archived ${record.name} to move it to ${to}`);
-        changed();
-      }),
     leaveAll: (ids, { to }, commit) =>
       inTurn(() => {
         const going = ids.flatMap((id) => {

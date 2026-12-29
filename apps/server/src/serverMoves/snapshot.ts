@@ -188,11 +188,16 @@ export function makeSnapshot(
       files.push(describe(path, "file", join(homeDir, path)));
     }
   }
+  checkSize(files);
+  return { files, boards: described, counts };
+}
+
+/** Throws when `files` are more than a move takes. */
+export function checkSize(files: readonly { bytes: number }[]): void {
   const total = files.reduce((sum, file) => sum + file.bytes, 0);
   if (total > SERVER_MOVE_MAX_BYTES) {
     throw new AppError("VALIDATION", `The server is ${Math.ceil(total / 1024 ** 3)} GB, more than a move takes`);
   }
-  return { files, boards: described, counts };
 }
 
 /** An image as it goes ahead: its content, and where it was read. */

@@ -622,6 +622,7 @@ export function createServerMoveReceiver({ host, relaunch, timing, log, now }: R
         throw error;
       }
       removeIncoming(dir(move));
+      rmSync(imagesPath(move), { force: true });
       imagesOf.delete(move.id);
       logInfo(log, "server-moves", `built the copy from ${dataOf(move).from} apart, and checked it`);
       // The switch has a window of its own: the owner may still be putting the new address in front of it.

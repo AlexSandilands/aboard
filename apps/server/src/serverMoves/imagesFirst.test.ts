@@ -159,6 +159,8 @@ describe("the images of a server move", () => {
     const listed = old.now().host.store.serverMoves.all("from")[0]!.data as { manifest: { files: unknown[] } };
     expect(sent.files).toBeLessThan(listed.manifest.files.length);
     expect(sent.images).toBe(4);
+    // Nothing of what went ahead stays there.
+    expect(readdirSync(received(fresh.now()).folder)).not.toContain("images.json");
   }, 45_000);
 
   it("go eight at a time, each tried again when it doesn't get through", async () => {
@@ -274,6 +276,25 @@ describe("the images of a server move", () => {
     held.release();
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(existsSync(received(fresh.now()).folder)).toBe(false);
+  }, 45_000);
+
+  it("don't keep the boards read-only while the new host is told of a cancel", async () => {
+    let reached = () => {};
+    const copying = new Promise<void>((resolve) => (reached = resolve));
+    let atCancel: string[] | null = null;
+    const { moveFetch } = line((url) => {
+      if (url.endsWith("/cancel")) atCancel = states(old.now());
+      if (!FILE_PART.test(url)) return;
+      reached();
+      return new Promise<Response>(() => {});
+    });
+    const { old, fresh, atOld, start } = await pair({ moveFetch });
+    const move = await start();
+    await copying;
+    expect(states(old.now())).toEqual(["archived", "archived"]);
+    expect(await act(atOld, move, "cancel")).toMatchObject({ stage: "cancelled", readOnly: false });
+    expect(atCancel).toEqual(["open", "open"]);
+    expect(received(fresh.now()).state).toBe("cancelled");
   }, 45_000);
 
   it("are dropped when the owner cancels on hold", async () => {
