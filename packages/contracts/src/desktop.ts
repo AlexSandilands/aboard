@@ -229,6 +229,26 @@ export const DesktopUseThisComputerResult = z.discriminatedUnion("outcome", [
 ]);
 export type DesktopUseThisComputerResult = z.infer<typeof DesktopUseThisComputerResult>;
 
+/** What a page may offer about which server the app shows (docs/features/desktop.md#switching-from-a-page). */
+export const DesktopServerChoice = z.object({
+  /** The app can ask where the server runs: not in a development shell. */
+  canChoose: z.boolean(),
+  /**
+   * The app can follow a server that moved to another address. Not while it runs the server itself: it follows that one's
+   * move when the server stops, and leaving sooner would stop it before its owner has finished the move.
+   */
+  canFollow: z.boolean(),
+});
+export type DesktopServerChoice = z.infer<typeof DesktopServerChoice>;
+
+/** `followMovedServer`'s answer. `declined`: the user said no in the app's dialog, and nothing changed. */
+export const DesktopFollowResult = z.discriminatedUnion("outcome", [
+  z.object({ outcome: z.literal("switched") }),
+  z.object({ outcome: z.literal("declined") }),
+  z.object({ outcome: z.literal("failed"), error: z.string() }),
+]);
+export type DesktopFollowResult = z.infer<typeof DesktopFollowResult>;
+
 /**
  * Keep this computer connected when the app is closed (docs/features/desktop.md#when-the-app-is-closed, ADR 0058): whether
  * the background service runs this computer's server, or the app does.
@@ -368,6 +388,15 @@ export interface DesktopBridge {
    * user first in a dialog of its own that names the Cortex, and joins only that address, whatever the page says.
    */
   useThisComputer?(code: string): Promise<DesktopUseThisComputerResult>;
+  /** Which of the two below the app offers now. All three are optional: a shell from before them has none. */
+  getServerChoice?(): Promise<DesktopServerChoice>;
+  /** Shows the app's own page that asks where the server runs, in place of the board. It has a way back. */
+  chooseServer?(): void;
+  /**
+   * Switches the app to the address the server it shows moved to. The app asks the user first, in a dialog of its own that
+   * names the address, and then replaces the page: only a refusal or a failure reaches it.
+   */
+  followMovedServer?(address: string): Promise<DesktopFollowResult>;
   /** Null where the app can't offer it: not on Linux, or a build from source. */
   getKeepConnected?(): Promise<DesktopKeepConnected | null>;
   /**

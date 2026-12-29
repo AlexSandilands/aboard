@@ -1,7 +1,9 @@
 // Cortex's own settings, behind the orb: where it is, its clock, its version, and moving it.
 import { type AppSettings, BRAND, localTimeZone } from "@repo/contracts";
 import type { ReactNode } from "react";
+import { chooseServer, useServerChoice } from "~/components/desktop/useServerSwitch";
 import { EditingControls } from "~/components/layout/OfflineBanner";
+import { Button } from "~/components/ui/button";
 import { clockOf } from "~/lib/boardClock.logic";
 import { useUpdateSettings } from "~/state/mutations";
 import { useSettingsSelect } from "~/state/queries";
@@ -33,6 +35,7 @@ export function CortexDetail({
   /** A move started, at the address its owner allows it at when there is one. */
   onMoving: (allowUrl: string | null) => void;
 }) {
+  const canChoose = useServerChoice()?.canChoose === true;
   const zone = useSettingsSelect(timeZoneOf);
   const update = useUpdateSettings("Couldn't save the time zone");
   const here = localTimeZone();
@@ -58,9 +61,16 @@ export function CortexDetail({
                 : "Other machines join at this address."
           }
           control={
-            <div className="w-full min-w-0 @min-[32rem]/settings-row:w-72">
-              <CommandSnippet command={address ?? window.location.origin} />
-            </div>
+            <>
+              <div className="min-w-0 flex-1 @min-[32rem]/settings-row:w-72 @min-[32rem]/settings-row:flex-none">
+                <CommandSnippet command={address ?? window.location.origin} />
+              </div>
+              {canChoose ? (
+                <Button size="sm" variant="outline" aria-label="Change where the server runs" onClick={chooseServer}>
+                  Change…
+                </Button>
+              ) : null}
+            </>
           }
         />
         <EditingControls className="block">

@@ -280,7 +280,8 @@ or the one it is set to run on. Only you can start one, and starting it approves
 Once the server is up, point the desktop app at it. The app shows one Cortex, and this computer runs its tasks
 ([installing](install.md)).
 
-1. Choose **In the cloud** on the app's first run, or **Where the server runs…** in the tray menu if you chose before.
+1. Choose **In the cloud** on the app's first run, or, if you chose before, after **Change…** under **Settings › Cortex** or
+   **Where the server runs…** in the tray menu.
    Type the server's address and click **Connect**, then **Sign in**.
 2. Your browser opens at the server, where you sign in as usual and click **Let the app sign in**. The app is signed in
    once the browser says you can close it. If you cancel, or take more than ten minutes, the app says so.
@@ -675,6 +676,10 @@ that adds your passkey there: passkeys belong to an address. Sign in there and l
 **Roll back** to carry on here. Apps you connected by signing in have to connect again at the new address. Once you
 roll back, the new server keeps its copy read-only for a week, and only what you signed in with there still opens it:
 your devices, apps and passkeys from here no longer do.
+
+A desktop app on another computer stays on the old server's read-only copy until you click **Switch this app to it**, at the
+top of its boards. It asks once, then you sign in at the new address. The app on the computer the server left follows by
+itself.
 
 A GitHub App you connected moves along. If the board used the `gh` on your computer instead, [connect an app](#github) on
 the new server: it has no `gh` of yours.

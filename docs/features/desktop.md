@@ -72,14 +72,15 @@ versions before Cortex was the only server, reads as no choice, so the first run
   say), Cortex here would start no runner beside it. So a dialog asks first: **Stop and run the server here** runs
   `connect stop` and goes on; **Cancel** changes nothing, as `setup this-machine` refuses then.
 - **Changing it.** The tray's **Where the server runs…** shows the first run again, with **Back** to leave it as it
-  was; so does **Choose where the server runs** on Can't reach the server and on the sign-in pages. A new choice first takes
+  was; so do **Change…** on the Address row of Settings › Cortex ([below](#switching-from-a-page)) and **Choose where
+  the server runs** on Can't reach the server and on the sign-in pages (`showServerChoice`). A new choice first takes
   the runner off the Cortex elsewhere the user leaves (`connect stop`, only when its connection names that Cortex), then
   stops the server the app started, signs the app out of the Cortex it leaves, and starts the new one. The same choice
   again keeps the server running, and the app's handle on it.
 - **In dev** (`pnpm desktop`, the sandbox's shell) the setup is always `this-computer`, and the app only attaches
   (`attachOnly`) to the Cortex `pnpm dev` or the sandbox runs, loading its pages from Vite (`brandEnv("DEV_URL")`) for
   hot reload. It never asks where the server runs (`canChoose` is false): **Where the server runs…** is off, the app's
-  pages have no **Choose where the server runs**, and a profile's saved choice is set to that Cortex at start.
+  pages have no **Choose where the server runs**, Settings › Cortex has no **Change…**, and a profile's saved choice is set to that Cortex at start.
 
 When the Cortex the app runs on this computer [moves away](server-moves.md), it stops and tells the app its new
 address (`server-moved` from the server's process, `onServerMoved` in `server.ts`). The app checks that address as it
@@ -91,6 +92,34 @@ service leaves the new address in `server-moved.json` in the runner's data dir (
 that Cortex. The app looks for it every five seconds while attached, and before it starts this computer's Cortex,
 so one closed at the time doesn't start a Cortex of its own on the copy the server left. It follows it as above, then
 removes it (`followServiceMove` in `main.ts`).
+
+### Switching from a page
+
+An app that shows a Cortex on another computer isn't told when that one moves, and a link to the new address opens the
+browser. So the pages offer two things of the app's own, in place of nothing or of that link:
+
+| Where                                                                        | Button                    | Shown when                                                       |
+| ---------------------------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------- |
+| Settings › Cortex, the Address row                                           | **Change…**               | The app can choose (`canChoose`)                                 |
+| The banner over a moved board, and the moved line on the Cortex page         | **Switch this app to it** | The app can follow (`canFollow`), and the whole server has moved |
+
+- **Three optional methods of the bridge**, `getServerChoice`, `chooseServer` and `followMovedServer`, which answer only the
+  board on screen. A browser and an app from before them keep the link and show no Change…
+  (`serverSwitch.logic.ts`), and so does a development shell, whose `getServerChoice` offers neither.
+- **The app asks first**, in a dialog of its own that names both addresses, Cancel the default (`moveFollower.ts`). The
+  address comes from a page, and it decides which Cortex this computer runs tasks for too. An address that isn't a bare https
+  one, this computer's own Cortex or the one on screen is refused without a question. One dialog shows at a time, and a
+  second click changes nothing.
+- **On yes it does what following a move does** (`followMovedServer` in `main.ts`): checks the address, switches as **Somewhere
+  else**, and shows the new Cortex's sign-in. An address that doesn't answer shows the Cortex address page with the
+  error, and nothing has changed. A runner the move pointed at the new Cortex already stays joined, as a switch takes it only off
+  the Cortex being left.
+- **Not while the app runs the server itself** (`this-computer`). Leaving would stop that server before its owner finished
+  the move or rolled it back, and the app follows it by itself once it is finished.
+- **The whole server, not one board.** `wholeServerMovedTo` tells from the boards' list, which everyone gets: every board is
+  archived, and all that are marked as moved name one address with no page in it. An older version could move a board alone,
+  and named that board's page or a machine. An owner's page also reads the move, and keeps the link until it is finished,
+  as **Check and finish…** is on the old server. When it can't be told, the link stays.
 
 ### Attach or spawn
 
@@ -289,7 +318,8 @@ and the app reads it every two minutes by itself.
   (`localCortexUrl`), or the address given for one elsewhere once `/api/health` said it is a Cortex
   (`checkCortexAddress`, `healthVerdict` in `boards.logic.ts`). `parseCortexAddress` (contracts) takes `https`, and
   plain `http` only on this computer, for a sandbox. A hand-edited address that it wouldn't give is dropped at start.
-  Only the first run changes it, never a page. Settings' **Cortex** row shows Signed in / Not signed in / Can't be
+  Only the first run changes it, or a yes to the app's own dialog when a page says
+  [the server moved](#switching-from-a-page). Settings' **Cortex** row shows Signed in / Not signed in / Can't be
   reached and signs in; it is hidden while there is no address.
 - **What is remembered.** The board on screen (`shown`: `{board}`, null for Cortex's default board) is kept in
   `prefs.json` and opened again at start. A choice saved by an older version, with `server: "local"`, reads as the
@@ -627,6 +657,8 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | `apps/desktop/src/cortexSignIn.ts`                                            | Signing in to Cortex through the browser: the loopback listener and the exchange                                                                                               |
 | `apps/desktop/src/shellPage.logic.ts`                                         | The app's own pages and their actions                                                                                                                                          |
 | `apps/desktop/src/firstRunPicture.logic.ts`                                   | The first run's picture and the CSS rules that move it to a choice                                                                                                             |
+| `apps/desktop/src/moveFollower.ts`                                            | Switch this app to it: what is offered, the native dialog, the refusals                                                                                                        |
+| `apps/web/src/components/desktop/serverSwitch.logic.ts`, `useServerSwitch.ts`, `FollowMovedServerButton.tsx` | Whether a page offers Change… and Switch this app to it, and the button |
 | `apps/desktop/src/thisComputer.ts`                                            | Use this computer: this computer's runner, the native dialog, the join                                                                                                         |
 | `apps/web/src/components/desktop/DesktopCortexRow.tsx`, `useDesktopBoards.ts` | Settings' Cortex row                                                                                                                                      |
 | `apps/web/src/components/settings/fleet/thisComputer.tsx`                  | The Use this computer line                                                                                                                                              |

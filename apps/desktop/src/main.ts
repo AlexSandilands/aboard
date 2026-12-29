@@ -64,10 +64,13 @@ import {
   CANCEL_CORTEX_SIGN_IN_CHANNEL,
   CANCEL_KEEP_CONNECTED_CHANNEL,
   CHECK_FOR_UPDATES_CHANNEL,
+  CHOOSE_SERVER_CHANNEL,
+  FOLLOW_MOVED_SERVER_CHANNEL,
   GET_BOARDS_CHANNEL,
   SHOW_BOARD_CHANNEL,
   SIGN_IN_TO_CORTEX_CHANNEL,
   GET_KEEP_CONNECTED_CHANNEL,
+  GET_SERVER_CHOICE_CHANNEL,
   GET_THIS_COMPUTER_CHANNEL,
   USE_THIS_COMPUTER_CHANNEL,
   DISMISS_WHATS_NEW_CHANNEL,
@@ -92,6 +95,7 @@ import { cortexBusy, createServiceWatch, holdRunner } from "./keepConnected.logi
 import { createKeepConnected, type KeepConnectedDeps } from "./keepConnected.ts";
 import { keepConnectedDemo } from "./keepConnectedDemo.ts";
 import { loginItem } from "./loginItem.ts";
+import { createMoveFollower } from "./moveFollower.ts";
 import { exportReplacing } from "./oldBoardsExport.ts";
 import { ServerStartError, connectServer, runBundleCommand, type BoardServer, type ServerOptions } from "./server.ts";
 import {
@@ -881,6 +885,13 @@ function showSignInPage(why: "sign-in" | "signed-out"): void {
   showShellPage({ kind: "sign-in", cortexUrl, status, error: signIn.error, canChoose });
 }
 
+/** Asks where the server runs, for the tray, the app's own pages and Settings › Cortex. Back leaves it as it is. */
+function showServerChoice(): void {
+  if (!canChoose) return;
+  showWindow();
+  showShellPage(firstRunPage());
+}
+
 const firstRunPage = (): Extract<ShellPage, { kind: "first-run" }> => ({
   kind: "first-run",
   oldBoard,
@@ -927,7 +938,7 @@ async function runShellAction(action: ShellAction, url: string): Promise<void> {
     case "connect":
       return oneChoice(() => chooseElsewhere(shellFormAddress(url) ?? ""));
     case "choose-again":
-      return canChoose ? showShellPage(firstRunPage()) : undefined;
+      return showServerChoice();
     case "export-old-boards":
       return oneChoice(exportOldBoards);
     case "show-old-boards-file":
@@ -1424,10 +1435,7 @@ function buildTrayMenu(): Menu {
       icon: menuIcon("server", dark),
       // `pnpm desktop` and the sandbox shell stay on the Cortex they attach to.
       enabled: canChoose,
-      click: () => {
-        showWindow();
-        showShellPage(firstRunPage());
-      },
+      click: showServerChoice,
     },
     { type: "separator" },
     {
@@ -1595,20 +1603,32 @@ const serverOptions = (setup: DesktopSetup): ServerOptions => ({
 
 /**
  * This computer's Cortex moved away to `url` and stopped (ADR 0043): the app shows it there now, as if the user had
- * chosen a Cortex elsewhere, and runs this computer's runner alone, which the move pointed at it already. Resolves to
- * whether it did; otherwise the address page says why.
+ * chosen a Cortex elsewhere, and runs this computer's runner alone, which the move pointed at it already. So does a page of
+ * a Cortex elsewhere that moved (`moveFollower`). Resolves to why it didn't, which the address page says too, or null.
  */
-async function followMovedServer(url: string): Promise<boolean> {
+async function followMovedServer(url: string): Promise<string | null> {
   const checked = await checkCortexAddress(url, plainFetch);
   if (!checked.ok) {
     showShellPage({ kind: "cortex-address", cloud: false, address: url, error: checked.error, checking: false });
-    return false;
+    return checked.error;
   }
   await switchTo("elsewhere", checked.url);
   void startLocal().then(() => joinChosenCortex());
   await loadShown();
-  return true;
+  return null;
 }
+
+/** Switch this app to it, on a page of a Cortex elsewhere that moved: the question is the app's own, never the page's. */
+const moveFollower = createMoveFollower({
+  canChoose,
+  setup: chosenSetup,
+  cortexUrl: () => prefs.cortexUrl,
+  ownCortexUrl: localCortexUrl(process.env),
+  choosing: () => choosing,
+  ask: askInDialog,
+  exclusively: oneChoice,
+  follow: followMovedServer,
+});
 
 /**
  * The background service's Cortex says where the server went when a move stopped it, as a notice in the runner's data
@@ -1623,7 +1643,7 @@ async function followServiceMove(): Promise<boolean> {
     serverSetup = null;
     ownsServer = false;
   }
-  if (await followMovedServer(url)) forgetMovedServer();
+  if ((await followMovedServer(url)) === null) forgetMovedServer();
   return true;
 }
 
@@ -1880,6 +1900,15 @@ if (app.requestSingleInstanceLock()) {
     fromBoard(event)
       ? thisComputer.use(code)
       : { outcome: "failed", error: "Only a page of the server can ask to use this computer." },
+  );
+  ipcMain.handle(GET_SERVER_CHOICE_CHANNEL, (event) => (fromBoard(event) ? moveFollower.offered() : null));
+  ipcMain.on(CHOOSE_SERVER_CHANNEL, (event) => {
+    if (fromBoard(event)) showServerChoice();
+  });
+  ipcMain.handle(FOLLOW_MOVED_SERVER_CHANNEL, (event, address: unknown) =>
+    fromBoard(event)
+      ? moveFollower.follow(address)
+      : { outcome: "failed", error: "Only a page of the server can ask to follow it." },
   );
   ipcMain.handle(GET_KEEP_CONNECTED_CHANNEL, (event) => (fromBoard(event) ? keepConnected.read() : null));
   ipcMain.on(SET_KEEP_CONNECTED_CHANNEL, (event, on: unknown) => {
