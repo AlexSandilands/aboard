@@ -93,14 +93,17 @@ went.
   a dash: "My Work!" is `my-work`. One with no Latin letter or digit left has its id. Of two that come to the same, the older
   board has it and the other gets `-2`, so making a board never changes another's address. `path` on the boards list is this address.
 - **An address is looked up by id first, then by name** (`atAddress`), as `personal` could be either. No board is given an
-  address that is another's id.
+  address that is another's id, a deleted one's included: its old links say it is gone and never open another board.
 - **A page at `/b/<id>/…` goes on to the name**, with the rest of the address kept (`boards/pages.ts`). So links with the
   id last, and **Copy link** and the prompts for agents have it (`boardUrl` in the web app, `pagePath` on the server).
 - **A rename changes the address.** The old one then says there is no such board, and lists the others: nothing remembers old names, as
   another board can take one.
-- **A name opens pages only.** `/b/my-work/api` and the like are a 404, so nothing comes to depend on a name.
+- **A name opens pages only.** `/b/my-work/api` and the like are a 404, for what the whole server answers (its boards, its
+  devices) too, so nothing comes to depend on a name. Under a deleted board's id the list of boards still answers, for
+  a page that was open.
 - **Nobody learns a name without signing in.** The front runs before the guard, so it sends on by ids alone; going on to a
-  name is behind it.
+  name is behind it. What counts as a page goes by the decoded path (`opensPage`), as the guard reads it: `/%61uth` is the
+  sign-in page, which is open to anybody.
 - The first board's pages stay at `/`; `/b/<first>/…` redirects there. Archived, it is under its name like the others.
 - `/?task=<uuid>` goes to the board that has the task. `/?task=12` goes to the first board, whose links look like that.
 - A machine's `/fleet/connect` goes to the board its credential is for, and `/fleet/join` to the one that gave the code.
@@ -118,6 +121,10 @@ has there is the router's base path (`boardBase`, `onBoard`). The id comes from 
 (`<meta name="board">`, `http/webApp.ts`; Vite does the same), or else from the boards list, before anything else is
 asked. It goes in front of every request (`toBoard`) and in the key of what the browser remembers about a board
 (`boardStorageKey`). Going to another board loads the page anew.
+
+Until a page at a name knows the id, it reads and keeps nothing of what is remembered about the board (`boardStorage`), as the
+name can be another board's later. Once the list has said it (`onBoardFound`), the stores read again and the desktop app is
+told which board is open.
 
 The server's list decides what a page shows (`components/boards/boards.logic.ts`, read by `useThisBoard` in
 `state/boards.ts`). A page stays with the board it was opened on: when that is at another address by now, as after a

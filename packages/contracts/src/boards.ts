@@ -73,10 +73,14 @@ const inAddress = (name: string): string =>
 
 /**
  * What each board goes by in the address of its pages, by its id. `boards` is all of a server's, oldest first: of two names that come to
- * the same, the older board has it and the other gets `-2`, so a new board never takes one that is in use. Never another board's id, as an id in an address counts first.
+ * the same, the older board has it and the other gets `-2`, so a new board never takes one that is in use. Never
+ * another board's id, as an id in an address counts first, nor one of `deletedIds`, whose old links would open this board.
  */
-export function boardAddressNames(boards: readonly BoardRef[]): Map<string, string> {
-  const ids = new Set(boards.map(({ id }) => id));
+export function boardAddressNames(
+  boards: readonly BoardRef[],
+  deletedIds: readonly string[] = [],
+): Map<string, string> {
+  const ids = new Set([...boards.map(({ id }) => id), ...deletedIds]);
   const names = new Map<string, string>();
   const used = new Set<string>();
   for (const { id, name } of boards) {

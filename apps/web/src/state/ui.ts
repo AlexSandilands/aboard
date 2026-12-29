@@ -10,7 +10,8 @@ import {
   type TaskStatus,
   type TaskSummary,
 } from "@repo/contracts";
-import { boardStorageKey } from "~/lib/boardAddress";
+import { onBoardFound } from "~/lib/boardAddress";
+import { boardStorage } from "~/lib/boardStorage";
 import { create } from "zustand";
 import type { BoardSearch } from "~/router";
 import { persist } from "zustand/middleware";
@@ -119,7 +120,8 @@ export const useBoardView = create<BoardViewState>()(
         }),
     }),
     {
-      name: boardStorageKey("board-view"),
+      name: "board-view",
+      storage: boardStorage(),
       version: 4,
       migrate: migrateBoardView,
       partialize: ({
@@ -378,7 +380,7 @@ export const usePalette = create<PaletteState>()(
       closePalette: () => set({ open: false }),
       setLastProjectId: (lastProjectId) => set({ lastProjectId }),
     }),
-    { name: boardStorageKey("palette"), partialize: ({ lastProjectId }) => ({ lastProjectId }) },
+    { name: "palette", storage: boardStorage(), partialize: ({ lastProjectId }) => ({ lastProjectId }) },
   ),
 );
 
@@ -399,7 +401,8 @@ export const useProjectScope = create<ProjectScopeState>()(
       setProjectIds: (projectIds) => set({ projectIds }),
     }),
     {
-      name: boardStorageKey("project-scope"),
+      name: "project-scope",
+      storage: boardStorage(),
       // Stored data is untrusted: anything but a list of strings is no scope.
       merge: (persisted, current) => {
         const ids = (persisted as Partial<ProjectScopeState> | undefined)?.projectIds;
@@ -410,6 +413,10 @@ export const useProjectScope = create<ProjectScopeState>()(
     },
   ),
 );
+
+onBoardFound(() => {
+  for (const store of [useBoardView, usePalette, useProjectScope]) void store.persist.rehydrate();
+});
 
 /**
  * An image open in the preview. Opened from a task, it names the task, to load the image again when the task

@@ -135,8 +135,8 @@ const boardNamed = (boards: Boards, ref: string): BoardSummary | Refused | null 
   const byId = all.find((b) => b.id === name);
   if (byId) return byId;
   const byName = all.find((b) => b.name.toLowerCase() === name);
-  // An address has no capitals, so a name typed with some isn't one.
-  const at = typed === name ? boards.atAddress(name) : null;
+  // Whatever the case, as the page at such an address opens too: a link may have been typed.
+  const at = boards.atAddress(name);
   const byAddress = all.find((b) => b.id === at);
   if (byName && byAddress && byName !== byAddress) {
     return {

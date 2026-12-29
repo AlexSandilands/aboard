@@ -50,6 +50,8 @@ describe("a board's name in its address", () => {
       ["personal", "personal"],
       ["projects", "projects"],
     ]);
+    // Nor that of one that is gone, whose links would open this board; the other has an address no more.
+    expect([...boardAddressNames(boards.slice(0, 1), ["personal"])]).toEqual([["aaaaaaaa", "personal-2"]]);
   });
 });
 

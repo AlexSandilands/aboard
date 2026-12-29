@@ -193,6 +193,28 @@ describe("a server with several boards", TIMEOUT, () => {
     expect(await tool(s, "get_task", { task: "#1", board: t.personal.id })).toContain("Buy milk");
   });
 
+  it("asks which board a link in capitals means too, as the page there opens in any case", async () => {
+    const t = await twoBoards();
+    const { s } = t;
+    await s.json(`${BOARDS_PATH}/${t.personal.id}`, { method: "PATCH", json: { name: "Work!" } });
+    // `/b/Work/` opens "Work!", which is older.
+    const other = await s.add("Work");
+    servicesOf(s, other.id).tasks.create({
+      projectId: servicesOf(s, other.id).projects.general().id,
+      title: "Another one",
+    });
+    for (const at of ["/mcp", `/b/${other.id}/mcp`, `/b/${t.personal.id}/mcp`]) {
+      for (const board of ["Work", "WORK", "work"]) {
+        const refused = await tool(s, "add_note", { task: "#1", text: "x", board }, at);
+        expect(refused).toMatch(/^! CONFLICT: /);
+        expect(refused).toContain(other.id);
+        expect(refused).toContain(t.personal.id);
+      }
+    }
+    expect(await tool(s, "get_task", { task: "#1", board: "Work!" })).toContain("Buy milk");
+    expect(await tool(s, "get_task", { task: "#1", board: "WORK-2" })).toContain("Another one");
+  });
+
   it("refuses a call about two boards at once", async () => {
     const t = await twoBoards();
     expect(await tool(t.s, "update_task", { task: t.workTask.id, addBlockedBy: [t.homeTask.id] })).toContain(

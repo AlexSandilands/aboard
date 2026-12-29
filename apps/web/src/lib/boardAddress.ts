@@ -64,8 +64,24 @@ export const onBoard = (path: string): string => `${base}${path}`;
 
 /** Takes the board the server's list says this page is on; the first answer stands. Returns the page's board, empty for none. */
 export function pinBoard({ boards, current }: Pick<BoardList, "boards" | "current">): string {
-  pinned ??= named ? (boardAtAddress(boards, named)?.id ?? "") : current;
+  if (pinned !== null) return pinned;
+  pinned = named ? (boardAtAddress(boards, named)?.id ?? "") : current;
+  if (named && pinned) {
+    tellDesktopBoard();
+    for (const run of whenFound) run();
+  }
   return pinned;
+}
+
+const whenFound = new Set<() => void>();
+
+/**
+ * Runs `run` once the page learns which board its address names, when the page was served without it, as Vite does while the
+ * server is away. What went by the board's id until then starts again. Returns a function that stops waiting.
+ */
+export function onBoardFound(run: () => void): () => void {
+  whenFound.add(run);
+  return () => void whenFound.delete(run);
 }
 
 /** Whether the address is a board's by now that was none's when the page was opened: only a load puts the page on it. */
@@ -74,6 +90,12 @@ export const boardCame = ({ boards }: Pick<BoardList, "boards">): boolean =>
 
 /** Whether requests know their board. */
 export const boardKnown = (): boolean => pinned !== null;
+
+/** Whether the page has a board: not before the server has said which, nor at an address that is no board's. */
+export const hasBoard = (): boolean => !!pinned;
+
+/** Whether `boardStorageKey` is the board's: at an address with a name, not until that is known to be a board's, and whose. */
+export const boardRemembers = (): boolean => named === null || hasBoard();
 
 /** Where a program path (`/api/…`, `/events`) of this board is: under the board's id once that is known. */
 export const toBoard = (path: string): string => `${pinned ? boardBasePath(pinned) : base}${path}`;

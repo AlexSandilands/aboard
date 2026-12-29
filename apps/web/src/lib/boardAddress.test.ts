@@ -69,6 +69,7 @@ describe("the board of a page", () => {
   });
 
   it("is found in the server's list when the page has none, by its id before a name", async () => {
+    vi.stubGlobal("window", {});
     const boards = [board("personal", "Work"), board("k3f9x2ab", "Personal", "/b/personal-2/")];
     for (const [address, id] of [
       ["/b/work/", "personal"],
@@ -117,6 +118,20 @@ describe("the board of a page", () => {
       (await at("/", "mainmain")).tellDesktopBoard();
       (await at("/b/gone/", "")).tellDesktopBoard();
       expect(boardShown).toHaveBeenCalledTimes(1);
+    });
+
+    it("is told once the server's list has said, when the page was served without its board", async () => {
+      const boardShown = vi.fn<(choice: DesktopBoardChoice) => void>();
+      inApp({ boardShown });
+      const page = await at("/b/personal/", "");
+      const found = vi.fn<() => void>();
+      page.onBoardFound(found);
+      page.tellDesktopBoard();
+      expect(boardShown).not.toHaveBeenCalled();
+      page.pinBoard(list("mainmain", board("k3f9x2ab", "Personal")));
+      page.pinBoard(list("mainmain", board("k3f9x2ab", "Personal")));
+      expect(boardShown.mock.calls).toEqual([[{ board: "k3f9x2ab" }]]);
+      expect(found).toHaveBeenCalledTimes(1);
     });
 
     it("stays in the address by its id for an app from before names", async () => {

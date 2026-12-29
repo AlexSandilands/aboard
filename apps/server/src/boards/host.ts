@@ -108,6 +108,8 @@ export interface BoardHost extends Boards {
   appSignIns: AppSignInCodes;
   /** The app of the board with this id; null for no such board. */
   fetchOf(id: string): BoardFetch | null;
+  /** Whether this is a board's id, that of a deleted one included, rather than its name in an address or nothing. */
+  isId(id: string): boolean;
   /** The board a machine's request is for when its address names none: by its credential. Null for any other. */
   boardOfCredential(token: string): string | null;
   /** The board that issued this join code; null when none did. */
@@ -330,7 +332,11 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     return record?.first && record.archivedAt === null ? "" : boardBasePath(id);
   };
   // Of every board, one being brought in too, so that nothing moves the others' pages once it is there.
-  const addressNames = () => boardAddressNames(everyRecord());
+  const addressNames = () =>
+    boardAddressNames(
+      everyRecord(),
+      store.boards.deleted().map((b) => b.id),
+    );
   const pageAddress = (id: string, names = addressNames()): string => {
     const base = pagePath(id);
     return base === "" ? base : boardBasePath(names.get(id) ?? id);
@@ -980,6 +986,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     },
     several: () => records().filter((b) => b.archivedAt === null).length > 1,
     fetchOf: (id) => runtimes.get(id)?.fetch ?? null,
+    isId: (id) => store.boards.get(id) !== null || store.boards.deleted().some((b) => b.id === id),
     // One whose board is archived works for the others (ADR 0038).
     boardOfCredential: (token) => {
       const boardId = store.devices.get(token.split(".")[0]!)?.boardId;

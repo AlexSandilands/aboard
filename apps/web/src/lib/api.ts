@@ -9,7 +9,7 @@ import {
 } from "@repo/contracts";
 import { OFFLINE_MESSAGE } from "~/state/connection.logic";
 import { isOffline } from "~/state/connection";
-import { boardKnown, pinBoard, toBoard } from "./boardAddress";
+import { boardKnown, hasBoard, pinBoard, toBoard } from "./boardAddress";
 import { needsSignIn, signInUrl } from "./signIn.logic";
 
 export class ApiError extends Error {
@@ -58,11 +58,11 @@ let pinning: Promise<void> | null = null;
 let listing: Promise<BoardList> | null = null;
 
 /**
- * The board list for a page that doesn't know its board yet, once at a time: the page's own read of it and `boardReady` share it,
- * and its answer names the page's board.
+ * The board list for a page that doesn't know its board yet, or has none, once at a time: the page's own read of it and `boardReady`
+ * share it, and the first answer names the page's board.
  */
 function listBoards(): Promise<BoardList> {
-  // At the address without a board, whatever the page's names: until it knows its board, it can't ask that one.
+  // At the address without a board, whatever the page's names: nothing answers a program under a name.
   listing ??= send<BoardList>(BOARDS_PATH, "GET", {}, BOARDS_PATH).then(
     (list) => {
       listing = null;
@@ -137,7 +137,7 @@ export async function api<T>(
   const method = init?.method ?? (init?.body === undefined ? "GET" : "POST");
   if (method !== "GET") assertOnline();
   // Reading the board list needs no board: it is how the page learns its own. Anything else waits for that.
-  if (path === BOARDS_PATH && method === "GET" && !boardKnown()) return listBoards() as Promise<T>;
+  if (path === BOARDS_PATH && method === "GET" && !hasBoard()) return listBoards() as Promise<T>;
   await boardReady();
   return send<T>(path, method, init);
 }
