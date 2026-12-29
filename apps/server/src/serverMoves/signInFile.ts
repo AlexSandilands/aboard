@@ -1,6 +1,6 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { brandEnv, type ServerMoveSignIn } from "@repo/contracts";
+import { CORTEX_SIGN_IN_FILE, brandEnv, type ServerMoveSignIn } from "@repo/contracts";
 import { readPrivateJson, writePrivateJson } from "../privateFile.ts";
 
 // How the Cortex a server move brought to a joined machine signs in (ADR 0043). The machine's service starts its Cortex
@@ -8,13 +8,11 @@ import { readPrivateJson, writePrivateJson } from "../privateFile.ts";
 // instead, as the move's wizard said. Kept in the runner's data dir beside the service's switches, private, as it holds
 // the cookie secret and any provider's secret.
 
-const FILE = "cortex-sign-in.json";
-
 export interface StoredSignIn extends ServerMoveSignIn {
   cookieSecret: string;
 }
 
-export const signInFilePath = (runnerHome: string): string => join(runnerHome, FILE);
+export const signInFilePath = (runnerHome: string): string => join(runnerHome, CORTEX_SIGN_IN_FILE);
 
 export function writeSignInFile(runnerHome: string, signIn: StoredSignIn): void {
   writePrivateJson(signInFilePath(runnerHome), signIn);

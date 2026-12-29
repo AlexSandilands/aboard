@@ -63,7 +63,16 @@ export function registerBoardRoutes(
   app.get(
     BOARDS_PATH,
     handle((c) =>
-      timedJson(c, () => ({ boards: boards.list(), current: boardId, canManage: manages(c) }) satisfies BoardList),
+      timedJson(
+        c,
+        () =>
+          ({
+            boards: boards.list(),
+            current: boardId,
+            canManage: manages(c),
+            serverMovedTo: boards.serverMovedTo(),
+          }) satisfies BoardList,
+      ),
     ),
   );
   app.post(

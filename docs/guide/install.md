@@ -72,12 +72,14 @@ The switch isn't there on Windows, or in an app you built yourself.
 
 ### Choosing again
 
-**Where the server runs…** in the tray menu shows the first run again. So does **Choose where the server runs** when
-the app can't reach your Cortex or you cancelled signing in; **Back** leaves things as they are. Choosing another
+**Change…** beside the address under **Settings › Cortex** shows the first run again, and so does **Where the server
+runs…** in the tray menu. So does **Choose where the server runs** when the app can't reach your Cortex or you cancelled signing in; **Back** leaves things as they are. Choosing another
 place stops the server the app started, signs out of the Cortex you leave, and this computer stops running its tasks.
 Your boards stay on the Cortex they are on. On Linux, a background service you installed switches over with you.
 If this computer already runs tasks for another server, **This computer** asks before it stops doing so, as a
 computer runs tasks for one Cortex; remove it from that server's machines afterwards.
+
+If your server [moved](hosting.md#moving-your-server), the app's old boards say so at the top: click **Switch this app to it**.
 
 Once you add a second machine, Cortex is the board every machine talks to, so it is worth having it on a machine that
 is always on.

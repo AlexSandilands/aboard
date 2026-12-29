@@ -9,6 +9,7 @@ import {
   isClosed,
   mainAction,
   movedHref,
+  movedLine,
   movedRestoreWarning,
   nameProblem,
   newBoardColor,
@@ -134,6 +135,15 @@ describe("the Boards page", () => {
     it("links an address, and not a computer's name", () => {
       expect(movedHref("https://cortex.example.com/b/abc/")).toBe("https://cortex.example.com/b/abc/");
       expect(movedHref("studio-mac")).toBeNull();
+    });
+
+    it("says that a computer's own address works only there, once the server moved back to it", () => {
+      const own = "http://127.0.0.1:4319";
+      const line = (to: string) => movedLine({ state: "moved", to, at: NOON_ON_THE_10TH }, "en-GB");
+      expect(line(own)).toMatch(
+        /^Moved back to its own computer on 10 Dec 2026\..*127\.0\.0\.1:4319, which works only there\.$/,
+      );
+      expect(line("https://cortex.example.com")).toMatch(/^Moved to https:\/\/cortex\.example\.com on 10 Dec 2026\./);
     });
 
     it("isn't deleted or turned on while it moves, and warns before it is turned back on after", () => {

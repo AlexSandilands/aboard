@@ -65,21 +65,23 @@ versions before Cortex was the only server, reads as no choice, so the first run
 - **The background service.** Where it is installed (Linux), the choice is handed to it rather than run beside it, as
   two servers on the runner's home would leave Cortex without a runner (`serviceHandover`): This computer runs
   `service cortex on`, and Somewhere else, when the service runs this computer's Cortex, `service cortex off` and
-  `service runner on`. The app then attaches to the service's server.
+  `service runner on`. The app then attaches to the service's server. A server that [moved here](#switching-from-a-page) is
+  the exception: the app shows it at its own address and leaves the service alone.
 - **A runner that works for another server.** Before This computer starts anything, the app asks where the runner
   connects (`ownRunner.worksElsewhere`: its API, or `connect status` while it is down). If that is a server other than
   this computer's own Cortex or the Cortex elsewhere being left (a runner joined with `connect` before this version,
   say), Cortex here would start no runner beside it. So a dialog asks first: **Stop and run the server here** runs
   `connect stop` and goes on; **Cancel** changes nothing, as `setup this-machine` refuses then.
 - **Changing it.** The tray's **Where the server runs…** shows the first run again, with **Back** to leave it as it
-  was; so does **Choose where the server runs** on Can't reach the server and on the sign-in pages. A new choice first takes
+  was; so do **Change…** on the Address row of Settings › Cortex ([below](#switching-from-a-page)) and **Choose where
+  the server runs** on Can't reach the server and on the sign-in pages (`showServerChoice`). A new choice first takes
   the runner off the Cortex elsewhere the user leaves (`connect stop`, only when its connection names that Cortex), then
   stops the server the app started, signs the app out of the Cortex it leaves, and starts the new one. The same choice
   again keeps the server running, and the app's handle on it.
 - **In dev** (`pnpm desktop`, the sandbox's shell) the setup is always `this-computer`, and the app only attaches
   (`attachOnly`) to the Cortex `pnpm dev` or the sandbox runs, loading its pages from Vite (`brandEnv("DEV_URL")`) for
   hot reload. It never asks where the server runs (`canChoose` is false): **Where the server runs…** is off, the app's
-  pages have no **Choose where the server runs**, and a profile's saved choice is set to that Cortex at start.
+  pages have no **Choose where the server runs**, Settings › Cortex has no **Change…**, and a profile's saved choice is set to that Cortex at start.
 
 When the Cortex the app runs on this computer [moves away](server-moves.md), it stops and tells the app its new
 address (`server-moved` from the server's process, `onServerMoved` in `server.ts`). The app checks that address as it
@@ -91,6 +93,47 @@ service leaves the new address in `server-moved.json` in the runner's data dir (
 that Cortex. The app looks for it every five seconds while attached, and before it starts this computer's Cortex,
 so one closed at the time doesn't start a Cortex of its own on the copy the server left. It follows it as above, then
 removes it (`followServiceMove` in `main.ts`).
+
+### Switching from a page
+
+An app that shows a Cortex on another computer isn't told when that one moves, and a link to the new address opens the
+browser. So the pages offer two things of the app's own, in place of nothing or of that link:
+
+| Where                                                                        | Button                    | Shown when                                                       |
+| ---------------------------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------- |
+| Settings › Cortex, the Address row                                           | **Change…**               | The app can choose (`canChoose`)                                 |
+| The banner over a moved board, in the Settings window too                    | **Switch this app to it** | The app can follow (`canFollow`), and the whole server has moved |
+
+- **Three optional methods of the bridge**, `getServerChoice`, `chooseServer` and `followMovedServer`, which answer only the
+  board on screen. A browser and an app from before them keep the link and show no Change…
+  (`serverSwitch.logic.ts`), and so does a development shell, whose `getServerChoice` offers neither.
+- **The app asks first**, in a dialog of its own that names both addresses, Cancel the default (`moveFollower.ts`). The
+  address comes from a page, and it decides which Cortex this computer runs tasks for too. An address that isn't a bare https
+  one, a loopback one or the one on screen is refused without a question. One dialog shows at a time, and a
+  second click changes nothing.
+- **On yes it does what following a move does** (`followMovedServer` in `main.ts`): checks the address, switches as **Somewhere
+  else**, and shows the new Cortex's sign-in. An address that doesn't answer shows the Cortex address page with the
+  error, and nothing has changed. A runner the move pointed at the new Cortex already stays joined, as a switch takes it only off
+  the Cortex being left.
+- **Not while the app runs the server itself** (`this-computer`). Leaving would stop that server before its owner finished
+  the move or rolled it back, and the app follows it by itself once it is finished.
+- **A server that moved to this very computer** runs in its background service, at the address its sign-in was set up for and never on
+  loopback. The app reads that address (`serviceCortexUrl`, from `cortex-sign-in.json`) and shows the server as one elsewhere:
+  from the button, typed in, or by choosing **This computer**. The switch then leaves the service and the runner inside that
+  Cortex as they are, and the app uses that runner (`serviceHolds`). If that server moves away again, the app doesn't follow
+  by itself, as it does from This computer: the user types the new address in.
+- **Not away from a server this computer runs in the background.** Choosing Somewhere else switches the service's Cortex off, so
+  while it runs one that moved here, or one switched on beside a choice of Somewhere else, the app refuses any other address
+  and says to move that server or switch it off first (`ownServerProblem`).
+- **The whole server, once its move is finished.** `serverMovedTo` in the boards' list, which everyone gets, names the new
+  address from **Finish the move** on, while no board runs here (`followAddress`). Before that the owner can still roll back, and
+  **Check and finish…** is on the old server, so the link stays. It stays too for a board an older version moved alone, also when the
+  server went elsewhere later: the open board's own move must name the same address. The address in the banner's
+  words is a link in every case, which opens the browser.
+- **Not to a server moved back to a computer's own address** (`local` sign-in, `http://127.0.0.1:<port>`). That address is another
+  server on every computer, and the app can't tell whether it is on the right one. So the banner says the address works
+  only on that computer, and the app adds to choose **This computer** there, under the tray's **Where the server runs…**: a device
+  that may not manage the server has no **Change…** (`backHereHint`).
 
 ### Attach or spawn
 
@@ -309,7 +352,8 @@ and the app reads it every two minutes by itself.
   (`localCortexUrl`), or the address given for one elsewhere once `/api/health` said it is a Cortex
   (`checkCortexAddress`, `healthVerdict` in `boards.logic.ts`). `parseCortexAddress` (contracts) takes `https`, and
   plain `http` only on this computer, for a sandbox. A hand-edited address that it wouldn't give is dropped at start.
-  Only the first run changes it, never a page. Settings' **Cortex** row shows Signed in / Not signed in / Can't be
+  Only the first run changes it, or a yes to the app's own dialog when a page says
+  [the server moved](#switching-from-a-page). Settings' **Cortex** row shows Signed in / Not signed in / Can't be
   reached and signs in; it is hidden while there is no address.
 - **What is remembered.** The board on screen (`shown`: `{board}`, null for Cortex's default board) is kept in
   `prefs.json` and opened again at start. A choice saved by an older version, with `server: "local"`, reads as the
@@ -652,6 +696,8 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | `apps/desktop/src/cortexSignIn.ts`                                            | Signing in to Cortex through the browser: the loopback listener and the exchange                                                                                               |
 | `apps/desktop/src/shellPage.logic.ts`                                         | The app's own pages and their actions                                                                                                                                          |
 | `apps/desktop/src/firstRunPicture.logic.ts`                                   | The first run's picture and the CSS rules that move it to a choice                                                                                                             |
+| `apps/desktop/src/moveFollower.ts`                                            | Switch this app to it: what is offered, the native dialog, the refusals                                                                                                        |
+| `apps/web/src/components/desktop/serverSwitch.logic.ts`, `useServerSwitch.ts`, `FollowMovedServerButton.tsx` | Whether a page offers Change… and Switch this app to it, and the button |
 | `apps/desktop/src/thisComputer.ts`                                            | Use this computer: this computer's runner, the native dialog, the join                                                                                                         |
 | `apps/web/src/components/desktop/DesktopCortexRow.tsx`, `useDesktopBoards.ts` | Settings' Cortex row                                                                                                                                      |
 | `apps/web/src/components/settings/fleet/thisComputer.tsx`                  | The Use this computer line                                                                                                                                              |

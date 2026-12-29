@@ -188,6 +188,9 @@ All but the first are for the owner's browser (`ownerAtBrowser`) on a device tha
 [can manage Cortex](cortex.md#who-can-manage-cortex), or with [`local` sign-in](cortex.md#local-sign-in) a page of the server's
 own. `BoardList.canManage` says so to the web app. No MCP tool does any of it.
 
+`BoardList.serverMovedTo` is where the whole server went once its owner [finished the move](server-moves.md), while no board
+runs here; `boards.changed` tells open pages. Until then each board's `moved` names the address already.
+
 ### Deleting
 
 The board's whole folder goes, the worktrees its sessions ran in too, so one with changes that aren't committed is

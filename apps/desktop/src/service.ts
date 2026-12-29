@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   BRAND,
+  CORTEX_SIGN_IN_FILE,
   SERVER_MOVED_FILE,
   SERVICE_FLAG,
   ServiceMovedNotice,
@@ -78,6 +79,32 @@ export function movedServer(files: ServiceFiles = here()): string | null {
 export function forgetMovedServer(files: ServiceFiles = here()): void {
   rmSync(join(runnerHome(files), SERVER_MOVED_FILE), { force: true });
 }
+
+/**
+ * The address of the Cortex the service runs, as an origin, when a server move brought it here (ADR 0043). It answers
+ * there only, never on loopback, so the app shows it as it does one elsewhere. Null when the service runs none, or this
+ * computer's own. The file holds secrets too, which stay unread.
+ */
+export function serviceCortexUrl(files: ServiceFiles = here()): string | null {
+  if (!serviceRuns("cortex", files)) return null;
+  try {
+    const stored = JSON.parse(read(join(runnerHome(files), CORTEX_SIGN_IN_FILE)) ?? "null") as {
+      kind?: unknown;
+      publicUrl?: unknown;
+    } | null;
+    if (!stored || stored.kind === "local" || typeof stored.publicUrl !== "string") return null;
+    return new URL(stored.publicUrl).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the service runs the server the app would for `part`. The runner inside its Cortex counts here: an app that
+ * shows that Cortex at its own address uses it, as a second on its data dir couldn't start.
+ */
+export const serviceHolds = (part: ServicePart, files: ServiceFiles = here()): boolean =>
+  serviceRuns(part, files) || (part === "runner" && serviceRuns("cortex", files));
 
 const STOPPING_MS = 30_000;
 const LOOK_MS = 500;

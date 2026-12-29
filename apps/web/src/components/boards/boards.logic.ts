@@ -1,5 +1,12 @@
 // What the web app makes of the server's boards (docs/features/boards.md#the-web-app).
-import { boardBasePath, nextHue, type BoardList, type BoardMove, type ListedBoard } from "@repo/contracts";
+import {
+  boardBasePath,
+  isLoopbackAddress,
+  nextHue,
+  type BoardList,
+  type BoardMove,
+  type ListedBoard,
+} from "@repo/contracts";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { dayLabel } from "../settings/devices/devices.logic";
 
@@ -69,8 +76,11 @@ export const movedHref = (to: string): string | null => (/^https?:\/\//i.test(to
 
 /** What the banner and the Boards page say of a board a move archived. */
 export function movedLine(moved: BoardMove, locale?: string): string {
-  return moved.state === "moving"
-    ? `Being moved to ${moved.to}. It is read-only until the move ends, or you cancel it in Settings.`
+  if (moved.state === "moving") {
+    return `Being moved to ${moved.to}. It is read-only until the move ends, or you cancel it in Settings.`;
+  }
+  return isLoopbackAddress(moved.to)
+    ? `Moved back to its own computer on ${dayLabel(moved.at, locale)}. This copy is read-only: use the board on that computer, at ${moved.to}, which works only there.`
     : `Moved to ${moved.to} on ${dayLabel(moved.at, locale)}. This copy is read-only: use the board there.`;
 }
 

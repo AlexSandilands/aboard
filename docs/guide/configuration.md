@@ -121,8 +121,8 @@ The desktop app, for Windows and Linux, starts Cortex for you and keeps it runni
 
 - Closing the window hides it to the tray; agents can still reach MCP. **Quit** from the tray stops the server the
   app started. On Linux you can have it [go on without the app](install.md#keep-this-computer-connected).
-- The tray menu has **Copy MCP URL** (this computer's runner's `/mcp`, which agents here register), **Where the server runs…**, **Start at login** (starts
-  hidden in the tray) and **Restart server**.
+- The tray menu has **Copy MCP URL** (this computer's runner's `/mcp`, which agents here register), **Where the server runs…** (also
+  **Change…** under **Settings › Cortex**), **Start at login** (starts hidden in the tray) and **Restart server**.
 - If Cortex is already running on its port, the app uses it instead of starting a second one.
 - Links to PRs, tickets and T3 Code threads open in your browser or T3 Code, not inside the app.
 - Server logs are in `%APPDATA%\Aboard\logs\server.log` on Windows and `~/.config/Aboard/logs/server.log` on

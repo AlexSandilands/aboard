@@ -30,6 +30,12 @@ export const SERVICE_SWITCHES_FILE = "service.json";
  */
 export const SERVER_MOVED_FILE = "server-moved.json";
 
+/**
+ * In the runner's data dir, private: how a Cortex a server move brought to this machine signs in, and its address
+ * (`publicUrl`). The desktop app reads the address alone, to tell that Cortex from one on another computer.
+ */
+export const CORTEX_SIGN_IN_FILE = "cortex-sign-in.json";
+
 export const ServiceMovedNotice = z.object({ url: z.url().max(300), at: z.string() });
 export type ServiceMovedNotice = z.infer<typeof ServiceMovedNotice>;
 

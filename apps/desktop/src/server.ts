@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { BRAND, SERVER_LAUNCHER_NAME, SYSTEMD_UNIT, brandEnv } from "@repo/contracts";
 import { app, utilityProcess } from "electron";
 import { withEnv, type ManagedServer } from "./localServer.logic.ts";
-import { serviceRuns, serviceStopped, startService } from "./service.ts";
+import { serviceHolds, serviceRuns, serviceStopped, startService } from "./service.ts";
 import { LogTail, isOwnHealth } from "./shell.logic.ts";
 
 export interface BoardServer {
@@ -67,7 +67,7 @@ export async function connectServer(options: ServerOptions): Promise<BoardServer
   const url = `http://127.0.0.1:${port}`;
   // Its server still answers while it stops: attached to, it would be gone a moment later.
   if (!options.attachOnly) await serviceStopped();
-  const fromService = !options.attachOnly && serviceRuns(servicePart);
+  const fromService = !options.attachOnly && serviceHolds(servicePart);
   const attached: BoardServer = { url, owned: false, fromService, stop: async () => {} };
 
   const found = await probe(url, role);
@@ -93,6 +93,8 @@ export async function connectServer(options: ServerOptions): Promise<BoardServer
 /** Starts the service if it doesn't run, and waits for its server. One of ours would be a second on its data. */
 async function waitForService(url: string, { role, servicePart, name }: ManagedServer): Promise<void> {
   const error = await startService();
+  // The runner may be the one inside the service's Cortex.
+  const part = serviceRuns(servicePart) ? servicePart : "cortex";
   const deadline = Date.now() + READY_TIMEOUT_MS;
   if (error === null) {
     while (Date.now() < deadline) {
@@ -103,7 +105,7 @@ async function waitForService(url: string, { role, servicePart, name }: ManagedS
   throw new ServerStartError(
     `This machine's background service runs the ${name}, which ${
       error === null ? `isn't answering on ${url}` : "couldn't be started"
-    }. Look at its log, or switch it off there to let the app run its own: ${SERVER_LAUNCHER_NAME} service ${servicePart} off`,
+    }. Look at its log, or switch it off there to let the app run its own: ${SERVER_LAUNCHER_NAME} service ${part} off`,
     error ?? `journalctl --user -u ${SYSTEMD_UNIT}`,
   );
 }

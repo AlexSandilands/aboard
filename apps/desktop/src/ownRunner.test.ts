@@ -129,6 +129,16 @@ describe("this computer's runner beside a Cortex", () => {
     expect(downElsewhere.ran).toEqual([["status"]]);
   });
 
+  it("stays joined through a switch when the server's move put it on the new Cortex already", async () => {
+    const { runner, ran } = setup({
+      status: status({ state: "connected", board: board("Work"), url: "https://new.example.com" }),
+    });
+    expect(await runner.leaveCortex(CORTEX)).toBeNull();
+    const noCode = () => Promise.reject(new Error("no code is made"));
+    expect(await runner.joinCortex("https://new.example.com", noCode)).toBeNull();
+    expect(ran).toEqual([]);
+  });
+
   it("says why it didn't join: no code, or connect refused", async () => {
     const { runner } = setup();
     expect(

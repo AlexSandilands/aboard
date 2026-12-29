@@ -9,6 +9,7 @@ import {
   oldBoardPlace,
   runnerPlace,
   sandboxPlaceProblem,
+  ownServerProblem,
   serviceHandover,
   withEnv,
 } from "./localServer.logic.ts";
@@ -115,6 +116,29 @@ describe("handing the background service over to the choice", () => {
       ["service", "runner", "on"],
     ]);
     expect(serviceHandover("elsewhere", on("runner"))).toEqual([]);
+  });
+
+  const to = "https://board.example.com";
+  const ownUrl = "https://here.example.com";
+
+  it("goes to a server that was moved to this computer, at its own address, whatever the app showed", () => {
+    for (const setup of ["elsewhere", "this-computer", null] as const) {
+      expect(ownServerProblem({ setup, to: ownUrl, ownUrl }, on("cortex"))).toBeNull();
+    }
+  });
+
+  it("doesn't leave the server that was moved here for another, which would stop it", () => {
+    for (const setup of ["elsewhere", "this-computer", null] as const) {
+      expect(ownServerProblem({ setup, to, ownUrl }, on("cortex"))).toContain(`at ${ownUrl}. Switching to another`);
+    }
+    // One the user switched on, whose address the app doesn't know.
+    expect(ownServerProblem({ setup: "elsewhere", to, ownUrl: null }, on("cortex"))).toMatch(/would stop it/);
+  });
+
+  it("takes any address where the service runs no Cortex, or this computer's own, which is being left", () => {
+    expect(ownServerProblem({ setup: "elsewhere", to, ownUrl: null }, on("runner"))).toBeNull();
+    expect(ownServerProblem({ setup: "this-computer", to, ownUrl: null }, on("cortex"))).toBeNull();
+    expect(ownServerProblem({ setup: null, to, ownUrl: null }, on("cortex"))).toBeNull();
   });
 });
 

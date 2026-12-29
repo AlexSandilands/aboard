@@ -36,6 +36,8 @@ export interface BoardSummary extends Pick<ListedBoard, "id" | "name" | "state" 
 export interface Boards {
   /** Every board as the Boards page lists it. */
   list(): ListedBoard[];
+  /** `BoardList.serverMovedTo`. */
+  serverMovedTo(): string | null;
   /** Every board, without what has to be read from its database. Oldest first. */
   all(): BoardSummary[];
   /** The boards that can be read now, the default one first and the archived ones last. */

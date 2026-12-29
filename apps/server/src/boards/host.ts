@@ -202,6 +202,8 @@ export interface MovingBoards {
   leaveAll(ids: string[], move: { to: string }, commit: () => void): Promise<void>;
   /** The move is done: the board stays archived, marked as moved to `to`. */
   left(id: string, to: string): void;
+  /** The owner finished the move of the whole server: pages open here offer to go where it went. */
+  finished(): void;
   /** The move was cancelled: the board runs again as it was. */
   stay(id: string): Promise<void>;
 }
@@ -851,6 +853,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       store.write(() => store.boards.setMoved(id, { state: "moved", to, at: new Date().toISOString() }));
       changed();
     },
+    finished: changed,
     stay: (id) =>
       inTurn(() => {
         const record = store.boards.get(id);
@@ -924,6 +927,13 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     scope,
     defaultId,
     first: firstRecord,
+    serverMovedTo() {
+      if (store.boards.all().some((board) => board.archivedAt === null)) return null;
+      const last = store.serverMoves
+        .all("from")
+        .find(({ state }) => !["failed", "cancelled", "rolled-back"].includes(state));
+      return last?.state === "done" ? ((last.data as { address?: string }).address ?? null) : null;
+    },
     list: () => {
       const names = addressNames();
       return records().map((record) => listed(record, names));

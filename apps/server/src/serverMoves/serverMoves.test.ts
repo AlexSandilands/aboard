@@ -11,7 +11,9 @@ import {
   PASSKEY_NEW_OPTIONS_PATH,
   PASSKEY_NEW_PATH,
   SERVER_MOVES_PATH,
+  BOARDS_PATH,
   type BackedUpBoard,
+  type BoardList,
   type Backups,
   SESSION_PATH,
   type CurrentServerMove,
@@ -106,9 +108,15 @@ describe("moving the whole server to another Cortex", () => {
     const session = await (await ownerBrowser(now)).json<SessionInfo>(SESSION_PATH);
     expect(session).toMatchObject({ canManage: true });
 
+    // Until the owner finishes, they can roll back: no page is told to leave for the new one.
+    expect((await atOld.json<BoardList>(BOARDS_PATH)).serverMovedTo).toBeNull();
+    const published = vi.spyOn(old.now().host.moving.contextOf(old.now().host.defaultId())!.bus, "publish");
     const done = await atOld.json<ServerMoveView>(`${LOCAL_SERVER_MOVES_PATH}/${started.id}/finish`, {
       method: "POST",
     });
+    expect(published).toHaveBeenCalledWith({ type: "boards.changed" });
+    expect((await atOld.json<BoardList>(BOARDS_PATH)).serverMovedTo).toBe(now.server.url);
+    expect((await atNew.json<BoardList>(BOARDS_PATH)).serverMovedTo ?? null).toBeNull();
     expect(done.stage).toBe("done");
     expect(done.keptUntil).toBeTruthy();
     const current = await atOld.json<CurrentServerMove>(`${LOCAL_SERVER_MOVES_PATH}/current`);
