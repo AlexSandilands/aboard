@@ -55,7 +55,7 @@ can't be archived while any of its tasks is open. See [epics.md](epics.md).
   first time only and stores its id under the `generalProjectId` setting (exported in backups, so a restore
   doesn't make a second one; a dump from before General existed has no such id, so restoring one gives the board a new General). The user can rename, archive or delete it; later starts never bring it back.
   `projects.general()` does: it returns the stored project, unarchiving it, or makes it again when it was
-  deleted. It is what `POST /api/projects/general` (the "New general task" button and palette action) and the
+  deleted. It is what `POST /api/projects/general` (the palette's "New general task" action) and the
   `general: true` argument of `add_to_backlog` and `create_task` call. `general: true` is refused together with
   `workspacePath`, `repository` or `projectId`, and leaving them all out still fails, so work in a repo never lands there by
   accident. A new project is placed before General while General is the last lane, so it stays last until the

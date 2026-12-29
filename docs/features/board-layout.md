@@ -15,6 +15,18 @@ A finished epic has no band: it is one card in the lane's Done cell, so it count
 counts and the collapsed preview below. Bands and that card share a frame that tells epics from task cards, and
 the task card's thread and session chips and start button ([epics.md](epics.md#on-the-board)).
 
+### New task
+
+**New task** is in the top bar (`BoardHeader`), over the board and the list alike, and on a phone it is a row in the
+sidebar (`SidebarPhoneActions`); an archived board has neither. It opens the palette's new-task form, in the project the
+board is filtered to when it is filtered to one, else after asking which (`newTaskIntent`, which the `N` shortcut uses
+too). The General project is among those it offers; the palette's **New general task** goes straight there, and brings
+General back when it was archived or deleted.
+
+Beside an open task the top bar gives way bit by bit (`@container/topbar`): first the setup guide's button, then
+**Compact rows**, then the List / Board switch, and New task after that. With the sidebar closed or Sail paused there is
+less room, and New task gives way before the switch.
+
 ### Where a task runs, on the card and panel
 
 A task that runs on a connected machine ([fleet.md](fleet.md#choosing-a-machine-on-cortex)) shows the

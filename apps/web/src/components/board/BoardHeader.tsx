@@ -1,8 +1,8 @@
 import { taskLabel, type Project } from "@repo/contracts";
-import { BookmarkIcon, GroupIcon, InboxIcon, ListFilterIcon, Rows3Icon, SearchIcon, XIcon } from "lucide-react";
+import { BookmarkIcon, GroupIcon, ListFilterIcon, Rows3Icon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import { memo } from "react";
 import { BoardSwitcher } from "~/components/boards/BoardSwitcher";
-import { useNewGeneralTask } from "~/components/command/useNewGeneralTask";
+import { newTaskIntent } from "~/components/command/newTask.logic";
 import { LabelChip, useLabelColors } from "~/components/labels/LabelChip";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
@@ -17,7 +17,7 @@ import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { activeView } from "~/components/views/views.logic";
 import { cn } from "~/lib/utils";
-import { useBoardTask } from "~/state/queries";
+import { useBoardTask, useSailStatus } from "~/state/queries";
 import { useListView, usePalette } from "~/state/ui";
 import { useSavedViews } from "~/state/views";
 import { activeFilterCount } from "./boardFilters.logic";
@@ -26,6 +26,7 @@ import {
   useBoardFilters,
   useEpicFilter,
   useLabelFilter,
+  useProjectFilter,
   useResetFilters,
   useSelectedTaskId,
   useSetEpicFilter,
@@ -42,8 +43,10 @@ export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scope
   const paletteShortcut = useShortcutLabel("palette.open");
   const selectedLabels = useLabelFilter();
   const setLabelFilter = useSetLabelFilter();
-  const newGeneralTask = useNewGeneralTask();
   const inList = useTasksView() === "list";
+  // The sidebar's trigger, and Resume while Sail is paused, take the room New task would stay on in.
+  const sailPaused = useSailStatus()?.paused === true;
+  const crowded = !open || sailPaused;
   // With the task panel closed this header reaches the window's right edge and the native controls.
   const atRightEdge = useSelectedTaskId() === null;
 
@@ -84,23 +87,8 @@ export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scope
           <div className="contents @max-[45rem]/topbar:hidden">
             <SetUpButton />
           </div>
-          <div className="contents @max-xs/topbar:hidden">
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="ghost-muted"
-                    size="icon-sm"
-                    aria-label="New general task"
-                    busy={newGeneralTask.pending}
-                    onClick={newGeneralTask.start}
-                  />
-                }
-              >
-                <InboxIcon />
-              </TooltipTrigger>
-              <TooltipPopup>New general task</TooltipPopup>
-            </Tooltip>
+          <div className={cn("contents", crowded ? "@max-xs/topbar:hidden" : "@max-[14rem]/topbar:hidden")}>
+            <NewTaskButton />
           </div>
           <PauseSailButton />
         </EditingControls>
@@ -122,6 +110,28 @@ export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scope
     </header>
   );
 });
+
+function NewTaskButton() {
+  const projectFilter = useProjectFilter();
+  const shortcut = useShortcutLabel("idea.new");
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost-muted"
+            size="icon-sm"
+            aria-label="New task"
+            onClick={() => usePalette.getState().openPalette(newTaskIntent(projectFilter))}
+          />
+        }
+      >
+        <SquarePenIcon />
+      </TooltipTrigger>
+      <TooltipPopup>{shortcut ? `New task (${shortcut})` : "New task"}</TooltipPopup>
+    </Tooltip>
+  );
+}
 
 /** The list's shorter rows, on or off. Nothing on the board. */
 function RowHeightToggle() {

@@ -38,7 +38,7 @@ const ALL = "all";
 /**
  * The top bar on a phone, over the board and the list alike: which project is shown, the view, and a search that filters
  * what is below it. The search field takes the bar's place while it is used; the search stays on without it, as a chip
- * among the filters under the bar. A new general task and Pause Sail are in the sidebar there (`SidebarPhoneActions`).
+ * among the filters under the bar. New task and Pause Sail are in the sidebar there (`SidebarPhoneActions`).
  */
 export const PhoneHeader = memo(function PhoneHeader({
   scopedProjects,

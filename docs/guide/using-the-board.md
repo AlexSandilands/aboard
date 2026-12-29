@@ -5,6 +5,9 @@ Done**. Agents move tasks along over MCP; you can do everything they can from th
 
 ![A task in Review beside the board: what it needs from you now, its pull request and last handover, then its description](../../.github/assets/task-panel.webp)
 
+**New task** in the top bar (or `N`) adds a task to Backlog, on the board and in the list. When the board is filtered to
+one project the task goes there; otherwise you pick the project first. On a phone, New task is in the sidebar.
+
 ## The board as a list
 
 **List / Board** in the top bar shows the same tasks as a list. The filters, the search and the open task stay when you
@@ -23,14 +26,14 @@ needs you, its card says why, and has a button if there is something to do right
 
 Tap the project's name in the top bar to see another project, or all of them. **Compact rows**, under the filter button,
 swaps the cards for shorter rows. The magnifying glass searches: **Done** closes the field and keeps the search as a chip under the
-top bar, where × ends it. New general task, Pause Sail and the command palette are in the sidebar.
+top bar, where × ends it. New task, Pause Sail and the command palette are in the sidebar.
 
 ## The General project
 
 Not everything you track belongs to a code project: a presentation to update, something a colleague sent you to
-review. Every board starts with a **General** lane, a project with no folder, for these. Click the inbox button in the
-board's top bar (in the sidebar on a phone), or choose _New general task_ in the command palette, to add a task to it. Agents file a task there
-when they pass `general: true`. General is an ordinary project: rename it, archive it or delete it in its settings,
+review. Every board starts with a **General** lane, a project with no folder, for these. To add a task to it, click
+**New task** and pick General, or choose _New general task_ in the command palette, which also brings General back if you
+have archived or deleted it. Agents file a task there when they pass `general: true`. General is an ordinary project: rename it, archive it or delete it in its settings,
 and when a task turns into real work, move it into the right project with _Move to project_ in the task panel. _Move to board…_ takes it to
 [another board](boards.md#move-tasks-to-another-board).
 Projects you add later appear before General, so it stays the last lane until you reorder it. Since it has no

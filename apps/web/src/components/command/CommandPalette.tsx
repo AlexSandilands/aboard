@@ -343,7 +343,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const [check, setCheck] = useState<CheckChoice | null>(null);
 
   const addProject = useAddProject();
-  const newGeneralTask = useNewGeneralTask({ fromMenu: true });
+  const newGeneralTask = useNewGeneralTask();
   const createTask = useCreateTask();
   // A typed path is a folder on one of the board's machines, which lists it: Cortex has no folders of its own.
   const [browseMachine, setBrowseMachine] = useState<string | null>(null);
@@ -578,7 +578,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
             title: "New general task",
             searchTerms: ["create", "add", "general", "inbox", "no project", "idea", "todo"],
             icon: <InboxIcon className={ITEM_ICON_CLASS} />,
-            run: newGeneralTask.start,
+            run: newGeneralTask,
           },
           {
             value: "action:new-planned-task",

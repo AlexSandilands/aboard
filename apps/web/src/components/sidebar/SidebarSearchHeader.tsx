@@ -1,6 +1,6 @@
 // Layout adapted from T3 Code (SidebarThreadHeader.tsx), MIT — see NOTICE.
 import type { Project } from "@repo/contracts";
-import { FolderPlusIcon, ListFilterIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { FolderPlusIcon, ListFilterIcon, SearchIcon, XIcon } from "lucide-react";
 import { useRef, type RefObject } from "react";
 import { ProjectScopeCombobox } from "~/components/project/ProjectScopeCombobox";
 import { useApplyProjectOrder } from "~/components/project/useApplyProjectOrder";
@@ -8,15 +8,13 @@ import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Button } from "~/components/ui/button";
 import { SidebarInput } from "~/components/ui/sidebar";
 import { usePalette } from "~/state/ui";
-import { useShortcutLabel } from "~/components/layout/useKeybindings";
 import { useProjectFilter, useSetProjectScope } from "~/components/board/boardNavigation";
 import { useSearchText } from "~/components/board/useSearchText";
 import { SidebarHeaderIconButton } from "./SidebarHeaderIconButton";
 
-/** Search field plus the segmented project-filter / add-project / new-task buttons. */
+/** Search field plus the segmented project-filter / add-project buttons. */
 export function SidebarSearchHeader({ projects }: { projects: ReadonlyArray<Project> }) {
   const [search, setSearch] = useSearchText();
-  const newTaskShortcut = useShortcutLabel("idea.new");
   const searchFieldRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const projectFilter = useProjectFilter();
@@ -60,34 +58,19 @@ export function SidebarSearchHeader({ projects }: { projects: ReadonlyArray<Proj
           </Button>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center">
-        {projects.length > 0 ? (
-          <>
-            <SidebarProjectFilter projects={projects} selectedIds={projectFilter} anchorRef={searchFieldRef} />
-            <EditingControls hideWhenArchived>
-              <SidebarHeaderIconButton
-                label="Add project"
-                onClick={() => usePalette.getState().openPalette({ kind: "add-project" })}
-              >
-                <FolderPlusIcon />
-              </SidebarHeaderIconButton>
-            </EditingControls>
-          </>
-        ) : null}
-        <EditingControls hideWhenArchived>
-          <SidebarHeaderIconButton
-            label="New task"
-            tooltip={newTaskShortcut ? `New task (${newTaskShortcut})` : "New task"}
-            onClick={() =>
-              usePalette
-                .getState()
-                .openPalette({ kind: "new-task", projectId: projectFilter.length === 1 ? projectFilter[0] : undefined })
-            }
-          >
-            <SquarePenIcon />
-          </SidebarHeaderIconButton>
-        </EditingControls>
-      </div>
+      {projects.length > 0 ? (
+        <div className="flex shrink-0 items-center">
+          <SidebarProjectFilter projects={projects} selectedIds={projectFilter} anchorRef={searchFieldRef} />
+          <EditingControls hideWhenArchived>
+            <SidebarHeaderIconButton
+              label="Add project"
+              onClick={() => usePalette.getState().openPalette({ kind: "add-project" })}
+            >
+              <FolderPlusIcon />
+            </SidebarHeaderIconButton>
+          </EditingControls>
+        </div>
+      ) : null}
     </div>
   );
 }
