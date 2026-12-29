@@ -95,7 +95,11 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupDef> = [
             "board.view",
             "Board",
             ["cards", "lanes"],
-            ["board.appearance.scroll-to-task", "board.appearance.pinned-lane-height"],
+            [
+              "board.appearance.scroll-to-task",
+              "board.appearance.merge-on-cards",
+              "board.appearance.pinned-lane-height",
+            ],
           ),
           section("board.notifications", "Notifications", ["pop-ups", "alerts"]),
           section("board.desktop", "Desktop app", [

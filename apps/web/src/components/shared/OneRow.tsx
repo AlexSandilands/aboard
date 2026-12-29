@@ -296,11 +296,11 @@ export function PartHeading({
 export const ADD_ROW =
   "-mx-2 grid min-h-8 w-[calc(100%+1rem)] cursor-pointer grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2 rounded-lg px-2 text-start text-sm text-muted-foreground outline-none hover:bg-foreground/4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64 [&_svg]:size-4";
 
-/** A dot and a word: how something that runs is doing. */
-export function StateWord({ dot, tone, children }: { dot: string; tone: string; children: ReactNode }) {
+/** A mark (`StatusMark`) and a word: how something that runs is doing. */
+export function StateWord({ mark, tone, children }: { mark: ReactNode; tone: string; children: ReactNode }) {
   return (
     <span className={cn("flex shrink-0 items-center gap-1.5", tone)}>
-      <span aria-hidden className={cn("size-1.5 rounded-full", dot)} />
+      {mark}
       {children}
     </span>
   );

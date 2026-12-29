@@ -12,7 +12,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useToday } from "~/hooks/useClock";
 import { useReadOnly } from "~/state/connection";
 import { useUpdateTask } from "~/state/mutations";
-import { useBoardPick, useCardLayout } from "~/state/ui";
+import { useAppearance, useBoardPick, useCardLayout } from "~/state/ui";
 import { importPendingLabel } from "~/components/task/import.logic";
 import { dueDateLabel, dueStateClassName, dueStateOf, dueStateText } from "~/components/task/dueDate.logic";
 import { resolutionLabel } from "~/components/task/resolution.logic";
@@ -45,19 +45,27 @@ import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { ReviewBadge } from "~/components/review/ReviewBadge";
 import { useFollowupCodeBranch, usePrefetchTaskDetail, useTaskHasRun } from "~/state/queries";
 import type { DragData } from "./dnd.logic";
+import { useAgentWorking } from "./useAgentWorking";
 import { hasProgressLine, TaskProgressLine } from "./TaskProgress";
 
 export const cardSurfaceClassName = "relative w-full select-none rounded-xl border border-border/60 text-left";
 export const cardAttentionClassName = { error: "ring-1 ring-error/40", warning: "ring-1 ring-warning/40" } as const;
 
-/** Card surface: settings-group card with sidebar-row selection; attention adds a tinted ring. */
-export function taskCardClassName(task: TaskSummary, selected: boolean) {
+/** While an agent works on the task: the glow (index.css), with the card's own border in its colour. */
+export const cardWorkingClassName = "agent-glow border-primary/60";
+
+/**
+ * Card surface: settings-group card with sidebar-row selection; attention adds a tinted ring, which the glow of a task
+ * an agent is working on takes the place of.
+ */
+function taskCardClassName(task: TaskSummary, { selected, working }: { selected: boolean; working: boolean }) {
   const attention = topAttention(task.attention);
   return cn(
     cardSurfaceClassName,
     "cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
     selected ? "bg-sidebar-row-selected ring-1 ring-ring/40" : "bg-card/40 hover:bg-accent/40",
-    !selected && attention && cardAttentionClassName[attention.severity],
+    !selected && !working && attention && cardAttentionClassName[attention.severity],
+    working && cardWorkingClassName,
     task.archivedAt && "opacity-60",
   );
 }
@@ -89,6 +97,7 @@ function useCardPlace(task: TaskSummary, showProject: boolean) {
 function TaskCardLines({ task, archivable = false, showProject = false }: Omit<TaskCardContentProps, "compact">) {
   const { t3, settings } = useBoardContext();
   const layout = useCardLayout((s) => s.layout);
+  const showMerge = useAppearance((s) => s.mergeOnCards);
   const { project, named, placement } = useCardPlace(task, showProject);
   // These parts find out for themselves whether they show, and the line has to know before it draws them.
   const sail = useTaskHasRun(task.id);
@@ -99,7 +108,7 @@ function TaskCardLines({ task, archivable = false, showProject = false }: Omit<T
   const blocked = blockedLabel(task);
   const fetching = importPendingLabel(task);
   const ticketKey = ticketKeys(task)[0];
-  const prs = isOff(layout, "prs") ? prsWithAction(task) : task.links.filter((link) => link.kind === "pr");
+  const prs = isOff(layout, "prs") ? prsWithAction(task, showMerge) : task.links.filter((link) => link.kind === "pr");
   const activity = activityLinks(task.links)[0];
   const archived = task.movedTo ? `Moved to ${task.movedTo.machine} #${task.movedTo.number}` : "Archived";
   const button = archivable && !task.archivedAt;
@@ -404,6 +413,7 @@ export const SortableTaskCard = memo(function SortableTaskCard({
     [setNodeRef],
   );
   const picked = useBoardPick((s) => s.picked.includes(task.id));
+  const working = useAgentWorking([task]);
 
   const open = (click?: { altKey: boolean; detail: number }) => {
     useBoardPick.getState().clearPicked();
@@ -432,13 +442,13 @@ export const SortableTaskCard = memo(function SortableTaskCard({
         tabIndex={0}
         // A card that can't be dragged still opens.
         aria-disabled={undefined}
-        aria-label={`${taskLabel(task)} ${task.title}${picked ? " (picked)" : ""}`}
+        aria-label={`${taskLabel(task)} ${task.title}${working ? ", agent working" : ""}${picked ? " (picked)" : ""}`}
         aria-current={selected || undefined}
         data-task-card={task.id}
         data-pickable
         data-project-id={task.projectId}
         className={cn(
-          taskCardClassName(task, selected),
+          taskCardClassName(task, { selected, working }),
           "group/card",
           // !important beats dnd-kit's inline transition, which slides cards aside while sorting.
           compact ? "[contain-intrinsic-size:auto_28px]" : "[contain-intrinsic-size:auto_84px]",
@@ -482,13 +492,14 @@ export function TaskCardOverlay({
   /** The card was lifted from the stuck priority lane, where it is one line. */
   compact?: boolean;
 }) {
+  const working = useAgentWorking([task]);
   // dnd-kit measures the overlay's first child to aim the drop, so the lift scale sits one level
   // deeper where it can't skew the landing spot.
   return (
     <div data-card-overlay>
       <div
         className={cn(
-          taskCardClassName(task, false),
+          taskCardClassName(task, { selected: false, working }),
           "scale-[1.03] cursor-grabbing bg-card shadow-xl transition-[scale,box-shadow] duration-200 ease-out motion-safe:animate-card-lift motion-reduce:transition-none",
           "in-[.is-dropping]:scale-100 in-[.is-dropping]:shadow-sm",
         )}

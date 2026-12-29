@@ -1,6 +1,6 @@
 import { taskLabel, describeEpicRollup, type TaskSummary } from "@repo/contracts";
 import { ChevronRightIcon, GroupIcon } from "lucide-react";
-import { memo, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { EpicBranchBadge } from "~/components/task/EpicDelivery";
 import { resolutionLabel } from "~/components/task/resolution.logic";
 import { Badge } from "~/components/ui/badge";
@@ -10,6 +10,7 @@ import { useBoardContext } from "./BoardContext";
 import { isWindowPress } from "./boardSelection.logic";
 import { CardContextMenu } from "./CardContextMenu";
 import { EpicActions } from "./EpicActions";
+import { AgentWorkingText, useEpicWorking } from "./EpicWorking";
 import { EpicRollupBar } from "./EpicRollupBar";
 import { opensFromHeader, type HeaderClickTarget } from "./epicHeader.logic";
 import {
@@ -54,6 +55,9 @@ export const EpicCard = memo(function EpicCard({
     if (hasSelectedTask) setOpen(true);
   }
 
+  const header = useRef<HTMLDivElement>(null);
+  const working = useEpicWorking(header, epic, open ? [] : tasks);
+
   return (
     <section
       aria-label={`Epic ${taskLabel(epic)} ${epic.title}`}
@@ -71,11 +75,13 @@ export const EpicCard = memo(function EpicCard({
         {/* The whole header opens the epic, for the pointer; the title button is the keyboard and screen reader way. */}
         {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- a larger pointer target for the title button, which keyboards use */}
         <div
+          ref={header}
           // The marker the dependency lines look for: they end on the header, not the whole card with its tasks.
           data-task-card={epic.id}
           className={cn(
             "flex cursor-pointer flex-col gap-0.5 py-1 ps-1 pe-2",
             EPIC_HEADER_CLASS,
+            working && "agent-glow",
             !open && "rounded-b-xl",
           )}
           onMouseDown={(event) => {
@@ -108,6 +114,7 @@ export const EpicCard = memo(function EpicCard({
               <GroupIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
               <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{taskLabel(epic)}</span>
               <span className="min-w-0 truncate text-sm font-medium text-foreground/90">{epic.title}</span>
+              {working ? <AgentWorkingText /> : null}
               {epic.archivedAt ? (
                 <Badge variant="secondary" size="sm">
                   Archived

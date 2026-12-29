@@ -7,14 +7,9 @@ import {
   type TaskLink,
 } from "@repo/contracts";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
+import { STATUS_LOOK, type StatusLook } from "./statusLook.logic";
 
 export type SessionLink = Extract<TaskLink, { kind: "agent_session" }>;
-
-export interface SessionStatusPresentation {
-  label: string;
-  colorClass: string;
-  dotClass: string;
-}
 
 /** " 5m ago" for a Sail session that has ended; nothing when we don't know when. */
 const endedAgo = (snapshot: AgentSessionSnapshot | null): string => {
@@ -23,56 +18,28 @@ const endedAgo = (snapshot: AgentSessionSnapshot | null): string => {
 };
 
 /** Live status of a linked session. Unknown and not-yet-read show as "Status unknown". */
-export function sessionStatusPresentation(snapshot: AgentSessionSnapshot | null): SessionStatusPresentation {
+export function sessionStatusLook(snapshot: AgentSessionSnapshot | null): StatusLook {
   const status: AgentSessionStatus = snapshot?.status ?? "unknown";
   switch (status) {
     case "busy":
-      return {
-        label: "Working",
-        colorClass: "text-sky-600 dark:text-sky-300/80",
-        dotClass: "bg-sky-500 dark:bg-sky-300/80",
-      };
+      return { label: "Working", ...STATUS_LOOK.working };
     case "idle":
-      return {
-        label: "Idle",
-        colorClass: "text-emerald-600 dark:text-emerald-300/90",
-        dotClass: "bg-emerald-500 dark:bg-emerald-300/90",
-      };
-    // Coloured like a T3 thread that waits on the user (threadStatusPresentation).
+      return { label: "Idle", ...STATUS_LOOK.quiet };
     case "input":
-      return {
-        label: "Waiting for input",
-        colorClass: "text-indigo-600 dark:text-indigo-300/90",
-        dotClass: "bg-indigo-500 dark:bg-indigo-300/90",
-      };
+      return { label: "Waiting for input", ...STATUS_LOOK.needsUser };
     case "approval":
-      return {
-        label: "Waiting for approval",
-        colorClass: "text-amber-600 dark:text-amber-300/90",
-        dotClass: "bg-amber-500 dark:bg-amber-300/90",
-      };
+      return { label: "Waiting for approval", ...STATUS_LOOK.needsUser };
+    // All Codex and Copilot say: it is open, and may be at work or not.
     case "running":
-      return {
-        label: "Running",
-        colorClass: "text-emerald-600 dark:text-emerald-300/90",
-        dotClass: "bg-emerald-500 dark:bg-emerald-300/90",
-      };
+      return { label: "Open", ...STATUS_LOOK.quiet };
     case "not_running":
-      return { label: "Not running", colorClass: "text-muted-foreground", dotClass: "bg-muted-foreground/40" };
+      return { label: "Not running", ...STATUS_LOOK.quiet };
     case "finished":
-      return {
-        label: `Finished${endedAgo(snapshot)}`,
-        colorClass: "text-muted-foreground",
-        dotClass: "bg-emerald-500/60 dark:bg-emerald-300/60",
-      };
+      return { label: `Finished${endedAgo(snapshot)}`, ...STATUS_LOOK.done };
     case "failed":
-      return {
-        label: `Failed${endedAgo(snapshot)}`,
-        colorClass: "text-red-600 dark:text-red-300/90",
-        dotClass: "bg-red-500 dark:bg-red-300/90",
-      };
+      return { label: `Failed${endedAgo(snapshot)}`, ...STATUS_LOOK.failed };
     case "unknown":
-      return { label: "Status unknown", colorClass: "text-muted-foreground", dotClass: "bg-muted-foreground/20" };
+      return { label: "Status unknown", ...STATUS_LOOK.unknown };
   }
 }
 

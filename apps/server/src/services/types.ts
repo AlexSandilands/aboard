@@ -578,6 +578,11 @@ export interface LinksService {
   readStamp(): string;
   /** The session and thread links of the tasks that are on a machine, archived ones aside, with the machine's id. */
   agentsOnMachines(): Array<{ machineId: string; link: TaskLink }>;
+  /**
+   * The session and thread links of epics that name this machine (its instance id): no machine holds an epic, so its
+   * links alone say where its agents run. An archived epic's only while the last word on it is that an agent works.
+   */
+  ofEpicsOn(instanceId: string): TaskLink[];
   /** Session and thread links with no status yet, those of archived tasks too: what a bring or a restore leaves. */
   unreadAgents(): TaskLink[];
   /**

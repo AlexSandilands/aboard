@@ -339,6 +339,51 @@
   }
 }
 
+/* A card or an epic's header while an agent works on it (components/board/useAgentWorking.ts): a line round its edge, and
+   a soft glow inside that breathes. All inside the edge, as a card's content-visibility clips what is drawn past it.
+   Only the opacity of a layer that is painted once changes, so nothing repaints however many cards glow. It stands
+   still under prefers-reduced-motion. */
+.agent-glow {
+  position: relative;
+}
+
+.agent-glow::before,
+.agent-glow::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.agent-glow::before {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 60%, transparent);
+}
+
+.agent-glow::after {
+  box-shadow: inset 0 0 14px 1px color-mix(in srgb, var(--primary) 48%, transparent);
+  opacity: 0.8;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .agent-glow::after {
+    animation: agent-glow 2.8s ease-in-out infinite;
+  }
+  .agent-glow[data-off-screen]::after {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes agent-glow {
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
 /* A setting picked in settings search: a ring that fades out after the jump lands on it. */
 .settings-flash {
   animation: settings-flash 1.6s ease-out;

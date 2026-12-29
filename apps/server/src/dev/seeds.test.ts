@@ -90,6 +90,16 @@ describe("seed scenarios", () => {
     60_000,
   );
 
+  it("working has tasks with an agent at work, waiting and only open, and one on a machine that is away", () => {
+    const { tasks } = seeded("working");
+    const statuses = tasks.flatMap((t) =>
+      t.links.flatMap((l) => (l.kind === "t3_thread" || l.kind === "agent_session" ? [l.snapshot?.status] : [])),
+    );
+    expect(new Set(statuses)).toEqual(new Set(["working", "waiting", "busy", "running", "input", "done"]));
+    expect(tasks.filter((t) => t.priority)).toHaveLength(2);
+    expect(tasks.find((t) => t.hold)?.hold?.machineName).toBe("Engine");
+  });
+
   it("moving has a task moving to Laptop and one taken back, each waiting for Engine", () => {
     const { tasks } = seeded("moving");
     const moving = tasks.filter((t) => t.moving).map((t) => [t.title, t.moving?.fromName, t.hold?.machineName ?? null]);

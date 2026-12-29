@@ -4,7 +4,9 @@ import type { ReactNode } from "react";
 
 import { AttentionIcon } from "~/components/board/attention";
 import { topAttention } from "~/components/board/board.logic";
-import { THREAD_STATUS } from "~/components/board/CardLinks";
+import { StatusMark } from "~/components/sessions/SessionParts";
+import { useStatusLook } from "~/components/sessions/useStatusLook";
+import { isActiveThread } from "./links.logic";
 import { useOpenTask } from "~/components/board/boardNavigation";
 import { EpicRollupBar } from "~/components/board/EpicRollupBar";
 import { TaskSegments } from "~/components/board/TaskProgress";
@@ -115,9 +117,8 @@ const STATUS_ICON: Record<TaskSummary["status"], ReactNode> = {
 
 function ChildRow({ task, onOpen }: { task: TaskSummary; onOpen: () => void }) {
   const attention = topAttention(task.attention);
-  const threads = task.links.flatMap((l) => (l.kind === "t3_thread" && l.snapshot ? [l.snapshot] : []));
-  const thread = threads.find((t) => !t.settled && !t.archived) ?? null;
-  const threadStatus = thread ? THREAD_STATUS[thread.status] : null;
+  const threads = task.links.flatMap((l) => (l.kind === "t3_thread" && l.snapshot ? [l] : []));
+  const threadStatus = useStatusLook(threads.find((thread) => isActiveThread(thread.snapshot)));
   return (
     <OneRow
       icon={attention ? <AttentionIcon severity={attention.severity} className="size-4" /> : STATUS_ICON[task.status]}
@@ -139,7 +140,7 @@ function ChildRow({ task, onOpen }: { task: TaskSummary; onOpen: () => void }) {
       end={
         <>
           {threadStatus ? (
-            <StateWord dot={threadStatus.dot} tone="text-muted-foreground">
+            <StateWord mark={<StatusMark look={threadStatus} />} tone="text-muted-foreground">
               {threadStatus.label}
             </StateWord>
           ) : null}

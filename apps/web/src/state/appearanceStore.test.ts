@@ -10,7 +10,10 @@ afterEach(() => {
 describe("appearance persistence", () => {
   it.each(["wires", "rotate"])("validates saved banner %s on hydration", async (banner) => {
     const data = new Map([
-      [storageKey("appearance"), JSON.stringify({ state: { banner, scrollToTask: false }, version: 0 })],
+      [
+        storageKey("appearance"),
+        JSON.stringify({ state: { banner, scrollToTask: false, mergeOnCards: true }, version: 0 }),
+      ],
     ]);
     vi.stubGlobal("window", {
       localStorage: {
@@ -25,6 +28,7 @@ describe("appearance persistence", () => {
     expect(useAppearance.getState()).toMatchObject({
       banner: banner === "rotate" ? banner : DEFAULT_STAGE_BANNER,
       scrollToTask: false,
+      mergeOnCards: true,
     });
   });
 });

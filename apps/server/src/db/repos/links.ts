@@ -133,6 +133,21 @@ export function createLinksRepo(sql: Sql) {
          ORDER BY l.created_at, l.rowid`,
       );
     },
+    /**
+     * The session and thread links of epics that name the machine. An archived epic's only while its last word is not a
+     * quiet one: read once more, it isn't left saying that an agent works.
+     */
+    ofEpicsOn(instanceId: string): LinkRow[] {
+      return sql.all<LinkRow>(
+        `SELECT l.* FROM tasks t CROSS JOIN task_links l ON l.task_id = t.id
+         WHERE t.kind = 'epic' AND t.deleted_at IS NULL AND l.kind IN ('agent_session', 't3_thread')
+           AND json_extract(l.ref_json, '$.machine.id') = ?
+           AND (t.archived_at IS NULL OR json_extract(l.snapshot_json, '$.status')
+             IN ('working', 'waiting', 'input', 'approval', 'busy', 'running'))
+         ORDER BY l.created_at, l.rowid`,
+        instanceId,
+      );
+    },
     /** Session and thread links nothing was ever read of, those of archived tasks too. */
     unreadAgents(): LinkRow[] {
       return sql.all<LinkRow>(

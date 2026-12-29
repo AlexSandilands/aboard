@@ -1,6 +1,6 @@
 import type { AgentSessionSnapshot, PrSnapshot, T3ThreadSnapshot, TaskLink } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { activityLinks, cardLinks, chipsWidthRem, fittingChips, prsWithAction } from "./cardLinks.logic";
+import { activityLinks, cardLinks, cardPrAction, chipsWidthRem, fittingChips, prsWithAction } from "./cardLinks.logic";
 
 const base = { taskId: "t", label: null, syncedAt: null, createdAt: "" };
 
@@ -223,17 +223,32 @@ describe("prsWithAction", () => {
   const task = { kind: "task", archivedAt: null, status: "review", links: [ready, failing, waiting] } as const;
 
   it("keeps a PR to merge or fix, and lets go of one that offers neither", () => {
-    expect(ids(prsWithAction({ ...task, links: [...task.links, thread("t", {})] }))).toEqual(["1", "2"]);
-    expect(prsWithAction({ ...task, links: [pr("4")] })).toEqual([]);
+    expect(ids(prsWithAction({ ...task, links: [...task.links, thread("t", {})] }, true))).toEqual(["1", "2"]);
+    expect(prsWithAction({ ...task, links: [pr("4")] }, true)).toEqual([]);
   });
 
   it("offers Merge in Review only, and nothing once the task is done", () => {
-    expect(ids(prsWithAction({ ...task, links: [...task.links], status: "in_progress" }))).toEqual(["2"]);
-    expect(prsWithAction({ ...task, links: [...task.links], status: "done" })).toEqual([]);
+    expect(ids(prsWithAction({ ...task, links: [...task.links], status: "in_progress" }, true))).toEqual(["2"]);
+    expect(prsWithAction({ ...task, links: [...task.links], status: "done" }, true)).toEqual([]);
   });
 
   it("offers no fix on an epic or an archived task", () => {
-    expect(ids(prsWithAction({ ...task, links: [failing], kind: "epic" }))).toEqual([]);
-    expect(ids(prsWithAction({ ...task, links: [failing], archivedAt: "2026-01-01T00:00:00Z" }))).toEqual([]);
+    expect(ids(prsWithAction({ ...task, links: [failing], kind: "epic" }, true))).toEqual([]);
+    expect(ids(prsWithAction({ ...task, links: [failing], archivedAt: "2026-01-01T00:00:00Z" }, true))).toEqual([]);
+  });
+
+  it("offers no Merge where cards don't have it, and Fix all the same", () => {
+    expect(ids(prsWithAction({ ...task, links: [...task.links] }, false))).toEqual(["2"]);
+  });
+});
+
+describe("cardPrAction", () => {
+  it("leaves off Merge alone", () => {
+    const merge = { kind: "merge", action: "merge" } as const;
+    expect(cardPrAction({ primary: merge }, true)).toEqual(merge);
+    expect(cardPrAction({ primary: merge }, false)).toBeNull();
+    expect(cardPrAction({ primary: { kind: "merge", action: "auto" } }, false)).toBeNull();
+    const others = [{ kind: "fix" }, { kind: "sail", state: "fixing" }, { kind: "sail", state: "gave_up" }] as const;
+    for (const primary of others) expect(cardPrAction({ primary }, false)).toEqual(primary);
   });
 });

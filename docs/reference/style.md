@@ -96,11 +96,13 @@ Rules carried over (from `C:\Code\t3code\docs\internals\web-ui.md` + AGENTS.md "
   pressed again, with `aria-busy` for screen readers. `ConfirmDialog` does it by itself when `onConfirm` returns a promise: it stays open and busy
   until that is done, and open to try again when it fails.
 - **No continuously repainting animations.** Spinners use `motion-safe:visible-animate-spin`; pulses are `steps()`.
-  There are two exceptions, both deliberate product choices. One is the Sail pill (`.sail-pill` in `index.css`): a conic-gradient arc circles its border
+  There are three exceptions, all deliberate product choices. One is the Sail pill (`.sail-pill` in `index.css`): a conic-gradient arc circles its border
   and a glow breathes while a run is going, so it reads as alive. It runs only while
   a run is active, and is off under `prefers-reduced-motion`.
   The other is the map on the Cortex page: Cortex, and the light on the lines to working machines, move on one canvas.
   It draws only while the map is in sight, and stands still under `prefers-reduced-motion`.
+  The third is the glow of a card an agent works on (`.agent-glow`, [board-layout](../features/board-layout.md#the-glow-of-a-card-an-agent-works-on)). Only the opacity of its light
+  changes, so nothing repaints; it pauses off screen, and stays, still, under `prefers-reduced-motion`.
 
 ## 4. Pattern sources for our components
 

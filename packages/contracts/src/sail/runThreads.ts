@@ -24,7 +24,7 @@ const WORKING_THREAD: ReadonlySet<string> = new Set(["working"]);
  */
 export const UNSEEN_MS = 10 * 60_000;
 
-type ThreadLink = Extract<TaskLink, { kind: "t3_thread" }>;
+export type ThreadLink = Extract<TaskLink, { kind: "t3_thread" }>;
 
 /**
  * Whether the T3 thread a finished run began (or nudged) is still working on it: busy, and not settled or archived. A
@@ -201,11 +201,53 @@ export interface MachineAgents {
   machine: string;
 }
 
-type SessionLink = Extract<TaskLink, { kind: "agent_session" }>;
+export type SessionLink = Extract<TaskLink, { kind: "agent_session" }>;
 
 /** Whether a session may be the agent of a thread: one the board doesn't know the CLI of may be any. */
 const mayBeOf = (session: SessionLink, thread: ThreadLink): boolean =>
   !thread.snapshot?.harness || thread.snapshot.harness === session.ref.harness;
+
+/**
+ * The sessions left over once each thread is paired with one session at most, as many pairs as there can be. `mayBe`
+ * has each session with the threads it may be of.
+ */
+function unpaired(mayBe: ReadonlyMap<string, ReadonlySet<string>>): string[] {
+  /** The session each thread is paired with. One that could be of several makes way for one that couldn't. */
+  const paired = new Map<string, string>();
+  const pair = (session: string, tried: Set<string>): boolean => {
+    for (const thread of mayBe.get(session)!) {
+      if (tried.has(thread)) continue;
+      tried.add(thread);
+      const other = paired.get(thread);
+      if (other === undefined || pair(other, tried)) {
+        paired.set(thread, session);
+        return true;
+      }
+    }
+    return false;
+  };
+  return [...mayBe.keys()].filter((session) => !pair(session, new Set()));
+}
+
+/**
+ * Whether any of a task's sessions is an agent of its own rather than what one of `threads` runs underneath. A session
+ * in an app may be of a thread on its machine with its CLI, and each thread accounts for one session at most.
+ */
+export const hasSessionBeside = (sessions: readonly SessionLink[], threads: readonly ThreadLink[]): boolean =>
+  unpaired(
+    new Map(
+      sessions.map((session) => [
+        session.id,
+        new Set(
+          threads
+            .filter(
+              (t) => session.snapshot?.inApp && linkMachineOf(t) === linkMachineOf(session) && mayBeOf(session, t),
+            )
+            .map((t) => t.id),
+        ),
+      ]),
+    ),
+  ).length > 0;
 
 /**
  * How many agents are at work on a machine, however they run: its headless runs, and the T3 threads and CLI sessions
@@ -246,21 +288,7 @@ export function countAgents({ tasks, runs, headless, machine }: MachineAgents, n
     }
   }
 
-  /** The session each thread is paired with. One that could be of several makes way for one that couldn't. */
-  const paired = new Map<string, string>();
-  const pair = (session: string, tried: Set<string>): boolean => {
-    for (const thread of sessions.get(session)!) {
-      if (tried.has(thread)) continue;
-      tried.add(thread);
-      const other = paired.get(thread);
-      if (other === undefined || pair(other, tried)) {
-        paired.set(thread, session);
-        return true;
-      }
-    }
-    return false;
-  };
-  const alone = [...sessions.keys()].filter((session) => !pair(session, new Set())).length;
+  const alone = unpaired(sessions).length;
   // A run that has just started isn't in what the machine last said yet.
   return Math.max(headless, known.length) + [...threads].filter((url) => !ofRuns.has(url)).length + alone;
 }

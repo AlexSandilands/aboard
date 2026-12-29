@@ -103,7 +103,8 @@ attached**.
 A task can link to:
 
 - **GitHub PRs**, on github.com or GitHub Enterprise, with their live state (checks, review, conflicts)
-  and a **Merge** button once the task is in Review, through the board's [GitHub login](hosting.md#github). When
+  and a **Merge** button in the task panel once the task is in Review, through the board's [GitHub login](hosting.md#github). To
+  have it on the cards too, turn on **Merge button on cards** in Settings → General. When
   checks fail, the PR conflicts or changes are requested, **Fix in** takes the button's place (see
   [Fixing a PR](#fixing-a-pr)). Checks follow GitHub's merge box: when the base branch requires some, only those
   count, and optional ones that are still running or failing show beside the icon instead. A PR is read every
@@ -145,6 +146,13 @@ thread also stops flagging once its task is Done. To bring one back yourself, op
 and press **Restore**.
 Agents are told which ticket, T3 thread and session a task is still missing, so links tend to fill in on
 their own.
+
+## Seeing where an agent is working
+
+A card glows while an agent works on its task: in a T3 Code thread, in a Claude Code or Antigravity session, or in a run
+Sail started. A small spinner beside the session's icon marks the one at work. An epic's header glows for its own session and, while the epic is folded, for its
+tasks. A session that waits for you has a warning icon instead. A Codex session only says that it is open, so it doesn't
+make a card glow, and neither does work on a machine that is offline.
 
 ## Fixing a PR
 

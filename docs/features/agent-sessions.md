@@ -140,7 +140,7 @@ So Cortex asks each machine, once per time it connects, about the links with no 
 A session's status is read from the harnesses' own files on the computer it runs on, and stored as the link's
 snapshot. A changed snapshot reaches browsers as `task.upserted`, as PR and T3 thread state do. Cortex has no such
 files: it asks each connected machine, after each read of it, for the status of the sessions and T3 threads linked to
-the tasks that run there (`readLinksThere` in `fleet/cortex/sync.ts`, `POST /fleet/links/status`,
+the tasks that run there, and to epics by the machine each link names (`readLinksThere` in `fleet/cortex/sync.ts`, `POST /fleet/links/status`,
 `LinkStatusRequest`), and the machine reads them with the reader below (`agentSessions.statusOf`). A session or thread
 linked again on another machine loses the status read on the one before, whose late answer is dropped too
 (`forgetStatus` in `services/links.ts`): nothing may ever read it on the new one, and it would say it works for good. The poller in
@@ -158,7 +158,7 @@ polling until the server restarted.
 | `idle`        | Idle                 | it says `idle`                                               |                                                            | locked, and the summary says `IDLE`                                                   |                                                   |
 | `input`       | Waiting for input    |                                                              |                                                            | locked, and an `ask_question` step waits on the user                                  |                                                   |
 | `approval`    | Waiting for approval |                                                              |                                                            | locked, and another tool's step waits for permission                                  |                                                   |
-| `running`     | Running              | it says something else                                       | a live process holds `session-state/<id>/inuse.<pid>.lock` | a lock is held on `presence/<id>.lock`, and agy's SQLite files don't read as expected | a lock is held on `thread-writer-locks/<id>.lock` |
+| `running`     | Open                 | it says something else                                       | a live process holds `session-state/<id>/inuse.<pid>.lock` | a lock is held on `presence/<id>.lock`, and agy's SQLite files don't read as expected | a lock is held on `thread-writer-locks/<id>.lock` |
 | `not_running` | Not running          | no live file for the session                                 | no live lock, or no session folder                         | no lock held on it, or no such file                                                   | no lock held on it, or no such file               |
 | `unknown`     | Status unknown       | no `sessions` folder, or a live process's file can't be read | no `session-state` folder                                  | no `presence` folder, not Linux, or a conversation the Antigravity app keeps          | no `thread-writer-locks` folder, or not Linux     |
 | `finished`    | Finished 5m ago      | a Sail run's session whose run ended well              |                                                            |                                                                                       |                                                   |
@@ -624,12 +624,18 @@ doesn't record where the session ran, so no runner could read it.
 ### On the card and in the panel
 
 A card shows one thread or session, the one waiting for the user or else the most recently active
-([how it is picked](board-layout.md#links-on-cards)). A session is a chip with the harness's mark and a status dot; its menu (`SessionMenuItems`) has
+([how it is picked](board-layout.md#links-on-cards)). A session is a chip with the harness's mark and a status mark; its menu (`SessionMenuItems`) has
 **Open on <machine>** for a session on a machine, and **Copy resume command**, or **Copy attach command** for one in
 tmux, for every session. Fork is offered only from the running-session warning, where Cortex refuses it
 ([Opening a session](#opening-a-session)). On a task with a T3 thread, a Claude or Codex session that the
 thread runs underneath is left off, since it would show twice, and so is one whose status is unknown or stopped. The task panel lists every session by name, with its folder (secondary) and status, in the panel's
 Sessions section ([board-layout](board-layout.md#the-sessions-section)); a chip's tooltip shows the name.
+
+Threads and sessions share one set of marks and words, on cards, epic headers and in the panel (`STATUS_LOOK` in
+`sessions/statusLook.logic.ts`, drawn by `StatusMark`): a spinner while one is at work, amber while it waits for the user, and
+a grey dot with **Open** for a session only known to be running. A thread that holds for its own subagents says "Waiting on its own
+work". When the machine is offline the spinner becomes a grey dot, "Working when last seen" (`useStatusLook`). The card itself
+[glows](board-layout.md#the-glow-of-a-card-an-agent-works-on).
 
 An agy session waiting for input or approval flags its card and is listed under Needs attention, like a T3 thread
 that waits (`sessionHealth` maps the two to `waiting`), and the inbox gets a `session_waiting` notification
