@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { SyntheticEvent } from "react";
+import { linkHandlers } from "~/components/board/CardLinks";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -281,7 +282,7 @@ export function HandoffMenu({
                     type="button"
                     aria-label="Hand off to an agent"
                     className={chipClassName}
-                    {...cardHandlers}
+                    {...linkHandlers}
                     {...hoverPrefetch}
                   />
                 ) : (
