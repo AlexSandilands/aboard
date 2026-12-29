@@ -120,7 +120,8 @@ browser. So the pages offer two things of the app's own, in place of nothing or 
 - **A server that moved to this very computer** runs in its background service, at the address its sign-in was set up for and never on
   loopback. The app reads that address (`serviceCortexUrl`, from `cortex-sign-in.json`) and shows the server as one elsewhere:
   from the button, typed in, or by choosing **This computer**. The switch then leaves the service and the runner inside that
-  Cortex as they are, and the app uses that runner (`serviceHolds`).
+  Cortex as they are, and the app uses that runner (`serviceHolds`). If that server moves away again, the app doesn't follow
+  by itself, as it does from This computer: the user types the new address in.
 - **Not away from a server this computer runs in the background.** Choosing Somewhere else switches the service's Cortex off, so
   while it runs one that moved here, or one switched on beside a choice of Somewhere else, the app refuses any other address
   and says to move that server or switch it off first (`ownServerProblem`).
