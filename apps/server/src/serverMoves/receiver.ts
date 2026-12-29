@@ -163,12 +163,21 @@ export interface ReceiverDeps {
   host: BoardHost;
   /** Starts the server again on the same config, which switches to the copy first (staged.ts `applySwitch`). */
   relaunch: () => void;
+  /** A move here is cancelled: whoever started this Cortex only for it stops it. Said more than once. */
+  ended: (moveId: string) => void;
   timing?: Pick<ServerMoveTiming, "sendBackEveryMs">;
   log: Logger;
   now: () => Date;
 }
 
-export function createServerMoveReceiver({ host, relaunch, timing, log, now }: ReceiverDeps): ServerMoveReceiver {
+export function createServerMoveReceiver({
+  host,
+  relaunch,
+  ended,
+  timing,
+  log,
+  now,
+}: ReceiverDeps): ServerMoveReceiver {
   const sendBackEveryMs = timing?.sendBackEveryMs ?? SEND_BACK_EVERY_MS;
   const { store, config } = host;
   const codes = new Map<string, PendingCode>();
@@ -730,8 +739,10 @@ export function createServerMoveReceiver({ host, relaunch, timing, log, now }: R
     },
 
     cancel(move, why) {
+      if (move.state !== "cancelled") requireState(move, "allowed", "built");
+      // Once this call is answered: over a machine's connection, the answer goes out through this Cortex.
+      setTimeout(() => ended(move.id), 200).unref();
       if (move.state === "cancelled") return receiver.status(move);
-      requireState(move, "allowed", "built");
       rmSync(dir(move), { recursive: true, force: true });
       imagesOf.delete(move.id);
       logInfo(log, "server-moves", `a move from ${dataOf(move).from} was cancelled: ${why}`);
@@ -768,7 +779,9 @@ export function createServerMoveReceiver({ host, relaunch, timing, log, now }: R
       }
       if (!underWay()) {
         for (const move of store.serverMoves.all("to")) {
-          if (move.state === "cancelled") rmSync(dir(move), { recursive: true, force: true });
+          if (move.state !== "cancelled") continue;
+          rmSync(dir(move), { recursive: true, force: true });
+          ended(move.id);
         }
       }
     },

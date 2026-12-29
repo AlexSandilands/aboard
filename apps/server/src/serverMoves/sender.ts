@@ -286,26 +286,29 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
   // --- Driving it ---
 
   function fail(id: string, error: string, found: BoardMoveRefusal[] = []): void {
-    save(id, { stage: "failed", error, refusals: found, secret: undefined, state: undefined });
+    save(id, { stage: "failed", error, refusals: found, secret: undefined, state: undefined, ending: undefined });
     log.warn(`[server-moves] the move failed: ${error}`);
   }
 
-  /** Turns back on every board this move archived. */
+  /** Turns back on every board this move archived. The copy made of them is out of date from then on. */
   async function turnBackOn(id: string): Promise<void> {
     for (const boardId of dataOf(recordOf(id)).archived ?? []) await host.moving.stay(boardId);
-    save(id, { archived: [], locked: false });
+    save(id, { archived: [], locked: false, manifest: undefined });
   }
 
   /**
    * Ends a move before the switch: the boards here run again, then the new Cortex drops the copy. In that order, as what
    * is on its way to a machine goes before the call that ends it there, and the new Cortex runs nothing before a commit.
+   * One that a stop cut short ends as it began to, whatever it is ended for now.
    */
   async function abort(id: string, why: string, stage: "failed" | "cancelled"): Promise<void> {
     const move = recordOf(id);
     const data = dataOf(move);
+    const ending = data.ending ?? { why, stage, locked: isLocked(data) };
+    save(id, { ending });
     await turnBackOn(id);
     if (data.remoteId || data.targetKind === "machine") {
-      const cancelThere = () => json(move, "POST", remotePath(move, "/cancel"), { json: { why } });
+      const cancelThere = () => json(move, "POST", remotePath(move, "/cancel"), { json: { why: ending.why } });
       await cancelThere()
         .catch(async (error: unknown) => {
           // Its runner started again meanwhile, without the new Cortex: what came there goes only once that runs.
@@ -321,8 +324,9 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       );
     }
     rmSync(serverMoveDir(config.homeDir, id), { recursive: true, force: true });
-    if (stage === "cancelled") save(id, { stage, error: null, refusals: [] });
-    else fail(id, `${why}. ${isLocked(data) ? "The server runs here again, as it was." : "Nothing changed here."}`);
+    if (ending.stage === "cancelled") save(id, { stage: "cancelled", error: null, refusals: [], ending: undefined });
+    else
+      fail(id, `${ending.why}. ${ending.locked ? "The server runs here again, as it was." : "Nothing changed here."}`);
   }
 
   function stopIfAborting(id: string): void {
@@ -554,6 +558,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     let move = recordOf(id);
     let data = dataOf(move);
     if (isServerMoveOver(data.stage) || data.stage === "allowing" || data.stage === "verifying") return;
+    if (data.ending) return abort(id, data.ending.why, data.ending.stage);
     if (data.aborting && !data.commitSent) return abort(id, data.aborting, "cancelled");
     if (data.stage === "rolling-back") return rollBack(id);
     // Until the owner tries again (`retry`), cancels, or it has waited too long (`sweep`).
@@ -662,12 +667,15 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     }
   }
 
+  /** On hold until the owner says: one that is being ended isn't, though its stage still says so. */
+  const isHeld = (data: SenderData) => data.stage === "on-hold" && !data.aborting && !data.ending;
+
   /** Keeps what a move on hold sent on the new Cortex, or ends the move when that let go of it, or after a day. */
   async function keepHeld(id: string): Promise<void> {
     const { heldAt } = dataOf(recordOf(id));
     let why: string | null = null;
     // Unless the owner tries again or cancels meanwhile: that goes on.
-    const stillHeld = () => !closed && !driving.has(id) && dataOf(recordOf(id)).stage === "on-hold";
+    const stillHeld = () => !closed && !driving.has(id) && isHeld(dataOf(recordOf(id)));
     if (Date.parse(heldAt!) + SERVER_MOVE_HOLD_MS <= now().getTime()) {
       why = "Something was still at work here after a day on hold";
     } else {
@@ -1365,10 +1373,11 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
 
     resume() {
       for (const move of store.serverMoves.all("from")) {
-        const stage = dataOf(move).stage;
+        const data = dataOf(move);
+        const { stage } = data;
         // A move that ended keeps no copy to send: one a stop left behind goes now, or at a sweep.
         if (isServerMoveOver(stage)) dropCopy(move.id);
-        if (isServerMoveOver(stage) || ["allowing", "verifying", "on-hold"].includes(stage)) continue;
+        if (isServerMoveOver(stage) || ["allowing", "verifying"].includes(stage) || isHeld(data)) continue;
         void drive(move.id);
       }
     },
@@ -1377,7 +1386,9 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
 
     async sweep() {
       for (const move of store.serverMoves.all("from")) if (isServerMoveOver(dataOf(move).stage)) dropCopy(move.id);
-      for (const move of store.serverMoves.all("from")) if (dataOf(move).stage === "on-hold") await keepHeld(move.id);
+      for (const move of store.serverMoves.all("from")) {
+        if (dataOf(move).stage === "on-hold") await (isHeld(dataOf(move)) ? keepHeld(move.id) : drive(move.id));
+      }
       const done = movedAway();
       if (!done) return;
       const data = dataOf(done);

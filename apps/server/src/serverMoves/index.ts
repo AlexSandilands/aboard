@@ -10,6 +10,8 @@ import { createServerMoveSender, type ServerMoveSender, type ServerMoveTiming } 
 export interface ServerMoveHooks {
   /** Starts the Cortex again on the same data dir, which switches to the copy first (staged.ts `applySwitch`). */
   relaunch(): void;
+  /** A move here was cancelled: a machine's runner stops the Cortex it started only for that move. */
+  ended(moveId: string): void;
   /** Stops this Cortex for good: the server is at `url` now. */
   stopHere(url: string): void;
   /**
@@ -67,12 +69,14 @@ export function createServerMoves(
   const hooks: ServerMoveHooks = {
     relaunch: () =>
       log.warn("[server-moves] the copy is in place: start this Cortex again to switch to it, as nothing here can"),
+    ended: () => undefined,
     stopHere: () => undefined,
     stopsAfterMove: false,
   };
   const receiver = createServerMoveReceiver({
     host,
     relaunch: () => hooks.relaunch(),
+    ended: (moveId) => hooks.ended(moveId),
     log,
     now,
     ...(deps.timing ? { timing: deps.timing } : {}),

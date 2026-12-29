@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
   BRAND,
   brandEnv,
@@ -137,6 +137,7 @@ describe("the images of a server move", () => {
     const revoke = await atOld.request(`${DEVICES_PATH}/${lost.device.id}`, { method: "DELETE", json: {} });
     expect(revoke.ok).toBe(true);
 
+    const names = ctx.services.attachments.forTask(task.id).map((a) => basename(a.path));
     held.release();
     expect(await until(atOld, "verifying")).toMatchObject({ readOnly: true, progress: null });
     await fresh.restarted();
@@ -149,12 +150,7 @@ describe("the images of a server move", () => {
     expect(there.attachments.read(added.id).bytes.equals(added.bytes)).toBe(true);
     expect(there.attachments.read(changed.id).bytes.equals(now)).toBe(true);
     const folder = join(fresh.now().host.moving.attachmentsDirOf(fresh.now().host.defaultId()), task.id);
-    expect(readdirSync(folder).toSorted()).toEqual(
-      ctx.services.attachments
-        .forTask(task.id)
-        .map((a) => a.path.slice(a.path.lastIndexOf("/") + 1))
-        .toSorted(),
-    );
+    expect(readdirSync(folder).toSorted()).toEqual(names.toSorted());
     // Once the boards were read-only: the new and the changed image, the databases and the boards' ids alone.
     const listed = old.now().host.store.serverMoves.all("from")[0]!.data as { manifest: { files: unknown[] } };
     expect(sent.files).toBeLessThan(listed.manifest.files.length);
@@ -297,13 +293,69 @@ describe("the images of a server move", () => {
     expect(received(fresh.now()).state).toBe("cancelled");
   }, 45_000);
 
+  it("aren't followed by an old copy when a move that failed is cut short as it ends", async () => {
+    let held = true;
+    let telling = () => {};
+    const told = new Promise<void>((resolve) => (telling = resolve));
+    const after: string[] = [];
+    const { moveFetch } = line((url) => {
+      if (url.endsWith("/build")) return Response.json({ error: { message: "No room for the copy" } }, { status: 409 });
+      if (!held) after.push(new URL(url).pathname.split("/").at(-1)!);
+      if (!url.endsWith("/cancel") || !held) return;
+      telling();
+      return new Promise<Response>(() => {});
+    });
+    const { old, fresh, task, atOld, start } = await pair({ moveFetch });
+    const move = await start();
+    await told;
+    // The boards run again while the new host is told, and what is done in them is only here.
+    expect(states(old.now())).toEqual(["open", "open"]);
+    old.now().server.ctx.services.tasks.update(task.id, { title: "Changed after it failed" }, "owner");
+
+    held = false;
+    await old.restart();
+    const failed = await until(atOld, "failed");
+    expect(failed).toMatchObject({ id: move.id, readOnly: false });
+    expect(failed.error).toBe("No room for the copy. The server runs here again, as it was.");
+    expect(after).toEqual(["cancel"]);
+    expect(states(old.now())).toEqual(["open", "open"]);
+    expect(contextOf(old.now()).services.tasks.detail(task.id).title).toBe("Changed after it failed");
+    expect(received(fresh.now()).state).toBe("cancelled");
+  }, 45_000);
+
+  it("are dropped after a restart that cut short a cancel on hold", async () => {
+    let held = true;
+    let telling = () => {};
+    const told = new Promise<void>((resolve) => (telling = resolve));
+    const { moveFetch } = line((url) => {
+      if (!url.endsWith("/cancel") || !held) return;
+      telling();
+      return new Promise<Response>(() => {});
+    });
+    const { old, fresh, task, atOld, start } = await pair({ moveFetch });
+    work(old.now().server.ctx, task.id);
+    const move = await start();
+    await until(atOld, "on-hold");
+    // Never answered, as the server stops first.
+    void act(atOld, move, "cancel").catch(() => undefined);
+    await told;
+    held = false;
+    await old.restart();
+    expect(await until(atOld, "cancelled")).toMatchObject({ id: move.id, readOnly: false, error: null });
+    expect(received(fresh.now()).state).toBe("cancelled");
+    expect(existsSync(received(fresh.now()).folder)).toBe(false);
+  }, 45_000);
+
   it("are dropped when the owner cancels on hold", async () => {
     const { old, fresh, task, atOld, start } = await pair();
     work(old.now().server.ctx, task.id);
     const move = await start();
     await until(atOld, "on-hold");
+    const ended = vi.fn<(moveId: string) => void>();
+    fresh.now().server.onServerMove({ ended });
     expect((await act(atOld, move, "cancel")).stage).toBe("cancelled");
     expect(received(fresh.now()).state).toBe("cancelled");
+    await vi.waitFor(() => expect(ended).toHaveBeenCalled());
     expect(existsSync(received(fresh.now()).folder)).toBe(false);
   }, 45_000);
 
@@ -335,9 +387,14 @@ describe("the images of a server move", () => {
     work(old.now().server.ctx, task.id);
     await start();
     await until(atOld, "on-hold");
+    const ended = vi.fn<(moveId: string) => void>();
+    fresh.now().server.onServerMove({ ended });
     clock += 90 * 60_000;
     fresh.now().host.serverMoves!.receiver.sweep();
     expect(received(fresh.now()).state).toBe("cancelled");
+    // A machine's runner stops the Cortex it started for the move then, though the old one never says so.
+    const [there] = fresh.now().host.store.serverMoves.all("to");
+    await vi.waitFor(() => expect(ended).toHaveBeenCalledWith(there!.id));
     expect(existsSync(received(fresh.now()).folder)).toBe(false);
     await old.now().host.serverMoves!.sender.sweep();
     expect((await until(atOld, "failed")).error).toContain("Nothing came from the old Cortex for too long");

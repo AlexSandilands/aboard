@@ -136,6 +136,10 @@ carries on:
 | `failed`      | Before the switch: the old boards are on, again or still, and nothing was re-pointed                                           |
 | `waiting`     | The new host can't be reached: asked again, less often each time                                                               |
 
+A move that ends before the switch, failed or cancelled, records how it ends (`ending` in `journal.ts`) before the first
+board runs again, then tells the new host (`abort` in `sender.ts`). A restart in between, on hold too, carries on ending
+it: the boards may have changed since, so the copy made of them is never sent.
+
 The new host (`serverMoves/receiver.ts`) keeps its own row: `allowed`, `built`, `switching`, `arrived` (running on the
 copy, read-only until confirmed), `on`, `rolled-back`, `cancelled`. A move copies while the old Cortex keeps sending: the
 owner's allow gives it an hour, each list, part, secrets or word that it still waits moves the deadline to half an hour on,
@@ -151,8 +155,12 @@ it over the runner's connection, with the move key in `x-server-move-key` as the
 chosen sign-in is kept in `cortex-sign-in.json` in the runner's data dir (private), which the service's Cortex reads at
 every start. When the runner starts again before the switch, an update say, the old Cortex has it start the new Cortex
 again (`reach` in `sender.ts`), which goes on with what came so far. The request then has no provider's secrets, which the
-old Cortex no longer has: the runner takes them from that file. At the switch the runner closes that Cortex and the service runs its own Cortex on the copy, with the runner
-inside it.
+old Cortex no longer has: the runner takes them from that file. At the switch the runner closes that Cortex and the service
+runs its own Cortex on the copy, with the runner inside it.
+
+A move that ends before the switch stops that Cortex: the old one asks for it (`DELETE`), and when it can't reach the
+machine, the new Cortex says so itself once the move is cancelled there or ran out of time (`ended` in `ServerMoveHooks`).
+The same server's next move to that machine doesn't wait for that: it takes the place of the one before.
 
 ### Re-pointing
 

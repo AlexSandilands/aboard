@@ -65,6 +65,11 @@ export interface SenderData {
   keptUntil?: string | null;
   /** Why the move is to be ended, once the new Cortex can be told. */
   aborting?: string;
+  /**
+   * How it is being ended, kept from before the first board runs again: the boards change from then on, so a start
+   * again carries on ending it and never sends the copy made before. `locked`: whether they were all read-only for it.
+   */
+  ending?: { why: string; stage: "failed" | "cancelled"; locked: boolean };
   dismissed?: boolean;
 }
 

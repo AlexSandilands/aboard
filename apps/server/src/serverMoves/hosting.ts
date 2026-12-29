@@ -170,8 +170,14 @@ const withKeptSecrets = (signIn: ServerMoveSignIn, kept: StoredSignIn | null): S
 export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
   const { log } = deps;
   /** `before`: the sign-in the data here had before the move, put back if it ends before the switch. */
-  let hosted: { moveId: string; server: RunningServer; before: StoredSignIn | null } | null = null;
-  let starting: Promise<void> | null = null;
+  let hosted: { moveId: string; from: string; server: RunningServer; before: StoredSignIn | null } | null = null;
+  /** Its starts and stops, one after the other: a start finds the port and the data of the one before free. */
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const mine = last.then(work, work);
+    last = mine.catch(() => undefined);
+    return mine;
+  };
 
   const receiverOf = (server: RunningServer) => {
     const moves = (server.boards as BoardHost | null)?.serverMoves;
@@ -220,9 +226,23 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
     }
     const started = server;
     // A Move back goes onto the data here as it signed in before; a move of another server brought nothing to keep.
-    hosted = { moveId: request.moveId, server: started, before: request.backFrom ? kept : null };
+    hosted = {
+      moveId: request.moveId,
+      from: request.from,
+      server: started,
+      before: request.backFrom ? kept : null,
+    };
     started.onServerMove({
       stopsAfterMove: false,
+      // The old Cortex asks for this too, unless it can't reach this machine then.
+      ended: (moveId) => {
+        if (moveId !== request.moveId) return;
+        void inTurn(async () => {
+          if (hosted?.server === started) await stopHosted();
+        }).catch((error: unknown) =>
+          log.warn(`[server-moves] couldn't stop the Cortex of a move that ended: ${messageOf(error)}`),
+        );
+      },
       relaunch: () => {
         void (async () => {
           await started.close();
@@ -236,6 +256,16 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
       },
     });
     logInfo(log, "server-moves", `started a Cortex on ${started.url} for the move of the server at ${request.from}`);
+  }
+
+  async function stopHosted(): Promise<void> {
+    const current = hosted;
+    if (!current) return;
+    hosted = null;
+    await current.server.close();
+    if (current.before) writeSignInFile(deps.runnerHome, current.before);
+    else removeSignInFile(deps.runnerHome);
+    logInfo(log, "server-moves", "the move here ended before the switch: its Cortex is stopped");
   }
 
   return {
@@ -275,24 +305,16 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
       };
     },
 
-    async start(request) {
-      if (hosted?.moveId === request.moveId) return;
-      if (hosted) throw new AppError("CONFLICT", "Another server is moving here");
-      starting ??= startHere(request).finally(() => {
-        starting = null;
-      });
-      return starting;
-    },
+    start: (request) =>
+      inTurn(async () => {
+        if (hosted?.moveId === request.moveId) return;
+        if (hosted && hosted.from !== request.from) throw new AppError("CONFLICT", "Another server is moving here");
+        // A server makes one move at a time: its earlier one ended while this machine couldn't be told.
+        await stopHosted();
+        await startHere(request);
+      }),
 
-    async stop() {
-      const current = hosted;
-      if (!current) return;
-      hosted = null;
-      await current.server.close();
-      if (current.before) writeSignInFile(deps.runnerHome, current.before);
-      else removeSignInFile(deps.runnerHome);
-      logInfo(log, "server-moves", "the move here ended before the switch: its Cortex is stopped");
-    },
+    stop: () => inTurn(stopHosted),
 
     async relay(request, path) {
       // The move API only: the call goes past the Cortex's guard, and only the move's key may open what it reaches.
@@ -377,10 +399,11 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
       logInfo(log, "server-moves", `deleted the copy the server left here when it moved away`);
     },
 
-    async close() {
-      const current = hosted;
-      hosted = null;
-      await current?.server.close();
-    },
+    close: () =>
+      inTurn(async () => {
+        const current = hosted;
+        hosted = null;
+        await current?.server.close();
+      }),
   };
 }
