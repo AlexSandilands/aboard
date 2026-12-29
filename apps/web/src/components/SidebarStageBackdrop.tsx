@@ -25,6 +25,7 @@ const STAGE_ART: Record<StageBannerId, ComponentType | null> = {
 
 /**
  * Header art for the sidebar. Static; no animation. Shows the user's banner unless one is passed.
+ * It runs 44px past the top bar, to fade out behind the search field: the desktop app's bar is shorter.
  * Put `stage-ink` on the container and colour text with `--stage-ink` so it stays legible.
  */
 export function SidebarStageBackdrop({ banner }: { banner?: StageBannerId }) {
@@ -34,7 +35,7 @@ export function SidebarStageBackdrop({ banner }: { banner?: StageBannerId }) {
   return (
     <div
       aria-hidden
-      className="sidebar-stage-backdrop pointer-events-none absolute inset-x-0 top-0 z-0 h-20 select-none overflow-hidden"
+      className="sidebar-stage-backdrop pointer-events-none absolute inset-x-0 top-0 z-0 h-[calc(var(--workspace-topbar-height)+44px)] select-none overflow-hidden"
     >
       <Art />
     </div>
