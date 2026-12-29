@@ -163,7 +163,7 @@ export const TaskRow = memo(function TaskRow({
             <Highlighted text={task.title} search={search} />
             {picked ? <span className="sr-only"> (picked)</span> : null}
           </button>
-          <DescriptionExcerpt taskId={task.id} className="max-w-fit min-w-24 flex-1 truncate" />
+          <DescriptionExcerpt short taskId={task.id} className="max-w-fit min-w-24 flex-1 truncate" />
           <PriorityStar task={task} />
           {task.manual ? (
             <Badge

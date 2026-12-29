@@ -5,7 +5,7 @@ import { StatusMark } from "~/components/list/StatusMark";
 import { TASK_STATUSES } from "@repo/contracts";
 import { cn } from "~/lib/utils";
 import { optionId, SUGGESTIONS_ID } from "./FilterInput";
-import { FilterNote, MistakeNotes, NoteAction } from "./FilterNotes";
+import { FilterNote, MistakeNotes, NoteAction, WhyNot } from "./FilterNotes";
 import type { Suggestion, Suggestions } from "./filterSuggest.logic";
 import { termText } from "./filterTerms.logic";
 import type { FilterField } from "./useFilterField";
@@ -27,7 +27,7 @@ export function FilterSuggestions({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-1.5">
       <MistakeNotes field={field} className="mb-1" />
-      {note?.kind === "no-value" ? (
+      {note?.kind === "wrong-value" ? (
         <FilterNote
           actions={
             note.use ? (
@@ -35,7 +35,7 @@ export function FilterSuggestions({
             ) : null
           }
         >
-          There is no {note.key} <b>“{note.value}”</b>.
+          <WhyNot filter={note} wrong={note.wrong} />
         </FilterNote>
       ) : note ? (
         <FilterNote

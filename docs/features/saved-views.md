@@ -50,7 +50,7 @@ the open task (`?task=`) and the project scope.
 at the task itself, never at its epic: unlike text, attention, PR and labels (which also match a task through its
 epic, so a matching epic shows all its children), a status filter must not let an epic's derived status stand in for
 its children. An epic with no matching children shows only when it passes the same filters itself, so a filter leaves
-no empty bands behind. Lanes with no match are dropped, as for any filter.
+no empty bands behind; one whose tasks are all left out (`not`) goes with them. Lanes with no match are dropped, as for any filter.
 
 Within one filter, choices are "any of" (`status=review,done` is Review or Done); different filters are "all of", and so are
 the words of the text (`"in quotes"` is one). What is left out goes by the task itself.
@@ -63,13 +63,13 @@ an × that resets them, no name and no chips: the tooltip lists them as typed. T
 leaves it.
 
 A click, or `/` (`filter.open`), grows the button into a field over the empty part of the bar, or over the whole bar where
-that is narrow (beside an open task), with a panel under it. Every filter is a chip in it, the project scope among them. ×,
+that is narrow (beside an open task), with a panel under it. Under the task window `/` does nothing. Every filter is a chip in it, the project scope among them. ×,
 Escape, Enter with nothing typed, and a press or a focus outside close it, and it shrinks back into the button. Without
 motion it is just there (`prefersReducedMotion`). The panel is an element of the top bar and not a portal: focus moves
 between field and panel all the time, and `data-slot="filter-popup"` is what keeps the board's own shortcuts away.
 
 - **The panel** (`FilterPanel`): kinds of filter and the saved views at the left, the choices of one kind at the right, each
-  with how many tasks have it in the project scope. Labels go by use, those chosen when the panel opened first, with **Any of** and
+  with how many tasks have it in the project scope. Labels no task there has are left out; the rest go by use, those chosen when the panel opened first, with **Any of** and
   **Without**. Under them the number of tasks left, **Reset** and **Save view…**, which asks for the name in its place.
 - **While a word is typed** suggestions take the panel's place (`suggest`, `filterSuggest.logic.ts`): searching for it, the
   filters it could start, or the values after a `key:`. Enter and Tab take the marked one; Tab leaves a plain word alone.
@@ -87,9 +87,10 @@ There is no AND, OR, bracket or ORDER BY.
 
 A finished filter leaves the text and becomes a **term**, one chip. Terms are only another way to write the URL's params (`filterTerms`,
 `filtersOf`), so what is typed, picked or in a view is the same. A new term joins the one about the same thing and wins from
-its opposite; an epic and each date have one value. `is:active` looks at every project, so choosing a project ends it.
+its opposite; an epic and each date have one value, and two in one filter (`epic:#1,#2`) is a mistake. `is:active` looks at every project, so choosing a project ends it.
 
-**Nothing typed is dropped.** What names something the board doesn't have (`status:reviw`, a label that is gone) filters nothing. It
+**Nothing typed is dropped.** What names something the board doesn't have (`status:reviw`, a label that is gone) filters nothing, with
+all of its values, also when the last of them was picked from the suggestions. It
 stays in `q` as it was typed, is amber in the field, and a note offers the nearest value there is (`mistakeFix`); closed, the
 note is a strip under the top bar. A key there is no filter for (`owner:alex`) is searched for as words, and the empty result says so.
 
@@ -98,7 +99,8 @@ note is a strip under the top bar. A key there is no filter for (`owner:alex`) i
 The board's page has no descriptions (`TaskSummary`), and they would make its snapshot much larger. So the page shows its
 own matches at once and, 250 ms after the last key, asks `GET /api/tasks/search?q=&includeArchived=` for the tasks that match only
 with their description (`searchDescriptions`): each word is on the card or in the description, and at least one in the
-description alone. A single letter isn't worth asking for (`searchedInDescriptions`). The answer is ids with the
+description alone. A single letter isn't worth asking for (`searchedInDescriptions`), and each word is sent in quotes, so `"status:done"` stays
+one. Offline the question fails at once and only the page's own matches show. The answer is ids with the
 text around the word, which the card and the row show so it is clear why they are there (`DescriptionExcerpt`). "Looking in
 descriptions too…" shows over the tasks when it takes longer than a moment. A changed task asks again
 ([live sync](live-sync.md)). An epic found by its description doesn't bring its tasks along.

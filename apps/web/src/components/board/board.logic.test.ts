@@ -727,6 +727,24 @@ describe("buildLanes: task filters", () => {
     ]);
   });
 
+  it("leaves no empty band for an epic whose tasks are all left out", () => {
+    const parent = { id: "e", number: 1, title: "e" };
+    const child = task("a", {
+      parent,
+      labels: ["docs"],
+      blocked: true,
+      suggestedModel: { tier: "deep", reason: null },
+      progress: { done: 0, total: 2 },
+    });
+    const tasks = [task("e", { kind: "epic" }), child];
+    const lanes = (not: string, search = "") =>
+      buildLanes(board(tasks), { ...noFilters, search, taskFilters: readFilters({ not }) });
+    for (const not of ["tier:deep", "is:blocked", "has:plan", "label:docs", "status:backlog"])
+      expect([not, lanes(not)]).toEqual([not, []]);
+    expect(lanes("tier:deep", "e")).toEqual([]);
+    expect(lanes("tier:light")[0]!.bands.map((b) => b.id)).toEqual(["e"]);
+  });
+
   it("filters to tasks that need approval, and leaves no epic band without one", () => {
     const origin = { kind: "client", id: "d1", name: "laptop", cameFrom: null } as const;
     const approved = { how: "start", by: null, at: "2026-01-01T00:00:00.000Z", trust: null } as const;

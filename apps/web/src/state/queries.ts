@@ -371,7 +371,8 @@ export function useArchivedTasks(enabled: boolean) {
 
 /**
  * What a search finds by description, which the board's page doesn't have. `text` is the search with its typing paused.
- * An answer that never comes only leaves these out, so nothing is said about it.
+ * An answer that never comes only leaves these out, so nothing is said about it. Offline it has to fail at once for that,
+ * and not wait for a network, which the server on this computer doesn't need either.
  */
 export function useDescriptionHits(text: string, archived: boolean) {
   return useQuery({
@@ -382,6 +383,8 @@ export function useDescriptionHits(text: string, archived: boolean) {
       return new Map(hits.map((hit) => [hit.id, hit.excerpt]));
     },
     enabled: text !== "",
+    networkMode: "always",
+    refetchOnReconnect: true,
     staleTime: 30_000,
     gcTime: 60_000,
     retry: false,

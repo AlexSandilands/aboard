@@ -11,6 +11,7 @@ import {
   flattenGroups,
   isFolded,
   isNarrowed,
+  laneTaskCount,
   listGroups,
   listRevealStep,
   needAction,
@@ -128,6 +129,24 @@ describe("listGroups", () => {
     ];
     expect(ids(groupsOf(tasks).backlog)).toEqual(["p1", "p2", "q1"]);
     expect(ids(groupsOf(tasks, { backlog: "updated" }).backlog)).toEqual(["p2", "q1", "p1"]);
+  });
+});
+
+describe("laneTaskCount", () => {
+  it("counts loose tasks, those in bands and those of finished epics, but no epics", () => {
+    const parent = (id: string) => ({ id, number: 1, title: id }) as TaskSummary["parent"];
+    const tasks = [
+      task("loose"),
+      task("open", { kind: "epic" }),
+      task("a", { parent: parent("open"), status: "review" }),
+      task("b", { parent: parent("open") }),
+      task("finished", { kind: "epic", status: "done" }),
+      task("c", { parent: parent("finished"), status: "done" }),
+      task("empty", { kind: "epic", projectId: "q" }),
+    ];
+    expect(laneTaskCount(buildLanes(board(tasks), noFilters))).toBe(4);
+    expect(laneTaskCount(buildLanes(board([task("empty", { kind: "epic" })]), noFilters))).toBe(0);
+    expect(laneTaskCount([])).toBe(0);
   });
 });
 

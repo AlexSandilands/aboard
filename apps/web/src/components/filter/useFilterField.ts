@@ -39,6 +39,8 @@ export interface FilterField {
   pick: (term: FilterTerm) => void;
   /** Puts text in the place of the word being typed, to type on after it. */
   typeInstead: (text: string) => void;
+  /** Puts a filter written as text in the place of the word being typed, and finishes it. */
+  finishWith: (text: string) => void;
   toggle: (key: FilterKey, value: string, not?: boolean) => void;
   remove: (term: FilterTerm) => void;
   removeMistake: (mistake: Mistake, instead?: FilterTerm) => void;
@@ -126,6 +128,7 @@ export function useFilterField(): FilterField {
     type: (value) => take(value, false),
     pick: (term) => write(beforeWord().trimStart(), { update: addAll([term]) }),
     typeInstead: (value) => write(beforeWord() + value),
+    finishWith: (value) => take(`${beforeWord()}${value} `, false),
     toggle: (key, value, not) => write(draft, { update: (now) => toggleValue(now, key, value, not) }),
     remove: (term) => write(draft, { update: (now) => now.filter((other) => termId(other) !== termId(term)) }),
     removeMistake: (mistake, instead) =>

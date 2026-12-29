@@ -44,8 +44,10 @@ export function useSuggesting(
     choose: (option) => {
       setAt(0);
       setTyping(option.kind === "key");
-      if (option.kind === "term") field.pick(option.term);
-      else if (option.kind === "key") field.typeInstead(option.text);
+      if (option.kind === "term") {
+        if (option.typed === null) field.pick(option.term);
+        else field.finishWith(option.typed);
+      } else if (option.kind === "key") field.typeInstead(option.text);
       else onClose();
     },
     step: (by) => setAt((now) => Math.min(Math.max(now + by, 0), options.length - 1)),

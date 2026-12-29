@@ -191,7 +191,7 @@ export const PhoneRow = memo(function PhoneRow({ task, showProject, showStatus, 
             <Highlighted text={task.title} search={search} />
             {picked ? <span className="sr-only"> (picked)</span> : null}
           </button>
-          <DescriptionExcerpt taskId={task.id} className="truncate text-[13px]" />
+          <DescriptionExcerpt short taskId={task.id} className="truncate text-[13px]" />
           <div className="flex h-5 min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
             {showStatus ? <Status task={task} /> : null}
             <MachineNumber task={task} placement={placementOf(task, project, machines)} />

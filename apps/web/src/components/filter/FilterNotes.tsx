@@ -1,7 +1,16 @@
 import { TriangleAlertIcon } from "lucide-react";
+import type { FilterKey } from "@repo/contracts";
 import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
-import { mistakeFix, termText, typedValues, type FilterNames, type Mistake } from "./filterTerms.logic";
+import {
+  isDateKey,
+  mistakeFix,
+  termText,
+  typedValues,
+  type FilterNames,
+  type Mistake,
+  type WrongValue,
+} from "./filterTerms.logic";
 import type { FilterField } from "./useFilterField";
 
 /** A line about something typed that isn't as it was meant, with what puts it right. */
@@ -27,6 +36,57 @@ export function NoteAction({ onClick, children }: { onClick: () => void; childre
     >
       {children}
     </button>
+  );
+}
+
+const NOUNS: Partial<Record<FilterKey, string>> = {
+  status: "status",
+  label: "label",
+  epic: "epic",
+  project: "project",
+  tier: "model tier",
+};
+
+/** Why a value of a typed filter can't be applied, as a sentence. */
+export function WhyNot({ filter: { key, not }, wrong }: { filter: Pick<Mistake, "key" | "not">; wrong: WrongValue }) {
+  const { value, why } = wrong;
+  if (why === "one-value") return <>Only one {isDateKey(key) ? "time" : NOUNS[key]} can be chosen.</>;
+  if (why === "no-minus")
+    return (
+      <>
+        <b>
+          {key}:{value}
+        </b>{" "}
+        can’t be left out.
+      </>
+    );
+  if (value === "")
+    return (
+      <>
+        Nothing is after <b>{key}:</b>
+      </>
+    );
+  if (isDateKey(key))
+    return (
+      <>
+        <b>“{value}”</b> isn’t a time such as {key === "due" ? "overdue or " : ""}&lt;7d.
+      </>
+    );
+  if (NOUNS[key])
+    return (
+      <>
+        There is no {NOUNS[key]} <b>“{value}”</b>.
+      </>
+    );
+  return (
+    <>
+      There is no filter{" "}
+      <b>
+        {not ? "-" : ""}
+        {key}:{value}
+      </b>
+      .
+    </>
   );
 }
 
@@ -63,7 +123,7 @@ function MistakeNote({ mistake, field }: { mistake: Mistake; field: FilterField 
         </>
       ) : (
         <>
-          Not applied: there is no {mistake.key} <b>“{mistake.wrong}”</b>.
+          Not applied. <WhyNot filter={mistake} wrong={mistake.wrong} />
         </>
       )}
     </FilterNote>

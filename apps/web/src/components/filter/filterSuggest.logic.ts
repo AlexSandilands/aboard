@@ -2,16 +2,21 @@ import { FILTER_KEYS, readFilterToken, type FilterKey, type TaskSummary } from "
 import { HAS_CHOICES, IS_CHOICES, SAIL_CHOICES, taskHas, TIER_CHOICES } from "~/components/board/boardFilters.logic";
 import { STATUS_ORDER } from "~/components/board/board.logic";
 import {
+  DATE_VALUES,
   isApart,
   isDateKey,
   lastWord,
+  mistakeFix,
   nearest,
   readValue,
+  takesOneValue,
   typedValues,
   valueName,
   valueText,
+  wrongValue,
   type FilterNames,
   type FilterTerm,
+  type WrongValue,
 } from "./filterTerms.logic";
 
 /** The kinds of filter the panel lists, each a page of choices. */
@@ -35,9 +40,6 @@ export interface Choice {
   value: string;
   count: number | null;
 }
-
-const PAST = ["<24h", "<7d", "<30d", ">30d"];
-const AHEAD = ["overdue", "<7d", "<30d"];
 
 /** The tasks the choices are counted in: `scoped` to the chosen projects, but for the choice of project itself. */
 export interface CountedTasks {
@@ -65,9 +67,8 @@ function valuesOf(key: FilterKey, names: FilterNames): ReadonlyArray<string> {
       return names.projects.map((project) => project.id);
     case "updated":
     case "created":
-      return PAST;
     case "due":
-      return AHEAD;
+      return DATE_VALUES[key];
   }
 }
 
@@ -84,10 +85,17 @@ export function choicesOf(key: FilterKey, names: FilterNames, tasks: CountedTask
   return choices.sort((a, b) => b.count! - a.count! || (a.value < b.value ? -1 : 1));
 }
 
+/** The labels worth a row: those of tasks in the chosen projects, and `kept`, such as the ones already filtered by. */
+export const labelsInUse = (choices: ReadonlyArray<Choice>, kept: ReadonlySet<string>): Choice[] =>
+  choices.filter(({ value, count }) => count !== 0 || kept.has(value));
+
 /** Something to pick from the list under the field. */
 export type Suggestion =
-  /** Puts the filter in the place of the word being typed. */
-  | { kind: "term"; id: string; term: FilterTerm; choice: Choice; code: string; name: string }
+  /**
+   * Puts the filter in the place of the word being typed. With a value typed before it that can't be applied, `typed` is
+   * the whole filter as text: finished, it is a mistake that still has all of it.
+   */
+  | { kind: "term"; id: string; term: FilterTerm; choice: Choice; code: string; name: string; typed: string | null }
   /** Goes on typing after the key. */
   | { kind: "key"; id: string; text: string; hint: string }
   /** Leaves the words as they are, and closes the field. */
@@ -95,8 +103,8 @@ export type Suggestion =
 
 /** What the field says about the word being typed, with a button that puts it right. */
 export type TypingNote =
-  /** The key has no such value. `use` is the filter with the nearest one. */
-  | { kind: "no-value"; key: FilterKey; value: string; use: FilterTerm | null }
+  /** A value that can't be applied. `use` is the filter with the nearest one that can. */
+  | { kind: "wrong-value"; key: FilterKey; not: boolean; wrong: WrongValue; use: FilterTerm | null }
   /** Not a key: the word is searched for. `use` is the nearest key. */
   | { kind: "no-key"; key: string; use: string | null };
 
@@ -143,7 +151,7 @@ export function suggest(text: string, names: FilterNames, tasks: CountedTasks): 
   const word = lastWord(text);
   if (!word) return NONE;
   const typed = readFilterToken(word);
-  if (typed) return suggestValues(typed, names, tasks);
+  if (typed) return suggestValues(word, typed, names, tasks);
 
   const not = word.startsWith("-");
   const start = word.replace(/^-/, "").toLowerCase();
@@ -160,7 +168,7 @@ export function suggest(text: string, names: FilterNames, tasks: CountedTasks): 
       );
   const options = [
     ...keys.map((key) => keyOption(key, not)),
-    ...values.slice(0, SHOWN_WITH_WORDS).map((choice) => termOption(choice, not, [], names)),
+    ...values.slice(0, SHOWN_WITH_WORDS).map((choice) => termOption(choice, not, NOTHING_BEFORE, names)),
   ];
   const search: Suggestion = { kind: "search", id: "search", words: text.trim() };
   return {
@@ -182,30 +190,60 @@ const wordStarts = (name: string, start: string): boolean =>
     .split(/\s+/)
     .some((part) => part.startsWith(start));
 
-function termOption(choice: Choice, not: boolean, had: ReadonlyArray<string>, names: FilterNames): Suggestion {
+/** The values before the last comma. */
+interface Before {
+  /** As typed. */
+  typed: ReadonlyArray<string>;
+  /** What those mean that can be applied. */
+  known: ReadonlyArray<string>;
+}
+const NOTHING_BEFORE: Before = { typed: [], known: [] };
+
+const quoted = (value: string): string => (/\s/.test(value) ? `"${value}"` : value);
+
+function termOption(choice: Choice, not: boolean, before: Before, names: FilterNames): Suggestion {
   const { key, value } = choice;
   const text = valueText(key, value, names);
   const name = valueName(key, value, names);
   return {
     kind: "term",
     id: `term-${key}-${value}`,
-    term: { key, values: [...had, value], not },
+    term: { key, values: [...before.known, value], not },
     choice,
     code: `${not ? "-" : ""}${key}:${text}`,
     name: name === text ? "" : name,
+    typed:
+      before.known.length === before.typed.length
+        ? null
+        : `${not ? "-" : ""}${key}:${[...before.typed, text].map(quoted).join(",")}`,
   };
 }
 
 /** `label:bug,u`: the values that go on from what is after the last comma, the best matches first. */
 function suggestValues(
+  token: string,
   { key, value, not }: { key: FilterKey; value: string; not: boolean },
   names: FilterNames,
   tasks: CountedTasks,
 ): Suggestions {
-  const raw = value.replaceAll('"', "").toLowerCase();
-  const part = raw.slice(raw.lastIndexOf(",") + 1).trim();
-  const before = raw.includes(",") ? typedValues(raw.slice(0, raw.lastIndexOf(","))) : [];
-  const had = before.flatMap((typed) => readValue(key, typed, not, names) ?? []);
+  const raw = value.replaceAll('"', "");
+  const comma = raw.lastIndexOf(",");
+  const part = raw
+    .slice(comma + 1)
+    .trim()
+    .toLowerCase();
+  const typed = comma < 0 ? [] : typedValues(raw.slice(0, comma));
+  const had = typed.flatMap((one) => readValue(key, one, not, names) ?? []);
+  const wrongNote = (wrong: WrongValue): TypingNote => ({
+    kind: "wrong-value",
+    key,
+    not,
+    wrong,
+    use: mistakeFix({ token, key, not, wrong }, names),
+  });
+  const unknown = typed.find((one) => readValue(key, one, not, names) === null);
+  if (unknown === undefined && had.length > 0 && takesOneValue(key, not))
+    return { ...NONE, note: wrongNote({ value: part, why: "one-value" }) };
   const rank = (choice: Choice) => {
     const text = valueText(key, choice.value, names).replace(/^#/, "");
     const wanted = part.replace(/^#/, "");
@@ -226,30 +264,20 @@ function suggestValues(
     const own = readValue(key, part, not, names);
     if (own) found.unshift({ key, value: own, count: null });
   }
-  const near =
-    found.length === 0
-      ? nearest(
-          part,
-          valuesOf(key, names).map((v) => valueText(key, v, names)),
-        )
-      : null;
-  const use = near === null ? null : readValue(key, near, not, names);
+  const wrong = unknown ?? (found.length === 0 && part ? part : undefined);
   const heading = CATEGORIES.find((c) => (c.keys as ReadonlyArray<FilterKey>).includes(key))!.label;
   return {
-    note:
-      found.length === 0 && part
-        ? { kind: "no-value", key, value: part, use: use === null ? null : { key, not, values: [...had, use] } }
-        : null,
+    note: wrong === undefined ? null : wrongNote(wrongValue(key, wrong, not, names)),
     groups:
       found.length === 0
         ? []
         : [
             {
               heading: key === "has" ? "Has" : heading,
-              options: found.slice(0, SHOWN).map((choice) => termOption(choice, not, had, names)),
+              options: found.slice(0, SHOWN).map((choice) => termOption(choice, not, { typed, known: had }, names)),
             },
           ],
     more: Math.max(found.length - SHOWN, 0),
-    tip: isDateKey(key) ? "date" : isApart(key) || key === "epic" ? null : "several",
+    tip: isDateKey(key) ? "date" : isApart(key) || takesOneValue(key, not) ? null : "several",
   };
 }

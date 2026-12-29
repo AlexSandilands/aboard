@@ -237,9 +237,15 @@ export function buildLanes(
     (!filters.taskFilters || matchesTaskOwnFilters(task, filters.taskFilters, now));
   // An epic with no matching children shows only when it passes the filters itself. Those for tasks alone (tier, Sail,
   // blocked, priority) it never does: an epic has no tier or flag of its own, so it would pass "No tier" and "Default"
-  // and leave an empty band.
+  // and leave an empty band. For the same reason, one whose tasks are all left out goes with them.
+  const withTasks =
+    filters.taskFilters && filters.taskFilters.excluded.length > 0
+      ? new Set(tasks.flatMap((task) => (task.parent ? [task.parent.id] : [])))
+      : null;
   const epicOk = (epic: TaskSummary) =>
-    passesTaskFilters(epic) && (!filters.taskFilters || !hasTaskOnlyFilters(filters.taskFilters));
+    passesTaskFilters(epic) &&
+    (!filters.taskFilters || !hasTaskOnlyFilters(filters.taskFilters)) &&
+    !withTasks?.has(epic.id);
   const inPriorityLane = (task: TaskSummary) => filters.priorityLane === true && isInPriorityLane(task);
   const matchesBesidesWords = (task: TaskSummary) =>
     (!filters.attentionOnly || task.attention.length > 0) &&

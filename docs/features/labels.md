@@ -49,7 +49,7 @@ Both writes return all overrides. `PUT` publishes `labels.colors_changed`, which
 
 ### Filtering and search
 
-- The [filter panel](saved-views.md#the-filter-field) lists the labels on cards in scope, the most used first, with counts. Selecting
+- The [filter panel](saved-views.md#the-filter-field) lists the labels on tasks in scope and the chosen ones, the most used first, with counts. Selecting
   several shows cards with **any** of them; **Without** leaves them out instead. The selection lives in the URL as
   `?labels=a,b` and `?not=label:c`, and can be typed as `label:a,b -label:c`. Lanes with no match are hidden, as with the
   other filters.

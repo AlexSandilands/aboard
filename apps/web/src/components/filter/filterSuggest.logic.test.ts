@@ -1,6 +1,6 @@
 import type { TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { choicesOf, suggest, type Suggestion } from "./filterSuggest.logic";
+import { choicesOf, labelsInUse, suggest, type Suggestion } from "./filterSuggest.logic";
 import type { FilterNames } from "./filterTerms.logic";
 
 const task = (overrides: Partial<TaskSummary>) =>
@@ -54,6 +54,12 @@ describe("choicesOf", () => {
     expect(choicesOf("label", names, scoped)[0]!.count).toBe(1);
     expect(choicesOf("project", names, { all, scoped: [] })[0]!.count).toBe(1);
   });
+
+  it("leaves labels of other projects out of the panel, but for the chosen ones", () => {
+    const labels = choicesOf("label", names, { all, scoped: all.slice(1) });
+    expect(labelsInUse(labels, new Set()).map((c) => c.value)).toEqual(["bug"]);
+    expect(labelsInUse(labels, new Set(["docs"])).map((c) => c.value)).toEqual(["bug", "docs"]);
+  });
 });
 
 describe("suggest", () => {
@@ -72,7 +78,23 @@ describe("suggest", () => {
 
   it("keeps the values before a comma", () => {
     const [option] = suggest("label:bug,u", names, tasks).groups[0]!.options;
-    expect(option).toMatchObject({ term: { key: "label", values: ["bug", "ui"], not: false } });
+    expect(option).toMatchObject({ term: { key: "label", values: ["bug", "ui"], not: false }, typed: null });
+  });
+
+  it("keeps an unknown value before a comma too, and says there is no such thing", () => {
+    const { note, groups } = suggest("-label:Nope,bug,u", names, tasks);
+    expect(note).toMatchObject({ kind: "wrong-value", wrong: { value: "Nope", why: "unknown" }, use: null });
+    expect(groups[0]!.options[0]).toMatchObject({ typed: "-label:Nope,bug,ui" });
+    const [option] = suggest('label:"no such",u', names, tasks).groups[0]!.options;
+    expect(option).toMatchObject({ typed: 'label:"no such",ui' });
+  });
+
+  it("offers no second epic or time", () => {
+    const { note, groups } = suggest("epic:#41,", names, tasks);
+    expect(groups).toEqual([]);
+    expect(note).toMatchObject({ wrong: { why: "one-value" }, use: { values: ["e41"] } });
+    expect(suggest("updated:<7d,<", names, tasks).groups).toEqual([]);
+    expect(offered("-updated:<7d,").length).toBe(3);
   });
 
   it("takes a time of one's own", () => {
@@ -82,9 +104,10 @@ describe("suggest", () => {
 
   it("says when there is no such value or key, and what was meant", () => {
     expect(suggest("status:reviw", names, tasks).note).toEqual({
-      kind: "no-value",
+      kind: "wrong-value",
       key: "status",
-      value: "reviw",
+      not: false,
+      wrong: { value: "reviw", why: "unknown" },
       use: { key: "status", values: ["review"], not: false },
     });
     expect(suggest("lable:bug", names, tasks).note).toEqual({ kind: "no-key", key: "lable", use: "label" });

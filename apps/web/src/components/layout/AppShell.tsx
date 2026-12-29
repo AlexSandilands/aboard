@@ -164,8 +164,9 @@ function GlobalKeybindings({
         if (!palette.open) palette.openPalette();
         return;
       case "filter.open":
-        // The filters are the board's: off it, as on the social feed, there is no field to open.
-        if (pagePath() === "/") useFilterPanel.getState().setOpen(true);
+        // The filters are the board's: off it, as on the social feed, there is no field to open, and under the task window
+        // it couldn't be seen.
+        if (pagePath() === "/" && !expanded) useFilterPanel.getState().setOpen(true);
         return;
       case "idea.new":
         if (isReadOnly()) return;

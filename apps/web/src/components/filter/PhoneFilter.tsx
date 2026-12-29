@@ -1,6 +1,6 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { BookmarkIcon, FunnelIcon, SearchIcon, XIcon } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useBoardFilterParams, useBoardFilters } from "~/components/board/boardNavigation";
 import { Button } from "~/components/ui/button";
 import { DialogPortal } from "~/components/ui/dialog";
@@ -25,6 +25,8 @@ export function PhoneFilter({ inList, children }: { inList: boolean; children: (
   const field = useFilterField();
   // The keyboard takes half the screen, so it comes only when the text is what was tapped.
   const [typing, setTyping] = useState(false);
+  // Left open it would cover the board as that comes back.
+  useEffect(() => () => setOpen(false), [setOpen]);
   const count = filterCount(filters);
   const show = (withKeyboard: boolean) => {
     setTyping(withKeyboard);

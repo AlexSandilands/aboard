@@ -30,7 +30,7 @@ import { cn } from "~/lib/utils";
 import { useFilterPanel, useListView } from "~/state/ui";
 import { useSavedViews, useViewActions } from "~/state/views";
 import { MistakeNotes } from "./FilterNotes";
-import { CATEGORIES, choicesOf, type CategoryId, type Choice } from "./filterSuggest.logic";
+import { CATEGORIES, choicesOf, labelsInUse, type CategoryId, type Choice } from "./filterSuggest.logic";
 import { filterCount, isDateKey, valueName, valueState, valueText, type FilterTerm } from "./filterTerms.logic";
 import type { FilterField } from "./useFilterField";
 import { useCountedTasks } from "./useFilterNames";
@@ -260,7 +260,7 @@ function TasksAs() {
 }
 
 const NOTHING: Partial<Record<CategoryId, string>> = {
-  label: "No task has a label yet.",
+  label: "No task here has a label yet.",
   epic: "There are no epics yet.",
   project: "There are no projects yet.",
 };
@@ -276,13 +276,14 @@ function Choices({ category, field }: { category: CategoryId; field: FilterField
   // The chosen labels first, as they may be far down. Only as the page opens, so a row stays under the pointer.
   const first = useFirstChosen(category, terms);
   const choices = useMemo(() => {
-    const own = ownDates(category, terms, all);
-    if (category !== "label") return [...own, ...all];
-    return [...all.filter((c) => first.has(c.value)), ...all.filter((c) => !first.has(c.value))];
+    if (category !== "label") return [...ownDates(category, terms, all), ...all];
+    const chosen = terms.filter((term) => term.key === "label").flatMap((term) => term.values);
+    const used = labelsInUse(all, new Set([...first, ...chosen]));
+    return [...used.filter((c) => first.has(c.value)), ...used.filter((c) => !first.has(c.value))];
   }, [category, terms, all, first]);
   return (
     <>
-      {category === "label" && all.length > 0 ? (
+      {category === "label" && choices.length > 0 ? (
         <div className="flex items-center gap-2 ps-2 pb-1.5">
           <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
             Most used first<span className="max-md:hidden">. Type to find one.</span>

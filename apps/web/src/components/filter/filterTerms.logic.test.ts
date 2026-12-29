@@ -8,6 +8,7 @@ import {
   inOrderSeen,
   joinText,
   lastWord,
+  mistakeFix,
   nearest,
   projectSlugs,
   readToken,
@@ -61,7 +62,7 @@ describe("typed filters", () => {
   it("keeps a mistake as it was typed, and doesn't apply any of it", () => {
     const { terms, mistakes, text } = takeTerms("rate status:reviw label:bug,nope limit ", names);
     expect(terms).toEqual([]);
-    expect(mistakes.map(({ token, wrong }) => [token, wrong])).toEqual([
+    expect(mistakes.map(({ token, wrong }) => [token, wrong?.value])).toEqual([
       ["status:reviw", "reviw"],
       ["label:bug,nope", "nope"],
     ]);
@@ -69,8 +70,15 @@ describe("typed filters", () => {
   });
 
   it("has no minus for what the board covers", () => {
-    expect(readToken("-is:archived", names)).toHaveProperty("mistake");
+    expect(readToken("-is:archived", names)).toHaveProperty("mistake.wrong", { value: "archived", why: "no-minus" });
+    expect(readToken("-is:nope", names)).toHaveProperty("mistake.wrong", { value: "nope", why: "unknown" });
     expect(readToken("is:archived", names)).toHaveProperty("term");
+  });
+
+  it("doesn't choose for the user between two of what there can be one of", () => {
+    expect(readToken("epic:#41,#E7", names)).toHaveProperty("mistake.wrong", { value: "#E7", why: "one-value" });
+    expect(readToken("updated:<7d,<30d", names)).toHaveProperty("mistake.wrong.why", "one-value");
+    expect(chips("epic:#41,41 -epic:#41,#E7")).toEqual(["epic:#41", "-epic:#41,#E7"]);
   });
 
   it("leaves the word being typed, and finishes it when the field closes", () => {
@@ -93,9 +101,9 @@ describe("typed filters", () => {
   it("splits what the URL holds into words and mistakes", () => {
     const { words, mistakes } = splitText("rate status:reviw limit label:bug", names);
     expect(words).toBe("rate limit");
-    expect(mistakes.map(({ token, wrong }) => [token, wrong])).toEqual([
+    expect(mistakes.map(({ token, wrong }) => [token, wrong?.value])).toEqual([
       ["status:reviw", "reviw"],
-      ["label:bug", null],
+      ["label:bug", undefined],
     ]);
     expect(joinText(words, mistakes)).toBe("rate limit status:reviw label:bug");
   });
@@ -171,6 +179,35 @@ describe("terms", () => {
   it("stay in the order they came", () => {
     const terms = typed("status:done label:bug is:blocked");
     expect(write(inOrderSeen(terms, ["is:blocked", "label"]))).toBe("is:blocked label:bug status:done");
+  });
+});
+
+describe("mistakeFix", () => {
+  const fix = (token: string) => {
+    const [mistake] = splitText(token, names).mistakes;
+    const term = mistakeFix(mistake!, names);
+    return term && termText(term, names);
+  };
+  it("puts the nearest value in the place of the wrong one and keeps the others", () => {
+    expect(fix("status:reviw")).toBe("status:review");
+    expect(fix("-label:bug,dosc")).toBe("-label:bug,docs");
+    expect(fix("project:web-shp")).toBe("project:web-shop");
+    expect(fix("updated:7d")).toBe("updated:<7d");
+  });
+
+  it("is the filter itself once the board knows its values", () => {
+    expect(splitText("label:bug", names).mistakes[0]!.wrong).toBeNull();
+    expect(fix("label:bug")).toBe("label:bug");
+  });
+
+  it("has the last of two where there can be one", () => {
+    expect(fix("epic:#41,#E7")).toBe("epic:#E7");
+  });
+
+  it("offers nothing when one of the values is near nothing, or can't be left out", () => {
+    expect(fix("label:bug,nothing-like-it")).toBeNull();
+    expect(fix("-is:active")).toBeNull();
+    expect(fix("label:")).toBeNull();
   });
 });
 

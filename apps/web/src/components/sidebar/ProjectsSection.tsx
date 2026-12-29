@@ -128,7 +128,7 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
                 />
               }
             >
-              <ListFilterIcon className={cn("size-4", ticked.length > 0 && "text-primary")} />
+              <ListFilterIcon className={cn("size-4", ticked.length > 0 && "text-primary!")} />
             </ProjectScopeCombobox>
             <EditingControls hideWhenArchived>
               <SidebarHeaderIconButton

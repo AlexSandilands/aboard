@@ -146,7 +146,7 @@ export function addTerm(terms: ReadonlyArray<FilterTerm>, term: FilterTerm): Fil
   if (key === "project" && !not) terms = without(terms, "is", ["active"]);
   if (isApart(key))
     return [...without(terms, key, term.values), ...term.values.map((value) => ({ key, values: [value], not }))];
-  const one = ONE_VALUE.has(key) && !not;
+  const one = takesOneValue(key, not);
   const rest = without(terms, key, term.values).filter((t) => !(one && sameKind(t, term)));
   const values = one ? term.values.slice(-1) : term.values;
   if (!rest.some((t) => sameKind(t, term))) return [...rest, { key, values, not }];
@@ -262,14 +262,34 @@ export const typedValues = (value: string): string[] =>
     .map((part) => part.trim())
     .filter(Boolean);
 
-/** A filter that names something the board doesn't have: it stays as it was typed and filters nothing. */
+/** The value a filter can't be applied for, and why. */
+export interface WrongValue {
+  value: string;
+  why:
+    | "unknown"
+    /** There is such a thing, but it can't be left out. */
+    | "no-minus"
+    /** A task has one of these at most, and this is one more. */
+    | "one-value";
+}
+
+/** A filter that can't be applied, such as one for a label the board doesn't have: it stays as typed and filters nothing. */
 export interface Mistake {
   token: string;
   key: FilterKey;
   not: boolean;
-  /** The value there is no such thing for. Null when all of them are known by now: the label was made since. */
-  wrong: string | null;
+  /** Null when nothing is wrong with it by now: the label was made since. */
+  wrong: WrongValue | null;
 }
+
+/** Whether only one value of this filter can be asked for. Any number can be left out. */
+export const takesOneValue = (key: FilterKey, not: boolean): boolean => ONE_VALUE.has(key) && !not;
+
+/** A value that `readValue` knows nothing for. */
+export const wrongValue = (key: FilterKey, value: string, not: boolean, names: FilterNames): WrongValue => ({
+  value,
+  why: not && readValue(key, value, false, names) !== null ? "no-minus" : "unknown",
+});
 
 /** A finished word of the field: a filter, one with a mistake in it, or null for a word to search for. */
 export function readToken(token: string, names: FilterNames): { term: FilterTerm } | { mistake: Mistake } | null {
@@ -279,9 +299,12 @@ export function readToken(token: string, names: FilterNames): { term: FilterTerm
   const parts = typedValues(typed.value);
   const values = parts.map((part) => readValue(key, part, not, names));
   const wrong = parts.find((_, i) => values[i] === null);
-  if (wrong !== undefined) return { mistake: { token, key, not, wrong } };
-  if (values.length === 0) return { mistake: { token, key, not, wrong: "" } };
-  return { term: { key, not, values: [...new Set(values as string[])] } };
+  if (wrong !== undefined) return { mistake: { token, key, not, wrong: wrongValue(key, wrong, not, names) } };
+  if (values.length === 0) return { mistake: { token, key, not, wrong: { value: "", why: "unknown" } } };
+  const known = [...new Set(values as string[])];
+  if (known.length > 1 && takesOneValue(key, not))
+    return { mistake: { token, key, not, wrong: { value: parts.at(-1)!, why: "one-value" } } };
+  return { term: { key, not, values: known } };
 }
 
 /** The text of the filters (`?q=`) cut into what is searched for and what can't be applied. */
@@ -329,7 +352,7 @@ export function takeTerms(
     const read = readToken(token, names);
     if (!read) words.push(token);
     else if ("term" in read) terms.push(read.term);
-    else if (read.mistake.wrong !== "") mistakes.push(read.mistake);
+    else if (read.mistake.wrong?.value !== "") mistakes.push(read.mistake);
     else if (!all) words.push(token);
   }
   if (all) return { text: words.filter((word) => word !== "-").join(" "), terms, mistakes };
@@ -405,12 +428,19 @@ function dateName(key: FilterKey, value: string): string | null {
   return more ? `More than ${time} ago` : `In the last ${time}`;
 }
 
-/** Everything a key can be set to on this board, as it is typed. */
+/** The times a date filter offers. Any other can be typed. */
+export const DATE_VALUES = {
+  updated: ["<24h", "<7d", "<30d", ">30d"],
+  created: ["<24h", "<7d", "<30d", ">30d"],
+  due: ["overdue", "<7d", "<30d"],
+} as const satisfies Partial<Record<FilterKey, ReadonlyArray<string>>>;
+
+/** Everything a key can be set to on this board, as it is typed; of the times, those it offers. */
 export function knownValues(key: FilterKey, names: FilterNames): string[] {
   if (key === "label") return [...names.labels];
   if (key === "epic") return names.epics.map(taskLabel);
   if (key === "project") return [...projectSlugs(names.projects).values()];
-  if (isDateKey(key)) return key === "due" ? ["overdue"] : [];
+  if (isDateKey(key)) return [...DATE_VALUES[key]];
   return (CHOICES[key] ?? []).map((value) => valueText(key, value, names));
 }
 
@@ -425,5 +455,6 @@ export function mistakeFix({ token, key, not }: Mistake, names: FilterNames): Fi
     return near === null ? null : readValue(key, near, not, names);
   });
   if (values.length === 0 || values.includes(null)) return null;
-  return { key, not, values: [...new Set(values as string[])] };
+  const all = [...new Set(values as string[])];
+  return { key, not, values: takesOneValue(key, not) ? all.slice(-1) : all };
 }
