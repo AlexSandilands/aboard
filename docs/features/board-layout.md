@@ -167,7 +167,7 @@ The sidebar lists every project in lane order: drag to reorder. A click means th
   has no lanes. A project the scope leaves out joins it first; `jumpToLane` waits for its lane to be there and puts it below
   the column header and the pinned priority lane (`laneScrollTop`). With other filters on, the project may have no lane, as
   nothing matches or all that does is in the priority lane: a message says it has none.
-- **Show all**, on the Projects line while a scope is on, clears it.
+- **Show all**, on the Projects line while a scope is on, clears it. In a narrow sidebar it is an icon.
 - **On a touch screen** the target button and the cog always show, as there is no hover. Elsewhere they take no taps until
   they show.
 

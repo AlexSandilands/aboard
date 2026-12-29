@@ -402,7 +402,7 @@ export const filtersByDate = (filters: Pick<FilterState, DateKey | "excluded">):
   hasDateFilters(filters) || filters.excluded.some(({ key }) => (DATE_KEYS as ReadonlyArray<string>).includes(key));
 
 export function matchesTaskOwnFilters(task: TaskSummary, filters: TaskOwnFilters, now: number): boolean {
-  const { statuses, tiers, sail, excluded } = filters;
+  const { statuses, tiers, sail } = filters;
   if (statuses.length > 0 && !statuses.includes(task.status)) return false;
   if (tiers.length > 0 && !tiers.includes(task.suggestedModel?.tier ?? "none")) return false;
   if (sail.length > 0 && !sail.includes(sailChoice(task))) return false;
@@ -412,5 +412,9 @@ export function matchesTaskOwnFilters(task: TaskSummary, filters: TaskOwnFilters
   if (filters.manual && !task.manual) return false;
   if (filters.hasPlan && task.progress.total === 0) return false;
   if (DATE_KEYS.some((key) => filters[key] !== null && !matchesDate(task, key, filters[key], now))) return false;
-  return !excluded.some((exclusion) => taskHas(task, exclusion, now));
+  return !isLeftOut(task, filters, now);
 }
+
+/** Whether a minus filter leaves the task out. */
+export const isLeftOut = (task: TaskSummary, { excluded }: Pick<TaskOwnFilters, "excluded">, now: number): boolean =>
+  excluded.some((exclusion) => taskHas(task, exclusion, now));

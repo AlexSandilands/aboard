@@ -1,5 +1,5 @@
 import type { BoardSnapshot, Project } from "@repo/contracts";
-import { FolderPlusIcon, ListFilterIcon, LocateFixedIcon, SettingsIcon } from "lucide-react";
+import { FolderPlusIcon, ListFilterIcon, ListRestartIcon, LocateFixedIcon, SettingsIcon } from "lucide-react";
 import { type MouseEvent, type RefObject, useMemo, useRef, useState } from "react";
 import { openTaskCounts } from "~/components/board/board.logic";
 import { useProjectFilter, useSetProjectScope } from "~/components/board/boardNavigation";
@@ -32,15 +32,23 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
 
   return (
     <SidebarGroup>
-      <div className="flex items-center">
+      <div className="@container/projects flex items-center">
         <div ref={headingRef} className="min-w-0 flex-1">
           <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded((value) => !value)}>
             Projects
           </CollapsibleSectionHeader>
         </div>
         {scope.length > 0 ? (
-          <Button variant="ghost-muted" size="xs" onClick={showAll}>
-            Show all
+          <Button
+            variant="ghost-muted"
+            size="xs"
+            aria-label="Show all projects"
+            title="Show all projects"
+            onClick={showAll}
+          >
+            {/* Beside a narrow sidebar's heading the words would cover its arrow. */}
+            <ListRestartIcon className="@min-[14rem]/projects:hidden" />
+            <span className="@max-[14rem]/projects:hidden">Show all</span>
           </Button>
         ) : null}
         {board.projects.length > 0 ? (

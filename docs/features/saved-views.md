@@ -50,7 +50,7 @@ the open task (`?task=`) and the project scope.
 at the task itself, never at its epic: unlike text, attention, PR and labels (which also match a task through its
 epic, so a matching epic shows all its children), a status filter must not let an epic's derived status stand in for
 its children. An epic with no matching children shows only when it passes the same filters itself, so a filter leaves
-no empty bands behind; one whose tasks are all left out (`not`) goes with them. Lanes with no match are dropped, as for any filter.
+no empty bands behind; one that has tasks, all of them left out (`not`), goes with them. Lanes with no match are dropped, as for any filter.
 
 Within one filter, choices are "any of" (`status=review,done` is Review or Done); different filters are "all of", and so are
 the words of the text (`"in quotes"` is one). What is left out goes by the task itself.

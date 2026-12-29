@@ -745,6 +745,25 @@ describe("buildLanes: task filters", () => {
     expect(lanes("tier:light")[0]!.bands.map((b) => b.id)).toEqual(["e"]);
   });
 
+  it("keeps an epic found by itself while a minus filter leaves any of its tasks", () => {
+    const parent = { id: "e", number: 1, title: "e" };
+    const tasks = [
+      task("e", { kind: "epic" }),
+      task("a", { parent, labels: ["docs"] }),
+      task("b", { parent, labels: ["ui"] }),
+    ];
+    const bands = (not: string) =>
+      buildLanes(board(tasks), {
+        ...noFilters,
+        search: "abandonment",
+        descriptions: new Map([["e", "abandonment"]]),
+        taskFilters: readFilters({ not }),
+      }).flatMap((lane) => lane.bands.map((band) => band.id));
+    expect(bands("label:api")).toEqual(["e"]);
+    expect(bands("label:docs")).toEqual(["e"]);
+    expect(bands("label:docs,label:ui")).toEqual([]);
+  });
+
   it("filters to tasks that need approval, and leaves no epic band without one", () => {
     const origin = { kind: "client", id: "d1", name: "laptop", cameFrom: null } as const;
     const approved = { how: "start", by: null, at: "2026-01-01T00:00:00.000Z", trust: null } as const;

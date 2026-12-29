@@ -13,6 +13,7 @@ import {
   hasPr,
   hasTaskOnlyFilters,
   hasTaskOwnFilters,
+  isLeftOut,
   matchesTaskOwnFilters,
   type TaskOwnFilters,
 } from "./boardFilters.logic";
@@ -195,6 +196,16 @@ function sortCells(cells: Record<TaskStatus, TaskSummary[]>, sorts: ColumnSorts)
   return cells;
 }
 
+/** The epics that have tasks, every one of which a minus filter leaves out. */
+function epicsLeftOut(tasks: ReadonlyArray<TaskSummary>, filters: TaskOwnFilters, now: number): Set<string> {
+  const emptied = new Set<string>();
+  if (filters.excluded.length === 0) return emptied;
+  const kept = new Set<string>();
+  for (const task of tasks) if (task.parent) (isLeftOut(task, filters, now) ? emptied : kept).add(task.parent.id);
+  for (const id of kept) emptied.delete(id);
+  return emptied;
+}
+
 /**
  * Groups the board into one lane per project (in project order). Each epic gets a band holding its children
  * in five cells, and the other cards fill the lane's own five cells. A Done epic gets no band: it joins the
@@ -238,14 +249,11 @@ export function buildLanes(
   // An epic with no matching children shows only when it passes the filters itself. Those for tasks alone (tier, Sail,
   // blocked, priority) it never does: an epic has no tier or flag of its own, so it would pass "No tier" and "Default"
   // and leave an empty band. For the same reason, one whose tasks are all left out goes with them.
-  const withTasks =
-    filters.taskFilters && filters.taskFilters.excluded.length > 0
-      ? new Set(tasks.flatMap((task) => (task.parent ? [task.parent.id] : [])))
-      : null;
+  const emptied = filters.taskFilters ? epicsLeftOut(tasks, filters.taskFilters, now) : null;
   const epicOk = (epic: TaskSummary) =>
     passesTaskFilters(epic) &&
     (!filters.taskFilters || !hasTaskOnlyFilters(filters.taskFilters)) &&
-    !withTasks?.has(epic.id);
+    !emptied?.has(epic.id);
   const inPriorityLane = (task: TaskSummary) => filters.priorityLane === true && isInPriorityLane(task);
   const matchesBesidesWords = (task: TaskSummary) =>
     (!filters.attentionOnly || task.attention.length > 0) &&
