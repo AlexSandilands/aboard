@@ -2,7 +2,8 @@ import { type ReactNode, useId } from "react";
 
 // A wide viewBox keeps the 96-unit art height at a fixed scale while sidebar resizing reveals
 // more horizontal canvas instead of zooming the scene. Art that must cover the full width is
-// drawn as a pattern; one-off shapes sit in the first ~300 units, the default sidebar width.
+// drawn as a pattern. In a browser one unit is one pixel, so one-off shapes sit in the first ~256
+// units, the default sidebar width (208 at its narrowest).
 export const STAGE_VIEW_BOX = "0 0 8192 96";
 
 /** Element ids for one art instance. useId keeps two copies on a page (style gallery) apart. */
