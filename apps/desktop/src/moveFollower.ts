@@ -14,6 +14,8 @@ export interface MoveFollowerDeps {
   cortexUrl: () => string | null;
   /** This computer's own Cortex, which only the first run chooses. */
   ownCortexUrl: string;
+  /** Why no other server can be chosen while this computer runs one in the background (`ownServerProblem`), or null. */
+  ownServerProblem: () => string | null;
   /** Another choice of where the server runs is under way. */
   choosing: () => boolean;
   /** Shows the question in a native dialog; true when the user goes ahead. */
@@ -52,6 +54,8 @@ export function createMoveFollower(deps: MoveFollowerDeps) {
     if (to === deps.ownCortexUrl) {
       return failed("That is this computer's own server. Choose it under Settings › Cortex › Change….");
     }
+    const own = deps.ownServerProblem();
+    if (own) return failed(own);
     if (deps.choosing()) return failed("The app is switching already, or its dialog is waiting for your answer.");
     let result: DesktopFollowResult = { outcome: "declined" };
     try {

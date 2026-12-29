@@ -113,6 +113,11 @@ export const BoardList = z.object({
   current: z.string(),
   /** Whether whoever asked may make, change and delete boards. */
   canManage: z.boolean(),
+  /**
+   * Where the whole server went, once its owner finished the move, while no board runs here (ADR 0043); null otherwise.
+   * Until then the boards say they moved, but the owner can still roll back.
+   */
+  serverMovedTo: z.string().nullable().optional(),
 });
 export type BoardList = z.infer<typeof BoardList>;
 

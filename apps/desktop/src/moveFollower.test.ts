@@ -16,6 +16,7 @@ function setup(over: Partial<MoveFollowerDeps> & { answer?: boolean } = {}) {
     setup: () => "elsewhere",
     cortexUrl: () => OLD,
     ownCortexUrl: OWN,
+    ownServerProblem: () => null,
     choosing: () => choosing,
     ask: (question) => {
       asked.push(question);
@@ -86,6 +87,13 @@ describe("Switch this app to it", () => {
       expect({ address, outcome }).toEqual({ address, outcome: "failed" });
     }
     expect(asked).toEqual([]);
+  });
+
+  it("refuses, without asking, while this computer runs a server in the background, which may be the one that moved", async () => {
+    const { follower, asked, followed } = setup({ answer: true, ownServerProblem: () => "Choose This computer." });
+    expect(await follower.follow(NEW)).toEqual({ outcome: "failed", error: "Choose This computer." });
+    expect(asked).toEqual([]);
+    expect(followed).toEqual([]);
   });
 
   it("shows one dialog, and switches once, however often it is clicked", async () => {

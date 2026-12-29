@@ -9,6 +9,7 @@ import {
   oldBoardPlace,
   runnerPlace,
   sandboxPlaceProblem,
+  ownServerProblem,
   serviceHandover,
   withEnv,
 } from "./localServer.logic.ts";
@@ -115,6 +116,14 @@ describe("handing the background service over to the choice", () => {
       ["service", "runner", "on"],
     ]);
     expect(serviceHandover("elsewhere", on("runner"))).toEqual([]);
+  });
+
+  it("leaves a server that was moved to this computer on: elsewhere, no other address is taken while it runs", () => {
+    expect(ownServerProblem("elsewhere", on("cortex"))).toMatch(/choose This computer/);
+    expect(ownServerProblem("elsewhere", on("runner"))).toBeNull();
+    // Leaving this computer's own, or a first choice, switches it off as the user asked.
+    expect(ownServerProblem("this-computer", on("cortex"))).toBeNull();
+    expect(ownServerProblem(null, on("cortex"))).toBeNull();
   });
 });
 

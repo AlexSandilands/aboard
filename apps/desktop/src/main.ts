@@ -106,6 +106,7 @@ import {
   oldBoardPlace,
   runnerPlace,
   sandboxPlaceProblem,
+  ownServerProblem,
   serviceHandover,
   type DesktopSetup,
 } from "./localServer.logic.ts";
@@ -1165,6 +1166,7 @@ async function chooseElsewhere(address: string): Promise<void> {
   if (checked.ok && checked.url === localCortexUrl(process.env)) {
     error = "That is this computer's own server: choose This computer for it.";
   }
+  error ??= ownServerProblem(chosenSetup(), (part) => serviceRuns(part));
   if (!checked.ok || error) {
     showShellPage({ ...asked, error });
     return;
@@ -1624,6 +1626,7 @@ const moveFollower = createMoveFollower({
   setup: chosenSetup,
   cortexUrl: () => prefs.cortexUrl,
   ownCortexUrl: localCortexUrl(process.env),
+  ownServerProblem: () => ownServerProblem(chosenSetup(), (part) => serviceRuns(part)),
   choosing: () => choosing,
   ask: askInDialog,
   exclusively: oneChoice,

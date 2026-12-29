@@ -1,11 +1,4 @@
-import {
-  isServerMoveOver,
-  parseCortexAddress,
-  type BoardList,
-  type CurrentServerMove,
-  type DesktopBridge,
-  type DesktopServerChoice,
-} from "@repo/contracts";
+import { parseCortexAddress, type BoardList, type DesktopBridge, type DesktopServerChoice } from "@repo/contracts";
 
 // Switching the desktop app to another server from a page (docs/features/desktop.md#switching-from-a-page).
 
@@ -20,30 +13,14 @@ export function serverSwitchBridgeOf(bridge: DesktopBridge | null): ServerSwitch
 }
 
 /**
- * Where the whole server went, when the open board says it moved and nothing says otherwise; null when only that board
- * did, or it can't be told. Boards no longer move alone, but one that did before Cortex moved as a whole still says so
- * (ADR 0043). A server's move archives every board, and marks the ones it took with one address without a page in it.
+ * The address the pages offer to switch the app to: where the whole server went, once its owner has finished the move.
+ * Null keeps their links: when only the open board moved, by itself in an older version, or while the owner can still
+ * roll back, which would leave the app on a server that is given up.
  */
-export function wholeServerMovedTo({ boards, current }: Pick<BoardList, "boards" | "current">): string | null {
-  const to = boards.find(({ id }) => id === current)?.moved?.to;
-  if (!to || !/^https?:\/\//i.test(to) || "error" in parseCortexAddress(to)) return null;
-  const allWent = boards.every(
-    ({ state, moved }) => state === "archived" && (!moved || (moved.state === "moved" && moved.to === to)),
-  );
-  return allWent ? to : null;
-}
-
-/**
- * The address the banner offers to switch the app to; null keeps its link. While the owner still has to finish the move
- * or roll it back, which is done on this server, the app stays on it: `ownersMove` is what an owner's page has read of
- * the move, undefined until it has, and null for anyone else, who can't read it.
- */
-export function bannerFollowAddress(
-  list: BoardList,
+export function followAddress(
+  list: Pick<BoardList, "serverMovedTo"> | undefined,
   choice: DesktopServerChoice | null,
-  ownersMove: CurrentServerMove | null | undefined,
 ): string | null {
-  if (!choice?.canFollow || ownersMove === undefined) return null;
-  if (ownersMove?.move && !isServerMoveOver(ownersMove.move.stage)) return null;
-  return wholeServerMovedTo(list);
+  const to = choice?.canFollow ? list?.serverMovedTo : null;
+  return to && !("error" in parseCortexAddress(to)) ? to : null;
 }

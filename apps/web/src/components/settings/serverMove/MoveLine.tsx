@@ -3,8 +3,6 @@
 import type { ArrivedServerView, CurrentServerMove, ServerMoveView } from "@repo/contracts";
 import { CopyIcon, ExternalLinkIcon, MoveRightIcon, Undo2Icon } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { FollowMovedServerButton } from "~/components/desktop/FollowMovedServerButton";
-import { useServerChoice } from "~/components/desktop/useServerSwitch";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -413,23 +411,16 @@ function Arrived({ arrived, onStarted }: { arrived: ArrivedServerView; onStarted
   );
 }
 
-function MovedAway({ movedTo }: { movedTo: NonNullable<CurrentServerMove["movedTo"]> }) {
-  const canFollow = useServerChoice()?.canFollow === true;
-  return (
-    <PageLine
-      id="server.moves.moved-away"
-      icon={<MoveRightIcon />}
-      title={`This server moved to ${movedTo.address}`}
-      line={`It stays here, archived and read-only, until ${dayOf(movedTo.until)}. Move back is on the new host.`}
-      action={
-        canFollow ? (
-          <FollowMovedServerButton address={movedTo.address} size="sm" />
-        ) : (
-          <Button size="sm" variant="outline" onClick={() => openHref(movedTo.address)}>
-            Open it <ExternalLinkIcon />
-          </Button>
-        )
-      }
-    />
-  );
-}
+const MovedAway = ({ movedTo }: { movedTo: NonNullable<CurrentServerMove["movedTo"]> }) => (
+  <PageLine
+    id="server.moves.moved-away"
+    icon={<MoveRightIcon />}
+    title={`This server moved to ${movedTo.address}`}
+    line={`It stays here, archived and read-only, until ${dayOf(movedTo.until)}. Move back is on the new host.`}
+    action={
+      <Button size="sm" variant="outline" onClick={() => openHref(movedTo.address)}>
+        Open it <ExternalLinkIcon />
+      </Button>
+    }
+  />
+);

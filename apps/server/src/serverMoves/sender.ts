@@ -1096,6 +1096,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       if (data.stage !== "verifying") throw new AppError("CONFLICT", "The move isn't ready to finish");
       const keptUntil = new Date(now().getTime() + SERVER_MOVE_KEEP_MS).toISOString();
       save(id, { stage: "done", keptUntil, error: null });
+      host.moving.finished();
       dropCopy(id);
       // This Cortex's own runner, and the new Cortex's machine's when it was the only way there, follow now.
       const own = deps.ownMachine();

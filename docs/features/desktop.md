@@ -101,7 +101,7 @@ browser. So the pages offer two things of the app's own, in place of nothing or 
 | Where                                                                        | Button                    | Shown when                                                       |
 | ---------------------------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------- |
 | Settings › Cortex, the Address row                                           | **Change…**               | The app can choose (`canChoose`)                                 |
-| The banner over a moved board, and the moved line on the Cortex page         | **Switch this app to it** | The app can follow (`canFollow`), and the whole server has moved |
+| The banner over a moved board, in the Settings window too                    | **Switch this app to it** | The app can follow (`canFollow`), and the whole server has moved |
 
 - **Three optional methods of the bridge**, `getServerChoice`, `chooseServer` and `followMovedServer`, which answer only the
   board on screen. A browser and an app from before them keep the link and show no Change…
@@ -116,10 +116,14 @@ browser. So the pages offer two things of the app's own, in place of nothing or 
   the Cortex being left.
 - **Not while the app runs the server itself** (`this-computer`). Leaving would stop that server before its owner finished
   the move or rolled it back, and the app follows it by itself once it is finished.
-- **The whole server, not one board.** `wholeServerMovedTo` tells from the boards' list, which everyone gets: every board is
-  archived, and all that are marked as moved name one address with no page in it. An older version could move a board alone,
-  and named that board's page or a machine. An owner's page also reads the move, and keeps the link until it is finished,
-  as **Check and finish…** is on the old server. When it can't be told, the link stays.
+- **Not while this computer runs a server in the background.** A server can move to this very computer, whose service then
+  runs it at an address the app can't tell from another's, and choosing Somewhere else switches the service's Cortex off.
+  So an app that shows a Cortex elsewhere takes no other address while the service runs one, from the button or typed in: it says
+  to choose **This computer**, or to switch that one off first (`ownServerProblem`).
+- **The whole server, once its move is finished.** `serverMovedTo` in the boards' list, which everyone gets, names the new
+  address from **Finish the move** on, while no board runs here (`followAddress`). Before that the owner can still roll back, and
+  **Check and finish…** is on the old server, so the link stays. It stays too for a board an older version moved alone. The address in the banner's
+  words is a link in every case, which opens the browser.
 
 ### Attach or spawn
 

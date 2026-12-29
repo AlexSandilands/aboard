@@ -113,7 +113,7 @@ inside it.
   the new address (or, run by the service, leaves it in `server-moved.json` for the app), and the service keeps only
   the runner. The app checks the address and switches to it as **Somewhere
   else** ([Desktop](desktop.md#where-the-server-runs)). An app that shows a Cortex on another computer isn't told: the banner
-  over its boards, and the moved line on the Cortex page, offer **Switch this app to it** in place of the link
+  over its boards offers **Switch this app to it** in place of its **Open the board there**
   ([Desktop](desktop.md#switching-from-a-page)). In a browser they link to the new address.
 - **Connected apps** ([Connecting an app](cortex.md#connecting-an-app)): the new host's inbox says to connect them again
   at its `/mcp`, as their grants belong to the address.

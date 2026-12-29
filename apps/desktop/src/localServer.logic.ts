@@ -145,6 +145,18 @@ export function serviceHandover(setup: DesktopSetup, runs: (part: ServicePart) =
   return [];
 }
 
+/**
+ * Why the app, showing a Cortex elsewhere, doesn't switch to another address; null when it may. Choosing elsewhere
+ * switches the service's Cortex off (`serviceHandover`), so while this one shows a Cortex elsewhere none runs there,
+ * unless something else switched it on: a move of the server to this computer (ADR 0043), or the user. The address can
+ * then be that very Cortex's, under its public name, and switching to it would stop it for every board and machine.
+ */
+export const ownServerProblem = (setup: DesktopSetup | null, runs: (part: ServicePart) => boolean): string | null =>
+  setup === "elsewhere" && runs("cortex")
+    ? "This computer runs a server itself, in the background. If that is the one you want, choose This computer under " +
+      `Where the server runs. To use another, first run \`${BRAND.id}-server service cortex off\` here.`
+    : null;
+
 /** What starting this computer's server answers when it followed the server where a move took it instead. */
 export const FOLLOWED_MOVE = Symbol("followed the move");
 
