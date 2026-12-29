@@ -19,9 +19,9 @@ the task card's thread and session chips and start button ([epics.md](epics.md#o
 
 **New task** is in the top bar (`BoardHeader`), over the board and the list alike, and on a phone it is a row in the
 sidebar (`SidebarPhoneActions`); an archived board has neither. It opens the palette's new-task form, in the project the
-board is filtered to when it is filtered to one, else after asking which (`newTaskIntent`, which the `N` shortcut uses
-too). The General project is among those it offers; the palette's **New general task** goes straight there, and brings
-General back when it was archived or deleted.
+board is filtered to when it is filtered to one, else after asking which. **In progress, all projects** sets that filter
+aside, so it asks (`newTaskIntent`, which the `N` shortcut uses too). The General project is among those it offers; the
+palette's **New general task** goes straight there, and brings General back when it was archived or deleted.
 
 Beside an open task the top bar gives way bit by bit (`@container/topbar`): first the setup guide's button, then
 **Compact rows**, then the List / Board switch, and New task after that. With the sidebar closed there is less room, and

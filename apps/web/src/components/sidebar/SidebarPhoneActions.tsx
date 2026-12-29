@@ -1,6 +1,6 @@
 import { ListChecksIcon, PauseIcon, PlayIcon, SquarePenIcon, TerminalIcon, XIcon } from "lucide-react";
 import { useId } from "react";
-import { useProjectFilter } from "~/components/board/boardNavigation";
+import { useAppliedProjectFilter } from "~/components/board/boardNavigation";
 import { newTaskIntent } from "~/components/command/newTask.logic";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { usePauseSail } from "~/components/sail/usePauseSail";
@@ -63,7 +63,7 @@ function SetUpItem({ onDone }: { onDone: () => void }) {
 }
 
 function NewTaskItem({ onDone }: { onDone: () => void }) {
-  const projectFilter = useProjectFilter();
+  const projectFilter = useAppliedProjectFilter();
   return (
     <SidebarMenuItem>
       <SidebarMenuButton

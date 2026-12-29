@@ -26,7 +26,7 @@ import {
   useBoardFilters,
   useEpicFilter,
   useLabelFilter,
-  useProjectFilter,
+  useAppliedProjectFilter,
   useResetFilters,
   useSelectedTaskId,
   useSetEpicFilter,
@@ -110,7 +110,7 @@ export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scope
 });
 
 function NewTaskButton() {
-  const projectFilter = useProjectFilter();
+  const projectFilter = useAppliedProjectFilter();
   const shortcut = useShortcutLabel("idea.new");
   return (
     <Tooltip>

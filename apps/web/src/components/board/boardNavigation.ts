@@ -11,7 +11,14 @@ import type { ZoomSource } from "~/lib/windowZoom.logic";
 import { useProjectIds } from "~/state/queries";
 import { useReveal, useSettingsNav } from "~/state/ui";
 import { isTaskWindowSearch, withClosedTask, withExpanded, withOpenTask } from "./taskWindow.logic";
-import { clearedParams, FILTER_PARAM_KEYS, filterParams, readFilters, type FilterState } from "./boardFilters.logic";
+import {
+  appliedProjectScope,
+  clearedParams,
+  FILTER_PARAM_KEYS,
+  filterParams,
+  readFilters,
+  type FilterState,
+} from "./boardFilters.logic";
 
 /**
  * The board search a navigation to "/" builds on: the current one on the board, else the board as it was when
@@ -72,6 +79,11 @@ export function useProjectFilter(): ReadonlyArray<string> {
   const raw = useBoardSearch((search) => search.project);
   const order = useProjectIds();
   return useMemo(() => parseProjectScope(raw, order), [raw, order]);
+}
+
+/** The projects the board is scoped to right now (see `appliedProjectScope`); empty is every project. */
+export function useAppliedProjectFilter(): ReadonlyArray<string> {
+  return appliedProjectScope(useProjectFilter(), useBoardFilters().inProgress);
 }
 
 /** `?labels=`: the labels the board is filtered to (any of them). */
