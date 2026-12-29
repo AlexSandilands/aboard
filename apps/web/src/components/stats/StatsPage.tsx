@@ -11,7 +11,7 @@ import {
   type StatsSeries,
 } from "@repo/contracts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { startTransition, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { APP_WINDOW_HEADER_CLASS, AppRouteModal, AppRouteModalClose } from "~/components/layout/AppRouteModal";
 import { useLeaveWindow } from "~/components/settings/shell/settingsNavigation";
 import { useScrollSpyJump } from "~/hooks/useScrollSpy";
@@ -379,7 +379,28 @@ const RUN_STATUSES = [
   ["in_progress", "In progress", SERIES_COLORS.info, ["queued", "running"]],
 ] as const;
 
+/**
+ * False until the component has been painted once. The page draws its first section alone, so its charts show without
+ * waiting for the others, which are below the fold.
+ */
+function useAfterFirstPaint(): boolean {
+  const [painted, setPainted] = useState(false);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A frame's callback runs before its paint, and a timer set there after it.
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => startTransition(() => setPainted(true)));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, []);
+  return painted;
+}
+
 function StatsSections({ data }: { data: StatsResponse }) {
+  const rest = useAfterFirstPaint();
   const catalogue = useSailOverview().data?.automations ?? [];
   const boardTasks = useBoard().data?.tasks ?? [];
   const per = data.bucket === "day" ? "day" : "week";
@@ -493,397 +514,405 @@ function StatsSections({ data }: { data: StatsResponse }) {
         </ChartCard>
       </StatsSection>
 
-      <StatsSection
-        id="stats.tokens"
-        description={`What agents used on this board's tasks and runs, by the ${per} they used it. Cost is an API-equivalent estimate at ${priceSourceText(data.prices)}; a session shared by tasks counts once, under the one that linked it first.`}
-      >
-        <Tiles>
-          {kpi("Estimated cost", "cost_usd.estimated")}
-          <KpiTile
-            label="Tokens"
-            value={formatStatsValue(tokenTotals.total, "tokens")}
-            change={changeVsPrevious(tokenTotals.total, tokenTotals.previousTotal)}
-            previousLabel={previousLabel}
-          />
-          <KpiTile
-            label="Cost per finished task"
-            value={formatStatsValue(perTask.total, "usd")}
-            change={changeVsPrevious(perTask.total, perTask.previousTotal)}
-            better="down"
-            previousLabel={previousLabel}
-          />
-          {kpi("Sail overhead", "cost_usd.sail")}
-          <KpiTile
-            label="Cache reads"
-            value={cacheShare.total === null ? "–" : `${Math.round(cacheShare.total * 100)}% of input`}
-            change={changeVsPrevious(cacheShare.total, cacheShare.previousTotal)}
-            better="up"
-            previousLabel={previousLabel}
-          />
-        </Tiles>
-        <ChartCard id="stats.tokens.cost" title={`Estimated cost per ${per}, by harness`}>
-          <WeeklyBars
-            buckets={data.buckets}
-            mode="stacked"
-            format={(value) => formatStatsValue(value, "usd")}
-            label={`Estimated cost per ${per}, by what ran the sessions`}
-            series={COST_HARNESSES.map(([key, label, color]) =>
-              chartSeries(data, `cost_usd.harness.${key}`, label, color, { zeros: true }),
-            )}
-          />
-        </ChartCard>
-        <ChartCard id="stats.tokens.by-kind" title={`Tokens per ${per}, by kind`}>
-          <WeeklyBars
-            buckets={data.buckets}
-            mode="stacked"
-            format={(value) => formatStatsValue(value, "tokens")}
-            label={`Tokens per ${per}, by kind`}
-            series={TOKEN_KINDS.map(([key, label, color]) =>
-              chartSeries(data, `tokens.${key}`, label, color, { zeros: true }),
-            )}
-          />
-          {(seriesOf(data, "tokens.unpriced").total ?? 0) > 0 ? (
-            <p className="mt-2 text-xs text-muted-foreground">
-              {formatStatsValue(seriesOf(data, "tokens.unpriced").total, "tokens")} tokens were on models with no price,
-              so they aren't in the cost.
-            </p>
+      {rest ? (
+        <>
+          <StatsSection
+            id="stats.tokens"
+            description={`What agents used on this board's tasks and runs, by the ${per} they used it. Cost is an API-equivalent estimate at ${priceSourceText(data.prices)}; a session shared by tasks counts once, under the one that linked it first.`}
+          >
+            <Tiles>
+              {kpi("Estimated cost", "cost_usd.estimated")}
+              <KpiTile
+                label="Tokens"
+                value={formatStatsValue(tokenTotals.total, "tokens")}
+                change={changeVsPrevious(tokenTotals.total, tokenTotals.previousTotal)}
+                previousLabel={previousLabel}
+              />
+              <KpiTile
+                label="Cost per finished task"
+                value={formatStatsValue(perTask.total, "usd")}
+                change={changeVsPrevious(perTask.total, perTask.previousTotal)}
+                better="down"
+                previousLabel={previousLabel}
+              />
+              {kpi("Sail overhead", "cost_usd.sail")}
+              <KpiTile
+                label="Cache reads"
+                value={cacheShare.total === null ? "–" : `${Math.round(cacheShare.total * 100)}% of input`}
+                change={changeVsPrevious(cacheShare.total, cacheShare.previousTotal)}
+                better="up"
+                previousLabel={previousLabel}
+              />
+            </Tiles>
+            <ChartCard id="stats.tokens.cost" title={`Estimated cost per ${per}, by harness`}>
+              <WeeklyBars
+                buckets={data.buckets}
+                mode="stacked"
+                format={(value) => formatStatsValue(value, "usd")}
+                label={`Estimated cost per ${per}, by what ran the sessions`}
+                series={COST_HARNESSES.map(([key, label, color]) =>
+                  chartSeries(data, `cost_usd.harness.${key}`, label, color, { zeros: true }),
+                )}
+              />
+            </ChartCard>
+            <ChartCard id="stats.tokens.by-kind" title={`Tokens per ${per}, by kind`}>
+              <WeeklyBars
+                buckets={data.buckets}
+                mode="stacked"
+                format={(value) => formatStatsValue(value, "tokens")}
+                label={`Tokens per ${per}, by kind`}
+                series={TOKEN_KINDS.map(([key, label, color]) =>
+                  chartSeries(data, `tokens.${key}`, label, color, { zeros: true }),
+                )}
+              />
+              {(seriesOf(data, "tokens.unpriced").total ?? 0) > 0 ? (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {formatStatsValue(seriesOf(data, "tokens.unpriced").total, "tokens")} tokens were on models with no
+                  price, so they aren't in the cost.
+                </p>
+              ) : null}
+            </ChartCard>
+            <ChartCard id="stats.tokens.cost-by-model" title="Cost by model">
+              <Breakdown
+                rows={breakdownRows(data.breakdowns.cost_by_model, (key) => key, "Unknown model")}
+                label="Estimated cost by model"
+                previousLabel={previousLabel}
+                format={usd}
+              />
+            </ChartCard>
+            <ChartCard id="stats.tokens.cost-by-harness" title="Cost by harness">
+              <Breakdown
+                rows={breakdownRows(data.breakdowns.cost_by_harness, sessionSource, "Unknown")}
+                label="Estimated cost by what ran the sessions"
+                previousLabel={previousLabel}
+                format={usd}
+              />
+            </ChartCard>
+            <ChartCard id="stats.tokens.board-runs" title="Cost of the board's runs">
+              <Breakdown
+                rows={breakdownRows(data.breakdowns.cost_by_purpose, purposeLabel, "Other")}
+                label="Cost of Sail's automations and the board's own runs (review, import, Settings questions)"
+                previousLabel={previousLabel}
+                format={usd}
+              />
+            </ChartCard>
+            <ChartCard id="stats.tokens.top-tasks" title="Top tasks by cost">
+              <Breakdown
+                rows={breakdownRows(data.breakdowns.cost_by_task, taskLabel, "No task")}
+                label="The tasks that cost the most"
+                previousLabel={previousLabel}
+                format={usd}
+              />
+            </ChartCard>
+          </StatsSection>
+
+          <StatsSection
+            id="stats.models"
+            description="The period's finished tasks by the model that built them, within each suggested tier, so a cheaper model is weighed with the review and fixes it needed."
+          >
+            <div
+              id="stats.models.compared"
+              data-stats-nav="stats.models.compared"
+              className={cn(CARD_CLASS, JUMP_TARGET_CLASS)}
+            >
+              <ModelsTable models={data.models} />
+            </div>
+          </StatsSection>
+
+          <StatsSection
+            id="stats.cycle-time"
+            description={`Median time to finish the tasks that finished each ${per}. A gap is a ${per} where nothing finished.`}
+          >
+            <Tiles>
+              {kpi("In progress to done", "cycle_time.in_progress_to_done", "down")}
+              {kpi("Created to done", "cycle_time.created_to_done", "down")}
+            </Tiles>
+            <ChartCard id="stats.cycle-time.median" scaleSwitch title={`Median cycle time per ${per}`}>
+              <TrendLine
+                buckets={data.buckets}
+                format={(value) => formatStatsValue(value, "ms")}
+                label={`Median cycle time per ${per}`}
+                durations
+                series={[
+                  chartSeries(data, "cycle_time.created_to_done", "Created to done", SERIES_COLORS.muted),
+                  chartSeries(data, "cycle_time.in_progress_to_done", "In progress to done", SERIES_COLORS.primary),
+                ]}
+              />
+            </ChartCard>
+          </StatsSection>
+
+          <StatsSection
+            id="stats.flow"
+            description={`Where work waits: how long tasks sat in each status before moving on, by the ${per} the stay ended, and how many were open at each ${per}'s end.`}
+          >
+            <Tiles>
+              {kpi("Time in Planned", "time_in_status.planned.median", "down")}
+              {kpi("Time in progress", "time_in_status.in_progress.median", "down")}
+              {kpi("Time in review", "time_in_status.review.median", "down")}
+              {kpi(
+                "Open tasks now",
+                "open_tasks.planned",
+                undefined,
+                sumTotals(
+                  data,
+                  OPEN_STATUSES.map(([status]) => `open_tasks.${status}`),
+                ),
+              )}
+            </Tiles>
+            <ChartCard id="stats.flow.median-time" scaleSwitch title="Median time in each status">
+              <TrendLine
+                buckets={data.buckets}
+                format={(value) => formatStatsValue(value, "ms")}
+                label={`Median time tasks spent in each status, per ${per}`}
+                durations
+                series={OPEN_STATUSES.map(([status, label, color]) =>
+                  chartSeries(data, `time_in_status.${status}.median`, label, color),
+                )}
+              />
+            </ChartCard>
+            <ChartCard id="stats.flow.average-time" scaleSwitch title="Average time in each status">
+              <TrendLine
+                buckets={data.buckets}
+                format={(value) => formatStatsValue(value, "ms")}
+                label={`Average time tasks spent in each status, per ${per}`}
+                durations
+                series={OPEN_STATUSES.map(([status, label, color]) =>
+                  chartSeries(data, `time_in_status.${status}.average`, label, color),
+                )}
+              />
+            </ChartCard>
+            <ChartCard id="stats.flow.open-tasks" title={`Open tasks at each ${per}'s end`}>
+              <WeeklyBars
+                buckets={data.buckets}
+                mode="stacked"
+                integer
+                format={count}
+                label={`Open tasks at the end of each ${per}, by status`}
+                series={OPEN_STATUSES.map(([status, label, color]) =>
+                  chartSeries(data, `open_tasks.${status}`, label, color, { zeros: true }),
+                )}
+              />
+            </ChartCard>
+          </StatsSection>
+
+          <StatsSection
+            id="stats.prs"
+            description="Pull requests the board saw merge, commits that landed on each project's default branch, and how often local reviews looped."
+          >
+            <Tiles>
+              {kpi("PRs merged", "prs_merged")}
+              {kpi("Commits", "commits")}
+              {kpi("Review rounds per task", "review_rounds_per_task", "down")}
+              {kpi("Review findings", "review_findings.blocking", "down", sumTotals(data, findingNames))}
+            </Tiles>
+            <ChartCard id="stats.prs.merged" title={`PRs merged per ${per}`}>
+              <WeeklyBars
+                buckets={data.buckets}
+                integer
+                format={count}
+                label={`PRs merged per ${per}`}
+                series={[chartSeries(data, "prs_merged", "PRs merged", SERIES_COLORS.primary, { zeros: true })]}
+              />
+            </ChartCard>
+            <ChartCard id="stats.prs.commits" title={`Commits per ${per}`}>
+              <WeeklyBars
+                buckets={data.buckets}
+                integer
+                format={count}
+                label={`Commits on the default branch per ${per}`}
+                series={[chartSeries(data, "commits", "Commits", SERIES_COLORS.primary, { zeros: true })]}
+              />
+              {data.notes.map((note) => (
+                <p key={note} className="mt-2 text-xs text-muted-foreground">
+                  {note}
+                </p>
+              ))}
+            </ChartCard>
+            <ChartCard id="stats.prs.review-rounds" title="Review rounds per finished task">
+              <TrendLine
+                buckets={data.buckets}
+                format={(value) => formatStatsValue(value, "ratio")}
+                label={`Average review rounds per finished task, per ${per}`}
+                series={[chartSeries(data, "review_rounds_per_task", "Rounds per task", SERIES_COLORS.primary)]}
+              />
+            </ChartCard>
+            <ChartCard id="stats.prs.findings" title="Review findings by severity">
+              <WeeklyBars
+                buckets={data.buckets}
+                mode="stacked"
+                integer
+                format={count}
+                label={`Review findings raised per ${per}, by severity`}
+                series={FINDING_SEVERITIES.map(([severity, label, color]) =>
+                  chartSeries(data, `review_findings.${severity}`, label, color, {
+                    zeros: true,
+                  }),
+                )}
+              />
+            </ChartCard>
+          </StatsSection>
+
+          <StatsSection
+            id="stats.pr-flow"
+            description={`How merged PRs got there, by the ${per} the board saw them merge: how long they were open, and how much Sail had to review and fix.`}
+          >
+            <Tiles>
+              {kpi("Open to merged", "pr_open_to_merged", "down")}
+              {kpi("Sail reviews per PR", "sail.pr_review_rounds_per_pr", "down")}
+              {kpi("Fix attempts per PR", "sail.fix_attempts_per_pr", "down")}
+              {kpi("Sail gave up", "sail.gave_up", "down")}
+            </Tiles>
+            <ChartCard id="stats.pr-flow.open-to-merged" title="Median time from PR open to merged">
+              <TrendLine
+                buckets={data.buckets}
+                format={(value) => formatStatsValue(value, "ms")}
+                label={`Median time from a PR being linked to its merge, per ${per}`}
+                durations
+                series={[chartSeries(data, "pr_open_to_merged", "Open to merged", SERIES_COLORS.primary)]}
+              />
+            </ChartCard>
+            <ChartCard id="stats.pr-flow.sail-rounds" title="Sail rounds per merged PR">
+              <TrendLine
+                buckets={data.buckets}
+                format={(value) => formatStatsValue(value, "ratio")}
+                label={`Average Sail review rounds and fix attempts per merged PR, per ${per}`}
+                series={[
+                  chartSeries(data, "sail.pr_review_rounds_per_pr", "Review rounds", SERIES_COLORS.info),
+                  chartSeries(data, "sail.fix_attempts_per_pr", "Fix attempts", SERIES_COLORS.warning),
+                ]}
+              />
+            </ChartCard>
+            <ChartCard id="stats.pr-flow.gave-up" title="Sail gave up">
+              <WeeklyBars
+                buckets={data.buckets}
+                mode="stacked"
+                integer
+                format={count}
+                label={`Times Sail gave up on a PR per ${per}, by automation`}
+                series={GAVE_UP.map(([automation, label, color]) =>
+                  chartSeries(data, `sail.gave_up.${automation}`, label, color, { zeros: true }),
+                )}
+              />
+            </ChartCard>
+          </StatsSection>
+
+          <StatsSection
+            id="stats.sessions"
+            description={`Agent sessions, by the ${per} they were first linked to a task, and what ran them over the whole period.`}
+          >
+            <Tiles>{kpi("Sessions started", "agent_sessions_started")}</Tiles>
+            <ChartCard id="stats.sessions.started" title={`Sessions started per ${per}`}>
+              <WeeklyBars
+                buckets={data.buckets}
+                integer
+                format={count}
+                label={`Agent sessions started per ${per}`}
+                series={[
+                  chartSeries(data, "agent_sessions_started", "Sessions", SERIES_COLORS.primary, { zeros: true }),
+                ]}
+              />
+            </ChartCard>
+            <ChartCard id="stats.sessions.by-harness" title="Sessions by harness">
+              <Breakdown
+                rows={breakdownRows(data.breakdowns.sessions_by_harness, sessionSource, "Unknown")}
+                label="Agent sessions and T3 Code threads by what ran them"
+                previousLabel={previousLabel}
+              />
+            </ChartCard>
+          </StatsSection>
+
+          <StatsSection id="stats.sail" description={`Runs by the ${per} they finished, and what they cost.`}>
+            <Tiles>
+              {kpi("Runs", "sail.runs")}
+              {kpi("Retries after a failure", "sail.retries", "down")}
+              {kpi("Cost", "sail.cost_usd")}
+            </Tiles>
+            <ChartCard id="stats.sail.outcomes" title="Runs by outcome">
+              <WeeklyBars
+                buckets={data.buckets}
+                mode="stacked"
+                integer
+                format={count}
+                label={`Sail runs per ${per}, by outcome`}
+                series={statusSeries}
+              />
+            </ChartCard>
+            {automations.length > 0 ? <AutomationTable rows={automations} /> : null}
+            <ChartCard id="stats.sail.cost" title={`Cost per ${per}`}>
+              <WeeklyBars
+                buckets={data.buckets}
+                format={(value) => formatStatsValue(value, "usd")}
+                label={`Sail cost per ${per}`}
+                series={[chartSeries(data, "sail.cost_usd", "Cost", SERIES_COLORS.primary, { zeros: true })]}
+              />
+            </ChartCard>
+          </StatsSection>
+
+          {data.machines.length > 0 ? (
+            <StatsSection
+              id="stats.fleet"
+              description="Where the period's work ran. A task counts under the machine that held it when it finished; cost and runs count where they were spent."
+            >
+              <FleetTable rows={data.machines} />
+            </StatsSection>
           ) : null}
-        </ChartCard>
-        <ChartCard id="stats.tokens.cost-by-model" title="Cost by model">
-          <Breakdown
-            rows={breakdownRows(data.breakdowns.cost_by_model, (key) => key, "Unknown model")}
-            label="Estimated cost by model"
-            previousLabel={previousLabel}
-            format={usd}
-          />
-        </ChartCard>
-        <ChartCard id="stats.tokens.cost-by-harness" title="Cost by harness">
-          <Breakdown
-            rows={breakdownRows(data.breakdowns.cost_by_harness, sessionSource, "Unknown")}
-            label="Estimated cost by what ran the sessions"
-            previousLabel={previousLabel}
-            format={usd}
-          />
-        </ChartCard>
-        <ChartCard id="stats.tokens.board-runs" title="Cost of the board's runs">
-          <Breakdown
-            rows={breakdownRows(data.breakdowns.cost_by_purpose, purposeLabel, "Other")}
-            label="Cost of Sail's automations and the board's own runs (review, import, Settings questions)"
-            previousLabel={previousLabel}
-            format={usd}
-          />
-        </ChartCard>
-        <ChartCard id="stats.tokens.top-tasks" title="Top tasks by cost">
-          <Breakdown
-            rows={breakdownRows(data.breakdowns.cost_by_task, taskLabel, "No task")}
-            label="The tasks that cost the most"
-            previousLabel={previousLabel}
-            format={usd}
-          />
-        </ChartCard>
-      </StatsSection>
 
-      <StatsSection
-        id="stats.models"
-        description="The period's finished tasks by the model that built them, within each suggested tier, so a cheaper model is weighed with the review and fixes it needed."
-      >
-        <div
-          id="stats.models.compared"
-          data-stats-nav="stats.models.compared"
-          className={cn(CARD_CLASS, JUMP_TARGET_CLASS)}
-        >
-          <ModelsTable models={data.models} />
-        </div>
-      </StatsSection>
-
-      <StatsSection
-        id="stats.cycle-time"
-        description={`Median time to finish the tasks that finished each ${per}. A gap is a ${per} where nothing finished.`}
-      >
-        <Tiles>
-          {kpi("In progress to done", "cycle_time.in_progress_to_done", "down")}
-          {kpi("Created to done", "cycle_time.created_to_done", "down")}
-        </Tiles>
-        <ChartCard id="stats.cycle-time.median" scaleSwitch title={`Median cycle time per ${per}`}>
-          <TrendLine
-            buckets={data.buckets}
-            format={(value) => formatStatsValue(value, "ms")}
-            label={`Median cycle time per ${per}`}
-            durations
-            series={[
-              chartSeries(data, "cycle_time.created_to_done", "Created to done", SERIES_COLORS.muted),
-              chartSeries(data, "cycle_time.in_progress_to_done", "In progress to done", SERIES_COLORS.primary),
-            ]}
-          />
-        </ChartCard>
-      </StatsSection>
-
-      <StatsSection
-        id="stats.flow"
-        description={`Where work waits: how long tasks sat in each status before moving on, by the ${per} the stay ended, and how many were open at each ${per}'s end.`}
-      >
-        <Tiles>
-          {kpi("Time in Planned", "time_in_status.planned.median", "down")}
-          {kpi("Time in progress", "time_in_status.in_progress.median", "down")}
-          {kpi("Time in review", "time_in_status.review.median", "down")}
-          {kpi(
-            "Open tasks now",
-            "open_tasks.planned",
-            undefined,
-            sumTotals(
-              data,
-              OPEN_STATUSES.map(([status]) => `open_tasks.${status}`),
-            ),
-          )}
-        </Tiles>
-        <ChartCard id="stats.flow.median-time" scaleSwitch title="Median time in each status">
-          <TrendLine
-            buckets={data.buckets}
-            format={(value) => formatStatsValue(value, "ms")}
-            label={`Median time tasks spent in each status, per ${per}`}
-            durations
-            series={OPEN_STATUSES.map(([status, label, color]) =>
-              chartSeries(data, `time_in_status.${status}.median`, label, color),
-            )}
-          />
-        </ChartCard>
-        <ChartCard id="stats.flow.average-time" scaleSwitch title="Average time in each status">
-          <TrendLine
-            buckets={data.buckets}
-            format={(value) => formatStatsValue(value, "ms")}
-            label={`Average time tasks spent in each status, per ${per}`}
-            durations
-            series={OPEN_STATUSES.map(([status, label, color]) =>
-              chartSeries(data, `time_in_status.${status}.average`, label, color),
-            )}
-          />
-        </ChartCard>
-        <ChartCard id="stats.flow.open-tasks" title={`Open tasks at each ${per}'s end`}>
-          <WeeklyBars
-            buckets={data.buckets}
-            mode="stacked"
-            integer
-            format={count}
-            label={`Open tasks at the end of each ${per}, by status`}
-            series={OPEN_STATUSES.map(([status, label, color]) =>
-              chartSeries(data, `open_tasks.${status}`, label, color, { zeros: true }),
-            )}
-          />
-        </ChartCard>
-      </StatsSection>
-
-      <StatsSection
-        id="stats.prs"
-        description="Pull requests the board saw merge, commits that landed on each project's default branch, and how often local reviews looped."
-      >
-        <Tiles>
-          {kpi("PRs merged", "prs_merged")}
-          {kpi("Commits", "commits")}
-          {kpi("Review rounds per task", "review_rounds_per_task", "down")}
-          {kpi("Review findings", "review_findings.blocking", "down", sumTotals(data, findingNames))}
-        </Tiles>
-        <ChartCard id="stats.prs.merged" title={`PRs merged per ${per}`}>
-          <WeeklyBars
-            buckets={data.buckets}
-            integer
-            format={count}
-            label={`PRs merged per ${per}`}
-            series={[chartSeries(data, "prs_merged", "PRs merged", SERIES_COLORS.primary, { zeros: true })]}
-          />
-        </ChartCard>
-        <ChartCard id="stats.prs.commits" title={`Commits per ${per}`}>
-          <WeeklyBars
-            buckets={data.buckets}
-            integer
-            format={count}
-            label={`Commits on the default branch per ${per}`}
-            series={[chartSeries(data, "commits", "Commits", SERIES_COLORS.primary, { zeros: true })]}
-          />
-          {data.notes.map((note) => (
-            <p key={note} className="mt-2 text-xs text-muted-foreground">
-              {note}
-            </p>
-          ))}
-        </ChartCard>
-        <ChartCard id="stats.prs.review-rounds" title="Review rounds per finished task">
-          <TrendLine
-            buckets={data.buckets}
-            format={(value) => formatStatsValue(value, "ratio")}
-            label={`Average review rounds per finished task, per ${per}`}
-            series={[chartSeries(data, "review_rounds_per_task", "Rounds per task", SERIES_COLORS.primary)]}
-          />
-        </ChartCard>
-        <ChartCard id="stats.prs.findings" title="Review findings by severity">
-          <WeeklyBars
-            buckets={data.buckets}
-            mode="stacked"
-            integer
-            format={count}
-            label={`Review findings raised per ${per}, by severity`}
-            series={FINDING_SEVERITIES.map(([severity, label, color]) =>
-              chartSeries(data, `review_findings.${severity}`, label, color, {
-                zeros: true,
-              }),
-            )}
-          />
-        </ChartCard>
-      </StatsSection>
-
-      <StatsSection
-        id="stats.pr-flow"
-        description={`How merged PRs got there, by the ${per} the board saw them merge: how long they were open, and how much Sail had to review and fix.`}
-      >
-        <Tiles>
-          {kpi("Open to merged", "pr_open_to_merged", "down")}
-          {kpi("Sail reviews per PR", "sail.pr_review_rounds_per_pr", "down")}
-          {kpi("Fix attempts per PR", "sail.fix_attempts_per_pr", "down")}
-          {kpi("Sail gave up", "sail.gave_up", "down")}
-        </Tiles>
-        <ChartCard id="stats.pr-flow.open-to-merged" title="Median time from PR open to merged">
-          <TrendLine
-            buckets={data.buckets}
-            format={(value) => formatStatsValue(value, "ms")}
-            label={`Median time from a PR being linked to its merge, per ${per}`}
-            durations
-            series={[chartSeries(data, "pr_open_to_merged", "Open to merged", SERIES_COLORS.primary)]}
-          />
-        </ChartCard>
-        <ChartCard id="stats.pr-flow.sail-rounds" title="Sail rounds per merged PR">
-          <TrendLine
-            buckets={data.buckets}
-            format={(value) => formatStatsValue(value, "ratio")}
-            label={`Average Sail review rounds and fix attempts per merged PR, per ${per}`}
-            series={[
-              chartSeries(data, "sail.pr_review_rounds_per_pr", "Review rounds", SERIES_COLORS.info),
-              chartSeries(data, "sail.fix_attempts_per_pr", "Fix attempts", SERIES_COLORS.warning),
-            ]}
-          />
-        </ChartCard>
-        <ChartCard id="stats.pr-flow.gave-up" title="Sail gave up">
-          <WeeklyBars
-            buckets={data.buckets}
-            mode="stacked"
-            integer
-            format={count}
-            label={`Times Sail gave up on a PR per ${per}, by automation`}
-            series={GAVE_UP.map(([automation, label, color]) =>
-              chartSeries(data, `sail.gave_up.${automation}`, label, color, { zeros: true }),
-            )}
-          />
-        </ChartCard>
-      </StatsSection>
-
-      <StatsSection
-        id="stats.sessions"
-        description={`Agent sessions, by the ${per} they were first linked to a task, and what ran them over the whole period.`}
-      >
-        <Tiles>{kpi("Sessions started", "agent_sessions_started")}</Tiles>
-        <ChartCard id="stats.sessions.started" title={`Sessions started per ${per}`}>
-          <WeeklyBars
-            buckets={data.buckets}
-            integer
-            format={count}
-            label={`Agent sessions started per ${per}`}
-            series={[chartSeries(data, "agent_sessions_started", "Sessions", SERIES_COLORS.primary, { zeros: true })]}
-          />
-        </ChartCard>
-        <ChartCard id="stats.sessions.by-harness" title="Sessions by harness">
-          <Breakdown
-            rows={breakdownRows(data.breakdowns.sessions_by_harness, sessionSource, "Unknown")}
-            label="Agent sessions and T3 Code threads by what ran them"
-            previousLabel={previousLabel}
-          />
-        </ChartCard>
-      </StatsSection>
-
-      <StatsSection id="stats.sail" description={`Runs by the ${per} they finished, and what they cost.`}>
-        <Tiles>
-          {kpi("Runs", "sail.runs")}
-          {kpi("Retries after a failure", "sail.retries", "down")}
-          {kpi("Cost", "sail.cost_usd")}
-        </Tiles>
-        <ChartCard id="stats.sail.outcomes" title="Runs by outcome">
-          <WeeklyBars
-            buckets={data.buckets}
-            mode="stacked"
-            integer
-            format={count}
-            label={`Sail runs per ${per}, by outcome`}
-            series={statusSeries}
-          />
-        </ChartCard>
-        {automations.length > 0 ? <AutomationTable rows={automations} /> : null}
-        <ChartCard id="stats.sail.cost" title={`Cost per ${per}`}>
-          <WeeklyBars
-            buckets={data.buckets}
-            format={(value) => formatStatsValue(value, "usd")}
-            label={`Sail cost per ${per}`}
-            series={[chartSeries(data, "sail.cost_usd", "Cost", SERIES_COLORS.primary, { zeros: true })]}
-          />
-        </ChartCard>
-      </StatsSection>
-
-      {data.machines.length > 0 ? (
-        <StatsSection
-          id="stats.fleet"
-          description="Where the period's work ran. A task counts under the machine that held it when it finished; cost and runs count where they were spent."
-        >
-          <FleetTable rows={data.machines} />
-        </StatsSection>
+          <StatsSection
+            id="stats.friction"
+            description={`Where agents got stuck or needed you, by the ${per} it happened. None of these is a failure on its own.`}
+          >
+            <Tiles>
+              {kpi("Steps blocked", "friction.steps_blocked")}
+              {kpi("Steps skipped", "friction.steps_skipped")}
+              {kpi("Attention requests", "friction.attention_requests")}
+              {kpi("Sail flags", "friction.sail_flags")}
+              {kpi("Stalls", "friction.stalls.stale", undefined, sumTotals(data, STALL_NAMES))}
+              {kpi("Runs cut short by a restart", "friction.runs_restarted")}
+            </Tiles>
+            <ChartCard id="stats.friction.steps" title="Blocked and skipped steps">
+              <WeeklyBars
+                buckets={data.buckets}
+                integer
+                format={count}
+                label={`Steps marked blocked or skipped per ${per}`}
+                series={[
+                  chartSeries(data, "friction.steps_blocked", "Blocked", SERIES_COLORS.warning, { zeros: true }),
+                  chartSeries(data, "friction.steps_skipped", "Skipped", SERIES_COLORS.muted, { zeros: true }),
+                ]}
+              />
+            </ChartCard>
+            <ChartCard id="stats.friction.attention" title="Asks for attention">
+              <WeeklyBars
+                buckets={data.buckets}
+                integer
+                format={count}
+                label={`Attention requests and Sail flags per ${per}`}
+                series={[
+                  chartSeries(data, "friction.attention_requests", "Agent requests", SERIES_COLORS.info, {
+                    zeros: true,
+                  }),
+                  chartSeries(data, "friction.sail_flags", "Sail flags", SERIES_COLORS.warning, {
+                    zeros: true,
+                  }),
+                ]}
+              />
+            </ChartCard>
+            <ChartCard id="stats.friction.stalls" title="Stalls and restarts">
+              <WeeklyBars
+                buckets={data.buckets}
+                integer
+                format={count}
+                label={`Stalled tasks and runs cut short by a restart, per ${per}`}
+                series={[
+                  chartSeries(data, "friction.stalls.stale", "Quiet too long", SERIES_COLORS.warning, { zeros: true }),
+                  chartSeries(data, "friction.stalls.waiting", "Waiting on input", SERIES_COLORS.info, { zeros: true }),
+                  chartSeries(data, "friction.runs_restarted", "Runs cut short", SERIES_COLORS.error, { zeros: true }),
+                ]}
+              />
+            </ChartCard>
+          </StatsSection>
+        </>
       ) : null}
-
-      <StatsSection
-        id="stats.friction"
-        description={`Where agents got stuck or needed you, by the ${per} it happened. None of these is a failure on its own.`}
-      >
-        <Tiles>
-          {kpi("Steps blocked", "friction.steps_blocked")}
-          {kpi("Steps skipped", "friction.steps_skipped")}
-          {kpi("Attention requests", "friction.attention_requests")}
-          {kpi("Sail flags", "friction.sail_flags")}
-          {kpi("Stalls", "friction.stalls.stale", undefined, sumTotals(data, STALL_NAMES))}
-          {kpi("Runs cut short by a restart", "friction.runs_restarted")}
-        </Tiles>
-        <ChartCard id="stats.friction.steps" title="Blocked and skipped steps">
-          <WeeklyBars
-            buckets={data.buckets}
-            integer
-            format={count}
-            label={`Steps marked blocked or skipped per ${per}`}
-            series={[
-              chartSeries(data, "friction.steps_blocked", "Blocked", SERIES_COLORS.warning, { zeros: true }),
-              chartSeries(data, "friction.steps_skipped", "Skipped", SERIES_COLORS.muted, { zeros: true }),
-            ]}
-          />
-        </ChartCard>
-        <ChartCard id="stats.friction.attention" title="Asks for attention">
-          <WeeklyBars
-            buckets={data.buckets}
-            integer
-            format={count}
-            label={`Attention requests and Sail flags per ${per}`}
-            series={[
-              chartSeries(data, "friction.attention_requests", "Agent requests", SERIES_COLORS.info, { zeros: true }),
-              chartSeries(data, "friction.sail_flags", "Sail flags", SERIES_COLORS.warning, {
-                zeros: true,
-              }),
-            ]}
-          />
-        </ChartCard>
-        <ChartCard id="stats.friction.stalls" title="Stalls and restarts">
-          <WeeklyBars
-            buckets={data.buckets}
-            integer
-            format={count}
-            label={`Stalled tasks and runs cut short by a restart, per ${per}`}
-            series={[
-              chartSeries(data, "friction.stalls.stale", "Quiet too long", SERIES_COLORS.warning, { zeros: true }),
-              chartSeries(data, "friction.stalls.waiting", "Waiting on input", SERIES_COLORS.info, { zeros: true }),
-              chartSeries(data, "friction.runs_restarted", "Runs cut short", SERIES_COLORS.error, { zeros: true }),
-            ]}
-          />
-        </ChartCard>
-      </StatsSection>
     </>
   );
 }

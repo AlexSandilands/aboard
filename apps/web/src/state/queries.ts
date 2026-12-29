@@ -985,19 +985,29 @@ const STATS_READING_MS = 30_000;
  * Weekly stats for the stats page. Only a new time zone and what machines answered since it opened are pushed to them, so
  * they are read when the page opens, when the period or projects change (a new key) and when the window regains focus.
  */
-export function useStats(weeks: StatsPeriod, projectIds: ReadonlyArray<string>) {
-  return useQuery({
+function statsQuery(weeks: StatsPeriod, projectIds: ReadonlyArray<string>) {
+  return {
     queryKey: queryKeys.stats(weeks, projectIds),
-    queryFn: ({ signal }) => {
+    queryFn: ({ signal }: { signal: AbortSignal }) => {
       const query = new URLSearchParams({ weeks: String(weeks) });
       if (projectIds.length) query.set("projectIds", projectIds.join(","));
       return api<StatsResponse>(`/api/stats?${query}`, { signal });
     },
     staleTime: 0,
+    // A project that no longer exists answers 404 for good; one retry is for everything else.
+    retry: (failures: number, error: Error) => !(error instanceof ApiError && error.status === 404) && failures < 1,
+  };
+}
+
+/** Asks for the stats as the page is being opened, so the answer is on its way while the window is drawn. */
+export const loadStats = (queryClient: QueryClient, weeks: StatsPeriod, projectIds: ReadonlyArray<string>): void =>
+  void queryClient.prefetchQuery(statsQuery(weeks, projectIds));
+
+export function useStats(weeks: StatsPeriod, projectIds: ReadonlyArray<string>) {
+  return useQuery({
+    ...statsQuery(weeks, projectIds),
     refetchOnWindowFocus: "always",
     refetchInterval: (query) => (query.state.data?.readingMachines ? STATS_READING_MS : false),
-    // A project that no longer exists answers 404 for good; one retry is for everything else.
-    retry: (failures, error) => !(error instanceof ApiError && error.status === 404) && failures < 1,
     // Keeps the old charts up (dimmed by the page) while another period or project loads.
     placeholderData: (previous) => previous,
   });
