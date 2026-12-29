@@ -1,16 +1,26 @@
 import { Skeleton } from "~/components/ui/skeleton";
-import { SidebarContent, SidebarGroup } from "~/components/ui/sidebar";
+import { SidebarContent, SidebarGroup, useSidebar } from "~/components/ui/sidebar";
 import { useBoard } from "~/state/queries";
 import { AttentionSection } from "./AttentionSection";
 import { ProjectsSection } from "./ProjectsSection";
 import { SidebarBrandRow } from "./SidebarBrandRow";
 import { SidebarFooterMenu } from "./SidebarFooterMenu";
 import { SidebarPhoneActions } from "./SidebarPhoneActions";
+import { SidebarRailContent } from "./SidebarRailContent";
 import { ViewsSection } from "./ViewsSection";
 
-/** Sidebar contents: brand row, "Needs attention", saved views, "Projects" and the footer menu. */
+/** Sidebar contents: brand row, "Needs attention", saved views, "Projects" and the footer menu, or the rail. */
 export function AppSidebar() {
   const board = useBoard().data;
+  const { rail } = useSidebar();
+  if (rail)
+    return (
+      <>
+        <SidebarBrandRow />
+        <SidebarRailContent board={board} />
+        <SidebarFooterMenu />
+      </>
+    );
   return (
     <>
       <SidebarBrandRow />

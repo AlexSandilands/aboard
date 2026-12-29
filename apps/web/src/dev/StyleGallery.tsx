@@ -342,13 +342,10 @@ function AppWindowSample() {
 }
 
 function SampleSidebarLayout() {
-  const [open, setOpen] = useState(true);
   const [sectionOpen, setSectionOpen] = useState(true);
   return (
     <div className="relative h-80 w-full overflow-hidden rounded-xl border border-border/60">
       <SidebarProvider
-        open={open}
-        onOpenChange={setOpen}
         className="h-full min-h-0 [&_[data-slot=sidebar-container]]:absolute [&_[data-slot=sidebar-container]]:h-full"
         data-app-sidebar
       >

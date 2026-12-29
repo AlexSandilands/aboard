@@ -120,7 +120,7 @@ describe("resolveKeybindings", () => {
       resolveKeybindings(overrides)
         .filter((b) => b.immediate)
         .map((b) => b.command);
-    expect(immediate({})).toEqual(["palette.open", "filter.open", "sidebar.toggle", "panel.toggle"]);
+    expect(immediate({})).toEqual(["palette.open", "filter.open", "sidebar.toggle", "sidebar.hide", "panel.toggle"]);
     // The browser's print, save and find would otherwise run as well.
     expect(immediate({ "settings.open": { key: "mod+p" }, "idea.new": { key: "alt+n" } })).toEqual([
       "palette.open",
@@ -128,12 +128,14 @@ describe("resolveKeybindings", () => {
       "idea.new",
       "settings.open",
       "sidebar.toggle",
+      "sidebar.hide",
       "panel.toggle",
     ]);
     expect(immediate({ "idea.new": { key: "c" }, back: { key: "shift+q" } })).toEqual([
       "palette.open",
       "filter.open",
       "sidebar.toggle",
+      "sidebar.hide",
       "panel.toggle",
     ]);
     // Only a key the user chose: the default mod+, keeps waiting for a nearer claim.
@@ -141,6 +143,7 @@ describe("resolveKeybindings", () => {
       "palette.open",
       "filter.open",
       "sidebar.toggle",
+      "sidebar.hide",
       "panel.toggle",
     ]);
   });

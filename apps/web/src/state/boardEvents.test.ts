@@ -1,8 +1,9 @@
 import { BOARDS_PATH, type BoardEvent, type BoardSnapshot, type TaskSummary } from "@repo/contracts";
-import { QueryClient } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import type * as ReactQuery from "@tanstack/react-query";
 import type * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { queryDefaults } from "./queryDefaults";
 
 // The page's event stream (docs/features/live-sync.md): which board it opens on, what each event refetches, and how it
 // comes back after the server closed it. `useBoardEvents` runs its effect here as React would, once, with no DOM.
@@ -28,7 +29,7 @@ class FakeSource {
   static readonly OPEN = 1;
   static readonly CLOSED = 2;
   static opened: FakeSource[] = [];
-  readyState = FakeSource.OPEN;
+  readyState = FakeSource.CONNECTING;
   private readonly listeners = new Map<string, Array<(event: unknown) => void>>();
   constructor(readonly url: string) {
     FakeSource.opened.push(this);
@@ -40,6 +41,7 @@ class FakeSource {
     this.readyState = FakeSource.CLOSED;
   }
   emit(type: string, data: unknown = {}) {
+    if (type === "ready") this.readyState = FakeSource.OPEN;
     for (const listener of this.listeners.get(type) ?? []) listener({ data: JSON.stringify(data) });
   }
   send(event: BoardEvent) {
@@ -61,7 +63,11 @@ async function openPage(pathname: string) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.stubGlobal("location", { pathname, origin: "http://127.0.0.1:4317", search: "", hash: "" });
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
-  vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {} });
+  network = new Map();
+  vi.stubGlobal("window", {
+    addEventListener: (type: string, listener: () => void) => network.set(type, listener),
+    removeEventListener: (type: string) => network.delete(type),
+  });
   vi.stubGlobal("EventSource", FakeSource);
   page = { hidden: false, listeners: new Set() };
   vi.stubGlobal("document", {
@@ -80,6 +86,8 @@ async function openPage(pathname: string) {
   return { source: () => FakeSource.opened.at(-1)! };
 }
 
+/** What the page does when the browser says it is `offline` or `online`. */
+let network: Map<string, () => void>;
 let page: { hidden: boolean; listeners: Set<() => void> };
 const setHidden = (hidden: boolean) => {
   page.hidden = hidden;
@@ -95,6 +103,7 @@ const cached = (key: readonly unknown[]) => {
 afterEach(() => {
   for (const cleanup of cleanups) cleanup();
   cleanups = [];
+  onlineManager.setOnline(true);
   fetched.mockReset();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -157,7 +166,7 @@ describe("the page's event stream", () => {
     // The board may be gone or archived: the list says so.
     await vi.waitFor(() => expect(boards()).toBe(true));
     expect(settings()).toBe(false);
-    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(5_000);
     expect(FakeSource.opened).toHaveLength(2);
     expect(source().url).toBe("/b/k3f9x2ab/events");
     source().emit("ready");
@@ -184,7 +193,7 @@ describe("a board that was read before its stream opened", () => {
     read();
     await vi.advanceTimersByTimeAsync(0);
     fail();
-    await vi.advanceTimersByTimeAsync(3_000);
+    await vi.advanceTimersByTimeAsync(7_000);
     expect(isOffline()).toBe(false);
     await vi.advanceTimersByTimeAsync(1_500);
     expect(isOffline()).toBe(true);
@@ -203,7 +212,7 @@ describe("a board that was read before its stream opened", () => {
     // No board yet: the page shows its own loading and error states.
     expect(isOffline()).toBe(false);
     read();
-    await vi.advanceTimersByTimeAsync(3_000);
+    await vi.advanceTimersByTimeAsync(7_000);
     expect(isOffline()).toBe(false);
     await vi.advanceTimersByTimeAsync(1_500);
     expect(isOffline()).toBe(true);
@@ -212,10 +221,194 @@ describe("a board that was read before its stream opened", () => {
   it("goes offline when the stream neither opens nor fails", async () => {
     const { isOffline } = await start();
     read();
-    await vi.advanceTimersByTimeAsync(59_000);
+    // The attempt is given up after 10 seconds, and the wait starts then.
+    await vi.advanceTimersByTimeAsync(17_000);
     expect(isOffline()).toBe(false);
-    await vi.advanceTimersByTimeAsync(6_000);
+    await vi.advanceTimersByTimeAsync(1_500);
     expect(isOffline()).toBe(true);
+  });
+});
+
+describe("a board that loses its stream", () => {
+  const start = async () => {
+    vi.useFakeTimers();
+    fetched.mockImplementation(() => Promise.resolve(json({})));
+    const { source } = await openPage("/b/k3f9x2ab/");
+    const { isOffline } = await import("./connection");
+    source().emit("ready");
+    const fail = () => {
+      source().close();
+      source().emit("error");
+    };
+    /** Time passes on the clock while no timer runs, as in a page the phone froze. */
+    const freeze = (ms: number) => vi.setSystemTime(Date.now() + ms);
+    return { source, isOffline, fail, freeze, pass: (ms: number) => vi.advanceTimersByTimeAsync(ms) };
+  };
+
+  it("doesn't go offline when it was cut off while hidden and reconnects once shown", async () => {
+    const { source, isOffline, fail, pass } = await start();
+    const movedTasks = cached(["movedTasks"]);
+    setHidden(true);
+    fail();
+    for (let i = 0; i < 60; i++) {
+      await pass(5_000);
+      if (source().readyState !== FakeSource.CLOSED) fail();
+    }
+    expect(isOffline()).toBe(false);
+
+    const before = FakeSource.opened.length;
+    setHidden(false);
+    expect(FakeSource.opened).toHaveLength(before + 1);
+    await pass(7_000);
+    expect(isOffline()).toBe(false);
+    source().emit("ready");
+    // Minutes away: also what no event covers.
+    expect(movedTasks()).toBe(true);
+    await pass(9_000);
+    expect(isOffline()).toBe(false);
+  });
+
+  it("drops the wait that ran when it was hidden, and gives a whole one once shown", async () => {
+    const { isOffline, fail, pass } = await start();
+    fail();
+    await pass(7_000);
+    setHidden(true);
+    await pass(60_000);
+    setHidden(false);
+    await pass(7_000);
+    expect(isOffline()).toBe(false);
+    await pass(1_500);
+    expect(isOffline()).toBe(true);
+  });
+
+  it("opens a silent stream again when shown, though no error said it broke", async () => {
+    const { source, isOffline, freeze } = await start();
+    const movedTasks = cached(["movedTasks"]);
+    setHidden(true);
+    freeze(5 * 60_000);
+    setHidden(false);
+    expect(FakeSource.opened).toHaveLength(2);
+    source().emit("ready");
+    expect(isOffline()).toBe(false);
+    expect(movedTasks()).toBe(true);
+  });
+
+  it("leaves a healthy stream alone when shown", async () => {
+    const { source, pass } = await start();
+    setHidden(true);
+    await pass(25_000);
+    source().emit("ping");
+    await pass(20_000);
+    setHidden(false);
+    expect(FakeSource.opened).toHaveLength(1);
+  });
+
+  it("doesn't go offline for a short network drop, but does for a long one", async () => {
+    const { source, isOffline, pass } = await start();
+    const movedTasks = cached(["movedTasks"]);
+    network.get("offline")!();
+    await pass(5_000);
+    network.get("online")!();
+    source().emit("ready");
+    await pass(9_000);
+    expect(isOffline()).toBe(false);
+    // A blink, after which only what events cover is read again.
+    expect(movedTasks()).toBe(false);
+
+    network.get("offline")!();
+    expect(isOffline()).toBe(false);
+    await pass(8_500);
+    expect(isOffline()).toBe(true);
+  });
+
+  it("doesn't go offline when the browser has no network but the server still answers", async () => {
+    const { source, isOffline, pass } = await start();
+    network.get("offline")!();
+    source().emit("ready");
+    await pass(9_000);
+    expect(isOffline()).toBe(false);
+  });
+
+  it("keeps an open task fresh from such a server, and loads one that wasn't opened before", async () => {
+    const { source, pass } = await start();
+    client.setDefaultOptions(queryDefaults);
+    const read = vi.fn<() => Promise<string>>(async () => "detail");
+    const open = (id: string) =>
+      cleanups.push(new QueryObserver(client, { queryKey: ["task", id], queryFn: read }).subscribe(() => {}));
+    open("t1");
+    await pass(0);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    onlineManager.setOnline(false);
+    network.get("offline")!();
+    source().emit("ready");
+    await pass(0);
+    expect(read).toHaveBeenCalledTimes(2);
+    source().send({ type: "task.detail_changed", taskId: "t1" });
+    await pass(0);
+    expect(read).toHaveBeenCalledTimes(3);
+    open("t2");
+    await pass(0);
+    expect(client.getQueryData(["task", "t2"])).toBe("detail");
+  });
+
+  it("gives the first attempt after being shown its whole time, though the old stream's silence was about to count", async () => {
+    const { source, isOffline, pass } = await start();
+    setHidden(true);
+    await pass(58_000);
+    setHidden(false);
+    expect(FakeSource.opened).toHaveLength(2);
+    await pass(3_500);
+    expect(FakeSource.opened).toHaveLength(2);
+    await pass(1_000);
+    expect(FakeSource.opened).toHaveLength(3);
+    source().emit("ready");
+    await pass(9_000);
+    expect(isOffline()).toBe(false);
+  });
+
+  it("has a second attempt in time when the first one after being shown hangs", async () => {
+    const { source, isOffline, fail, pass } = await start();
+    setHidden(true);
+    fail();
+    setHidden(false);
+    const before = FakeSource.opened.length;
+    await pass(4_500);
+    expect(FakeSource.opened).toHaveLength(before + 1);
+    source().emit("ready");
+    await pass(9_000);
+    expect(isOffline()).toBe(false);
+  });
+
+  it("gives up on a later attempt that gets no answer in 10 seconds, the browser's own included", async () => {
+    const { source, pass } = await start();
+    network.get("online")!();
+    await pass(4_500);
+    expect(FakeSource.opened).toHaveLength(3);
+    await pass(5_000);
+    expect(FakeSource.opened).toHaveLength(3);
+    // Not closed: the browser tries again by itself.
+    source().emit("error");
+    await pass(9_500);
+    expect(FakeSource.opened).toHaveLength(3);
+    await pass(1_000);
+    expect(FakeSource.opened).toHaveLength(4);
+    source().emit("ready");
+    await pass(20_000);
+    expect(FakeSource.opened).toHaveLength(4);
+  });
+
+  it("stays offline through being hidden and shown, until the stream is back", async () => {
+    const { source, isOffline, fail, pass } = await start();
+    fail();
+    await pass(8_500);
+    expect(isOffline()).toBe(true);
+    setHidden(true);
+    await pass(60_000);
+    setHidden(false);
+    expect(isOffline()).toBe(true);
+    source().emit("ready");
+    expect(isOffline()).toBe(false);
   });
 });
 
@@ -342,7 +535,6 @@ describe("a hidden page", () => {
     const { caughtUp } = await import("./hiddenPage");
     source().emit("ready");
     fill();
-    const { QueryObserver } = await vi.importActual<typeof ReactQuery>("@tanstack/react-query");
     let land!: (board: BoardSnapshot) => void;
     const read = vi.fn<() => Promise<BoardSnapshot>>(() => new Promise((resolve) => (land = resolve)));
     const observer = new QueryObserver(client, { queryKey: ["board"], queryFn: read, staleTime: Infinity });
@@ -367,7 +559,6 @@ describe("a hidden page", () => {
     source().emit("ready");
     fill();
     vi.useFakeTimers();
-    const { QueryObserver } = await vi.importActual<typeof ReactQuery>("@tanstack/react-query");
     const queryFn = () => new Promise<BoardSnapshot>(() => {});
     cleanups.push(new QueryObserver(client, { queryKey: ["board"], queryFn, staleTime: Infinity }).subscribe(() => {}));
     setHidden(true);

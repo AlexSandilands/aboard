@@ -140,11 +140,10 @@ project. After that the URL rules: moves inside the app keep their `?project=`, 
 a URL without one, forgets the scope. It is per browser, not a server setting, and the other filters still reset on
 restart.
 
-The project menu, beside the sidebar's **Projects** heading, shows and changes the scope on a computer, and so does the filter field, as
-`project:web-shop` (in the list view a click in the sidebar's Projects
-list changes it too, and a phone's top bar names the project and switches it). The board header keeps its "Board" title, and the
-menu's button keeps its lines icon, in colour while a project is ticked. The sidebar's Projects list shows only the ticked projects
-(see [board-layout.md](board-layout.md#the-sidebars-projects-list)). The new-task default and the palette's "Current
+On a computer the scope is shown and changed in the sidebar: by clicking projects, which marks the shown ones
+(see [board-layout.md](board-layout.md#the-sidebars-projects-list)), and in the project menu beside the **Projects** heading, which
+also has search and is in colour while a project is ticked. The filter field has it too, as `project:web-shop`. The board
+header keeps its "Board" title. A phone's top bar names the project and switches it. The new-task default and the palette's "Current
 filter" hint need one project, so they apply only when exactly one is ticked; with several, the palette lists the ticked
 projects first. The palette's go-to-project still means "show only this project".
 

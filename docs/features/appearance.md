@@ -203,9 +203,10 @@ twice) counts as at rest. A card drag or a resize drag finishes any slide first 
 measures the columns as a drag starts and the slide animates the width a resize writes. Both slides are off with Panel
 animations at 0 and under reduced motion.
 
-- **Sidebar** (`useSidebarSlide` in `ui/sidebar.tsx`, offcanvas only): the room is the gap, the mover the container,
-  which keeps its width so its contents never re-wrap. The button left of the wordmark (`SidebarBrandRow`) and
-  `sidebar.toggle` (Ctrl/Cmd+B) hide it; the header's trigger brings it back.
+- **Sidebar** (`useSidebarSlide` in `ui/sidebar.tsx`): in and out of sight, the room is the gap, the mover the container,
+  which keeps its width so its contents never re-wrap. Between full and the rail it stays in place and its right edge moves
+  (`startReveal`): container and gap change width together, over contents already laid out at their final width. A size
+  reached by dragging the edge doesn't slide. The sizes are in [board-layout.md](board-layout.md#the-sidebars-sizes).
 - **Task panel** (`usePanelSlide` in `task/TaskPanel.tsx`): the room is the `<aside>`, the mover its contents, an
   inner wrapper pinned to the aside's right edge at `var(--resizable-width)` (at least 380px, the `@container` the
   panel's `@[460px]` queries measure). `AppLayout` keeps it mounted on the closed task until the slide-out ends.
@@ -243,10 +244,12 @@ ones. The code is `lib/boardMotion.ts` and the View Transition block in `index.c
   (`boardTransitionRunning`), `TaskPanel` skips `startSlide` and `AppLayout` unmounts a closing panel at once, since its
   snapshot (`task-panel`) slides out instead. A task opened from another page gets no transition, so its
   panel slides in with `startSlide`; one restored on return or load doesn't slide at all (above).
-- **Sidebar:** `setOpen` (`ui/sidebar.tsx`) starts its own transition (`startSidebarTransition`, types `sidebar-open`
+- **Sidebar:** a change of size (`change` in `ui/sidebar.tsx`) starts its own transition (`startSidebarTransition`, types `sidebar-open`
   and `sidebar-close`, the change applied in `flushSync`) and `useSidebarSlide` stands down. The change applies only
-  once the old state is captured, so a second toggle before then starts from the state the first one asked for. The offcanvas sidebar is
-  there in both states, so its snapshot (`app-sidebar`) slides between its two places by itself. An open task panel is
+  once the old state is captured, so a second toggle before then starts from the state the first one asked for. A hidden sidebar is
+  there in both states, so its snapshot (`app-sidebar`) slides between its two places by itself. Between full and the
+  rail (also type `sidebar-rail`) it doesn't move, so the full snapshot slides to the rail's width and the rail fades in or
+  out over it. An open task panel is
   in both states too, at the same place, so it holds still: its slide-in and slide-out play only in `panel-open` and
   `panel-close` transitions. Played in a sidebar transition as well, the old snapshot slid out while the new one slid in,
   so the panel closed and opened again. Only over the board

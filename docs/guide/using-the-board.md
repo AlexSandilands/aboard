@@ -318,41 +318,28 @@ setting above says. If the card isn't on the board, a message says why: a filter
 are), or it is archived and **Show archived** is off.
 
 In the [list](#the-board-as-a-list) the same unfolds the task's section, or turns to its page on a phone, and the action
-is called **Show in list**. Epics have no row there. Clicking a project in the sidebar shows only that project; click it
-again to see all of them.
+is called **Show in list**. Epics have no row there.
+
+## The sidebar
+
+The button at the top left shrinks the sidebar to a narrow rail of icons, and widens it again. Right-click it to choose
+between **Full**, **Icons only** and **Hidden**, or drag the sidebar's edge. The size is remembered on each device; on a phone
+the sidebar opens over the board instead.
+
+On the rail, point at a project for its name, how many tasks are open, and its settings. A red or amber dot means one of its
+tasks needs attention. An icon is faded when the project has nothing open, or when you are showing other projects only; the
+projects you picked are never faded. Needs attention and Views open beside the rail.
 
 ## Filters and saved views
 
 The funnel in the board's top bar, or `/`, opens a field that searches and filters the board and the list. Pick from the
 panel under it, or type.
 
-- **Words** find tasks by title, `#number`, ticket key, label or description. A task needs all of them; put quotes round
-  words that belong together. When it is the description that matched, the card shows that part of it.
-- **Filters** in the panel are by kind: what to show (needs attention, blocked, priority, archived and more), status, labels, epic, model
-  tier, Sail flag, dates and project. Several of one kind mean "any of"; different kinds must all fit. Under **Labels**, **Without** leaves out the
-  tasks with a label.
-- **Typed filters** do the same: each becomes a chip once it is finished. The field suggests as you type.
-
-| Type | To see |
-| ---- | ------ |
-| `label:bug,ui` | Tasks with either label |
-| `-label:docs` | Tasks without it. A minus works on every filter but `is:active` and `is:archived` |
-| `status:review` | `backlog`, `planned`, `in-progress`, `review` or `done` |
-| `is:blocked` | Also `attention`, `approval`, `priority`, `manual`, `active` (in progress, in every project) and `archived` |
-| `has:pr` | Also `plan` |
-| `updated:<7d` | Changed in the last 7 days; `>30d` for longer ago. Hours are `h`, weeks `w`. Also `created:` |
-| `due:<7d` | Due in the next 7 days, or `due:overdue` |
-| `epic:#41` | One epic's tasks |
-| `project:web-shop` | One project's tasks |
-| `tier:deep`, `sail:on` | The suggested model tier, the Sail flag |
-
-Click a chip to change it as text. A filter with a mistake in it turns amber, filters nothing, and offers the nearest one there
-is. When nothing matches, the board says which filter to take off and how many tasks that brings back.
-
-Close the field with `Esc` or a click elsewhere. The funnel then shows how many filters are on, and its × takes them all off.
-
-To show only some of your projects, open the project menu beside **Projects** in the sidebar and tick the ones you want;
-the menu stays open while you tick, and **All projects** shows every project again. The sidebar's Projects list shows just the ticked ones. Drag
+To show only one project, click it in the sidebar; click it again, or **Show all**, to see all of them. **Ctrl/Cmd+click**
+adds or removes one. This works the same on the board and in the list. To go to a project's lane on the board instead, use
+the target button that shows when you point at the project, or **Alt+click** it. The project menu beside **Projects** in the
+sidebar does the same with ticks and a search;
+the menu stays open while you tick, and **All projects** shows every project again. Drag
 a project up or down in the menu to change the order of the lanes, as in the sidebar's Projects list (not while you
 are searching in it). The stats page has the same choice and starts from the projects you have ticked.
 
@@ -548,7 +535,8 @@ Manual, with the card where you dropped it.
 | `J`          | Jump to the open task on the board or in the list |
 | `Esc`        | Clear what is selected, leave the task window (back to the panel or the board), close the task panel, or close Settings or Stats |
 | `F`          | Open the task in a window, or dock it again |
-| `Ctrl/Cmd B` | Show or hide the sidebar |
+| `Ctrl/Cmd B` | Shrink the sidebar to icons, or show it in full |
+| `Ctrl/Cmd Shift B` | Hide the sidebar, or bring it back |
 | `Ctrl/Cmd Alt B` | Close the task panel, or reopen the last task |
 | `Shift ↑/↓`  | Select tasks in the list, from the focused title |
 | `Space`      | Select the focused title's task in the list, or pick up the focused card on the board |

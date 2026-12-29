@@ -24,7 +24,7 @@ aside, so it asks (`newTaskIntent`, which the `N` shortcut uses too). The Genera
 palette's **New general task** goes straight there, and brings General back when it was archived or deleted.
 
 Beside an open task the top bar gives way bit by bit (`@container/topbar`): first the setup guide's button, then
-**Compact rows**, then the List / Board switch, and New task after that. With the sidebar closed there is less room, and
+**Compact rows**, then the List / Board switch, and New task after that. With the sidebar hidden there is less room, and
 New task gives way before the switch. While Sail is paused, **Sail paused · Resume** drops to its icon on a narrow bar.
 
 ### Where a task runs, on the card and panel
@@ -157,14 +157,41 @@ bands keep only their In Progress tasks, and the priority lane holds its In Prog
 
 ### The sidebar's Projects list
 
-The sidebar lists the projects in lane order: drag to reorder, click to scroll the board to a lane. While a project scope
-is on ([saved-views.md](saved-views.md#the-project-scope)) it lists only the ticked projects, so a click always has a
-lane to scroll to; In progress, all projects suspends the scope, and every project is listed again. Dragging in a short
-list still saves the order of the whole board: the listed projects trade the places they already hold and the hidden ones
-stay where they were (`moveAmongVisible`). The project menu beside the heading reorders the same order
-([saved-views.md](saved-views.md#the-project-scope)), and **Add project** is next to it.
-The scope itself is remembered across restarts, so the list is still narrowed after the app reopens.
-In the [list view](list-view.md#revealing-a-task) a click shows one project alone instead, and every project stays listed.
+The sidebar lists every project in lane order: drag to reorder. A click means the same on the board and in the
+[list view](list-view.md) (`clickProject` in `sidebar/projects.logic.ts`, used through `useProjectClick`), and sets the
+[project scope](saved-views.md#the-project-scope):
+
+- **Click** shows that project alone; click it again to show every project.
+- **Ctrl/⌘+click** adds or removes one.
+- **Alt+click**, or the target button beside the settings cog, goes to the project's lane, on the board only, as the list
+  has no lanes. A project the scope leaves out joins it first; `jumpToLane` waits for its lane to be there and puts it below
+  the column header and the pinned priority lane (`laneScrollTop`). With other filters on, the project may have no lane, as
+  nothing matches or all that does is in the priority lane: a message says it has none.
+- **Show all**, on the Projects line while a scope is on, clears it.
+- **On a touch screen** the target button and the cog always show, as there is no hover. Elsewhere they take no taps until
+  they show.
+
+The shown projects are marked and none leaves the list, so the row under the pointer stays where it is. In progress, all
+projects suspends the scope: nothing is marked, and a click ends that filter. The project filter menu beside the heading sets
+the same scope and reorders the same order, and **Add project** is next to it. From the keyboard Enter clicks a project and Space picks it up to move it
+(`SortableProjects`, which the rail shares). The scope is remembered across restarts.
+
+### The sidebar's sizes
+
+On a computer the sidebar is full, a 48 px **rail** of icons, or hidden (`SidebarSize` in `ui/sidebarState.ts`). A phone
+has a sheet, always with the full rows.
+
+- **Changing it.** The button at the top left (`SidebarSizeButton`) and `sidebar.toggle` (Ctrl/Cmd+B) go between full and
+  the rail; a right-click on the button lists the three sizes. `sidebar.hide` (Ctrl/Cmd+Shift+B) hides it or brings it
+  back. Dragging the edge snaps to the rail halfway below the least full width, and hides it at the window's edge
+  (`sizeAtWidth`); the button and the shortcuts do nothing during a drag.
+- **Hidden.** The button moves to the top bar and brings back the size that was there (`shown`). Dragged shut, that is the
+  size before the drag. A hidden sidebar is inert, and focus left in it goes to the button in the top bar.
+- **The rail** (`SidebarRailContent`). Needs attention (with its count) and Views each open a panel beside it with what the
+  full sidebar has. It has no project filter menu: clicks set the scope, as does the top bar's filter field. Pointing at a project, tapping it or reaching it with the
+  keyboard shows a label with its name, open count, target button and settings cog. A project with nothing open is dimmed, as are
+  the ones a scope leaves out; a red or amber dot (`projectAttention`) marks one with a task that needs attention. **Show all**
+  is above the footer, its room kept while nothing is filtered, so filtering doesn't move the icons under the pointer.
 
 ### Collapsing columns
 
@@ -889,7 +916,7 @@ project)`, applied by the route's `beforeLoad` and `useOpenSettings`), and the r
 redirect.
 
 - **Shell.** Every page sits under one pathless layout route (`_app`, `AppFrame`) that renders a single `AppShell`:
-  the resizable projects sidebar (an off-canvas sheet on narrow windows), the palette, the app dialogs, live sync and
+  the projects sidebar ([three sizes](#the-sidebars-sizes), a sheet on narrow windows), the palette, the app dialogs, live sync and
   the shortcuts. `AppFrame` also renders the board itself (`AppLayout`), on `/` and on the window paths (`/settings…`,
   `/stats` and `/setup`, `isAppModalPath` in `layout/appModal.logic.ts`), so the board, its scroll, its open task panel and the
   event stream survive opening and closing a window. The board route has no component of its own. Only `/social` is a
@@ -1020,7 +1047,7 @@ over a virtualised list (`LegendList` inside a Base UI `Combobox`), and an effor
 ### Keyboard shortcuts
 
 The app-wide shortcuts are a registry in `packages/contracts/src/keybindings.ts`: each command (`palette.open`,
-`idea.new`, `settings.open`, `back`, `task.reveal`, `sidebar.toggle`, `panel.toggle`, `panel.expand`, `task.delete`) has a title, a group, a default key and a default `when`. Shaped like T3
+`idea.new`, `settings.open`, `back`, `task.reveal`, `sidebar.toggle`, `sidebar.hide`, `panel.toggle`, `panel.expand`, `task.delete`) has a title, a group, a default key and a default `when`. Shaped like T3
 Code's keybindings: a command, a key and a `when`, and when several match a key event the later one wins.
 
 - **Keys.** `mod+k`, `shift+n`, `escape`: lowercase modifiers (`mod` is Cmd on macOS and Ctrl elsewhere, plus
@@ -1043,7 +1070,7 @@ Code's keybindings: a command, a key and a `when`, and when several match a key 
   reaches everyone who didn't customise it. `PATCH /api/settings` replaces the whole map; loading drops entries for
   commands that no longer exist or values that no longer parse. They are in `EXPORTED_SETTINGS`, so backups carry them.
 - **Dispatch.** `resolveKeybindings` merges defaults and overrides into `ResolvedKeybinding`s (a `when` that doesn't
-  parse falls back to the default); `resolveCommand` picks the command. `palette.open`, `filter.open`, `sidebar.toggle` and `panel.toggle` are `immediate`, and so is any
+  parse falls back to the default); `resolveCommand` picks the command. `palette.open`, `filter.open`, `sidebar.toggle`, `sidebar.hide` and `panel.toggle` are `immediate`, and so is any
   command the user moved to a key with Ctrl/Cmd or Alt (browsers keep print, find and save there): it runs in the
   keydown and prevents its default. The rest wait to see whether something nearer the focus claimed the key
   (see the comment on `GlobalKeybindings` in `AppShell`). Keys are stored normalized (each modifier once, in the order mod,
@@ -1066,7 +1093,7 @@ is one sub-section per `group` of the registry, taken from
   so edits in a row don't lose each other). Sub-sections have ids `keybindings.<group>` and rows
   `keybindings.<group>.<command>`, which the settings index generates from the registry.
 - **Showing them.** `useShortcutLabel(command)` gives the current key as text (`Ctrl+K`, `⌘K`) for the board
-  header's search and filter buttons, the close-panel, new-task and hide-sidebar tooltips, and the palette rows for New task and Settings:
+  header's search and filter buttons, the close-panel, new-task and sidebar tooltips, the sidebar's size menu, and the palette rows for New task and Settings:
   Board (`PaletteItem.shortcut`). The desktop app has no menu accelerator for these, so there is nothing to keep in sync.
 
 To add a command: add it to `KeybindingCommand` and `DEFAULT_KEYBINDINGS`, run it in `GlobalKeybindings`'s `run`
@@ -1101,6 +1128,8 @@ They live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
   has no per-column equivalent, and renames version 1's `idea` collapse keys to `backlog`; version 4 drops the switches that are gone
   (the priority lane and the Sail countdown, which are on for everyone).
 - `list-view` holds the list view: whether it is shown, its folded sections and the row height ([list-view.md](list-view.md#choosing-the-view)).
+- `sidebar` holds [the sidebar's size](#the-sidebars-sizes) and the one a hidden sidebar comes back at; its full width is
+  `sidebar-width`.
 - `card-layout` holds [what a task card shows](#what-a-task-card-shows), one layout for every board. The standard card is saved as
   `null`, so a later version's standard card reaches whoever hasn't changed theirs. It is read through
   `normalizeCardLayout`, which drops ids it doesn't know and repeats, and puts back any part that is missing.
