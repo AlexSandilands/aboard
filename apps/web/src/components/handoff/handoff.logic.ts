@@ -176,9 +176,9 @@ export function modelTraits(model: T3LaunchModel | undefined) {
  */
 export function launchModelSelection(
   options: Pick<T3LaunchOptions, "suggestion" | "defaults">,
-  planWithMe: boolean,
+  planning: boolean,
 ): T3ModelSelection | null {
-  if (!planWithMe && options.suggestion?.modelSelection) return options.suggestion.modelSelection;
+  if (!planning && options.suggestion?.modelSelection) return options.suggestion.modelSelection;
   return options.defaults.modelSelection;
 }
 
@@ -186,16 +186,16 @@ const sameSelection = (a: T3ModelSelection | null, b: T3ModelSelection | null) =
   JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * The selection after toggling "Plan with me": swapped to the new mode's model, unless the user already picked
+ * The selection after planning (of either kind) is switched on or off: swapped to the new mode's model, unless the user already picked
  * a model by hand, which is kept.
  */
 export function selectionAfterPlanToggle(
   options: Pick<T3LaunchOptions, "suggestion" | "defaults">,
   current: T3ModelSelection | null,
-  nextPlanWithMe: boolean,
+  nextPlanning: boolean,
 ): T3ModelSelection | null {
-  if (!sameSelection(current, launchModelSelection(options, !nextPlanWithMe))) return current;
-  return launchModelSelection(options, nextPlanWithMe);
+  if (!sameSelection(current, launchModelSelection(options, !nextPlanning))) return current;
+  return launchModelSelection(options, nextPlanning);
 }
 
 /**
@@ -320,9 +320,9 @@ export function initialPicks(
     /** A custom hand-off's workspace, which the dialog opens on. */
     workspace?: CustomHandoffWorkspace | null;
   },
-  planWithMe: boolean,
+  planning: boolean,
 ): Picks {
-  const selection = launchModelSelection(options, planWithMe);
+  const selection = launchModelSelection(options, planning);
   const runtimeMode = clampRuntimeMode(
     options.defaults.runtimeMode,
     options.providers.find((p) => p.instanceId === selection?.instanceId),
@@ -358,11 +358,11 @@ export function syncPicks(
   state: PickState,
   options: T3LaunchOptions | undefined,
   subject: Parameters<typeof initialPicks>[1],
-  planWithMe: boolean,
+  planning: boolean,
 ): PickState {
   if (!options) return state;
   if (state.picks && (options === state.seededFrom || state.touched)) return state;
-  return { ...state, picks: initialPicks(options, subject, planWithMe), seededFrom: options };
+  return { ...state, picks: initialPicks(options, subject, planning), seededFrom: options };
 }
 
 /** A pick by the user: the pickers change, and a refresh of the options stops moving them. */

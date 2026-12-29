@@ -8,6 +8,7 @@ export * from "./githubApp.ts";
 export * from "./labels.ts";
 export * from "./reviews/reviews.ts";
 export * from "./reviews/reviewPrompt.ts";
+export * from "./planDepth.ts";
 export * from "./planPrompt.ts";
 export * from "./boardSkill.ts";
 export * from "./boards.ts";

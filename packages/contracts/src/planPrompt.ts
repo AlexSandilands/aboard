@@ -3,6 +3,7 @@ import { z } from "zod";
 import { BRAND } from "./brand.ts";
 import { onBoardServer, RUN_MCP_NAME } from "./access/connectors.ts";
 import { checkPlanLine, type CheckFields } from "./checkWithUser.ts";
+import { QUICK_PLAN_RULES, type PlanDepth } from "./planDepth.ts";
 import type { PlanSkillRef } from "./reviews/reviews.ts";
 import type { Project, TaskSummary } from "./schemas.ts";
 import { SELF_LINK_RULES, sessionLinkLine, t3ThreadLinkLine } from "./selfLink.ts";
@@ -41,6 +42,32 @@ labels. Don't implement anything.
    while researching. A small or related problem goes in the plan as a step, unless it is large, risky (a migration,
    security, what Sail may do by itself) or about something else: log that with \`add_to_backlog\`, after checking
    with \`list_tasks\` that no task covers it already (\`add_note\` there instead).
+
+## Quick plan
+
+When the prompt or the user asks for a **quick plan**, plan by yourself: show no draft and wait for no
+agreement, and ask only what is really the user's to decide (below). This part wins wherever another part of this skill says to ask, print first or get a yes. Read and research
+as above, only as deep as the task needs, then:
+
+- Take the sensible default for an open point, and list those choices in the plan context under **Decided without
+  asking**.
+- Stop and ask only when something is really the user's to decide: the task and the code don't settle it, no default is
+  clearly sensible, and a wrong guess would cost real work or be hard to undo. Most tasks have no such question. Finish
+  the research first. Then flag the task with \`request_attention(task, message)\`, but only if a fresh \`get_task\` shows no
+  **Needs attention** line: a request replaces the one another agent left. Ask everything at once, each with the answer
+  you recommend: with your question dialog if you have one, else as your last message. Don't save that task's plan or
+  move it until they answer. Then, only if you flagged it and \`get_task\` still shows your message there,
+  \`request_attention(task, clear: true)\`. Finish without asking them to agree to the plan. With several tasks, plan and save the others first, then ask about all that wait together. A
+  subagent, which can't ask, reports the questions back instead.
+- Size the plan to the task: one or two phases for a small one.
+- Save it as under Saving: \`set_plan\` with the suggested tier, 1-3 labels when it has none, and Planned when it is in
+  Backlog.
+- Plan it by its **Check with the user** line as it stands. Don't set that, the Sail flag, priority or the machine, and
+  don't ask about them.
+- Don't close or split a task: suggest it in the last message.
+- Once it is saved, end with one message: the plan and what you decided, then one line on which
+  of the Sail flag, Check with me and the machine aren't set. If the Sail flag is already on, add that Sail may start
+  the task once nothing holds it back.
 
 ## When it checks with the user
 
@@ -129,6 +156,8 @@ export interface PlanTasksPromptInput {
   project: Pick<Project, "id" | "title">;
   tasks: ReadonlyArray<PlanTaskRef>;
   skill: PlanSkillRef;
+  /** Whether the agent plans them with the user (the default) or by itself. */
+  depth?: PlanDepth | undefined;
   /** The skill's instructions when the board has it switched off (`offSkillText`): it is on no machine to be read. */
   skillText?: string | null;
   /** Board origin, e.g. `http://127.0.0.1:5317`. */
@@ -153,29 +182,47 @@ const planSkillLines = (skill: PlanSkillRef, text: string | null | undefined): s
     : [`How to plan: read the skill "${skill.name}" at ${skill.path} and follow it.`];
 
 /**
- * The bulk planning hand-off: an agent walks the user through writing a plan for each of several tasks. Copied from a
+ * The bulk planning hand-off: an agent walks the user through writing a plan for each of several tasks, or writes them
+ * by itself (`depth`). Copied from a
  * lane's Plan tasks, or returned by get_handoff_prompt; the agent links itself to every task.
  */
 export function planTasksPrompt({
   project,
   tasks,
   skill,
+  depth = "with_user",
   skillText,
   boardUrl,
   mcpName = RUN_MCP_NAME,
 }: PlanTasksPromptInput): string {
   const origin = boardUrl.replace(/\/+$/, "");
   const label = planningSessionLabel(tasks);
+  const quick = depth === "quick";
+  const many = tasks.length === 1 ? "a task" : `${tasks.length} tasks`;
+  const where = `in the ${project.title} project on the ${BRAND.id} task board`;
+  const read = `Read each with get_task ${onBoardServer(mcpName)}`;
   return [
-    `Let's plan ${tasks.length === 1 ? "a task" : `${tasks.length} tasks`} in the ${project.title} project on the ${BRAND.id} task board together.`,
+    quick
+      ? `Write ${tasks.length === 1 ? "a quick plan" : "quick plans"} for ${many} ${where}, by yourself.`
+      : `Let's plan ${many} ${where} together.`,
     `Board: ${origin}/`,
     "",
     ...tasks.map((task) => {
-      const check = checkPlanLine(task);
+      const check = checkPlanLine(task, depth);
       return `- ${taskLabel(task)} "${task.title}": get_task("${task.id}")${check ? `. ${check}` : ""}`;
     }),
     "",
-    `Read each with get_task ${onBoardServer(mcpName)}, then shape a plan for each with me and save it. Don't implement anything.`,
+    ...(quick
+      ? [
+          `${read}, look at the code it touches, then write and save a plan for each, one after the other. Don't implement anything.`,
+          ...QUICK_PLAN_RULES.map((rule) => `- ${rule}`),
+          ...(tasks.length > 1
+            ? [
+                "- If one task needs my answer, plan and save the others first, then ask about all that wait together. The message at the end covers every task, with a table of the plans.",
+              ]
+            : []),
+        ]
+      : [`${read}, then shape a plan for each with me and save it. Don't implement anything.`]),
     "",
     `${t3ThreadLinkLine("to every task", true)} ${sessionLinkLine({ label, everyTask: true })} ${SELF_LINK_RULES}`,
     "",

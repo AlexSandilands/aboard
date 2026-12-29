@@ -7,6 +7,7 @@ import { modelTierDescription, type ModelTiers } from "./providers/modelTiers.ts
 import type { Project, TaskSummary } from "./schemas.ts";
 import { checkChoice, checkPlanLine, MOCKUP_FIRST_SUBAGENT, MOCKUP_FIRST_WORK } from "./checkWithUser.ts";
 import { taskTarget, type TargetFields } from "./delivery.ts";
+import { QUICK_PLAN_RULES, type PlanDepth } from "./planDepth.ts";
 import {
   SELF_LINK_ENV_RULE,
   SELF_LINK_FAILED,
@@ -17,7 +18,7 @@ import {
 import { activeWorkingBranch } from "./taskBranches.ts";
 
 /**
- * "work" picks the task up; "plan" asks the agent to shape the plan with the user first; "orchestrate" (epics
+ * "work" picks the task up; "plan" asks the agent for a plan first, with the user or by itself (PlanDepth); "orchestrate" (epics
  * only) has the agent start the epic's tasks in other sessions and see them through; "followup" (tasks in Review or
  * Done) opens a session on finished work to ask about, test or investigate it, without reopening the task.
  */
@@ -83,6 +84,8 @@ export interface HandoffPromptInput {
   /** Board origin, e.g. `http://127.0.0.1:5317`. */
   boardUrl: string;
   mode: HandoffMode;
+  /** For mode "plan": whether the agent plans with the user (the default) or by itself. */
+  planDepth?: PlanDepth | undefined;
   /** The session was started by the board and is already linked to the task. */
   linkedThread?: boolean;
   /**
@@ -278,6 +281,7 @@ export function taskHandoffPrompt({
   task,
   boardUrl,
   mode,
+  planDepth = "with_user",
   linkedThread = false,
   linkedSession = false,
   sessionHarness,
@@ -307,9 +311,19 @@ export function taskHandoffPrompt({
     });
   }
   if (subagent) return subagentPrompt(task, boardUrl, on);
-  const planned = mode === "plan" ? checkPlanLine(task) : null;
-  const lines =
-    mode === "plan"
+  const quick = mode === "plan" && planDepth === "quick";
+  const planned = mode === "plan" ? checkPlanLine(task, planDepth) : null;
+  const lines = quick
+    ? [
+        `Write a quick plan for ${ref} from the ${BRAND.id} task board, by yourself.`,
+        `Board: ${taskBoardUrl(boardUrl, task.id)}`,
+        "",
+        `${getTask} to read the task, then look at the code it touches.`,
+        ...QUICK_PLAN_RULES.map((rule) => `- ${rule}`),
+        "Don't implement anything.",
+        ...(planned ? ["", planned] : []),
+      ]
+    : mode === "plan"
       ? [
           `Let's plan ${ref} from the ${BRAND.id} task board together.`,
           `Board: ${taskBoardUrl(boardUrl, task.id)}`,

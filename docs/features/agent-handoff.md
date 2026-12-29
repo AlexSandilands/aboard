@@ -48,26 +48,54 @@ so the agent always reads the current plan and notes from the board:
 It is built by one pure helper in `packages/contracts` (`taskHandoffPrompt`), so the copy button and the T3
 launch can't drift apart.
 
-#### Plan with me
+#### Planning: Quick plan and Plan with me
 
-A task in Backlog usually needs a conversation before it needs code. The **Plan with me**
-option switches the prompt to a planning brief:
+A task in Backlog needs a plan before it needs code. The dialogs' planning menu (`PlanPicker`) has three choices:
+
+| Choice           | What the agent does                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------ |
+| **Off**          | Starts work (the button reads "Planning off")                                                    |
+| **Quick plan**   | Reads the task and the code, decides what it can, saves the plan and stops. It asks only what is really the user's to decide |
+| **Plan with me** | Asks its questions and agrees the plan with the user                                             |
+
+Both kinds of planning are the mode `plan`; which one is its depth (`PlanDepth` in
+`packages/contracts/src/planDepth.ts`, `quick` or `with_user`), so whatever asks "is it planning?" (the model, the
+link's label, the stats, where the session runs) treats them the same.
+
+**Plan with me** switches the prompt to a planning brief:
 
 - the task has no plan yet, and the user wants to shape the plan together;
 - explore the task and the relevant code, then ask clarifying questions;
 - propose phases and steps, and wait for agreement;
 - only then call `set_plan` and move the task to Planned. Don't implement anything.
 
-The option only changes the prompt. T3 threads always start in T3's default interaction mode: T3's own plan
+**Quick plan** (`QUICK_PLAN_RULES`, shared with [Plan tasks](#plan-tasks-several-tasks-at-once)) has the agent:
+
+- take the sensible default for an open point and list those under **Decided without asking** in the plan context;
+- stop only for what is really the user's to decide (nothing settles it, no default is clearly sensible, and a wrong guess
+  would cost real work): it calls `request_attention`, asks everything at once, and saves the plan once they answer. Until
+  then the task has no new plan and isn't moved, so Sail can't start on a guess. With several tasks it saves the others first. A task
+  has one request at a time, so it makes none when `get_task` already shows a Needs attention line, and clears only its own;
+- size the plan to the task, set the suggested tier, and labels when there are none, and move a Backlog task to Planned;
+- leave the Sail flag, Check with me, priority and the machine alone, and say in a line which aren't set.
+
+The session starts nothing, and the task waits for approval as after any plan an agent wrote. Where it needs none (what
+an agent writes [can count as the owner's](cortex.md#approval)) and it already has the Sail flag, Sail may start it from
+Planned, which the agent's last message says. The prompt says that these rules come before a skill, the board's instructions or a tool's result that says to ask, since a planning skill of the user's own
+may. A Mockup first task gets its Mockup phase from both kinds (`checkPlanLine`).
+
+The choice only changes the prompt. T3 threads always start in T3's default interaction mode: T3's own plan
 mode is a legacy beta behind a client setting the board can't read, and a thread started in it could be left
-with no visible way to switch back. The option is on by default for tasks in
-Backlog or without a plan, and off otherwise. The copy button offers "Copy prompt" and "Copy planning prompt".
+with no visible way to switch back. For a task in Backlog or without a plan the menu starts at the kind of planning last
+used on this device (`usePlanDepth`, `storageKey("plan-depth")`; Plan with me at first), and it starts at Off otherwise
+(`initialPlanChoice`). Another choice swaps the prompt unless the user edited it. The hand-off menu offers **Copy
+prompt**, **Copy Quick plan prompt** and **Copy Plan with me prompt**.
 
 #### Suggest epics (projects)
 
 A project has two hand-offs in its lane header. The first is **Suggest epics**, as a copied prompt. An
 agent proposes epics for the project's open tasks and creates the ones the user agrees to. The launch dialog is
-the same, without **Plan with me** or a task to link
+the same, without the planning menu or a task to link
 ([epics.md](epics.md#suggesting-epics)).
 
 #### Plan tasks (several tasks at once)
@@ -92,10 +120,13 @@ set and complex ones one at a time, then save each (`set_plan` with a tier, labe
 about the Sail flag. It ends each turn by restating what was saved, since T3 Code folds every message of a
 finished turn but the last.
 
+The picker has the same two kinds of planning (**Quick plan** and **Plan with me**), starting at the one last used. A quick
+plan's prompt puts `QUICK_PLAN_RULES` before the skill, and the built-in skill has a **Quick plan** part of its own.
+
 The picker's **Copy prompt** copies it for any harness; that agent links itself to each task. The board doesn't start
 a planning session itself: Cortex has no checkout to open a CLI in.
 
-Agents get the same prompt from `get_handoff_prompt(tasks: ["#3", "#4"])`.
+Agents get the same prompt from `get_handoff_prompt(tasks: ["#3", "#4"])`, with `planDepth: "quick"` for quick plans.
 
 #### Orchestrate (epics) and subagents
 
@@ -121,7 +152,7 @@ for goes on a new branch and PR linked to the task (against that branch while th
 PR doesn't carry the rest of it to the default branch).
 
 - The menu offers **New T3 Code thread…**, **New … session…** and **Copy follow-up prompt**; the dialogs have no
-  Plan with me, and start their worktree from `origin/<that branch>` while the code is only there
+  planning menu, and start their worktree from `origin/<that branch>` while the code is only there
   (`useFollowupCodeBranch`, `codeBranch`).
 - A thread started this way is linked with `role: "followup"`, like any thread opened from the card on finished work,
   so board messages keep going to the thread that did the work. The prompt asks the agent not to link a T3 thread
@@ -166,7 +197,7 @@ plans a task suggests a **model tier** for implementing it, and hand-offs use it
   tier's), and shows it under the composer (`T3LaunchSuggestion`: its name, and whether a label or the tier picked
   it). When the model has no T3 model, its provider isn't ready or T3 no longer offers the model, it stays
   on T3's default and says why. Effort and fast mode values the model no longer supports are dropped.
-- **Planning ignores it.** Planning prompts leave the line out, and turning on **Plan with me** switches the
+- **Planning ignores it.** Planning prompts leave the line out, and picking either kind of planning switches the
   dialog to T3's default model (and back when turned off), unless you picked a model by hand. A
   board-started thread's prompt leaves the line out too: the thread already runs on the chosen model.
 
@@ -197,9 +228,9 @@ same items under **Hand off**, for a task; an epic has only the button on its he
 [manual one](task-lifecycle.md#manual-tasks), which is a person's to do. A Done task has it too, with "Copy follow-up prompt" in place of
 the other prompts: a session on finished work asks about it and never plans or reopens it.
 
-It offers "Copy prompt" and "Copy planning prompt", with the one that suits the task marked _Suggested_. An epic
+It offers "Copy prompt", "Copy Quick plan prompt" and "Copy Plan with me prompt", with the one that suits the task marked _Suggested_. An epic
 offers only "Copy prompt to start its tasks" (its orchestrating prompt), and its T3 dialog has no
-**Plan with me**. **New Claude Code session…**, **New Codex session…**, **New Copilot CLI session…** and **New Antigravity session…** follow T3's entry on any task but
+planning menu. **New Claude Code session…**, **New Codex session…**, **New Copilot CLI session…** and **New Antigravity session…** follow T3's entry on any task but
 an epic, when the provider is added and on in Settings → Providers and `GET /api/providers` finds its CLI
 ([agent sessions](agent-sessions.md#starting-a-session)).
 **New T3 Code thread…** is added at the top when all of these hold (`canStartT3Thread`):
@@ -237,7 +268,7 @@ the cached detection on `integrations.changed` ([Providers and detection](agent-
 
 **New T3 Code thread…** opens a dialog modelled on T3's own new-thread screen:
 
-- the prompt, editable before sending, and the **Plan with me** toggle;
+- the prompt, editable before sending, and the [planning menu](#planning-quick-plan-and-plan-with-me);
 - **images**: paste or drop them into the prompt, or pick them with the image button; up to 10, sent with the first
   message (see [attachments.md](attachments.md#in-the-launch-dialogs));
 - **model**: providers down the side with favorites first, search, a Legacy models section and NEW badges;
@@ -279,7 +310,7 @@ first and runs there ([hand-over at launch](fleet.md#choosing-the-machine)), as 
 The machine menu is called **Run on** wherever it appears in a task's flow.
 
 **Loading.** The options (models, refs, defaults) come from T3, so they take a moment. The prompt, the image button and
-**Plan with me** work straight away; the model, effort, access, workspace and branch controls show skeletons until the
+the planning menu work straight away; the model, effort, access, workspace and branch controls show skeletons until the
 options arrive, and Send stays disabled. What you typed is kept. The choices are made from the options when they
 arrive, and follow a refresh of them (the task's model may have changed since the cached copy) until you pick something;
 after that a refresh only updates the lists and never moves a model, access or workspace you picked.
@@ -468,7 +499,7 @@ ones are offered when the task's machine can start a thread, and CLI ones when i
 
 **With the dialog.** The entry opens its target's own launch dialog (`openT3Launch` / `openSessionLaunch` with the
 hand-off as `preset`) with the rendered prompt, and a badge beside the title naming the hand-off. The dialog has no
-**Plan with me**: a hand-off's text has no planning variant. Everything can be changed before sending.
+planning menu: a hand-off's text has no planning variant. Everything can be changed before sending.
 
 - The model: the dialog loads its options with `?handoff=<id>`, and the server resolves the task's model with the
   hand-off's choice on top (as an automation's choice is), so the dialog opens on it.
