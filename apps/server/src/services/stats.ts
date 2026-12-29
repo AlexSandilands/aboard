@@ -445,11 +445,13 @@ export function createStatsService(
       }
 
       // Friction: steps an agent marked blocked or skipped, and requests for the user to look at a task.
-      for (const e of repos.logbook.between(["step_updated", "attention_requested"], start, end)) {
-        if (!inScope(e.projectId)) continue;
-        if (e.type === "attention_requested") count("friction.attention_requests", e.at);
-        else if (e.payload.to === "blocked") count("friction.steps_blocked", e.at);
-        else if (e.payload.to === "skipped") count("friction.steps_skipped", e.at);
+      const friction = {
+        attention: "friction.attention_requests",
+        blocked: "friction.steps_blocked",
+        skipped: "friction.steps_skipped",
+      };
+      for (const e of repos.logbook.frictionBetween(start, end)) {
+        if (inScope(e.projectId)) count(friction[e.type], e.at);
       }
       // Stalls are the inbox's "thread waiting", "waited" and "quiet" notices, and the runs of the Unstick automation
       // they replaced, read as the activity report reads them: a task stalls one way once per week, however often it
