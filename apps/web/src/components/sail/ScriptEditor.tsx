@@ -2,6 +2,7 @@ import { lazy, Suspense, useImperativeHandle, useRef, type ReactNode, type Ref }
 import { Textarea } from "~/components/ui/textarea";
 import { insertIntoTextarea, type Inserter } from "./InsertChips";
 import type { ScriptEditorLanguage } from "./ScriptEditorImpl";
+import { isWriting } from "./scripts.logic";
 
 // CodeMirror is a few hundred kB, so it loads with the first script field, not with the board.
 const ScriptEditorImpl = lazy(() => import("./ScriptEditorImpl"));
@@ -60,6 +61,7 @@ export function ScriptEditor({
             ref={fallbackBox}
             aria-label={label}
             className="font-mono text-xs"
+            spellCheck={isWriting(language)}
             rows={10}
             unstyled
             readOnly={readOnly}

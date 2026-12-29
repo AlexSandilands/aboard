@@ -1098,6 +1098,8 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
         placeholder,
         className: inputClassName,
         onKeyDown: handleKeyDown,
+        // The one box is a new task's title, or a search.
+        spellCheck: view.kind === "title",
         ...(startAddon ? { startAddon } : {}),
       }}
       mode="none"

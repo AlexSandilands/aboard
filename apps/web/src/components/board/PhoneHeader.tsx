@@ -221,6 +221,7 @@ function SearchBar({ onClose }: { onClose: () => void }) {
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- the field replaces the button that was just pressed
           autoFocus
           type="search"
+          spellCheck={false}
           enterKeyHint="search"
           value={text}
           onChange={(event) => setText(event.currentTarget.value)}

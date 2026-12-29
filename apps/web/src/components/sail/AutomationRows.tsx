@@ -240,6 +240,7 @@ function FieldControl({
         return (
           <Textarea
             key={fieldText(value)}
+            spellCheck={!field.code}
             aria-label={label}
             size="sm"
             placeholder={field.placeholder}

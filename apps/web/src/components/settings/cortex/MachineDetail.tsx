@@ -167,6 +167,7 @@ function MachineSettings({ machine, several, here }: { machine: Machine; several
         description="What it's good for. You and your agents see it when picking a machine."
         control={
           <BlurInput
+            spellCheck
             aria-label="Note"
             size="sm"
             className={SETTINGS_TEXT_WIDTH}

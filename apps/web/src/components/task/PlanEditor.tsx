@@ -231,6 +231,7 @@ export function OutlineEditor({
               {pi + 1}
             </span>
             <Input
+              spellCheck
               aria-label={`Phase ${pi + 1} title`}
               size="sm"
               value={phase.title}
@@ -257,6 +258,7 @@ export function OutlineEditor({
                 </span>
                 <Input
                   autoFocus={step.key === focusKey}
+                  spellCheck
                   aria-label={`Step ${pi + 1}.${si + 1}`}
                   size="sm"
                   value={step.title}

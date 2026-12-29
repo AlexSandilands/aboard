@@ -235,6 +235,7 @@ function AddStepRow({
         </span>
         <Input
           autoFocus
+          spellCheck
           aria-label="New step title"
           size="sm"
           value={draft}

@@ -6,6 +6,10 @@ import type * as React from "react";
 
 import { cn } from "~/lib/utils";
 
+/**
+ * A single-line field. Most hold a name, an address or a search, so spelling is only checked where the field says
+ * `spellCheck`: the ones people write sentences in.
+ */
 type InputProps = Omit<InputPrimitive.Props & React.RefAttributes<HTMLInputElement>, "size"> & {
   size?: "sm" | "compact" | "default" | "lg" | number;
   /** Monospace with tabular digits, for paths, commands, colors and numbers. */
@@ -20,6 +24,7 @@ function Input({
   font = "default",
   unstyled = false,
   nativeInput = false,
+  spellCheck = false,
   ...props
 }: InputProps) {
   const inputClassName = cn(
@@ -47,6 +52,7 @@ function Input({
         data-slot="input"
         size={typeof size === "number" ? size : undefined}
         style={nativeStyle}
+        spellCheck={spellCheck}
         {...nativeInputProps}
       />
     );
@@ -56,6 +62,7 @@ function Input({
         className={inputClassName}
         data-slot="input"
         size={typeof size === "number" ? size : undefined}
+        spellCheck={spellCheck}
         {...props}
       />
     );

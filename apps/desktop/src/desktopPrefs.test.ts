@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { parsePrefs, readPrefs, writePrefs } from "./desktopPrefs.ts";
+import { type DesktopPrefs, parsePrefs, readPrefs, writePrefs } from "./desktopPrefs.ts";
 
 let dir: string;
 beforeEach(() => {
@@ -18,6 +18,7 @@ const DEFAULTS = {
   showReleaseNotes: true,
   insiders: false,
   cacheVersion: null,
+  spellCheckLanguages: null,
   setup: null,
   cortexUrl: null,
   shown: { board: null },
@@ -71,7 +72,7 @@ describe("readPrefs and writePrefs", () => {
 
   it("round trips, creating the directory", () => {
     const nested = join(dir, "profile");
-    const prefs = {
+    const prefs: DesktopPrefs = {
       trayIcon: "black",
       autoCheckUpdates: false,
       notifiedUpdate: "1.5.0",
@@ -79,10 +80,11 @@ describe("readPrefs and writePrefs", () => {
       showReleaseNotes: false,
       insiders: true,
       cacheVersion: "1.4.0",
+      spellCheckLanguages: ["de", "en-GB"],
       setup: "elsewhere",
       cortexUrl: "https://cortex.example.com",
       shown: { board: "k3f9x2ab" },
-    } as const;
+    };
     writePrefs(nested, prefs);
     expect(readPrefs(nested)).toEqual(prefs);
     expect(readdirSync(nested)).toEqual(["prefs.json"]);
