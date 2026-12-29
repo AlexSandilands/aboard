@@ -318,7 +318,8 @@ setting above says. If the card isn't on the board, a message says why: a filter
 are), or it is archived and **Show archived** is off.
 
 In the [list](#the-board-as-a-list) the same unfolds the task's section, or turns to its page on a phone, and the action
-is called **Show in list**. Epics have no row there. 
+is called **Show in list**. Epics have no row there.
+
 ## The sidebar
 
 The button at the top left shrinks the sidebar to a narrow rail of icons, and widens it again. Right-click it to choose

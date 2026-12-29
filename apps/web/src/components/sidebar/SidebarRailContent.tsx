@@ -161,7 +161,7 @@ function RailViews() {
   if (views.length === 0) return null;
   return (
     <RailPanel label={active ? `Views: ${active.name}` : "Views"} icon={<BookmarkIcon />} active={active !== null}>
-      {(close) => <ViewsList views={views} active={active} onPick={close} />}
+      {(close) => <ViewsList views={views} active={active} onPick={close} onRename={close} />}
     </RailPanel>
   );
 }
@@ -216,11 +216,11 @@ function RailProject({
   onJump: (() => void) | null;
 }) {
   const { row, handle, isDragging } = useSortableProject(project.id);
-  const [labelled, setLabelled] = useState(false);
+  const [labelled, setLabelled] = useState<"hover" | "tap" | null>(null);
   const { open: sidebarOpen } = useSidebar();
   const openSettingsPage = useOpenSettings();
   const openSettings = () => {
-    setLabelled(false);
+    setLabelled(null);
     openSettingsPage("projects", { project: project.id });
   };
   const count = openCount > 0 ? `${openCount} open` : "Nothing open";
@@ -228,11 +228,13 @@ function RailProject({
   return (
     <li {...row}>
       <Popover
-        open={labelled && sidebarOpen && !isDragging}
+        open={labelled !== null && sidebarOpen && !isDragging}
         onOpenChange={(open, details) => {
           // A click is one on the project: the label stays as it is.
-          if (details.reason === "trigger-press") details.cancel();
-          else setLabelled(open);
+          // After a tap the browser moves a made-up mouse, which isn't someone leaving the project.
+          if (details.reason === "trigger-press" || (labelled === "tap" && details.reason === "trigger-hover"))
+            details.cancel();
+          else setLabelled(open ? "hover" : null);
         }}
       >
         <PopoverTrigger
@@ -247,9 +249,13 @@ function RailProject({
               isActive={shown}
               aria-current={shown || undefined}
               aria-label={[project.title, count, attention ? "needs attention" : null].filter(Boolean).join(", ")}
-              onClick={onSelect}
+              onClick={(event) => {
+                // A finger has no hover, so a tap shows the label as well.
+                if ((event.nativeEvent as PointerEvent).pointerType === "touch") setLabelled("tap");
+                onSelect(event);
+              }}
               onFocus={() => {
-                if (usedKeyboardLast()) setLabelled(true);
+                if (usedKeyboardLast()) setLabelled("hover");
               }}
               onContextMenu={(event) => {
                 event.preventDefault();

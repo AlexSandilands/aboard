@@ -37,7 +37,7 @@ describe("toggleHidden", () => {
 
 describe("sizeAtWidth", () => {
   it("snaps to the rail halfway below the least width, and hides at the edge", () => {
-    expect([208, 128, 127, 48, 24, 23, -40].map((width) => sizeAtWidth(width, 208))).toEqual([
+    expect([208, 128, 127, 48, 24, 23, -40].map((width) => sizeAtWidth(width, 208, 48))).toEqual([
       "full",
       "full",
       "rail",

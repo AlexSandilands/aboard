@@ -13,8 +13,6 @@ export interface SidebarSizing {
 
 export const DEFAULT_SIDEBAR_SIZING: SidebarSizing = { size: "full", shown: "full" };
 
-/** The width of the rail in px (3rem). */
-export const RAIL_WIDTH = 48;
 /** Dragged narrower than this, the sidebar hides. */
 const HIDE_BELOW = 24;
 
@@ -42,9 +40,9 @@ export function toggleHidden(sizing: SidebarSizing): SidebarSizing {
 }
 
 /** The size an edge dragged to `width` px gives: full until halfway between its least width and the rail's. */
-export function sizeAtWidth(width: number, minWidth: number): SidebarSize {
+export function sizeAtWidth(width: number, minWidth: number, railWidth: number): SidebarSize {
   if (width < HIDE_BELOW) return "hidden";
-  return width < (RAIL_WIDTH + minWidth) / 2 ? "rail" : "full";
+  return width < (railWidth + minWidth) / 2 ? "rail" : "full";
 }
 
 /** The saved sizing, with anything it can't be put back to the default. */

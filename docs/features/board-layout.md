@@ -164,7 +164,8 @@ The sidebar lists every project in lane order: drag to reorder. A click means th
 - **Click** shows that project alone; click it again to show every project.
 - **Ctrl/⌘+click** adds or removes one.
 - **Alt+click**, or the target button beside the settings cog, goes to the project's lane, on the board only, as the list
-  has no lanes. A project the scope leaves out joins it first; `jumpToLane` waits for its lane to be there.
+  has no lanes. A project the scope leaves out joins it first; `jumpToLane` waits for its lane to be there, and a message
+  says so when other filters leave it out.
 - **Show all**, on the Projects line while a scope is on, clears it.
 
 The shown projects are marked and none leaves the list, so the row under the pointer stays where it is. In progress, all
@@ -184,8 +185,8 @@ has a sheet, always with the full rows.
 - **Hidden.** The button moves to the top bar and brings back the size that was there (`shown`). Dragged shut, that is the
   size before the drag.
 - **The rail** (`SidebarRailContent`). Search, Needs attention (with its count) and Views each open a panel beside it with
-  what the full sidebar has, the project filter menu in Search's. Pointing at a project, or reaching it with the keyboard,
-  shows a label with its name, open count, target button and settings cog. A project with nothing open is dimmed, as are
+  what the full sidebar has, the project filter menu in Search's. Pointing at a project, tapping it or reaching it with the
+  keyboard shows a label with its name, open count, target button and settings cog. A project with nothing open is dimmed, as are
   the ones a scope leaves out; a red or amber dot (`projectAttention`) marks one with a task that needs attention. **Show all**
   is above the footer, so filtering doesn't move the icons under the pointer.
 

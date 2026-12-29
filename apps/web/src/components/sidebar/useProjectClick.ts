@@ -1,6 +1,14 @@
-import { jumpToLane, useAppliedProjectFilter, useSetProjectScope } from "~/components/board/boardNavigation";
+import {
+  jumpToLane,
+  useAppliedProjectFilter,
+  useSetProjectScope,
+  useShowBoard,
+} from "~/components/board/boardNavigation";
 import { useTasksView } from "~/components/list/useTasksView";
 import { useSidebar } from "~/components/ui/sidebar";
+import { toastManager } from "~/components/ui/toast";
+import { pagePath } from "~/lib/boardAddress";
+import { useBoard } from "~/state/queries";
 import { clickProject, jumpToProject, type ProjectClick } from "./projects.logic";
 
 /** The projects of the sidebar, in full or as the rail: which are shown, and what a click or the target button does. */
@@ -9,23 +17,27 @@ export function useProjectClick() {
   const setScope = useSetProjectScope();
   const hasLanes = useTasksView() === "board";
   const { isMobile, setOpenMobile } = useSidebar();
-  const run = ({ scope: next, jump }: ProjectClick, projectId: string) => {
+  const showBoard = useShowBoard();
+  const titles = useBoard().data?.projects;
+  const run = async ({ scope: next, jump }: ProjectClick, projectId: string) => {
     if (isMobile) setOpenMobile(false);
-    const set = next ? setScope(next) : null;
-    if (!jump) return;
-    if (set)
-      void set.then(
-        () => jumpToLane(projectId),
-        () => {}, // the navigation was replaced by another
-      );
-    else jumpToLane(projectId);
+    const offBoard = pagePath() !== "/";
+    try {
+      if (next) await setScope(next);
+      else if (offBoard) await showBoard();
+    } catch {
+      return; // the navigation was replaced by another
+    }
+    if (!jump || (await jumpToLane(projectId, offBoard || next !== null))) return;
+    const title = titles?.find((p) => p.id === projectId)?.title ?? "That project";
+    toastManager.add({ type: "info", title: `${title} has no tasks that match the filters.` });
   };
   return {
     scope,
     hasLanes,
     onSelect: (projectId: string, event: { ctrlKey: boolean; metaKey: boolean; altKey: boolean }) =>
-      run(clickProject(projectId, scope, event, hasLanes), projectId),
-    onJump: (projectId: string) => run(jumpToProject(projectId, scope), projectId),
-    showAll: () => run({ scope: [], jump: false }, ""),
+      void run(clickProject(projectId, scope, event, hasLanes), projectId),
+    onJump: (projectId: string) => void run(jumpToProject(projectId, scope), projectId),
+    showAll: () => void run({ scope: [], jump: false }, ""),
   };
 }

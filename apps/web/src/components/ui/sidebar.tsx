@@ -19,7 +19,6 @@ import { gapStartWidth, slideStartOffset } from "~/lib/slide.logic";
 import { readStoredNumber, writeStoredNumber } from "~/lib/storage";
 import {
   DEFAULT_SIDEBAR_SIZING,
-  RAIL_WIDTH,
   resolveSidebarState,
   type ResponsiveSidebarState,
   type SidebarSize,
@@ -157,9 +156,10 @@ function useSidebarSlide(sidebarRef: React.RefObject<HTMLElement | null>, side: 
 
 /** The width the sidebar has at a size, whatever it is drawn at now. */
 function widthOf(container: HTMLElement, size: "full" | "rail"): number {
-  if (size === "rail") return RAIL_WIDTH;
   const probe = document.createElement("div");
-  probe.style.cssText = "position:absolute;visibility:hidden;width:var(--sidebar-width)";
+  probe.style.cssText = "position:absolute;visibility:hidden";
+  // The rail's is in rem, which the interface font size sets.
+  probe.style.width = size === "rail" ? "var(--sidebar-width-icon)" : "var(--sidebar-width)";
   container.append(probe);
   const width = probe.offsetWidth;
   probe.remove();
@@ -502,6 +502,7 @@ function SidebarRail({
 
     const side = sidebarInstance?.side ?? "left";
     let dragSize = size;
+    const railWidth = widthOf(sidebarContainer, "rail");
     const shownBefore = isRail ? "rail" : "full";
     // A slide still running would hold the gap's width against the drag.
     finishSlides();
@@ -528,14 +529,14 @@ function SidebarRail({
         const options = latestResizable.current;
         if (!options) return width;
         // Dragged narrow it snaps to the rail and then away, and back again on the way out.
-        const target = hasRail ? sizeAtWidth(value, options.minWidth) : "full";
+        const target = hasRail ? sizeAtWidth(value, options.minWidth, railWidth) : "full";
         if (target !== dragSize) {
           dragSize = target;
           latestSnapTo.current(target);
         }
         if (target !== "full") {
-          width = RAIL_WIDTH;
-          setTargetWidth(RAIL_WIDTH);
+          width = railWidth;
+          setTargetWidth(railWidth);
           if (target === "hidden") gap?.style.setProperty("width", "0px");
           return width;
         }

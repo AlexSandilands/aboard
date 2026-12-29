@@ -60,11 +60,14 @@ export function ViewsList({
   views,
   active,
   onPick,
+  onRename,
 }: {
   views: ReadonlyArray<SavedView>;
   active: SavedView | null;
   /** A view was applied. */
   onPick: () => void;
+  /** The rename dialog is opening. */
+  onRename?: () => void;
 }) {
   const apply = useApplyFilterParams();
   const { remove } = useViewActions();
@@ -79,7 +82,10 @@ export function ViewsList({
             void apply(view.filters);
             onPick();
           }}
-          onRename={() => useDialogs.getState().openViewDialog({ kind: "rename", viewId: view.id })}
+          onRename={() => {
+            onRename?.();
+            useDialogs.getState().openViewDialog({ kind: "rename", viewId: view.id });
+          }}
           onDelete={() => remove(view.id)}
         />
       ))}

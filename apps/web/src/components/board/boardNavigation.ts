@@ -230,18 +230,37 @@ export function useSetProjectScope() {
   );
 }
 
-/** Scrolls the board to a project's lane (lanes carry `id="lane-<projectId>"`). */
-function scrollToLane(projectId: string): boolean {
-  const lane = document.getElementById(`lane-${projectId}`);
-  lane?.scrollIntoView({ block: "start", behavior: "smooth" });
-  return lane !== null;
+/** How long a jump waits for the lane, and how long it then holds it while the lanes around it are still laid out. */
+const LANE_WAIT_MS = 1000;
+const LANE_SETTLE_MS = 300;
+
+/**
+ * Scrolls the board to a project's lane (lanes carry `id="lane-<projectId>"`): smoothly, or at once when the
+ * board is only just drawing it (`joining`), as lanes still being laid out would leave a smooth scroll short of it. False when it
+ * isn't there after all, as the filters leave out a project with no task that matches.
+ */
+export function jumpToLane(projectId: string, joining: boolean): Promise<boolean> {
+  const scroll = (behavior: ScrollBehavior): boolean => {
+    const lane = document.getElementById(`lane-${projectId}`);
+    lane?.scrollIntoView({ block: "start", behavior });
+    return lane !== null;
+  };
+  if (!joining && scroll("smooth")) return Promise.resolve(true);
+  const started = performance.now();
+  let found: number | null = null;
+  return new Promise((resolve) => {
+    const look = () => {
+      const now = performance.now();
+      if (scroll("instant")) found ??= now;
+      if (found !== null ? now - found > LANE_SETTLE_MS : now - started > LANE_WAIT_MS) resolve(found !== null);
+      else requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
 }
 
-/** The same for a lane that may only just be joining the board: looks for it again for up to a second. */
-export function jumpToLane(projectId: string) {
-  const until = performance.now() + 1000;
-  const look = () => {
-    if (!scrollToLane(projectId) && performance.now() < until) requestAnimationFrame(look);
-  };
-  look();
+/** Goes to the board, as it was left, from a page that takes its place (the social feed). */
+export function useShowBoard() {
+  const navigate = useNavigate();
+  return useCallback(() => navigate({ to: "/", search: (prev) => boardSearchFrom(prev) }), [navigate]);
 }
