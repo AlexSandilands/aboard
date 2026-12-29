@@ -11,6 +11,7 @@ describe("reading Stats", () => {
       Response.json({ weeks: 12, readingMachines: false }),
     );
     vi.stubGlobal("fetch", fetched);
+    vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
     const client = new QueryClient();
     loadStats(client, 12, ["p1", "p2"]);
     loadStats(client, 12, ["p1", "p2"]);
