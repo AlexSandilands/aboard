@@ -2,10 +2,12 @@ import {
   assertNever,
   addTokenUsage,
   EMPTY_TOKEN_USAGE,
-  estimateCostUsd,
+  costAtPrice,
   MODEL_PRICES_AS_OF,
+  type ModelPrice,
   type PriceSource,
   type PriceTable,
+  resolveModelPrice,
   totalTokens,
   type AgentHarness,
   type CostSource,
@@ -458,11 +460,18 @@ export function createUsageService(
     return out;
   };
 
-  /** One price lookup per read, with the fetched table, if any. */
+  /**
+   * Prices for one read, with the fetched table, if any. Each model is looked up once: that goes through the whole
+   * table, and a read of every row names the same few models thousands of times.
+   */
   type Pricer = (model: string | null, tokens: UsageRow["tokens"]) => number | null;
-  const pricer = (): Pricer => {
-    const { table } = modelPrices();
-    return (model, tokens) => estimateCostUsd(model, tokens, table);
+  const pricer = (table: PriceTable | null = modelPrices().table): Pricer => {
+    const found = new Map<string | null, ModelPrice | null>();
+    return (model, tokens) => {
+      let price = found.get(model);
+      if (price === undefined) found.set(model, (price = resolveModelPrice(model, table)));
+      return price && costAtPrice(price, tokens);
+    };
   };
 
   const rowCost: UsageService["rowCost"] = (row) =>
@@ -562,7 +571,7 @@ export function createUsageService(
     if (!task) return null;
     const links = repos.links.forTasks([taskId]).map(toLink);
     const { table, source: prices } = modelPrices();
-    const price: Pricer = (model, tokens) => estimateCostUsd(model, tokens, table);
+    const price = pricer(table);
     const result: TaskUsageRow[] = [];
     const shown = new Set<string>();
     const others = (list: Array<{ id: string; number: number }>) =>

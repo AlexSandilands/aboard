@@ -964,8 +964,7 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     }
     lines.length = 0;
     await host.archive(archived!);
-    await host.moving.leave(moved!, { to: "http://cortex.test" });
-    await host.moving.leaveAll([movedToo!], { to: "http://cortex.test" }, () => {});
+    await host.moving.leaveAll([moved!, movedToo!], { to: "http://cortex.test" }, () => {});
     for (const fail of reads) fail(new Error("the connection closed"));
 
     const failures = () => lines.filter((line) => /couldn't|can't|archived, so/.test(line));

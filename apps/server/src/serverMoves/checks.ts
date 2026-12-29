@@ -46,7 +46,7 @@ export function moveRefusals(ctx: MovingBoard, { now = new Date() }: { now?: Dat
   if (atWork.length > 0) {
     refusals.push({
       kind: "running",
-      message: "Agents are at work for this board. Stop them, or wait for them to finish, then move it.",
+      message: "Agents are at work. Stop them, or wait for them to finish.",
       items: atWork,
     });
   }

@@ -10,6 +10,8 @@ import { createServerMoveSender, type ServerMoveSender, type ServerMoveTiming } 
 export interface ServerMoveHooks {
   /** Starts the Cortex again on the same data dir, which switches to the copy first (staged.ts `applySwitch`). */
   relaunch(): void;
+  /** A move here was cancelled: a machine's runner stops the Cortex it started only for that move. */
+  ended(moveId: string): void;
   /** Stops this Cortex for good: the server is at `url` now. */
   stopHere(url: string): void;
   /**
@@ -28,8 +30,10 @@ export interface ServerMoves {
   sender: ServerMoveSender;
   receiver: ServerMoveReceiver;
   setHooks(hooks: Partial<ServerMoveHooks>): void;
+  /** A move away is under way, from its start: the server doesn't update meanwhile, though its boards may still run. */
+  underWay(): boolean;
   /**
-   * The server is moving away, from the copy to the confirm, it moved away within the week, or a move here rolled back
+   * The server is moving away, from its boards going read-only to the confirm, it moved away within the week, or a move here rolled back
    * within the week: machines stay connected to it, its boards read-only, so a move, a Move back or the sweep that tells
    * them where the server is reaches them.
    */
@@ -65,12 +69,14 @@ export function createServerMoves(
   const hooks: ServerMoveHooks = {
     relaunch: () =>
       log.warn("[server-moves] the copy is in place: start this Cortex again to switch to it, as nothing here can"),
+    ended: () => undefined,
     stopHere: () => undefined,
     stopsAfterMove: false,
   };
   const receiver = createServerMoveReceiver({
     host,
     relaunch: () => hooks.relaunch(),
+    ended: (moveId) => hooks.ended(moveId),
     log,
     now,
     ...(deps.timing ? { timing: deps.timing } : {}),
@@ -104,6 +110,7 @@ export function createServerMoves(
     sender,
     receiver,
     setHooks: (next) => void Object.assign(hooks, next),
+    underWay: () => sender.underWay(),
     leaving: () => sender.leaving() || sender.sendingOn() || receiver.sendingBack() !== null,
     devicesRefusal(change = "other") {
       const going = sender.goingTo();

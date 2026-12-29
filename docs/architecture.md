@@ -221,7 +221,7 @@ comes with the work.
 
 `BoardEvent` (`packages/contracts/src/schemas.ts`) is `project.upserted`, `project.deleted`,
 `task.upserted` (a full `TaskSummary`), `task.deleted`, `task.detail_changed`, `integrations.changed`,
-`labels.colors_changed`, `sail.changed`, `notification.created`, `notifications.changed`, `suggestions.changed`, `settings.changed`, `providers.changed`, `skills.changed`, `time_zone.changed`, `board.reset`, `fleet.changed`, `machineProviders.changed` (what one machine said of its agent CLIs, models and plan limits), `boards.changed` and `devices.changed` (who is signed in, asks to manage Cortex or can). Every `task.upserted` comes with a `task.detail_changed`.
+`labels.colors_changed`, `sail.changed`, `notification.created`, `notifications.changed`, `suggestions.changed`, `settings.changed`, `providers.changed`, `skills.changed`, `time_zone.changed`, `stats.changed`, `board.reset`, `fleet.changed`, `machineProviders.changed` (what one machine said of its agent CLIs, models and plan limits), `boards.changed` and `devices.changed` (who is signed in, asks to manage Cortex or can). Every `task.upserted` comes with a `task.detail_changed`.
 
 ## Data model
 

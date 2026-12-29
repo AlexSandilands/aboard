@@ -207,6 +207,9 @@ export function requestSwitch(homeDir: string, moveId: string): void {
   writeMarker(homeDir, { moveId, step: "out" });
 }
 
+/** Whether a copy was asked to take the place of the data here, and hasn't yet. */
+export const switchAsked = (homeDir: string): boolean => existsSync(join(homeDir, SWITCH_FILE));
+
 function writeMarker(homeDir: string, marker: SwitchMarker): void {
   const path = join(homeDir, SWITCH_FILE);
   writeFileSync(`${path}.tmp`, `${JSON.stringify(marker)}\n`);

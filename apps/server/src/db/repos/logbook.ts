@@ -120,6 +120,27 @@ export function createLogbookRepo(sql: Sql) {
           projectId: r.project_id,
         }));
     },
+    /**
+     * Steps marked blocked or skipped and requests for attention, for counting. Picked in the database: most of the
+     * Logbook is steps moving on.
+     */
+    frictionBetween(
+      from: string,
+      to: string,
+    ): { type: "attention" | "blocked" | "skipped"; at: string; projectId: string }[] {
+      return sql
+        .all<{ type: "attention" | "blocked" | "skipped"; at: string; project_id: string }>(
+          `SELECT CASE e.type WHEN 'attention_requested' THEN 'attention' ELSE json_extract(e.payload_json, '$.to') END AS type,
+                  e.at, t.project_id
+           FROM logbook_entries e JOIN tasks t ON t.id = e.task_id
+           WHERE t.deleted_at IS NULL AND e.at >= ? AND e.at < ? AND (e.type = 'attention_requested'
+             OR (e.type = 'step_updated' AND json_extract(e.payload_json, '$.to') IN ('blocked', 'skipped')))
+           ORDER BY e.id`,
+          from,
+          to,
+        )
+        .map((r) => ({ type: r.type, at: r.at, projectId: r.project_id }));
+    },
     /** Events of these types on these tasks, oldest first. */
     ofTypes(taskIds: readonly string[], types: readonly string[]): LogbookEntry[] {
       return sql

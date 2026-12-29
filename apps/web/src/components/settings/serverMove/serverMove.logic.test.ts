@@ -166,37 +166,60 @@ describe("choices", () => {
     expect(serverCounts({ counts: { boards: 2, tasks: 1, devices: 3, machines: 1, images: 0 } })).toBe(
       "2 boards, 1 task, 3 devices, 1 machine",
     );
-    expect(serverCounts({ counts: { boards: 1, tasks: 0, devices: 0, machines: 0, images: 4 } })).toContain("4 images");
+    expect(serverCounts({ counts: { boards: 1, tasks: 0, devices: 0, machines: 0, images: 2343 } })).toContain(
+      "2,343 images",
+    );
   });
 });
 
 describe("a move under way", () => {
-  const at = (stage: ServerMoveView["stage"]) => ({ stage, progress: null, to: "engine" });
+  const at = (stage: ServerMoveView["stage"], readOnly = false) => ({ stage, readOnly, progress: null, to: "engine" });
+  const MB = 1024 * 1024;
 
   it("says on the page what it is, and that the boards are read-only only while they are", () => {
     expect(moveHeadline(at("allowing"))).toEqual({
       title: "Moving Cortex to engine",
       line: "Waiting for you to allow it on engine.",
     });
-    expect(moveHeadline({ ...at("copying"), progress: { done: 12, total: 40 } }).line).toBe(
-      "Copying, 12 of 40 parts. Your boards are read-only until it's done.",
+    const images = { done: 120, total: 2_343, bytes: 12 * MB, totalBytes: 257 * MB };
+    expect(moveHeadline({ ...at("images"), progress: images }).line).toBe(
+      "Copying images, 120 of 2,343 (12.0 MB of 257.0 MB). You can keep working.",
     );
+    const rest = { done: 1, total: 5, bytes: 4 * MB, totalBytes: 50 * MB };
+    expect(moveHeadline({ ...at("copying", true), progress: rest }).line).toBe(
+      "Copying the databases and what is new, 1 of 5 (4.0 MB of 50.0 MB). Boards are read-only while the rest is copied.",
+    );
+    expect(moveHeadline(at("building", true)).line).toContain("Your boards are read-only until it's done.");
+    // The new host can go quiet in either part.
+    expect(moveHeadline(at("waiting")).line).toContain("You can keep working.");
+    expect(moveHeadline(at("waiting", true)).line).toContain("Your boards are read-only until it's done.");
     expect(moveHeadline(at("verifying")).title).toBe("Cortex runs on engine now");
     expect(moveHeadline(at("failed")).title).toBe("The move to engine didn't finish");
   });
 
+  it("says it is on hold for work here, with the boards open, and offers to try again or cancel", () => {
+    const { title, line } = moveHeadline(at("on-hold"));
+    expect(title).toBe("The move to engine is on hold");
+    expect(line).toContain("Your boards stay open");
+    expect(moveActions({ stage: "on-hold" })).toMatchObject({ retry: true, cancel: true, dismiss: false });
+  });
+
   it("says where it stands", () => {
     expect(stageLine(at("allowing"))).toBe("Waiting for you to allow it on engine");
-    expect(stageLine({ ...at("copying"), progress: { done: 3, total: 10 } })).toBe("Copying, 3 of 10 parts");
+    expect(stageLine(at("images"))).toBe("Copying images");
     expect(stageLine(at("verifying"))).toContain("finish or roll back");
   });
 
   it("shows a bar only while copying", () => {
-    expect(moveFraction({ stage: "copying", progress: { done: 5, total: 10 } })).toBe(0.5);
-    expect(moveFraction({ stage: "verifying", progress: { done: 10, total: 10 } })).toBeNull();
+    const progress = { done: 1, total: 10, bytes: 50, totalBytes: 100 };
+    expect(moveFraction({ stage: "images", progress })).toBe(0.5);
+    expect(moveFraction({ stage: "copying", progress })).toBe(0.5);
+    expect(moveFraction({ stage: "copying", progress: { ...progress, bytes: 0, totalBytes: 0 } })).toBeNull();
+    expect(moveFraction({ stage: "verifying", progress })).toBeNull();
   });
 
   it("cancels before the switch, finishes or rolls back after it", () => {
+    expect(moveActions({ stage: "images" })).toMatchObject({ retry: false, cancel: true, finish: false });
     expect(moveActions({ stage: "copying" })).toMatchObject({ cancel: true, finish: false, rollback: false });
     expect(moveActions({ stage: "switching" })).toMatchObject({ cancel: false, finish: false, rollback: false });
     expect(moveActions({ stage: "verifying" })).toMatchObject({ cancel: false, finish: true, rollback: true });
@@ -242,11 +265,9 @@ describe("startBlock", () => {
   const preview = { refusals: [] as string[] };
   const fresh = { error: null, isFetching: false };
   const idle = { move: null, movedTo: null };
-  it("lets a move start only on a fresh preview with nothing in the way and no move under way", () => {
+  it("lets a move start only on a fresh preview and with no move under way; work here only counts later", () => {
     expect(startBlock({ ...fresh, data: preview }, { ...fresh, data: idle })).toBeNull();
-    expect(startBlock({ ...fresh, data: { refusals: ["An agent is working"] } }, { ...fresh, data: idle })).toBe(
-      "refused",
-    );
+    expect(startBlock({ ...fresh, data: { refusals: ["An agent is working"] } }, { ...fresh, data: idle })).toBeNull();
   });
 
   it("refuses a cached preview or idle answer once reading it again failed, or while it is read again", () => {

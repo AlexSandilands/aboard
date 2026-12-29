@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LITELLM_PRICES_FIXTURE } from "../fixtures/litellmPrices.ts";
 import {
-  estimateCostUsd,
+  costAtPrice,
   MODEL_PRICES,
   normalizeModelName,
   parseLiteLlmPrices,
@@ -69,7 +69,7 @@ describe("model prices", () => {
     expect(resolveModelPrice("<synthetic>")).toBeNull();
     expect(resolveModelPrice("opus")).toBeNull();
     expect(resolveModelPrice(null)).toBeNull();
-    expect(estimateCostUsd("glm-4.6", tokens({ input: M }))).toBeNull();
+    expect(resolveModelPrice("glm-4.6")).toBeNull();
   });
 
   it("prices 1-hour cache writes above 5-minute ones for Claude", () => {
@@ -77,12 +77,12 @@ describe("model prices", () => {
     expect(price.cacheWrite5m).toBeCloseTo(3.75);
     expect(price.cacheWrite1h).toBeCloseTo(6);
     expect(price.cacheRead).toBeCloseTo(0.3);
-    expect(estimateCostUsd("claude-sonnet-4-6", tokens({ cacheWrite1h: M }))).toBeCloseTo(6);
+    expect(costAtPrice(price, tokens({ cacheWrite1h: M }))).toBeCloseTo(6);
   });
 
   it("adds up every kind of token", () => {
-    const cost = estimateCostUsd(
-      "claude-opus-5-5",
+    const cost = costAtPrice(
+      resolveModelPrice("claude-opus-5-5")!,
       tokens({ input: M, output: M, cacheRead: M, cacheWrite5m: M, cacheWrite1h: M, requests: 4 }),
     );
     expect(cost).toBeCloseTo(4 + 20 + 0.2 + 5 + 8);
@@ -157,7 +157,7 @@ describe("LiteLLM prices", () => {
     expect(resolveModelPrice("gpt-5.4-pro", fetched)?.input).toBe(30);
     // A model only the built-in table knows still has a price.
     expect(resolveModelPrice("o3", fetched)?.input).toBe(2);
-    expect(estimateCostUsd("gpt-5.4", tokens({ input: M }), fetched)).toBeCloseTo(9);
+    expect(costAtPrice(resolveModelPrice("gpt-5.4", fetched)!, tokens({ input: M }))).toBeCloseTo(9);
   });
 });
 

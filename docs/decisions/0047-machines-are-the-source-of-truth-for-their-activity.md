@@ -45,8 +45,8 @@ it to the other. Copies of a checkout or a home go stale and need a second path 
 - **One operation carries both:** `activity.read`, a task-less job behind the `activityReports` capability, hourly,
   when a machine connects and when Stats opens. Each read starts where the last stopped by the machine's own clock, so
   two clocks are never compared, and what it brought and where it stopped are stored together.
-- **Stats reads only Cortex's tables** (`machine_commits`, `session_usage`), never a machine, and answers with what is
-  stored when a read is slow.
+- **Stats reads only Cortex's tables** (`machine_commits`, `session_usage`), never a machine. It answers with what is
+  stored while the machines are read, and an open page updates once they have answered.
 
 ### Skills: Cortex holds them, machines get copies
 
@@ -119,7 +119,7 @@ or Cortex's suggestion for a verify step only ever reaches the owner as a file t
 - What happened on a machine reaches Cortex only once a read gets there: a branch deleted before it is read, or a
   machine offline past git's reflog expiry, loses its commits. `machine_commits` and `project_folders` are in no backup
   and don't move with a project; the machines say them again.
-- Stats never waits long on a machine and never fails for one; it may be a read behind.
+- Stats never waits for a machine and never fails for one; it may be a read behind until they have answered.
 - A skill edited by hand on a machine keeps the edit until the owner chooses to overwrite it; the board shows it as
   differing.
 - A project with neither CI nor a verify step pays a review round for every base merge. Committing a verify file is how

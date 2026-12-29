@@ -1,5 +1,5 @@
 import {
-  createRootRoute,
+  createRootRouteWithContext,
   createRoute,
   createRouter,
   lazyRouteComponent,
@@ -7,7 +7,15 @@ import {
   redirect,
   type ParsedLocation,
 } from "@tanstack/react-router";
-import { BoardFilterParams, SAIL_ALL_RUNS, SetupFrom, SetupSet, type TaskDetail } from "@repo/contracts";
+import type { QueryClient } from "@tanstack/react-query";
+import {
+  BoardFilterParams,
+  parseProjectScope,
+  SAIL_ALL_RUNS,
+  SetupFrom,
+  SetupSet,
+  type TaskDetail,
+} from "@repo/contracts";
 import { z } from "zod";
 import { resolveTaskNumber } from "./components/board/taskNumberLink.logic.ts";
 import { RunHistorySearch } from "./components/sail/runHistory.logic.ts";
@@ -33,6 +41,7 @@ import {
 } from "./components/settings/shell/settingsNav.logic.ts";
 import { type GuidePlace, isGuidePlace } from "./components/setup/setup.logic.ts";
 import { parseStatsPeriod } from "./components/stats/stats.logic.ts";
+import { loadStats } from "./state/queries.ts";
 
 /**
  * Board search params: `task` opens the detail panel, `expanded` shows it in the task window instead of docked (see
@@ -57,7 +66,8 @@ const statsPart = lazyPages(() => import("./components/stats/StatsPage.tsx"), St
 const guidePart = lazyPages(() => import("./components/setup/GuideWindow.tsx"), GuideWithoutPage);
 const socialPart = lazyPages(() => import("./components/social/SocialFeedPage.tsx"), SocialFeedFailed);
 
-const rootRoute = createRootRoute({ component: () => <Outlet /> });
+/** `main.tsx` passes the query client in, for a route that starts a read before its page is drawn. */
+const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({ component: () => <Outlet /> });
 
 // Pathless layout around every page. It renders the shell and the board itself, and keeps both mounted behind the
 // Settings and Stats windows (see `AppFrame`).
@@ -181,6 +191,11 @@ const statsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/stats",
   validateSearch: (search) => StatsSearch.parse(search),
+  // Only on opening: the page itself reads another period or project when one is picked.
+  loaderDeps: ({ search }) => ({ weeks: search.weeks, project: search.project }),
+  loader: ({ cause, context, deps }) => {
+    if (cause === "enter") loadStats(context.queryClient, deps.weeks, parseProjectScope(deps.project));
+  },
   component: statsPart((script) => script.StatsPage),
   pendingComponent: StatsWithoutPage,
 });
@@ -272,6 +287,8 @@ function boardPanelTransition(fromLocation: ParsedLocation | undefined, toLocati
 if (snapshotMotionSupported()) installUrlHold();
 
 export const router = createRouter({
+  // oxlint-disable-next-line typescript/no-non-null-assertion -- RouterProvider passes the real one (main.tsx)
+  context: { queryClient: undefined! },
   // A board other than the server's first one is at `/b/<name>/` (lib/boardAddress.ts); routes and links are written without it.
   basepath: boardBase() || "/",
   rewrite: boardBase() ? withoutBoard : undefined,

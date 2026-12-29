@@ -213,7 +213,7 @@ board. A run:
 - **Which boards:** all of them, archived ones too, but none that a [move of the server](server-moves.md) took elsewhere. The
   empty board a new Cortex starts with gets no folder while the repository has other boards': it makes way for those
   [brought back](#boards-that-arent-here). Once anything is set on it or in Cortex (`isAsNew`), it is backed up like any other,
-  as no other board's folder would hold that. While the server moves away, nothing runs.
+  as no other board's folder would hold that. Once the boards are read-only for a move of the server, nothing runs.
 - **A board that can't be read** doesn't stop the rest. Its folder stays as it was last saved, and the status names the board
   and since when. A run in which no board could be read has failed. One that fails halfway through its folder is put back,
   and its folder is left out of the commit in any case (`except` in `commitAll`), so half a board is never saved over its last

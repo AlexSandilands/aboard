@@ -12,6 +12,7 @@ import {
   SERVER_MOVE_KEY_HEADER,
   type ServerMoveHostInfo,
   type ServerMoveHostRequest,
+  type ServerMoveSignIn,
 } from "@repo/contracts";
 import type { BoardHost } from "../boards/host.ts";
 import type { BoardFetch } from "../boards/host.ts";
@@ -28,7 +29,8 @@ import { boardAddress } from "../fleet/shared/addresses.ts";
 import { moveOrigin } from "./receiver.ts";
 import { serveSocketPath } from "../integrations/signIn/serveSocket.ts";
 import { readPrivateJson } from "../privateFile.ts";
-import { SERVER_DATA_ITEMS, serverMovesRoot } from "./snapshot.ts";
+import { forgetHostedMove, keepHostedMove, readHostedMove, standOf, type HostedMove } from "./hostedMove.ts";
+import { SERVER_DATA_ITEMS, serverMoveDir, serverMovesRoot } from "./snapshot.ts";
 import { removeSignInFile, signInFilePath, writeSignInFile, type StoredSignIn } from "./signInFile.ts";
 
 // A joined machine's side of a server move to it (ADR 0043): its runner starts the new Cortex in its own process, on the
@@ -47,6 +49,10 @@ export interface ServerMoveHosting {
   followServer(url: string): Promise<{ url: string }>;
   /** Deletes the copy a server that moved away left here, once its week is over. */
   deleteOld(moveId: string): Promise<void>;
+  /** As the runner starts: sweeps now and once a minute until `close`. */
+  resume(): void;
+  /** Clears up after a move that ended while its Cortex wasn't running here, as this runner had stopped. */
+  sweep(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -69,6 +75,7 @@ export interface HostingDeps {
 }
 
 const FOLLOW_CHECK_MS = 15_000;
+const SWEEP_MS = 60_000;
 const run = promisify(execFile);
 
 /** What `tailscale status` says this machine is called on its tailnet. */
@@ -157,11 +164,26 @@ function movedAway(
   }
 }
 
+/**
+ * A move's sign-in with the provider's secrets this machine kept of it: the old Cortex sends them once, and starts the
+ * new one again without them when this runner was started again before the switch.
+ */
+const withKeptSecrets = (signIn: ServerMoveSignIn, kept: StoredSignIn | null): ServerMoveSignIn =>
+  kept?.kind === signIn.kind && kept.publicUrl === signIn.publicUrl
+    ? { ...signIn, oidc: signIn.oidc ?? kept.oidc, workos: signIn.workos ?? kept.workos }
+    : signIn;
+
 export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
   const { log } = deps;
-  /** `before`: the sign-in the data here had before the move, put back if it ends before the switch. */
-  let hosted: { moveId: string; server: RunningServer; before: StoredSignIn | null } | null = null;
-  let starting: Promise<void> | null = null;
+  let hosted: { move: HostedMove; from: string; server: RunningServer } | null = null;
+  let sweeping: NodeJS.Timeout | undefined;
+  /** Its starts and stops, one after the other: a start finds the port and the data of the one before free. */
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const mine = last.then(work, work);
+    last = mine.catch(() => undefined);
+    return mine;
+  };
 
   const receiverOf = (server: RunningServer) => {
     const moves = (server.boards as BoardHost | null)?.serverMoves;
@@ -182,13 +204,23 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
     if (request.signIn.kind === "local" && !request.backFrom) {
       throw new AppError("VALIDATION", "A Cortex moved here signs in otherwise than local");
     }
+    // This runner started again since it first started that Cortex: what was here before the move is what it kept then.
+    const left = readHostedMove(deps.runnerHome);
+    const again = left?.moveId === request.moveId ? left : null;
     // Kept across tries of the same move, so the cookies its sign-in set stay good.
     const kept = readPrivateJson(signInFilePath(deps.runnerHome)) as StoredSignIn | null;
+    // A Move back goes onto the data here as it signed in before; a move of another server brought nothing to keep.
+    const move: HostedMove = again ?? {
+      moveId: request.moveId,
+      homeDir: base.homeDir,
+      before: request.backFrom ? kept : null,
+    };
+    if (!again) keepHostedMove(deps.runnerHome, move);
     // Move back: the Cortex goes back onto its own data as it signed in here before, Tailscale say, not as the request
     // has it. Without a file it was the service's own, `local`, which the request names with the secret to keep.
     if (!(request.backFrom && kept)) {
       const cookieSecret = kept?.cookieSecret ?? randomBytes(32).toString("base64url");
-      writeSignInFile(deps.runnerHome, { ...request.signIn, cookieSecret });
+      writeSignInFile(deps.runnerHome, { ...withKeptSecrets(request.signIn, kept), cookieSecret });
     }
     let server: RunningServer | null = null;
     try {
@@ -206,17 +238,27 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
       // As it was before: the Cortex this data belongs to signs in as it did.
       if (kept) writeSignInFile(deps.runnerHome, kept);
       else removeSignInFile(deps.runnerHome);
+      if (!again) forgetHostedMove(deps.runnerHome);
       throw error;
     }
     const started = server;
-    // A Move back goes onto the data here as it signed in before; a move of another server brought nothing to keep.
-    hosted = { moveId: request.moveId, server: started, before: request.backFrom ? kept : null };
+    hosted = { move, from: request.from, server: started };
     started.onServerMove({
       stopsAfterMove: false,
+      // The old Cortex asks for this too, unless it can't reach this machine then.
+      ended: (moveId) => {
+        if (moveId !== request.moveId) return;
+        void inTurn(async () => {
+          if (hosted?.server === started) await stopHosted();
+        }).catch((error: unknown) =>
+          log.warn(`[server-moves] couldn't stop the Cortex of a move that ended: ${messageOf(error)}`),
+        );
+      },
       relaunch: () => {
         void (async () => {
           await started.close();
           if (hosted?.server === started) hosted = null;
+          forgetHostedMove(deps.runnerHome);
           // The service starts the Cortex on the copy, this runner inside it, once this runner's runs have ended.
           deps.switchToCortex();
           logInfo(log, "server-moves", "the copy is in place: the service runs this machine's Cortex now");
@@ -227,6 +269,38 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
     });
     logInfo(log, "server-moves", `started a Cortex on ${started.url} for the move of the server at ${request.from}`);
   }
+
+  async function stopHosted(): Promise<void> {
+    const current = hosted;
+    if (!current) return;
+    hosted = null;
+    await current.server.close();
+    clearUp(current.move);
+    logInfo(log, "server-moves", "the move here ended before the switch: its Cortex is stopped");
+  }
+
+  /** Puts back what was here before a move that ended before the switch. Forgotten last, so one cut short goes on. */
+  function clearUp({ moveId, homeDir, before }: HostedMove): void {
+    if (before) writeSignInFile(deps.runnerHome, before);
+    else removeSignInFile(deps.runnerHome);
+    // Gone already when that Cortex heard of the end.
+    rmSync(serverMoveDir(homeDir, moveId), { recursive: true, force: true });
+    forgetHostedMove(deps.runnerHome);
+  }
+
+  /** What a move left here as this runner stopped, for a Cortex that runs no more: `now` whether it ended or not. */
+  async function clearLeft(now = false): Promise<void> {
+    const left = hosted ? null : readHostedMove(deps.runnerHome);
+    // A Cortex on that data clears up by itself, and signs in with the file here.
+    if (!left || deps.cortexHere?.() || (await runningServer(left.homeDir))) return;
+    const stands = standOf(left, deps.now());
+    if (stands === "switched") return forgetHostedMove(deps.runnerHome);
+    if (stands === "copying" && !now) return;
+    clearUp(left);
+    logInfo(log, "server-moves", "cleared up after a move here that ended while this runner was stopped");
+  }
+
+  const sweep = () => inTurn(() => clearLeft());
 
   return {
     runnerHome: deps.runnerHome,
@@ -265,24 +339,17 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
       };
     },
 
-    async start(request) {
-      if (hosted?.moveId === request.moveId) return;
-      if (hosted) throw new AppError("CONFLICT", "Another server is moving here");
-      starting ??= startHere(request).finally(() => {
-        starting = null;
-      });
-      return starting;
-    },
+    start: (request) =>
+      inTurn(async () => {
+        if (hosted?.move.moveId === request.moveId) return;
+        if (hosted && hosted.from !== request.from) throw new AppError("CONFLICT", "Another server is moving here");
+        // A server makes one move at a time: its earlier one ended while this machine couldn't be told.
+        await stopHosted();
+        if (readHostedMove(deps.runnerHome)?.moveId !== request.moveId) await clearLeft(true);
+        await startHere(request);
+      }),
 
-    async stop() {
-      const current = hosted;
-      if (!current) return;
-      hosted = null;
-      await current.server.close();
-      if (current.before) writeSignInFile(deps.runnerHome, current.before);
-      else removeSignInFile(deps.runnerHome);
-      logInfo(log, "server-moves", "the move here ended before the switch: its Cortex is stopped");
-    },
+    stop: () => inTurn(stopHosted),
 
     async relay(request, path) {
       // The move API only: the call goes past the Cortex's guard, and only the move's key may open what it reaches.
@@ -367,10 +434,24 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
       logInfo(log, "server-moves", `deleted the copy the server left here when it moved away`);
     },
 
-    async close() {
-      const current = hosted;
-      hosted = null;
-      await current?.server.close();
+    resume() {
+      const sweepNow = () =>
+        void sweep().catch((error: unknown) =>
+          log.warn(`[server-moves] couldn't clear up after a move here, tried again later: ${messageOf(error)}`),
+        );
+      sweepNow();
+      sweeping = setInterval(sweepNow, SWEEP_MS).unref();
+    },
+
+    sweep,
+
+    close: () => {
+      clearInterval(sweeping);
+      return inTurn(async () => {
+        const current = hosted;
+        hosted = null;
+        await current?.server.close();
+      });
     },
   };
 }

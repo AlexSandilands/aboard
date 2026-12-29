@@ -233,7 +233,7 @@ describe("the boards of a server", TIMEOUT, () => {
     const s = await boardsServer(first.config, quiet);
     const [main] = await s.list();
     // A move of the server archives every board that opens, the last one too.
-    await s.host.moving.leave(main!.id, { to: "http://cortex.test" });
+    await s.host.moving.leaveAll([main!.id], { to: "http://cortex.test" }, () => {});
     s.host.moving.left(main!.id, "http://cortex.test");
     expect(s.host.defaultId()).toBe(main!.id);
     expect((await s.request(BOARDS_PATH)).status).toBe(200);

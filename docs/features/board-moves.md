@@ -163,7 +163,7 @@ recorded as its folder is made, before it is built or listed, and again with the
 which also keeps every folder as waiting until it is set): the next start opens those boards held and takes them off
 again (`undoBroken`, then `unlist`), as does the next bring or import before it starts, and the folder or file can be
 brought again. One that can't be taken off stays held, the log names it, and a bring is refused until a start takes it
-off. Nothing is brought in while the server moves away, checked before anything is written, and the server doesn't
+off. Nothing is brought in once the boards are read-only for a [move of the server](server-moves.md#images-first), checked before anything is written, and the server doesn't
 move while a bring is under way. A board of a taken name gets the next free number (`Main 2`; `Main 3` when that is taken). The boards of a
 folder are brought once: again only after those still on Cortex are deleted (`oldBoardsBrought` in `server.sqlite`'s
 settings). One bring or import runs at a time.

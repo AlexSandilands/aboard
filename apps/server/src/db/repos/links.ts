@@ -242,18 +242,9 @@ export function createLinksRepo(sql: Sql) {
         }));
     },
     /**
-     * Agent sessions first linked to a task at or after `from` and before `to`, with that task's project. A session
-     * linked again later, or to other tasks, counts only where it was first linked. T3 threads aren't agent sessions.
-     */
-    agentSessionsStartedBetween(from: string, to: string): { projectId: string; at: string }[] {
-      // One dedupe rule for both, so `agent_sessions_started` and the by-harness breakdown can't drift apart.
-      return this.sessionsStartedBetween(from, to)
-        .filter((s) => s.harness !== "t3_thread")
-        .map(({ projectId, at }) => ({ projectId, at }));
-    },
-    /**
      * Agent sessions and T3 threads first linked to a task in the window, with the task's project and what ran them:
-     * the session's harness, or `t3_thread`. Counted once each, where first linked, like `agentSessionsStartedBetween`.
+     * the session's harness, or `t3_thread`. One linked again later, or to other tasks, counts only where it was
+     * first linked.
      */
     sessionsStartedBetween(from: string, to: string): { projectId: string; at: string; harness: string }[] {
       return sql

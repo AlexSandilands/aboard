@@ -13,10 +13,10 @@ export const copy = (text: string) => {
   );
 };
 
-/** Why a move can't go on, each with what it is about. */
-export const Refusals = ({ refusals }: { refusals: BoardMoveRefusal[] }) =>
+/** What is in the way of a move, each with what it is about: a warning while the move only waits for it. */
+export const Refusals = ({ refusals, tone }: { refusals: BoardMoveRefusal[]; tone: "warning" | "error" }) =>
   refusals.map((refusal) => (
-    <Callout key={refusal.kind} tone="error">
+    <Callout key={refusal.message} tone={tone}>
       <p className="font-medium">{refusal.message}</p>
       {refusal.items.length > 0 ? (
         <FoldedList

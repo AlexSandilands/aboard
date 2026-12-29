@@ -836,6 +836,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     services: deps.services,
     fleet,
     work: remoteWork,
+    bus: deps.bus,
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const linkRepair = createLinkRepair({
