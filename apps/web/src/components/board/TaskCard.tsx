@@ -33,6 +33,8 @@ import { CardAutomation } from "./CardAutomation";
 import { showsCardAutomation } from "./cardAutomation.logic";
 import { isOff } from "./cardLayout.logic";
 import { CardLines, type CardPartNodes } from "./CardLines";
+import { pickOnClick } from "./pickPress";
+import { PICKED_CARD, PICKED_OPEN_CARD, PickMark } from "./PickBox";
 import { CardActivity, CardPrActions, CardPrs, chipClassName, linkHandlers, PrStatusChip } from "./CardLinks";
 import { activityLinks, prsWithAction } from "./cardLinks.logic";
 import { canStartT3Thread, showHandoffActions } from "~/components/handoff/handoff.logic";
@@ -359,8 +361,8 @@ export function ResolutionChip({ task }: { task: TaskSummary }) {
 }
 
 /**
- * A draggable card in a board cell. Click or Enter opens the detail panel; Space picks it up. Ctrl/⌘-click picks it
- * to act on several at once (see boardSelection.logic) instead.
+ * A draggable card in a board cell. Click or Enter opens the detail panel; Space picks it up. With Ctrl/⌘ or
+ * Shift a click picks cards to act on together instead (see boardSelection.logic), and so does Ctrl/⌘+Enter.
  */
 export const SortableTaskCard = memo(function SortableTaskCard({
   task,
@@ -396,15 +398,12 @@ export const SortableTaskCard = memo(function SortableTaskCard({
   const picked = useBoardPick((s) => s.picked.includes(task.id));
 
   const open = (click?: { altKey: boolean; detail: number }) => {
-    if (suppressClickRef.current) return;
     useBoardPick.getState().clearPicked();
     openTask(task.id, click);
   };
 
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (!isPickClick(event)) return open(event);
-    event.preventDefault();
-    useBoardPick.getState().togglePicked(task.id);
+    if (!suppressClickRef.current && !pickOnClick(event, task.id)) open(event);
   };
 
   return (
@@ -414,7 +413,7 @@ export const SortableTaskCard = memo(function SortableTaskCard({
         style={{ transform: CSS.Translate.toString(transform), transition }}
         {...attributes}
         {...listeners}
-        // A Ctrl/⌘-press picks the card and an Alt-press opens its window, so neither starts a drag.
+        // A Ctrl/⌘- or Shift-press picks and an Alt-press opens its window, so neither starts a drag.
         onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
           if (isPickClick(event) || event.altKey) return;
           listeners?.onPointerDown?.(event);
@@ -428,6 +427,8 @@ export const SortableTaskCard = memo(function SortableTaskCard({
         aria-label={`${taskLabel(task)} ${task.title}${picked ? " (picked)" : ""}`}
         aria-current={selected || undefined}
         data-task-card={task.id}
+        data-pickable
+        data-project-id={task.projectId}
         className={cn(
           taskCardClassName(task, selected),
           "group/card",
@@ -435,22 +436,25 @@ export const SortableTaskCard = memo(function SortableTaskCard({
           compact ? "[contain-intrinsic-size:auto_28px]" : "[contain-intrinsic-size:auto_84px]",
           "[content-visibility:auto] motion-reduce:transition-none!",
           isDragging && "opacity-40",
-          // Inside the card: content-visibility clips anything drawn outside it.
-          picked && "bg-primary/8 ring-2 ring-primary/70 ring-inset",
+          picked && (selected ? PICKED_OPEN_CARD : PICKED_CARD),
+          // The tick's corner: the first line gives way to it.
+          picked && (compact ? "[&>div]:pe-7" : "[&>div>:first-child]:pe-5"),
         )}
         onClick={onClick}
-        // A double-click would select the card's text.
+        // A double-click would select the card's text, and Shift+click all of it up to here.
         onMouseDown={(event) => {
-          if (isWindowPress(event)) event.preventDefault();
+          if (isWindowPress(event) || event.shiftKey) event.preventDefault();
         }}
         onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
           listeners?.onKeyDown?.(event);
           if (event.defaultPrevented || event.key !== "Enter" || event.target !== event.currentTarget) return;
           event.preventDefault();
-          open();
+          if (event.ctrlKey || event.metaKey) useBoardPick.getState().togglePicked(task.id);
+          else if (!suppressClickRef.current) open();
         }}
       >
         <TaskCardContent task={task} archivable showProject={rowId === PRIORITY_ROW_ID} compact={compact} />
+        {picked ? <PickMark share="all" className={cn("absolute end-2", compact ? "top-1.5" : "top-2.5")} /> : null}
       </div>
     </CardContextMenu>
   );

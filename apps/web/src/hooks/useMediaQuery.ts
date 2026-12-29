@@ -89,3 +89,6 @@ export function useIsMobile(): boolean {
 
 /** The same, asked once: for a handler, which has nothing to draw again when the window's width changes. */
 export const isMobileNow = (): boolean => window.matchMedia(parseQuery("max-md")).matches;
+
+/** Whether the main pointer is a finger, asked once. */
+export const isCoarsePointerNow = (): boolean => window.matchMedia(parseQuery({ pointer: "coarse" })).matches;
