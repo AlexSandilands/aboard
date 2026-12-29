@@ -1,6 +1,7 @@
 import { TASK_STATUSES, type TaskStatus, type TaskSummary } from "@repo/contracts";
 import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { memo, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { NoMatches } from "~/components/filter/FilterResults";
 import { cn } from "~/lib/utils";
 import { useListView } from "~/state/ui";
 import {
@@ -15,7 +16,7 @@ import {
   type ListSort,
   type ListTab,
 } from "./list.logic";
-import { ListEmpty, NothingHere } from "./ListEmpty";
+import { NothingHere } from "./ListEmpty";
 import { StatusTabs } from "./StatusTabs";
 import {
   LABELS_CELL,
@@ -114,7 +115,7 @@ export function TaskTable({
         className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden bg-background surface-grain bg-local"
       >
         {!empty || quiet ? null : because === "filters" ? (
-          <ListEmpty />
+          <NoMatches />
         ) : (
           <NothingHere elsewhere={elsewhere} onShowAll={() => pickTab("all")} />
         )}

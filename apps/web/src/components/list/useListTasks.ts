@@ -1,7 +1,7 @@
 import type { BoardSnapshot, TaskSummary } from "@repo/contracts";
 import { useMemo, useState } from "react";
-import { useBoardFilters } from "~/components/board/boardNavigation";
-import { laneFilters, useBoardLanes } from "~/components/board/useBoardLanes";
+import { useBoardLanes } from "~/components/board/useBoardLanes";
+import type { DescriptionSearch } from "~/components/filter/useDescriptionSearch";
 import { taskActiveRuns } from "~/components/sail/sail.logic";
 import { useBoardView } from "~/state/ui";
 import {
@@ -22,10 +22,9 @@ export function useListTasks(
   board: BoardSnapshot,
   projectIds: ReadonlyArray<string>,
   sort: ListSort | null,
-): { groups: ListGroups; others: ReadonlyArray<TaskSummary> } {
-  const filters = useBoardFilters();
+): { groups: ListGroups; others: ReadonlyArray<TaskSummary>; descriptions: DescriptionSearch } {
   const sorts = useBoardView((s) => s.columnSorts);
-  const { lanes, archivedTasks } = useBoardLanes(board, projectIds, { priorityLane: false });
+  const { lanes, archivedTasks, applied, descriptions } = useBoardLanes(board, projectIds, { priorityLane: false });
   const { sail } = board;
   const built = useMemo(() => {
     const groups = listGroups(
@@ -45,11 +44,11 @@ export function useListTasks(
   const others = useMemo(
     () =>
       sortTasks(
-        otherProjectMatches(board, laneFilters(filters, projectIds, false), archivedTasks, sorts),
+        otherProjectMatches(board, applied, archivedTasks, sorts),
         sort,
         (taskId) => taskActiveRuns(board.sail, taskId).length > 0,
       ),
-    [board, filters, projectIds, archivedTasks, sorts, sort],
+    [board, applied, archivedTasks, sorts, sort],
   );
-  return { groups, others };
+  return { groups, others, descriptions };
 }

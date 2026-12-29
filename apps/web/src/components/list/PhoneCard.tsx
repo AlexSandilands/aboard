@@ -12,6 +12,7 @@ import { blockedLabel } from "~/components/board/dependencies.logic";
 import { DueChip } from "~/components/board/TaskCard";
 import { Elapsed } from "~/components/board/Elapsed";
 import { TaskSegments } from "~/components/board/TaskProgress";
+import { DescriptionExcerpt } from "~/components/filter/DescriptionExcerpt";
 import { LabelChip } from "~/components/labels/LabelChip";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
@@ -132,6 +133,7 @@ export const PhoneCard = memo(function PhoneCard({ task, showProject, showStatus
           <Highlighted text={task.title} search={search} />
           {picked ? <span className="sr-only"> (picked)</span> : null}
         </button>
+        <DescriptionExcerpt taskId={task.id} className="line-clamp-2 text-sm [overflow-wrap:anywhere]" />
         {now ? <NeedLine now={now} /> : null}
         {total > 0 || step || now?.kind === "working" ? (
           <div className="flex min-h-5 min-w-0 items-center gap-2 text-sm text-muted-foreground">
@@ -183,6 +185,7 @@ export const PhoneRow = memo(function PhoneRow({ task, showProject, showStatus, 
             <Highlighted text={task.title} search={search} />
             {picked ? <span className="sr-only"> (picked)</span> : null}
           </button>
+          <DescriptionExcerpt taskId={task.id} className="truncate text-[13px]" />
           <div className="flex h-5 min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
             {showStatus ? <Status task={task} /> : null}
             <MachineNumber task={task} placement={placementOf(task, project, machines)} />

@@ -9,7 +9,6 @@ import {
   emptyBecause,
   epicSummary,
   flattenGroups,
-  hasFiltersBesidesSearch,
   isFolded,
   isNarrowed,
   listGroups,
@@ -402,6 +401,8 @@ describe("isNarrowed", () => {
     expect(isNarrowed(readFilters({}))).toBe(false);
     expect(isNarrowed(readFilters({ archived: true }))).toBe(false);
     expect(isNarrowed(readFilters({ q: "pay" }))).toBe(true);
+    expect(isNarrowed(readFilters({ q: "status:reviw" }))).toBe(false);
+    expect(isNarrowed(readFilters({ not: "label:docs" }))).toBe(true);
   });
 });
 
@@ -464,15 +465,18 @@ describe("splitMatches", () => {
   it("marks every match, whatever its case, and keeps the title's own letters", () => {
     expect(marked("Pay later, pay now", "PAY")).toBe("[Pay] later, [pay] now");
     expect(marked("Pay", " pay ")).toBe("[Pay]");
+    expect(marked("İstanbul pay", "pay")).toBe("İstanbul [pay]");
+  });
+
+  it("marks each word and phrase, but no typed filter", () => {
+    expect(marked("Rate limits (per minute)", '(per "rate limit" status:reviw minute')).toBe(
+      "[Rate limit]s [(per] [minute])",
+    );
   });
 
   it("leaves a title alone that the search found by something else", () => {
     expect(splitMatches("Pay later", "#12")).toEqual([{ text: "Pay later", match: false }]);
     expect(splitMatches("Pay later", "")).toEqual([{ text: "Pay later", match: false }]);
-  });
-
-  it("marks nothing where lower case would shift the letters", () => {
-    expect(marked("İstanbul pay", "pay")).toBe("İstanbul pay");
   });
 });
 
@@ -553,10 +557,5 @@ describe("what a row says", () => {
     const byStatus = { backlog: 1, planned: 0, in_progress: 1, review: 0, done: 2 };
     expect(epicSummary({ total: 4, byStatus })).toBe("2 of 4 done · 1 in progress");
     expect(epicSummary({ total: 0, byStatus })).toBe("No tasks yet");
-  });
-
-  it("blames an empty list on the filters only when there are any besides the search", () => {
-    expect(hasFiltersBesidesSearch(readFilters({ q: "pay" }))).toBe(false);
-    expect(hasFiltersBesidesSearch(readFilters({ q: "pay", labels: "ui" }))).toBe(true);
   });
 });

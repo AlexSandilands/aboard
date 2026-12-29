@@ -2,6 +2,7 @@ import type { UsageService } from "./usage.ts";
 import type { RepoPrReviewsService } from "./repoPrReviews.ts";
 import type { TaskSessionsService } from "./taskSessions.ts";
 import type {
+  DescriptionHit,
   FillTimeZoneResult,
   T3Access,
   AgentSessionSnapshot,
@@ -327,6 +328,8 @@ export interface TaskQuery {
 
 export interface TasksService {
   summaries(query?: TaskQuery): TaskSummary[];
+  /** The tasks that have every word of a search only with the words of their description (`descriptionSearch.ts`). */
+  searchDescriptions(search: string, opts?: { includeArchived?: boolean }): DescriptionHit[];
   /** Reads the board's tasks ahead, a few at a time, so that what asks for all of them next has them at once. */
   readAhead(): Promise<void>;
   summary(id: string): TaskSummary;

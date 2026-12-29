@@ -1,4 +1,5 @@
 import {
+  searchWords,
   waitsToStart,
   type AttentionReason,
   type BoardSnapshot,
@@ -16,7 +17,7 @@ import {
   type BoardFilters,
   type Lane,
 } from "~/components/board/board.logic";
-import { activeFilterCount, type FilterState } from "~/components/board/boardFilters.logic";
+import type { FilterState } from "~/components/board/boardFilters.logic";
 import {
   byNewestCreated,
   byPosition,
@@ -26,6 +27,7 @@ import {
 } from "~/components/board/columnSort.logic";
 import { blockedLabel } from "~/components/board/dependencies.logic";
 import { REVEAL_EXPIRY_MS } from "~/components/board/reveal.logic";
+import { filterTerms } from "~/components/filter/filterTerms.logic";
 
 /** The list's tasks, by status, in the order they show. */
 export type ListGroups = Readonly<Record<TaskStatus, ReadonlyArray<TaskSummary>>>;
@@ -84,7 +86,7 @@ export function otherProjectMatches(
   archived: ReadonlyArray<TaskSummary> | undefined,
   sorts: ColumnSorts,
 ): ReadonlyArray<TaskSummary> {
-  if (filters.search.trim() === "" || filters.projectIds.length === 0) return NO_TASKS;
+  if (searchWords(filters.search).length === 0 || filters.projectIds.length === 0) return NO_TASKS;
   const others = board.projects.filter((p) => !filters.projectIds.includes(p.id)).map((p) => p.id);
   // No ids would mean every project.
   if (others.length === 0) return NO_TASKS;
@@ -98,6 +100,17 @@ export const flattenGroups = (groups: ListGroups): ReadonlyArray<TaskSummary> =>
 export const groupsCount = (groups: ListGroups): number =>
   STATUS_ORDER.reduce((count, status) => count + groups[status].length, 0);
 
+/** How many tasks lanes hold, those of finished epics too but not the epics. */
+export function laneTaskCount(lanes: ReadonlyArray<Lane>): number {
+  let count = 0;
+  for (const lane of lanes) {
+    for (const row of laneRows(lane))
+      for (const status of STATUS_ORDER) for (const task of row.cells[status]) if (task.kind !== "epic") count++;
+    for (const children of Object.values(lane.epicChildren)) count += children.length;
+  }
+  return count;
+}
+
 /** `next` with every status whose tasks are the same as before taken from `previous`, so its rows aren't drawn again. */
 export function reuseUnchangedGroups(previous: ListGroups, next: ListGroups): ListGroups {
   const groups: Record<TaskStatus, ReadonlyArray<TaskSummary>> = { ...next };
@@ -110,11 +123,13 @@ export function reuseUnchangedGroups(previous: ListGroups, next: ListGroups): Li
   return changed ? groups : previous;
 }
 
-/** Whether search or filters leave tasks out. Show archived adds some instead. */
-export const isNarrowed = (filters: FilterState): boolean => activeFilterCount({ ...filters, archived: false }) > 0;
-
-/** The same without the search: what an empty result can be blamed on. */
-export const hasFiltersBesidesSearch = (filters: FilterState): boolean => isNarrowed({ ...filters, text: "" });
+/**
+ * Whether search or filters leave tasks out. Show archived adds some instead, and a typed filter with a mistake in it
+ * does nothing.
+ */
+export const isNarrowed = (filters: FilterState): boolean =>
+  searchWords(filters.text).length > 0 ||
+  filterTerms({ filters: { ...filters, archived: false }, projectIds: [] }).length > 0;
 
 /** Other projects' matches that a tab shows: its own status's. */
 export const othersUnder = (others: ReadonlyArray<TaskSummary>, tab: ListTab): ReadonlyArray<TaskSummary> =>
@@ -130,21 +145,13 @@ export const emptyBecause = (
   narrowed: boolean,
 ): "status" | "filters" => (narrowed && groupsCount(groups) + others.length === 0 ? "filters" : "status");
 
-/** `text` cut at every place `search` occurs, whatever its case. */
+/** `text` cut at every place a word of `search` occurs, whatever its case. */
 export function splitMatches(text: string, search: string): Array<{ text: string; match: boolean }> {
-  const query = search.trim().toLowerCase();
-  const lower = text.toLowerCase();
-  // A few letters get longer in lower case, and the places found in it would then be off.
-  if (!query || lower.length !== text.length) return [{ text, match: false }];
-  const parts: Array<{ text: string; match: boolean }> = [];
-  let from = 0;
-  for (let at = lower.indexOf(query); at !== -1; at = lower.indexOf(query, from)) {
-    if (at > from) parts.push({ text: text.slice(from, at), match: false });
-    from = at + query.length;
-    parts.push({ text: text.slice(at, from), match: true });
-  }
-  if (from < text.length) parts.push({ text: text.slice(from), match: false });
-  return parts;
+  // The longest first: of "pay" and "payment", the latter marks all it can.
+  const words = searchWords(search).sort((a, b) => b.length - a.length);
+  if (words.length === 0) return [{ text, match: false }];
+  const any = new RegExp(`(${words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "giu");
+  return text.split(any).flatMap((part, index) => (part ? [{ text: part, match: index % 2 === 1 }] : []));
 }
 
 /** What a tab's dot says: the worst of what its tasks need the user for, or null. Finished tasks don't count. */

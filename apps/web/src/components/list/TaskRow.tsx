@@ -7,6 +7,7 @@ import { PrStatusChip } from "~/components/board/CardLinks";
 import { DueChip, ResolutionChip } from "~/components/board/TaskCard";
 import { Elapsed } from "~/components/board/Elapsed";
 import { TaskSegments } from "~/components/board/TaskProgress";
+import { DescriptionExcerpt } from "~/components/filter/DescriptionExcerpt";
 import { canStartT3Thread, showHandoffActions } from "~/components/handoff/handoff.logic";
 import { HandoffMenu } from "~/components/handoff/HandoffActions";
 import { LabelChip } from "~/components/labels/LabelChip";
@@ -140,6 +141,7 @@ export const TaskRow = memo(function TaskRow({
             <Highlighted text={task.title} search={search} />
             {picked ? <span className="sr-only"> (picked)</span> : null}
           </button>
+          <DescriptionExcerpt taskId={task.id} className="min-w-0 shrink-[4] truncate" />
           <PriorityStar task={task} />
           {task.manual ? (
             <Badge

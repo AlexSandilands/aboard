@@ -1,7 +1,6 @@
 import { BoardFilterParams, type TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  activeFilterCount,
   sailChoice,
   clearedParams,
   EMPTY_FILTERS,
@@ -10,7 +9,8 @@ import {
   matchesTaskOwnFilters,
   readFilters,
   sameFilters,
-  toggleChoice,
+  sortExclusions,
+  taskHas,
 } from "./boardFilters.logic";
 
 const task = (overrides: Partial<TaskSummary> = {}) =>
@@ -20,8 +20,19 @@ const task = (overrides: Partial<TaskSummary> = {}) =>
     sail: null,
     blocked: false,
     priority: false,
+    manual: false,
+    labels: [],
+    links: [],
+    attention: [],
+    archivedAt: null,
+    dueDate: null,
+    parent: null,
+    progress: { done: 0, total: 0 },
     ...overrides,
   }) as TaskSummary;
+
+const NOW = new Date(2026, 11, 29, 12).getTime();
+const ago = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
 
 describe("readFilters / filterParams", () => {
   it("round-trips every filter", () => {
@@ -33,11 +44,17 @@ describe("readFilters / filterParams", () => {
       tier: "light,none",
       sail: "on,default",
       q: "login",
+      not: "is:blocked,status:done,label:docs",
+      updated: "<7d",
+      created: ">4w",
+      due: "overdue",
       attention: true,
       approval: true,
       pr: true,
       blocked: true,
       priority: true,
+      manual: true,
+      plan: true,
       inprogress: true,
       archived: true,
     };
@@ -94,16 +111,7 @@ describe("sameFilters / normalizeParams", () => {
   });
 });
 
-describe("activeFilterCount / isEmptyView / clearedParams", () => {
-  it("counts each kind of filter once", () => {
-    expect(activeFilterCount(EMPTY_FILTERS)).toBe(0);
-    expect(activeFilterCount(readFilters({ status: "review,done", labels: "a,b", attention: true }))).toBe(3);
-  });
-
-  it("does not count the project scope, which has its own control", () => {
-    expect(activeFilterCount(readFilters({ project: "p" }))).toBe(0);
-  });
-
+describe("isEmptyView / clearedParams", () => {
   it("says whether there is anything to save", () => {
     expect(isEmptyView({})).toBe(true);
     expect(isEmptyView({ status: "nonsense" })).toBe(true);
@@ -119,26 +127,18 @@ describe("activeFilterCount / isEmptyView / clearedParams", () => {
   });
 });
 
-describe("toggleChoice", () => {
-  it("adds and removes, keeping the list's order", () => {
-    const choices = ["a", "b", "c"] as const;
-    expect(toggleChoice(["c"], "a", choices)).toEqual(["a", "c"]);
-    expect(toggleChoice(["a", "c"], "a", choices)).toEqual(["c"]);
-  });
-});
-
 describe("matchesTaskOwnFilters", () => {
   it("filters by status, any of", () => {
     const filters = readFilters({ status: "review,done" });
-    expect(matchesTaskOwnFilters(task({ status: "review" }), filters)).toBe(true);
-    expect(matchesTaskOwnFilters(task({ status: "planned" }), filters)).toBe(false);
+    expect(matchesTaskOwnFilters(task({ status: "review" }), filters, NOW)).toBe(true);
+    expect(matchesTaskOwnFilters(task({ status: "planned" }), filters, NOW)).toBe(false);
   });
 
   it("filters by tier, with none for a task that has no tier", () => {
     const filters = readFilters({ tier: "deep,none" });
-    expect(matchesTaskOwnFilters(task({ suggestedModel: { tier: "deep", reason: null } }), filters)).toBe(true);
-    expect(matchesTaskOwnFilters(task(), filters)).toBe(true);
-    expect(matchesTaskOwnFilters(task({ suggestedModel: { tier: "light", reason: null } }), filters)).toBe(false);
+    expect(matchesTaskOwnFilters(task({ suggestedModel: { tier: "deep", reason: null } }), filters, NOW)).toBe(true);
+    expect(matchesTaskOwnFilters(task(), filters, NOW)).toBe(true);
+    expect(matchesTaskOwnFilters(task({ suggestedModel: { tier: "light", reason: null } }), filters, NOW)).toBe(false);
   });
 
   it("filters by Sail flag: on, off or default", () => {
@@ -146,15 +146,56 @@ describe("matchesTaskOwnFilters", () => {
     expect(sailChoice(task({ sail: false }))).toBe("off");
     expect(sailChoice(task())).toBe("default");
     const on = readFilters({ sail: "on" });
-    expect(matchesTaskOwnFilters(task({ sail: true }), on)).toBe(true);
-    expect(matchesTaskOwnFilters(task({ sail: false }), on)).toBe(false);
-    expect(matchesTaskOwnFilters(task(), on)).toBe(false);
+    expect(matchesTaskOwnFilters(task({ sail: true }), on, NOW)).toBe(true);
+    expect(matchesTaskOwnFilters(task({ sail: false }), on, NOW)).toBe(false);
+    expect(matchesTaskOwnFilters(task(), on, NOW)).toBe(false);
   });
 
   it("filters to blocked and priority tasks, and needs both when both are set", () => {
     const filters = readFilters({ blocked: true, priority: true });
-    expect(matchesTaskOwnFilters(task({ blocked: true, priority: true }), filters)).toBe(true);
-    expect(matchesTaskOwnFilters(task({ blocked: true }), filters)).toBe(false);
-    expect(matchesTaskOwnFilters(task({ priority: true }), filters)).toBe(false);
+    expect(matchesTaskOwnFilters(task({ blocked: true, priority: true }), filters, NOW)).toBe(true);
+    expect(matchesTaskOwnFilters(task({ blocked: true }), filters, NOW)).toBe(false);
+    expect(matchesTaskOwnFilters(task({ priority: true }), filters, NOW)).toBe(false);
+  });
+
+  it("compares dates with now: a time ago for changes, days ahead for the due date", () => {
+    const passes = (params: BoardFilterParams, overrides: Partial<TaskSummary>) =>
+      matchesTaskOwnFilters(task(overrides), readFilters(params), NOW);
+    expect(passes({ updated: "<24h" }, { updatedAt: ago(5) })).toBe(true);
+    expect(passes({ updated: "<24h" }, { updatedAt: ago(30) })).toBe(false);
+    expect(passes({ updated: ">1w" }, { updatedAt: ago(30) })).toBe(false);
+    expect(passes({ created: ">1w" }, { createdAt: ago(200) })).toBe(true);
+    expect(passes({ due: "overdue" }, { dueDate: "2026-12-28" })).toBe(true);
+    expect(passes({ due: "overdue" }, { dueDate: "2026-12-29" })).toBe(false);
+    expect(passes({ due: "overdue" }, { dueDate: "2026-12-28", status: "done" })).toBe(false);
+    expect(passes({ due: "<7d" }, { dueDate: "2027-01-05" })).toBe(true);
+    expect(passes({ due: "<7d" }, { dueDate: "2027-01-06" })).toBe(false);
+    expect(passes({ due: ">7d" }, { dueDate: "2027-01-06" })).toBe(true);
+    expect(passes({ due: "<7d" }, { dueDate: "2026-12-28" })).toBe(false);
+    expect(passes({ due: "<7d" }, {})).toBe(false);
+  });
+
+  it("leaves out what is excluded, each on its own", () => {
+    const filters = readFilters({ not: "label:docs,status:done,is:blocked" });
+    expect(matchesTaskOwnFilters(task({ labels: ["ui"] }), filters, NOW)).toBe(true);
+    expect(matchesTaskOwnFilters(task({ labels: ["ui", "docs"] }), filters, NOW)).toBe(false);
+    expect(matchesTaskOwnFilters(task({ status: "done" }), filters, NOW)).toBe(false);
+    expect(matchesTaskOwnFilters(task({ blocked: true }), filters, NOW)).toBe(false);
+  });
+});
+
+describe("exclusions", () => {
+  it("drops what can't be left out and writes the rest in one order", () => {
+    const { excluded } = readFilters({ not: "label:ui,status:done,nope:x,is:archived,status:lost,label:api,label:ui" });
+    expect(excluded.map(({ key, value }) => `${key}:${value}`)).toEqual(["status:done", "label:api", "label:ui"]);
+    expect(sameFilters({ not: "label:b,label:a" }, { not: "label:a,label:b" })).toBe(true);
+    expect(sortExclusions([])).toEqual([]);
+  });
+
+  it("knows an epic's tasks and the epic itself", () => {
+    const epic = { key: "epic", value: "e" } as const;
+    expect(taskHas(task({ id: "e" }), epic, NOW)).toBe(true);
+    expect(taskHas(task({ parent: { id: "e" } as TaskSummary["parent"] }), epic, NOW)).toBe(true);
+    expect(taskHas(task({ id: "t" }), epic, NOW)).toBe(false);
   });
 });

@@ -19,8 +19,9 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { BoardSnapshot, Project } from "@repo/contracts";
-import { FolderPlusIcon, SettingsIcon } from "lucide-react";
+import { FolderPlusIcon, ListFilterIcon, SettingsIcon } from "lucide-react";
 import { memo, useMemo, useRef, useState } from "react";
+import { EditingControls } from "~/components/layout/OfflineBanner";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { Button } from "~/components/ui/button";
 import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-header";
@@ -29,6 +30,7 @@ import { cn } from "~/lib/utils";
 import { useReadOnly } from "~/state/connection";
 import { usePalette } from "~/state/ui";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
+import { ProjectScopeCombobox } from "~/components/project/ProjectScopeCombobox";
 import { useApplyProjectOrder, useDroppedOrder } from "~/components/project/useApplyProjectOrder";
 import { openTaskCounts } from "~/components/board/board.logic";
 import {
@@ -39,6 +41,7 @@ import {
 } from "~/components/board/boardNavigation";
 import { useTasksView } from "~/components/list/useTasksView";
 import { moveAmongVisible } from "./projectsOrder.logic";
+import { SidebarHeaderIconButton } from "./SidebarHeaderIconButton";
 
 const NO_PROJECTS: ReadonlyArray<string> = [];
 
@@ -49,7 +52,8 @@ const collisionDetection: CollisionDetection = (args) => {
 
 /**
  * "Projects": drag to reorder lanes, click to jump to a lane. With some projects ticked, only those are listed. The list
- * has no lanes: there every project stays listed, and a click shows that one alone, or every project again.
+ * has no lanes: there every project stays listed, and a click shows that one alone, or every project again. Beside the
+ * heading are the project filter and Add project.
  */
 export function ProjectsSection({ board }: { board: BoardSnapshot }) {
   const [expanded, setExpanded] = useState(true);
@@ -64,6 +68,7 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
   const { isMobile, setOpenMobile } = useSidebar();
   const counts = useMemo(() => openTaskCounts(board.tasks), [board.tasks]);
   const suppressClickRef = useRef(false);
+  const headingRef = useRef<HTMLDivElement>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -75,6 +80,8 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
     [allProjects, scope, inList],
   );
   const ids = useMemo(() => projects.map((p) => p.id), [projects]);
+
+  const ticked = allProjects.filter((p) => projectFilter.includes(p.id));
 
   const handleDragEnd = (event: DragEndEvent) => {
     window.setTimeout(() => {
@@ -97,9 +104,43 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
 
   return (
     <SidebarGroup>
-      <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded((value) => !value)}>
-        Projects
-      </CollapsibleSectionHeader>
+      <div className="flex items-center">
+        <div ref={headingRef} className="min-w-0 flex-1">
+          <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded((value) => !value)}>
+            Projects
+          </CollapsibleSectionHeader>
+        </div>
+        {allProjects.length > 0 ? (
+          <>
+            <ProjectScopeCombobox
+              projects={allProjects}
+              selectedIds={projectFilter}
+              onChange={(next) => void setProjectScope(next)}
+              onReorder={applyProjectOrder}
+              anchor={headingRef}
+              trigger={
+                <SidebarHeaderIconButton
+                  label={
+                    ticked.length === 0
+                      ? "Filter board by project"
+                      : `Filter board by projects: ${ticked.map((p) => p.title).join(", ")}`
+                  }
+                />
+              }
+            >
+              <ListFilterIcon className={cn("size-4", ticked.length > 0 && "text-primary")} />
+            </ProjectScopeCombobox>
+            <EditingControls hideWhenArchived>
+              <SidebarHeaderIconButton
+                label="Add project"
+                onClick={() => usePalette.getState().openPalette({ kind: "add-project" })}
+              >
+                <FolderPlusIcon />
+              </SidebarHeaderIconButton>
+            </EditingControls>
+          </>
+        ) : null}
+      </div>
       {!expanded ? null : projects.length === 0 ? (
         <div className="flex flex-col items-start gap-2 px-2 py-2">
           <p className="text-xs text-sidebar-muted-foreground">Each project gets a swimlane on the board.</p>

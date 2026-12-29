@@ -1,0 +1,255 @@
+import { FILTER_KEYS, readFilterToken, type FilterKey, type TaskSummary } from "@repo/contracts";
+import { HAS_CHOICES, IS_CHOICES, SAIL_CHOICES, taskHas, TIER_CHOICES } from "~/components/board/boardFilters.logic";
+import { STATUS_ORDER } from "~/components/board/board.logic";
+import {
+  isApart,
+  isDateKey,
+  lastWord,
+  nearest,
+  readValue,
+  typedValues,
+  valueName,
+  valueText,
+  type FilterNames,
+  type FilterTerm,
+} from "./filterTerms.logic";
+
+/** The kinds of filter the panel lists, each a page of choices. */
+export const CATEGORIES = [
+  { id: "show", label: "Show", keys: ["is", "has"] },
+  { id: "status", label: "Status", keys: ["status"] },
+  { id: "label", label: "Labels", keys: ["label"] },
+  { id: "epic", label: "Epic", keys: ["epic"] },
+  { id: "tier", label: "Model tier", keys: ["tier"] },
+  { id: "sail", label: "Sail flag", keys: ["sail"] },
+  { id: "updated", label: "Updated", keys: ["updated"] },
+  { id: "created", label: "Created", keys: ["created"] },
+  { id: "due", label: "Due", keys: ["due"] },
+  { id: "project", label: "Project", keys: ["project"] },
+] as const satisfies ReadonlyArray<{ id: string; label: string; keys: ReadonlyArray<FilterKey> }>;
+export type CategoryId = (typeof CATEGORIES)[number]["id"];
+
+/** One thing to filter by, and how many tasks it is true of. A date has no number: it changes by the minute. */
+export interface Choice {
+  key: FilterKey;
+  value: string;
+  count: number | null;
+}
+
+const PAST = ["<24h", "<7d", "<30d", ">30d"];
+const AHEAD = ["overdue", "<7d", "<30d"];
+
+/** The tasks the choices are counted in: `scoped` to the chosen projects, but for the choice of project itself. */
+export interface CountedTasks {
+  all: ReadonlyArray<TaskSummary>;
+  scoped: ReadonlyArray<TaskSummary>;
+}
+
+function valuesOf(key: FilterKey, names: FilterNames): ReadonlyArray<string> {
+  switch (key) {
+    case "is":
+      return IS_CHOICES.map((c) => c.value);
+    case "has":
+      return HAS_CHOICES.map((c) => c.value);
+    case "status":
+      return STATUS_ORDER;
+    case "tier":
+      return TIER_CHOICES.map((c) => c.value);
+    case "sail":
+      return SAIL_CHOICES.map((c) => c.value);
+    case "label":
+      return names.labels;
+    case "epic":
+      return names.epics.map((epic) => epic.id);
+    case "project":
+      return names.projects.map((project) => project.id);
+    case "updated":
+    case "created":
+      return PAST;
+    case "due":
+      return AHEAD;
+  }
+}
+
+/** What a key can be set to, with its counts. Labels come by use, the rest in the order the board has them. */
+export function choicesOf(key: FilterKey, names: FilterNames, tasks: CountedTasks): Choice[] {
+  const counted = (key === "project" ? tasks.all : tasks.scoped).filter((task) => task.kind !== "epic");
+  const choices = valuesOf(key, names).map((value): Choice => ({
+    key,
+    value,
+    count:
+      isDateKey(key) || value === "archived" ? null : counted.filter((task) => taskHas(task, { key, value }, 0)).length,
+  }));
+  if (key !== "label") return choices;
+  return choices.sort((a, b) => b.count! - a.count! || (a.value < b.value ? -1 : 1));
+}
+
+/** Something to pick from the list under the field. */
+export type Suggestion =
+  /** Puts the filter in the place of the word being typed. */
+  | { kind: "term"; id: string; term: FilterTerm; choice: Choice; code: string; name: string }
+  /** Goes on typing after the key. */
+  | { kind: "key"; id: string; text: string; hint: string }
+  /** Leaves the words as they are, and closes the field. */
+  | { kind: "search"; id: string; words: string };
+
+/** What the field says about the word being typed, with a button that puts it right. */
+export type TypingNote =
+  /** The key has no such value. `use` is the filter with the nearest one. */
+  | { kind: "no-value"; key: FilterKey; value: string; use: FilterTerm | null }
+  /** Not a key: the word is searched for. `use` is the nearest key. */
+  | { kind: "no-key"; key: string; use: string | null };
+
+export interface Suggestions {
+  note: TypingNote | null;
+  groups: ReadonlyArray<{ heading: string | null; options: ReadonlyArray<Suggestion> }>;
+  /** How many more there are than the list shows. */
+  more: number;
+  /** An example of what else can be typed here, or null. */
+  tip: "date" | "several" | null;
+}
+
+/** The most the list shows at once, and the most it adds to a plain word. */
+const SHOWN = 9;
+const SHOWN_WITH_WORDS = 7;
+
+const NAMED_BY_WORD: ReadonlyArray<FilterKey> = ["status", "label", "is", "has", "epic", "project"];
+
+const KEY_HINTS: Record<FilterKey, string> = {
+  is: "attention, blocked, priority, active…",
+  has: "pr, plan",
+  status: "backlog, planned, in-progress, review, done",
+  label: "a label",
+  epic: "an epic's number",
+  tier: "light, standard, deep, none",
+  sail: "on, off, default",
+  updated: "<7d, >30d",
+  created: "<7d, >30d",
+  due: "overdue, <7d",
+  project: "a project's name",
+};
+
+const keyOption = (key: FilterKey, not: boolean): Suggestion => ({
+  kind: "key",
+  id: `key-${key}`,
+  text: `${not ? "-" : ""}${key}:`,
+  hint: KEY_HINTS[key],
+});
+
+const NONE: Suggestions = { note: null, groups: [], more: 0, tip: null };
+
+/** What the list offers for the word being typed; empty while there is none, when the panel shows instead. */
+export function suggest(text: string, names: FilterNames, tasks: CountedTasks): Suggestions {
+  const word = lastWord(text);
+  if (!word) return NONE;
+  const typed = readFilterToken(word);
+  if (typed) return suggestValues(typed, names, tasks);
+
+  const not = word.startsWith("-");
+  const start = word.replace(/^-/, "").toLowerCase();
+  if (!start)
+    return { ...NONE, groups: [{ heading: "Leave out", options: FILTER_KEYS.map((key) => keyOption(key, true)) }] };
+  const unknown = /^-?([a-z]+):/i.exec(word)?.[1] ?? null;
+  const keys = FILTER_KEYS.filter((key) => key.startsWith(start));
+  const values = start.startsWith('"')
+    ? []
+    : NAMED_BY_WORD.flatMap((key) => choicesOf(key, names, tasks)).filter(
+        ({ key, value }) =>
+          !(not && !canLeaveOut(key, value)) &&
+          (valueText(key, value, names).startsWith(start) || wordStarts(valueName(key, value, names), start)),
+      );
+  const options = [
+    ...keys.map((key) => keyOption(key, not)),
+    ...values.slice(0, SHOWN_WITH_WORDS).map((choice) => termOption(choice, not, [], names)),
+  ];
+  const search: Suggestion = { kind: "search", id: "search", words: text.trim() };
+  return {
+    note: unknown === null ? null : { kind: "no-key", key: unknown, use: nearest(unknown, FILTER_KEYS) },
+    groups: [
+      { heading: null, options: [search] },
+      ...(options.length > 0 ? [{ heading: "Or filter by", options }] : []),
+    ],
+    more: 0,
+    tip: null,
+  };
+}
+
+const canLeaveOut = (key: FilterKey, value: string) => key !== "is" || (value !== "active" && value !== "archived");
+
+const wordStarts = (name: string, start: string): boolean =>
+  name
+    .toLowerCase()
+    .split(/\s+/)
+    .some((part) => part.startsWith(start));
+
+function termOption(choice: Choice, not: boolean, had: ReadonlyArray<string>, names: FilterNames): Suggestion {
+  const { key, value } = choice;
+  const text = valueText(key, value, names);
+  const name = valueName(key, value, names);
+  return {
+    kind: "term",
+    id: `term-${key}-${value}`,
+    term: { key, values: [...had, value], not },
+    choice,
+    code: `${not ? "-" : ""}${key}:${text}`,
+    name: name === text ? "" : name,
+  };
+}
+
+/** `label:bug,u`: the values that go on from what is after the last comma, the best matches first. */
+function suggestValues(
+  { key, value, not }: { key: FilterKey; value: string; not: boolean },
+  names: FilterNames,
+  tasks: CountedTasks,
+): Suggestions {
+  const raw = value.replaceAll('"', "").toLowerCase();
+  const part = raw.slice(raw.lastIndexOf(",") + 1).trim();
+  const before = raw.includes(",") ? typedValues(raw.slice(0, raw.lastIndexOf(","))) : [];
+  const had = before.flatMap((typed) => readValue(key, typed, not, names) ?? []);
+  const rank = (choice: Choice) => {
+    const text = valueText(key, choice.value, names).replace(/^#/, "");
+    const wanted = part.replace(/^#/, "");
+    if (text === wanted) return 0;
+    if (text.startsWith(wanted)) return 1;
+    if (wordStarts(valueName(key, choice.value, names), wanted)) return 2;
+    return text.includes(wanted) || valueName(key, choice.value, names).toLowerCase().includes(wanted) ? 3 : null;
+  };
+  const found = choicesOf(key, names, tasks)
+    .filter((choice) => !had.includes(choice.value) && !(not && !canLeaveOut(key, choice.value)))
+    .flatMap((choice) => {
+      const at = rank(choice);
+      return at === null ? [] : [{ choice, at }];
+    })
+    .sort((a, b) => a.at - b.at)
+    .map(({ choice }) => choice);
+  if (isDateKey(key) && part && !found.some((choice) => choice.value === part)) {
+    const own = readValue(key, part, not, names);
+    if (own) found.unshift({ key, value: own, count: null });
+  }
+  const near =
+    found.length === 0
+      ? nearest(
+          part,
+          valuesOf(key, names).map((v) => valueText(key, v, names)),
+        )
+      : null;
+  const use = near === null ? null : readValue(key, near, not, names);
+  const heading = CATEGORIES.find((c) => (c.keys as ReadonlyArray<FilterKey>).includes(key))!.label;
+  return {
+    note:
+      found.length === 0 && part
+        ? { kind: "no-value", key, value: part, use: use === null ? null : { key, not, values: [...had, use] } }
+        : null,
+    groups:
+      found.length === 0
+        ? []
+        : [
+            {
+              heading: key === "has" ? "Has" : heading,
+              options: found.slice(0, SHOWN).map((choice) => termOption(choice, not, had, names)),
+            },
+          ],
+    more: Math.max(found.length - SHOWN, 0),
+    tip: isDateKey(key) ? "date" : isApart(key) || key === "epic" ? null : "several",
+  };
+}

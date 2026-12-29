@@ -1,5 +1,7 @@
 import {
   TASK_STATUSES,
+  cardSays,
+  searchWords,
   sessionReasonKey,
   type AttentionReason,
   type BoardSnapshot,
@@ -8,7 +10,8 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import {
-  hasNonStatusTaskFilters,
+  hasPr,
+  hasTaskOnlyFilters,
   hasTaskOwnFilters,
   matchesTaskOwnFilters,
   type TaskOwnFilters,
@@ -154,6 +157,8 @@ export interface BoardFilters {
   /** `?project=` ids: only these projects' lanes. Unknown ids are ignored, and none (or none known) shows every project. */
   projectIds: ReadonlyArray<string>;
   search: string;
+  /** What the server found by description for this search, by task id. */
+  descriptions?: ReadonlyMap<string, string>;
   attentionOnly: boolean;
   /** Only cards with at least one PR link. */
   hasPrOnly: boolean;
@@ -163,14 +168,12 @@ export interface BoardFilters {
   epicId?: string | null;
   /** Only In Progress cards. */
   inProgressOnly?: boolean;
-  /** Status, tier, Sail flag, blocked and priority: each looks at the card itself, never at its epic. */
+  /** The filters that look at the card itself, never at its epic. */
   taskFilters?: TaskOwnFilters;
+  /** The time that date filters count from. Only read with one set. */
+  now?: number;
   /** Priority tasks gather in a lane above the projects instead of showing in their own. */
   priorityLane?: boolean;
-}
-
-function hasPr(task: TaskSummary): boolean {
-  return task.links.some((link) => link.kind === "pr");
 }
 
 export function ticketKeys(task: TaskSummary): string[] {
@@ -179,16 +182,9 @@ export function ticketKeys(task: TaskSummary): string[] {
   return keys;
 }
 
-/** Matches a card against the sidebar search: title, `#number` / bare number, ticket key or label. */
-export function matchesTaskSearch(task: TaskSummary, rawQuery: string): boolean {
-  const query = rawQuery.trim().toLowerCase();
-  if (!query) return true;
-  if (task.title.toLowerCase().includes(query)) return true;
-  const numberQuery = query.startsWith("#") ? query.slice(1) : query;
-  if (/^\d+$/.test(numberQuery) && String(task.number).startsWith(numberQuery)) return true;
-  if (task.labels.some((label) => label.includes(query))) return true;
-  return ticketKeys(task).some((key) => key.toLowerCase().includes(query));
-}
+/** Matches a card against a search: every word and `"quoted phrase"` in it. */
+export const matchesTaskSearch = (task: TaskSummary, search: string): boolean =>
+  searchWords(search).every((word) => cardSays(task, word));
 
 function emptyCells(): Record<TaskStatus, TaskSummary[]> {
   return { backlog: [], planned: [], in_progress: [], review: [], done: [] };
@@ -225,29 +221,34 @@ export function buildLanes(
   const tasks = archived.length ? [...board.tasks, ...archived.filter((task) => !active.has(task.id))] : board.tasks;
   const epicFilter =
     filters.epicId && tasks.some((t) => t.id === filters.epicId && t.kind === "epic") ? filters.epicId : null;
+  const words = searchWords(filters.search);
+  const now = filters.now ?? 0;
   const filtering =
-    filters.search.trim() !== "" ||
+    words.length > 0 ||
     filters.attentionOnly ||
     filters.hasPrOnly ||
     filters.labels.length > 0 ||
     filters.inProgressOnly === true ||
     epicFilter !== null ||
     (filters.taskFilters !== undefined && hasTaskOwnFilters(filters.taskFilters));
-  // The filters that look at a card itself: In progress, and status, tier, Sail flag, approval, blocked and priority.
+  // The filters that look at a card itself: In progress, and all of `taskFilters`.
   const passesTaskFilters = (task: TaskSummary) =>
     (!filters.inProgressOnly || task.status === "in_progress") &&
-    (!filters.taskFilters || matchesTaskOwnFilters(task, filters.taskFilters));
-  // An epic with no matching children shows only when it passes the status filters itself. The rest (tier, Sail,
-  // blocked, priority) describe tasks: an epic has no tier or flag of its own, so it would pass "No tier" and
-  // "Default" and leave an empty band.
+    (!filters.taskFilters || matchesTaskOwnFilters(task, filters.taskFilters, now));
+  // An epic with no matching children shows only when it passes the filters itself. Those for tasks alone (tier, Sail,
+  // blocked, priority) it never does: an epic has no tier or flag of its own, so it would pass "No tier" and "Default"
+  // and leave an empty band.
   const epicOk = (epic: TaskSummary) =>
-    passesTaskFilters(epic) && (!filters.taskFilters || !hasNonStatusTaskFilters(filters.taskFilters));
+    passesTaskFilters(epic) && (!filters.taskFilters || !hasTaskOnlyFilters(filters.taskFilters));
   const inPriorityLane = (task: TaskSummary) => filters.priorityLane === true && isInPriorityLane(task);
-  const matches = (task: TaskSummary) =>
+  const matchesBesidesWords = (task: TaskSummary) =>
     (!filters.attentionOnly || task.attention.length > 0) &&
     (!filters.hasPrOnly || hasPr(task)) &&
-    (!filters.labels.length || task.labels.some((label) => filters.labels.includes(label))) &&
-    matchesTaskSearch(task, filters.search);
+    (!filters.labels.length || task.labels.some((label) => filters.labels.includes(label)));
+  const matches = (task: TaskSummary) => matchesBesidesWords(task) && words.every((word) => cardSays(task, word));
+  // A description is about its own task: an epic found by its description shows, but doesn't bring its tasks along.
+  const found = (task: TaskSummary) =>
+    matches(task) || (filters.descriptions?.has(task.id) === true && matchesBesidesWords(task));
 
   const epics = new Map<string, TaskSummary>();
   for (const task of tasks) {
@@ -267,7 +268,7 @@ export function buildLanes(
       // An epic's filter and its card filters look at the epic the task is in, which may be in another project.
       const epic = task.parent ? allEpics.get(task.parent.id) : undefined;
       if (epicFilter && task.parent?.id !== epicFilter) continue;
-      if (!matches(task) && !(epic && matches(epic))) continue;
+      if (!found(task) && !(epic && matches(epic))) continue;
       priorityCells[task.status].push(task);
       priorityCount++;
       continue;
@@ -275,7 +276,7 @@ export function buildLanes(
     if (scoped && !scoped.has(task.projectId)) continue;
     const epic = task.parent ? epics.get(task.parent.id) : undefined;
     if (epicFilter && !epic) continue;
-    if (!matches(task) && !(epic && matches(epic))) continue;
+    if (!found(task) && !(epic && matches(epic))) continue;
     const [target, key] = epic ? [bandCells, epic.id] : [looseCells, task.projectId];
     let cells = target.get(key);
     if (!cells) target.set(key, (cells = emptyCells()));
@@ -288,7 +289,7 @@ export function buildLanes(
   for (const epic of [...epics.values()].sort((a, b) => a.number - b.number)) {
     const cells = bandCells.get(epic.id);
     // With no matching children, an epic shows only when it matches the filters itself (or is the one filtered to).
-    if (!cells && filtering && epicFilter !== epic.id && !(epicFilter === null && matches(epic) && epicOk(epic)))
+    if (!cells && filtering && epicFilter !== epic.id && !(epicFilter === null && found(epic) && epicOk(epic)))
       continue;
     const resolved = sortCells(cells ?? emptyCells(), sorts);
     // A finished epic would stack above everything in Done, so it is one card there instead. Filtered to

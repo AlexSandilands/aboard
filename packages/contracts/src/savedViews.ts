@@ -34,8 +34,16 @@ export const BoardFilterParams = z.object({
   tier: text,
   /** Sail flags, any of them: `on`, `off` or `default`. */
   sail: text,
-  /** Free text: title, number, ticket key or label. */
+  /** Words to find in the title, number, ticket keys, labels and description, and typed filters that can't be applied. */
   q: text,
+  /** What to leave out, as comma-separated `key:value` pairs: `label:docs,status:done`. */
+  not: text,
+  /** Only tasks changed within a time (`<7d`) or longer ago than it (`>30d`), in hours, days or weeks. */
+  updated: text,
+  /** The same for when tasks were made. */
+  created: text,
+  /** Only open tasks due within a time (`<7d`) or later than it, or `overdue`. */
+  due: text,
   /** Only tasks that need attention. */
   attention: flag,
   /** Only tasks that need approval, on a board in the cloud. */
@@ -46,6 +54,10 @@ export const BoardFilterParams = z.object({
   blocked: flag,
   /** Only priority tasks. */
   priority: flag,
+  /** Only manual tasks. */
+  manual: flag,
+  /** Only tasks with a plan. */
+  plan: flag,
   /** Only In Progress tasks, from every project whatever the project scope. */
   inprogress: flag,
   /** Includes archived tasks. */

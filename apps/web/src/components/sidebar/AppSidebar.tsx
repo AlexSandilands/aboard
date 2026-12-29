@@ -6,23 +6,15 @@ import { ProjectsSection } from "./ProjectsSection";
 import { SidebarBrandRow } from "./SidebarBrandRow";
 import { SidebarFooterMenu } from "./SidebarFooterMenu";
 import { SidebarPhoneActions } from "./SidebarPhoneActions";
-import { SidebarSearchHeader } from "./SidebarSearchHeader";
 import { ViewsSection } from "./ViewsSection";
 
-/** Sidebar contents: brand row, search header, "Needs attention", saved views, "Projects" and the footer menu. */
+/** Sidebar contents: brand row, "Needs attention", saved views, "Projects" and the footer menu. */
 export function AppSidebar() {
   const board = useBoard().data;
   return (
     <>
       <SidebarBrandRow />
-      <SidebarContent
-        fixedHeader={
-          // Lifted above the stage backdrop, whose fade bleeds below the brand row.
-          <SidebarGroup className="z-[1]">
-            <SidebarSearchHeader projects={board?.projects ?? []} />
-          </SidebarGroup>
-        }
-      >
+      <SidebarContent>
         {board ? (
           <>
             <SidebarPhoneActions />

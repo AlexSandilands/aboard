@@ -46,6 +46,24 @@ describe("tasks", () => {
     expect(planned.events.map((e) => e.type)).toEqual(["created", "plan_set"]);
   });
 
+  it("finds the tasks a search needs the description of, with the text around the word", () => {
+    const { s, project } = setup();
+    const add = (title: string, description: string, labels: string[] = []) =>
+      s.tasks.create({ projectId: project.id, title, description, labels }).id;
+    const hit = add("Slow page", "## Why\n\n- The **rate** Limit is hit every ![shot](attachment:limit) day", ["api"]);
+    add("Rate limit", "the rate limit");
+    add("Other", "a rate and nothing else ![limit](attachment:x)");
+    const archived = add("Old", "rate limit");
+    s.tasks.update(archived, { archived: true }, "user");
+    expect(s.tasks.searchDescriptions("rate limit")).toEqual([
+      { id: hit, excerpt: "Why The rate Limit is hit every day" },
+    ]);
+    expect(s.tasks.searchDescriptions('"rate limit" api #').map((h) => h.id)).toEqual([]);
+    expect(s.tasks.searchDescriptions('"rate limit" api label:bug').map((h) => h.id)).toEqual([hit]);
+    expect(s.tasks.searchDescriptions("rate limit", { includeArchived: true }).map((h) => h.id)).toContain(archived);
+    expect(s.tasks.searchDescriptions("label:bug")).toEqual([]);
+  });
+
   it("gates leaving backlog on having plan steps", () => {
     const { s, project } = setup();
     const backlog = s.tasks.create({ projectId: project.id, title: "Backlog" });

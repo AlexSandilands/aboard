@@ -110,6 +110,8 @@ import {
 import { DependencyLines } from "./DependencyLines";
 import { advanceReveal, revealHiddenMessage, revealProgressFor, type RevealProgress } from "./reveal.logic";
 import { revealCard } from "./revealCard";
+import { DescriptionsContext } from "~/components/filter/DescriptionExcerpt";
+import { LookingInDescriptions, MistakesStrip, NoMatches } from "~/components/filter/FilterResults";
 import { isAppModalPath } from "~/components/layout/appModal.logic";
 import { TaskCardOverlay } from "./TaskCard";
 import { useBoardLanes } from "./useBoardLanes";
@@ -220,14 +222,9 @@ export function Board() {
   const scopedIds = useMemo(() => scopedProjects.map((p) => p.id), [scopedProjects]);
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {isMobile ? (
-        <>
-          <PhoneHeader scopedProjects={scopedProjects} inList={view === "list"} />
-        </>
-      ) : (
-        <BoardHeader scopedProjects={scopedProjects} />
-      )}
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      {isMobile ? <PhoneHeader scopedProjects={scopedProjects} inList={view === "list"} /> : <BoardHeader />}
+      <MistakesStrip />
       {boardQuery.data ? (
         view === "list" ? (
           <LazyListView board={boardQuery.data} projectFilter={scopedIds} />
@@ -241,6 +238,7 @@ export function Board() {
       ) : (
         <BoardSkeleton />
       )}
+      <LookingInDescriptions />
     </div>
   );
 }
@@ -373,7 +371,7 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
   const updateProject = useUpdateProject();
   const updateTask = useUpdateTask();
 
-  const { lanes, archivedTasks } = useBoardLanes(board, projectFilter, { priorityLane: true });
+  const { lanes, archivedTasks, descriptions } = useBoardLanes(board, projectFilter, { priorityLane: true });
   // Every row's cells can be collapsed on their own: a lane's loose cells and each epic band.
   const rowIds = useMemo(() => lanes.flatMap((lane) => laneRows(lane).map((row) => row.id)), [lanes]);
   const rows = useMemo(() => rowIndex(lanes), [lanes]);
@@ -716,138 +714,144 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
 
   return (
     <BoardContext value={context}>
-      {/* Opaque, with the grain scrolling along (bg-local), so Chromium scrolls it on the compositor. Over the main
+      <DescriptionsContext value={descriptions.found}>
+        {/* Opaque, with the grain scrolling along (bg-local), so Chromium scrolls it on the compositor. Over the main
           area's background instead it kept subpixel text by repainting the whole screen every scroll frame. */}
-      <div
-        ref={scrollRef}
-        data-board-scroll
-        className="min-h-0 flex-1 overflow-auto bg-background surface-grain bg-local"
-      >
-        <div ref={setContent} className="relative w-full min-w-min pb-10">
-          {/* Its height (h-9 and the border) is also the pinned priority lane's sticky `top` in PriorityLane. */}
-          <div
-            ref={columnHeaderRef}
-            className="sticky top-0 z-10 border-b border-border/65 bg-background surface-grain"
-          >
-            <div className={cn(BOARD_GRID_CLASS_NAME, "h-9 items-center")} role="row">
-              {TASK_STATUSES.map(({ value, label }) => {
-                const mixed = isColumnMixed({ collapsedColumns, cellOverrides }, value, rowIds);
-                const collapsed = !mixed && !!collapsedColumns[value];
-                const action = `${collapsed ? "Expand" : "Collapse"} ${label} for every project`;
-                return (
-                  <div
-                    key={value}
-                    role="columnheader"
-                    data-vt-move
-                    className="flex items-center gap-2 px-1 text-xs font-medium text-muted-foreground"
-                  >
-                    {label}
-                    <span className="tabular-nums text-muted-foreground/60">{counts[value]}</span>
-                    <span className="ms-auto flex items-center gap-0.5">
-                      <ColumnSortMenu status={value} label={label} sorts={columnSorts} />
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              data-vt-move
-                              variant="ghost-muted"
-                              size="icon-xs"
-                              className="relative"
-                              aria-expanded={mixed ? undefined : !collapsed}
-                              aria-label={action}
-                              onClick={() => toggleColumnCollapsed(value, mixed)}
-                            />
-                          }
-                        >
-                          {collapsed ? <ChevronsUpDownIcon /> : <ChevronsDownUpIcon />}
-                          {mixed ? (
-                            <span aria-hidden className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary" />
-                          ) : null}
-                        </TooltipTrigger>
-                        <TooltipPopup>{mixed ? `Some projects differ. ${action}` : action}</TooltipPopup>
-                      </Tooltip>
-                    </span>
-                  </div>
-                );
-              })}
+        <div
+          ref={scrollRef}
+          data-board-scroll
+          className="min-h-0 flex-1 overflow-auto bg-background surface-grain bg-local"
+        >
+          <div ref={setContent} className="relative w-full min-w-min pb-10">
+            {/* Its height (h-9 and the border) is also the pinned priority lane's sticky `top` in PriorityLane. */}
+            <div
+              ref={columnHeaderRef}
+              className="sticky top-0 z-10 border-b border-border/65 bg-background surface-grain"
+            >
+              <div className={cn(BOARD_GRID_CLASS_NAME, "h-9 items-center")} role="row">
+                {TASK_STATUSES.map(({ value, label }) => {
+                  const mixed = isColumnMixed({ collapsedColumns, cellOverrides }, value, rowIds);
+                  const collapsed = !mixed && !!collapsedColumns[value];
+                  const action = `${collapsed ? "Expand" : "Collapse"} ${label} for every project`;
+                  return (
+                    <div
+                      key={value}
+                      role="columnheader"
+                      data-vt-move
+                      className="flex items-center gap-2 px-1 text-xs font-medium text-muted-foreground"
+                    >
+                      {label}
+                      <span className="tabular-nums text-muted-foreground/60">{counts[value]}</span>
+                      <span className="ms-auto flex items-center gap-0.5">
+                        <ColumnSortMenu status={value} label={label} sorts={columnSorts} />
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                data-vt-move
+                                variant="ghost-muted"
+                                size="icon-xs"
+                                className="relative"
+                                aria-expanded={mixed ? undefined : !collapsed}
+                                aria-label={action}
+                                onClick={() => toggleColumnCollapsed(value, mixed)}
+                              />
+                            }
+                          >
+                            {collapsed ? <ChevronsUpDownIcon /> : <ChevronsDownUpIcon />}
+                            {mixed ? (
+                              <span
+                                aria-hidden
+                                className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary"
+                              />
+                            ) : null}
+                          </TooltipTrigger>
+                          <TooltipPopup>{mixed ? `Some projects differ. ${action}` : action}</TooltipPopup>
+                        </Tooltip>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-          <DndContext
-            sensors={sensors}
-            collisionDetection={collisionDetection}
-            onDragStart={handleDragStart}
-            onDragOver={handleDragOver}
-            onDragEnd={handleDragEnd}
-            onDragCancel={endDrag}
-            measuring={measuring}
-            // Dragged from the stuck lane, the board's top scroll zone would reach the lane's first rows and scroll the
-            // board up until the lane unsticks; the wheel still scrolls.
-            autoScroll={activeCompact ? false : autoScroll}
-            accessibility={{ announcements }}
-          >
-            {shownLanes.map((lane) => {
-              const overHere = overCell && laneRows(lane).some((row) => row.id === overCell.rowId) ? overCell : null;
-              if (lane.priority) {
+            <DndContext
+              sensors={sensors}
+              collisionDetection={collisionDetection}
+              onDragStart={handleDragStart}
+              onDragOver={handleDragOver}
+              onDragEnd={handleDragEnd}
+              onDragCancel={endDrag}
+              measuring={measuring}
+              // Dragged from the stuck lane, the board's top scroll zone would reach the lane's first rows and scroll the
+              // board up until the lane unsticks; the wheel still scrolls.
+              autoScroll={activeCompact ? false : autoScroll}
+              accessibility={{ announcements }}
+            >
+              {shownLanes.map((lane) => {
+                const overHere = overCell && laneRows(lane).some((row) => row.id === overCell.rowId) ? overCell : null;
+                if (lane.priority) {
+                  return (
+                    <PriorityLane
+                      key={lane.project.id}
+                      cells={lane.cells}
+                      selectedTaskId={selectedTaskId}
+                      draggingTaskId={activeRowId === PRIORITY_ROW_ID ? (activeTask?.id ?? null) : null}
+                      overCell={overHere}
+                      columnHeaderRef={columnHeaderRef}
+                    />
+                  );
+                }
                 return (
-                  <PriorityLane
+                  <BoardLane
                     key={lane.project.id}
+                    project={lane.project}
                     cells={lane.cells}
-                    selectedTaskId={selectedTaskId}
-                    draggingTaskId={activeRowId === PRIORITY_ROW_ID ? (activeTask?.id ?? null) : null}
+                    epicChildren={lane.epicChildren}
+                    selectedTaskId={selectedProjectId === lane.project.id ? selectedTaskId : null}
+                    bands={lane.bands}
+                    draggingTaskId={activeTask?.projectId === lane.project.id ? activeTask.id : null}
+                    draggingRowId={activeTask?.projectId === lane.project.id ? activeRowId : null}
+                    homeRowId={
+                      activeTask?.projectId === lane.project.id && activeRowId === PRIORITY_ROW_ID
+                        ? homeRowId(
+                            dropTask(activeTask, PRIORITY_ROW_ID),
+                            lane.bands.map((band) => band.id),
+                          )
+                        : null
+                    }
                     overCell={overHere}
-                    columnHeaderRef={columnHeaderRef}
+                    onToggleCollapsed={handleToggleCollapsed}
                   />
                 );
-              }
-              return (
-                <BoardLane
-                  key={lane.project.id}
-                  project={lane.project}
-                  cells={lane.cells}
-                  epicChildren={lane.epicChildren}
-                  selectedTaskId={selectedProjectId === lane.project.id ? selectedTaskId : null}
-                  bands={lane.bands}
-                  draggingTaskId={activeTask?.projectId === lane.project.id ? activeTask.id : null}
-                  draggingRowId={activeTask?.projectId === lane.project.id ? activeRowId : null}
-                  homeRowId={
-                    activeTask?.projectId === lane.project.id && activeRowId === PRIORITY_ROW_ID
-                      ? homeRowId(
-                          dropTask(activeTask, PRIORITY_ROW_ID),
-                          lane.bands.map((band) => band.id),
-                        )
-                      : null
-                  }
-                  overCell={overHere}
-                  onToggleCollapsed={handleToggleCollapsed}
-                />
-              );
-            })}
-            <DragOverlay dropAnimation={dropAnimation()}>
-              {activeTask ? (
-                <TaskCardOverlay
-                  task={activeTask}
-                  showProject={activeRowId === PRIORITY_ROW_ID}
-                  compact={activeCompact}
-                />
-              ) : null}
-            </DragOverlay>
-          </DndContext>
-          {lanes.length === 0 ? (
-            <p className="ps-(--workspace-gutter-start) pt-6 text-sm text-muted-foreground">
-              No tasks match the current filters.
-            </p>
-          ) : null}
-          <DependencyLines
-            container={content}
-            tasks={lineTasks}
-            projects={board.projects}
-            priorityLane={lanes.some((lane) => lane.priority)}
-            pinnedLane={pinPriorityLane && lanes.some((lane) => lane.priority)}
-            selectedTaskId={selectedTaskId}
-            suspended={activeId !== null}
-          />
+              })}
+              <DragOverlay dropAnimation={dropAnimation()}>
+                {activeTask ? (
+                  <TaskCardOverlay
+                    task={activeTask}
+                    showProject={activeRowId === PRIORITY_ROW_ID}
+                    compact={activeCompact}
+                  />
+                ) : null}
+              </DragOverlay>
+            </DndContext>
+            {lanes.length === 0 ? (
+              // As wide as what is in sight: the columns may be wider.
+              <div className="sticky start-0 w-[min(100%,100cqw)]">
+                <NoMatches />
+              </div>
+            ) : null}
+            <DependencyLines
+              container={content}
+              tasks={lineTasks}
+              projects={board.projects}
+              priorityLane={lanes.some((lane) => lane.priority)}
+              pinnedLane={pinPriorityLane && lanes.some((lane) => lane.priority)}
+              selectedTaskId={selectedTaskId}
+              suspended={activeId !== null}
+            />
+          </div>
         </div>
-      </div>
+      </DescriptionsContext>
     </BoardContext>
   );
 }

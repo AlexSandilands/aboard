@@ -71,7 +71,8 @@ import {
   useResetFilters,
   useSelectedTaskId,
 } from "~/components/board/boardNavigation";
-import { activeFilterCount, isEmptyView, readFilters } from "~/components/board/boardFilters.logic";
+import { isEmptyView, readFilters } from "~/components/board/boardFilters.logic";
+import { filterCount } from "~/components/filter/filterTerms.logic";
 import { activeView, canAddView } from "~/components/views/views.logic";
 import { canMoveTasks, movesToBoard } from "~/components/task/moveTasks.logic";
 import { useBoards } from "~/state/boards";
@@ -636,7 +637,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
                 } satisfies PaletteItem,
               ]
             : []),
-          ...(activeFilterCount(readFilters(filterParams)) > 0
+          ...(filterCount(readFilters(filterParams)) > 0
             ? [
                 {
                   value: "action:reset-filters",

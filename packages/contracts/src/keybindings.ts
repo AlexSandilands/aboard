@@ -5,6 +5,7 @@ import { z } from "zod";
 
 export const KeybindingCommand = z.enum([
   "palette.open",
+  "filter.open",
   "idea.new",
   "settings.open",
   "back",
@@ -56,6 +57,14 @@ const NO_FOCUS_CLAIM = "!overlayOpen && !editableFocus && !popupFocus";
 
 export const DEFAULT_KEYBINDINGS: Record<KeybindingCommand, KeybindingDef> = {
   "palette.open": { title: "Open the command palette", group: "General", key: "mod+k", when: "", immediate: true },
+  "filter.open": {
+    title: "Filter the tasks",
+    group: "General",
+    key: "/",
+    when: `!settingsOpen && !dialogOpen && ${NO_FOCUS_CLAIM}`,
+    // Firefox has its own use for it, and the letter mustn't land in the field that opens.
+    immediate: true,
+  },
   "idea.new": { title: "New task", group: "General", key: "n", when: NO_FOCUS_CLAIM },
   "settings.open": { title: "Open Settings", group: "General", key: "mod+,", when: "!overlayOpen" },
   back: {
