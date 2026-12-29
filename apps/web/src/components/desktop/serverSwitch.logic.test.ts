@@ -1,6 +1,6 @@
 import type { DesktopBridge } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { followAddress, serverSwitchBridgeOf, showBackHere } from "./serverSwitch.logic";
+import { backHereHint, followAddress, serverSwitchBridgeOf } from "./serverSwitch.logic";
 
 const NEW = "https://board.example.com";
 const all = { canChoose: true, canFollow: true };
@@ -35,12 +35,14 @@ describe("where the pages offer to switch the app to", () => {
   it("is nowhere for a server moved back to a computer's own address, on that computer or another: the page says how", () => {
     const own = "http://127.0.0.1:4319";
     expect(followAddress({ serverMovedTo: own }, gone(own), all)).toBeNull();
-    expect(showBackHere(gone(own), all)).toBe(true);
+    // By the tray: a device that may not manage the server has no Change… in Settings.
+    expect(backHereHint(gone(own), all)).toMatch(/Where the server runs… in the tray menu, then This computer/);
+    expect(backHereHint(gone(own), all)).not.toMatch(/Settings|Change…/);
     // Not in a browser, nor for any other move.
-    expect(showBackHere(gone(own), null)).toBe(false);
-    expect(showBackHere(gone(own, "moving"), all)).toBe(false);
-    expect(showBackHere(gone(NEW), all)).toBe(false);
-    expect(showBackHere(null, all)).toBe(false);
+    expect(backHereHint(gone(own), null)).toBeNull();
+    expect(backHereHint(gone(own, "moving"), all)).toBeNull();
+    expect(backHereHint(gone(NEW), all)).toBeNull();
+    expect(backHereHint(null, all)).toBeNull();
   });
 
   it("is nowhere in a browser, an older app, a development shell, and an app that runs the server", () => {

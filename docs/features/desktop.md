@@ -132,7 +132,8 @@ browser. So the pages offer two things of the app's own, in place of nothing or 
   words is a link in every case, which opens the browser.
 - **Not to a server moved back to a computer's own address** (`local` sign-in, `http://127.0.0.1:<port>`). That address is another
   server on every computer, and the app can't tell whether it is on the right one. So the banner says the address works
-  only on that computer, and the app adds to choose **This computer** there, under **Change…** (`showBackHere`).
+  only on that computer, and the app adds to choose **This computer** there, under the tray's **Where the server runs…**: a device
+  that may not manage the server has no **Change…** (`backHereHint`).
 
 ### Attach or spawn
 

@@ -1,7 +1,7 @@
 import { ArchiveIcon } from "lucide-react";
 import { useState } from "react";
 import { FollowMovedServerButton } from "~/components/desktop/FollowMovedServerButton";
-import { followAddress, showBackHere } from "~/components/desktop/serverSwitch.logic";
+import { backHereHint, followAddress } from "~/components/desktop/serverSwitch.logic";
 import { useServerChoice } from "~/components/desktop/useServerSwitch";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
 import { Button } from "~/components/ui/button";
@@ -41,6 +41,7 @@ export function ArchivedBanner() {
   const moved = list.boards.find(({ id }) => id === list.current)?.moved ?? null;
   const href = moved ? movedHref(moved.to) : null;
   const followTo = followAddress(list, moved, choice);
+  const backHere = backHereHint(moved, choice);
   const turnBackOn = () =>
     restore.mutateAsync(list.current, {
       onError: (error) =>
@@ -58,9 +59,7 @@ export function ArchivedBanner() {
             {moved.state === "moving" ? "This board is moving." : "This board moved."}
           </span>{" "}
           {href && moved.state === "moved" ? <LinkedLine line={movedLine(moved)} href={href} /> : movedLine(moved)}
-          {showBackHere(moved, choice)
-            ? " To show it in this app there, choose This computer under Change… in Settings › Cortex."
-            : null}
+          {backHere ? ` ${backHere}` : null}
         </p>
       ) : (
         <p className="min-w-0 flex-1 basis-56">
