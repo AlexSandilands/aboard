@@ -21,7 +21,7 @@ import { resolveTaskNumber } from "./components/board/taskNumberLink.logic.ts";
 import { RunHistorySearch } from "./components/sail/runHistory.logic.ts";
 import { AppFrame } from "./components/layout/AppFrame.tsx";
 import { lazyPages, SocialFeedFailed, windowWithoutPage } from "./components/layout/lazyPage.tsx";
-import { boardBase } from "./lib/boardAddress.ts";
+import { boardBase, withoutBoard } from "./lib/boardAddress.ts";
 import {
   boardSnapshotMotion,
   holdUrlWrites,
@@ -289,8 +289,9 @@ if (snapshotMotionSupported()) installUrlHold();
 export const router = createRouter({
   // oxlint-disable-next-line typescript/no-non-null-assertion -- RouterProvider passes the real one (main.tsx)
   context: { queryClient: undefined! },
-  // A board other than the server's first one is at `/b/<id>/`; routes and links are written without it.
-  basepath: boardBase || "/",
+  // A board other than the server's first one is at `/b/<name>/` (lib/boardAddress.ts); routes and links are written without it.
+  basepath: boardBase() || "/",
+  rewrite: boardBase() ? withoutBoard : undefined,
   routeTree: rootRoute.addChildren([
     appRoute.addChildren([
       boardRoute,

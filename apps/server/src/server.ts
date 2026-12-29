@@ -373,7 +373,7 @@ function serveBoards(runtime: Config, overrides?: IntegrationOverrides, service?
     config: runtime,
     overrides,
     app: (ctx) => withWeb(createApp(ctx), ctx.server?.boardId),
-    closedApp: (boards, board) => withWeb(createClosedApp(boards, board)),
+    closedApp: (boards, board) => withWeb(createClosedApp(boards, board), board.id),
     ownRunner: () => (runnerHere ? instanceIdOf(runnerHere.homeDir) : null),
     ...(runnerHere ? { ownRunnerDevice: connectionCredentialId(runnerHere.homeDir) } : {}),
     updateHere: service?.update ?? null,

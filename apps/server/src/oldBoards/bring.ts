@@ -7,6 +7,7 @@ import type {
   MoveImage,
   Requester,
 } from "@repo/contracts";
+import { boardBasePath } from "@repo/contracts";
 import type { BoardHost } from "../boards/host.ts";
 import { AppError } from "../errors.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
@@ -249,7 +250,8 @@ export async function bringBoards(
       brought.push({
         id: listed.id,
         name: listed.name,
-        path: listed.path,
+        // By its id: the starter board it takes the place of may have its name until then.
+        path: `${boardBasePath(listed.id)}/`,
         archived: board.archived,
         counts: {
           tasks: live.length,

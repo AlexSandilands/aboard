@@ -18,7 +18,7 @@ import { startServer } from "../server.ts";
 import type { Config } from "../config.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { boardsServer as startBoards, stopServers, type BoardsServer } from "../test/boards.ts";
-import { withoutProcesses } from "../test/harness.ts";
+import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
 import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
 import { ownFetch } from "../test/ownFetch.ts";
 
@@ -107,7 +107,7 @@ describe("the boards of a server", TIMEOUT, () => {
     const personal = await s.add("Personal");
     const at = `/b/${personal.id}`;
     expect(personal).toMatchObject({
-      path: `${at}/`,
+      path: "/b/personal/",
       folder: join(s.config.homeDir, "boards", personal.id),
     });
 
@@ -336,7 +336,7 @@ describe("the boards of a server", TIMEOUT, () => {
     // Never to another site, which is what two slashes in front would be.
     expect(await leadsTo(`/b/${main!.id}//evil.example/`)).toBe("/evil.example/");
     expect(await leadsTo(`/b/${main!.id}/\\evil.example/`)).toBe("/evil.example/");
-    expect(await leadsTo(`/b/${id}/settings`)).toBeNull();
+    expect(await leadsTo("/b/personal/settings")).toBeNull();
     expect(await leadsTo(`/?task=${work.id}`)).toBeNull();
     expect(await leadsTo(`/?task=${home.id}`)).toBe(`/b/${id}/?task=${home.id}`);
     expect(await leadsTo("/?task=1")).toBeNull();
@@ -346,8 +346,164 @@ describe("the boards of a server", TIMEOUT, () => {
     expect(await leadsTo("/")).toBe(`/b/${id}/`);
     expect(await leadsTo("/stats")).toBe(`/b/${id}/stats`);
     expect(await leadsTo("/?task=1")).toBe(`/b/${main!.id}/?task=1`);
-    expect(await leadsTo(`/b/${main!.id}/`)).toBeNull();
+    expect(await leadsTo(`/b/${main!.id}/`)).toBe("/b/main/");
+    expect(await leadsTo("/b/main/")).toBeNull();
     expect(await tasksOf(s, "")).toEqual(["#1 Home"]);
+  });
+
+  describe("the address of a page", () => {
+    /** Where a page goes on to, all the way; its status and address when it stays. */
+    const opens = async (s: BoardsServer, path: string) => {
+      const seen: string[] = [];
+      for (let at = path; ; at = seen.at(-1)!) {
+        const res = await s.request(at, { headers: { accept: "text/html" } });
+        if (res.status !== 302) return { status: res.status, at };
+        const to = res.headers.get("location")!;
+        expect(seen).not.toContain(to);
+        seen.push(to);
+      }
+    };
+
+    it("is under the board's name, which its id leads to with the rest of the address", async () => {
+      const s = await boardsServer();
+      const { id, path } = await s.add("Café & Work!");
+      expect(path).toBe("/b/cafe-work/");
+      expect((await opens(s, `/b/${id}`)).at).toBe("/b/cafe-work/");
+      expect((await opens(s, `/b/${id}/settings/boards?task=3&q=a%20b`)).at).toBe(
+        "/b/cafe-work/settings/boards?task=3&q=a%20b",
+      );
+      expect((await opens(s, "/b/Cafe-Work/stats")).at).toBe("/b/cafe-work/stats");
+      expect((await opens(s, `/b/${id}//evil.example/`)).at).toBe("/b/cafe-work/evil.example/");
+    });
+
+    it("leaves what a program calls at the id, and has none of it at the name", async () => {
+      const s = await boardsServer();
+      const { id } = await s.add("Personal");
+      await addTask(s, `/b/${id}`, "Home");
+      expect((await s.request(`/b/${id}/api/board`)).status).toBe(200);
+      for (const path of ["/api/board", "/mcp", "/events", "/fleet/tasks"]) {
+        expect([path, (await s.request(`/b/personal${path}`)).status]).toEqual([path, 404]);
+      }
+      expect((await s.request("/b/personal/api/tasks", { method: "POST", json: { title: "Lost" } })).status).toBe(404);
+      expect(await tasksOf(s, "")).toEqual([]);
+    });
+
+    it("has nothing for a program under a name, not even what the whole server answers", async () => {
+      const s = await boardsServer();
+      const { id } = await s.add("Personal");
+      const gone = await s.add("Gone");
+      await archive(s, gone.id);
+      await s.request(`${BOARDS_PATH}/${gone.id}`, { method: "DELETE", json: { name: "Gone" } });
+      // "personal" could be an id, and "my-work" couldn't; neither says whether a board has the name.
+      for (const name of ["personal", "my-work", "nobodys1"]) {
+        for (const path of [BOARDS_PATH, "/api/session", "/api/devices", "/auth"]) {
+          expect([name, path, (await s.request(`/b/${name}${path}`)).status]).toEqual([name, path, 404]);
+        }
+        const made = await s.request(`/b/${name}${BOARDS_PATH}`, { method: "POST", json: { name: "Lost", color: 1 } });
+        expect(made.status).toBe(404);
+      }
+      expect((await s.list()).map((b) => b.name)).toEqual(["Main", "Personal"]);
+      // A page that was open when its board was deleted still learns of the others.
+      for (const at of [id, gone.id]) {
+        expect([at, (await s.request(`/b/${at}${BOARDS_PATH}`)).status]).toEqual([at, 200]);
+      }
+      expect((await s.request(`/b/${gone.id}/api/board`)).status).toBe(404);
+    });
+
+    it("follows a rename, after which the old one is no board's and the id still leads there", async () => {
+      const s = await boardsServer();
+      const { id } = await s.add("Personal");
+      await s.json(`${BOARDS_PATH}/${id}`, { method: "PATCH", json: { name: "Home" } });
+      expect((await s.list()).map((b) => b.path)).toEqual(["/", "/b/home/"]);
+      expect((await opens(s, `/b/${id}/stats`)).at).toBe("/b/home/stats");
+      // It stays where it is, in the page that says there is no such board: nothing sends it to another one.
+      expect((await opens(s, "/b/personal/stats")).at).toBe("/b/personal/stats");
+      expect((await s.request("/b/personal/api/board")).status).toBe(404);
+      // Another board can have it then.
+      const next = await s.add("Personal");
+      expect(next.path).toBe("/b/personal/");
+      expect((await opens(s, `/b/${next.id}/`)).at).toBe("/b/personal/");
+    });
+
+    it("keeps the older of two that read the same, and gives the other a number", async () => {
+      const s = await boardsServer();
+      const older = await s.add("Work");
+      const newer = await s.add("Work!");
+      expect([older.path, newer.path]).toEqual(["/b/work/", "/b/work-2/"]);
+      expect((await opens(s, `/b/${newer.id}/`)).at).toBe("/b/work-2/");
+      // With the older one gone, the other is there, and what it had for a moment leads nowhere.
+      await archive(s, older.id);
+      expect((await opens(s, `/b/${newer.id}/`)).at).toBe("/b/work-2/");
+      const gone = await s.request(`${BOARDS_PATH}/${older.id}`, { method: "DELETE", json: { name: "Work" } });
+      expect(gone.ok).toBe(true);
+      expect((await opens(s, `/b/${newer.id}/`)).at).toBe("/b/work/");
+      expect((await opens(s, `/b/${older.id}/`)).at).toBe(`/b/${older.id}/`);
+      expect((await s.request(`/b/${older.id}/api/board`)).status).toBe(404);
+    });
+
+    it("counts an id before a name, whatever a board is called", async () => {
+      const s = await boardsServer();
+      const first = await s.add("One");
+      const other = await s.add(first.id);
+      expect(other.path).toBe(`/b/${first.id}-2/`);
+      expect((await opens(s, `/b/${first.id}/`)).at).toBe("/b/one/");
+      expect((await opens(s, `/b/${other.id}/`)).at).toBe(`/b/${first.id}-2/`);
+      // Deleted, its links still open no other board.
+      await archive(s, first.id);
+      const gone = await s.request(`${BOARDS_PATH}/${first.id}`, { method: "DELETE", json: { name: "One" } });
+      expect(gone.ok).toBe(true);
+      expect((await s.list()).map((b) => b.path)).toEqual(["/", `/b/${first.id}-2/`]);
+      expect((await opens(s, `/b/${first.id}/?task=1`)).at).toBe(`/b/${first.id}/?task=1`);
+    });
+
+    it("is the server's own for the first board, under its name only while that is put away", async () => {
+      const s = await boardsServer();
+      const [main] = await s.list();
+      await s.add("Personal");
+      expect((await opens(s, "/b/main/settings")).at).toBe("/settings");
+      expect((await opens(s, `/b/${main!.id}/settings`)).at).toBe("/settings");
+      await archive(s, main!.id);
+      expect((await s.list()).map((b) => b.path).toSorted()).toEqual(["/b/main/", "/b/personal/"]);
+      expect((await opens(s, `/b/${main!.id}/settings`)).at).toBe("/b/main/settings");
+      expect((await opens(s, "/")).at).toBe("/b/personal/");
+    });
+
+    it("tells nobody who isn't signed in which names there are", async () => {
+      const s = await startBoards({ role: "cortex", signIn: TEST_SIGN_IN });
+      const { id } = await s.host.create({ name: "Secret plans", color: 1 });
+      const asked = async (path: string) => {
+        const res = await s.request(path, { headers: { accept: "text/html" }, redirect: "manual" });
+        return [res.status, res.headers.get("location")?.replace(encodeURIComponent(path), "<path>")];
+      };
+      const nowhere = await asked("/b/no-such-board/");
+      expect(nowhere[0]).toBe(302);
+      expect(await asked("/b/secret-plans/")).toEqual(nowhere);
+      expect(await asked(`/b/${id}/`)).toEqual(nowhere);
+      // The sign-in pages are open to anybody, however their path is written: they are no pages of a board to send on.
+      const named = /secret-plans/;
+      const signIn = [
+        "/%61uth",
+        "/auth%2Fapp",
+        "/%61uth/app",
+        "/%61uth/signed-out",
+        "/o%61uth/authorize",
+        "/%61pi/health",
+      ];
+      for (const path of signIn) {
+        expect([path, String((await asked(`/b/${id}${path}`))[1])]).not.toEqual([path, expect.stringMatching(named)]);
+        // Nor does a guess tell a name that is there from one that isn't.
+        expect([path, await asked(`/b/Secret-Plans${path}`)]).toEqual([path, await asked(`/b/No-Such-Board${path}`)]);
+      }
+      // Without a board in the address, where the default one is under its name: the first is put away.
+      const [first] = s.host.list();
+      await s.host.archive(first!.id);
+      for (const path of ["/", ...signIn]) {
+        const res = await s.request(path, { redirect: "manual" });
+        const to = res.headers.get("location") ?? "";
+        const next = to.startsWith("/b/") ? (await asked(to))[1] : to;
+        expect([path, String(next)]).not.toEqual([path, expect.stringMatching(named)]);
+      }
+    });
   });
 
   it("renames a board, and refuses a name another has", async () => {

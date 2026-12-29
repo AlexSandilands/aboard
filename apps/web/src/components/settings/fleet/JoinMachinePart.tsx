@@ -4,7 +4,7 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { useNow } from "~/hooks/useNow";
-import { boardBase } from "~/lib/boardAddress";
+import { lastingBase } from "~/lib/boardAddress";
 import type { JoinCode } from "~/state/joinCodes";
 import { InfoHover } from "~/components/shared/InfoHover";
 import { CommandSnippet, CopyButton, StatusDot } from "../shell/settingsLayout";
@@ -25,7 +25,7 @@ const Code = ({ children }: { children: ReactNode }) => <code className="font-mo
 
 /** Why no other computer can connect to this server yet, in a line, and the two ways to change it behind it. */
 function NotListening() {
-  const [connect, join] = proxyPaths(boardBase);
+  const [connect, join] = proxyPaths(lastingBase());
   return (
     <div className="flex flex-wrap items-center gap-1 text-xs text-warning-foreground">
       Other computers can&apos;t reach this server yet.
@@ -139,7 +139,7 @@ export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; 
   const addressId = useId();
   const url = joinUrlFrom(data.joinAddress.fixed ? (data.joinAddress.url ?? "") : typed);
   const ready = canJoinAt(url, data.joinAddress);
-  const commands = joinCommands(url, data, code, boardBase);
+  const commands = joinCommands(url, data, code, lastingBase());
   // A server run from source has no release to install, so its machines need the runner first.
   const command = commands && (commands.install ?? commands.connect);
 

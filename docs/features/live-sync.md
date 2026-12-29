@@ -84,8 +84,8 @@ board counts that machine as disconnected; a change in either is a `task.upserte
 
 The page asks for its tasks before its script has loaded, so the two arrive side by side:
 
-1. The server writes the board's id into every page it serves (`<meta name="board">`, `http/webApp.ts`). It is empty for a
-   board that can't be opened, and from Vite, where everything below is skipped.
+1. The server writes the board's id into every page it serves (`<meta name="board">`, `http/webApp.ts`). It is empty for an
+   address that is no board's, and from Vite at an address without a board, where everything below is skipped.
 2. A small script in `index.html` asks for `/b/<id>/api/board` at once.
 3. The first read of the board takes that answer (`takeEarlyBoard` in `lib/earlyBoard.ts`), once. When it failed, the board
    is read the usual way, which says why.

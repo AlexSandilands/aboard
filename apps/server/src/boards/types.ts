@@ -45,6 +45,8 @@ export interface Boards {
    * it one that failed to, and then it isn't in `readable`.
    */
   defaultId(): string;
+  /** The id of the board that the address of a page names, by its id or its name there; null for none. */
+  atAddress(named: string): string | null;
   /** Whether the server has more boards that run than one, so that a board has to be named. */
   several(): boolean;
   create(input: CreateBoardInput): Promise<ListedBoard>;
@@ -75,8 +77,10 @@ export interface BoardScope extends ServerData {
   boardId: string;
   /** Where everything the board serves is, under the server's address: `/b/<id>`. */
   basePath: string;
-  /** What is in front of its pages: nothing for the first board while it runs, so its links stay as they were. */
+  /** Where a link to its pages leads for good, by its id: nothing for the first board while it runs, so its links stay as they were. */
   pagePath: () => string;
+  /** What is in front of its pages in the address bar: `pagePath` with its name, which a rename changes (`boardAddressNames`). */
+  pageAddress: () => string;
   name(): string;
   /** How a prompt names it, for an agent that reaches every board; null while there is no other. */
   ref: () => BoardRef | null;

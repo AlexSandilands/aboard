@@ -7,6 +7,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import type { Plugin, ProxyOptions, Rolldown } from "vite";
 import { defineConfig } from "vitest/config";
+import { boardAtAddress, splitPagePath, type BoardList } from "../../packages/contracts/src/boards.ts";
 import { BRAND, brandEnv, storageKey } from "../../packages/contracts/src/brand.ts";
 import { DEFAULT_CORTEX_PORT, DEFAULT_WEB_PORT } from "../../packages/contracts/src/desktop.ts";
 import defaultThemePaintSnapshot from "./src/theme/defaultThemePaint.json" with { type: "json" };
@@ -47,6 +48,39 @@ function brandHtml(): Plugin {
           .replaceAll("%BRAND_NAME%", BRAND.name)
           .replaceAll("%DEFAULT_THEME_PAINT%", defaultThemePaint)
           .replace(/%STORAGE_KEY\(([a-z-]+)\)%/g, (_match, name: string) => storageKey(name)),
+    },
+  };
+}
+
+/** Where index.html says which board it is of (apps/server/src/http/webApp.ts). */
+const BOARD_META = '<meta name="board" content="" />';
+
+/**
+ * Writes the board in the page as the server does, for the pages Vite serves: an address has the board's name, and the page goes by its
+ * id. A server that can't be asked, or wants a sign-in, leaves it empty, and the page asks for itself.
+ */
+function boardInPage(): Plugin {
+  const fill = async (html: string, url: string): Promise<string> => {
+    const { board: named } = splitPagePath(new URL(url, target).pathname);
+    if (!named) return html;
+    const list = await fetch(`${target}/api/boards`)
+      .then((res) => (res.ok ? (res.json() as Promise<BoardList>) : null))
+      .catch(() => null);
+    const board = list && boardAtAddress(list.boards, named);
+    return board ? html.replace(BOARD_META, BOARD_META.replace('""', `"${board.id}"`)) : html;
+  };
+  return {
+    name: "board-in-page",
+    transformIndexHtml: (html, { originalUrl }) => (originalUrl ? fill(html, originalUrl) : html),
+    configurePreviewServer({ config, middlewares }) {
+      middlewares.use((req, res, next) => {
+        const url = req.originalUrl ?? "/";
+        const { board, path } = splitPagePath(new URL(url, target).pathname);
+        if (!board || /^\/(?:api|mcp|events)(?:\/|$)/.test(path)) return next();
+        readFile(resolve(config.root, config.build.outDir, "index.html"), "utf8")
+          .then((html) => fill(html, url))
+          .then((html) => res.setHeader("content-type", "text/html; charset=utf-8").end(html), next);
+      });
     },
   };
 }
@@ -194,7 +228,7 @@ const events: ProxyOptions = {
 };
 
 export default defineConfig({
-  plugins: [brandHtml(), idleChunks(), firstDownloadLimit(), compressedCopies(), react(), tailwindcss()],
+  plugins: [brandHtml(), boardInPage(), idleChunks(), firstDownloadLimit(), compressedCopies(), react(), tailwindcss()],
   resolve: {
     alias: { "~": fileURLToPath(new URL("./src", import.meta.url)) },
   },
@@ -207,8 +241,8 @@ export default defineConfig({
       "/mcp": { target, changeOrigin },
       "/events": events,
       // The same of a board that isn't the server's first one.
-      "^/b/[a-z0-9]{8}/(api|mcp)(/|\\?|$)": { target, changeOrigin },
-      "^/b/[a-z0-9]{8}/events": events,
+      "^/b/[^/]+/(api|mcp)(/|\\?|$)": { target, changeOrigin },
+      "^/b/[^/]+/events": events,
     },
   },
   test: {

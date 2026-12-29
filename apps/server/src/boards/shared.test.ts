@@ -294,20 +294,25 @@ describe("the devices of a cloud server", TIMEOUT, () => {
     expect(await tryCode(id, code)).toContain("Too many wrong codes");
   });
 
-  it("counts failed sign-ins for every board together, and for addresses of no board", async () => {
+  it("counts failed sign-ins for every board together, and at a deleted one's address", async () => {
     const s = await boardsServer(CLOUD);
     const owner = await signIn(s);
     const { id } = await addBoard(owner, "Personal");
+    const { id: gone } = await addBoard(owner, "Gone");
+    await owner.request(`${BOARDS_PATH}/${gone}/archive`, { method: "POST" });
+    await owner.request(`${BOARDS_PATH}/${gone}`, { method: "DELETE", json: { name: "Gone" } });
     const stranger = await signIn(s);
     const attempt = async (base: string) => {
       const callback = new URL(await stranger.callback(), s.server.url);
       callback.searchParams.set("code", "guess");
       return (await stranger.request(`${base}${callback.pathname}${callback.search}`)).status;
     };
-    for (const base of ["", `/b/${id}`, "/b/aaaaaaaa", `/b/${id}`, ""]) {
+    for (const base of ["", `/b/${id}`, `/b/${gone}`, `/b/${id}`, ""]) {
+      // Nobody signs in where no board has been, so nothing is guessed or counted there.
+      expect(await attempt("/b/aaaaaaaa")).toBe(404);
       expect([await attempt(base), await attempt(base)]).toEqual([502, 502]);
     }
-    for (const base of ["", `/b/${id}`, "/b/aaaaaaaa"]) expect(await attempt(base)).toBe(429);
+    for (const base of ["", `/b/${id}`, `/b/${gone}`]) expect(await attempt(base)).toBe(429);
   });
 
   it("takes a machine's connection on the board it joined, whatever address it was told", async () => {

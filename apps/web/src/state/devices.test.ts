@@ -6,7 +6,7 @@ import { canManageWrite, changeDevice, devicesKey, makeCredential } from "./devi
 import { atOnceOptions } from "./optimistic";
 
 // A write first learns the page's board when the address doesn't name one: this page is on "main".
-pinBoard("main");
+pinBoard({ boards: [], current: "main" });
 
 const device = (id: string): ListedDevice => ({
   id,

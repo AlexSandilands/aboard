@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { MachinePairing } from "../fleet/runner/outward.ts";
 import {
+  boardAddressNames,
   boardBasePath,
   boardMachineName,
   linkedAgents,
@@ -107,6 +108,8 @@ export interface BoardHost extends Boards {
   appSignIns: AppSignInCodes;
   /** The app of the board with this id; null for no such board. */
   fetchOf(id: string): BoardFetch | null;
+  /** Whether this is a board's id, that of a deleted one included, rather than its name in an address or nothing. */
+  isId(id: string): boolean;
   /** The board a machine's request is for when its address names none: by its credential. Null for any other. */
   boardOfCredential(token: string): string | null;
   /** The board that issued this join code; null when none did. */
@@ -324,6 +327,16 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     const record = store.boards.get(id);
     return record?.first && record.archivedAt === null ? "" : boardBasePath(id);
   };
+  // Of every board, one being brought in too, so that nothing moves the others' pages once it is there.
+  const addressNames = () =>
+    boardAddressNames(
+      everyRecord(),
+      store.boards.deleted().map((b) => b.id),
+    );
+  const pageAddress = (id: string, names = addressNames()): string => {
+    const base = pagePath(id);
+    return base === "" ? base : boardBasePath(names.get(id) ?? id);
+  };
 
   const machineBoards = (): MachineBoard[] => running().map(({ record, ctx }) => ({ id: record.id, ctx }));
   const machines = createSharedMachines({
@@ -390,6 +403,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     boardId: id,
     basePath: boardBasePath(id),
     pagePath: () => pagePath(id),
+    pageAddress: () => pageAddress(id),
     name: () => store.boards.get(id)?.name ?? id,
     ref: () => {
       const all = records();
@@ -549,7 +563,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     if (taken) throw new AppError("CONFLICT", `There is a board named "${taken.name}" already`);
   };
 
-  const listed = (record: BoardRecord): ListedBoard => {
+  const listed = (record: BoardRecord, names = addressNames()): ListedBoard => {
     const runtime = runtimes.get(record.id);
     let error = runtime?.error ?? null;
     let taskCount: number | null = null;
@@ -574,7 +588,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       archivedAt: record.archivedAt,
       taskCount,
       folder: boardFolder(config, record),
-      path: `${pagePath(record.id)}/`,
+      path: `${pageAddress(record.id, names)}/`,
       moved: record.moved ?? null,
     };
   };
@@ -910,7 +924,15 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     scope,
     defaultId,
     first: firstRecord,
-    list: () => records().map(listed),
+    list: () => {
+      const names = addressNames();
+      return records().map((record) => listed(record, names));
+    },
+    atAddress(named) {
+      if (store.boards.get(named)) return named;
+      const name = named.toLowerCase();
+      return [...addressNames()].find(([, theirs]) => theirs === name)?.[0] ?? null;
+    },
     all: () =>
       records().map(({ id, name, archivedAt, moved }) => {
         const error = runtimes.get(id)?.error ?? null;
@@ -939,6 +961,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     },
     several: () => records().filter((b) => b.archivedAt === null).length > 1,
     fetchOf: (id) => runtimes.get(id)?.fetch ?? null,
+    isId: (id) => store.boards.get(id) !== null || store.boards.deleted().some((b) => b.id === id),
     // One whose board is archived works for the others (ADR 0038).
     boardOfCredential: (token) => {
       const boardId = store.devices.get(token.split(".")[0]!)?.boardId;

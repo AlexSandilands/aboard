@@ -7,7 +7,7 @@ import { createClosedApp, createFront } from "./front.ts";
 import type { BoardHost } from "./host.ts";
 import { openServerStore } from "./store.ts";
 
-// The addresses of boards that can't be read: an unknown one, and one that couldn't be opened (m44).
+// The addresses of boards that can't be read: a deleted one, and one that couldn't be opened (m44).
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -21,8 +21,8 @@ function server() {
     store.close();
     rmSync(config.homeDir, { recursive: true, force: true });
   });
-  // The front needs no more of a host than this for an address that names no board.
-  const host = { store, config, fetchOf: () => null } as unknown as BoardHost;
+  // The front needs no more of a host than this for an address with the id of a board that is gone.
+  const host = { store, config, fetchOf: () => null, isId: () => true } as unknown as BoardHost;
   const devices = createDevicesService({ server: store, now: () => new Date() });
   return { host, devices };
 }
@@ -35,17 +35,17 @@ const ask = (fetch: (request: Request) => Response | Promise<Response>, path: st
   );
 
 describe("the session of an agent at a board that can't be read", () => {
-  it.each(["unknown", "closed"] as const)(
-    "at an %s board says its credential has no limit left, as the server has it",
+  it.each(["deleted", "closed"] as const)(
+    "at a %s board says its credential has no limit left, as the server has it",
     async (which) => {
       const { host, devices } = server();
       const { device, token } = devices.add({ kind: "client", name: "agent" });
       expect(device.expiresAt).not.toBeNull();
       const fetch =
-        which === "unknown"
+        which === "deleted"
           ? (request: Request) => createFront(host, (app) => (r) => app.fetch(r))(request, undefined)
           : (request: Request) => createClosedApp(host, { id: "closed", why: "unreadable" }).fetch(request);
-      const path = which === "unknown" ? `/b/unknown1${SESSION_PATH}` : SESSION_PATH;
+      const path = which === "deleted" ? `/b/deleted1${SESSION_PATH}` : SESSION_PATH;
       for (let i = 0; i < 2; i++) {
         const res = await ask(fetch, path, token);
         expect(res.status).toBe(200);
