@@ -3,6 +3,7 @@ import {
   BRAND,
   DEFAULT_CORTEX_PORT,
   DEFAULT_RUNNER_PORT,
+  SERVER_LAUNCHER_NAME,
   brandEnv,
   localCortexEnv,
   type ServicePart,
@@ -146,16 +147,24 @@ export function serviceHandover(setup: DesktopSetup, runs: (part: ServicePart) =
 }
 
 /**
- * Why the app, showing a Cortex elsewhere, doesn't switch to another address; null when it may. Choosing elsewhere
- * switches the service's Cortex off (`serviceHandover`), so while this one shows a Cortex elsewhere none runs there,
- * unless something else switched it on: a move of the server to this computer (ADR 0043), or the user. The address can
- * then be that very Cortex's, under its public name, and switching to it would stop it for every board and machine.
+ * Why the app doesn't switch to the Cortex at `to`; null when it may. Choosing elsewhere switches the service's Cortex
+ * off (`serviceHandover`), which would stop one a server move brought here (ADR 0043), or the user switched on, for every
+ * board and machine that uses it. `ownUrl` is that Cortex's address, when it has one of its own (`serviceCortexUrl`):
+ * going there stops nothing, as the switch then leaves the service alone.
  */
-export const ownServerProblem = (setup: DesktopSetup | null, runs: (part: ServicePart) => boolean): string | null =>
-  setup === "elsewhere" && runs("cortex")
-    ? "This computer runs a server itself, in the background. If that is the one you want, choose This computer under " +
-      `Where the server runs. To use another, first run \`${BRAND.id}-server service cortex off\` here.`
-    : null;
+export function ownServerProblem(
+  { setup, to, ownUrl }: { setup: DesktopSetup | null; to: string; ownUrl: string | null },
+  runs: (part: ServicePart) => boolean,
+): string | null {
+  if (!runs("cortex") || to === ownUrl) return null;
+  // This computer's own, which the user leaves by choosing another, as the first run says.
+  if (setup !== "elsewhere" && ownUrl === null) return null;
+  return (
+    `This computer runs a server in the background${ownUrl ? `, at ${ownUrl}` : ""}. Switching to another would stop it for ` +
+    "everyone who uses it. First move it to another computer, or switch it off here with " +
+    `\`${SERVER_LAUNCHER_NAME} service cortex off\`.`
+  );
+}
 
 /** What starting this computer's server answers when it followed the server where a move took it instead. */
 export const FOLLOWED_MOVE = Symbol("followed the move");

@@ -65,7 +65,8 @@ versions before Cortex was the only server, reads as no choice, so the first run
 - **The background service.** Where it is installed (Linux), the choice is handed to it rather than run beside it, as
   two servers on the runner's home would leave Cortex without a runner (`serviceHandover`): This computer runs
   `service cortex on`, and Somewhere else, when the service runs this computer's Cortex, `service cortex off` and
-  `service runner on`. The app then attaches to the service's server.
+  `service runner on`. The app then attaches to the service's server. A server that [moved here](#switching-from-a-page) is
+  the exception: the app shows it at its own address and leaves the service alone.
 - **A runner that works for another server.** Before This computer starts anything, the app asks where the runner
   connects (`ownRunner.worksElsewhere`: its API, or `connect status` while it is down). If that is a server other than
   this computer's own Cortex or the Cortex elsewhere being left (a runner joined with `connect` before this version,
@@ -116,10 +117,13 @@ browser. So the pages offer two things of the app's own, in place of nothing or 
   the Cortex being left.
 - **Not while the app runs the server itself** (`this-computer`). Leaving would stop that server before its owner finished
   the move or rolled it back, and the app follows it by itself once it is finished.
-- **Not while this computer runs a server in the background.** A server can move to this very computer, whose service then
-  runs it at an address the app can't tell from another's, and choosing Somewhere else switches the service's Cortex off.
-  So an app that shows a Cortex elsewhere takes no other address while the service runs one, from the button or typed in: it says
-  to choose **This computer**, or to switch that one off first (`ownServerProblem`).
+- **A server that moved to this very computer** runs in its background service, at the address its sign-in was set up for and never on
+  loopback. The app reads that address (`serviceCortexUrl`, from `cortex-sign-in.json`) and shows the server as one elsewhere:
+  from the button, typed in, or by choosing **This computer**. The switch then leaves the service and the runner inside that
+  Cortex as they are, and the app uses that runner (`serviceHolds`).
+- **Not away from a server this computer runs in the background.** Choosing Somewhere else switches the service's Cortex off, so
+  while it runs one that moved here, or one switched on beside a choice of Somewhere else, the app refuses any other address
+  and says to move that server or switch it off first (`ownServerProblem`).
 - **The whole server, once its move is finished.** `serverMovedTo` in the boards' list, which everyone gets, names the new
   address from **Finish the move** on, while no board runs here (`followAddress`). Before that the owner can still roll back, and
   **Check and finish…** is on the old server, so the link stays. It stays too for a board an older version moved alone. The address in the banner's

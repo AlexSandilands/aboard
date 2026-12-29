@@ -89,11 +89,15 @@ describe("Switch this app to it", () => {
     expect(asked).toEqual([]);
   });
 
-  it("refuses, without asking, while this computer runs a server in the background, which may be the one that moved", async () => {
-    const { follower, asked, followed } = setup({ answer: true, ownServerProblem: () => "Choose This computer." });
-    expect(await follower.follow(NEW)).toEqual({ outcome: "failed", error: "Choose This computer." });
+  it("refuses, without asking, an address that would stop the server this computer runs, but goes to that server", async () => {
+    const { follower, asked, followed } = setup({
+      answer: true,
+      ownServerProblem: (to) => (to === NEW ? null : "It would stop."),
+    });
+    expect(await follower.follow("https://other.example.com")).toEqual({ outcome: "failed", error: "It would stop." });
     expect(asked).toEqual([]);
-    expect(followed).toEqual([]);
+    expect(await follower.follow(NEW)).toEqual({ outcome: "switched" });
+    expect(followed).toEqual([NEW]);
   });
 
   it("shows one dialog, and switches once, however often it is clicked", async () => {

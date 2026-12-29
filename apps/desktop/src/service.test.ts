@@ -1,9 +1,17 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, SERVER_MOVED_FILE, SERVICE_SWITCHES_FILE, SYSTEMD_UNIT } from "@repo/contracts";
+import { BRAND, CORTEX_SIGN_IN_FILE, SERVER_MOVED_FILE, SERVICE_SWITCHES_FILE, SYSTEMD_UNIT } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { forgetMovedServer, movedServer, serviceRuns, serviceStopped, systemEnv } from "./service.ts";
+import {
+  forgetMovedServer,
+  movedServer,
+  serviceCortexUrl,
+  serviceHolds,
+  serviceRuns,
+  serviceStopped,
+  systemEnv,
+} from "./service.ts";
 
 let home: string;
 beforeEach(() => {
@@ -64,6 +72,35 @@ describe("serviceRuns", () => {
     switches('{ "runner": true }');
     expect(runs("cortex")).toBe(false);
     expect(runs("runner")).toBe(true);
+  });
+});
+
+describe("serviceCortexUrl", () => {
+  const files = () => ({ env: {}, home, platform: "linux" as const });
+  const signIn = (text: string) => writeFileSync(join(home, `.${BRAND.id}-runner`, CORTEX_SIGN_IN_FILE), text);
+
+  it("is the address of a Cortex that was moved here, while the service runs it", () => {
+    unit('"/opt/x" "--service"');
+    switches('{ "runner": true, "cortex": true }');
+    // This computer's own, on loopback.
+    expect(serviceCortexUrl(files())).toBeNull();
+    signIn('{ "kind": "tailscale", "publicUrl": "https://here.example.ts.net/", "cookieSecret": "s" }');
+    expect(serviceCortexUrl(files())).toBe("https://here.example.ts.net");
+    // The runner inside it is the one the app uses, not one to start another beside.
+    expect(runs("runner")).toBe(false);
+    expect(serviceHolds("runner", files())).toBe(true);
+    // The file stays when the Cortex is switched off.
+    switches('{ "runner": true, "cortex": false }');
+    expect(serviceCortexUrl(files())).toBeNull();
+  });
+
+  it("is nothing for local sign-in, or a file that can't be read", () => {
+    unit('"/opt/x" "--service"');
+    switches('{ "cortex": true }');
+    for (const text of ['{ "kind": "local", "publicUrl": "http://127.0.0.1:4319" }', "{ nonsense", "null", "{}"]) {
+      signIn(text);
+      expect(serviceCortexUrl(files())).toBeNull();
+    }
   });
 });
 

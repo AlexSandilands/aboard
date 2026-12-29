@@ -110,7 +110,7 @@ import {
   serviceHandover,
   type DesktopSetup,
 } from "./localServer.logic.ts";
-import { forgetMovedServer, movedServer, serviceRuns } from "./service.ts";
+import { forgetMovedServer, movedServer, serviceCortexUrl, serviceHolds, serviceRuns } from "./service.ts";
 import { createOwnRunner, triesJoiningAgain, type JoinTry } from "./ownRunner.ts";
 import {
   allowSubFrameNavigation,
@@ -457,6 +457,8 @@ const keepConnectedDeps: KeepConnectedDeps = {
   serviceOn: (part) => serviceRuns(part),
   unavailable() {
     if (updater.state.status === "installing") return "The app is being updated.";
+    if (chosenSetup() === "elsewhere" && serviceRuns("cortex"))
+      return "The background service runs a server on this computer, so it stays connected already.";
     // Not the app's to stop, and the service would find its folder taken.
     return server && !server.owned && !server.fromService
       ? "This computer's server was started outside the app. Stop it there first, then restart the app."
@@ -544,7 +546,7 @@ const keepConnected = createKeepConnected(demo ? keepConnectedDemo(demo, askInDi
 const watchService = createServiceWatch({
   attached() {
     if (!canChoose || !server?.fromService || !serverSetup || restart || starting) return null;
-    return serviceRuns(servicePartOf(serverSetup)) ? null : server;
+    return serviceHolds(servicePartOf(serverSetup)) ? null : server;
   },
   answers: (url) =>
     localFetch(`${url}/api/health`, { signal: AbortSignal.timeout(3000) }).then(
@@ -1085,7 +1087,8 @@ let switchingSetup = false;
  * Moves off the current choice onto `setup`, in this order: this computer's runner stops working for the Cortex
  * elsewhere the user is leaving, so the next one gets it (a machine serves one Cortex); the server the app started for
  * the old choice stops; then the background service, where it is installed, runs what the choice needs on the runner's
- * home, which is free by then, rather than something beside it; and last the choice is saved.
+ * home, which is free by then, rather than something beside it; and last the choice is saved. A Cortex the service runs
+ * here at an address of its own (`serviceCortexUrl`) keeps its runner and the service as they are: only the app moves to it.
  */
 async function switchTo(setup: DesktopSetup, cortexUrl: string): Promise<void> {
   // Until the choice is saved, prefs still name the Cortex being left: a join queued meanwhile (a sign-in finishing,
@@ -1096,14 +1099,15 @@ async function switchTo(setup: DesktopSetup, cortexUrl: string): Promise<void> {
   try {
     // From the saved choice, not the running server: a runner that crashed or didn't start still has its connection file.
     const leaving = chosenSetup() === "elsewhere" ? prefs.cortexUrl : null;
-    if (leaving && leaving !== cortexUrl) {
+    const ownService = setup === "elsewhere" && cortexUrl === serviceCortexUrl();
+    if (!ownService && leaving && leaving !== cortexUrl) {
       // A join under way finishes first, so leaving sees the connection it made.
       await joining;
       const problem = await ownRunner.leaveCortex(leaving);
       if (problem) console.warn(`[${BRAND.id}] this computer's runner didn't leave ${leaving}: ${problem}`);
     }
     await leaveServer(setup);
-    await handOverService(setup);
+    if (!ownService) await handOverService(setup);
     await settleOn(setup, cortexUrl);
   } finally {
     switchingSetup = false;
@@ -1143,6 +1147,12 @@ async function handOverService(setup: DesktopSetup): Promise<void> {
 async function chooseThisComputer({ oldBoards = false } = {}): Promise<void> {
   // From the click on: the runner check and the switch run the server's commands, which take a moment.
   showShellPage({ kind: "cortex-starting" });
+  // A server that moved here answers at its own address only, and its runner is no other server's to take.
+  const ownUrl = serviceCortexUrl();
+  if (ownUrl) {
+    await followMovedServer(ownUrl);
+    return;
+  }
   const leaving = chosenSetup() === "elsewhere" ? prefs.cortexUrl : null;
   const elsewhere = await ownRunner.worksElsewhere(leaving);
   if (elsewhere) {
@@ -1156,6 +1166,10 @@ async function chooseThisComputer({ oldBoards = false } = {}): Promise<void> {
   if (afterLocalStart(await startLocal(), "this-computer") === "show") await loadShown();
 }
 
+/** Why the app can't switch to the Cortex at `to` while this computer's service runs one, or null. */
+const ownServerProblemAt = (to: string): string | null =>
+  ownServerProblem({ setup: chosenSetup(), to, ownUrl: serviceCortexUrl() }, (part) => serviceRuns(part));
+
 /** A Cortex elsewhere: check the address, keep it, start this computer's runner and go on to sign in. */
 async function chooseElsewhere(address: string): Promise<void> {
   const cloud = shellPage?.kind === "cortex-address" && shellPage.cloud;
@@ -1166,7 +1180,7 @@ async function chooseElsewhere(address: string): Promise<void> {
   if (checked.ok && checked.url === localCortexUrl(process.env)) {
     error = "That is this computer's own server: choose This computer for it.";
   }
-  error ??= ownServerProblem(chosenSetup(), (part) => serviceRuns(part));
+  if (checked.ok) error ??= ownServerProblemAt(checked.url);
   if (!checked.ok || error) {
     showShellPage({ ...asked, error });
     return;
@@ -1626,7 +1640,7 @@ const moveFollower = createMoveFollower({
   setup: chosenSetup,
   cortexUrl: () => prefs.cortexUrl,
   ownCortexUrl: localCortexUrl(process.env),
-  ownServerProblem: () => ownServerProblem(chosenSetup(), (part) => serviceRuns(part)),
+  ownServerProblem: ownServerProblemAt,
   choosing: () => choosing,
   ask: askInDialog,
   exclusively: oneChoice,
