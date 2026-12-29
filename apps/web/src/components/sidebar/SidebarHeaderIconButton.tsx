@@ -10,14 +10,12 @@ import { cn } from "~/lib/utils";
  */
 export function SidebarHeaderIconButton({
   label,
-  tooltip = label,
   className,
   children,
   ...rest
 }: {
-  /** Accessible name; also the tooltip unless `tooltip` says more. */
+  /** Accessible name and tooltip. */
   label: string;
-  tooltip?: ReactNode;
   className?: string | undefined;
   children?: ReactNode;
 } & Omit<ComponentProps<typeof SidebarMenuButton>, "children" | "className" | "tooltip" | "isActive" | "aria-label">) {
@@ -41,7 +39,7 @@ export function SidebarHeaderIconButton({
           className="pointer-events-none absolute left-1/2 top-1/2 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
         />
       </TooltipTrigger>
-      <TooltipPopup side="top">{tooltip}</TooltipPopup>
+      <TooltipPopup side="top">{label}</TooltipPopup>
     </Tooltip>
   );
 }

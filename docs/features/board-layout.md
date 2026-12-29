@@ -24,8 +24,8 @@ too). The General project is among those it offers; the palette's **New general 
 General back when it was archived or deleted.
 
 Beside an open task the top bar gives way bit by bit (`@container/topbar`): first the setup guide's button, then
-**Compact rows**, then the List / Board switch, and New task after that. With the sidebar closed or Sail paused there is
-less room, and New task gives way before the switch.
+**Compact rows**, then the List / Board switch, and New task after that. With the sidebar closed there is less room, and
+New task gives way before the switch. While Sail is paused, **Sail paused · Resume** drops to its icon on a narrow bar.
 
 ### Where a task runs, on the card and panel
 

@@ -17,7 +17,7 @@ import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { activeView } from "~/components/views/views.logic";
 import { cn } from "~/lib/utils";
-import { useBoardTask, useSailStatus } from "~/state/queries";
+import { useBoardTask } from "~/state/queries";
 import { useListView, usePalette } from "~/state/ui";
 import { useSavedViews } from "~/state/views";
 import { activeFilterCount } from "./boardFilters.logic";
@@ -44,9 +44,6 @@ export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scope
   const selectedLabels = useLabelFilter();
   const setLabelFilter = useSetLabelFilter();
   const inList = useTasksView() === "list";
-  // The sidebar's trigger, and Resume while Sail is paused, take the room New task would stay on in.
-  const sailPaused = useSailStatus()?.paused === true;
-  const crowded = !open || sailPaused;
   // With the task panel closed this header reaches the window's right edge and the native controls.
   const atRightEdge = useSelectedTaskId() === null;
 
@@ -87,7 +84,8 @@ export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scope
           <div className="contents @max-[45rem]/topbar:hidden">
             <SetUpButton />
           </div>
-          <div className={cn("contents", crowded ? "@max-xs/topbar:hidden" : "@max-[14rem]/topbar:hidden")}>
+          {/* With the sidebar closed its trigger is in the bar, and there is less room to stay on in. */}
+          <div className={cn("contents", open ? "@max-[14rem]/topbar:hidden" : "@max-xs/topbar:hidden")}>
             <NewTaskButton />
           </div>
           <PauseSailButton />

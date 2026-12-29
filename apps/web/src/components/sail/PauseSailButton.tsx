@@ -5,7 +5,8 @@ import { usePauseSail } from "./usePauseSail";
 
 /**
  * Pause Sail in the board header: stops every new Sail run (runs already going finish). While paused it turns
- * into a labelled Resume, so it can't be forgotten. Hidden while there are no automations to pause.
+ * into a labelled Resume, so it can't be forgotten; a narrow bar keeps the icon alone, in the same colour. Hidden while
+ * there are no automations to pause.
  */
 export function PauseSailButton() {
   const { shown, paused, delivery, toggle } = usePauseSail();
@@ -29,7 +30,7 @@ export function PauseSailButton() {
         {paused ? (
           <>
             <PlayIcon />
-            Sail paused · Resume
+            <span className="@max-[35rem]/topbar:sr-only">Sail paused · Resume</span>
             {delivery ? <span aria-hidden className="size-1.5 rounded-full bg-warning" /> : null}
           </>
         ) : (
