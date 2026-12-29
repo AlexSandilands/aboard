@@ -1,7 +1,7 @@
 import { pinnedLaneMaxVh } from "~/state/boardView.logic";
 import { useBoardView } from "~/state/ui";
 import { laneScrollTop } from "./reveal.logic";
-import { USER_INPUT, whenScrollSettled } from "./revealCard";
+import { onUserInput, whenScrollSettled } from "./revealCard";
 
 /** How long a jump waits for the lane, and how long it then holds it while the lanes around it are still laid out. */
 const LANE_WAIT_MS = 1000;
@@ -46,13 +46,13 @@ export function jumpToLane(projectId: string, joining: boolean): Promise<boolean
     const finish = (found: boolean) => {
       if (ended) return;
       ended = true;
-      for (const type of USER_INPUT) window.removeEventListener(type, end, true);
+      stopListening();
       if (endJump === end) endJump = null;
       resolve(found);
     };
     const end = () => finish(true);
     endJump = end;
-    for (const type of USER_INPUT) window.addEventListener(type, end, { capture: true, passive: true });
+    const stopListening = onUserInput(end);
 
     const smoothly = (corrections: number) => {
       const lane = find();

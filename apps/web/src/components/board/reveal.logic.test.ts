@@ -4,6 +4,7 @@ import type { EpicBand, Lane, LaneCells } from "./board.logic";
 import { cellKey } from "./dnd.logic";
 import {
   advanceReveal,
+  keyTakesOver,
   laneScrollTop,
   REVEAL_EXPIRY_MS,
   revealProgressFor,
@@ -302,6 +303,21 @@ describe("laneScrollTop", () => {
 
   it("stops at the end of the board", () => {
     expect(laneScrollTop({ ...at, maxScrollTop: 600 })).toBe(600);
+  });
+});
+
+describe("keyTakesOver", () => {
+  it("is a key pressed anew", () => {
+    expect(keyTakesOver({ key: "ArrowDown", repeat: false })).toBe(true);
+    expect(keyTakesOver({ key: "Escape", repeat: false })).toBe(true);
+  });
+
+  it("isn't a modifier, or a key held since before", () => {
+    for (const key of ["Alt", "Control", "Meta", "Shift"]) {
+      expect(keyTakesOver({ key, repeat: false })).toBe(false);
+      expect(keyTakesOver({ key, repeat: true })).toBe(false);
+    }
+    expect(keyTakesOver({ key: "j", repeat: true })).toBe(false);
   });
 });
 

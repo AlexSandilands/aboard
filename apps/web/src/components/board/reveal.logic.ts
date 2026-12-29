@@ -140,6 +140,16 @@ export function laneScrollTop(at: {
   return Math.abs(top - at.scrollTop) < 1 ? null : top;
 }
 
+const MODIFIER_KEYS: ReadonlySet<string> = new Set(["Alt", "AltGraph", "Control", "Meta", "Shift"]);
+
+/**
+ * Whether a key press is the user taking over from a scroll. A modifier isn't, nor a key held since before: Windows
+ * repeats a held Alt, which would end the jump its own Alt+click started.
+ */
+export function keyTakesOver({ key, repeat }: { key: string; repeat: boolean }): boolean {
+  return !repeat && !MODIFIER_KEYS.has(key);
+}
+
 /** How many frames in a row nothing may have moved before an instant reveal has landed. */
 export const SETTLE_FRAMES = 3;
 /** Longest an instant reveal keeps aiming at a card that won't keep still. */
