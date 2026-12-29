@@ -5,7 +5,7 @@ Board task: #356.
 The main page shows its tasks as the board or as a list: a table on a computer, a page per status on a phone. Five
 columns don't fit on a phone, and some people prefer a list on a computer too. Only the drawing differs. The filters, the
 search, the project scope, the column sorts and the open task are the same in both, so switching between them loses
-nothing.
+nothing. A computer's table can also be [sorted by its headings](#sorting-by-a-heading), which leaves the board as it is.
 
 ## How it works
 
@@ -15,7 +15,8 @@ nothing.
 and the board in a wide one. Until the user picks one, a window that changes width changes its view. The choice counts
 for every board of the server. The switch is **List / Board** in a computer's top bar and one button on a phone.
 
-`useListView` (`state/ui.ts`, localStorage key `list-view`) keeps the view, the folded sections and the row height.
+`useListView` (`state/ui.ts`, localStorage key `list-view`) keeps the view, the folded sections, the row height and the heading
+the table is sorted by.
 `readListView` reads what is stored and falls back to the default for anything it doesn't know. The computer's tab and the
 phone's page aren't stored: the list opens on All, and on a phone on In Progress.
 
@@ -56,6 +57,28 @@ screen the progress goes too, and at last the number. The top bar gives way in t
 
 A row opens its task as a card does (`useTaskPress`): click for the panel, double-click or Alt+click for the window,
 Ctrl/⌘-click to pick several, right-click for [the card menu](board-layout.md#the-card-menu).
+
+### Sorting by a heading
+
+A click on a heading sorts by its column, a second reverses it and a third gives the board's order back (`nextListSort`). The
+first click sorts the way most wanted of that column:
+
+| Heading  | By                                                                               | First click   |
+| -------- | -------------------------------------------------------------------------------- | ------------- |
+| #        | The number                                                                       | Highest first |
+| Task     | The title, ignoring case, with numbers in order                                  | A to Z        |
+| Progress | The share of steps done                                                          | Most done     |
+| Now      | What needs the user (errors first, approvals last), then Working, then a lock    | Needs you     |
+| Labels   | The first label                                                                  | A to Z        |
+| PR       | The state of the one the row shows: open, draft, merged, closed, not read yet    | Open          |
+| Updated  | The time                                                                         | Newest first  |
+
+`sortTasks` goes by that column alone: priority tasks and projects aren't put first. A task with nothing in the column is last in
+both directions, and ties go to the newest created. Each status is sorted on its own (`sortGroups`), and **In other projects**, which
+mixes statuses, as one list. The list keeps its scroll position while it is sorted (`useStillWhileSorted`).
+
+Where the sorted column has no room, a **Sorted by …** button beside the Task heading says so and ends the sort (`HiddenSort`). A phone has no
+headings and ignores the sort.
 
 ### On a phone
 
@@ -100,7 +123,7 @@ scroll to, and a second click shows all of them again.
 
 ### Keyboard and screen readers
 
-The table is a grid of `div`s with table roles. The title is a button: Enter opens the task, Ctrl/⌘+Enter picks it, Delete offers
+The table is a grid of `div`s with table roles. A heading that sorts is a button in its `columnheader`, which has `aria-sort`. The title is a button: Enter opens the task, Ctrl/⌘+Enter picks it, Delete offers
 to delete it (also while another task is open), and ↑ and ↓ go to the title above or below. The tabs take the arrow keys, Home and End. When a task leaves its section, `useKeepFocus`
 gives the focus that was in its row to the row that took its place, instead of letting it fall to the top of the page. A
 button that goes as it is pressed, such as **Clear the filters**, gives it to the open tab. It forgets the place once the focus goes elsewhere, except into a menu or window, which gives it back. On
@@ -116,8 +139,9 @@ top bar stays, with Try again below it.
 
 ## Decisions
 
-- **The board's data and hooks, drawn another way.** A list with filters and an order of its own would drift from the board,
-  and a saved view would mean two things.
+- **The board's data and hooks, drawn another way.** A list with filters of its own would drift from the board,
+  and a saved view would mean two things. The headings' sort is the exception: it is off until asked for, kept per device, and
+  not part of a saved view.
 - **One status per page on a phone.** One long list hides everything below Backlog, and grouping by "needs you" shows too little
   of the project. Both were tried in the mockup.
 - **No Undo after a move.** Moving to Planned approves a task and moving to Review can start a review; moving it back undoes
@@ -131,7 +155,7 @@ All under `apps/web/src/components/`.
 
 | File                                                        | What it does                                                            |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `list/list.logic.ts`                                        | Groups, order, dots, Now, needs, folds, stored view, reveal steps (tested) |
+| `list/list.logic.ts`                                        | Groups, order, the headings' sorts, dots, Now, needs, folds, stored view, reveal steps (tested) |
 | `list/LazyListView.tsx`, `ListView.tsx`, `useListTasks.ts`  | Loading the list, the list, and the tasks in it |
 | `list/useTasksView.ts`, `ViewSwitch.tsx`                    | Which view is shown, and the switch                                     |
 | `list/TaskTable.tsx`, `TaskRow.tsx`                         | The table on a computer: tabs, sections, columns                        |

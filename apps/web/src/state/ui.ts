@@ -59,6 +59,7 @@ import {
 import {
   readListView,
   withFolded,
+  type ListSort,
   type ListTab,
   type SavedListView,
   type TasksView,
@@ -695,6 +696,8 @@ interface ListViewState extends SavedListView {
   /** `narrowed`: whether a search or filters leave tasks out, which changes what is folded by default. */
   setFolded: (status: TaskStatus, folded: boolean, narrowed: boolean) => void;
   setCompact: (compact: boolean) => void;
+  /** Null goes back to the board's order. */
+  setSort: (sort: ListSort | null) => void;
   setTab: (tab: ListTab) => void;
   setPage: (page: TaskStatus) => void;
 }
@@ -705,18 +708,20 @@ export const useListView = create<ListViewState>()(
       view: null,
       folded: {},
       compact: false,
+      sort: null,
       tab: "all",
       page: "in_progress",
       setView: (view) => set({ view }),
       setFolded: (status, value, narrowed) => set((s) => ({ folded: withFolded(s.folded, status, value, narrowed) })),
       setCompact: (compact) => set({ compact }),
+      setSort: (sort) => set({ sort }),
       setTab: (tab) => set({ tab }),
       setPage: (page) => set((s) => (s.page === page ? s : { page })),
     }),
     {
       name: storageKey("list-view"),
       merge: (persisted, current) => ({ ...current, ...readListView(persisted) }),
-      partialize: ({ view, folded, compact }) => ({ view, folded, compact }),
+      partialize: ({ view, folded, compact, sort }) => ({ view, folded, compact, sort }),
     },
   ),
 );

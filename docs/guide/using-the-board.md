@@ -12,7 +12,8 @@ switch, and each device remembers its choice. A phone starts with the list, a co
 
 On a computer the list is a table with a section per status; click a section's bar to fold it. The tabs above it show one
 status at a time, and a dot on a tab says that something in it needs you. To move a task, click the round mark at the
-start of its row and pick a status. **Compact rows** in the top bar fits more on the screen. Everything else works as on
+start of its row and pick a status. Click a column's heading to sort by it, again to turn the order round, and a third time to go
+back to the board's order. Each status is sorted on its own, and the board itself doesn't change. **Compact rows** in the top bar fits more on the screen. Everything else works as on
 the board's cards: right-click for the menu, Ctrl-click (⌘-click on a Mac) to pick several, double-click for the window.
 
 ## On a phone
