@@ -162,12 +162,16 @@ function SettingsRail() {
                   const Icon = SETTINGS_PAGE_ICONS[page.id];
                   const here = page.id === current;
                   const count = waiting[page.id] ?? 0;
+                  const marks = [count > 0 ? `${count} open` : null, notSetUp.has(page.id) ? "not set up yet" : null]
+                    .filter(Boolean)
+                    .join(", ");
                   return (
                     <SidebarMenuItem key={page.id} data-page={page.id}>
                       <SidebarMenuButton
                         isActive={here}
                         aria-current={here ? "page" : undefined}
-                        title={notSetUp.has(page.id) ? `${page.label}: not set up yet` : page.label}
+                        // Where the names are hidden, this is what says what an icon and its dots mean.
+                        title={marks ? `${page.label}: ${marks}` : page.label}
                         onClick={() => go(page.id)}
                       >
                         <Icon />
@@ -216,16 +220,18 @@ function PhonePagePicker({ page }: { page: SettingsPageId }) {
   const label = settingsPage(page).label;
   const notSetUp = useNotSetUpPages();
   const waiting = useWaitingCounts();
+  const waits = Object.keys(waiting).length > 0 ? "Some pages are waiting on you" : null;
+  const unready = notSetUp.size > 0 ? "Some pages aren't set up yet" : null;
+  // The button's own name stands for everything in it, so it says what the dots do.
+  const name = [`Page: ${label}`, waits, unready].filter(Boolean).join(". ");
   return (
     // Room is left for the window's close button, which the longest page name with a dot would push out at 320 px.
     <div className="flex max-w-[calc(100%-2.5rem)] min-w-0 shrink-0 items-center gap-1 sm:hidden">
       <Menu>
-        <MenuTrigger
-          render={<Button variant="outline" size="sm" className="min-w-0 shrink" aria-label={`Page: ${label}`} />}
-        >
+        <MenuTrigger render={<Button variant="outline" size="sm" className="min-w-0 shrink" aria-label={name} />}>
           <span className="truncate">{label}</span>
-          {Object.keys(waiting).length > 0 ? <StatusDot tone="info" label="Some pages are waiting on you" /> : null}
-          {notSetUp.size > 0 ? <StatusDot tone="warning" label="Some pages aren't set up yet" /> : null}
+          {waits ? <StatusDot tone="info" label={waits} /> : null}
+          {unready ? <StatusDot tone="warning" label={unready} /> : null}
           <ChevronsUpDownIcon className="size-3.5 shrink-0 opacity-60" />
         </MenuTrigger>
         <MenuPopup align="start" className="min-w-52">
