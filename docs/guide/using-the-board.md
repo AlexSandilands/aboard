@@ -318,8 +318,17 @@ setting above says. If the card isn't on the board, a message says why: a filter
 are), or it is archived and **Show archived** is off.
 
 In the [list](#the-board-as-a-list) the same unfolds the task's section, or turns to its page on a phone, and the action
-is called **Show in list**. Epics have no row there. Clicking a project in the sidebar shows only that project; click it
-again to see all of them.
+is called **Show in list**. Epics have no row there.
+
+## The sidebar
+
+The button at the top left shrinks the sidebar to a narrow rail of icons, and widens it again. Right-click it to choose
+between **Full**, **Icons only** and **Hidden**, or drag the sidebar's edge. The size is remembered on each device; on a phone
+the sidebar opens over the board instead.
+
+On the rail, point at a project for its name, how many tasks are open, and its settings. A red or amber dot means one of its
+tasks needs attention. An icon is faded when the project has nothing open, or when you are showing other projects only; the
+projects you picked are never faded. Search, Needs attention and Views open beside the rail.
 
 ## Filters and saved views
 
@@ -328,8 +337,11 @@ The filter button in the board's top bar narrows the board by status, model tier
 search box in the sidebar filters by title, `#number`, ticket key or label. While anything is filtered, a pill beside the
 title says so, and its ✕ clears every filter.
 
-To show only some of your projects, open the project menu beside the sidebar's search box and tick the ones you want;
-the menu stays open while you tick, and **All projects** shows every project again. The sidebar's Projects list shows just the ticked ones. Drag
+To show only one project, click it in the sidebar; click it again, or **Show all**, to see all of them. **Ctrl/Cmd+click**
+adds or removes one. This works the same on the board and in the list. To go to a project's lane on the board instead, use
+the target button that shows when you point at the project, or **Alt+click** it. The project menu beside the sidebar's
+search box does the same with ticks and a search;
+the menu stays open while you tick, and **All projects** shows every project again. Drag
 a project up or down in the menu to change the order of the lanes, as in the sidebar's Projects list (not while you
 are searching in it). The stats page has the same choice and starts from the projects you have ticked.
 
@@ -524,7 +536,8 @@ Manual, with the card where you dropped it.
 | `J`          | Jump to the open task on the board or in the list |
 | `Esc`        | Clear what is selected, leave the task window (back to the panel or the board), close the task panel, or close Settings or Stats |
 | `F`          | Open the task in a window, or dock it again |
-| `Ctrl/Cmd B` | Show or hide the sidebar |
+| `Ctrl/Cmd B` | Shrink the sidebar to icons, or show it in full |
+| `Ctrl/Cmd Shift B` | Hide the sidebar, or bring it back |
 | `Ctrl/Cmd Alt B` | Close the task panel, or reopen the last task |
 | `Shift ↑/↓`  | Select tasks in the list, from the focused title |
 | `Space`      | Select the focused title's task in the list, or pick up the focused card on the board |

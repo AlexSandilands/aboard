@@ -13,7 +13,14 @@ import { useSearchText } from "~/components/board/useSearchText";
 import { SidebarHeaderIconButton } from "./SidebarHeaderIconButton";
 
 /** Search field plus the segmented project-filter / add-project buttons. */
-export function SidebarSearchHeader({ projects }: { projects: ReadonlyArray<Project> }) {
+export function SidebarSearchHeader({
+  projects,
+  addProject = true,
+}: {
+  projects: ReadonlyArray<Project>;
+  /** False beside the rail, which has a button for it. */
+  addProject?: boolean;
+}) {
   const [search, setSearch] = useSearchText();
   const searchFieldRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -61,14 +68,16 @@ export function SidebarSearchHeader({ projects }: { projects: ReadonlyArray<Proj
       {projects.length > 0 ? (
         <div className="flex shrink-0 items-center">
           <SidebarProjectFilter projects={projects} selectedIds={projectFilter} anchorRef={searchFieldRef} />
-          <EditingControls hideWhenArchived>
-            <SidebarHeaderIconButton
-              label="Add project"
-              onClick={() => usePalette.getState().openPalette({ kind: "add-project" })}
-            >
-              <FolderPlusIcon />
-            </SidebarHeaderIconButton>
-          </EditingControls>
+          {addProject ? (
+            <EditingControls hideWhenArchived>
+              <SidebarHeaderIconButton
+                label="Add project"
+                onClick={() => usePalette.getState().openPalette({ kind: "add-project" })}
+              >
+                <FolderPlusIcon />
+              </SidebarHeaderIconButton>
+            </EditingControls>
+          ) : null}
         </div>
       ) : null}
     </div>

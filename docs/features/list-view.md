@@ -121,8 +121,8 @@ editor. The task leaves the section or page it was in, so a message says where i
 `useListReveal` answers the same requests as the board ([board-layout.md](board-layout.md#revealing-a-task)). It turns to the
 task's tab or page, or unfolds its section, then scrolls to it and flashes it. Another project's match is looked for under
 **In other projects** (`placeInList`). The panel's action reads **Show in list**.
-An epic has no row, and a message says so. In the sidebar, a click on a project shows that project alone, as there is no lane to
-scroll to, and a second click shows all of them again.
+An epic has no row, and a message says so. A click on a project in the sidebar filters as it does on the board
+([board-layout.md](board-layout.md#the-sidebars-projects-list)); there is no target button, as the list has no lanes.
 
 ### Keyboard and screen readers
 

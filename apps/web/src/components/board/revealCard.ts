@@ -1,9 +1,22 @@
-import { revealScrollTarget, settleReveal, type SettleProgress, visibleFrom } from "./reveal.logic";
+import { keyTakesOver, revealScrollTarget, settleReveal, type SettleProgress, visibleFrom } from "./reveal.logic";
 
 /** Longest a smooth scroll is waited on before the card flashes anyway (browsers without `scrollend`). */
 const SCROLL_SETTLE_MS = 1200;
-/** What counts as the user taking over from an instant reveal: a scroll (by wheel, touch or scrollbar), a click, a key. */
+/** What counts as the user taking over from an instant reveal or a jump to a lane: a scroll (by wheel, touch or scrollbar), a click, a key. */
 const USER_INPUT = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+
+/** Calls `takeOver` when the user takes over, until the function it returns is called. */
+export function onUserInput(takeOver: () => void): () => void {
+  const listener = (event: Event) => {
+    if (event instanceof KeyboardEvent && !keyTakesOver(event)) return;
+    takeOver();
+  };
+  // In the capture phase, so a handler that stops the event can't hide it.
+  for (const type of USER_INPUT) window.addEventListener(type, listener, { capture: true, passive: true });
+  return () => {
+    for (const type of USER_INPUT) window.removeEventListener(type, listener, true);
+  };
+}
 
 /** Ends the instant reveal still aiming, if any, so a newer reveal never fights it over the scroll. */
 let endInstantReveal: (() => void) | null = null;
@@ -94,7 +107,7 @@ function revealInstantly(scroller: HTMLElement, card: Element, aim: (card: Eleme
   let frame = 0;
   const end = () => {
     cancelAnimationFrame(frame);
-    for (const type of USER_INPUT) window.removeEventListener(type, end, true);
+    stopListening();
     endInstantReveal = null;
     if (current.isConnected) flash(current, true);
   };
@@ -120,8 +133,7 @@ function revealInstantly(scroller: HTMLElement, card: Element, aim: (card: Eleme
     progress = next;
     frame = requestAnimationFrame(step);
   };
-  // In the capture phase, so a handler that stops the event can't hide it.
-  for (const type of USER_INPUT) window.addEventListener(type, end, { capture: true, passive: true });
+  const stopListening = onUserInput(end);
   endInstantReveal = end;
   step();
 }
@@ -134,7 +146,7 @@ function liveCard(scroller: HTMLElement, card: Element): Element | null {
 }
 
 /** Calls `done` once the box has stopped scrolling, or after a moment where `scrollend` doesn't exist or never comes. */
-function whenScrollSettled(scroller: HTMLElement, done: () => void): void {
+export function whenScrollSettled(scroller: HTMLElement, done: () => void): void {
   let settled = false;
   const settle = () => {
     if (settled) return;

@@ -1,6 +1,6 @@
 import { SIGN_OUT_PATH } from "@repo/contracts";
 import { LogOutIcon } from "lucide-react";
-import { SidebarMenuButton, SidebarMenuItem } from "~/components/ui/sidebar";
+import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useSigningOut } from "~/hooks/useSigningOut";
@@ -14,11 +14,12 @@ import { useLetInLocally } from "~/state/queries";
 export function SignOutItem() {
   const offline = useOffline();
   const letInLocally = useLetInLocally();
+  const { rail } = useSidebar();
   const { busy, onSubmit } = useSigningOut();
   // Not until the session says which: a button that then vanishes would be there to click on this computer.
   if (letInLocally !== false) return null;
   return (
-    <SidebarMenuItem className="ms-auto shrink-0">
+    <SidebarMenuItem className={rail ? "shrink-0" : "ms-auto shrink-0"}>
       <form method="post" action={SIGN_OUT_PATH} onSubmit={onSubmit}>
         <Tooltip>
           <TooltipTrigger
@@ -34,7 +35,7 @@ export function SignOutItem() {
               </SidebarMenuButton>
             }
           />
-          <TooltipPopup side="top">Sign out</TooltipPopup>
+          <TooltipPopup side={rail ? "right" : "top"}>Sign out</TooltipPopup>
         </Tooltip>
       </form>
     </SidebarMenuItem>
