@@ -1,5 +1,4 @@
 import type { AttentionReason, TaskSummary } from "@repo/contracts";
-import { isPickClick } from "~/components/board/boardSelection.logic";
 import { topAttention } from "~/components/board/board.logic";
 
 /** What a click on a project in the sidebar asks for: a new project scope, a jump to its lane, or both. */
@@ -26,7 +25,7 @@ export function clickProject(
   hasLanes: boolean,
 ): ProjectClick {
   if (event.altKey && hasLanes) return jumpToProject(projectId, scope);
-  if (isPickClick(event)) {
+  if (event.ctrlKey || event.metaKey) {
     const rest = scope.filter((id) => id !== projectId);
     return { scope: rest.length < scope.length ? rest : [...scope, projectId], jump: false };
   }
