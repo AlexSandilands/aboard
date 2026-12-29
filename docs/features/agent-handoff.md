@@ -55,7 +55,7 @@ A task in Backlog needs a plan before it needs code. The dialogs' planning menu 
 | Choice           | What the agent does                                                                              |
 | ---------------- | ------------------------------------------------------------------------------------------------ |
 | **Off**          | Starts work (the button reads "Planning off")                                                    |
-| **Quick plan**   | Reads the task and the code, decides by itself, saves the plan and stops. It asks nothing        |
+| **Quick plan**   | Reads the task and the code, decides what it can, saves the plan and stops. It asks only what is really the user's to decide |
 | **Plan with me** | Asks its questions and agrees the plan with the user                                             |
 
 Both kinds of planning are the mode `plan`; which one is its depth (`PlanDepth` in
@@ -71,9 +71,10 @@ link's label, the stats, where the session runs) treats them the same.
 
 **Quick plan** (`QUICK_PLAN_RULES`, shared with [Plan tasks](#plan-tasks-several-tasks-at-once)) has the agent:
 
-- take the sensible default for every open point and list those under **Decided without asking** in the plan context;
-- save the plan even when something is only the user's to decide: it plans on its best guess, marks the point open, and
-  puts it first in its last message;
+- take the sensible default for an open point and list those under **Decided without asking** in the plan context;
+- stop only for what is really the user's to decide (nothing settles it, no default is clearly sensible, and a wrong guess
+  would cost real work): it calls `request_attention`, asks everything at once, and saves the plan once they answer. Until
+  then the task has no new plan and isn't moved, so Sail can't start on a guess. With several tasks it saves the others first;
 - size the plan to the task, set the suggested tier, and labels when there are none, and move a Backlog task to Planned;
 - leave the Sail flag, Check with me, priority and the machine alone, and say in a line which aren't set.
 

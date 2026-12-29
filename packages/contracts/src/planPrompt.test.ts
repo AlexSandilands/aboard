@@ -46,7 +46,7 @@ describe("planTasksPrompt", () => {
     expect(prompt).not.toContain("# Planning tasks");
   });
 
-  it("asks for quick plans by the agent alone, before the skill that says to ask", () => {
+  it("asks for quick plans by the agent, before the skill that says to ask", () => {
     const own = { source: "project" as const, name: "plan-it", path: "/x/SKILL.md" };
     for (const skill of [{ source: "builtin" as const }, own]) {
       const prompt = planTasksPrompt({ project, tasks, skill, depth: "quick", boardUrl: "http://x" });
@@ -60,6 +60,7 @@ describe("planTasksPrompt", () => {
     expect(one).not.toContain("covers every task");
     expect(BUILTIN_PLAN_SKILL_BODY).toContain("## Quick plan");
     expect(BUILTIN_PLAN_SKILL_BODY.replace(/\s+/g, " ")).toContain(`**${DECIDED_HEADING}**`);
+    expect(BUILTIN_PLAN_SKILL_BODY).toContain("Stop and ask only when something is really the user's to decide");
   });
 
   it("speaks of one task in the singular", () => {

@@ -88,13 +88,16 @@ describe("taskHandoffPrompt", () => {
     expect(prompt).toContain("restates the plan you saved");
   });
 
-  it("has a quick plan decided by the agent alone, whatever else tells it to ask", () => {
+  it("has a quick plan decided by the agent, which asks only what is really the user's", () => {
     const at = (over: object = {}, planDepth: "quick" | "with_user" = "quick") =>
       taskHandoffPrompt({ task: { ...task, ...over }, boardUrl: "http://x", mode: "plan", planDepth });
     const prompt = at();
     expect(prompt).toContain(`Write a quick plan for #9 "Hand tasks to agents" from the ${BRAND.id} task board`);
     expect(prompt).toContain('Call get_task("abc-123")');
-    expect(prompt).toContain("ask me nothing");
+    expect(prompt).toContain("without showing me a draft or getting my agreement");
+    expect(prompt).toContain("Stop and ask only when something is really mine to decide");
+    expect(prompt).toContain("flag the task with request_attention");
+    expect(prompt).toContain("Don't save that task's plan or move it until I answer");
     expect(prompt).toContain("comes first wherever a skill");
     expect(prompt).toContain(`"${DECIDED_HEADING}" heading in the plan context`);
     expect(prompt).toContain("Don't set the Sail flag");

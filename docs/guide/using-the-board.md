@@ -344,9 +344,10 @@ machine, **New T3 Code thread…** starts a thread for the task there directly.
 The light bulb in both windows says whether the agent plans before it writes any code:
 
 - **Off**: the agent starts work.
-- **Quick plan**: the agent reads the task and the code, decides everything by itself, saves the plan and stops. It asks
-  you nothing. What it chose is in the plan's context under **Decided without asking**, and if something was really yours
-  to decide, its last message starts with that. Good for simple changes.
+- **Quick plan**: the agent reads the task and the code, decides what it can by itself, saves the plan and stops,
+  without showing you a draft. What it chose is in the plan's context under **Decided without asking**. It asks far less
+  than Plan with me: only when something is really yours to decide does it stop, flag the task under **Needs attention**
+  and wait for your answer before it saves the plan. Good for simple changes.
 - **Plan with me**: the agent asks its questions and agrees the plan with you.
 
 A task without a plan starts at the kind you used last on this device. Neither starts the work: the task goes
@@ -426,8 +427,8 @@ in the project's lane header (the button shows how many of the picked tasks can 
 paste it into an agent session in the project's folder. With **Plan with me** picked at the top of the list, the agent walks you through a plan for each task: it looks into
 the code, shows you its draft and asks its questions, lets you approve simple tasks together and goes through bigger
 ones one at a time, and saves each plan with its suggested model and labels. The agent links its session to every
-task, and works in the project's own folder since planning writes no code. With **Quick plan** it [asks nothing](#planning-a-task) and
-ends with a table of the plans and what is left for you to decide.
+task, and works in the project's own folder since planning writes no code. With **Quick plan** it [asks only what is really yours
+to decide](#planning-a-task) and ends with a table of the plans.
 
 Cortex can't start the planning thread or session itself yet, since no one machine has all the tasks: choose **Copy
 planning prompt** and paste it into an agent on a computer with the project.

@@ -19,7 +19,7 @@ import {
 
 /** The planning skill's frontmatter description; `skills/aboard-plan/SKILL.md` ships the same text. */
 export const BUILTIN_PLAN_SKILL_DESCRIPTION =
-  "Plan tasks from the user's task board with them before any code is written. Use when asked to plan one or several tasks, when the board hands you a planning prompt, or when Backlog tasks need plans. Researches each task, prints a draft plan, asks the open questions (a quick plan asks nothing), then saves it with set_plan, a suggested model tier and labels. Never implements.";
+  "Plan tasks from the user's task board with them before any code is written. Use when asked to plan one or several tasks, when the board hands you a planning prompt, or when Backlog tasks need plans. Researches each task, prints a draft plan, asks the open questions (a quick plan asks only what is really the user's to decide), then saves it with set_plan, a suggested model tier and labels. Never implements.";
 
 /** The review skill's frontmatter description; `skills/aboard-review/SKILL.md` ships the same text. */
 export const BUILTIN_REVIEW_SKILL_DESCRIPTION =

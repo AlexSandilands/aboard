@@ -119,7 +119,7 @@ describe("start_task_thread on Cortex", () => {
     expect((launches()[1]!.payload as { commandId: string }).commandId).not.toBe(first);
   });
 
-  it("starts a thread that writes a quick plan, asking nothing", async () => {
+  it("starts a thread that writes a quick plan", async () => {
     const { heldTask, call, launches } = await setup();
     const task = await heldTask();
     const started = await call("start_task_thread", { task: taskLabel(task), planDepth: "quick" });

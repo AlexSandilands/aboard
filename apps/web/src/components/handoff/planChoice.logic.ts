@@ -5,7 +5,10 @@ export type PlanChoice = "off" | PlanDepth;
 
 /** Each kind of planning as every menu names it, and what the agent does. */
 export const PLAN_DEPTH_TEXT: Record<PlanDepth, { label: string; hint: string }> = {
-  quick: { label: "Quick plan", hint: "The agent decides by itself, saves the plan and stops. It asks nothing" },
+  quick: {
+    label: "Quick plan",
+    hint: "The agent decides what it can, saves the plan and stops. It asks only what needs you",
+  },
   with_user: { label: "Plan with me", hint: "The agent asks its questions and agrees the plan with you" },
 };
 

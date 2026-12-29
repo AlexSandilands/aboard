@@ -126,7 +126,8 @@ export function checkPlanLine(task: CheckFields, depth: PlanDepth = "with_user")
     );
   }
   if (choice === "never") {
-    if (depth === "quick") return "This task never checks with me: no step may wait for me, an open question included.";
+    if (depth === "quick")
+      return "This task never checks with me: no step may wait for me, so ask what is really mine to decide before you save the plan.";
     return "This task never checks with me: settle everything now, as no step may wait for me.";
   }
   return null;

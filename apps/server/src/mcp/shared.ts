@@ -702,7 +702,7 @@ export const planDepthField = z
   .optional()
   .describe(
     "For mode plan, which it implies: with_user (default) asks the user and agrees the plan with them; quick has the " +
-      "agent decide by itself, save the plan and stop, asking nothing. Pass quick only when the user wants that.",
+      "agent decide what it can by itself, save the plan and stop, asking only what is really the user's to decide. Pass quick only when the user wants that.",
   );
 
 /** The mode a call asks for: a depth without a mode asks for a plan, and one with another mode means nothing. */
