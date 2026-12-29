@@ -1238,7 +1238,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         return others > 0 ? [...lines, `${others} other short ${others === 1 ? "job" : "jobs"}`] : lines;
       },
       refusal: () =>
-        host.serverMoves?.leaving() || host.serverMoves?.receiver.waiting()
+        host.serverMoves?.underWay() || host.serverMoves?.leaving() || host.serverMoves?.receiver.waiting()
           ? { why: "The server is moving to or from another host. Finish that first.", passes: false }
           : host.bringing?.underWay()
             ? { why: "Boards are being brought in. Wait until that has finished.", passes: true }

@@ -7,6 +7,7 @@ import {
   SERVER_MOVE_COPY_MS,
   SERVER_MOVE_KEEP_MS,
   SERVER_MOVE_PROTOCOL,
+  ServerMoveImages,
   ServerMoveManifest,
   ServerMoveSecrets,
   type Requester,
@@ -28,7 +29,16 @@ import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { writePrivateJson } from "../privateFile.ts";
 import { publicOrigin } from "../signInConfig.ts";
 import { machinesOf, repointMachines, type Repointed } from "./runners.ts";
-import { assemble, removeIncoming, serverMoveDir, stillMissing, writePart } from "./snapshot.ts";
+import {
+  assemble,
+  imagesMissing,
+  keepOnly,
+  removeIncoming,
+  serverMoveDir,
+  stillMissing,
+  writeImagePart,
+  writePart,
+} from "./snapshot.ts";
 import { checkStaged, prepareStaged, requestSwitch, setupLinkOf, stagedDir, type CopiedCredentials } from "./staged.ts";
 import { createDevicesService } from "../services/access/devices.ts";
 import type { ServerMoveTiming } from "./sender.ts";
@@ -108,6 +118,11 @@ export interface ServerMoveReceiver {
   /** The move `key` opens, when it is the move `id`. */
   opened(id: string, key: string): ServerMoveRecord | null;
   status(move: ServerMoveRecord): ServerMoveReceiverStatus;
+  /** The images that come while the old Cortex's boards still run, and what of them isn't here yet. */
+  images(move: ServerMoveRecord, images: ServerMoveImages): ServerMoveMissing;
+  imagePart(move: ServerMoveRecord, fileIndex: number, index: number, bytes: Uint8Array): void;
+  /** The old Cortex waits for its own work to end before the rest of the copy: what came is kept for it meanwhile. */
+  wait(move: ServerMoveRecord): void;
   expect(move: ServerMoveRecord, manifest: ServerMoveManifest): ServerMoveMissing;
   part(move: ServerMoveRecord, fileIndex: number, index: number, bytes: Uint8Array): void;
   secrets(move: ServerMoveRecord, secrets: ServerMoveSecrets): void;
@@ -313,6 +328,24 @@ export function createServerMoveReceiver({ host, relaunch, timing, log, now }: R
     if (until - Date.parse(dataOf(current).copyUntil) < 60_000) return;
     save(current, { data: { ...dataOf(current), copyUntil: new Date(until).toISOString() } });
   };
+  /** The move as it is now, while it takes the copy in: a call may have waited for its body since its key was checked. */
+  const taking = (move: ServerMoveRecord): ServerMoveRecord => {
+    const current = fresh(move);
+    requireState(current, "allowed");
+    copying(current);
+    return current;
+  };
+  /** The images each move announced, as last read or written: a part names one by its place in the list. */
+  const imagesOf = new Map<string, ServerMoveImages>();
+  const imagesPath = (move: ServerMoveRecord) => join(dir(move), "images.json");
+  const imagesListed = (move: ServerMoveRecord): ServerMoveImages => {
+    const known = imagesOf.get(move.id);
+    if (known) return known;
+    if (!existsSync(imagesPath(move))) throw new AppError("CONFLICT", "The move has no images to copy yet");
+    const list = ServerMoveImages.parse(JSON.parse(readFileSync(imagesPath(move), "utf8")));
+    imagesOf.set(move.id, list);
+    return list;
+  };
   const manifestOf = (move: ServerMoveRecord): ServerMoveManifest => {
     const manifest = dataOf(move).manifest;
     if (!manifest) throw new AppError("CONFLICT", "The move has nothing to copy yet");
@@ -403,6 +436,7 @@ export function createServerMoveReceiver({ host, relaunch, timing, log, now }: R
       protocol: SERVER_MOVE_PROTOCOL,
       serverSchema: SERVER_SCHEMA_VERSION,
       boardSchema: migrationNames().at(-1)!,
+      imagesFirst: true,
     }),
 
     notEmpty,
@@ -520,9 +554,30 @@ export function createServerMoveReceiver({ host, relaunch, timing, log, now }: R
       };
     },
 
+    images(move, images) {
+      taking(move);
+      const list = ServerMoveImages.parse(images);
+      mkdirSync(dir(move), { recursive: true });
+      // Beside the parts, not in the move's row, which each part reads and may write.
+      writePrivateJson(imagesPath(move), list);
+      imagesOf.set(move.id, list);
+      keepCopying(move, COPY_IDLE_MS);
+      return imagesMissing(dir(move), list.files);
+    },
+
+    imagePart(move, fileIndex, index, bytes) {
+      taking(move);
+      writeImagePart(dir(move), imagesListed(move).files, fileIndex, index, bytes);
+      keepCopying(move, COPY_IDLE_MS);
+    },
+
+    wait(move) {
+      taking(move);
+      keepCopying(move, COPY_IDLE_MS);
+    },
+
     expect(move, manifest) {
-      requireState(move, "allowed");
-      copying(move);
+      taking(move);
       const parsed = ServerMoveManifest.parse(manifest);
       if (parsed.serverSchema > SERVER_SCHEMA_VERSION || !migrationNames().includes(parsed.boardSchema)) {
         throw new AppError(
@@ -530,24 +585,21 @@ export function createServerMoveReceiver({ host, relaunch, timing, log, now }: R
           "This Cortex is older than the one that moves, and can't read its data. Update it, then move again.",
         );
       }
-      const before = dataOf(move).manifest;
-      const unchanged = before && JSON.stringify(before.files) === JSON.stringify(parsed.files);
-      if (before && !unchanged) removeIncoming(dir(move));
+      // An image that came ahead and was deleted there since goes, as does anything of an earlier list.
+      keepOnly(dir(move), parsed);
       const next = save(fresh(move), { data: { ...dataOf(fresh(move)), manifest: parsed } });
       keepCopying(next, COPY_IDLE_MS);
       return stillMissing(dir(next), parsed);
     },
 
     part(move, fileIndex, index, bytes) {
-      requireState(move, "allowed");
-      copying(move);
+      taking(move);
       writePart(dir(move), manifestOf(move), fileIndex, index, bytes);
       keepCopying(move, COPY_IDLE_MS);
     },
 
     secrets(move, secrets) {
-      requireState(move, "allowed");
-      copying(move);
+      taking(move);
       mkdirSync(dir(move), { recursive: true });
       writePrivateJson(join(dir(move), "secrets.json"), ServerMoveSecrets.parse(secrets));
       keepCopying(move, COPY_IDLE_MS);
@@ -570,6 +622,7 @@ export function createServerMoveReceiver({ host, relaunch, timing, log, now }: R
         throw error;
       }
       removeIncoming(dir(move));
+      imagesOf.delete(move.id);
       logInfo(log, "server-moves", `built the copy from ${dataOf(move).from} apart, and checked it`);
       // The switch has a window of its own: the owner may still be putting the new address in front of it.
       const built = save(fresh(move), { state: "built" });
@@ -679,6 +732,7 @@ export function createServerMoveReceiver({ host, relaunch, timing, log, now }: R
       if (move.state === "cancelled") return receiver.status(move);
       requireState(move, "allowed", "built");
       rmSync(dir(move), { recursive: true, force: true });
+      imagesOf.delete(move.id);
       logInfo(log, "server-moves", `a move from ${dataOf(move).from} was cancelled: ${why}`);
       return receiver.status(save(move, { state: "cancelled", data: { ...dataOf(move), why } }));
     },

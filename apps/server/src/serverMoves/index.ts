@@ -28,8 +28,10 @@ export interface ServerMoves {
   sender: ServerMoveSender;
   receiver: ServerMoveReceiver;
   setHooks(hooks: Partial<ServerMoveHooks>): void;
+  /** A move away is under way, from its start: the server doesn't update meanwhile, though its boards may still run. */
+  underWay(): boolean;
   /**
-   * The server is moving away, from the copy to the confirm, it moved away within the week, or a move here rolled back
+   * The server is moving away, from its boards going read-only to the confirm, it moved away within the week, or a move here rolled back
    * within the week: machines stay connected to it, its boards read-only, so a move, a Move back or the sweep that tells
    * them where the server is reaches them.
    */
@@ -104,6 +106,7 @@ export function createServerMoves(
     sender,
     receiver,
     setHooks: (next) => void Object.assign(hooks, next),
+    underWay: () => sender.underWay(),
     leaving: () => sender.leaving() || sender.sendingOn() || receiver.sendingBack() !== null,
     devicesRefusal(change = "other") {
       const going = sender.goingTo();

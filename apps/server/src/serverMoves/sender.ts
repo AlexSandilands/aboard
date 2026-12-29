@@ -8,8 +8,10 @@ import {
   SERVER_MOVE_ARRIVE_MS,
   SERVER_MOVE_BACK_PATH,
   SERVER_MOVE_HELLO_PATH,
+  SERVER_MOVE_HOLD_MS,
   SERVER_MOVE_KEEP_MS,
   SERVER_MOVE_KEY_PATH,
+  SERVER_MOVE_PART_BYTES,
   ServerMoveHello,
   ServerMoveHostInfo,
   ServerMoveKey,
@@ -19,9 +21,11 @@ import {
   type BoardMoveRefusal,
   type CurrentServerMove,
   type ServerMoveHostRequest,
+  type ServerMoveImages,
   type ServerMoveManifest,
   type ServerMoveMachine,
   type ServerMovePreview,
+  type ServerMoveProgress,
   type ServerMoveSecrets,
   type ServerMoveSignIn,
   type ServerMoveStage,
@@ -39,13 +43,23 @@ import { SERVER_SCHEMA_VERSION } from "../db/serverDatabase.ts";
 import { AppError } from "../errors.ts";
 import type { SecretsService } from "../services/access/secrets.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
-import { moveRefusals } from "./checks.ts";
+import { sendAtOnce, type AtOnce } from "./atOnce.ts";
+import { moveRefusals, refusalText } from "./checks.ts";
 import { publicOrigin } from "../signInConfig.ts";
 import { RETURN_KEY_SECRET, keyHashOf, moveOrigin, newServerMoveId } from "./receiver.ts";
-import { receiverDataOf, senderDataOf, type SenderData } from "./journal.ts";
+import { isLocked, receiverDataOf, senderDataOf, type SenderData } from "./journal.ts";
 import { deviceOfMachine, machinesOf, repointMachines, requestMachine } from "./runners.ts";
 import { Unreachable, createNewCortexCalls, forgotMove, viaRunner } from "./senderCalls.ts";
-import { makeSnapshot, readPart, serverMoveDir, sourceOf, type SnapshotBoard } from "./snapshot.ts";
+import {
+  listImages,
+  makeSnapshot,
+  partLength,
+  readPart,
+  serverMoveDir,
+  sourceOf,
+  type Content,
+  type SnapshotBoard,
+} from "./snapshot.ts";
 
 // The old Cortex's side of a server move (ADR 0043, docs/features/server-moves.md). It makes every call: to a Cortex
 // the owner installed, at its address, or to the one a joined machine's runner starts for the move, over that runner's
@@ -58,6 +72,16 @@ class Aborted extends Error {
   }
 }
 
+/** Something started here as the boards were about to go off: none did, and the move goes on hold. */
+class Held extends Error {
+  constructor(readonly refusals: BoardMoveRefusal[]) {
+    super(refusalText(refusals));
+  }
+}
+
+/** A board was made while the others waited to go off: it goes with them. */
+class MoreBoards extends Error {}
+
 /** A project's or tasks' move between boards under way: it would be stopped half done. */
 const MOVING = "A project or tasks are being moved to another board. Wait for that move to end, then move the server.";
 /** A bring or import under way: the copy would miss its boards, and an undo here would leave them there. */
@@ -66,6 +90,10 @@ const ALLOW_MS = 10 * 60_000;
 /** Where a move ends: nothing is sent to the new Cortex with its key after these. */
 const ENDED = new Set<ServerMoveStage>(["failed", "cancelled", "rolled-back", "done"]);
 const TRIES = 3;
+/** While people and agents work here: no more on its way than one part takes, so a machine's calls don't wait behind it. */
+const IMAGES_AT_ONCE: AtOnce = { parts: 8, bytes: SERVER_MOVE_PART_BYTES };
+/** Once the boards are read-only: the line is the move's. */
+const REST_AT_ONCE: AtOnce = { parts: 8, bytes: 4 * SERVER_MOVE_PART_BYTES };
 const RETRY_MS = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000];
 /** How often the new Cortex is asked how the runners and the owner's sign-in are doing, while the owner checks. */
 const VERIFY_EVERY_MS = 5_000;
@@ -81,10 +109,14 @@ export interface ServerMoveSender {
   /** The new Cortex's answer, as the owner's browser brings it back. Starts the move on a yes. */
   allowed(answer: { state?: string; code?: string; error?: string }): Promise<ServerMoveView | null>;
   current(): CurrentServerMove;
-  /** A move away is under way, before the owner finishes or rolls it back. */
+  /** A move away is under way, before the owner finishes or rolls it back. Its images may still go, with the boards open. */
+  underWay(): boolean;
+  /** A move away has every board here archived, before the owner finishes or rolls it back. */
   leaving(): boolean;
-  /** Where the server is moving to, or moved to within the week while every board here is archived; null otherwise. */
-  /** Where the server is moving or moved; `rollingBack` while the owner has asked for it back here. */
+  /**
+   * Where the server is moving to once its boards are archived for it, or moved to within the week while they all are;
+   * null otherwise. `rollingBack` while the owner has asked for it back here.
+   */
   goingTo(): { address: string; done: boolean; rollingBack: boolean } | null;
   /** A revoke here while rolling back: kept on the move (`SenderData.revokedHere`). */
   revokedHere(): void;
@@ -144,6 +176,10 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
   const driving = new Map<string, Promise<void>>();
   const timers = new Map<string, NodeJS.Timeout>();
   const attempts = new Map<string, number>();
+  /** What of a move's files is on its way now, which a cancel stops at once. */
+  const sending = new Map<string, AbortController>();
+  /** How far the part under way is. Not kept: after a restart the new Cortex says again what it misses. */
+  const progressOf = new Map<string, ServerMoveProgress>();
   /** Moves the owner is taking back: no attempt starts on them meanwhile, or it could confirm the new host. */
   const takingBack = new Set<string>();
   let verifyTimer: NodeJS.Timeout | null = null;
@@ -181,7 +217,8 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       targetKind: data.targetKind,
       address: data.address,
       stage: data.stage,
-      progress: data.progress,
+      progress: progressOf.get(move.id) ?? null,
+      readOnly: isLocked(data),
       error: data.error,
       refusals: data.refusals,
       signIn: data.signIn?.kind ?? null,
@@ -206,24 +243,31 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
 
   /** What stands in the way of the server leaving now: work on any board, here or on a machine, a project's move. */
   function refusals(): BoardMoveRefusal[] {
+    // The boards go together, so what stands in the way of several is said once, with each board's name on its items.
     const found: BoardMoveRefusal[] = [];
     for (const { id, name, archived } of host.readable()) {
       const ctx = archived ? null : host.moving.contextOf(id);
       if (!ctx) continue;
       for (const refusal of moveRefusals(ctx)) {
-        found.push({ ...refusal, items: refusal.items.map((item) => `${name}: ${item}`) });
+        const items = refusal.items.map((item) => `${name}: ${item}`);
+        const same = found.find(({ message }) => message === refusal.message);
+        if (same) same.items.push(...items);
+        else found.push({ ...refusal, items });
       }
     }
-    if (store.projectMoves.open().length > 0) {
-      found.push({
-        kind: "running",
-        message: MOVING,
-        items: [],
-      });
-    }
+    return [...found, ...moveUnderWay()];
+  }
+
+  /** A project's or tasks' move between boards, or boards being brought in, under way. */
+  function moveUnderWay(): BoardMoveRefusal[] {
+    const found: BoardMoveRefusal[] = [];
+    if (store.projectMoves.open().length > 0) found.push({ kind: "running", message: MOVING, items: [] });
     if (host.bringing?.underWay()) found.push({ kind: "running", message: BRINGING, items: [] });
     return found;
   }
+
+  const refused = (found: BoardMoveRefusal[]) =>
+    new AppError("CONFLICT", found.map((r) => `${r.message} ${r.items.join("; ")}`).join(" "), { refusals: found });
 
   const underway = (): ServerMoveRecord | undefined =>
     store.serverMoves.all("from").find((m) => {
@@ -232,17 +276,23 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       return stage !== "allowing" || Date.parse(m.createdAt) + ALLOW_MS > now().getTime();
     });
 
+  /** The move under way once it archives the boards: what changes here from then on wouldn't reach the new host. */
+  const goingAway = (): ServerMoveRecord | null => {
+    const move = underway();
+    return move && (isLocked(dataOf(move)) || dataOf(move).stage === "archiving") ? move : null;
+  };
+
   // --- Driving it ---
 
   function fail(id: string, error: string, found: BoardMoveRefusal[] = []): void {
-    save(id, { stage: "failed", error, refusals: found, progress: null, secret: undefined, state: undefined });
+    save(id, { stage: "failed", error, refusals: found, secret: undefined, state: undefined });
     log.warn(`[server-moves] the move failed: ${error}`);
   }
 
   /** Turns back on every board this move archived. */
   async function turnBackOn(id: string): Promise<void> {
     for (const boardId of dataOf(recordOf(id)).archived ?? []) await host.moving.stay(boardId);
-    save(id, { archived: [] });
+    save(id, { archived: [], locked: false });
   }
 
   /** Ends a move before the switch: the new Cortex drops the copy, the boards here run again. */
@@ -250,7 +300,15 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     const move = recordOf(id);
     const data = dataOf(move);
     if (data.remoteId || data.targetKind === "machine") {
-      await json(move, "POST", remotePath(move, "/cancel"), { json: { why } }).catch(() => undefined);
+      const cancelThere = () => json(move, "POST", remotePath(move, "/cancel"), { json: { why } });
+      await cancelThere()
+        .catch(async (error: unknown) => {
+          // Its runner started again meanwhile, without the new Cortex: what came there goes only once that runs.
+          if (!(error instanceof Unreachable) || !data.remoteId || data.targetKind !== "machine") throw error;
+          await startOnMachine(id);
+          await cancelThere();
+        })
+        .catch(() => undefined);
     }
     if (data.targetKind === "machine" && data.machineId) {
       await requestMachine(host, machineOf(data.machineId), FLEET_SERVER_MOVE_PATH, { method: "DELETE" }).catch(
@@ -259,8 +317,8 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     }
     await turnBackOn(id);
     rmSync(serverMoveDir(config.homeDir, id), { recursive: true, force: true });
-    if (stage === "cancelled") save(id, { stage, error: null, progress: null });
-    else fail(id, `${why}. The server runs here again, as it was.`);
+    if (stage === "cancelled") save(id, { stage, error: null, refusals: [] });
+    else fail(id, `${why}. ${isLocked(data) ? "The server runs here again, as it was." : "Nothing changed here."}`);
   }
 
   function stopIfAborting(id: string): void {
@@ -278,7 +336,8 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     if (why) throw new AppError("CONFLICT", why);
     const kept = providerSecrets.get(id);
     const signIn = { ...data.signIn!, ...kept };
-    if ((signIn.kind === "oidc" && !signIn.oidc) || (signIn.kind === "workos" && !signIn.workos)) {
+    // Once it started there, the machine keeps them for this move and starts it again without.
+    if (!data.remoteId && ((signIn.kind === "oidc" && !signIn.oidc) || (signIn.kind === "workos" && !signIn.workos))) {
       throw new AppError(
         "CONFLICT",
         `This server started again before ${machine.name} started its Cortex, and the sign-in's secret is kept only until then. Start the move again`,
@@ -331,29 +390,109 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     }
     const manifest = data.manifest!;
     const missing = ServerMoveMissing.parse(await json(move, "POST", remotePath(move, "/files"), { json: manifest }));
-    const total = manifest.files.length;
-    let done = total - missing.files.length;
-    save(id, { progress: { done, total } });
-    for (const [fileIndex, parts] of missing.files) {
+    const files = missing.files.map(([fileIndex, parts]): Outgoing => {
       const file = manifest.files[fileIndex]!;
       const source = sourceOf(config.homeDir, out, file);
-      for (const index of parts) {
-        stopIfAborting(id);
-        await sendPart(recordOf(id), fileIndex, index, readPart(source, file, index));
-      }
-      done += 1;
-      save(id, { progress: { done, total } });
-    }
+      return { file, parts, path: `/files/${fileIndex}`, read: (index) => readPart(source, file, index) };
+    });
+    // Only what is still missing, which is what the boards are read-only for.
+    const total = files.reduce((sum, { file, parts }) => sum + bytesOf(file, parts), 0);
+    await sendFiles(id, files, REST_AT_ONCE, { done: 0, total: files.length, bytes: 0, totalBytes: total });
     await json(recordOf(id), "PUT", remotePath(move, "/secrets"), { json: secretsOf() });
   }
 
-  async function sendPart(move: ServerMoveRecord, fileIndex: number, index: number, bytes: Buffer): Promise<void> {
+  /**
+   * The images as they are now, sent while the boards still run. A head start only: the list made once the boards are
+   * archived is the one that counts, so one that changes or goes meanwhile is left to that.
+   */
+  async function sendImages(id: string): Promise<void> {
+    const images = await listImages(store.boards.all().map((record) => ({ folder: boardFolder(config, record) })));
+    stopIfAborting(id);
+    const move = recordOf(id);
+    const list: ServerMoveImages = {
+      files: images.map(({ bytes, sha256, parts }) => ({ bytes, sha256, parts })),
+    };
+    const missing = ServerMoveMissing.parse(await json(move, "POST", remotePath(move, "/images"), { json: list }));
+    const files = missing.files.map(([fileIndex, parts]): Outgoing => {
+      const file = images[fileIndex]!;
+      const read = (index: number) => {
+        try {
+          return readPart(file.source, file, index);
+        } catch {
+          return null;
+        }
+      };
+      return { file, parts, path: `/images/${fileIndex}`, read };
+    });
+    const all = images.reduce((sum, file) => sum + file.bytes, 0);
+    const left = files.reduce((sum, { file, parts }) => sum + bytesOf(file, parts), 0);
+    await sendFiles(id, files, IMAGES_AT_ONCE, {
+      done: images.length - files.length,
+      total: images.length,
+      bytes: all - left,
+      totalBytes: all,
+    });
+  }
+
+  /** What is missing of one file: `read` gives a part, or null for one that isn't there to send any more. */
+  interface Outgoing {
+    file: Content;
+    parts: readonly number[];
+    path: string;
+    read: (index: number) => Buffer<ArrayBuffer> | null;
+  }
+  const bytesOf = (file: Content, parts: readonly number[]) =>
+    parts.reduce((sum, index) => sum + partLength(file, index), 0);
+
+  /** Sends what is missing of `files`, several parts at once, counting on from `progress`. A cancel ends it at once. */
+  async function sendFiles(
+    id: string,
+    files: readonly Outgoing[],
+    limits: AtOnce,
+    progress: ServerMoveProgress,
+  ): Promise<void> {
+    const stop = new AbortController();
+    sending.set(id, stop);
+    progressOf.set(id, progress);
+    try {
+      stopIfAborting(id);
+      const move = recordOf(id);
+      const parts = files.flatMap((outgoing) => {
+        const left = { parts: outgoing.parts.length };
+        return outgoing.parts.map((index) => ({ outgoing, index, left, bytes: partLength(outgoing.file, index) }));
+      });
+      await sendAtOnce(
+        parts,
+        async ({ outgoing, index, left, bytes }) => {
+          const part = outgoing.read(index);
+          if (part) await sendPart(move, `${outgoing.path}/${index}`, part, stop.signal);
+          left.parts -= 1;
+          progress.bytes += bytes;
+          if (left.parts === 0) progress.done += 1;
+        },
+        limits,
+        stop.signal,
+      );
+    } finally {
+      // After a failure, what is still on its way is of no use.
+      stop.abort();
+      if (sending.get(id) === stop) sending.delete(id);
+      progressOf.delete(id);
+    }
+  }
+
+  async function sendPart(
+    move: ServerMoveRecord,
+    path: string,
+    bytes: Buffer<ArrayBuffer>,
+    signal: AbortSignal,
+  ): Promise<void> {
     for (let tries = 1; ; tries++) {
       try {
-        await json(move, "PUT", remotePath(move, `/files/${fileIndex}/${index}`), { bytes });
+        await json(move, "PUT", remotePath(move, path), { bytes, signal });
         return;
       } catch (error) {
-        if (!(error instanceof Unreachable) || tries >= TRIES) throw error;
+        if (!(error instanceof Unreachable) || tries >= TRIES || signal.aborted) throw error;
       }
     }
   }
@@ -409,6 +548,8 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     if (isServerMoveOver(data.stage) || data.stage === "allowing" || data.stage === "verifying") return;
     if (data.aborting && !data.commitSent) return abort(id, data.aborting, "cancelled");
     if (data.stage === "rolling-back") return rollBack(id);
+    // Until the owner tries again (`retry`), cancels, or it has waited too long (`sweep`).
+    if (data.stage === "on-hold") return;
     try {
       if (!data.commitSent) {
         if (data.targetKind === "machine" && !data.remoteId) {
@@ -418,24 +559,34 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
           data = dataOf(move);
         }
         save(id, { stage: "checking" });
-        await hello(recordOf(id));
-        if (!data.archived?.length) {
-          const found = refusals();
-          if (found.length > 0) {
-            await abort(id, "Something is at work here", "failed");
-            save(id, { refusals: found, error: "The server can't move now. Nothing changed." });
-            return;
-          }
-          save(id, { stage: "archiving" });
-          await archiveAll(id);
-        }
+        const { imagesFirst } = await reach(id);
         const status = await receiverStatus(recordOf(id));
         if (status.state === "cancelled") throw new AppError("CONFLICT", `The new Cortex cancelled it: ${status.why}`);
+        if (!isLocked(dataOf(recordOf(id)))) {
+          if (imagesFirst) {
+            stopIfAborting(id);
+            save(id, { stage: "images" });
+            await sendImages(id);
+          }
+          stopIfAborting(id);
+          try {
+            const found = refusals();
+            if (found.length > 0) throw new Held(found);
+            await archiveAll(id);
+          } catch (error) {
+            if (!(error instanceof Held)) throw error;
+            stopIfAborting(id);
+            if (imagesFirst) return hold(id, error.refusals);
+            await abort(id, "Something is at work here", "failed");
+            save(id, { refusals: error.refusals, error: "The server can't move now. Nothing changed." });
+            return;
+          }
+        }
         if (status.state === "allowed") {
           save(id, { stage: "copying" });
           await sendCopy(id);
           stopIfAborting(id);
-          save(id, { stage: "building", progress: null });
+          save(id, { stage: "building" });
           await json(recordOf(id), "POST", remotePath(move, "/build"), { json: {} });
         }
         stopIfAborting(id);
@@ -453,26 +604,77 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     await arrive(id);
   }
 
+  /** Every board at once, or none: work that started since the checks (`Held`) keeps them all open. */
   async function archiveAll(id: string): Promise<void> {
-    const running = store.boards.all().filter((b) => b.archivedAt === null);
-    // Kept before each goes off, so a stop in between still turns it back on.
-    save(id, { archived: running.map((b) => b.id) });
-    const to = dataOf(recordOf(id)).address ?? dataOf(recordOf(id)).to;
-    const done: string[] = [];
-    try {
-      for (const board of running) {
-        // One may have started since the checks: it would be stopped half done, as its boards go read-only.
-        if (store.projectMoves.open().length > 0) {
-          throw new AppError("CONFLICT", MOVING);
-        }
-        if (host.bringing?.underWay()) throw new AppError("CONFLICT", BRINGING);
-        await host.moving.leave(board.id, { to });
-        done.push(board.id);
+    // From here no board is made, turned on or changed as a device: `leaving`.
+    const before = save(id, { stage: "archiving" });
+    const to = dataOf(before).address ?? dataOf(before).to;
+    for (;;) {
+      const running = store.boards.all().filter((b) => b.archivedAt === null);
+      const archived = running.map((b) => b.id);
+      try {
+        await host.moving.leaveAll(archived, { to }, () => {
+          // One may have started since the checks: it would be stopped half done, as its boards go read-only.
+          const moves = moveUnderWay();
+          if (moves.length > 0) throw new Held(moves);
+          // One that was being made as this waited its turn.
+          if (store.boards.all().some((b) => b.archivedAt === null)) throw new MoreBoards();
+          const move = recordOf(id);
+          const data = { ...dataOf(move), archived, locked: true } satisfies SenderData;
+          store.serverMoves.put({ ...move, data });
+        });
+        return;
+      } catch (error) {
+        if (error instanceof MoreBoards) continue;
+        if (!(error instanceof AppError) || !(error.details as { refusals?: unknown } | undefined)?.refusals)
+          throw error;
+        // As the first check says it, with each board's name.
+        throw new Held(refusals());
       }
-    } catch (error) {
-      save(id, { archived: done });
-      throw error;
     }
+  }
+
+  /** Everything was sent that can be while the boards run, and something at work here keeps them from going off. */
+  function hold(id: string, found: BoardMoveRefusal[]): void {
+    save(id, { stage: "on-hold", refusals: found, error: null, heldAt: now().toISOString() });
+    logInfo(log, "server-moves", `the move is on hold: ${refusalText(found)}`);
+  }
+
+  /**
+   * The new Cortex's hello. On a machine whose runner started again before the switch, it isn't running any more: it is
+   * started again on what came so far.
+   */
+  async function reach(id: string): Promise<ServerMoveHello> {
+    try {
+      return await hello(recordOf(id));
+    } catch (error) {
+      if (!(error instanceof Unreachable) || dataOf(recordOf(id)).targetKind !== "machine") throw error;
+      await startOnMachine(id);
+      return hello(recordOf(id));
+    }
+  }
+
+  /** Keeps what a move on hold sent on the new Cortex, or ends the move when that let go of it, or after a day. */
+  async function keepHeld(id: string): Promise<void> {
+    const { heldAt } = dataOf(recordOf(id));
+    let why: string | null = null;
+    if (Date.parse(heldAt!) + SERVER_MOVE_HOLD_MS <= now().getTime()) {
+      why = "Something was still at work here after a day on hold";
+    } else {
+      try {
+        await reach(id);
+        await json(recordOf(id), "POST", remotePath(recordOf(id), "/wait"), { json: {} });
+      } catch (error) {
+        // Asked again at the next sweep.
+        if (error instanceof Unreachable) return;
+        why = messageOf(error);
+      }
+    }
+    // The owner tried again or cancelled meanwhile: that goes on.
+    if (why === null || closed || driving.has(id) || dataOf(recordOf(id)).stage !== "on-hold") return;
+    const run = abort(id, why, "failed").finally(() => driving.delete(id));
+    driving.set(id, run);
+    await run;
   }
 
   /** After the commit: waits for the new Cortex to run on the copy, then confirms it and re-points the machines. */
@@ -546,7 +748,6 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       runners: moved.map((m) => ({ ...m, connected: false })),
       // A machine that didn't take the new address joins it as any machine does.
       connectCommand: moved.some((m) => m.state !== "moved") ? connectCommandFor(address) : null,
-      progress: null,
     });
     await verify(id);
   }
@@ -815,12 +1016,6 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
 
   async function beginOnce(target: ServerMoveTarget, own: string, replace: string | null): Promise<StartedServerMove> {
     startBlock(replace);
-    const found = refusals();
-    if (found.length > 0) {
-      throw new AppError("CONFLICT", found.map((r) => `${r.message} ${r.items.join("; ")}`).join(" "), {
-        refusals: found,
-      });
-    }
     const id = newServerMoveId();
     const at = now().toISOString();
     const base: SenderData = {
@@ -830,7 +1025,6 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       address: null,
       error: null,
       refusals: [],
-      progress: null,
       runners: [],
       ownerSignedIn: false,
     };
@@ -873,6 +1067,9 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         );
       }
       checkHello(parsed.data);
+      // One that takes the images first waits for the work here to end once they are there; one from before can't.
+      const found = parsed.data.imagesFirst ? [] : refusals();
+      if (found.length > 0) throw refused(found);
       const secret = randomBytes(32).toString("base64url");
       const state = randomBytes(32).toString("base64url");
       data = { ...base, stage: "allowing", to: address, address, secret, state };
@@ -1045,10 +1242,12 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
       };
     },
 
-    leaving() {
+    underWay() {
       const move = underway();
       return Boolean(move && dataOf(move).stage !== "allowing");
     },
+
+    leaving: () => goingAway() !== null,
 
     revokedHere() {
       const move = underway();
@@ -1056,8 +1255,8 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     },
 
     goingTo() {
-      const move = underway();
-      if (move && dataOf(move).stage !== "allowing") {
+      const move = goingAway();
+      if (move) {
         const data = dataOf(move);
         return { address: data.address ?? data.to, done: false, rollingBack: data.stage === "rolling-back" };
       }
@@ -1068,7 +1267,11 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
     retry(id) {
       const move = recordOf(id);
       const stage = dataOf(move).stage;
-      if (stage !== "waiting" && stage !== "rolling-back") return viewOf(move);
+      if (stage === "on-hold") {
+        // Being ended after its day, or as the new Cortex let go of it.
+        if (driving.has(id)) return viewOf(move);
+        save(id, { stage: "checking", refusals: [], error: null });
+      } else if (stage !== "waiting" && stage !== "rolling-back") return viewOf(move);
       attempts.delete(id);
       void drive(id);
       return viewOf(recordOf(id));
@@ -1083,7 +1286,9 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         save(id, { stage: "cancelled", secret: undefined, state: undefined });
         return viewOf(recordOf(id));
       }
-      save(id, { aborting: "You cancelled the move" });
+      const why = "You cancelled the move";
+      save(id, { aborting: why });
+      sending.get(id)?.abort(new Aborted(why));
       if (!driving.has(id)) await drive(id);
       else await driving.get(id);
       return viewOf(recordOf(id));
@@ -1154,7 +1359,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
         const stage = dataOf(move).stage;
         // A move that ended keeps no copy to send: one a stop left behind goes now, or at a sweep.
         if (isServerMoveOver(stage)) dropCopy(move.id);
-        if (isServerMoveOver(stage) || stage === "allowing" || stage === "verifying") continue;
+        if (isServerMoveOver(stage) || ["allowing", "verifying", "on-hold"].includes(stage)) continue;
         void drive(move.id);
       }
     },
@@ -1163,6 +1368,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
 
     async sweep() {
       for (const move of store.serverMoves.all("from")) if (isServerMoveOver(dataOf(move).stage)) dropCopy(move.id);
+      for (const move of store.serverMoves.all("from")) if (dataOf(move).stage === "on-hold") await keepHeld(move.id);
       const done = movedAway();
       if (!done) return;
       const data = dataOf(done);
@@ -1181,6 +1387,7 @@ export function createServerMoveSender(deps: SenderDeps): ServerMoveSender {
 
     close() {
       closed = true;
+      for (const stop of sending.values()) stop.abort(new Unreachable("This server is stopping"));
       for (const timer of timers.values()) clearTimeout(timer);
       if (verifyTimer) clearTimeout(verifyTimer);
     },

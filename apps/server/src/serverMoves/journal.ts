@@ -47,8 +47,11 @@ export interface SenderData {
   refusals: BoardMoveRefusal[];
   /** The boards this move archived, which it turns back on if it doesn't go ahead. */
   archived?: string[];
+  /** Every board here is archived for the move. Unset on moves from before the images went first: see `isLocked`. */
+  locked?: boolean;
+  /** Since when it is on hold, waiting for the work here to end. */
+  heldAt?: string;
   manifest?: ServerMoveManifest;
-  progress: { done: number; total: number } | null;
   /** Commit was asked for: the new Cortex may run on the copy from then on. */
   commitSent?: boolean;
   switchedAt?: string;
@@ -95,6 +98,9 @@ export interface ReceiverData {
 
 /** The old Cortex's record of a move it sent. */
 export const senderDataOf = (move: ServerMoveRecord): SenderData => move.data as unknown as SenderData;
+
+/** Whether the boards here are archived for the move: nothing changes here any more that the copy would miss. */
+export const isLocked = (data: SenderData): boolean => data.locked ?? Boolean(data.archived?.length || data.commitSent);
 
 /** The new Cortex's record of a move it took in. */
 export const receiverDataOf = (move: ServerMoveRecord): ReceiverData => move.data as unknown as ReceiverData;

@@ -69,7 +69,7 @@ function MoveUnderWay({
 }) {
   const { title, line } = moveHeadline(move);
   const fraction = moveFraction(move);
-  const check = move.stage === "verifying";
+  const asks = move.stage === "verifying" ? "Check and finish…" : move.stage === "on-hold" ? "See why…" : null;
   return (
     // The way back from allowing it on the new host links to `server.moves`.
     <div id="server.moves" className="scroll-mt-4">
@@ -80,8 +80,8 @@ function MoveUnderWay({
         title={title}
         line={line}
         action={
-          <Button size="sm" variant={check ? "default" : "outline"} onClick={() => onOpen(true)}>
-            {check ? "Check and finish…" : "Show…"}
+          <Button size="sm" variant={asks ? "default" : "outline"} onClick={() => onOpen(true)}>
+            {asks ?? "Show…"}
           </Button>
         }
       >
@@ -174,10 +174,12 @@ function MoveWindow({
     <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogPopup className="max-w-lg">
         <DialogHeader>
-          <DialogTitle className="[overflow-wrap:anywhere]">{moveHeadline(move).title}</DialogTitle>
+          <DialogTitle className="pr-6">{moveHeadline(move).title}</DialogTitle>
           <DialogDescription>
             <span role="status" className="flex items-center gap-1.5">
-              {busy && move.stage !== "waiting" ? <Spinner className="size-3 shrink-0" /> : null}
+              {busy && move.stage !== "waiting" && move.stage !== "on-hold" ? (
+                <Spinner className="size-3 shrink-0" />
+              ) : null}
               {moveHeadline(move).line}
             </span>
           </DialogDescription>
@@ -190,7 +192,12 @@ function MoveWindow({
               {move.stage === "failed" ? <p className="text-xs">Fix what it says and move it again.</p> : null}
             </Callout>
           ) : null}
-          <Refusals refusals={move.refusals} />
+          <Refusals refusals={move.refusals} tone={move.stage === "on-hold" ? "warning" : "error"} />
+          {move.stage === "on-hold" ? (
+            <Hint>
+              Once it has ended, try again: only what is new since is copied. The new host keeps the images for a day.
+            </Hint>
+          ) : null}
           {move.stage === "allowing" ? (
             <Hint>
               Say yes on the new Cortex, signed in as its owner, within ten minutes. Your browser comes back here and
@@ -284,8 +291,13 @@ function MoveWindow({
             </Button>
           ) : null}
           {can.retry ? (
-            <Button size="sm" variant="outline" busy={retry.isPending} onClick={() => retry.mutate(move.id)}>
-              Try again now
+            <Button
+              size="sm"
+              variant={move.stage === "on-hold" ? "default" : "outline"}
+              busy={retry.isPending}
+              onClick={() => retry.mutate(move.id)}
+            >
+              {move.stage === "on-hold" ? "Try again" : "Try again now"}
             </Button>
           ) : null}
           {can.cancel ? (
@@ -369,7 +381,7 @@ function Arrived({ arrived, onStarted }: { arrived: ArrivedServerView; onStarted
         <Dialog open onOpenChange={(next) => !next && !start.isPending && setAsking(false)}>
           <DialogPopup className="max-w-md">
             <DialogHeader>
-              <DialogTitle className="[overflow-wrap:anywhere]">Move back to {from}?</DialogTitle>
+              <DialogTitle className="pr-6">Move back to {from}?</DialogTitle>
               <DialogDescription>
                 The server, with everything that changed here since, is copied back over the copy it left there. This
                 host is archived and stays a week, like the first move.

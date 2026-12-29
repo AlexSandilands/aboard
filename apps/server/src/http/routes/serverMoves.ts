@@ -12,6 +12,7 @@ import {
   ServerMoveAllowRequest,
   ServerMoveBackRequest,
   ServerMoveConfirm,
+  ServerMoveImages,
   ServerMoveManifest,
   ServerMoveSecrets,
   StartServerMoveInput,
@@ -290,6 +291,27 @@ function registerNewSide(
       const file = Number(c.req.param("file"));
       const part = Number(c.req.param("part"));
       receiver().part(moveOf(c), file, part, new Uint8Array(await c.req.arrayBuffer()));
+      return noContent(c);
+    }),
+  );
+  // The images, while the old Cortex's boards still run.
+  app.post(
+    `${SERVER_MOVES_PATH}/:id/images`,
+    handle(async (c) => c.json(receiver().images(moveOf(c), await parseBody(c, ServerMoveImages)))),
+  );
+  app.put(
+    `${SERVER_MOVES_PATH}/:id/images/:file/:part`,
+    limit(SERVER_MOVE_PART_BYTES + 1024),
+    handle(async (c) => {
+      const bytes = new Uint8Array(await c.req.arrayBuffer());
+      receiver().imagePart(moveOf(c), Number(c.req.param("file")), Number(c.req.param("part")), bytes);
+      return noContent(c);
+    }),
+  );
+  app.post(
+    `${SERVER_MOVES_PATH}/:id/wait`,
+    handle((c) => {
+      receiver().wait(moveOf(c));
       return noContent(c);
     }),
   );

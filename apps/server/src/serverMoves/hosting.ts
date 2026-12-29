@@ -12,6 +12,7 @@ import {
   SERVER_MOVE_KEY_HEADER,
   type ServerMoveHostInfo,
   type ServerMoveHostRequest,
+  type ServerMoveSignIn,
 } from "@repo/contracts";
 import type { BoardHost } from "../boards/host.ts";
 import type { BoardFetch } from "../boards/host.ts";
@@ -157,6 +158,15 @@ function movedAway(
   }
 }
 
+/**
+ * A move's sign-in with the provider's secrets this machine kept of it: the old Cortex sends them once, and starts the
+ * new one again without them when this runner was started again before the switch.
+ */
+const withKeptSecrets = (signIn: ServerMoveSignIn, kept: StoredSignIn | null): ServerMoveSignIn =>
+  kept?.kind === signIn.kind && kept.publicUrl === signIn.publicUrl
+    ? { ...signIn, oidc: signIn.oidc ?? kept.oidc, workos: signIn.workos ?? kept.workos }
+    : signIn;
+
 export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
   const { log } = deps;
   /** `before`: the sign-in the data here had before the move, put back if it ends before the switch. */
@@ -188,7 +198,7 @@ export function createServerMoveHosting(deps: HostingDeps): ServerMoveHosting {
     // has it. Without a file it was the service's own, `local`, which the request names with the secret to keep.
     if (!(request.backFrom && kept)) {
       const cookieSecret = kept?.cookieSecret ?? randomBytes(32).toString("base64url");
-      writeSignInFile(deps.runnerHome, { ...request.signIn, cookieSecret });
+      writeSignInFile(deps.runnerHome, { ...withKeptSecrets(request.signIn, kept), cookieSecret });
     }
     let server: RunningServer | null = null;
     try {

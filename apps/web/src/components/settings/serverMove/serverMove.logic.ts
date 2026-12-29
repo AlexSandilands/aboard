@@ -1,5 +1,6 @@
 import {
   DEFAULT_CORTEX_PORT,
+  formatBytes,
   isServerMoveOver,
   type ServerMoveHostInfo,
   type ServerMoveMachine,
@@ -161,7 +162,7 @@ export function machineChoices(preview: Pick<ServerMovePreview, "machines">): Se
   return [...preview.machines].sort((a, b) => Number(a.why !== null) - Number(b.why !== null));
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
 
 /** "2 boards, 140 tasks, 3 devices, 1 machine, 12 images". */
 export function serverCounts({ counts }: Pick<ServerMovePreview, "counts">): string {
@@ -185,15 +186,25 @@ const UNDER_WAY: Partial<Record<ServerMoveStage, string>> = {
   "rolling-back": "Rolling back to this server",
 };
 
+type Standing = Pick<ServerMoveView, "stage" | "progress" | "readOnly" | "to">;
+
+/** ", 120 of 2,343 (12.0 MB of 257.0 MB)", or nothing before the first count. */
+const copied = ({ progress }: Pick<ServerMoveView, "progress">): string =>
+  progress && progress.total > 0
+    ? `, ${progress.done.toLocaleString("en")} of ${progress.total.toLocaleString("en")} (${formatBytes(progress.bytes)} of ${formatBytes(progress.totalBytes)})`
+    : "";
+
 /** One line for where a move stands. */
-export function stageLine(move: Pick<ServerMoveView, "stage" | "progress" | "to">): string {
+export function stageLine(move: Standing): string {
   switch (move.stage) {
     case "allowing":
       return `Waiting for you to allow it on ${move.to}`;
+    case "images":
+      return `Copying images${copied(move)}`;
+    case "on-hold":
+      return "The images are copied, and something is at work here. Your boards stay open until you try again";
     case "copying":
-      return move.progress && move.progress.total > 0
-        ? `Copying, ${move.progress.done} of ${plural(move.progress.total, "part")}`
-        : "Copying";
+      return `Copying the databases and what is new${copied(move)}`;
     case "verifying":
       return "Moved: check it works there, then finish or roll back";
     case "waiting":
@@ -211,17 +222,17 @@ export function stageLine(move: Pick<ServerMoveView, "stage" | "progress" | "to"
   }
 }
 
-/** The stages in which every board here is archived for the move. */
-const READ_ONLY: ReadonlySet<ServerMoveStage> = new Set([
-  "archiving",
-  "copying",
-  "building",
-  "switching",
-  "confirming",
-]);
+/** What the owner can do here meanwhile, after where the move stands. */
+function meanwhile({ stage, readOnly }: Pick<ServerMoveView, "stage" | "readOnly">): string {
+  if (stage === "allowing" || stage === "on-hold") return "";
+  if (!readOnly) return " You can keep working.";
+  return stage === "copying"
+    ? " Boards are read-only while the rest is copied."
+    : " Your boards are read-only until it's done.";
+}
 
 /** The Cortex page's line about a move: what it is, and where it stands. */
-export function moveHeadline(move: Pick<ServerMoveView, "stage" | "progress" | "to">): { title: string; line: string } {
+export function moveHeadline(move: Standing): { title: string; line: string } {
   const { stage, to } = move;
   switch (stage) {
     case "verifying":
@@ -236,21 +247,20 @@ export function moveHeadline(move: Pick<ServerMoveView, "stage" | "progress" | "
     case "rolled-back":
       return { title: "Cortex is here again", line: "Every board is on, as it was." };
     case "failed":
-      return { title: `The move to ${to} didn't finish`, line: "Every board here is on again, as it was." };
+      return { title: `The move to ${to} didn't finish`, line: "Every board here is on, as it was." };
     case "cancelled":
       return { title: `The move to ${to} was cancelled`, line: "Every board here is on, as it was." };
+    case "on-hold":
+      return { title: `The move to ${to} is on hold`, line: `${stageLine(move)}.` };
     default:
-      return {
-        title: `Moving Cortex to ${to}`,
-        line: `${stageLine(move)}.${READ_ONLY.has(stage) ? " Your boards are read-only until it's done." : ""}`,
-      };
+      return { title: `Moving Cortex to ${to}`, line: `${stageLine(move)}.${meanwhile(move)}` };
   }
 }
 
-/** The fraction copied, for a progress bar; null while there is nothing to measure. */
-export function moveFraction(move: Pick<ServerMoveView, "stage" | "progress">): number | null {
-  if (move.stage !== "copying" || !move.progress || move.progress.total === 0) return null;
-  return Math.min(1, move.progress.done / move.progress.total);
+/** The fraction copied of the part under way, for a progress bar; null while there is nothing to measure. */
+export function moveFraction({ stage, progress }: Pick<ServerMoveView, "stage" | "progress">): number | null {
+  if ((stage !== "images" && stage !== "copying") || !progress || progress.totalBytes === 0) return null;
+  return Math.min(1, progress.bytes / progress.totalBytes);
 }
 
 export interface ServerMoveActions {
@@ -265,6 +275,8 @@ const BEFORE_THE_SWITCH: ReadonlySet<ServerMoveStage> = new Set([
   "allowing",
   "checking",
   "starting",
+  "images",
+  "on-hold",
   "archiving",
   "copying",
   "building",
@@ -277,7 +289,7 @@ const BEFORE_THE_SWITCH: ReadonlySet<ServerMoveStage> = new Set([
  */
 export function moveActions(move: Pick<ServerMoveView, "stage">): ServerMoveActions {
   return {
-    retry: move.stage === "waiting" || move.stage === "rolling-back",
+    retry: move.stage === "waiting" || move.stage === "on-hold" || move.stage === "rolling-back",
     // Rolling back, it ends here once the new host has stopped answering; the server refuses while it answers.
     cancel: BEFORE_THE_SWITCH.has(move.stage) || move.stage === "waiting" || move.stage === "rolling-back",
     finish: move.stage === "verifying",
@@ -325,17 +337,17 @@ interface Read<T> {
 }
 
 /**
- * Why a move can't start now, or null when it can: the preview and where a move stands must both be fresh answers, as
+ * Why a move can't start now, or null when it can. Work under way here is no reason: it counts once the images are copied,
+ * as the boards go read-only (`on-hold`), and the server refuses it itself for a new Cortex too old for that. The preview and where a move stands must both be fresh answers, as
  * a cached one outlives a failed read, and a second start cancels a move that is under way.
  */
 export function startBlock(
-  preview: Read<{ refusals: readonly unknown[] }>,
+  preview: Read<unknown>,
   current: Read<{ move: unknown; movedTo: unknown }>,
-): "preview" | "current" | "moving" | "refused" | null {
+): "preview" | "current" | "moving" | null {
   if (!currentAnswer(preview) || !preview.data) return "preview";
   if (!currentAnswer(current) || !current.data) return "current";
-  if (current.data.move || current.data.movedTo) return "moving";
-  return preview.data.refusals.length > 0 ? "refused" : null;
+  return current.data.move || current.data.movedTo ? "moving" : null;
 }
 
 /**
