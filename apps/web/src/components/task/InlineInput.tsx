@@ -40,6 +40,7 @@ export function InlineInput({
   return (
     <Input
       autoFocus
+      spellCheck
       aria-label={ariaLabel}
       className={className}
       size={size}

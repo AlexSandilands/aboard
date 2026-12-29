@@ -57,6 +57,7 @@ import {
   sameChoice,
   shownName,
 } from "./boards.logic.ts";
+import { contextMenuItems } from "./contextMenu.logic.ts";
 import { signInThroughBrowser, type BrowserSignIn } from "./cortexSignIn.ts";
 import { appIcon, menuIcon, trayIcon } from "./icon.ts";
 import {
@@ -145,6 +146,7 @@ import {
   type ShellPage,
   waitsForServer,
 } from "./shellPage.logic.ts";
+import { spellCheckLanguages } from "./spellCheckLanguages.logic.ts";
 import { createThisComputer, type ThisComputerQuestion } from "./thisComputer.ts";
 import { syncTitleBar, titleBarOptions } from "./titleBar.ts";
 import { Updater } from "./updater.ts";
@@ -648,6 +650,23 @@ function createWindow(show: boolean): BrowserWindow {
   // will-navigate only sees the top frame. A sub-frame stays on its srcdoc, and is never handed to the OS either.
   win.webContents.on("will-frame-navigate", (event) => {
     if (!event.isMainFrame && !allowSubFrameNavigation(event.url)) event.preventDefault();
+  });
+  // Not sent where the page opens a menu of its own, such as a card's: it prevents the browser's.
+  win.webContents.on("context-menu", (_event, params) => {
+    const contents = win.webContents;
+    const items = contextMenuItems(
+      params,
+      {
+        replaceMisspelling: (suggestion) => contents.replaceMisspelling(suggestion),
+        addToDictionary: (word) => void contents.session.addWordToSpellCheckerDictionary(word),
+        copyLink: (url) => clipboard.writeText(url),
+      },
+      SHELL_ACTION_ORIGIN,
+    );
+    if (items.length === 0) return;
+    // The Menu key opens it at the text, not wherever the mouse is.
+    const at = params.menuSourceType === "keyboard" ? { x: params.x, y: params.y } : {};
+    Menu.buildFromTemplate(items).popup({ window: win, ...at });
   });
   win.webContents.on("render-process-gone", (_event, { reason, exitCode }) => recovery.gone(reason, exitCode));
   win.on("unresponsive", () => recovery.unresponsive());
@@ -1765,6 +1784,19 @@ function openWindow(): void {
   void loadShown();
 }
 
+/** Checks spelling in the system's languages. A Mac picks them by itself. */
+function pickSpellCheckLanguages(): void {
+  if (process.platform === "darwin") return;
+  const { defaultSession } = session;
+  const languages = spellCheckLanguages({
+    current: defaultSession.getSpellCheckerLanguages(),
+    locale: app.getLocale(),
+    preferred: app.getPreferredSystemLanguages(),
+    available: defaultSession.availableSpellCheckerLanguages,
+  });
+  if (languages) defaultSession.setSpellCheckerLanguages(languages);
+}
+
 /** How often the list is read again while nothing else asks: a board made or renamed elsewhere shows up. */
 const BOARDS_REFRESH_MS = 2 * 60 * 1000;
 /**
@@ -1775,6 +1807,7 @@ const SERVICE_CHECK_MS = 5000;
 
 async function start(): Promise<void> {
   tray = createTray();
+  pickSpellCheckLanguages();
   // Before the server, not alongside it: a tray click or second launch opens a window as soon as it may.
   await clearCacheAfterVersionChange();
   // The window opens at once on what to show meanwhile (the first run, or that this computer's Cortex is starting), and

@@ -1,3 +1,4 @@
+import type { ScriptEditorLanguage } from "./ScriptEditorImpl";
 import {
   CUSTOM_SCRIPT_MAX,
   customEnvName,
@@ -181,3 +182,6 @@ export function itemsSummary(items: NonNullable<TestScriptResult["items"]>): str
  */
 export const testableProjects = <P extends Pick<Project, "repository" | "onMachine">>(projects: readonly P[]): P[] =>
   projects.filter((p) => p.repository !== null || p.onMachine !== null);
+
+/** Whether an editor in this language holds sentences (instructions, a skill), so its spelling is checked. */
+export const isWriting = (language: ScriptEditorLanguage): boolean => language === "text" || language === "markdown";

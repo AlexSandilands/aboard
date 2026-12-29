@@ -363,6 +363,7 @@ export function CustomAutomationImportForm({
                         {slot.description ? <span className="text-muted-foreground"> — {slot.description}</span> : null}
                       </span>
                       <Textarea
+                        spellCheck={false}
                         aria-label={`${slot.label} tools`}
                         className="font-mono"
                         rows={2}

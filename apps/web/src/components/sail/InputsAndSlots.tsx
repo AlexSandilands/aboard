@@ -84,6 +84,7 @@ export function InputsField({ inputs, onChange }: { inputs: FormInput[]; onChang
             <Labelled label="Label">
               <Input
                 size="sm"
+                spellCheck
                 aria-label={`Input ${i + 1} label`}
                 value={input.label}
                 placeholder="Days to look back"
@@ -168,6 +169,7 @@ export function SlotsField({ slots, onChange }: { slots: FormSlot[]; onChange: (
             <Labelled label="Label">
               <Input
                 size="sm"
+                spellCheck
                 aria-label={`Slot ${i + 1} label`}
                 value={slot.label}
                 placeholder="Jira tools"
@@ -178,6 +180,7 @@ export function SlotsField({ slots, onChange }: { slots: FormSlot[]; onChange: (
           <Labelled label="What the tools are for">
             <Input
               size="sm"
+              spellCheck
               aria-label={`Slot ${i + 1} description`}
               value={slot.description}
               placeholder="search issues by JQL and read an issue"
@@ -186,6 +189,7 @@ export function SlotsField({ slots, onChange }: { slots: FormSlot[]; onChange: (
           </Labelled>
           <Labelled label="Tools, one per line">
             <Textarea
+              spellCheck={false}
               aria-label={`${slot.label || `Slot ${i + 1}`} tools`}
               className="font-mono"
               rows={2}

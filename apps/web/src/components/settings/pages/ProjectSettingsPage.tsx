@@ -196,6 +196,7 @@ function ProjectList({
           <SearchIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
           <input
             type="search"
+            spellCheck={false}
             aria-label="Filter projects"
             placeholder={`Filter ${projects.length} projects`}
             className="h-10 min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
