@@ -1,6 +1,7 @@
-import { InboxIcon, ListChecksIcon, PauseIcon, PlayIcon, TerminalIcon, XIcon } from "lucide-react";
+import { ListChecksIcon, PauseIcon, PlayIcon, SquarePenIcon, TerminalIcon, XIcon } from "lucide-react";
 import { useId } from "react";
-import { useNewGeneralTask } from "~/components/command/useNewGeneralTask";
+import { useAppliedProjectFilter } from "~/components/board/boardNavigation";
+import { newTaskIntent } from "~/components/command/newTask.logic";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { usePauseSail } from "~/components/sail/usePauseSail";
 import { SETUP_DISMISS, useSetUpSuggestion } from "~/components/setup/useSetupGuide";
@@ -29,7 +30,7 @@ export function SidebarPhoneActions() {
         </SidebarMenuItem>
         <EditingControls hideWhenArchived>
           <SetUpItem onDone={leave} />
-          <NewGeneralTaskItem onDone={leave} />
+          <NewTaskItem onDone={leave} />
           <PauseSailItem />
         </EditingControls>
       </SidebarMenu>
@@ -61,18 +62,18 @@ function SetUpItem({ onDone }: { onDone: () => void }) {
   );
 }
 
-function NewGeneralTaskItem({ onDone }: { onDone: () => void }) {
-  const newGeneralTask = useNewGeneralTask({ fromMenu: true });
+function NewTaskItem({ onDone }: { onDone: () => void }) {
+  const projectFilter = useAppliedProjectFilter();
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         onClick={() => {
           onDone();
-          newGeneralTask.start();
+          usePalette.getState().openPalette(newTaskIntent(projectFilter));
         }}
       >
-        <InboxIcon />
-        <span>New general task</span>
+        <SquarePenIcon />
+        <span>New task</span>
       </SidebarMenuButton>
     </SidebarMenuItem>
   );

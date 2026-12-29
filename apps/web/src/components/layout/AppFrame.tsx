@@ -8,7 +8,13 @@ import { boardBase } from "~/lib/boardAddress";
 import { useBoards, useThisBoard } from "~/state/boards";
 import { useProjectIds } from "~/state/queries";
 import { useProjectScope } from "~/state/ui";
-import { useCloseTask, useProjectFilter, useSelectedTaskId, useTaskExpanded } from "~/components/board/boardNavigation";
+import {
+  useAppliedProjectFilter,
+  useCloseTask,
+  useSelectedTaskId,
+  useTaskExpanded,
+} from "~/components/board/boardNavigation";
+import { newTaskIntent } from "~/components/command/newTask.logic";
 import { useSettingsBack } from "~/components/settings/shell/settingsNavigation";
 import { RunsWindow } from "~/components/sail/RunsWindow";
 import { OpensItself } from "~/components/setup/OpensItself";
@@ -39,7 +45,7 @@ function OpenBoard() {
   const taskId = useSelectedTaskId();
   const closeTask = useCloseTask();
   const taskExpanded = useTaskExpanded();
-  const projectFilter = useProjectFilter();
+  const projectFilter = useAppliedProjectFilter();
   const settingsBack = useSettingsBack();
   const inSocial = useInSocial();
   const leaveSocial = useLeaveSocial();
@@ -60,7 +66,7 @@ function OpenBoard() {
                   : closeTask
                 : null
       }
-      newTaskProjectId={projectFilter.length === 1 ? projectFilter[0] : null}
+      newTaskProjectId={newTaskIntent(projectFilter).projectId ?? null}
     >
       <CloseSheetOnWindow windowOpen={windowOpen} />
       {showsBoard(pathname) ? <AppLayout /> : null}

@@ -105,7 +105,7 @@ close it and keep the search, which then shows as a chip under the bar (`ActiveS
 search), so the project, the view and the filters can be changed while searching. Escape ends the search. One that comes
 from a link or a saved view starts as the chip.
 
-New general task, Pause Sail, the command palette and the [setup guide's button](setup-guide.md#what-reminds-of-it) are in the
+[New task](board-layout.md#new-task), Pause Sail, the command palette and the [setup guide's button](setup-guide.md#what-reminds-of-it) are in the
 sidebar there (`SidebarPhoneActions`). A machine that Pause Sail
 hasn't reached is named under its row, where a computer has it in the button's tooltip (`usePauseSail` serves both). A task opens in the full-screen
 [task window](board-layout.md#the-task-window), and Back returns to the same page at the same place.

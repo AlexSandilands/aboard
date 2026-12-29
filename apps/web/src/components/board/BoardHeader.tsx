@@ -1,8 +1,8 @@
 import { taskLabel, type Project } from "@repo/contracts";
-import { BookmarkIcon, GroupIcon, InboxIcon, ListFilterIcon, Rows3Icon, SearchIcon, XIcon } from "lucide-react";
+import { BookmarkIcon, GroupIcon, ListFilterIcon, Rows3Icon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import { memo } from "react";
 import { BoardSwitcher } from "~/components/boards/BoardSwitcher";
-import { useNewGeneralTask } from "~/components/command/useNewGeneralTask";
+import { newTaskIntent } from "~/components/command/newTask.logic";
 import { LabelChip, useLabelColors } from "~/components/labels/LabelChip";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { useShortcutLabel } from "~/components/layout/useKeybindings";
@@ -26,6 +26,7 @@ import {
   useBoardFilters,
   useEpicFilter,
   useLabelFilter,
+  useAppliedProjectFilter,
   useResetFilters,
   useSelectedTaskId,
   useSetEpicFilter,
@@ -42,7 +43,6 @@ export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scope
   const paletteShortcut = useShortcutLabel("palette.open");
   const selectedLabels = useLabelFilter();
   const setLabelFilter = useSetLabelFilter();
-  const newGeneralTask = useNewGeneralTask();
   const inList = useTasksView() === "list";
   // With the task panel closed this header reaches the window's right edge and the native controls.
   const atRightEdge = useSelectedTaskId() === null;
@@ -84,23 +84,9 @@ export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scope
           <div className="contents @max-[45rem]/topbar:hidden">
             <SetUpButton />
           </div>
-          <div className="contents @max-xs/topbar:hidden">
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="ghost-muted"
-                    size="icon-sm"
-                    aria-label="New general task"
-                    busy={newGeneralTask.pending}
-                    onClick={newGeneralTask.start}
-                  />
-                }
-              >
-                <InboxIcon />
-              </TooltipTrigger>
-              <TooltipPopup>New general task</TooltipPopup>
-            </Tooltip>
+          {/* With the sidebar closed its trigger is in the bar, and there is less room to stay on in. */}
+          <div className={cn("contents", open ? "@max-[14rem]/topbar:hidden" : "@max-xs/topbar:hidden")}>
+            <NewTaskButton />
           </div>
           <PauseSailButton />
         </EditingControls>
@@ -122,6 +108,28 @@ export const BoardHeader = memo(function BoardHeader({ scopedProjects }: { scope
     </header>
   );
 });
+
+function NewTaskButton() {
+  const projectFilter = useAppliedProjectFilter();
+  const shortcut = useShortcutLabel("idea.new");
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost-muted"
+            size="icon-sm"
+            aria-label="New task"
+            onClick={() => usePalette.getState().openPalette(newTaskIntent(projectFilter))}
+          />
+        }
+      >
+        <SquarePenIcon />
+      </TooltipTrigger>
+      <TooltipPopup>{shortcut ? `New task (${shortcut})` : "New task"}</TooltipPopup>
+    </Tooltip>
+  );
+}
 
 /** The list's shorter rows, on or off. Nothing on the board. */
 function RowHeightToggle() {

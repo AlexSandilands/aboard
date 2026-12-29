@@ -65,6 +65,7 @@ import {
   boardSearchFrom,
   useApplyFilterParams,
   useBoardFilterParams,
+  useAppliedProjectFilter,
   useProjectFilter,
   useOpenTask,
   useResetFilters,
@@ -299,6 +300,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const savedViews = useSavedViews();
   const filterParams = useBoardFilterParams();
   const scopeIds = useProjectFilter();
+  const appliedScopeIds = useAppliedProjectFilter();
   const applyFilterParams = useApplyFilterParams();
   const resetFilters = useResetFilters();
 
@@ -343,7 +345,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const [check, setCheck] = useState<CheckChoice | null>(null);
 
   const addProject = useAddProject();
-  const newGeneralTask = useNewGeneralTask({ fromMenu: true });
+  const newGeneralTask = useNewGeneralTask();
   const createTask = useCreateTask();
   // A typed path is a folder on one of the board's machines, which lists it: Cortex has no folders of its own.
   const [browseMachine, setBrowseMachine] = useState<string | null>(null);
@@ -578,7 +580,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
             title: "New general task",
             searchTerms: ["create", "add", "general", "inbox", "no project", "idea", "todo"],
             icon: <InboxIcon className={ITEM_ICON_CLASS} />,
-            run: newGeneralTask.start,
+            run: newGeneralTask,
           },
           {
             value: "action:new-planned-task",
@@ -777,12 +779,12 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
       }
       case "pick-project": {
         // With one project ticked it is the default; with several, they all come first.
-        const ticked = projects.filter((p) => scopeIds.includes(p.id));
+        const ticked = projects.filter((p) => appliedScopeIds.includes(p.id));
         const preferredId =
           ticked.length > 0 ? null : lastProjectId && projectById.has(lastProjectId) ? lastProjectId : null;
         const ordered =
           ticked.length > 0
-            ? [...ticked, ...projects.filter((p) => !scopeIds.includes(p.id))]
+            ? [...ticked, ...projects.filter((p) => !appliedScopeIds.includes(p.id))]
             : preferredId
               ? [...projects.filter((p) => p.id === preferredId), ...projects.filter((p) => p.id !== preferredId)]
               : projects;
@@ -790,7 +792,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
         const items = ordered.map((project): PaletteItem => ({
           value: `pick:${project.id}`,
           title: project.title,
-          description: scopeIds.includes(project.id)
+          description: appliedScopeIds.includes(project.id)
             ? "Current filter"
             : project.id === preferredId
               ? "Last used"

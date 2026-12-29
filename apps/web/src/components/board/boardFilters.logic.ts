@@ -116,6 +116,13 @@ export function readFilters(params: BoardFilterParams): FilterState {
   };
 }
 
+const NO_PROJECTS: ReadonlyArray<string> = [];
+
+/** The project scope the board applies: In progress only looks across every project, and the scope waits until it is off. */
+export function appliedProjectScope(scope: ReadonlyArray<string>, inProgressOnly: boolean): ReadonlyArray<string> {
+  return inProgressOnly ? NO_PROJECTS : scope;
+}
+
 /**
  * The params for a filter set, with every unset one left out. Every key is present so a navigation that spreads it
  * over the current search clears what the set doesn't hold.
