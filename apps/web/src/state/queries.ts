@@ -84,6 +84,7 @@ import { type Gap, MissedEvents } from "./missedEvents.logic";
 import { isOffline, useConnection } from "./connection";
 import {
   CONNECT_TIMEOUT_MS,
+  FIRST_CONNECT_TIMEOUT_MS,
   type ManageState,
   OFFLINE_GRACE_MS,
   QUIET_MS,
@@ -908,10 +909,9 @@ export function useBoardEvents() {
       if (pageHidden()) return stopGrace();
       applyMissed();
       if (!down && !quiet()) return;
-      // Don't wait out a retry's delay, and give this attempt the whole wait.
-      failures = 0;
+      // Give this attempt the whole wait.
       stopGrace();
-      reopen();
+      reopenNow();
     };
     const catchUp = async () => {
       applyMissed();
@@ -936,14 +936,20 @@ export function useBoardEvents() {
       failures += 1;
     };
     // A request on a network that just changed can hang for minutes before the browser gives up on it.
-    const limitAttempt = () => {
+    const limitAttempt = (ms = CONNECT_TIMEOUT_MS) => {
       clearTimeout(attemptTimer);
-      attemptTimer = setTimeout(reopen, CONNECT_TIMEOUT_MS);
+      attemptTimer = setTimeout(reopen, ms);
     };
     const reopen = () => {
       lost();
       clearTimeout(retryTimer);
       connect();
+    };
+    /** Something changed that a new attempt may get through: don't wait out a retry's delay. */
+    const reopenNow = () => {
+      failures = 0;
+      reopen();
+      if (source?.readyState === EventSource.CONNECTING) limitAttempt(FIRST_CONNECT_TIMEOUT_MS);
     };
     // The board can be on screen before the stream first opens. From then on losing the server counts, also when that was
     // already so: its grace starts now, as before there was no board to say it of.
@@ -954,11 +960,9 @@ export function useBoardEvents() {
       stopGrace();
       lost();
     };
-    // Going from Wi-Fi to mobile data says this too, so it gets the same wait as any other loss.
-    const onOffline = () => lost();
-    // Back on a network: don't wait out the browser's own delay. The stream may even have survived, and then a new one
-    // costs nothing.
-    const onOnline = () => reopen();
+    // Going from Wi-Fi to mobile data says this too, and a server on this computer needs no network: whether a new
+    // stream opens within the wait decides. When back on a network the old one may have survived: a new one costs nothing.
+    const onNetworkChange = () => reopenNow();
     const open = () => {
       if (stopped) return;
       source?.close();
@@ -986,8 +990,8 @@ export function useBoardEvents() {
     const stopWaiting = whenBoardRead(queryClient, onBoardRead);
     const stopWatching = onPageVisibility(onVisibility);
     const stopCatchingUp = catchUpWith(catchUp);
-    window.addEventListener("offline", onOffline);
-    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onNetworkChange);
+    window.addEventListener("online", onNetworkChange);
     return () => {
       stopped = true;
       boardReads.stop();
@@ -995,8 +999,8 @@ export function useBoardEvents() {
       stopWaiting();
       stopWatching();
       stopCatchingUp();
-      window.removeEventListener("offline", onOffline);
-      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onNetworkChange);
+      window.removeEventListener("online", onNetworkChange);
       clearTimeout(retryTimer);
       clearTimeout(graceTimer);
       clearTimeout(silenceTimer);

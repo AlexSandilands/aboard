@@ -28,7 +28,7 @@ class FakeSource {
   static readonly OPEN = 1;
   static readonly CLOSED = 2;
   static opened: FakeSource[] = [];
-  readyState = FakeSource.OPEN;
+  readyState = FakeSource.CONNECTING;
   private readonly listeners = new Map<string, Array<(event: unknown) => void>>();
   constructor(readonly url: string) {
     FakeSource.opened.push(this);
@@ -40,6 +40,7 @@ class FakeSource {
     this.readyState = FakeSource.CLOSED;
   }
   emit(type: string, data: unknown = {}) {
+    if (type === "ready") this.readyState = FakeSource.OPEN;
     for (const listener of this.listeners.get(type) ?? []) listener({ data: JSON.stringify(data) });
   }
   send(event: BoardEvent) {
@@ -306,7 +307,6 @@ describe("a board that loses its stream", () => {
     network.get("offline")!();
     await pass(5_000);
     network.get("online")!();
-    expect(FakeSource.opened).toHaveLength(2);
     source().emit("ready");
     await pass(9_000);
     expect(isOffline()).toBe(false);
@@ -319,15 +319,39 @@ describe("a board that loses its stream", () => {
     expect(isOffline()).toBe(true);
   });
 
-  it("gives up on an attempt that gets no answer in 10 seconds, the browser's own included", async () => {
+  it("doesn't go offline when the browser has no network but the server still answers", async () => {
+    const { source, isOffline, pass } = await start();
+    network.get("offline")!();
+    source().emit("ready");
+    await pass(9_000);
+    expect(isOffline()).toBe(false);
+  });
+
+  it("has a second attempt in time when the first one after being shown hangs", async () => {
+    const { source, isOffline, fail, pass } = await start();
+    setHidden(true);
+    fail();
+    setHidden(false);
+    const before = FakeSource.opened.length;
+    await pass(4_500);
+    expect(FakeSource.opened).toHaveLength(before + 1);
+    source().emit("ready");
+    await pass(9_000);
+    expect(isOffline()).toBe(false);
+  });
+
+  it("gives up on a later attempt that gets no answer in 10 seconds, the browser's own included", async () => {
     const { source, pass } = await start();
     network.get("online")!();
-    expect(FakeSource.opened).toHaveLength(2);
-    await pass(10_500);
+    await pass(4_500);
+    expect(FakeSource.opened).toHaveLength(3);
+    await pass(5_000);
     expect(FakeSource.opened).toHaveLength(3);
     // Not closed: the browser tries again by itself.
     source().emit("error");
-    await pass(10_500);
+    await pass(9_500);
+    expect(FakeSource.opened).toHaveLength(3);
+    await pass(1_000);
     expect(FakeSource.opened).toHaveLength(4);
     source().emit("ready");
     await pass(20_000);

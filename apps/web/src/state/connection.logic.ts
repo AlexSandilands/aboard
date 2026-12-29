@@ -11,6 +11,9 @@ export const OFFLINE_GRACE_MS = 8_000;
 /** How long an attempt to open the stream may go without its `ready` before another is made. */
 export const CONNECT_TIMEOUT_MS = 10_000;
 
+/** The same for the first attempt after the page is shown or the network changed, so a second fits in the grace. */
+export const FIRST_CONNECT_TIMEOUT_MS = 4_000;
+
 /**
  * Longer than the 25 seconds between the server's pings: a page shown again after hearing nothing for this long doesn't
  * trust its stream, and a stream that comes back after it has everything read again.

@@ -128,15 +128,17 @@ A board goes offline when it loses its server ([Cortex](cortex.md#in-the-web-app
 `dropped` when the stream breaks, and `offline` once that has lasted 8 seconds, so a restart or a short gap shows
 nothing: until then the board can be edited, and an edit that doesn't reach the server fails with an error. A stream
 with no message for 60 seconds counts as broken (the server pings every 25), and so does the browser's `offline`
-event, which gets the same 8 seconds: a phone going from Wi-Fi to mobile data sends it too.
+event, on which a new one is opened at once: a phone going from Wi-Fi to mobile data sends it too, and a server on this
+computer needs no network, so whether that one opens within the 8 seconds decides.
 
 **Only time on screen counts.** A phone cuts the connection of a page in the background, which says nothing of the server.
 Hiding the page stops the wait. When it is shown again, a stream that broke, or was last heard over 30 seconds ago, is
 opened again at once with a whole new wait; a healthy one is left alone. That goes by the clock, since a hidden page's
 timers are slowed or stopped. A board that was offline already stays so until the next `ready`.
 
-**An attempt that hangs** is given up after 10 seconds without a `ready`, and another is made. After a change of network the
-browser itself can wait minutes.
+**An attempt that hangs** is given up after 10 seconds without a `ready`, and another is made: after a change of
+network the browser itself can wait minutes. The first one after the page is shown or the network changed gets 4 seconds,
+so that a second fits in the wait.
 
 A page whose board never came shows its ordinary errors instead: there is no last board to keep. One whose board came
 [before the stream opened](#the-first-load) goes offline like any other when the stream then can't open, with the 8 seconds
