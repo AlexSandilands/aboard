@@ -23,12 +23,13 @@ export function SettingsSubsection({ id, children }: { id: string; children: Rea
   );
 }
 
-export type StatusTone = "success" | "warning" | "danger" | "muted";
+export type StatusTone = "success" | "warning" | "danger" | "info" | "muted";
 
 const DOT_TONES: Record<StatusTone, string> = {
   success: "bg-success",
   warning: "bg-warning",
   danger: "bg-destructive",
+  info: "bg-info",
   muted: "bg-muted-foreground/40",
 };
 

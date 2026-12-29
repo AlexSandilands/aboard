@@ -72,6 +72,7 @@ export function BranchPicker({
               autoFocus
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              spellCheck={false}
               placeholder="Search refs..."
               className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
             />

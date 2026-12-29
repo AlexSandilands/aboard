@@ -123,6 +123,7 @@ function AddNoteInput({
   return (
     <div className="relative">
       <Input
+        spellCheck
         aria-label="Add a handover note"
         size="sm"
         value={draft}

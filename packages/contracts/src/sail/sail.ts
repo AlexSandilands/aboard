@@ -238,6 +238,8 @@ export const SailField = z.discriminatedUnion("kind", [
     placeholder: z.string().optional(),
     /** Several lines of text (instructions), edited in a text area. */
     multiline: z.boolean().optional(),
+    /** Paths or code rather than sentences, so its spelling isn't checked. */
+    code: z.boolean().optional(),
   }),
   z.object({
     ...FieldBase,

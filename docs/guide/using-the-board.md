@@ -50,6 +50,11 @@ heading, `> ` for a quote and three backticks for a code block; `**bold**`, `*it
 work as in Markdown. Pasted Markdown turns into the same, and copying gives Markdown back. Text with something the
 editor can't show (a table, HTML) opens as plain Markdown instead, and says so under the box.
 
+Misspelled words are underlined where you write: descriptions, notes, titles, plan steps and prompts, but not code. In the
+desktop app, right-click one for suggestions or **Add to dictionary**; in a browser, its own menu does the same. The
+desktop app checks in your system's languages, and downloads each dictionary from Google the first time, so without a
+connection nothing is underlined until it has it.
+
 A quote whose first line is `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` shows as a coloured
 callout, as on GitHub; in the editor it stays a quote with the marker visible. Table cells wrap, and a table too wide
 for the panel scrolls sideways inside its own box, with a fade on the side that has more. A code block shows a copy

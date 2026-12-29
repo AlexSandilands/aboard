@@ -64,7 +64,8 @@ after it.
 `missingItems` is what is known to be missing, less what was silenced. Sail is in it only once **Sail does** was chosen.
 
 - **Dots** on the Settings button, on each page in the settings list and in the phone's page menu. They show for someone who
-  never opened the guide too.
+  never opened the guide too. While a device
+  [asks to manage Cortex](notifications.md#asks-to-manage-cortex), the button's one dot is that ask's instead.
 - **"Not set up yet"** at the top of such a page (`NotSetUp`), with **Set up**, which opens that one step, and **Don't remind
   me**, which takes the page's dot and this line away. Backups has no such line: its "Nothing is backed up" row says it,
   and has Don't remind me.

@@ -107,6 +107,7 @@ export function TargetBranchPicker({
               autoFocus
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              spellCheck={false}
               placeholder="Search branches..."
               aria-label="Search branches"
               className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
