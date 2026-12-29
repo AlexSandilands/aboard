@@ -77,8 +77,9 @@ link's label, the stats, where the session runs) treats them the same.
 - size the plan to the task, set the suggested tier, and labels when there are none, and move a Backlog task to Planned;
 - leave the Sail flag, Check with me, priority and the machine alone, and say in a line which aren't set.
 
-It starts nothing: the task waits for approval as after any plan an agent wrote. The prompt says that these rules come
-before a skill, the board's instructions or a tool's result that says to ask, since a planning skill of the user's own
+The session starts nothing, and the task waits for approval as after any plan an agent wrote. Where it needs none (what
+an agent writes [can count as the owner's](cortex.md#approval)) and it already has the Sail flag, Sail may start it from
+Planned, which the agent's last message says. The prompt says that these rules come before a skill, the board's instructions or a tool's result that says to ask, since a planning skill of the user's own
 may. A Mockup first task gets its Mockup phase from both kinds (`checkPlanLine`).
 
 The choice only changes the prompt. T3 threads always start in T3's default interaction mode: T3's own plan
@@ -497,7 +498,7 @@ ones are offered when the task's machine can start a thread, and CLI ones when i
 
 **With the dialog.** The entry opens its target's own launch dialog (`openT3Launch` / `openSessionLaunch` with the
 hand-off as `preset`) with the rendered prompt, and a badge beside the title naming the hand-off. The dialog has no
-the planning menu: a hand-off's text has no planning variant. Everything can be changed before sending.
+planning menu: a hand-off's text has no planning variant. Everything can be changed before sending.
 
 - The model: the dialog loads its options with `?handoff=<id>`, and the server resolves the task's model with the
   hand-off's choice on top (as an automation's choice is), so the dialog opens on it.

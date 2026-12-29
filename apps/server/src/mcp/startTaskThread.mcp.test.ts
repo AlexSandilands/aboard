@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -165,6 +165,17 @@ describe("start_task_thread on Cortex", () => {
     expect(sessionsThere()).toHaveLength(1);
     const link = board.services.tasks.detail(task.id).links.find((l) => l.kind === "agent_session");
     expect(link?.kind === "agent_session" && link.ref.machine?.name).toBe("engine");
+  });
+
+  it("starts a CLI session that writes a quick plan", async () => {
+    const { heldTask, call, sessionsThere } = await setup();
+    const task = await heldTask();
+    const started = await call("start_task_thread", { task: taskLabel(task), via: "session", planDepth: "quick" });
+    expect(started.isError).toBe(false);
+    expect(started.text).toContain("(quick plan prompt)");
+    // The prompt is in the script tmux runs, not in its arguments.
+    const script = sessionsThere()[0]!.args.at(-1)!;
+    expect(readFileSync(script, "utf8")).toContain("Write a quick plan for");
   });
 
   it("hands a task over to the machine it is set to run on, then starts the thread there", async () => {

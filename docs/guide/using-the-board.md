@@ -349,7 +349,10 @@ The light bulb in both windows says whether the agent plans before it writes any
   to decide, its last message starts with that. Good for simple changes.
 - **Plan with me**: the agent asks its questions and agrees the plan with you.
 
-A task without a plan starts at the kind you used last on this device. Neither starts the work: the task waits in Planned.
+A task without a plan starts at the kind you used last on this device. Neither starts the work: the task goes
+to Planned. If it already has the Sail flag and needs no approval, Sail can start it from there, so take the flag off
+first if you want to read a quick plan before that.
+
 To paste a prompt instead, choose **Copy Quick plan prompt** or **Copy Plan with me prompt** in the menu.
 
 ### Prompts and branches

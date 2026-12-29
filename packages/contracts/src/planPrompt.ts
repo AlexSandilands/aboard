@@ -59,7 +59,8 @@ as above, only as deep as the task needs, then:
   don't ask about them.
 - Don't close or split a task: suggest it in the last message.
 - End with one message: first what only the user can decide, then the plan and what you decided, then one line on which
-  of the Sail flag, Check with me and the machine aren't set.
+  of the Sail flag, Check with me and the machine aren't set. If the Sail flag is already on, add that Sail may start
+  the task once nothing holds it back.
 
 ## When it checks with the user
 
