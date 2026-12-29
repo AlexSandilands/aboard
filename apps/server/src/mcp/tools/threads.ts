@@ -17,7 +17,9 @@ import {
   NOT_LET,
   actorField,
   agentsMayStart,
+  askedMode,
   codeBranchOf,
+  planDepthField,
   run,
   startRefusal,
   taskField,
@@ -113,6 +115,7 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
             "Defaults like get_handoff_prompt: plan for tasks in Backlog or without a plan, followup for a Done " +
               "task, else work.",
           ),
+        planDepth: planDepthField,
         baseRef: z
           .string()
           // A refine, not .regex(): a pattern goes into the tool's schema, and this one's lookarounds would make an
@@ -135,7 +138,7 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
         const task = services.tasks.summary(services.tasks.resolveId(args.task));
         const ref = `"${taskLabel(task)}"`;
         const via = args.via ?? "t3";
-        const mode: HandoffMode = args.mode ?? defaultHandoffMode(task);
+        const mode: HandoffMode = askedMode(args) ?? defaultHandoffMode(task);
         const problem = handoffModeError(task, mode);
         if (problem) throw new AppError("VALIDATION", problem);
         assertLet(fallback(ref));
@@ -158,6 +161,7 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
             {
               via,
               mode,
+              planDepth: args.planDepth,
               harness: args.harness,
               baseRef: args.baseRef,
               startFromOrigin: args.startFromOrigin,
@@ -177,12 +181,13 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
                 : fallback(ref);
           throw new AppError(error.code, `${sentence(error.message)}. ${next}`, error.details);
         }
+        const prompt = args.planDepth === "quick" ? "quick plan" : mode;
         const follow = `Follow it with ${task.parent ? "epic_overview" : "get_task"}`;
         if (started.via === "t3") {
           const link = started.launch.link;
           const machine = link.kind === "t3_thread" && link.ref.machine ? ` on ${link.ref.machine.name}` : "";
           return textResult(
-            `Started ${taskLabel(task)} in a new T3 Code thread${machine} (${mode} prompt) and linked it: ` +
+            `Started ${taskLabel(task)} in a new T3 Code thread${machine} (${prompt} prompt) and linked it: ` +
               `${linkText(link)}\n${launchSummary(started)}\n` +
               `${follow}, or message it with message_task_thread(${ref}, ...).`,
           );
@@ -193,7 +198,7 @@ export const registerThreadTools: ToolRegistrar = (server, tc) => {
           ? "and linked it"
           : "; it links itself to the task once it runs, as this CLI picks its own session id";
         return textResult(
-          `Started ${taskLabel(task)} in a new ${label} session on ${session.detached.machine} (${mode} prompt) ${linked}.\n` +
+          `Started ${taskLabel(task)} in a new ${label} session on ${session.detached.machine} (${prompt} prompt) ${linked}.\n` +
             `${launchSummary(started)}\n${follow}; leave it an add_note on the task to tell it something.`,
         );
       }),

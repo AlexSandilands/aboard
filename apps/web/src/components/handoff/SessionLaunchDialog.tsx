@@ -20,7 +20,7 @@ import {
   taskTarget,
 } from "@repo/contracts";
 import { boardUrl } from "~/lib/boardAddress";
-import { ArrowUpIcon, LightbulbIcon } from "lucide-react";
+import { ArrowUpIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { HarnessIcon } from "~/components/sessions/SessionParts";
 import { CliModelPicker } from "~/components/models/ModelChoicePicker";
@@ -52,7 +52,14 @@ import { announceSession } from "./announceSession";
 import { SESSION_MCP } from "./sessionMcp";
 import { HandoffBadge, HandoffNote } from "./HandoffPreset";
 import { HandoffWhereStrip, WhereStripSeparator } from "./HandoffWhereStrip";
-import { ComposerControl } from "./T3LaunchPickers";
+import { lastPlanDepth, PlanPicker } from "./PlanPicker";
+import {
+  initialPlanChoice,
+  isPlanning,
+  planPromptMode,
+  promptAfterPlanChoice,
+  type PlanChoice,
+} from "./planChoice.logic";
 import { BypassCheckoutHint, SessionPermissionsPicker, usePickedPermissions } from "./SessionPermissionsPicker";
 import {
   branchRows,
@@ -131,7 +138,7 @@ function SessionLaunch({
   onDone: () => void;
 }) {
   // Whether the session writes code, which decides whether the strip can move a started task for it. The
-  // composer owns Plan with me and reports it here, where the launch options are read for wherever the pick is.
+  // composer owns the planning menu and reports it here, where the launch options are read for wherever the pick is.
   const [planning, setPlanning] = useState(() => !fixLinkId && !preset && defaultHandoffMode(task) === "plan");
   const kind = fixLinkId
     ? "fix"
@@ -219,14 +226,14 @@ function Composer({
   onPlanChange: (plan: boolean) => void;
   onDone: () => void;
 }) {
-  // An epic's session orchestrates its tasks, which carry the plans, so it has no "Plan with me"; nor has a follow-up
+  // An epic's session orchestrates its tasks, which carry the plans, so it has no planning menu; nor has a follow-up
   // on a Done task, whose work is finished.
   const epic = task.kind === "epic";
   const followup = !fix && defaultHandoffMode(task) === "followup";
   const codeBranch = useFollowupCodeBranch(task);
   const mode = fix ? "fix" : epic ? "orchestrate" : followup ? "followup" : null;
   // A session runs on a machine, which has the board's own server.
-  const promptFor = (plan: boolean) =>
+  const promptFor = (choice: PlanChoice) =>
     fix
       ? fix.prompt
       : preset
@@ -234,16 +241,19 @@ function Composer({
         : taskHandoffPrompt({
             task,
             boardUrl: boardUrl(),
-            mode: epic ? "orchestrate" : followup ? "followup" : plan ? "plan" : "work",
+            ...(epic ? { mode: "orchestrate" } : followup ? { mode: "followup" } : planPromptMode(choice)),
             linkedSession: true,
             // Codex picks its own session id, so its prompt asks it to link itself.
             sessionHarness: harness,
             codeBranch,
             mcpName: SESSION_MCP.name,
           });
-  // A hand-off's own text has no planning variant, so its dialog has no Plan with me.
-  const [plan, setPlan] = useState(!fix && !preset && defaultHandoffMode(task) === "plan");
-  const [prompt, setPrompt] = useState(() => promptFor(plan));
+  // A hand-off's own text has no planning variant, so its dialog has no planning menu.
+  const [planChoice, setPlanChoice] = useState<PlanChoice>(() =>
+    fix || preset ? "off" : initialPlanChoice(task, lastPlanDepth()),
+  );
+  const plan = isPlanning(planChoice);
+  const [prompt, setPrompt] = useState(() => promptFor(planChoice));
   // The start approves the task as it was when the dialog opened (cortex.md#approval): one an agent
   // changed meanwhile is refused.
   const [read] = useState(task.gate?.version);
@@ -327,18 +337,19 @@ function Composer({
       effort: effortAfterModelChange(picks.effort, nextLevels),
     }));
 
-  const togglePlan = () => {
-    const next = !plan;
+  const pickPlan = (next: PlanChoice) => {
     // Swap what the dialog generated, but never discard what the user typed or picked.
-    if (prompt === promptFor(plan)) setPrompt(promptFor(next));
+    setPrompt(promptAfterPlanChoice(prompt, promptFor, planChoice, next));
+    setPlanChoice(next);
+    // Both kinds of planning start on the same model.
+    if (isPlanning(next) === plan) return;
     // Still loading: the choices are made from the options when they arrive, for the mode the dialog is then in.
     if (ready) {
       setPickState((state) =>
         state.picks ? { ...state, picks: picksAfterPlanToggle(state.picks, ready.options, harness, plan) } : state,
       );
     }
-    setPlan(next);
-    onPlanChange(next);
+    onPlanChange(!plan);
   };
 
   const submit = () => {
@@ -417,16 +428,7 @@ function Composer({
           ) : failure ? null : (
             <ToolbarSkeleton />
           )}
-          {fix || epic || followup || preset ? null : (
-            <ComposerControl
-              aria-pressed={plan}
-              onClick={togglePlan}
-              title="The agent shapes the plan with you before any code is written"
-            >
-              <LightbulbIcon />
-              <span>Plan with me</span>
-            </ComposerControl>
-          )}
+          {fix || epic || followup || preset ? null : <PlanPicker value={planChoice} onChange={pickPlan} />}
           <SessionPermissionsPicker value={permissions} onChange={setPermissions} />
           <div className="ms-auto flex shrink-0 items-center gap-1.5">
             {/* The CLI on a machine couldn't open a path of this one's. */}

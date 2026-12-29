@@ -11,6 +11,7 @@ import {
   toSessionWorkspace,
   type AgentHarness,
   type HandoffMode,
+  type PlanDepth,
   type SessionLaunchOptions,
   type SessionWorkspace,
   type StartSessionInput,
@@ -31,6 +32,8 @@ export interface TaskLaunchInput {
   /** A T3 Code thread, or a CLI session in tmux on the machine. */
   via: "t3" | "session";
   mode: HandoffMode;
+  /** For mode "plan": with the user (the default), or by the agent alone. */
+  planDepth?: PlanDepth | undefined;
   /** The CLI for a session; Claude Code when absent. */
   harness?: AgentHarness | undefined;
   baseRef?: string | undefined;
@@ -150,6 +153,7 @@ export function createTaskLauncher(deps: {
           task,
           boardUrl: deps.boardUrl(),
           mode: input.mode,
+          planDepth: input.planDepth,
           linkedThread: true,
           codeBranch: input.codeBranch,
           // A thread runs in the machine's T3 Code, on its user's own setup, as a custom hand-off's thread does.
@@ -175,6 +179,7 @@ export function createTaskLauncher(deps: {
         task,
         boardUrl: deps.boardUrl(),
         mode: input.mode,
+        planDepth: input.planDepth,
         linkedSession: true,
         // Codex picks its own session id, so its prompt asks it to link itself.
         sessionHarness: harness,

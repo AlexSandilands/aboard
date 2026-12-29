@@ -187,7 +187,9 @@ epic. `get_task` on an epic and `epic_overview` render its tasks instead of a pl
 the hand-off prompt the board would copy (with `subagent: true`, the variant for an orchestrator's subagent), so an
 epic's orchestrator can start its tasks; for a Done task it defaults to mode `followup`
 ([agent-handoff.md](agent-handoff.md#follow-up-finished-tasks)), which `start_task_thread` also takes; with `tasks: ["#3", "#4"]` instead of `task`, it returns the prompt that
-plans several of a project's tasks with the user ([agent-handoff.md](agent-handoff.md#plan-tasks-several-tasks-at-once)).
+plans several of a project's tasks with the user ([agent-handoff.md](agent-handoff.md#plan-tasks-several-tasks-at-once)). It and
+`start_task_thread` take `planDepth: "quick"` for an agent that plans by itself
+([agent-handoff.md](agent-handoff.md#planning-quick-plan-and-plan-with-me)); a depth without a `mode` means mode `plan`, and one with another mode is refused.
 `create_epic` and `update_task` (epics only) take `delivery: "main" |
 "integration"`; switching to integration makes the epic's branch on origin first (on GitHub, with Cortex's [GitHub login](cortex.md#github)). See [epics.md](epics.md#delivery).
 

@@ -119,6 +119,16 @@ describe("start_task_thread on Cortex", () => {
     expect((launches()[1]!.payload as { commandId: string }).commandId).not.toBe(first);
   });
 
+  it("starts a thread that writes a quick plan, asking nothing", async () => {
+    const { heldTask, call, launches } = await setup();
+    const task = await heldTask();
+    const started = await call("start_task_thread", { task: taskLabel(task), planDepth: "quick" });
+    expect(started.isError).toBe(false);
+    expect(started.text).toContain("(quick plan prompt)");
+    const prompt = (launches()[0]!.payload as { initialMessage: { text: string } }).initialMessage.text;
+    expect(prompt).toContain("Write a quick plan for");
+  });
+
   it("returns the thread T3 Code took when the first answer was lost, instead of starting a second", async () => {
     const { board, t3, heldTask, call, launches } = await setup();
     const task = await heldTask();

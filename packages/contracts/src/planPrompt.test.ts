@@ -3,6 +3,7 @@ import { AGENT_HARNESSES } from "./providers/agentSessions.ts";
 import { OFFERED_HARNESSES } from "./providers/providers.ts";
 import { BRAND } from "./brand.ts";
 import { PICK_STEP } from "./checkWithUser.ts";
+import { DECIDED_HEADING } from "./planDepth.ts";
 import { BUILTIN_PLAN_SKILL_BODY, planningSessionLabel, planTasksPrompt, taskNumberList } from "./planPrompt.ts";
 
 const project = { id: "p-1", title: "Billing API" };
@@ -43,6 +44,22 @@ describe("planTasksPrompt", () => {
     const prompt = planTasksPrompt({ project, tasks, skill, boardUrl: "http://x" });
     expect(prompt).toContain('read the skill "plan-it" at /repo/.claude/skills/plan-it/SKILL.md and follow it');
     expect(prompt).not.toContain("# Planning tasks");
+  });
+
+  it("asks for quick plans by the agent alone, before the skill that says to ask", () => {
+    const own = { source: "project" as const, name: "plan-it", path: "/x/SKILL.md" };
+    for (const skill of [{ source: "builtin" as const }, own]) {
+      const prompt = planTasksPrompt({ project, tasks, skill, depth: "quick", boardUrl: "http://x" });
+      expect(prompt).toContain(`Write quick plans for 3 tasks in the Billing API project`);
+      expect(prompt).not.toContain("with me and save it");
+      expect(prompt.indexOf("comes first wherever a skill")).toBeLessThan(prompt.indexOf("How to plan:"));
+      expect(prompt).toContain("covers every task");
+    }
+    const one = planTasksPrompt({ project, tasks: tasks.slice(0, 1), skill: own, depth: "quick", boardUrl: "x" });
+    expect(one).toContain("Write a quick plan for a task in");
+    expect(one).not.toContain("covers every task");
+    expect(BUILTIN_PLAN_SKILL_BODY).toContain("## Quick plan");
+    expect(BUILTIN_PLAN_SKILL_BODY.replace(/\s+/g, " ")).toContain(`**${DECIDED_HEADING}**`);
   });
 
   it("speaks of one task in the singular", () => {

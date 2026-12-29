@@ -3,6 +3,7 @@ import { z } from "zod";
 import { BRAND } from "./brand.ts";
 import { onBoardServer, RUN_MCP_NAME } from "./access/connectors.ts";
 import { checkPlanLine, type CheckFields } from "./checkWithUser.ts";
+import { QUICK_PLAN_RULES, type PlanDepth } from "./planDepth.ts";
 import type { PlanSkillRef } from "./reviews/reviews.ts";
 import type { Project, TaskSummary } from "./schemas.ts";
 import { SELF_LINK_RULES, sessionLinkLine, t3ThreadLinkLine } from "./selfLink.ts";
@@ -41,6 +42,24 @@ labels. Don't implement anything.
    while researching. A small or related problem goes in the plan as a step, unless it is large, risky (a migration,
    security, what Sail may do by itself) or about something else: log that with \`add_to_backlog\`, after checking
    with \`list_tasks\` that no task covers it already (\`add_note\` there instead).
+
+## Quick plan
+
+When the prompt or the user asks for a **quick plan**, plan by yourself: ask nothing, show no draft and wait for no
+agreement. This part wins wherever another part of this skill says to ask, print first or get a yes. Read and research
+as above, only as deep as the task needs, then:
+
+- Take the sensible default for every open point, and list those choices in the plan context under **Decided without
+  asking**. When something is only the user's to decide and a wrong guess would cost real work, plan on your best guess,
+  mark it there as open, and still save the plan.
+- Size the plan to the task: one or two phases for a small one.
+- Save it as under Saving: \`set_plan\` with the suggested tier, 1-3 labels when it has none, and Planned when it is in
+  Backlog.
+- Plan it by its **Check with the user** line as it stands. Don't set that, the Sail flag, priority or the machine, and
+  don't ask about them.
+- Don't close or split a task: suggest it in the last message.
+- End with one message: first what only the user can decide, then the plan and what you decided, then one line on which
+  of the Sail flag, Check with me and the machine aren't set.
 
 ## When it checks with the user
 
@@ -129,6 +148,8 @@ export interface PlanTasksPromptInput {
   project: Pick<Project, "id" | "title">;
   tasks: ReadonlyArray<PlanTaskRef>;
   skill: PlanSkillRef;
+  /** Whether the agent plans them with the user (the default) or by itself. */
+  depth?: PlanDepth | undefined;
   /** The skill's instructions when the board has it switched off (`offSkillText`): it is on no machine to be read. */
   skillText?: string | null;
   /** Board origin, e.g. `http://127.0.0.1:5317`. */
@@ -153,29 +174,47 @@ const planSkillLines = (skill: PlanSkillRef, text: string | null | undefined): s
     : [`How to plan: read the skill "${skill.name}" at ${skill.path} and follow it.`];
 
 /**
- * The bulk planning hand-off: an agent walks the user through writing a plan for each of several tasks. Copied from a
+ * The bulk planning hand-off: an agent walks the user through writing a plan for each of several tasks, or writes them
+ * by itself (`depth`). Copied from a
  * lane's Plan tasks, or returned by get_handoff_prompt; the agent links itself to every task.
  */
 export function planTasksPrompt({
   project,
   tasks,
   skill,
+  depth = "with_user",
   skillText,
   boardUrl,
   mcpName = RUN_MCP_NAME,
 }: PlanTasksPromptInput): string {
   const origin = boardUrl.replace(/\/+$/, "");
   const label = planningSessionLabel(tasks);
+  const quick = depth === "quick";
+  const many = tasks.length === 1 ? "a task" : `${tasks.length} tasks`;
+  const where = `in the ${project.title} project on the ${BRAND.id} task board`;
+  const read = `Read each with get_task ${onBoardServer(mcpName)}`;
   return [
-    `Let's plan ${tasks.length === 1 ? "a task" : `${tasks.length} tasks`} in the ${project.title} project on the ${BRAND.id} task board together.`,
+    quick
+      ? `Write ${tasks.length === 1 ? "a quick plan" : "quick plans"} for ${many} ${where}, by yourself.`
+      : `Let's plan ${many} ${where} together.`,
     `Board: ${origin}/`,
     "",
     ...tasks.map((task) => {
-      const check = checkPlanLine(task);
+      const check = checkPlanLine(task, depth);
       return `- ${taskLabel(task)} "${task.title}": get_task("${task.id}")${check ? `. ${check}` : ""}`;
     }),
     "",
-    `Read each with get_task ${onBoardServer(mcpName)}, then shape a plan for each with me and save it. Don't implement anything.`,
+    ...(quick
+      ? [
+          `${read}, look at the code it touches, then write and save a plan for each, one after the other. Don't implement anything.`,
+          ...QUICK_PLAN_RULES.map((rule) => `- ${rule}`),
+          ...(tasks.length > 1
+            ? [
+                "- That one message at the end covers every task: what only I can decide first, then a table of the plans.",
+              ]
+            : []),
+        ]
+      : [`${read}, then shape a plan for each with me and save it. Don't implement anything.`]),
     "",
     `${t3ThreadLinkLine("to every task", true)} ${sessionLinkLine({ label, everyTask: true })} ${SELF_LINK_RULES}`,
     "",

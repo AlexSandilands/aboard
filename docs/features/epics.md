@@ -174,7 +174,7 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
   open epic in its project, out of its epic, or into a new one.
 - **New epic…** is in the command palette and the lane header, next to **Suggest epics** (below).
 - The hand-off menu offers the epic's one prompt, the orchestrating prompt: **Copy prompt to start its tasks**,
-  **New T3 Code thread…** and **New Claude Code / Copilot CLI session…**, the last two without **Plan with me** (see
+  **New T3 Code thread…** and **New Claude Code / Copilot CLI session…**, the last two without the planning menu (see
   [Orchestrating](#orchestrating-an-epic)). The same menu is on the band header and the Done card, and it stays on a
   finished epic. The epic's **Sessions** section lists what was started, and the band and card show those that
   fit as chips, so a click goes back to the orchestrating session. `get_task` asks an agent running on an epic

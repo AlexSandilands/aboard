@@ -1,6 +1,6 @@
 ---
 name: aboard-plan
-description: Plan tasks from the user's task board with them before any code is written. Use when asked to plan one or several tasks, when the board hands you a planning prompt, or when Backlog tasks need plans. Researches each task, prints a draft plan, asks the open questions, then saves it with set_plan, a suggested model tier and labels. Never implements.
+description: Plan tasks from the user's task board with them before any code is written. Use when asked to plan one or several tasks, when the board hands you a planning prompt, or when Backlog tasks need plans. Researches each task, prints a draft plan, asks the open questions (a quick plan asks nothing), then saves it with set_plan, a suggested model tier and labels. Never implements.
 ---
 
 # Planning tasks
@@ -32,6 +32,24 @@ labels. Don't implement anything.
    while researching. A small or related problem goes in the plan as a step, unless it is large, risky (a migration,
    security, what Sail may do by itself) or about something else: log that with `add_to_backlog`, after checking
    with `list_tasks` that no task covers it already (`add_note` there instead).
+
+## Quick plan
+
+When the prompt or the user asks for a **quick plan**, plan by yourself: ask nothing, show no draft and wait for no
+agreement. This part wins wherever another part of this skill says to ask, print first or get a yes. Read and research
+as above, only as deep as the task needs, then:
+
+- Take the sensible default for every open point, and list those choices in the plan context under **Decided without
+  asking**. When something is only the user's to decide and a wrong guess would cost real work, plan on your best guess,
+  mark it there as open, and still save the plan.
+- Size the plan to the task: one or two phases for a small one.
+- Save it as under Saving: `set_plan` with the suggested tier, 1-3 labels when it has none, and Planned when it is in
+  Backlog.
+- Plan it by its **Check with the user** line as it stands. Don't set that, the Sail flag, priority or the machine, and
+  don't ask about them.
+- Don't close or split a task: suggest it in the last message.
+- End with one message: first what only the user can decide, then the plan and what you decided, then one line on which
+  of the Sail flag, Check with me and the machine aren't set.
 
 ## When it checks with the user
 

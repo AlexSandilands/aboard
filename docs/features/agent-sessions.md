@@ -397,12 +397,12 @@ default branch, all as the machine has them; each CLI's model for the task's mod
 picked it (a label's custom model, else the tier: `resolveTaskModel`)) and
 offers:
 
-- the hand-off prompt, editable, with **Plan with me** swapping the work and planning prompts. It is the prompt
+- the hand-off prompt, editable, with the [planning menu](agent-handoff.md#planning-quick-plan-and-plan-with-me) swapping the work and planning prompts. It is the prompt
   with `linkedSession` and `sessionHarness`: the agent is told the board linked the session (`startedSessionLine`), or,
   for Codex and Antigravity, to link it itself (`selfLinkLine`: `link(agentSession: {harness: "codex", sessionId:
 $CODEX_THREAD_ID, cwd}, label)`, or `"antigravity"` and `$ANTIGRAVITY_CONVERSATION_ID`, with the label the board would
   have given it), and has no suggested-model line. An epic's
-  is the orchestrating prompt (mode `orchestrate`, session label "Orchestrating #N") with no **Plan with me**, and
+  is the orchestrating prompt (mode `orchestrate`, session label "Orchestrating #N") with no planning menu, and
   the server refuses a mode that doesn't fit the task (`handoffModeError`);
 - a model, filled in from **Settings → Models** (the custom model's or the tier's `cli[harness]`) for a work prompt; **Default
   model**, and planning, use the CLI's default. It is the shared model picker locked to the CLI (`CliModelPicker` in
@@ -411,11 +411,11 @@ $CODEX_THREAD_ID, cwd}, label)`, or `"antigravity"` and `$ANTIGRAVITY_CONVERSATI
   machines list says **Only on** and names them. Model names are `CliModel`: letters, digits and `. : @ / [ ] -`;
 - an effort next to it (`--effort` for Claude Code and Antigravity, `-c model_reasoning_effort=<level>` for Codex,
   `--reasoning-effort` for Copilot CLI; `CliEffortMenu`), filled in
-  from the same model's `cliEffort[harness]` (`options.efforts`) and followed by the plan toggle like the model. It
+  from the same model's `cliEffort[harness]` (`options.efforts`) and followed by the planning menu like the model. It
   offers the levels the scan lists for the model, else the CLI's own (`CLI_EFFORTS`), or "Default effort", which passes
   no flag; a model that takes no effort hides it, and picking a model that doesn't take the chosen level resets it to
   the default;
-- permissions, a pill after **Plan with me** (`SessionPermissionsPicker`):
+- permissions, a pill after the planning menu (`SessionPermissionsPicker`):
   **Your CLI's settings** (`default`, no flag: the CLI asks as its user set it up) or **Bypass** (`bypass`, every
   command and edit runs without asking). Bypass is the CLI's own flag: `--dangerously-skip-permissions` for Claude
   Code and Antigravity, `--dangerously-bypass-approvals-and-sandbox` for Codex, `--allow-all-tools` for Copilot CLI

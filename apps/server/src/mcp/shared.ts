@@ -5,7 +5,9 @@ import {
   SAIL_START_PLANNED,
   AGENT_HARNESSES,
   agentAtWorkOn,
+  PLAN_DEPTHS,
   type HandoffMode,
+  type PlanDepth,
   taskLabel,
   deliveryHintApplies,
   DueDate,
@@ -692,6 +694,24 @@ export function threadCallerRefusal(
     return `That thread is on ${machine?.name ?? "no machine"}, not ${by.name ?? "this machine"}: an agent starts or messages threads on its own machine only`;
   }
   return null;
+}
+
+/** How deep a planning prompt goes, on the two tools that give one. */
+export const planDepthField = z
+  .enum(PLAN_DEPTHS)
+  .optional()
+  .describe(
+    "For mode plan, which it implies: with_user (default) asks the user and agrees the plan with them; quick has the " +
+      "agent decide by itself, save the plan and stop, asking nothing. Pass quick only when the user wants that.",
+  );
+
+/** The mode a call asks for: a depth without a mode asks for a plan, and one with another mode means nothing. */
+export function askedMode(args: { mode?: HandoffMode | undefined; planDepth?: PlanDepth | undefined }) {
+  if (!args.planDepth) return args.mode;
+  if (args.mode && args.mode !== "plan") {
+    throw new AppError("VALIDATION", `planDepth is for mode plan, not ${args.mode}`);
+  }
+  return "plan" as const;
 }
 
 /**

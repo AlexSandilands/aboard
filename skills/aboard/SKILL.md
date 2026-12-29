@@ -143,6 +143,13 @@ number from before the move is answered with where the task is now and its uuid.
    set the user approves together, complex ones one at a time, and save each with `set_plan` before moving
    it to `planned`.
 
+   **Quick plans.** When the prompt or the user asks for a quick plan, show no draft and ask nothing: take the sensible
+   default for every open point, list those under **Decided without asking** in the plan `context`, save the plan with its
+   tier (and labels, when there are none), move the task to `planned` and stop. Leave the Sail flag, Check with the user,
+   priority and the machine alone, and end with what only the user can decide, the plan, and which of those aren't set.
+   `get_handoff_prompt(task, planDepth: "quick")` returns the prompt for one, `start_task_thread` takes it too, and
+   both take it only when the user wants the task planned that way.
+
    Tag tasks with `labels` for the kind of work, e.g. `["ui"]`, `["backend", "bug"]`, on
    `create_task` / `add_to_backlog`, or later with `update_task` (which replaces the list). Reuse the labels
    `board_overview` lists rather than inventing near-duplicates. The user filters the board by them, and
