@@ -403,9 +403,10 @@ export function createStatsService(
         add("sail.fix_attempts_per_pr", "ratio", "mean", pr.at, fixAttempts);
       }
 
-      // Agent sessions, by when they were first linked to a task, in that task's project.
-      for (const s of repos.links.agentSessionsStartedBetween(start, end)) {
-        if (inScope(s.projectId)) count("agent_sessions_started", s.at);
+      // Agent sessions, by when they were first linked to a task, in that task's project. A T3 thread isn't one.
+      const sessionsStarted = repos.links.sessionsStartedBetween(start, end).filter((s) => inScope(s.projectId));
+      for (const s of sessionsStarted) {
+        if (s.harness !== "t3_thread") count("agent_sessions_started", s.at);
       }
 
       // Local review rounds, and the findings they raised by severity.
@@ -591,12 +592,7 @@ export function createStatsService(
           }),
         ),
         completed_by_tier: breakdown(finished.map((t) => ({ key: t.suggestedModel?.tier ?? null, at: doneAt(t.id) }))),
-        sessions_by_harness: breakdown(
-          repos.links
-            .sessionsStartedBetween(start, end)
-            .filter((s) => inScope(s.projectId))
-            .map((s) => ({ key: s.harness, at: Date.parse(s.at) })),
-        ),
+        sessions_by_harness: breakdown(sessionsStarted.map((s) => ({ key: s.harness, at: Date.parse(s.at) }))),
         cost_by_model: breakdown(usageEntries.model!, "usd"),
         cost_by_harness: breakdown(usageEntries.harness!, "usd"),
         cost_by_purpose: breakdown(usageEntries.purpose!, "usd"),

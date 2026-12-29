@@ -274,7 +274,11 @@ export function estimateCostUsd(
   fetched: PriceTable | null = null,
 ): number | null {
   const price = resolveModelPrice(model, fetched);
-  if (!price) return null;
+  return price && costAtPrice(price, tokens);
+}
+
+/** What the tokens cost at a price `resolveModelPrice` found. */
+export function costAtPrice(price: ModelPrice, tokens: TokenUsage): number {
   return (
     (tokens.input * price.input +
       tokens.output * price.output +

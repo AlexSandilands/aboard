@@ -433,7 +433,7 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
 | `apps/server/src/fleet/runner/activityOperation.ts` | The machine's side: the reflogs, patch ids, the squash guard, the usage it read |
 | `apps/server/src/fleet/cortex/activityReports.ts` | When Cortex reads each machine (hourly, on connect, on Stats open) |
 | `apps/server/src/services/activity.ts`, `db/repos/activity.ts` | What a read is sent, and storing what it brought (`machine_commits`, `activity_watermarks`) |
-| `apps/server/src/db/repos/links.ts` | `prsMergedBetween` (with the link and its creation), `agentSessionsStartedBetween`, `sessionsStartedBetween` |
+| `apps/server/src/db/repos/links.ts` | `prsMergedBetween` (with the link and its creation), `sessionsStartedBetween` |
 | `apps/server/src/services/logbook.ts` | `statusStays`, shared with the Logbook report; `stallKind`, `wasRestarted`: the stall and restart definitions the friction series share with `board_logbook` |
 | `apps/server/src/http/routes/system.ts` | `GET /api/stats` |
 | `apps/server/src/services/stats.test.ts`, `http/stats.routes.test.ts` | Week boundaries, scoping, totals; query validation |
