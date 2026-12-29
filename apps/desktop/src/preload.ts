@@ -14,6 +14,7 @@ import type {
 } from "@repo/contracts";
 import { contextBridge, ipcRenderer } from "electron";
 import {
+  BOARD_SHOWN_CHANNEL,
   BOARDS_CHANNEL,
   CANCEL_CORTEX_SIGN_IN_CHANNEL,
   CANCEL_KEEP_CONNECTED_CHANNEL,
@@ -78,6 +79,7 @@ const bridge: DesktopBridge = {
     return () => void ipcRenderer.removeListener(BOARDS_CHANNEL, handler);
   },
   showBoard: (choice) => ipcRenderer.send(SHOW_BOARD_CHANNEL, choice),
+  boardShown: (choice) => ipcRenderer.send(BOARD_SHOWN_CHANNEL, choice),
   signInToCortex: () => ipcRenderer.send(SIGN_IN_TO_CORTEX_CHANNEL),
   cancelCortexSignIn: () => ipcRenderer.send(CANCEL_CORTEX_SIGN_IN_CHANNEL),
   getThisComputer: () => ipcRenderer.invoke(GET_THIS_COMPUTER_CHANNEL) as Promise<DesktopThisComputer>,

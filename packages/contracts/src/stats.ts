@@ -205,5 +205,10 @@ export const StatsResponse = z.object({
   notes: z.array(z.string()),
   /** Where the cost series' prices came from, for the Tokens & cost footnote. */
   prices: PriceSource,
+  /**
+   * Machines are being asked what they made and used since they were last read. The numbers are what was stored before;
+   * `stats.changed` says when to read them again.
+   */
+  readingMachines: z.boolean(),
 });
 export type StatsResponse = z.infer<typeof StatsResponse>;

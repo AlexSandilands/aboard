@@ -54,6 +54,7 @@ export function applyBoardEvent(board: BoardSnapshot, event: BoardEvent): BoardS
     case "settings.changed":
     // The board's time zone is a setting; useBoardEvents patches it there.
     case "time_zone.changed":
+    case "stats.changed":
     // The board's skills are Settings' own lists; useBoardEvents refetches them.
     case "skills.changed":
     // Connected machines are Settings' own list; useBoardEvents refetches it.
@@ -117,6 +118,7 @@ export function eventChangesBoard(event: BoardEvent): boolean {
     case "providers.changed":
     case "settings.changed":
     case "time_zone.changed":
+    case "stats.changed":
     case "skills.changed":
     case "fleet.changed":
     case "machineProviders.changed":

@@ -49,6 +49,9 @@ import { askCortex, checkCortexAddress, cortexSignedIn, readBoards, type ServerF
 import {
   boardPageUrl,
   choiceOfUrl,
+  isCortexPage,
+  saidBoard,
+  type SaidBoard,
   cortexAuthPage as cortexAuthPageOf,
   fromBoardOnScreen,
   isShown,
@@ -57,9 +60,11 @@ import {
   sameChoice,
   shownName,
 } from "./boards.logic.ts";
+import { contextMenuItems } from "./contextMenu.logic.ts";
 import { signInThroughBrowser, type BrowserSignIn } from "./cortexSignIn.ts";
 import { appIcon, menuIcon, trayIcon } from "./icon.ts";
 import {
+  BOARD_SHOWN_CHANNEL,
   BOARDS_CHANNEL,
   CANCEL_CORTEX_SIGN_IN_CHANNEL,
   CANCEL_KEEP_CONNECTED_CHANNEL,
@@ -150,6 +155,7 @@ import {
   type ShellPage,
   waitsForServer,
 } from "./shellPage.logic.ts";
+import { sameLanguages, spellCheckLanguages } from "./spellCheckLanguages.logic.ts";
 import { createThisComputer, type ThisComputerQuestion } from "./thisComputer.ts";
 import { syncTitleBar, titleBarOptions } from "./titleBar.ts";
 import { Updater } from "./updater.ts";
@@ -640,14 +646,19 @@ function createWindow(show: boolean): BrowserWindow {
   });
   win.webContents.on("did-navigate", (_event, url) => {
     recovery.onLoaded();
+    // What the last page said of a name is no longer sure: another board may have it by now.
+    boardOnPage = null;
     onNavigated(url);
   });
   win.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
-    if (isMainFrame) onNavigated(url);
+    if (!isMainFrame) return;
+    // Still the same page, so the same board: a rename changes the name in its address in place.
+    if (boardOnPage) boardOnPage = saidBoard(url, boardOnPage) ?? boardOnPage;
+    onNavigated(url);
   });
   win.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
     // -3 is a load that was replaced by another, which isn't a failure.
-    if (!isMainFrame || code === -3 || !choiceOfUrl(url, cortexPages())) return;
+    if (!isMainFrame || code === -3 || !isCortexPage(url, cortexPages())) return;
     showShellPage({ kind: "unreachable", cortexUrl: prefs.cortexUrl!, error: description, canChoose });
   });
   // The board never uses WebRTC, which CSP doesn't cover; this keeps a piece of art that gets hold of it off UDP.
@@ -655,6 +666,23 @@ function createWindow(show: boolean): BrowserWindow {
   // will-navigate only sees the top frame. A sub-frame stays on its srcdoc, and is never handed to the OS either.
   win.webContents.on("will-frame-navigate", (event) => {
     if (!event.isMainFrame && !allowSubFrameNavigation(event.url)) event.preventDefault();
+  });
+  // Not sent where the page opens a menu of its own, such as a card's: it prevents the browser's.
+  win.webContents.on("context-menu", (_event, params) => {
+    const contents = win.webContents;
+    const items = contextMenuItems(
+      params,
+      {
+        replaceMisspelling: (suggestion) => contents.replaceMisspelling(suggestion),
+        addToDictionary: (word) => void contents.session.addWordToSpellCheckerDictionary(word),
+        copyLink: (url) => clipboard.writeText(url),
+      },
+      SHELL_ACTION_ORIGIN,
+    );
+    if (items.length === 0) return;
+    // The Menu key opens it at the text, not wherever the mouse is.
+    const at = params.menuSourceType === "keyboard" ? { x: params.x, y: params.y } : {};
+    Menu.buildFromTemplate(items).popup({ window: win, ...at });
   });
   win.webContents.on("render-process-gone", (_event, { reason, exitCode }) => recovery.gone(reason, exitCode));
   win.on("unresponsive", () => recovery.unresponsive());
@@ -858,11 +886,18 @@ async function loadShown(): Promise<void> {
   void refreshBoards();
 }
 
+/** The board the page on screen said its address names, until another page loads. */
+let boardOnPage: SaidBoard | null = null;
+
 /** A page of the window loaded: the board it is, if it is one, is now the one on screen. */
 function onNavigated(url: string): void {
-  const choice = choiceOfUrl(url, cortexPages());
-  if (!choice) return;
+  if (!isCortexPage(url, cortexPages())) return;
   shellPage = null;
+  // A page whose address has a board's name says itself which that is, in a moment.
+  onScreen(choiceOfUrl(url, boardOnPage) ?? shown);
+}
+
+function onScreen(choice: DesktopBoardChoice): void {
   if (!sameChoice(choice, shown)) {
     forgetBoardSignals();
     remember(choice);
@@ -1801,6 +1836,24 @@ function openWindow(): void {
   void loadShown();
 }
 
+/** Checks spelling in the system's languages. A Mac picks them by itself. */
+function pickSpellCheckLanguages(): void {
+  if (process.platform === "darwin") return;
+  const { defaultSession } = session;
+  const current = defaultSession.getSpellCheckerLanguages();
+  const last = prefs.spellCheckLanguages;
+  const languages = spellCheckLanguages({
+    current,
+    last,
+    locale: app.getLocale(),
+    preferred: app.getPreferredSystemLanguages(),
+    available: defaultSession.availableSpellCheckerLanguages,
+  });
+  if (!languages) return;
+  if (!sameLanguages(languages, current)) defaultSession.setSpellCheckerLanguages(languages);
+  if (!last || !sameLanguages(languages, last)) savePrefs({ ...prefs, spellCheckLanguages: languages }, "dictionaries");
+}
+
 /** How often the list is read again while nothing else asks: a board made or renamed elsewhere shows up. */
 const BOARDS_REFRESH_MS = 2 * 60 * 1000;
 /**
@@ -1811,6 +1864,7 @@ const SERVICE_CHECK_MS = 5000;
 
 async function start(): Promise<void> {
   tray = createTray();
+  pickSpellCheckLanguages();
   // Before the server, not alongside it: a tray click or second launch opens a window as soon as it may.
   await clearCacheAfterVersionChange();
   // The window opens at once on what to show meanwhile (the first run, or that this computer's Cortex is starting), and
@@ -1904,6 +1958,12 @@ if (app.requestSingleInstanceLock()) {
   ipcMain.on(SHOW_BOARD_CHANNEL, (event, value: unknown) => {
     const choice = parseDesktopBoardChoice(value);
     if (choice && fromBoard(event)) void showBoard(choice);
+  });
+  ipcMain.on(BOARD_SHOWN_CHANNEL, (event, value: unknown) => {
+    const choice = parseDesktopBoardChoice(value);
+    if (!choice || !fromBoard(event)) return;
+    boardOnPage = saidBoard(event.senderFrame?.url ?? "", choice);
+    if (boardOnPage) onScreen(choice);
   });
   ipcMain.on(SIGN_IN_TO_CORTEX_CHANNEL, (event) => {
     if (fromBoard(event)) void startSignIn();

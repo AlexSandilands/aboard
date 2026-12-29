@@ -12,7 +12,7 @@ export const BOARDS_PATH = "/api/boards";
 export const BOARD_ID_PATTERN = /^[a-z0-9]{8}$/;
 export const BoardId = z.string().regex(BOARD_ID_PATTERN);
 
-/** Where a board is opened, and what everything it serves (`/api`, `/mcp`, `/events`, `/fleet`) is under. */
+/** What everything a board serves (`/api`, `/mcp`, `/events`, `/fleet`) is under. A page there goes on to the board's name. */
 export const boardBasePath = (id: string): string => `/b/${id}`;
 
 /**
@@ -21,6 +21,15 @@ export const boardBasePath = (id: string): string => `/b/${id}`;
  */
 export function splitBoardPath(pathname: string): { board: string | null; path: string } {
   const [, board, rest] = /^\/b\/([a-z0-9]{8})(\/.*)?$/.exec(pathname) ?? [];
+  return board ? { board, path: rest ?? "/" } : { board: null, path: pathname };
+}
+
+/**
+ * `splitBoardPath` for the address of a page, where a board goes by its name (`/b/my-work/settings`, `boardAddressNames`) or its id.
+ * What programs call has the id alone, which a rename doesn't change.
+ */
+export function splitPagePath(pathname: string): { board: string | null; path: string } {
+  const [, board, rest] = /^\/b\/([^/]+)(\/.*)?$/.exec(pathname) ?? [];
   return board ? { board, path: rest ?? "/" } : { board: null, path: pathname };
 }
 
@@ -38,6 +47,59 @@ export interface BoardRef {
   id: string;
   name: string;
 }
+
+/** Letters that aren't a plain one with an accent, which is all that normalizing takes apart. */
+const PLAIN_LETTERS: Record<string, string> = {
+  ß: "ss",
+  æ: "ae",
+  œ: "oe",
+  ø: "o",
+  đ: "d",
+  ð: "d",
+  ł: "l",
+  þ: "th",
+  ı: "i",
+};
+
+/** A name as an address has it: "My Work!" is `my-work`. Empty when it has no Latin letter or digit. */
+const inAddress = (name: string): string =>
+  name
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, (letter) => PLAIN_LETTERS[letter] ?? "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+
+/**
+ * What each board goes by in the address of its pages, by its id. `boards` is all of a server's, oldest first: of two names that come to
+ * the same, the older board has it and the other gets `-2`, so a new board never takes one that is in use. Never
+ * another board's id, as an id in an address counts first, nor one of `deletedIds`, whose old links would open this board.
+ */
+export function boardAddressNames(
+  boards: readonly BoardRef[],
+  deletedIds: readonly string[] = [],
+): Map<string, string> {
+  const ids = new Set([...boards.map(({ id }) => id), ...deletedIds]);
+  const names = new Map<string, string>();
+  const used = new Set<string>();
+  for (const { id, name } of boards) {
+    const base = inAddress(name);
+    const free = (candidate: string) => !used.has(candidate) && (candidate === id || !ids.has(candidate));
+    let found = base || id;
+    for (let n = 2; !free(found); n += 1) found = `${base}-${n}`;
+    used.add(found);
+    names.set(id, found);
+  }
+  return names;
+}
+
+/** The board a page's address names, among a server's as it lists them: by its id, else by its name there. */
+export const boardAtAddress = <B extends Pick<ListedBoard, "id" | "path">>(
+  boards: readonly B[],
+  named: string,
+): B | null =>
+  boards.find(({ id }) => id === named) ?? boards.find(({ path }) => path === `${boardBasePath(named)}/`) ?? null;
 
 /**
  * A prompt for an agent that reaches the board over the server's one `/mcp`, with which board it is about: another board
@@ -100,7 +162,10 @@ export const ListedBoard = z.object({
   taskCount: z.number().int().nullable(),
   /** The folder it is stored in: on this computer, or on a cloud server's volume. */
   folder: z.string(),
-  /** Where it is opened, on this server: `/` for the default board. */
+  /**
+   * Where its pages are, on this server: `/` for the first board, else under its name (`boardAddressNames`), which a rename changes.
+   * `boardBasePath` of its id leads there for good.
+   */
   path: z.string(),
   /** Where it moved to, for a board archived as the whole server moved (ADR 0043). */
   moved: BoardMove.nullable().optional(),

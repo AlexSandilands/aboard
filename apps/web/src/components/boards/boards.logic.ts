@@ -1,22 +1,31 @@
 // What the web app makes of the server's boards (docs/features/boards.md#the-web-app).
-import { isLoopbackAddress, nextHue, type BoardList, type BoardMove, type ListedBoard } from "@repo/contracts";
+import {
+  boardBasePath,
+  isLoopbackAddress,
+  nextHue,
+  type BoardList,
+  type BoardMove,
+  type ListedBoard,
+} from "@repo/contracts";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { dayLabel } from "../settings/devices/devices.logic";
 
 export interface PageBoard {
   /** The board this page was opened on; null for one the server hasn't got. */
   board: ListedBoard | null;
-  /** Where the page has to go to stay on it: an archived first board leaves the address without a board to another. */
+  /** Where the page has to go to stay on it: a rename changes a board's address, and so does archiving the first one. */
   moveTo: string | null;
 }
 
 /**
  * The board of an open page. `openedOn` is the board its address was when it was opened, and `base` what is in front of
- * its paths: an address without a board can be another board's by now.
+ * its paths: an address without a board can be another board's by now. `idStays` is `idStaysInAddress`.
  */
-export function pageBoard(list: BoardList, openedOn: string, base: string): PageBoard {
+export function pageBoard(list: BoardList, openedOn: string, base: string, { idStays = false } = {}): PageBoard {
   const board = list.boards.find(({ id }) => id === openedOn) ?? null;
-  return { board, moveTo: board && board.path !== `${base}/` ? board.path : null };
+  if (!board) return { board, moveTo: null };
+  const path = idStays && board.path !== "/" ? `${boardBasePath(board.id)}/` : board.path;
+  return { board, moveTo: path === `${base}/` ? null : path };
 }
 
 /** Whether the page has nothing to show: its board is gone, or can't be read. */

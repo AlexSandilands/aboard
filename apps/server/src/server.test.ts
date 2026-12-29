@@ -278,6 +278,20 @@ describe("startServer", { timeout: 20_000 }, () => {
       await server.close();
     });
 
+    it("writes the board's id in its pages, one's that can't be opened too, and nothing for an address of none", async () => {
+      const server = await withWebApp();
+      const boards = server.boards!;
+      const { id } = await boards.create({ name: "My Work", color: 1 });
+      const inPage = async (path: string) =>
+        /name="board" content="([^"]*)"/.exec(await (await fetch(`${server.url}${path}`)).text())?.[1];
+      const main = boards.list()[0]!.id;
+      expect(await inPage("/")).toBe(main);
+      expect(await inPage("/b/my-work/settings")).toBe(id);
+      expect(await inPage(`/b/${id}/?task=1`)).toBe(id);
+      expect(await inPage("/b/not-here/")).toBe("");
+      await server.close();
+    });
+
     it("compresses a large answer of the API for a client that takes it, and no small one", async () => {
       const server = await withWebApp();
       // Long enough to be worth it.

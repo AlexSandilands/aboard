@@ -1,5 +1,5 @@
 import type { DesktopNotification } from "@repo/contracts";
-import { boardStorageKey } from "~/lib/boardAddress";
+import { boardRemembers, boardStorageKey, onBoardFound } from "~/lib/boardAddress";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { useNotificationPrefs } from "~/state/notificationPrefs";
 import {
@@ -47,10 +47,23 @@ function browserPopup(title: string, options: NotificationOptions): Notification
 }
 
 /**
- * Keeps this tab in step with the others about which one delivers browser notifications (see `reduceTabs`).
- * Returns the cleanup.
+ * Keeps this tab in step with the others about which one delivers browser notifications (see `reduceTabs`), once the page
+ * knows its board's id, which the tabs of a board find each other by. Returns the cleanup.
  */
 export function startTabCoordination(): () => void {
+  if (boardRemembers()) return coordinateTabs();
+  holdsLock = false;
+  let stop: (() => void) | null = null;
+  const stopWaiting = onBoardFound(() => {
+    stop = coordinateTabs();
+  });
+  return () => {
+    stopWaiting();
+    stop?.();
+  };
+}
+
+function coordinateTabs(): () => void {
   const channel =
     typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(boardStorageKey("notification-tabs"));
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel.postMessage takes no target origin
@@ -63,14 +76,19 @@ export function startTabCoordination(): () => void {
   // Without Web Locks every tab counts as the holder, so an unclaimed browser may pop up once per tab.
   holdsLock = !navigator.locks;
   let releaseLock: (() => void) | null = null;
-  void navigator.locks?.request(
-    boardStorageKey("notification-tab-lock"),
-    () =>
-      new Promise<void>((resolve) => {
-        holdsLock = true;
-        releaseLock = resolve;
-      }),
-  );
+  const waiting = new AbortController();
+  navigator.locks
+    ?.request(
+      boardStorageKey("notification-tab-lock"),
+      { signal: waiting.signal },
+      () =>
+        new Promise<void>((resolve) => {
+          holdsLock = true;
+          releaseLock = resolve;
+        }),
+    )
+    // Stopped while another tab held it.
+    .catch(() => {});
 
   if (channel) {
     channel.addEventListener("message", (event: MessageEvent<TabMessage>) => {
@@ -89,6 +107,7 @@ export function startTabCoordination(): () => void {
     window.removeEventListener("focus", claim);
     window.removeEventListener("pagehide", onBye);
     onBye();
+    waiting.abort();
     releaseLock?.();
     channel?.close();
   };

@@ -11,7 +11,8 @@ its own instead: see [Connecting an agent](hosting.md#connecting-an-agent).
 
 1. In the app, add a custom connector or remote MCP server with your server's address and `/mcp`:
    `https://<your server>/mcp`. That reaches every board on the server. For one board alone, use
-   `https://<your server>/b/<id>/mcp`, where `<id>` is the part after `/b/` in that board's address.
+   the address **Copy link** gives in its **⋯** menu in **Settings → Boards**, with `mcp` at the end:
+   `https://<your server>/b/<id>/mcp`. The address with the board's name in it doesn't work here.
 2. The app opens your server's sign-in page. Sign in as you do on the board, with your passkey. Use a
    browser that [can manage Cortex](hosting.md#who-can-manage-cortex): another one says it can't let the app in.
 3. A page asks whether to let the app in. It shows the name the app gave itself, which the server can't check, and the

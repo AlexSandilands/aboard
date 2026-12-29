@@ -24,7 +24,7 @@ export function ClosedBoard({ list }: { list: BoardList }) {
           </EmptyMedia>
           <EmptyTitle>{board ? `${board.name} couldn't be opened` : "This board isn't here"}</EmptyTitle>
           <EmptyDescription className="break-words">
-            {board?.error ?? "It was deleted, or the address is wrong."}
+            {board?.error ?? "It was renamed or deleted, or the address is wrong."}
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>

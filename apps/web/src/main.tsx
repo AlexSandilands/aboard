@@ -6,7 +6,7 @@ import { ToastProvider } from "./components/ui/toast.tsx";
 import { TooltipProvider } from "./components/ui/tooltip.tsx";
 import { initTheme } from "./hooks/useTheme.ts";
 import { captureTokenFromHash } from "./lib/api.ts";
-import { onBoard } from "./lib/boardAddress.ts";
+import { onBoard, tellDesktopBoard } from "./lib/boardAddress.ts";
 import { preloadWhenIdle } from "./lib/idlePreload.ts";
 import { trackLastInput } from "./lib/lastInput.ts";
 import { syncDocumentWindowControlsOverlayClass } from "./lib/windowControlsOverlay.ts";
@@ -18,6 +18,7 @@ import { refetchOnFocus } from "./state/windowFocus.ts";
 import { initAppearance } from "./theme/appearance.ts";
 import "./index.css";
 
+tellDesktopBoard();
 captureTokenFromHash();
 syncDocumentWindowControlsOverlayClass();
 trackLastInput();
@@ -62,7 +63,7 @@ createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <ToastProvider>
-          <RouterProvider router={router} />
+          <RouterProvider router={router} context={{ queryClient }} />
         </ToastProvider>
       </TooltipProvider>
     </QueryClientProvider>

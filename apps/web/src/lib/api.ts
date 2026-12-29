@@ -9,7 +9,7 @@ import {
 } from "@repo/contracts";
 import { OFFLINE_MESSAGE } from "~/state/connection.logic";
 import { isOffline } from "~/state/connection";
-import { boardKnown, pinBoard, toBoard } from "./boardAddress";
+import { boardKnown, hasBoard, pinBoard, toBoard } from "./boardAddress";
 import { needsSignIn, signInUrl } from "./signIn.logic";
 
 export class ApiError extends Error {
@@ -58,14 +58,15 @@ let pinning: Promise<void> | null = null;
 let listing: Promise<BoardList> | null = null;
 
 /**
- * The board list from an address without a board, once at a time: the page's own read of it and `boardReady` share it,
- * and its answer names the page's board.
+ * The board list for a page that doesn't know its board yet, or has none, once at a time: the page's own read of it and `boardReady`
+ * share it, and the first answer names the page's board.
  */
 function listBoards(): Promise<BoardList> {
-  listing ??= send<BoardList>(BOARDS_PATH, "GET").then(
+  // At the address without a board, whatever the page's names: nothing answers a program under a name.
+  listing ??= send<BoardList>(BOARDS_PATH, "GET", {}, BOARDS_PATH).then(
     (list) => {
       listing = null;
-      pinBoard(list.current);
+      pinBoard(list);
       return list;
     },
     (error: unknown) => {
@@ -78,7 +79,7 @@ function listBoards(): Promise<BoardList> {
 
 /**
  * Settles once requests know their board. At an address without one the server answers for its default board, which
- * archiving this one changes, so nothing is sent until it has said which board the page opened on: reads, writes,
+ * archiving this one changes, and one with a board's name says no id, so nothing is sent until the server has said which board the page opened on: reads, writes,
  * uploads and the event stream alike. One question at a time; a failed one is asked again by the next request.
  */
 export function boardReady(): Promise<void> {
@@ -136,17 +137,22 @@ export async function api<T>(
   const method = init?.method ?? (init?.body === undefined ? "GET" : "POST");
   if (method !== "GET") assertOnline();
   // Reading the board list needs no board: it is how the page learns its own. Anything else waits for that.
-  if (path === BOARDS_PATH && method === "GET" && !boardKnown()) return listBoards() as Promise<T>;
+  if (path === BOARDS_PATH && method === "GET" && !hasBoard()) return listBoards() as Promise<T>;
   await boardReady();
   return send<T>(path, method, init);
 }
 
-async function send<T>(path: string, method: string, init?: { body?: unknown; signal?: AbortSignal }): Promise<T> {
+async function send<T>(
+  path: string,
+  method: string,
+  init?: { body?: unknown; signal?: AbortSignal },
+  url = toBoard(path),
+): Promise<T> {
   const token = authToken();
   const headers: Record<string, string> = {};
   if (init?.body !== undefined) headers["content-type"] = "application/json";
   if (token) headers.authorization = `Bearer ${token}`;
-  const res = await fetch(toBoard(path), {
+  const res = await fetch(url, {
     method,
     headers,
     body: init?.body === undefined ? undefined : JSON.stringify(init.body),

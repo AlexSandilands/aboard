@@ -9,9 +9,9 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const list = (current: string) => ({ boards: [], current, canManage: true });
 
-const load = async () => {
+const load = async (pathname = "/settings/cortex") => {
   vi.resetModules();
-  vi.stubGlobal("location", { pathname: "/settings/cortex", origin: "http://127.0.0.1:4317" });
+  vi.stubGlobal("location", { pathname, origin: "http://127.0.0.1:4317" });
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
   vi.stubGlobal("fetch", fetched);
   return import("./api");
@@ -81,5 +81,23 @@ describe("requests from an address without a board", () => {
       `GET ${BOARDS_PATH}`,
       "POST /b/main/api/boards",
     ]);
+  });
+});
+
+describe("requests from an address that is no board's", () => {
+  beforeEach(() => fetched.mockReset());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("ask the server itself for its boards, as nothing answers under a name, and anything else of no board", async () => {
+    const { api } = await load("/b/gone/stats");
+    const main = { id: "mainmain", path: "/" };
+    fetched.mockImplementation(async () => json({ ...list("mainmain"), boards: [main] }));
+    await api(BOARDS_PATH);
+    await api(BOARDS_PATH);
+    await api("/api/board");
+    expect(urls()).toEqual([BOARDS_PATH, BOARDS_PATH, "/b/gone/api/board"]);
   });
 });

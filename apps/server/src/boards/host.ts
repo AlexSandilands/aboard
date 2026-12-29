@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { MachinePairing } from "../fleet/runner/outward.ts";
 import {
+  boardAddressNames,
   boardBasePath,
   boardMachineName,
   linkedAgents,
@@ -107,6 +108,8 @@ export interface BoardHost extends Boards {
   appSignIns: AppSignInCodes;
   /** The app of the board with this id; null for no such board. */
   fetchOf(id: string): BoardFetch | null;
+  /** Whether this is a board's id, that of a deleted one included, rather than its name in an address or nothing. */
+  isId(id: string): boolean;
   /** The board a machine's request is for when its address names none: by its credential. Null for any other. */
   boardOfCredential(token: string): string | null;
   /** The board that issued this join code; null when none did. */
@@ -192,13 +195,9 @@ export interface MovingBoards {
   /** Removes the files of a staged board, unless it is on the list. */
   dropStaged(id: string): void;
   /**
-   * Archives a board to leave this server, even the last one that runs, marked as moving to `to`. Throws CONFLICT,
-   * naming what is in the way, while anything is at work for it or a machine holds one of its tasks.
-   */
-  leave(id: string, move: { to: string }): Promise<void>;
-  /**
-   * `leave` for several boards at once: each is checked, and either all are archived, with `commit` written in the same
-   * transaction, or none is and it throws CONFLICT naming what is in the way. Archived boards are left as they are.
+   * Archives boards to leave this server, even the last one that runs, marked as moving to `to`. Each is checked, and
+   * either all are archived, with `commit` written in the same transaction, or none is and it throws CONFLICT naming what
+   * is at work. Archived boards are left as they are.
    */
   leaveAll(ids: string[], move: { to: string }, commit: () => void): Promise<void>;
   /** The move is done: the board stays archived, marked as moved to `to`. */
@@ -330,6 +329,16 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     const record = store.boards.get(id);
     return record?.first && record.archivedAt === null ? "" : boardBasePath(id);
   };
+  // Of every board, one being brought in too, so that nothing moves the others' pages once it is there.
+  const addressNames = () =>
+    boardAddressNames(
+      everyRecord(),
+      store.boards.deleted().map((b) => b.id),
+    );
+  const pageAddress = (id: string, names = addressNames()): string => {
+    const base = pagePath(id);
+    return base === "" ? base : boardBasePath(names.get(id) ?? id);
+  };
 
   const machineBoards = (): MachineBoard[] => running().map(({ record, ctx }) => ({ id: record.id, ctx }));
   const machines = createSharedMachines({
@@ -396,6 +405,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     boardId: id,
     basePath: boardBasePath(id),
     pagePath: () => pagePath(id),
+    pageAddress: () => pageAddress(id),
     name: () => store.boards.get(id)?.name ?? id,
     ref: () => {
       const all = records();
@@ -555,7 +565,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     if (taken) throw new AppError("CONFLICT", `There is a board named "${taken.name}" already`);
   };
 
-  const listed = (record: BoardRecord): ListedBoard => {
+  const listed = (record: BoardRecord, names = addressNames()): ListedBoard => {
     const runtime = runtimes.get(record.id);
     let error = runtime?.error ?? null;
     let taskCount: number | null = null;
@@ -580,7 +590,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       archivedAt: record.archivedAt,
       taskCount,
       folder: boardFolder(config, record),
-      path: `${pagePath(record.id)}/`,
+      path: `${pageAddress(record.id, names)}/`,
       moved: record.moved ?? null,
     };
   };
@@ -808,27 +818,6 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
       if (store.boards.get(id) || inMemory) return;
       rmSync(boardFolder(config, stagedRecord(id)), { recursive: true, force: true });
     },
-    leave: (id, { to }) =>
-      inTurn(() => {
-        const record = recordOf(id);
-        if (record.archivedAt !== null) {
-          throw new AppError("CONFLICT", `"${record.name}" is archived. Restore it before moving it.`);
-        }
-        const ctx = runtimes.get(id)?.ctx;
-        if (!ctx) throw new AppError("CONFLICT", `"${record.name}" can't be opened, so it can't be moved`);
-        // Again as it goes off: something may have started since the owner looked.
-        const refusals = moveRefusals(ctx);
-        if (refusals.length > 0) throw new AppError("CONFLICT", refusalText(refusals), { refusals });
-        const at = new Date().toISOString();
-        ctx.integrations.fleetSync.beforeReadOnly();
-        store.write(() => {
-          store.boards.setArchived(id, at);
-          store.boards.setMoved(id, { state: "moving", to, at });
-        });
-        reopen(id);
-        logInfo(log, "boards", `archived ${record.name} to move it to ${to}`);
-        changed();
-      }),
     leaveAll: (ids, { to }, commit) =>
       inTurn(() => {
         const going = ids.flatMap((id) => {
@@ -938,13 +927,21 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     scope,
     defaultId,
     first: firstRecord,
-    list: () => records().map(listed),
     serverMovedTo() {
       if (store.boards.all().some((board) => board.archivedAt === null)) return null;
       const last = store.serverMoves
         .all("from")
         .find(({ state }) => !["failed", "cancelled", "rolled-back"].includes(state));
       return last?.state === "done" ? ((last.data as { address?: string }).address ?? null) : null;
+    },
+    list: () => {
+      const names = addressNames();
+      return records().map((record) => listed(record, names));
+    },
+    atAddress(named) {
+      if (store.boards.get(named)) return named;
+      const name = named.toLowerCase();
+      return [...addressNames()].find(([, theirs]) => theirs === name)?.[0] ?? null;
     },
     all: () =>
       records().map(({ id, name, archivedAt, moved }) => {
@@ -974,6 +971,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     },
     several: () => records().filter((b) => b.archivedAt === null).length > 1,
     fetchOf: (id) => runtimes.get(id)?.fetch ?? null,
+    isId: (id) => store.boards.get(id) !== null || store.boards.deleted().some((b) => b.id === id),
     // One whose board is archived works for the others (ADR 0038).
     boardOfCredential: (token) => {
       const boardId = store.devices.get(token.split(".")[0]!)?.boardId;
@@ -1248,7 +1246,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
         return others > 0 ? [...lines, `${others} other short ${others === 1 ? "job" : "jobs"}`] : lines;
       },
       refusal: () =>
-        host.serverMoves?.leaving() || host.serverMoves?.receiver.waiting()
+        host.serverMoves?.underWay() || host.serverMoves?.leaving() || host.serverMoves?.receiver.waiting()
           ? { why: "The server is moving to or from another host. Finish that first.", passes: false }
           : host.bringing?.underWay()
             ? { why: "Boards are being brought in. Wait until that has finished.", passes: true }

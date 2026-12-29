@@ -21,6 +21,16 @@ import { machinesOf, requestMachine } from "./runners.ts";
 // until the switch, then at its address, and how each failure is told apart.
 
 const CALL_TIMEOUT_MS = 60_000;
+/** A part shares a slow line with the others on their way, so it may take much longer than a call. */
+const PART_TIMEOUT_MS = 5 * 60_000;
+
+interface CallInit {
+  json?: unknown;
+  bytes?: Uint8Array<ArrayBuffer>;
+  direct?: boolean;
+  /** Ends the call, where the way there can. */
+  signal?: AbortSignal;
+}
 
 /** The new Cortex can't be reached, or failed for a while: the step is tried again later. */
 export class Unreachable extends Error {}
@@ -58,7 +68,7 @@ export function createNewCortexCalls({ host, fetch: doFetch }: { host: BoardHost
     move: ServerMoveRecord,
     method: string,
     path: string,
-    { json: payload, bytes, direct = false }: { json?: unknown; bytes?: Uint8Array; direct?: boolean } = {},
+    { json: payload, bytes, direct = false, signal }: CallInit = {},
   ): Promise<Response> {
     const data = dataOf(move);
     const headers: Record<string, string> = { authorization: `Bearer ${data.key}` };
@@ -68,8 +78,9 @@ export function createNewCortexCalls({ host, fetch: doFetch }: { host: BoardHost
       body = JSON.stringify(payload);
     } else if (bytes) {
       headers["content-type"] = "application/octet-stream";
-      body = new Uint8Array(bytes);
+      body = bytes;
     }
+    const timeoutMs = bytes ? PART_TIMEOUT_MS : CALL_TIMEOUT_MS;
     let res: Response;
     try {
       // Over the machine's connection until the switch; after it at the new address, unless only its runner reaches it.
@@ -84,7 +95,7 @@ export function createNewCortexCalls({ host, fetch: doFetch }: { host: BoardHost
             headers: { ...rest, [SERVER_MOVE_KEY_HEADER]: data.key! },
             ...(body === undefined ? {} : { body }),
           },
-          CALL_TIMEOUT_MS,
+          timeoutMs,
         );
       } else {
         res = await doFetch(`${data.address}${path}`, {
@@ -92,7 +103,7 @@ export function createNewCortexCalls({ host, fetch: doFetch }: { host: BoardHost
           headers,
           ...(body === undefined ? {} : { body }),
           redirect: "manual",
-          signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+          signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])]),
         });
       }
     } catch (error) {
@@ -110,12 +121,7 @@ export function createNewCortexCalls({ host, fetch: doFetch }: { host: BoardHost
     return typeof error === "string" ? error : (error?.message ?? `it answered ${res.status}`);
   }
 
-  async function json(
-    move: ServerMoveRecord,
-    method: string,
-    path: string,
-    init?: { json?: unknown; bytes?: Uint8Array; direct?: boolean },
-  ): Promise<unknown> {
+  async function json(move: ServerMoveRecord, method: string, path: string, init?: CallInit): Promise<unknown> {
     const res = await call(move, method, path, init);
     if (!res.ok) throw new Refused(res.status, await errorText(res));
     return res.status === 204 ? null : await res.json();
@@ -124,13 +130,14 @@ export function createNewCortexCalls({ host, fetch: doFetch }: { host: BoardHost
   const remotePath = (move: ServerMoveRecord, rest = "") =>
     `${SERVER_MOVES_PATH}/${dataOf(move).remoteId ?? move.id}${rest}`;
 
-  async function hello(move: ServerMoveRecord): Promise<void> {
+  async function hello(move: ServerMoveRecord): Promise<ServerMoveHello> {
     const res = await call(move, "GET", SERVER_MOVE_HELLO_PATH);
     if (!res.ok)
       throw new AppError("CONFLICT", "That address doesn't take a server move: is it a Cortex, and up to date?");
     const parsed = ServerMoveHello.safeParse(await res.json().catch(() => null));
     if (!parsed.success) throw new AppError("CONFLICT", "That address doesn't answer as a Cortex");
     checkHello(parsed.data);
+    return parsed.data;
   }
 
   function checkHello(answer: ServerMoveHello): void {

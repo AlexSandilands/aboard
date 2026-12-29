@@ -1274,6 +1274,27 @@ describe("a moved project and the backup", () => {
 
 describe("finding a task that moved", () => {
   it(
+    "leads there from a page of its old board, by that one's name and by its id",
+    async () => {
+      const s = await cortexHere(quiet);
+      const from = await s.add("Side work");
+      const to = await s.add("Personal");
+      const { project, task } = seed(ctxOf(s, from.id));
+      await moved(s, from.id, { projectId: project.id, to: { board: to.id } });
+      for (const at of ["side-work", "Side-Work", from.id]) {
+        const old = await s.request(`/b/${at}/?task=${task.number}`);
+        const there = old.headers.get("location")!;
+        expect([at, old.status, there]).toEqual([at, 302, `/b/${to.id}/?task=${task.id}`]);
+        const named = await s.request(there);
+        expect(named.headers.get("location")).toBe(`/b/personal/?task=${task.id}`);
+      }
+      // A number it never had stays on the board.
+      expect((await s.request("/b/side-work/?task=999")).headers.get("location")).toBeNull();
+    },
+    TIMEOUT.timeout,
+  );
+
+  it(
     "leads old links, numbers and agents to the task's new place",
     async () => {
       const s = await cortexHere(quiet);

@@ -6,6 +6,7 @@ import {
   Health,
   boardBasePath,
   splitBoardPath,
+  splitPagePath,
   type DesktopBoardChoice,
   type DesktopBoardList,
   type DesktopListedBoard,
@@ -19,19 +20,34 @@ export function boardPageUrl(origin: string, board: string | null): string {
   return board ? `${origin}${boardBasePath(board)}/` : `${origin}/`;
 }
 
+/** Whether an address is a page of Cortex's, as the window loads them from `cortex`. The app's own pages aren't. */
+export const isCortexPage = (url: string, cortex: string | null): boolean =>
+  cortex !== null && URL.canParse(url) && new URL(url).origin === cortex;
+
+/** What the page on screen said its address names (`DesktopBridge.boardShown`): `named` as the address has it. */
+export interface SaidBoard {
+  named: string;
+  board: string;
+}
+
+/** What a page at `url` that says it is `choice` is remembered as; null when its address names no board. */
+export function saidBoard(url: string, { board }: DesktopBoardChoice): SaidBoard | null {
+  const { board: named } = splitPagePath(URL.canParse(url) ? new URL(url).pathname : "/");
+  return named && board ? { named, board } : null;
+}
+
 /**
- * Which board a page of the window is, by its address: a page of Cortex's, as the window loads them from `cortex`,
- * `/b/<id>/…` or its default board. Null for anything else, the app's own pages included.
+ * Which board a page of Cortex's is, by its address: `/b/<name>/…`, or its default board. A name says nothing until the page
+ * has `said` whose it is, which is null here. An address that has an id is that board's, as an older server's all are; a board's
+ * name can look like one, until its page says.
  */
-export function choiceOfUrl(url: string, cortex: string | null): DesktopBoardChoice | null {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return null;
-  }
-  if (cortex === null || parsed.origin !== cortex) return null;
-  return { board: splitBoardPath(parsed.pathname).board };
+export function choiceOfUrl(url: string, said: SaidBoard | null): DesktopBoardChoice | null {
+  const { pathname } = new URL(url);
+  const { board: named } = splitPagePath(pathname);
+  if (!named) return { board: null };
+  if (named === said?.named) return { board: said.board };
+  const { board } = splitBoardPath(pathname);
+  return board ? { board } : null;
 }
 
 export const sameChoice = (a: DesktopBoardChoice, b: DesktopBoardChoice): boolean => a.board === b.board;

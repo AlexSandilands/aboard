@@ -1,4 +1,4 @@
-import { BRAND, FLEET_CONNECT_PATH, FLEET_JOIN_PATH, JoinInput, SESSION_PATH, splitBoardPath } from "@repo/contracts";
+import { BRAND, FLEET_CONNECT_PATH, FLEET_JOIN_PATH, JoinInput, SESSION_PATH, splitPagePath } from "@repo/contracts";
 import type { Hono } from "hono";
 import { guardedApp, registerSignIn, type GuardedBy } from "../app.ts";
 import { AppError } from "../errors.ts";
@@ -10,26 +10,20 @@ import { createDevicesService } from "../services/access/devices.ts";
 import { createPasskeysService } from "../services/access/passkeys.ts";
 import { sessionMark } from "../signInConfig.ts";
 import type { BoardFetch, BoardHost } from "./host.ts";
+import { movedTo, opensPage, pathOnly, registerPageAddress } from "./pages.ts";
 
 // The door of a server with boards (ADR 0033): it reads which board a request is for and hands it to that board's app,
-// which has the guard. Nothing is answered here but where a page has moved to, and that says nothing about a board.
+// which has the guard. Nothing is answered here but where a page has moved to, by the ids of boards alone: it says nothing
+// about a board to somebody who isn't signed in. Going on to a board's name is behind the guard (pages.ts).
 
-/** Paths a program calls. Anything else is a page of the web app, or one of its files. */
-const isProgramPath = (path: string): boolean =>
-  /^\/(?:api|mcp|events|fleet|machine|auth|oauth|moves|server-moves|\.well-known)(?:\/|$)/.test(path) ||
-  /\.[a-z0-9]+$/i.test(path);
+const NO_SUCH_BOARD = "There is no such board here. It may have been deleted.";
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
-const moved = (to: string): Response =>
-  // Not for good: archiving and restoring a board move its pages.
-  new Response(null, { status: 302, headers: { location: to, "cache-control": "no-store" } });
-
 export function createFront(host: BoardHost, withWeb: (app: Hono) => BoardFetch): BoardFetch {
   /** Addresses of no board: one app for all of them, as what it says doesn't depend on which. */
-  const unknown = withWeb(
-    createClosedApp(host, { id: "", why: "There is no such board here. It may have been deleted." }),
-  );
+  const unknown = withWeb(createClosedApp(host, { id: "", why: NO_SUCH_BOARD }));
+  const nowhere = createNowhereApp(host);
   const of = (id: string): BoardFetch => host.fetchOf(id) ?? unknown;
 
   /** Where a page without a board in its address belongs when that isn't the board the address opens; null when it is. */
@@ -59,24 +53,28 @@ export function createFront(host: BoardHost, withWeb: (app: Hono) => BoardFetch)
 
   return async (request, env) => {
     const url = new URL(request.url);
-    const { board, path } = splitBoardPath(url.pathname);
-    const opensPage = (request.method === "GET" || request.method === "HEAD") && !isProgramPath(path);
+    const { board: named, path } = splitPagePath(url.pathname);
+    const page = opensPage(request);
+    // Only a page goes by a board's name: what a program calls keeps its id, which a rename doesn't change.
+    const board = named && page ? (host.atAddress(named) ?? named) : named;
+    if (board && board !== named) return of(board)(request, env);
+    // A page that was open when its board was deleted still asks there, and is told of the others.
+    if (board && !page && !host.isId(board)) return nowhere.fetch(request, env);
     if (board) {
       // The first board's pages have no board in their address, so that its links and what a browser keeps stay as they
       // were.
-      if (opensPage && host.first()?.id === board && host.scope(board).pagePath() === "") {
-        // One slash in front: two would be the address of another site.
-        return moved(`${path.replace(/^\/+/, "/")}${url.search}`);
+      if (page && host.first()?.id === board && host.scope(board).pagePath() === "") {
+        return movedTo(`${pathOnly(path)}${url.search}`);
       }
       // A task whose project moved on to another board since opens there.
-      const task = opensPage ? url.searchParams.get("task") : null;
+      const task = page ? url.searchParams.get("task") : null;
       const now = task ? host.projectMoves.whereIs(board, task)?.now : null;
-      if (now) return moved(now.path);
+      if (now) return movedTo(now.path);
       return of(board)(request, env);
     }
-    if (opensPage) {
+    if (page) {
       const elsewhere = pageElsewhere(url);
-      if (elsewhere) return moved(elsewhere);
+      if (elsewhere) return movedTo(elsewhere);
     }
     // Agents reach every board here, so one that is gone must not take the others with it (mcp/boardRouting.ts).
     if (path === "/mcp") return of(host.readable()[0]?.id ?? host.defaultId())(request, env);
@@ -103,26 +101,49 @@ export function createFront(host: BoardHost, withWeb: (app: Hono) => BoardFetch)
   };
 }
 
+/** What guards an app that is no board's: the server's own devices and sign-in. */
+function guardedByServer(host: BoardHost): GuardedBy {
+  const { config } = host;
+  const core = { server: host.store, now: () => new Date() };
+  const devices = createDevicesService(core, { sessionMark: config.signIn ? sessionMark(config.signIn) : null });
+  return {
+    config,
+    devices,
+    failedSignIns: host.failedSignIns,
+    appSignIns: host.appSignIns,
+    connectorAccess: createConnectorAccess(core, devices),
+    passkeys: createPasskeysService(core, { rpName: BRAND.name }),
+    devicesRefusal: (change) => host.serverMoves?.devicesRefusal(change) ?? null,
+  };
+}
+
+/**
+ * What a program finds under a board's name, or under what is no board's: nothing. Not even what the whole server
+ * answers, such as its boards and devices, or something would come to depend on a name. Behind the guard, so that a
+ * stranger can't try names here.
+ */
+function createNowhereApp(host: BoardHost): Hono {
+  const app = guardedApp(guardedByServer(host));
+  app.all("*", (c) => errorResponse(c, new AppError("NOT_FOUND", NO_SUCH_BOARD)));
+  return app;
+}
+
 /**
  * The app of an address whose board can't be read: it was deleted, or couldn't be opened. Behind the same guard, with
  * the same sign-in, it still lists the server's boards, so the web app can say what is wrong and lead to the others.
  */
 export function createClosedApp(host: BoardHost, { id, why }: { id: string; why: string }): Hono {
   const { config } = host;
-  const core = { server: host.store, now: () => new Date() };
-  const devices = createDevicesService(core, { sessionMark: config.signIn ? sessionMark(config.signIn) : null });
-  const connectorAccess = createConnectorAccess(core, devices);
-  const passkeys = createPasskeysService(core, { rpName: BRAND.name });
-  const by: GuardedBy = {
-    config,
-    devices,
-    failedSignIns: host.failedSignIns,
-    appSignIns: host.appSignIns,
-    connectorAccess,
-    passkeys,
-    devicesRefusal: (change) => host.serverMoves?.devicesRefusal(change) ?? null,
-  };
+  const by = guardedByServer(host);
+  const { devices, connectorAccess, passkeys } = by;
   const app = guardedApp(by);
+  if (id) {
+    registerPageAddress(app, {
+      boardId: id,
+      pageAddress: () => host.scope(id).pageAddress(),
+      projectMoves: () => host.projectMoves,
+    });
+  }
   registerSignIn(app, by);
   registerBoardRoutes(app, { config, server: { boardId: id, boards: host } });
   app.get(

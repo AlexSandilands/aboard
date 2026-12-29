@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   closeSync,
+  createReadStream,
   existsSync,
   mkdirSync,
   openSync,
@@ -13,6 +14,7 @@ import {
   writeFileSync,
   writeSync,
 } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -27,9 +29,10 @@ import { BOARD_DB_FILE, BOARDS_FOLDER, SERVER_DB_FILE } from "../boards/onDisk.t
 import { AppError } from "../errors.ts";
 
 // The copy a whole server travels as (ADR 0043, docs/features/server-moves.md): every database as a consistent copy, every
-// board's images and instance id, each file with its SHA-256, cut into parts of at most SERVER_MOVE_PART_BYTES. The old
-// Cortex makes it once its boards are archived; the new one takes the parts in, puts the files together and checks them
-// in a folder apart from the data it runs on.
+// board's images and instance id, each file with its SHA-256, cut into parts of at most SERVER_MOVE_PART_BYTES. The images
+// go ahead while the boards still run (`listImages`); the old Cortex makes the copy itself once its boards are archived.
+// The new one keeps the parts by their file's content, so an image that came ahead isn't sent again wherever it is by
+// then, puts the files together and checks them in a folder apart from the data it runs on.
 
 /** Where a server move keeps its files on either side: the copy going out, the parts coming in, the staged data dir. */
 export const serverMoveDir = (homeDir: string, moveId: string): string => join(homeDir, "server-moves", moveId);
@@ -78,7 +81,13 @@ export const sha256File = (path: string): string => {
   return hash.digest("hex");
 };
 
+/** A file by its content alone, however it is called. */
+export type Content = Pick<ServerMoveFile, "bytes" | "sha256" | "parts">;
+
 const partsOf = (bytes: number): number => Math.ceil(bytes / SERVER_MOVE_PART_BYTES);
+
+export const partLength = (file: Content, index: number): number =>
+  Math.min(SERVER_MOVE_PART_BYTES, file.bytes - index * SERVER_MOVE_PART_BYTES);
 
 function describe(path: string, kind: ServerMoveFile["kind"], file: string): ServerMoveFile {
   const bytes = statSync(file).size;
@@ -179,30 +188,76 @@ export function makeSnapshot(
       files.push(describe(path, "file", join(homeDir, path)));
     }
   }
+  checkSize(files);
+  return { files, boards: described, counts };
+}
+
+/** Throws when `files` are more than a move takes. */
+export function checkSize(files: readonly { bytes: number }[]): void {
   const total = files.reduce((sum, file) => sum + file.bytes, 0);
   if (total > SERVER_MOVE_MAX_BYTES) {
     throw new AppError("VALIDATION", `The server is ${Math.ceil(total / 1024 ** 3)} GB, more than a move takes`);
   }
-  return { files, boards: described, counts };
 }
+
+/** An image as it goes ahead: its content, and where it was read. */
+export interface ImageAhead extends Content {
+  source: string;
+}
+
+/**
+ * Every image in the boards' folders as of now, while the boards run: one deleted meanwhile is left out, and each content
+ * is listed once. Read a piece at a time, as the server answers requests beside it.
+ */
+export async function listImages(boards: readonly Pick<SnapshotBoard, "folder">[]): Promise<ImageAhead[]> {
+  const images = new Map<string, ImageAhead>();
+  for (const board of boards) {
+    const dir = join(board.folder, "attachments");
+    const entries = await readdir(dir, { recursive: true, withFileTypes: true }).catch(ifGone);
+    for (const entry of entries ?? []) {
+      if (!entry.isFile()) continue;
+      const source = join(entry.parentPath, entry.name);
+      const hash = createHash("sha256");
+      let bytes = 0;
+      try {
+        for await (const chunk of createReadStream(source, { highWaterMark: 1024 * 1024 })) {
+          hash.update(chunk as Buffer);
+          bytes += (chunk as Buffer).length;
+        }
+      } catch (error) {
+        ifGone(error);
+        continue;
+      }
+      if (bytes === 0) continue;
+      const sha256 = hash.digest("hex");
+      images.set(sha256, { source, sha256, bytes, parts: partsOf(bytes) });
+    }
+  }
+  return [...images.values()];
+}
+
+const ifGone = (error: unknown): null => {
+  if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+  throw error;
+};
 
 /** Where a file of the copy is read from on the old Cortex: the databases from the copy, the rest from where it is. */
 export const sourceOf = (homeDir: string, outDir: string, file: ServerMoveFile): string =>
   join(file.kind === "database" ? outDir : homeDir, file.path);
 
 /** One part of a file, as it travels. */
-export function readPart(source: string, file: ServerMoveFile, index: number): Buffer {
+export function readPart(source: string, file: Content, index: number): Buffer<ArrayBuffer> {
   if (!Number.isInteger(index) || index < 0 || index >= file.parts) {
-    throw new AppError("NOT_FOUND", `${file.path} has no part ${index}`);
+    throw new AppError("NOT_FOUND", `${source} has no part ${index}`);
   }
-  const length = Math.min(SERVER_MOVE_PART_BYTES, file.bytes - index * SERVER_MOVE_PART_BYTES);
+  const length = partLength(file, index);
   const buffer = Buffer.allocUnsafe(length);
   const fd = openSync(source, "r");
   try {
     let at = 0;
     while (at < length) {
       const read = readSync(fd, buffer, at, length - at, index * SERVER_MOVE_PART_BYTES + at);
-      if (read === 0) throw new AppError("INTERNAL", `${file.path} changed while it was copied`);
+      if (read === 0) throw new AppError("INTERNAL", `${source} changed while it was copied`);
       at += read;
     }
   } finally {
@@ -213,12 +268,31 @@ export function readPart(source: string, file: ServerMoveFile, index: number): B
 
 // --- The new Cortex's side ---
 
-const incoming = (dir: string, fileIndex: number) => join(dir, "incoming", String(fileIndex));
+/** The parts that arrived, in a folder for each content: a file the manifest names elsewhere now is still the same one. */
+const incoming = (dir: string, file: Content) => join(dir, "incoming", file.sha256);
+/** An image sent ahead, until all of it arrived and it is what it was said to be. */
+const ahead = (dir: string, file: Content) => join(dir, "ahead", file.sha256);
 
-const partLength = (file: ServerMoveFile, index: number) =>
-  Math.min(SERVER_MOVE_PART_BYTES, file.bytes - index * SERVER_MOVE_PART_BYTES);
+/** The part of `files` a call names, or why there is none of that size. */
+function fileOfPart<T extends Content>(files: readonly T[], fileIndex: number, index: number, bytes: Uint8Array): T {
+  const file = files[fileIndex];
+  if (!file) throw new AppError("NOT_FOUND", `The copy has no file ${fileIndex}`);
+  if (!Number.isInteger(index) || index < 0 || index >= file.parts) {
+    throw new AppError("NOT_FOUND", `File ${fileIndex} of the copy has no part ${index}`);
+  }
+  if (bytes.length !== partLength(file, index)) throw new AppError("VALIDATION", "A part is the wrong size");
+  return file;
+}
 
-/** One part, as received. Sending it again replaces it. */
+/** Moved into place whole, so a part sent twice, or cut short by a stop, never leaves half of one. */
+function putPart(folder: string, index: number, bytes: Uint8Array): void {
+  mkdirSync(folder, { recursive: true });
+  const path = join(folder, String(index));
+  writeFileSync(`${path}.tmp`, bytes);
+  renameSync(`${path}.tmp`, path);
+}
+
+/** One part, as received, in any order. Sending it again replaces it. */
 export function writePart(
   dir: string,
   manifest: ServerMoveManifest,
@@ -226,30 +300,61 @@ export function writePart(
   index: number,
   bytes: Uint8Array,
 ): void {
-  const file = manifest.files[fileIndex];
-  if (!file) throw new AppError("NOT_FOUND", `The copy has no file ${fileIndex}`);
-  if (!Number.isInteger(index) || index < 0 || index >= file.parts) {
-    throw new AppError("NOT_FOUND", `${file.path} has no part ${index}`);
-  }
-  if (bytes.length !== partLength(file, index)) throw new AppError("VALIDATION", "A part is the wrong size");
-  mkdirSync(incoming(dir, fileIndex), { recursive: true });
-  const path = join(incoming(dir, fileIndex), String(index));
-  writeFileSync(`${path}.tmp`, bytes);
-  renameSync(`${path}.tmp`, path);
+  putPart(incoming(dir, fileOfPart(manifest.files, fileIndex, index, bytes)), index, bytes);
+}
+
+/**
+ * One part of an image sent ahead. Once all of them are here the image counts as arrived, unless it isn't the content it
+ * was announced as (it changed there while it was read): then its parts go, and the final list asks for what is there.
+ */
+export function writeImagePart(
+  dir: string,
+  images: readonly Content[],
+  fileIndex: number,
+  index: number,
+  bytes: Uint8Array,
+): void {
+  const file = fileOfPart(images, fileIndex, index, bytes);
+  if (missingParts(incoming(dir, file), file).length === 0) return;
+  const folder = ahead(dir, file);
+  putPart(folder, index, bytes);
+  if (missingParts(folder, file).length > 0) return;
+  const hash = createHash("sha256");
+  for (let i = 0; i < file.parts; i++) hash.update(readFileSync(join(folder, String(i))));
+  rmSync(incoming(dir, file), { recursive: true, force: true });
+  if (hash.digest("hex") !== file.sha256) return rmSync(folder, { recursive: true, force: true });
+  mkdirSync(join(dir, "incoming"), { recursive: true });
+  renameSync(folder, incoming(dir, file));
+}
+
+const missingParts = (folder: string, file: Content): number[] =>
+  Array.from({ length: file.parts }, (_, i) => i).filter((i) => {
+    const stat = statSync(join(folder, String(i)), { throwIfNoEntry: false });
+    return stat?.size !== partLength(file, i);
+  });
+
+/** Of `files`, each content once: a file that is there twice travels once. */
+function missingOf(files: readonly Content[], missing: (file: Content) => number[]): ServerMoveMissing {
+  const seen = new Set<string>();
+  const found: ServerMoveMissing["files"] = [];
+  files.forEach((file, fileIndex) => {
+    if (seen.has(file.sha256)) return;
+    seen.add(file.sha256);
+    const parts = missing(file);
+    if (parts.length > 0) found.push([fileIndex, parts]);
+  });
+  return { files: found };
 }
 
 /** What hasn't arrived yet, for each file by its index. */
-export function stillMissing(dir: string, manifest: ServerMoveManifest): ServerMoveMissing {
-  const files: ServerMoveMissing["files"] = [];
-  manifest.files.forEach((file, fileIndex) => {
-    const parts = Array.from({ length: file.parts }, (_, i) => i).filter((i) => {
-      const path = join(incoming(dir, fileIndex), String(i));
-      return !existsSync(path) || statSync(path).size !== partLength(file, i);
-    });
-    if (parts.length > 0) files.push([fileIndex, parts]);
-  });
-  return { files };
-}
+export const stillMissing = (dir: string, manifest: Pick<ServerMoveManifest, "files">): ServerMoveMissing =>
+  missingOf(manifest.files, (file) => missingParts(incoming(dir, file), file));
+
+/** The same of the images sent ahead, of which the parts of one cut short count too. */
+export const imagesMissing = (dir: string, images: readonly Content[]): ServerMoveMissing =>
+  missingOf(images, (file) =>
+    missingParts(incoming(dir, file), file).length === 0 ? [] : missingParts(ahead(dir, file), file),
+  );
 
 /**
  * Puts every file together into `staged`, each checked against its hash. Throws, naming the first that doesn't match,
@@ -262,13 +367,13 @@ export function assemble(dir: string, manifest: ServerMoveManifest, staged: stri
   }
   rmSync(staged, { recursive: true, force: true });
   mkdirSync(staged, { recursive: true });
-  manifest.files.forEach((file, fileIndex) => {
+  for (const file of manifest.files) {
     const to = join(staged, file.path);
     mkdirSync(dirname(to), { recursive: true });
     const fd = openSync(to, "w");
     try {
       for (let i = 0; i < file.parts; i++) {
-        const part = readFileSync(join(incoming(dir, fileIndex), String(i)));
+        const part = readFileSync(join(incoming(dir, file), String(i)));
         writeSync(fd, part);
       }
     } finally {
@@ -277,8 +382,21 @@ export function assemble(dir: string, manifest: ServerMoveManifest, staged: stri
     if (sha256File(to) !== file.sha256) {
       throw new AppError("VALIDATION", `${file.path} arrived damaged: its parts don't make the file that was sent`);
     }
-  });
+  }
+}
+
+/** Drops what came of files `manifest` doesn't have, and what of the images sent ahead never became whole. */
+export function keepOnly(dir: string, manifest: ServerMoveManifest): void {
+  rmSync(join(dir, "ahead"), { recursive: true, force: true });
+  const root = join(dir, "incoming");
+  if (!existsSync(root)) return;
+  const wanted = new Set(manifest.files.map((file) => file.sha256));
+  for (const name of readdirSync(root)) {
+    if (!wanted.has(name)) rmSync(join(root, name), { recursive: true, force: true });
+  }
 }
 
 /** Removes the parts once the files they make are checked. */
-export const removeIncoming = (dir: string): void => rmSync(join(dir, "incoming"), { recursive: true, force: true });
+export function removeIncoming(dir: string): void {
+  for (const folder of ["incoming", "ahead"]) rmSync(join(dir, folder), { recursive: true, force: true });
+}

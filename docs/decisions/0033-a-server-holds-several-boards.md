@@ -8,6 +8,7 @@ a machine works for every board of one server. Amended by
 server's, and a new board copies nothing. The hosted runner it puts beside the boards is gone
 ([0017](0017-board-hosts-a-runner.md), #401), and since moving one board went with the board role, a board is archived as
 it moves away only when the whole Cortex moves ([0043](0043-a-whole-server-moves-by-copy-and-the-old-one-stays-a-week.md)).
+Since #579 a board's pages are at its name, which its id leads to ([Addresses](#addresses)).
 
 Amends [0017](0017-board-hosts-a-runner.md) (which board a hosted runner sits beside, and whose setting switches it on),
 [0025](0025-cortex-cloud-server.md) (one process held one board) and
@@ -56,6 +57,9 @@ setting, timer and event would need the first, and one that forgot it would show
 
 - **A board's address is `/b/<id>/`**, and everything a board serves is under it: the pages, `/api`, `/events`, `/mcp` and
   `/fleet`. The server takes the prefix off and hands the request to that board's app, after which nothing knows of it.
+- **Its pages are at its name** (since #579), `/b/my-work/`, and a page at the id goes on there. Everything else has the
+  id alone: a name changes, and what a machine, an agent or a browser has saved must not. The old name isn't kept after a rename, since
+  another board can take it; a link that has to last has the id.
 - **Addresses without a board are the default board's**: the first board, or the oldest active one once the first is
   archived. Old links, connected agents and registered MCP servers keep working.
 - **Only the list of boards (`/api/boards`), sign-in, health and the web app's files are the server's.**

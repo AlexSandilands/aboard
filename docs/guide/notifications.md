@@ -25,7 +25,8 @@ The board tells you when something needs you, so you don't have to keep it open.
 - An agent **writes an automation**, or a change to one, for you to say yes to ([custom automations](custom-automations.md#asking-an-agent-for-one)).
 
 - A **device asks to manage Cortex** ([who can](hosting.md#who-can-manage-cortex)). It stays on top of the inbox, with **Allow** and
-  **Not now**, on every device that can manage Cortex until one of them answers. It has no switch of its own.
+  **Not now**, on every device that can manage Cortex until one of them answers. Until then those devices also show a dot on
+  the **Settings** button, and the number waiting beside **Settings → Sign-in & devices**. It has no switch of its own.
 
 A machine that [disconnects](fleet.md#when-a-machine-disconnects) isn't announced: its tasks show under **Needs
 attention**.

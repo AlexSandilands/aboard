@@ -17,6 +17,7 @@ import { tags } from "@lezer/highlight";
 import type { CustomScriptLanguage } from "@repo/contracts";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import type { Inserter } from "./InsertChips";
+import { isWriting } from "./scripts.logic";
 import { skillLanguage } from "./skillLanguage";
 
 // The editor behind ScriptEditor. It is a separate file so CodeMirror stays out of the main bundle: the board only
@@ -162,7 +163,12 @@ export default function ScriptEditorImpl({
             tabLeaves = false;
           },
         }),
-        EditorView.contentAttributes.of({ "aria-label": label, "aria-multiline": "true" }),
+        EditorView.contentAttributes.of({
+          "aria-label": label,
+          "aria-multiline": "true",
+          // CodeMirror turns it off, which is right for a script.
+          spellcheck: String(isWriting(language)),
+        }),
         hint ? placeholder(hint) : [],
         // Still focusable, so it can be scrolled, searched and copied from with the keyboard.
         readOnly ? EditorState.readOnly.of(true) : [],

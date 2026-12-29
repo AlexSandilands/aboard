@@ -85,6 +85,7 @@ export function RuleEditorForm({
         <Field label="Task title" hint="{{date}} becomes the day it is made, and {{project}} the project's name.">
           <Input
             size="sm"
+            spellCheck
             aria-label="Task title"
             value={form.taskTitle}
             placeholder="Bump dependencies {{date}}"

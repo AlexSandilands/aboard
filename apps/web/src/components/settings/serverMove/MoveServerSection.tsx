@@ -326,8 +326,8 @@ function MoveServerDialog({
         <DialogHeader>
           <DialogTitle>Move this server</DialogTitle>
           <DialogDescription>
-            Every board, device and machine goes to the new host. Boards are read-only while it moves, and you can move
-            back for a week.
+            Every board, device and machine goes to the new host. You can keep working while the images are copied; then
+            boards are read-only while the rest goes. You can move back for a week.
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="text-sm">
@@ -428,7 +428,15 @@ function MoveServerDialog({
                 {problem}
               </p>
             ) : null}
-            {preview.data && block !== "preview" ? <Refusals refusals={preview.data.refusals} /> : null}
+            {preview.data && block !== "preview" && preview.data.refusals.length > 0 ? (
+              <>
+                <Refusals refusals={preview.data.refusals} tone="warning" />
+                <Hint>
+                  You can start now, as the images go first. If this is still going on then, the move is on hold until
+                  you try again.
+                </Hint>
+              </>
+            ) : null}
             {start.error ? (
               <p role="alert" className="font-medium text-destructive-foreground">
                 {start.error.message}

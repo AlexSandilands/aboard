@@ -59,7 +59,11 @@ function seedFresh(scenario: ScenarioName, { thisComputer = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-seed-`));
   dirs.push(dir);
   const dbPath = join(dir, "data.sqlite");
-  seedDatabase(dbPath, scenario, thisComputer ? { thisComputer: { homeDir: join(dir, "runner"), folder: dir } } : {});
+  seedDatabase(dbPath, scenario, {
+    ...(thisComputer ? { thisComputer: { homeDir: join(dir, "runner"), folder: dir } } : {}),
+    // Its full size is for measuring only, and slow to seed and read back.
+    largeStatsSize: { tasks: 60, logbookEntries: 2_000, runs: 200, commits: 300 },
+  });
   // Read now: the data dir goes once the test that seeded it ends.
   const runnerId = readInstanceId(join(dir, "runner"));
   const ctx = cortexOn(dbPath);

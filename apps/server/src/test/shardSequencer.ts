@@ -5,7 +5,8 @@ import { BaseSequencer, type TestSpecification } from "vitest/node";
  * Seconds each slow file took on a Windows CI runner, rounded: the mean of two runs' logs (each file's line), with
  * the files under 4s left out. Measured in the shards this sequencer made, since a file runs slower beside other heavy
  * ones than alone. A file not listed counts as FAST_FILE. Stale numbers only make the shards less even,
- * so refresh them when one shard runs well past the others. Those of cortexBackup/ are estimates.
+ * so refresh them when one shard runs well past the others. Those of cortexBackup/ and
+ * imagesFirst.test.ts are estimates.
  */
 const SECONDS: Record<string, number> = {
   "src/serverMoves/serverMoves.test.ts": 119,
@@ -16,6 +17,7 @@ const SECONDS: Record<string, number> = {
   "src/projectMoves/projectMoves.test.ts": 92,
   "src/cortexBackup/restore.test.ts": 70,
   "src/boards/boardMachines.test.ts": 65,
+  "src/serverMoves/imagesFirst.test.ts": 50,
   "src/sail/pushGuard.config.test.ts": 49,
   "src/sail/worktrees.test.ts": 49,
   "src/projectMoves/taskMoves.test.ts": 47,

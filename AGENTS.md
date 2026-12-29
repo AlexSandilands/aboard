@@ -46,7 +46,7 @@ pnpm sandbox --desktop   # the same, plus the Electron shell attached to it (sto
 pnpm dev            # this computer's Cortex :4319 (its runner :4318) + Vite :5317 (main checkout only, see Must)
 pnpm desktop        # pnpm dev + Electron window (main checkout only)
 pnpm typecheck      # quick check while iterating
-pnpm --filter @repo/server test -- src/services/tasks.test.ts   # one test file
+pnpm --filter @repo/server test src/services/tasks.test.ts   # one test file
 pnpm check          # format:check, lint, typecheck, knip, docs:check, github:check, test: run before saying you're done
 ```
 

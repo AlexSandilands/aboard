@@ -381,6 +381,11 @@ export interface DesktopBridge {
   onBoards?(listener: (boards: DesktopBoards) => void): () => void;
   /** Shows that board in the window. A board that isn't in the list is Cortex's default. */
   showBoard?(choice: DesktopBoardChoice): void;
+  /**
+   * Which board the page's address names (docs/features/desktop.md#boards-on-a-cortex), said as the page loads: the address has the board's
+   * name, and the app goes by its id. For an app without it, the page keeps the id in its address.
+   */
+  boardShown?(choice: DesktopBoardChoice): void;
   /** Opens the browser at Cortex's question to let the app sign in, and waits for its answer. */
   signInToCortex?(): void;
   cancelCortexSignIn?(): void;

@@ -79,6 +79,7 @@ runner, on a made-up machine "Workstation" that never connects.
   `sandbox-probe` post that prints what a hostile piece can and can't do (open it at `/social`).
 - `stats`: the showcase board with twelve weeks of finished tasks and Sail runs, for the stats page (`/stats`).
   No PRs, sessions or review rounds are backdated, so those charts stay flat.
+- `large-stats`: a year of use with 500 tasks, for measuring how fast the stats page opens (add `--prod --bundle`).
 - `sail`: the showcase board with Sail set up for Settings → Automations: five automations on for the board
   in Preview (so no agent ever starts), a failed run, an agent's draft and a custom automation with an empty tool slot.
 - `crowded`: the `sail` board plus eighteen empty projects, past the eight Where it runs shows without a search

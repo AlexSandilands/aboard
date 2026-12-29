@@ -49,7 +49,9 @@ describe("reloadTarget", () => {
   });
 
   it("opens a board at its whole address", () => {
-    expect(reloadTarget(null, board, cortex)).toEqual({ kind: "url", url: board });
+    for (const url of [board, `${cortex}/b/my-work/?task=12`]) {
+      expect(reloadTarget(null, url, cortex)).toEqual({ kind: "url", url });
+    }
   });
 
   it("opens the board last shown when the address is none of Cortex's", () => {

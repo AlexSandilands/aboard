@@ -34,6 +34,9 @@ import {
 } from "./modelComparison.ts";
 import type { AttributedUsage, UsageService } from "./usage.ts";
 
+/** The numbers of `GET /api/stats`; whether machines are being read for newer ones is the route's to add. */
+export type WeeklyStats = Omit<StatsResponse, "readingMachines">;
+
 /**
  * Weekly trends over the board's history, read from the Logbook, reviews, Sail runs and links, and from what the
  * machines said was made in their checkouts for commits.
@@ -44,7 +47,7 @@ export interface StatsService {
    * One week is shown by day instead: the last 7 days ending today, against the 7 before. `projectIds` limits it to
    * those projects (a 404 for an unknown one); none is the whole board.
    */
-  weekly(weeks: StatsPeriod, projectIds?: ReadonlyArray<string>): Promise<StatsResponse>;
+  weekly(weeks: StatsPeriod, projectIds?: ReadonlyArray<string>): Promise<WeeklyStats>;
 }
 
 type Aggregate = "sum" | "median" | "mean";
@@ -400,9 +403,10 @@ export function createStatsService(
         add("sail.fix_attempts_per_pr", "ratio", "mean", pr.at, fixAttempts);
       }
 
-      // Agent sessions, by when they were first linked to a task, in that task's project.
-      for (const s of repos.links.agentSessionsStartedBetween(start, end)) {
-        if (inScope(s.projectId)) count("agent_sessions_started", s.at);
+      // Agent sessions, by when they were first linked to a task, in that task's project. A T3 thread isn't one.
+      const sessionsStarted = repos.links.sessionsStartedBetween(start, end).filter((s) => inScope(s.projectId));
+      for (const s of sessionsStarted) {
+        if (s.harness !== "t3_thread") count("agent_sessions_started", s.at);
       }
 
       // Local review rounds, and the findings they raised by severity.
@@ -442,11 +446,13 @@ export function createStatsService(
       }
 
       // Friction: steps an agent marked blocked or skipped, and requests for the user to look at a task.
-      for (const e of repos.logbook.between(["step_updated", "attention_requested"], start, end)) {
-        if (!inScope(e.projectId)) continue;
-        if (e.type === "attention_requested") count("friction.attention_requests", e.at);
-        else if (e.payload.to === "blocked") count("friction.steps_blocked", e.at);
-        else if (e.payload.to === "skipped") count("friction.steps_skipped", e.at);
+      const friction = {
+        attention: "friction.attention_requests",
+        blocked: "friction.steps_blocked",
+        skipped: "friction.steps_skipped",
+      };
+      for (const e of repos.logbook.frictionBetween(start, end)) {
+        if (inScope(e.projectId)) count(friction[e.type], e.at);
       }
       // Stalls are the inbox's "thread waiting", "waited" and "quiet" notices, and the runs of the Unstick automation
       // they replaced, read as the activity report reads them: a task stalls one way once per week, however often it
@@ -586,12 +592,7 @@ export function createStatsService(
           }),
         ),
         completed_by_tier: breakdown(finished.map((t) => ({ key: t.suggestedModel?.tier ?? null, at: doneAt(t.id) }))),
-        sessions_by_harness: breakdown(
-          repos.links
-            .sessionsStartedBetween(start, end)
-            .filter((s) => inScope(s.projectId))
-            .map((s) => ({ key: s.harness, at: Date.parse(s.at) })),
-        ),
+        sessions_by_harness: breakdown(sessionsStarted.map((s) => ({ key: s.harness, at: Date.parse(s.at) }))),
         cost_by_model: breakdown(usageEntries.model!, "usd"),
         cost_by_harness: breakdown(usageEntries.harness!, "usd"),
         cost_by_purpose: breakdown(usageEntries.purpose!, "usd"),

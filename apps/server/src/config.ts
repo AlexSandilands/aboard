@@ -88,7 +88,7 @@ export interface Config {
   serviceEnv?: Record<string, string>;
   /** A board's in a server's list: what is in front of everything it serves, such as `/b/k3f9x2ab` (ADR 0033). */
   basePath?: string;
-  /** With `basePath`: what is in front of its pages, which is nothing for the first board. Asked each time: it is told apart once archived. */
+  /** With `basePath`: what is in front of its pages in a link that lasts, which is nothing for the first board. Asked each time: it is told apart once archived. */
   pagePath?: () => string;
   /** With `basePath`: how a prompt names this board; null while the server has no other (withBoardNote). */
   boardRef?: () => BoardRef | null;

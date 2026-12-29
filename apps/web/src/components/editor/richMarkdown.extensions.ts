@@ -46,8 +46,11 @@ const RichItalic = Italic.extend({
   addAttributes: () => ({ delimiter: source(null) }),
 });
 
+/** Code isn't written in a language with a dictionary. */
+const NO_SPELL_CHECK = { spellcheck: "false" };
+
 /** Tiptap's code mark excludes every other mark, which would drop the `**`x`**` Markdown allows. */
-const RichCode = Code.extend({ excludes: "code" });
+const RichCode = Code.extend({ excludes: "code" }).configure({ HTMLAttributes: NO_SPELL_CHECK });
 
 /** `[text](url)` typed out becomes a link; `![..](..)` is an image, which stays text. */
 const RichLink = Link.extend({
@@ -165,7 +168,7 @@ const RichCodeBlock = CodeBlock.extend({
       Backspace: () => unwrapCodeBlockAtStart(this.editor),
     };
   },
-});
+}).configure({ HTMLAttributes: NO_SPELL_CHECK });
 
 /** Joining the code onto the line above instead would drop its fence and leave the code as stray lines. */
 function unwrapCodeBlockAtStart(editor: Editor): boolean {

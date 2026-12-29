@@ -51,7 +51,10 @@ const fetched = vi.fn<typeof fetch>();
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-/** The page at `pathname`, its modules loaded anew, and its stream started. */
+/**
+ * The page at `pathname`, its modules loaded anew, and its stream started. At an address with a board the server wrote
+ * its id in the page.
+ */
 async function openPage(pathname: string) {
   vi.resetModules();
   FakeSource.opened = [];
@@ -62,7 +65,7 @@ async function openPage(pathname: string) {
   vi.stubGlobal("EventSource", FakeSource);
   page = { hidden: false, listeners: new Set() };
   vi.stubGlobal("document", {
-    querySelector: () => null,
+    querySelector: () => (pathname.startsWith("/b/") ? { content: "k3f9x2ab" } : null),
     get hidden() {
       return page.hidden;
     },
@@ -100,7 +103,7 @@ afterEach(() => {
 
 describe("the page's event stream", () => {
   it("opens on the board the address names", async () => {
-    const { source } = await openPage("/b/k3f9x2ab/");
+    const { source } = await openPage("/b/personal/");
     expect(source().url).toBe("/b/k3f9x2ab/events");
   });
 

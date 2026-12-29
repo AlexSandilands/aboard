@@ -173,6 +173,48 @@ describe("a server with several boards", TIMEOUT, () => {
     );
   });
 
+  it("takes a board as the address of its pages has it, and asks when that is another one's name", async () => {
+    const t = await twoBoards();
+    const { s } = t;
+    await s.json(`${BOARDS_PATH}/${t.personal.id}`, { method: "PATCH", json: { name: "At Home!" } });
+    expect(await tool(s, "get_task", { task: "#1", board: "at-home" })).toContain("Buy milk");
+    expect(await tool(s, "get_task", { task: "#1", board: "personal" })).toContain(
+      'NOT_FOUND: There is no board "personal"',
+    );
+    const other = await s.add("at-home");
+    const refused = await tool(s, "add_note", { task: "#1", text: "x", board: "at-home" });
+    expect(refused).toMatch(/^! CONFLICT: "at-home" is the name of the board "at-home"/);
+    expect(refused).toContain(other.id);
+    expect(refused).toContain(t.personal.id);
+    // At one board's own address too, where it may not be guessed to be that one.
+    expect(await tool(s, "get_task", { task: "#1", board: "at-home" }, `/b/${t.personal.id}/mcp`)).toMatch(
+      /^! CONFLICT/,
+    );
+    expect(await tool(s, "get_task", { task: "#1", board: t.personal.id })).toContain("Buy milk");
+  });
+
+  it("asks which board a link in capitals means too, as the page there opens in any case", async () => {
+    const t = await twoBoards();
+    const { s } = t;
+    await s.json(`${BOARDS_PATH}/${t.personal.id}`, { method: "PATCH", json: { name: "Work!" } });
+    // `/b/Work/` opens "Work!", which is older.
+    const other = await s.add("Work");
+    servicesOf(s, other.id).tasks.create({
+      projectId: servicesOf(s, other.id).projects.general().id,
+      title: "Another one",
+    });
+    for (const at of ["/mcp", `/b/${other.id}/mcp`, `/b/${t.personal.id}/mcp`]) {
+      for (const board of ["Work", "WORK", "work"]) {
+        const refused = await tool(s, "add_note", { task: "#1", text: "x", board }, at);
+        expect(refused).toMatch(/^! CONFLICT: /);
+        expect(refused).toContain(other.id);
+        expect(refused).toContain(t.personal.id);
+      }
+    }
+    expect(await tool(s, "get_task", { task: "#1", board: "Work!" })).toContain("Buy milk");
+    expect(await tool(s, "get_task", { task: "#1", board: "WORK-2" })).toContain("Another one");
+  });
+
   it("refuses a call about two boards at once", async () => {
     const t = await twoBoards();
     expect(await tool(t.s, "update_task", { task: t.workTask.id, addBlockedBy: [t.homeTask.id] })).toContain(

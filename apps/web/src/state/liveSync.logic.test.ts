@@ -44,6 +44,13 @@ describe("RECONNECT_REFETCHES", () => {
     expect(queryClient.getQueryState(request)?.isInvalidated).toBe(true);
   });
 
+  it("reads Stats again, whatever its period and projects, when the machines have answered", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(queryKeys.stats(12, ["p1"]), {});
+    for (const queryKey of EVENT_REFETCHES["stats.changed"]!) await queryClient.invalidateQueries({ queryKey });
+    expect(queryClient.getQueryState(queryKeys.stats(12, ["p1"]))?.isInvalidated).toBe(true);
+  });
+
   it("reads who can manage Cortex again when a device is allowed, asks or signs out", () => {
     const read = EVENT_REFETCHES["devices.changed"]!.map((key) => JSON.stringify(key));
     for (const key of [queryKeys.session, [...queryKeys.fleet, "devices"], queryKeys.boards]) {

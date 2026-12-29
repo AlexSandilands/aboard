@@ -974,6 +974,8 @@ export const BoardEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("settings.changed") }),
   /** A cloud board's time zone was set: its times show in it, in every window. */
   z.object({ type: z.literal("time_zone.changed"), timeZone: TimeZone }),
+  /** What the machines were asked for as Stats opened is stored, or they didn't answer; an open Stats page reads again. */
+  z.object({ type: z.literal("stats.changed") }),
   /** The whole board was replaced (restored from a backup); clients refetch everything. */
   z.object({ type: z.literal("board.reset") }),
   /**

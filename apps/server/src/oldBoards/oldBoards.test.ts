@@ -1046,7 +1046,7 @@ describe("bringing the old folder's boards into a Cortex on this computer", { ti
     moving.listStaged = async (id, board) => {
       const listed = await list(id, board);
       try {
-        const res = await browser.request(`${listed.path}api/projects`);
+        const res = await browser.request(`/b/${listed.id}/api/projects`);
         seen.push({ status: res.status, why: await res.text() });
       } finally {
         looked();
@@ -1079,8 +1079,7 @@ describe("bringing the old folder's boards into a Cortex on this computer", { ti
     });
     const restarted = await stopping.restart({});
     const again = await ownerBrowser(restarted);
-    const cutPath = brought.boards[0]!.path.replace(brought.boards[0]!.id, cut.id);
-    expect([404, 409]).toContain((await again.request(`${cutPath}api/projects`)).status);
+    expect([404, 409]).toContain((await again.request(`/b/${cut.id}/api/projects`)).status);
     await vi.waitFor(() => expect(restarted.host.list().map((b) => b.name)).toEqual(own), { timeout: 10_000 });
   });
 
