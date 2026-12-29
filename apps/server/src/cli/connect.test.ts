@@ -17,6 +17,7 @@ import { defaultHomeDir, runnerCommandConfig, serviceConfigs, type Config } from
 import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
 import { serviceFileOf } from "../osService/installedService.ts";
 import { runSetupCommand } from "../osService/setup.ts";
+import { PROCESS_TEST_TIMEOUT } from "../test/timeouts.ts";
 import { connectCommand, runConnectCommand } from "./connect.ts";
 import { runShareSessionsCommand } from "./shareSessions.ts";
 
@@ -177,7 +178,8 @@ describe.skipIf(process.platform === "win32")(
   },
 );
 
-describe("connect status and connect stop", () => {
+// On Windows each connection file that is written starts PowerShell, to make it the user's alone (privateFile.ts).
+describe("connect status and connect stop", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("make no folder, with RUNNER_HOME or without", async () => {
     for (const home of [undefined, join(user, "named")]) {
       vi.stubEnv(brandEnv("RUNNER_HOME"), home);
@@ -203,7 +205,7 @@ describe("connect status and connect stop", () => {
   });
 });
 
-describe("what connect and setup say to run next, with only RUNNER_HOME set", () => {
+describe("what connect and setup say to run next, with only RUNNER_HOME set", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   let named: string;
   beforeEach(() => {
     named = join(user, "named");

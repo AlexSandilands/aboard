@@ -9,7 +9,7 @@ import { asOwner } from "../test/signIn.ts";
 import { AppError } from "../errors.ts";
 import { SESSION_BRANCH_PREFIX } from "./runner/runnerInteractive.ts";
 import { HAND_BACK_RETRY_MS } from "./cortex/sync.ts";
-import { SERVER_WAIT } from "../test/timeouts.ts";
+import { PROCESS_TEST_TIMEOUT, SERVER_WAIT } from "../test/timeouts.ts";
 
 // A finished task coming back from its machine by itself (docs/features/fleet.md#handing-a-finished-task-back).
 
@@ -169,7 +169,7 @@ function repoWithWorktrees() {
   return { root, repo, worktrees, git, worktree };
 }
 
-describe("cleaning up a finished task's worktrees on the machine", () => {
+describe("cleaning up a finished task's worktrees on the machine", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   /**
    * Links a session on the machine to the task, as its agent's `link` does, with what the machine answers of it when
    * the board asks (null: nothing yet).
@@ -296,7 +296,7 @@ describe("cleaning up a finished task's worktrees on the machine", () => {
   });
 });
 
-describe("a task on a machine whose PR merged", () => {
+describe("a task on a machine whose PR merged", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("has its machine remove the worktree that is in the PR while the task is still open there, once only, and no other", async () => {
     const repo = repoWithWorktrees();
     const pair = await setup({ runnerWorktreesDir: repo.worktrees });
@@ -394,7 +394,7 @@ describe("a task on a machine whose merged work can't be cleaned up there", () =
   });
 });
 
-describe("a finished Cortex task on a machine", () => {
+describe("a finished Cortex task on a machine", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("leaves the machine at once, which removes its worktrees with nothing to lose and keeps the rest", async () => {
     const repo = repoWithWorktrees();
     const pair = await createBoardAndRunner({ boardRole: "cortex", runnerWorktreesDir: repo.worktrees });
@@ -445,7 +445,7 @@ describe("a finished Cortex task on a machine", () => {
   });
 });
 
-describe("what a Cortex task's sessions on its machine are doing", () => {
+describe("what a Cortex task's sessions on its machine are doing", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   async function cortexTask() {
     const repo = repoWithWorktrees();
     const pair = await createBoardAndRunner({ boardRole: "cortex", runnerWorktreesDir: repo.worktrees });
