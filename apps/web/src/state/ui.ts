@@ -4,6 +4,7 @@ import {
   type AgentSessionSnapshot,
   type CustomHandoff,
   type MergeMethod,
+  type PlanDepth,
   type NotifiedTask,
   type SessionPermissions,
   type TaskResolution,
@@ -655,6 +656,16 @@ export const useSessionPermissions = create<SessionPermissionsState>()(
     }),
     { name: storageKey("session-permissions") },
   ),
+);
+
+/** The kind of planning last used on this device. Read through `rememberedPlanDepth`, as it may be a later version's. */
+interface PlanDepthState {
+  last: PlanDepth | null;
+  remember: (depth: PlanDepth) => void;
+}
+
+export const usePlanDepth = create<PlanDepthState>()(
+  persist((set) => ({ last: null, remember: (last) => set({ last }) }), { name: storageKey("plan-depth") }),
 );
 
 /** Signals the detail panel to focus the plan editor (e.g. after a PLAN_REQUIRED drop). */

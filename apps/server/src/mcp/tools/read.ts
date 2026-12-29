@@ -47,6 +47,8 @@ import {
   safeProject,
   NOT_LET,
   agentsMayStart,
+  askedMode,
+  planDepthField,
   startRefusal,
   threadCallerRefusal,
   epicDeliveryHint,
@@ -461,7 +463,8 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
         "user pastes into a new session. mode defaults to work for a subagent, else to the task's suggested one: " +
         "plan for tasks in Backlog or without a plan, work otherwise, orchestrate for an epic. " +
         'To plan several tasks of one project in one session, pass tasks (["#3", "#4"]) instead of task: the result ' +
-        "is the planning prompt that walks the user through a plan for each.",
+        "is the planning prompt that walks the user through a plan for each. planDepth: quick gives, for one task or several, " +
+        "the prompt of an agent that plans by itself instead.",
       inputSchema: {
         task: taskField.optional(),
         tasks: z
@@ -474,9 +477,10 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
           .enum(HANDOFF_MODES)
           .optional()
           .describe(
-            "work: pick the task up. plan: shape its plan with the user. orchestrate: an epic's prompt. followup: " +
+            "work: pick the task up. plan: write its plan first (planDepth says how). orchestrate: an epic's prompt. followup: " +
               "ask about, test or fix finished work (Review or Done).",
           ),
+        planDepth: planDepthField,
         subagent: z.boolean().optional().describe("The prompt for a subagent you start. Work mode only."),
       },
       annotations: { readOnlyHint: true },
@@ -495,10 +499,11 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
             project: services.projects.get(projectId),
             tasks,
             skill,
+            depth: args.planDepth,
             skillText: offSkillText(skill, services.skills.list()),
             boardUrl: boardUrl(ctx),
           });
-          return textResult(`Plan prompt for ${planningSessionLabel(tasks).replace(/^Planning /, "")}. Pass it on as it is:
+          return textResult(`${args.planDepth === "quick" ? "Quick plan" : "Plan"} prompt for ${planningSessionLabel(tasks).replace(/^Planning /, "")}. Pass it on as it is:
 ---
 ${withBoardNote(prompt, ctx.server?.ref() ?? null)}
 ---`);
@@ -507,7 +512,7 @@ ${withBoardNote(prompt, ctx.server?.ref() ?? null)}
         const task = services.tasks.summary(services.tasks.resolveId(args.task));
         const subagent = args.subagent ?? false;
         // A subagent only ever gets a work prompt; its orchestrator plans the task first.
-        const mode: HandoffMode = args.mode ?? (subagent ? "work" : defaultHandoffMode(task));
+        const mode: HandoffMode = askedMode(args) ?? (subagent ? "work" : defaultHandoffMode(task));
         const problem = handoffModeError(task, mode, subagent);
         if (problem) throw new AppError("VALIDATION", problem);
         const { modelTiers, modelProfiles } = services.settings.get();
@@ -515,12 +520,18 @@ ${withBoardNote(prompt, ctx.server?.ref() ?? null)}
           task,
           boardUrl: boardUrl(ctx),
           mode,
+          planDepth: args.planDepth,
           subagent,
           modelTiers,
           modelProfiles,
           codeBranch: mode === "followup" ? codeBranchOf(services, task) : null,
         });
-        const name = mode === "followup" ? "Follow-up" : `${mode[0]!.toUpperCase()}${mode.slice(1)}`;
+        const name =
+          args.planDepth === "quick"
+            ? "Quick plan"
+            : mode === "followup"
+              ? "Follow-up"
+              : `${mode[0]!.toUpperCase()}${mode.slice(1)}`;
         const head = `${name} prompt for ${taskLabel(task)}${subagent ? ", for a subagent" : ""}. Pass it on as it is:`;
         // A subagent can't switch its own model, so the suggestion goes to the orchestrator that starts it.
         const model = subagent

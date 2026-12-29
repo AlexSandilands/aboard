@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { taskTarget, type TargetFields } from "./delivery.ts";
+import type { PlanDepth } from "./planDepth.ts";
 import type { TaskDetail, TaskSummary } from "./schemas.ts";
 
 // When a task checks with the user ("Check with me" on the board, docs/features/task-lifecycle.md#check-with-me). It is
@@ -115,7 +116,7 @@ export const waitsForPick = (
   isPickTitle(task.currentStep.title);
 
 /** How to plan a task by when it checks with the user, who is there and is written as "me"; null for the default. */
-export function checkPlanLine(task: CheckFields): string | null {
+export function checkPlanLine(task: CheckFields, depth: PlanDepth = "with_user"): string | null {
   const choice = checkChoice(task);
   if (choice === "mockup_first") {
     return (
@@ -125,6 +126,8 @@ export function checkPlanLine(task: CheckFields): string | null {
     );
   }
   if (choice === "never") {
+    if (depth === "quick")
+      return "This task never checks with me: no step may wait for me, so ask what is really mine to decide before you save the plan.";
     return "This task never checks with me: settle everything now, as no step may wait for me.";
   }
   return null;

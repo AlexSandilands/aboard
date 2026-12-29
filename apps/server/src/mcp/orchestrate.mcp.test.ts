@@ -76,6 +76,25 @@ describe("orchestrating an epic over MCP", () => {
     expect((await call(agent, "get_handoff_prompt", {})).isError).toBe(true);
   });
 
+  it("gives a quick plan's prompt for one task or several, which a depth alone asks for", async () => {
+    const one = await call(agent, "get_handoff_prompt", { task: "#2", planDepth: "quick" });
+    expect(one.text).toContain("Quick plan prompt for #2. Pass it on as it is:");
+    expect(one.text).toContain(`Write a quick plan for #2 "Address form"`);
+    const several = await call(agent, "get_handoff_prompt", { tasks: ["#3"], planDepth: "quick" });
+    expect(several.text).toContain("Quick plan prompt for #3.");
+    expect(several.text).toContain("Write a quick plan for a task in the Alpha project");
+    const asked = await call(agent, "get_handoff_prompt", { task: "#2", planDepth: "with_user" });
+    expect(asked.text).toContain(`Let's plan #2 "Address form"`);
+
+    const work = await call(agent, "get_handoff_prompt", { task: "#2", mode: "work", planDepth: "quick" });
+    expect(work).toMatchObject({ isError: true });
+    expect(work.text).toContain("planDepth is for mode plan, not work");
+    for (const other of [{ subagent: true }, { task: "#1" }]) {
+      const refused = await call(agent, "get_handoff_prompt", { task: "#2", planDepth: "quick", ...other });
+      expect(refused.isError).toBe(true);
+    }
+  });
+
   it("gives a subagent its own prompt, with the suggested model addressed to the orchestrator", async () => {
     h.services.settings.update({
       modelTiers: {
