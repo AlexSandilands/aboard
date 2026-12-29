@@ -1,20 +1,34 @@
 import { TASK_STATUSES, type TaskStatus, type TaskSummary } from "@repo/contracts";
-import { ChevronRightIcon } from "lucide-react";
-import { memo, useMemo, useRef } from "react";
+import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, XIcon } from "lucide-react";
+import { memo, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import { cn } from "~/lib/utils";
 import { useListView } from "~/state/ui";
 import {
   emptyBecause,
   groupsCount,
   isFolded,
+  nextListSort,
   othersUnder,
   tabTotals,
+  type ListColumn,
   type ListGroups,
+  type ListSort,
   type ListTab,
 } from "./list.logic";
 import { ListEmpty, NothingHere } from "./ListEmpty";
 import { StatusTabs } from "./StatusTabs";
-import { LABELS_CELL, LIST_COLUMNS, NUMBER_CELL, PROGRESS_CELL, TaskRow, WIDE_CELL } from "./TaskRow";
+import {
+  LABELS_CELL,
+  LABELS_HIDDEN,
+  LIST_COLUMNS,
+  NUMBER_CELL,
+  NUMBER_HIDDEN,
+  PROGRESS_CELL,
+  PROGRESS_HIDDEN,
+  TaskRow,
+  WIDE_CELL,
+  WIDE_HIDDEN,
+} from "./TaskRow";
 import { useKeepFocus } from "./useKeepFocus";
 import { useListReveal } from "./useListReveal";
 
@@ -68,6 +82,7 @@ export function TaskTable({
     scroller: () => scroller.current,
     covered: tab === "all" ? HEADER_HEIGHT + BAR_HEIGHT : HEADER_HEIGHT,
   });
+  useStillWhileSorted(scroller, groups, others);
   const pickTab = (next: ListTab) => {
     setTab(next);
     scroller.current?.scrollTo({ top: 0 });
@@ -141,6 +156,37 @@ export function TaskTable({
   );
 }
 
+/**
+ * Keeps the list where it is scrolled to as its rows change places: when a heading sorts it, and when an update sorts a
+ * task elsewhere while it is sorted. The browser holds on to a row in view while others move, which would take the list
+ * along to wherever the sort put that row. The price is small: a row that moves in above the view pushes the others down by
+ * its own height.
+ */
+function useStillWhileSorted(
+  scroller: RefObject<HTMLElement | null>,
+  groups: ListGroups,
+  others: ReadonlyArray<TaskSummary>,
+) {
+  const sort = useListView((s) => s.sort);
+  const lastSort = useRef(sort);
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    const resorted = lastSort.current !== sort;
+    lastSort.current = sort;
+    // In the board's order the browser's hold is welcome: what comes in above then doesn't push the rows down.
+    if (!box || (!sort && !resorted)) return;
+    box.style.setProperty("overflow-anchor", "none");
+    // The first frame lays the rows out in their new order; after it the browser may hold on again.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => box.style.removeProperty("overflow-anchor"));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      box.style.removeProperty("overflow-anchor");
+    };
+  }, [scroller, sort, groups, others]);
+}
+
 /** The selected task's id where it is one of `tasks`, so opening a task redraws only the sections it leaves and enters. */
 const selectedIn = (tasks: ReadonlyArray<TaskSummary>, selectedTaskId: string | null) =>
   tasks.some((task) => task.id === selectedTaskId) ? selectedTaskId : null;
@@ -148,7 +194,21 @@ const selectedIn = (tasks: ReadonlyArray<TaskSummary>, selectedTaskId: string | 
 const BAR =
   "sticky top-[34px] z-10 flex h-[29px] items-center border-b border-border/65 bg-[color-mix(in_srgb,var(--muted)_60%,var(--background))] text-[12.5px] whitespace-nowrap";
 
+/** What each column a heading sorts by is called, and where the heading is left out for want of room. */
+const COLUMNS: Record<ListColumn, { label: string; cell?: string; hiddenOnly?: string }> = {
+  number: { label: "Number", cell: NUMBER_CELL, hiddenOnly: NUMBER_HIDDEN },
+  task: { label: "Task" },
+  progress: { label: "Progress", cell: PROGRESS_CELL, hiddenOnly: PROGRESS_HIDDEN },
+  now: { label: "Now", cell: WIDE_CELL, hiddenOnly: WIDE_HIDDEN },
+  labels: { label: "Labels", cell: LABELS_CELL, hiddenOnly: LABELS_HIDDEN },
+  pr: { label: "PR", cell: WIDE_CELL, hiddenOnly: WIDE_HIDDEN },
+  updated: { label: "Updated", cell: WIDE_CELL, hiddenOnly: WIDE_HIDDEN },
+};
+
+const ARIA_SORT = { asc: "ascending", desc: "descending" } as const;
+
 function ColumnHeader() {
+  const sort = useListView((s) => s.sort);
   return (
     <div role="rowgroup" className="sticky top-0 z-20 bg-background surface-grain">
       <div
@@ -158,30 +218,91 @@ function ColumnHeader() {
         <div role="columnheader">
           <span className="sr-only">Status</span>
         </div>
-        <div role="columnheader" className={NUMBER_CELL}>
-          <span className="sr-only">Number</span>
-        </div>
-        <div role="columnheader">Task</div>
-        <div role="columnheader" className={PROGRESS_CELL}>
-          Progress
-        </div>
-        <div role="columnheader" className={WIDE_CELL}>
-          Now
-        </div>
-        <div role="columnheader" className={LABELS_CELL}>
-          Labels
-        </div>
-        <div role="columnheader" className={WIDE_CELL}>
-          PR
-        </div>
-        <div role="columnheader" className={WIDE_CELL}>
-          Updated
-        </div>
+        <SortHeading column="number" sort={sort} />
+        <SortHeading column="task" sort={sort}>
+          {sort ? <HiddenSort sort={sort} /> : null}
+        </SortHeading>
+        <SortHeading column="progress" sort={sort} />
+        <SortHeading column="now" sort={sort} />
+        <SortHeading column="labels" sort={sort} />
+        <SortHeading column="pr" sort={sort} />
+        <SortHeading column="updated" sort={sort} />
         <div role="columnheader" className={WIDE_CELL}>
           <span className="sr-only">Hand off</span>
         </div>
       </div>
     </div>
+  );
+}
+
+/** A heading that sorts the list by its column: a click sorts, another reverses, a third gives the board's order back. */
+function SortHeading({ column, sort, children }: { column: ListColumn; sort: ListSort | null; children?: ReactNode }) {
+  const setSort = useListView((s) => s.setSort);
+  const { label, cell } = COLUMNS[column];
+  const direction = sort?.column === column ? sort.direction : null;
+  // Until it is sorted by, a faint arrow under the pointer says which way a click will.
+  const Arrow = (direction ?? nextListSort(null, column)?.direction) === "asc" ? ArrowUpIcon : ArrowDownIcon;
+  return (
+    <div
+      role="columnheader"
+      aria-label={label}
+      aria-sort={direction ? ARIA_SORT[direction] : undefined}
+      className={cn("flex min-w-0 items-center gap-2", cell)}
+    >
+      <button
+        type="button"
+        onClick={() => setSort(nextListSort(sort, column))}
+        className={cn(
+          "group/heading -ms-1 flex h-6 shrink-0 cursor-pointer items-center gap-0.5 rounded-sm px-1 whitespace-nowrap outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+          direction && "text-foreground",
+        )}
+      >
+        {column === "number" ? (
+          <>
+            <span aria-hidden>#</span>
+            <span className="sr-only">{label}</span>
+          </>
+        ) : (
+          label
+        )}
+        <Arrow
+          aria-hidden
+          className={cn(
+            "size-3 shrink-0",
+            !direction && "opacity-0 group-hover/heading:opacity-60 group-focus-visible/heading:opacity-60",
+          )}
+        />
+      </button>
+      {children}
+    </div>
+  );
+}
+
+/** Says what the list is sorted by where that column has no room, so no heading does. A click ends the sort. */
+function HiddenSort({ sort }: { sort: ListSort }) {
+  const setSort = useListView((s) => s.setSort);
+  const { label, hiddenOnly } = COLUMNS[sort.column];
+  if (!hiddenOnly) return null;
+  const Arrow = sort.direction === "asc" ? ArrowUpIcon : ArrowDownIcon;
+  return (
+    <button
+      type="button"
+      aria-label={`Sorted by ${label}, ${ARIA_SORT[sort.direction]}. Back to the board's order`}
+      title={`Sorted by ${label}. Click for the board's order`}
+      onClick={() => setSort(null)}
+      className={cn(
+        "me-2 h-6 min-w-0 cursor-pointer items-center gap-1 rounded-sm bg-secondary px-1.5 text-secondary-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+        hiddenOnly,
+      )}
+    >
+      <span className="truncate">
+        {/* The first to go where it is tight: the column's name is what has to be read. */}
+        <span className="@max-[460px]/list:hidden">Sorted by </span>
+        {label}
+      </span>
+      <Arrow aria-hidden className="size-3 shrink-0" />
+      <XIcon aria-hidden className="size-3 shrink-0 opacity-70" />
+    </button>
   );
 }
 

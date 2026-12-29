@@ -48,8 +48,11 @@ export const WIDE_CELL = "@max-[820px]/list:hidden";
 export const LABELS_CELL = "@max-[1120px]/list:hidden";
 export const PROGRESS_CELL = "@max-[440px]/list:hidden";
 export const NUMBER_CELL = "@max-[260px]/list:hidden";
-/** What stands in for them after the title. */
-const TIGHT_ONLY = "hidden @max-[820px]/list:flex";
+/** What stands in for them, only there while they are not. */
+export const WIDE_HIDDEN = "hidden @max-[820px]/list:flex";
+export const LABELS_HIDDEN = "hidden @max-[1120px]/list:flex";
+export const PROGRESS_HIDDEN = "hidden @max-[440px]/list:flex";
+export const NUMBER_HIDDEN = "hidden @max-[260px]/list:flex";
 
 const LABEL_LIMIT = 2;
 
@@ -159,7 +162,7 @@ export const TaskRow = memo(function TaskRow({
             </span>
           ) : null}
           {now ? (
-            <span className={cn(TIGHT_ONLY, "shrink-0")}>
+            <span className={cn(WIDE_HIDDEN, "shrink-0")}>
               <NowMark now={now} iconOnly />
             </span>
           ) : null}

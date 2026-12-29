@@ -3,6 +3,7 @@ import {
   type AttentionReason,
   type BoardSnapshot,
   type EpicRollup,
+  type PrSnapshot,
   type TaskLink,
   type TaskStatus,
   type TaskSummary,
@@ -16,7 +17,13 @@ import {
   type Lane,
 } from "~/components/board/board.logic";
 import { activeFilterCount, type FilterState } from "~/components/board/boardFilters.logic";
-import { byPosition, columnComparator, columnSortFor, type ColumnSorts } from "~/components/board/columnSort.logic";
+import {
+  byNewestCreated,
+  byPosition,
+  columnComparator,
+  columnSortFor,
+  type ColumnSorts,
+} from "~/components/board/columnSort.logic";
 import { blockedLabel } from "~/components/board/dependencies.logic";
 import { REVEAL_EXPIRY_MS } from "~/components/board/reveal.logic";
 
@@ -180,6 +187,95 @@ const isBusyLink = (link: TaskLink): boolean =>
   (link.kind === "t3_thread" && link.snapshot?.status === "working") ||
   (link.kind === "agent_session" && link.snapshot?.status === "busy");
 
+/** The columns of a computer's list that its headings sort by. */
+export type ListColumn = "number" | "task" | "progress" | "now" | "labels" | "pr" | "updated";
+export type SortDirection = "asc" | "desc";
+
+/** The order a heading was clicked for. The list's own: the board's columns keep theirs. */
+export interface ListSort {
+  column: ListColumn;
+  direction: SortDirection;
+}
+
+/** What a task has in a column, to compare by, or null for nothing. `sailRuns`: whether a Sail run is working on it. */
+type SortKey = (task: TaskSummary, sailRuns: boolean) => string | number | null;
+
+const NOW_RANK: Record<TaskNow["kind"], number> = { attention: 1, approval: 2, working: 3, blocked: 4 };
+
+/** What needs the user most is lowest, so that it comes first as the column is sorted upwards. */
+const nowKey: SortKey = (task, sailRuns) => {
+  const now = taskNow(task, sailRuns);
+  if (!now) return null;
+  return now.kind === "attention" && now.reason.severity === "error" ? 0 : NOW_RANK[now.kind];
+};
+
+const PR_RANK: Record<PrSnapshot["state"], number> = { open: 0, draft: 1, merged: 2, closed: 3 };
+/** One whose state was never read. */
+const PR_UNKNOWN = 4;
+
+/** By the pull request the row shows, a task's first. */
+const prKey: SortKey = ({ links }) => {
+  const pr = links.find((link) => link.kind === "pr");
+  if (!pr) return null;
+  return pr.snapshot ? PR_RANK[pr.snapshot.state] : PR_UNKNOWN;
+};
+
+/** Each column's key, and the direction its first click sorts in: the one most wanted of it. */
+const SORT_COLUMNS: Record<ListColumn, { first: SortDirection; key: SortKey }> = {
+  number: { first: "desc", key: (task) => task.number },
+  task: { first: "asc", key: (task) => task.title },
+  progress: { first: "desc", key: ({ progress: { done, total } }) => (total > 0 ? done / total : null) },
+  now: { first: "asc", key: nowKey },
+  labels: { first: "asc", key: (task) => task.labels[0] ?? null },
+  pr: { first: "asc", key: prKey },
+  updated: { first: "desc", key: (task) => Date.parse(task.updatedAt) },
+};
+
+/** Ignores case, and reads the numbers in a title as numbers: "Step 9" comes before "step 10". */
+const byText = new Intl.Collator(undefined, { numeric: true, sensitivity: "accent" });
+
+/**
+ * The tasks in a heading's order, by that column alone: neither priority nor the project counts. Those with nothing in
+ * the column go last in both directions, and ties to the newest created. Without a sort they stay as they are.
+ */
+export function sortTasks(
+  tasks: ReadonlyArray<TaskSummary>,
+  sort: ListSort | null,
+  sailRuns: (taskId: string) => boolean,
+): ReadonlyArray<TaskSummary> {
+  if (!sort) return tasks;
+  const { key } = SORT_COLUMNS[sort.column];
+  const sign = sort.direction === "asc" ? 1 : -1;
+  return tasks
+    .map((task) => ({ task, key: key(task, sailRuns(task.id)) }))
+    .sort((a, b) => {
+      const ties = () => byNewestCreated(a.task, b.task) || byPosition(a.task, b.task);
+      if (a.key === null || b.key === null) return Number(a.key === null) - Number(b.key === null) || ties();
+      const order = typeof a.key === "string" ? byText.compare(a.key, String(b.key)) : a.key - Number(b.key);
+      return sign * order || ties();
+    })
+    .map(({ task }) => task);
+}
+
+/** The same for every status, each on its own. */
+export function sortGroups(
+  groups: ListGroups,
+  sort: ListSort | null,
+  sailRuns: (taskId: string) => boolean,
+): ListGroups {
+  if (!sort) return groups;
+  const sorted: Record<TaskStatus, ReadonlyArray<TaskSummary>> = { ...groups };
+  for (const status of STATUS_ORDER) sorted[status] = sortTasks(groups[status], sort, sailRuns);
+  return sorted;
+}
+
+/** What a click on a heading does: sorts by it, then the other way round, then back to the board's order (null). */
+export function nextListSort(sort: ListSort | null, column: ListColumn): ListSort | null {
+  const { first } = SORT_COLUMNS[column];
+  if (sort?.column !== column) return { column, direction: first };
+  return sort.direction === first ? { column, direction: first === "asc" ? "desc" : "asc" } : null;
+}
+
 /** The button a phone's card has for what the task needs, or null when nothing in the app answers it at once. */
 export type NeedAction = { kind: "approve" } | { kind: "answer" } | { kind: "pr"; url: string };
 
@@ -253,6 +349,15 @@ export interface SavedListView {
   folded: FoldedStatuses;
   /** Shorter rows, on a phone instead of cards. */
   compact: boolean;
+  /** The heading a computer's list is sorted by, or null for the board's order. */
+  sort: ListSort | null;
+}
+
+/** A stored sort, or null when it isn't one the list has. */
+function readListSort(stored: unknown): ListSort | null {
+  const { column, direction } = (stored ?? {}) as Partial<Record<keyof ListSort, unknown>>;
+  if (typeof column !== "string" || !Object.hasOwn(SORT_COLUMNS, column)) return null;
+  return direction === "asc" || direction === "desc" ? { column: column as ListColumn, direction } : null;
 }
 
 /** A device's stored view. Stored data is untrusted: what isn't known falls back to the default. */
@@ -265,6 +370,7 @@ export function readListView(stored: unknown): SavedListView {
       STATUS_ORDER.flatMap((status) => (typeof folds[status] === "boolean" ? [[status, folds[status]]] : [])),
     ),
     compact: saved.compact === true,
+    sort: readListSort(saved.sort),
   };
 }
 

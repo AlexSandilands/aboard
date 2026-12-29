@@ -16,6 +16,7 @@ import {
   listRevealStep,
   needAction,
   needsPlanToMove,
+  nextListSort,
   otherProjectMatches,
   othersUnder,
   pageAt,
@@ -23,11 +24,15 @@ import {
   readListView,
   reuseUnchangedGroups,
   shownStep,
+  sortGroups,
+  sortTasks,
   splitMatches,
   tabAfterKey,
   tabTotals,
   taskNow,
   withFolded,
+  type ListColumn,
+  type ListSort,
 } from "./list.logic";
 
 const project = (id: string) => ({ id, title: id, collapsed: false }) as Project;
@@ -204,6 +209,136 @@ describe("taskNow", () => {
   });
 });
 
+describe("sortTasks", () => {
+  const none = () => false;
+  const sorted = (tasks: TaskSummary[], column: ListColumn, direction: ListSort["direction"], sailRuns = none) =>
+    ids(sortTasks(tasks, { column, direction }, sailRuns));
+
+  it("leaves the tasks as they are without a sort", () => {
+    const tasks = [task("b"), task("a")];
+    expect(sortTasks(tasks, null, none)).toBe(tasks);
+  });
+
+  it("sorts by the column alone, both ways: priority and projects don't count", () => {
+    const tasks = [
+      task("star", { number: 1, priority: true }),
+      task("three", { number: 3, projectId: "q" }),
+      task("two", { number: 2 }),
+    ];
+    expect(sorted(tasks, "number", "desc")).toEqual(["three", "two", "star"]);
+    expect(sorted(tasks, "number", "asc")).toEqual(["star", "two", "three"]);
+  });
+
+  it("gives ties to the newest created, both ways", () => {
+    const tasks = [
+      task("old", { title: "Same", createdAt: "1" }),
+      task("new", { title: "same", createdAt: "3" }),
+      task("mid", { title: "SAME", createdAt: "2" }),
+    ];
+    expect(sorted(tasks, "task", "asc")).toEqual(["new", "mid", "old"]);
+    expect(sorted(tasks, "task", "desc")).toEqual(["new", "mid", "old"]);
+  });
+
+  it("reads titles without case, and their numbers as numbers", () => {
+    const tasks = ["step 10", "Step 9", "apple", "Banana"].map((title) => task(title));
+    expect(sorted(tasks, "task", "asc")).toEqual(["apple", "Banana", "Step 9", "step 10"]);
+  });
+
+  it("sorts progress by the share done, with no plan last both ways", () => {
+    const tasks = [
+      task("none"),
+      task("half", { progress: { done: 5, total: 10 } }),
+      task("all", { progress: { done: 1, total: 1 } }),
+      task("not begun", { progress: { done: 0, total: 4 } }),
+    ];
+    expect(sorted(tasks, "progress", "desc")).toEqual(["all", "half", "not begun", "none"]);
+    expect(sorted(tasks, "progress", "asc")).toEqual(["not begun", "half", "all", "none"]);
+  });
+
+  it("sorts Now by what needs the user, work going on and a lock, Sail's runs included", () => {
+    const blocker = { id: "x", number: 4, title: "x", status: "planned" } as TaskSummary["blockedBy"][number];
+    const tasks = [
+      task("quiet"),
+      task("locked", { blocked: true, blockedBy: [blocker] }),
+      task("sailing"),
+      task("waits", waiting as Partial<TaskSummary>),
+      task("asks", { attention: [reason("agent_request")] }),
+      task("failed", { attention: [reason("session_failed", "error")] }),
+    ];
+    const sailRuns = (id: string) => id === "sailing";
+    const order = ["failed", "asks", "waits", "sailing", "locked"];
+    expect(ids(sortTasks(tasks, { column: "now", direction: "asc" }, sailRuns))).toEqual([...order, "quiet"]);
+    expect(ids(sortTasks(tasks, { column: "now", direction: "desc" }, sailRuns))).toEqual([
+      ...order.toReversed(),
+      "quiet",
+    ]);
+  });
+
+  it("sorts by the state of the pull request the row shows, with none last", () => {
+    const pr = (state: string | null) =>
+      ({ ...prLink("l", "https://l"), snapshot: state && { state } }) as unknown as TaskLink;
+    const tasks = [
+      task("none"),
+      task("unread", { links: [pr(null)] }),
+      task("merged", { links: [pr("merged"), pr("open")] }),
+      task("draft", { links: [pr("draft")] }),
+      task("open", { links: [pr("open")] }),
+      task("closed", { links: [pr("closed")] }),
+    ];
+    expect(sorted(tasks, "pr", "asc")).toEqual(["open", "draft", "merged", "closed", "unread", "none"]);
+    expect(sorted(tasks, "pr", "desc")).toEqual(["unread", "closed", "merged", "draft", "open", "none"]);
+  });
+
+  it("sorts by the first label, and by when a task was updated", () => {
+    const tasks = [
+      task("web", { labels: ["web", "api"], updatedAt: "2026-01-02T00:00:00.000Z" }),
+      task("none", { updatedAt: "2026-01-03T00:00:00.000Z" }),
+      task("bug", { labels: ["bug"], updatedAt: "2026-01-01T00:00:00.000Z" }),
+    ];
+    expect(sorted(tasks, "labels", "asc")).toEqual(["bug", "web", "none"]);
+    expect(sorted(tasks, "labels", "desc")).toEqual(["web", "bug", "none"]);
+    expect(sorted(tasks, "updated", "desc")).toEqual(["none", "web", "bug"]);
+  });
+});
+
+describe("sortGroups", () => {
+  const sort: ListSort = { column: "updated", direction: "desc" };
+  const at = (day: number) => `2026-01-0${day}T00:00:00.000Z`;
+  const build = (tasks: TaskSummary[]) => sortGroups(groupsOf(tasks), sort, () => false);
+  const a = task("a", { updatedAt: at(1) });
+  const b = task("b", { updatedAt: at(2) });
+  const c = task("c", { updatedAt: at(1), status: "review" });
+
+  it("sorts each status on its own", () => {
+    expect(ids(build([a, b, c]).backlog)).toEqual(["b", "a"]);
+    expect(ids(build([a, b, c]).review)).toEqual(["c"]);
+  });
+
+  it("keeps the statuses an update doesn't touch, and the other tasks of the one it does", () => {
+    const before = build([a, b, c]);
+    expect(reuseUnchangedGroups(before, build([a, b, c]))).toBe(before);
+    const after = reuseUnchangedGroups(before, build([{ ...a, updatedAt: at(3) }, b, c]));
+    expect(ids(after.backlog)).toEqual(["a", "b"]);
+    expect(after.backlog[1]).toBe(b);
+    expect(after.review).toBe(before.review);
+  });
+});
+
+describe("nextListSort", () => {
+  it("sorts the useful way first, then the other, then not at all", () => {
+    const first = nextListSort(null, "updated");
+    expect(first).toEqual({ column: "updated", direction: "desc" });
+    const second = nextListSort(first, "updated");
+    expect(second).toEqual({ column: "updated", direction: "asc" });
+    expect(nextListSort(second, "updated")).toBeNull();
+    expect(nextListSort(nextListSort(null, "task"), "task")).toEqual({ column: "task", direction: "desc" });
+  });
+
+  it("starts afresh on another heading", () => {
+    expect(nextListSort({ column: "updated", direction: "asc" }, "task")).toEqual({ column: "task", direction: "asc" });
+  });
+});
+
 describe("needAction", () => {
   const actionFor = (t: TaskSummary) => needAction(t, taskNow(t, false));
 
@@ -240,16 +375,25 @@ describe("folded sections", () => {
 
 describe("readListView", () => {
   it("reads back what was saved", () => {
-    const saved = { view: "list", folded: { done: false }, compact: true };
+    const sort = { column: "updated", direction: "asc" };
+    const saved = { view: "list", folded: { done: false }, compact: true, sort };
     expect(readListView(saved)).toEqual(saved);
   });
 
   it("falls back to the defaults for what it doesn't know", () => {
-    const defaults = { view: null, folded: {}, compact: false };
+    const defaults = { view: null, folded: {}, compact: false, sort: null };
     expect(readListView(undefined)).toEqual(defaults);
     expect(readListView("list")).toEqual(defaults);
     expect(readListView({ view: "calendar", folded: { done: "no", other: true }, compact: "yes" })).toEqual(defaults);
     expect(readListView({ folded: "done" })).toEqual(defaults);
+    for (const sort of [
+      "updated",
+      null,
+      { column: "status", direction: "asc" },
+      { column: "toString", direction: "asc" },
+      { column: "updated", direction: "up" },
+    ])
+      expect(readListView({ sort })).toEqual(defaults);
   });
 });
 

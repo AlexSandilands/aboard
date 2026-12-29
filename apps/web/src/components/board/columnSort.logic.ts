@@ -60,7 +60,7 @@ const asc = (a: string | number, b: string | number) => (a < b ? -1 : a > b ? 1 
 
 export const byPosition: Compare = (a, b) => asc(a.position, b.position);
 export const byRecentStatusChange: Compare = (a, b) => asc(b.statusChangedAt, a.statusChangedAt);
-const byNewestCreated: Compare = (a, b) => asc(b.createdAt, a.createdAt);
+export const byNewestCreated: Compare = (a, b) => asc(b.createdAt, a.createdAt);
 
 /** A task that still needs a plan: no steps yet. Epics plan through their tasks and manual tasks need none. */
 function needsPlan(task: TaskSummary): boolean {
