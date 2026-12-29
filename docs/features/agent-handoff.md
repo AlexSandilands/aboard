@@ -100,9 +100,8 @@ the same, without the planning menu or a task to link
 
 #### Plan tasks (several tasks at once)
 
-The second, **Plan tasks…**, copies one prompt that plans several of the project's tasks with the user. Ctrl/⌘-click
-picks cards on the board (`useBoardPick` in `state/ui.ts`, not persisted; a plain click on a card or Esc drops the
-pick, and a Ctrl/⌘-press never starts a drag), and the button shows how many of the lane's cards are picked. Any card
+The second, **Plan tasks…**, copies one prompt that plans several of the project's tasks with the user. It goes by the
+cards [picked](bulk-select.md) on the board, and the button shows how many of the lane's cards are picked. Any card
 can be picked (a task card, not an epic), since the pick also drives the card menu's bulk actions (see
 [board-layout.md](board-layout.md#the-card-menu)); only the plannable ones count here. Its menu
 has one item, **Copy planning prompt…**, which opens a picker
@@ -632,5 +631,5 @@ Epics add the writes an agent can trigger, `start_task_thread` and `message_task
 | `apps/server/src/integrations/git/taskBranches.ts` | Sessions' branches and each branch's worktree from `git worktree list`, and a folder's branches (`readBranches`) |
 | `apps/web/src/components/handoff/CustomHandoffMenu.tsx`, `customHandoffLaunch.ts`, `customHandoffs.logic.ts` | The Custom hand-offs submenu, running one (its dialog, or the launch and its toast) and the toast's text (tested) |
 | `apps/web/src/components/handoff/` | Buttons, the dialog (for a task, a project or a set of tasks to plan) and its pickers (`BranchPicker.tsx`: the branch picker with the pinned group), `PlanTasksDialog`; pasted images (`LaunchImages.tsx`, `launchImages.logic.ts`); pure logic in `handoff.logic.ts` |
-| `apps/web/src/components/board/boardSelection.logic.ts` | Ctrl/⌘-click picking of cards, and which of them a planning session can take |
+| `apps/web/src/components/board/boardSelection.logic.ts` | [Picking](bulk-select.md) cards, and which of them a planning session can take |
 | `apps/web/src/components/settings/agents/ModelsSection.tsx`, `modelTiers.logic.ts` | Settings → Models; which providers' rows show and the per-tier update (`modelTiers.logic.ts` is tested) |

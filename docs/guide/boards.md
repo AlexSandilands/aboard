@@ -106,7 +106,7 @@ A project moves only between boards of the same server. To copy a board to anoth
 
 To move one task, or a few, and leave their project where it is:
 
-1. Right-click the task and choose **Move to board…**. For several, Ctrl-click (⌘-click on a Mac) their cards first, then
+1. Right-click the task and choose **Move to board…**. For several, [select](using-the-board.md#selecting-several-tasks) their cards first, then
    right-click one of them. It is in the open task's menu and the command palette too. You see it when you have
    another board, and only as the owner.
 2. Pick the board. The project there with the same repository is chosen for you, and General's tasks go to General. If there

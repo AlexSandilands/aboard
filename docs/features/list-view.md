@@ -41,7 +41,7 @@ folded, except while filters or a search narrow the list; empty sections are lef
 
 | Column   | Shows                                                                                                  |
 | -------- | ------------------------------------------------------------------------------------------------------ |
-| Status   | The mark that opens the move menu                                                                      |
+| Status   | The mark that opens the move menu; under the pointer, the [tick box](bulk-select.md)                    |
 | Number   | With the machine's letter ([board-layout.md](board-layout.md#where-a-task-runs-on-the-card-and-panel))   |
 | Task     | The project's icon, the title, the priority star, Manual and Archived                                  |
 | Progress | The segments, the count and the current step                                                           |
@@ -57,7 +57,7 @@ screen the progress goes too, and at last the number. The top bar gives way in t
 46 px high, or 36 px with **Compact rows** in the top bar.
 
 A row opens its task as a card does (`useTaskPress`): click for the panel, double-click or Alt+click for the window,
-Ctrl/⌘-click to pick several, right-click for [the card menu](board-layout.md#the-card-menu).
+Ctrl/⌘ or Shift with a click to [pick several](bulk-select.md), right-click for [the card menu](board-layout.md#the-card-menu).
 
 ### Sorting by a heading
 
@@ -90,7 +90,8 @@ The tab changes once a page is more than half in view, and the swipe is over whe
 Safari versions have no `scrollend`. Each page keeps its own scroll position. While something is searched for there is one
 list of results instead, with each task's status.
 
-Tasks are cards, or two-line rows with **Compact rows** among the filters. **⋯** moves the task; what doesn't fit beside it on
+Tasks are cards, or two-line rows with **Compact rows** among the filters. **⋯** has the statuses to move the task to and then the rest of
+[the card menu](board-layout.md#the-card-menu). A long press [picks the task](bulk-select.md) instead of opening that menu. What doesn't fit beside it on
 a card's first line goes on a line below. A card has a button only
 when the app can do something about what the task needs (`needAction`):
 
@@ -112,7 +113,7 @@ hasn't reached is named under its row, where a computer has it in the button's t
 
 ### Moving a task
 
-`MoveMenu` lists the statuses and uses `useSetTaskStatus`, as the card menu does, so the plan gate still opens the plan's
+`MoveMenu`, and the phone's **⋯** (`MoveItems` in both), list the statuses and use `useSetTaskStatus`, as the card menu does, so the plan gate still opens the plan's
 editor. The task leaves the section or page it was in, so a message says where it went (`announceMoved`).
 
 ### Revealing a task
@@ -125,8 +126,8 @@ scroll to, and a second click shows all of them again.
 
 ### Keyboard and screen readers
 
-The table is a grid of `div`s with table roles. A heading that sorts is a button in its `columnheader`, which has `aria-sort`. The title is a button: Enter opens the task, Ctrl/⌘+Enter picks it, Delete offers
-to delete it (also while another task is open), and ↑ and ↓ go to the title above or below. The tabs take the arrow keys, Home and End. When a task leaves its section, `useKeepFocus`
+The table is a grid of `div`s with table roles. A heading that sorts is a button in its `columnheader`, which has `aria-sort`. The title is a button: Enter opens the task, Space or Ctrl/⌘+Enter picks it, Delete offers
+to delete it (also while another task is open), and ↑ and ↓ go to the title above or below, with Shift taking [the pick](bulk-select.md) along. The tabs take the arrow keys, Home and End. When a task leaves its section, `useKeepFocus`
 gives the focus that was in its row to the row that took its place, instead of letting it fall to the top of the page. A
 button that goes as it is pressed, such as **Reset filters**, gives it to the open tab. It forgets the place once the focus goes elsewhere, except into a menu or window, which gives it back. On
 a phone the pages beside the open one are `inert`.

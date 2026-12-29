@@ -1,12 +1,16 @@
 import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
 import { useBoardContext } from "~/components/board/BoardContext";
 import { isPickClick, isWindowPress } from "~/components/board/boardSelection.logic";
+import { pickOnClick } from "~/components/board/pickPress";
 import { usePrefetchTaskDetail } from "~/state/queries";
 import { useBoardPick } from "~/state/ui";
 
+const isSpace = (event: KeyboardEvent) => event.key === " " && !event.ctrlKey && !event.metaKey && !event.altKey;
+const onTitle = (event: KeyboardEvent) => (event.target as Element).closest("[data-row-title]") !== null;
+
 /**
  * How a row or a card opens its task, as the board's cards do: a click opens the panel, a double-click or Alt+click the
- * window, and Ctrl/⌘-click picks the task instead. The handlers go on the whole row; the title in it is a button, whose
+ * window, and with Ctrl/⌘ or Shift it picks tasks instead. The handlers go on the whole row; the title in it is a button, whose
  * Enter arrives here as a click, so the keyboard and screen readers have one plain control.
  */
 export function useTaskPress(taskId: string) {
@@ -14,28 +18,28 @@ export function useTaskPress(taskId: string) {
   const prefetchDetail = usePrefetchTaskDetail();
   return {
     onClick: (event: MouseEvent<HTMLElement>) => {
-      if (isPickClick(event)) {
-        event.preventDefault();
-        useBoardPick.getState().togglePicked(taskId);
-        return;
-      }
+      if (pickOnClick(event, taskId)) return;
       useBoardPick.getState().clearPicked();
       // A key's click counts no presses.
       openTask(taskId, event.detail === 0 ? undefined : event);
     },
-    // Browsers make no click of Ctrl+Enter.
+    // On the title, Space picks, and so does Ctrl+Enter, of which browsers make no click.
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-      if (event.key !== "Enter" || !isPickClick(event) || !(event.target as Element).closest("[data-row-title]"))
-        return;
+      const picks = isSpace(event) || (event.key === "Enter" && (event.ctrlKey || event.metaKey));
+      if (!picks || !onTitle(event)) return;
       event.preventDefault();
-      useBoardPick.getState().togglePicked(taskId);
+      if (!event.repeat) useBoardPick.getState().togglePicked(taskId);
+    },
+    // Firefox clicks a button as Space is let go, whatever its press did.
+    onKeyUp: (event: KeyboardEvent<HTMLElement>) => {
+      if (isSpace(event) && onTitle(event)) event.preventDefault();
     },
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
       if (!isPickClick(event)) prefetchDetail(taskId);
     },
-    // A double-click would select the row's text.
+    // A double-click would select the row's text, and Shift+click all of it up to here.
     onMouseDown: (event: MouseEvent<HTMLElement>) => {
-      if (isWindowPress(event)) event.preventDefault();
+      if (isWindowPress(event) || event.shiftKey) event.preventDefault();
     },
   };
 }

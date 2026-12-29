@@ -1,9 +1,11 @@
-import { STATUS_LABELS, type Machine, type TaskSummary } from "@repo/contracts";
+import { STATUS_LABELS, taskLabel, type Machine, type TaskSummary } from "@repo/contracts";
 import { memo, type KeyboardEvent } from "react";
 import { useBoardContext } from "~/components/board/BoardContext";
 import { CardContextMenu } from "~/components/board/CardContextMenu";
 import { cardLinks } from "~/components/board/cardLinks.logic";
 import { PrStatusChip } from "~/components/board/CardLinks";
+import { PICKED_OPEN_ROW, PICKED_ROW, PickBox } from "~/components/board/PickBox";
+import { pickOnBox, shownAround } from "~/components/board/pickPress";
 import { DueChip, ResolutionChip } from "~/components/board/TaskCard";
 import { Elapsed } from "~/components/board/Elapsed";
 import { TaskSegments } from "~/components/board/TaskProgress";
@@ -57,7 +59,10 @@ export const NUMBER_HIDDEN = "hidden @max-[260px]/list:flex";
 
 const LABEL_LIMIT = 2;
 
-/** Up and Down on a title go to the title of the row above or below, across the sections. */
+/**
+ * Up and Down on a title go to the title of the row above or below, across the sections. With Shift they take the pick
+ * along, which starts at this row.
+ */
 function stepThroughRows(event: KeyboardEvent<HTMLElement>) {
   const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
   if (!step || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -65,7 +70,12 @@ function stepThroughRows(event: KeyboardEvent<HTMLElement>) {
   if (!table) return;
   event.preventDefault();
   const titles = [...table.querySelectorAll<HTMLElement>("[data-row-title]")];
-  titles[titles.indexOf(event.currentTarget) + step]?.focus();
+  const next = titles[titles.indexOf(event.currentTarget) + step];
+  next?.focus();
+  if (!event.shiftKey) return;
+  const idOf = (title: HTMLElement) => title.closest<HTMLElement>("[data-task-card]")!.dataset.taskCard!;
+  const from = idOf(event.currentTarget);
+  useBoardPick.getState().pickRange(shownAround(event.currentTarget).ids, next ? idOf(next) : from, { from });
 }
 
 /** One task of a computer's list. Memoized on the task object, so an update draws only the row it is about. */
@@ -99,25 +109,37 @@ export const TaskRow = memo(function TaskRow({
       <div
         role="row"
         data-task-card={task.id}
+        data-pickable
         aria-current={selected || undefined}
         {...press}
         className={cn(
           LIST_COLUMNS,
-          "relative cursor-pointer border-b border-border/50 text-sm [content-visibility:auto]",
+          "group/row relative cursor-pointer border-b border-border/50 text-sm [content-visibility:auto]",
           compact ? "h-9 [contain-intrinsic-size:auto_36px]" : "h-11.5 [contain-intrinsic-size:auto_46px]",
           selected ? "bg-sidebar-row-selected" : "hover:bg-accent/40",
           task.archivedAt && "opacity-60",
-          picked && "bg-primary/8 ring-2 ring-primary/70 ring-inset",
+          picked && (selected ? PICKED_OPEN_ROW : PICKED_ROW),
         )}
       >
-        <div role="cell" className="flex justify-end pe-1.5">
-          <MoveMenu
-            task={task}
-            trigger={
-              <Button variant="ghost" size="icon-xs" className="disabled:opacity-100">
-                <StatusMark status={task.status} />
-              </Button>
-            }
+        <div role="cell" className="relative flex h-full items-center justify-end pe-1.5">
+          {/* The box takes the mark's place under the pointer, and in every row while something is picked. */}
+          <span className="flex group-hover/row:opacity-0 group-data-picking/area:invisible">
+            <MoveMenu
+              task={task}
+              trigger={
+                <Button variant="ghost" size="icon-xs" className="disabled:opacity-100">
+                  <StatusMark status={task.status} />
+                </Button>
+              }
+            />
+          </span>
+          <PickBox
+            share={picked ? "all" : "none"}
+            label={`Pick ${taskLabel(task)}`}
+            // The keyboard has Space on the title: a second stop in every row would be in its way.
+            tabIndex={-1}
+            onPick={(event) => pickOnBox(event, task.id)}
+            className="pointer-events-none absolute inset-0 justify-end pe-2.5 opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-data-picking/area:pointer-events-auto group-data-picking/area:opacity-100"
           />
           <span className="sr-only">{STATUS_LABELS[task.status]}</span>
         </div>

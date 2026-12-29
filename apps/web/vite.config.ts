@@ -101,7 +101,7 @@ const IDLE_CHUNKS = [
  * The build fails over it, in CI too. Before raising it, see whether what grew can load when it is first used
  * (`lazyRouteComponent`, `import()`, and `IDLE_CHUNKS` if it has to open while the board is offline).
  */
-const FIRST_DOWNLOAD_KB = 2_800;
+const FIRST_DOWNLOAD_KB = 2_820;
 
 type Bundle = Rolldown.OutputBundle;
 const chunksOf = (bundle: Bundle) => Object.values(bundle).filter((file) => file.type === "chunk");

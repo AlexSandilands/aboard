@@ -21,14 +21,14 @@ export function MistakesStrip() {
 
 /**
  * Over the tasks while the server still looks in descriptions. An answer that comes at once never shows it, and with no
- * tasks `NoMatches` says it.
+ * tasks `NoMatches` says it. Above the bar for the picked tasks.
  */
 export function LookingInDescriptions() {
   if (!useDescriptionSearch().looking) return null;
   return (
     <div
       role="status"
-      className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex group-has-[[data-looking]]/page:hidden animate-in justify-center fade-in fill-mode-backwards delay-300"
+      className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex group-has-[[data-looking]]/page:hidden group-has-[[data-picking]]/page:bottom-20 animate-in justify-center fade-in fill-mode-backwards delay-300"
     >
       <span className="flex items-center gap-2 rounded-full border bg-popover px-3 py-1 text-xs text-muted-foreground shadow-md">
         <Spinner size="xs" />

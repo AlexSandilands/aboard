@@ -14,14 +14,14 @@ one project the task goes there; otherwise you pick the project first. On a phon
 switch, and each device remembers its choice. A phone starts with the list, a computer with the board.
 
 On a computer the list is a table with a section per status; click a section's bar to fold it. The tabs above it show one
-status at a time, and a dot on a tab says that something in it needs you. To move a task, click the round mark at the
-start of its row and pick a status. Click a column's heading to sort by it, again to turn the order round, and a third time to go
+status at a time, and a dot on a tab says that something in it needs you. To move a task, right-click it and choose **Move to**. Click a column's heading to sort by it, again to turn the order round, and a third time to go
 back to the board's order. Each status is sorted on its own, and the board itself doesn't change. **Compact rows** in the top bar fits more on the screen. Everything else works as on
-the board's cards: right-click for the menu, Ctrl-click (⌘-click on a Mac) to pick several, double-click for the window.
+the board's cards: right-click for the menu, double-click for the window, and [select several](#selecting-several-tasks) to change them together.
 
 ## On a phone
 
-The list has a page for each status: swipe, or tap a name at the top. **⋯** on a card moves it to another status. When a task
+The list has a page for each status: swipe, or tap a name at the top. **⋯** on a card moves it to another status and has the rest of its menu. Press and hold a card to
+[select several](#selecting-several-tasks). When a task
 needs you, its card says why, and has a button if there is something to do right there: **Approve**, **Answer** or
 **See the pull request**. Tap a card to open the task on the whole screen; Back brings you back to where you were.
 
@@ -444,16 +444,32 @@ epic it's the button on its header), and everything in the task panel's **More a
 panel first. **Copy link** copies a short link to the task, such as `http://127.0.0.1:4319/?task=42`, that you can open in the
 browser or paste to an agent.
 
-To act on several tasks at once, Ctrl-click (⌘-click on a Mac) their cards to pick them, then right-click one of the
-picked cards. The menu is headed "3 tasks" and offers **Move to**, **Move to board…** ([when you have several boards](boards.md#move-tasks-to-another-board)), **Mark as priority**, the Sail and auto-review switches, **Check with me**, **Close as** (Won't do, or done
+## Selecting several tasks
+
+To change several tasks at once, select them first. It works the same on the board and in the list:
+
+| To                               | Do                                                                           |
+| -------------------------------- | ---------------------------------------------------------------------------- |
+| Select everything between two    | Click one with Ctrl (⌘ on a Mac), then the other with Shift                  |
+| Add or remove one                | Click it with Ctrl (⌘ on a Mac)                                              |
+| Add another range                | Click its end with Ctrl (⌘) and Shift                                        |
+| Select in the list without a key | Point at a row and click the box at its start. While you select, each section has a box for all of it |
+| Select with the keyboard         | In the list, go to a task's title and press Shift+↓ or Shift+↑, or Space for that one |
+| Select on a phone                | In the list, press and hold a task, then tap others. On the board, hold a card and choose **Select** |
+| Stop                             | Press Esc, click a task, or choose **Clear**                                 |
+
+When a task is open and nothing is selected, Shift-click counts from the open task. On the board a range stays in one column of one project.
+
+A bar at the bottom then says how many are selected, with **Move to**, **Labels**, **Priority** and **Archive**. **More**, or a right-click on
+one of the selected tasks, has everything: **Move to**, **Move to board…** ([when you have several boards](boards.md#move-tasks-to-another-board)), **Mark as priority**, the Sail and auto-review switches, **Check with me**, **Close as** (Won't do, or done
 by one other task), **Archive**, **Labels**, **Copy references** and **Plan with an agent**. Each applies to the picked
 cards it fits and only shows when it fits one of them (pick a priority and a non-priority task and you get both Mark
 and Remove priority), and tells you in one message what it did and what it skipped (a task without a plan can't leave Backlog, and one in an epic with its own branch can't be set to Never).
-Esc or a plain click drops the pick.
+A task you selected stays selected when a filter hides it, so go by the number in the bar.
 
 ## Planning several tasks at once
 
-To plan a batch of tasks in one go, Ctrl-click (⌘-click on a Mac) their cards to pick them, then use **Plan tasks…**
+To plan a batch of tasks in one go, [select](#selecting-several-tasks) their cards, then use **Plan tasks…**
 in the project's lane header (the button shows how many of the picked tasks can be planned; Esc or a plain click drops the pick). Choose
 **Copy planning prompt…**, tick the tasks you want in the list (picked cards are already ticked), copy the prompt and
 paste it into an agent session in the project's folder. With **Plan with me** picked at the top of the list, the agent walks you through a plan for each task: it looks into
@@ -530,13 +546,15 @@ Manual, with the card where you dropped it.
 | `/`          | Search and filter the tasks |
 | `N`          | New task             |
 | `J`          | Jump to the open task on the board or in the list |
-| `Esc`        | Leave the task window (back to the panel or the board), close the task panel, or close Settings or Stats |
+| `Esc`        | Clear what is selected, leave the task window (back to the panel or the board), close the task panel, or close Settings or Stats |
 | `F`          | Open the task in a window, or dock it again |
 | `Ctrl/Cmd B` | Show or hide the sidebar |
 | `Ctrl/Cmd Alt B` | Close the task panel, or reopen the last task |
+| `Shift ↑/↓`  | Select tasks in the list, from the focused title |
+| `Space`      | Select the focused title's task in the list, or pick up the focused card on the board |
 | `Delete`     | Delete the focused card or the open task (asks first) |
 
-These are the defaults. Change any of them, or say when one applies, under **Settings → Keybindings**
+These are the defaults. Change any of them but `Shift ↑/↓` and `Space`, or say when one applies, under **Settings → Keybindings**
 (it has a search box):
 click a key and press the new combination, and use **Reset** (shown once a shortcut differs from its default) to go
 back. Click the **When** line under a shortcut to edit its condition; it combines
