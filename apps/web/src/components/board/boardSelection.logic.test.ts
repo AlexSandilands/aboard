@@ -6,7 +6,11 @@ import {
   isPickClick,
   isWindowPress,
   pickedAmong,
+  pickedShare,
+  pickMode,
+  pickRange,
   plannableTasks,
+  setPicked,
   togglePicked,
 } from "./boardSelection.logic";
 
@@ -23,10 +27,15 @@ const task = (over: Partial<TaskSummary>): TaskSummary =>
   }) as TaskSummary;
 
 describe("picking cards to plan", () => {
-  it("toggles on Ctrl or ⌘ only", () => {
-    expect(isPickClick({ ctrlKey: true, metaKey: false })).toBe(true);
-    expect(isPickClick({ ctrlKey: false, metaKey: true })).toBe(true);
-    expect(isPickClick({ ctrlKey: false, metaKey: false })).toBe(false);
+  it("toggles on Ctrl or ⌘, picks a range on Shift and adds one on both", () => {
+    const keys = { ctrlKey: false, metaKey: false, shiftKey: false };
+    expect(pickMode({ ...keys, ctrlKey: true })).toBe("toggle");
+    expect(pickMode({ ...keys, metaKey: true })).toBe("toggle");
+    expect(pickMode({ ...keys, shiftKey: true })).toBe("range");
+    expect(pickMode({ ...keys, shiftKey: true, ctrlKey: true })).toBe("add-range");
+    expect(pickMode({ ...keys, shiftKey: true, metaKey: true })).toBe("add-range");
+    expect(isPickClick({ ...keys, shiftKey: true })).toBe(true);
+    expect(isPickClick(keys)).toBe(false);
   });
 
   it("plans Backlog and plan-less open tasks, never epics, archived or done ones", () => {
@@ -57,6 +66,56 @@ describe("picking cards to plan", () => {
     const picked = togglePicked(togglePicked(togglePicked([], "t-2"), "t-3"), "t-4");
     expect(picked).toEqual(["t-2", "t-3", "t-4"]);
     expect(pickedAmong(picked, plannableTasks(tasks, "p-1"))).toEqual(["t-2"]);
+  });
+});
+
+describe("picking a range", () => {
+  const shown = ["a", "b", "c", "d", "e"];
+  const none = { picked: [], anchor: null };
+
+  it("picks from the last picked card to this one, whichever is higher", () => {
+    expect(pickRange({ picked: ["b"], anchor: "b" }, shown, "d")).toEqual({ picked: ["b", "c", "d"], anchor: "b" });
+    expect(pickRange({ picked: ["d"], anchor: "d" }, shown, "b")).toEqual({ picked: ["b", "c", "d"], anchor: "d" });
+  });
+
+  it("counts again from the same card, so a range shrinks and turns around", () => {
+    const wide = pickRange({ picked: ["c"], anchor: "c" }, shown, "e");
+    const narrow = pickRange(wide, shown, "d");
+    expect(narrow).toEqual({ picked: ["c", "d"], anchor: "c" });
+    expect(pickRange(narrow, shown, "a")).toEqual({ picked: ["a", "b", "c"], anchor: "c" });
+  });
+
+  it("replaces the pick, unless it adds to it", () => {
+    const before = { picked: ["a", "d"], anchor: "d" };
+    expect(pickRange(before, shown, "e").picked).toEqual(["d", "e"]);
+    expect(pickRange(before, shown, "e", { add: true })).toEqual({ picked: ["a", "d", "e"], anchor: "d" });
+  });
+
+  it("starts at the open task only while nothing is picked", () => {
+    expect(pickRange(none, shown, "c", { from: "a" })).toEqual({ picked: ["a", "b", "c"], anchor: "a" });
+    expect(pickRange({ picked: ["d"], anchor: "d" }, shown, "e", { from: "a" }).picked).toEqual(["d", "e"]);
+    expect(pickRange(none, shown, "c")).toEqual({ picked: ["c"], anchor: "c" });
+  });
+
+  it("picks just the card when the start isn't among the ones shown", () => {
+    expect(pickRange({ picked: ["x"], anchor: "x" }, shown, "c")).toEqual({ picked: ["c"], anchor: "c" });
+    expect(pickRange({ picked: ["x"], anchor: "x" }, shown, "c", { add: true })).toEqual({
+      picked: ["x", "c"],
+      anchor: "c",
+    });
+  });
+});
+
+describe("a section's box", () => {
+  it("says how many of its tasks are picked", () => {
+    expect(pickedShare(["x"], ["a", "b"])).toBe("none");
+    expect(pickedShare(["x", "a"], ["a", "b"])).toBe("some");
+    expect(pickedShare(["b", "x", "a"], ["a", "b"])).toBe("all");
+  });
+
+  it("adds or takes out all of them and leaves the rest of the pick", () => {
+    expect(setPicked(["x", "a"], ["a", "b"], true)).toEqual(["x", "a", "b"]);
+    expect(setPicked(["x", "a"], ["a", "b"], false)).toEqual(["x"]);
   });
 });
 

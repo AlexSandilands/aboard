@@ -73,7 +73,7 @@ import { BoardHeader } from "./BoardHeader";
 import { BOARD_GRID_CLASS_NAME, BoardLane } from "./BoardLane";
 import { PhoneHeader } from "./PhoneHeader";
 import { PriorityLane } from "./PriorityLane";
-import { useBoardFilters, useProjectFilter, useSelectedTaskId } from "./boardNavigation";
+import { useBoardFilters, useProjectFilter, useSelectedTaskId, useTaskExpanded } from "./boardNavigation";
 import { dropAnimation, snapshotCardRects, useBoardFlip } from "./cardMotion";
 import {
   byPosition,
@@ -113,6 +113,7 @@ import { revealCard } from "./revealCard";
 import { isAppModalPath } from "~/components/layout/appModal.logic";
 import { TaskCardOverlay } from "./TaskCard";
 import { useBoardLanes } from "./useBoardLanes";
+import { PickArea } from "./PickArea";
 import { useCardContext } from "./useCardContext";
 import { moveUpdate } from "~/components/task/automation.logic";
 
@@ -196,19 +197,21 @@ export function Board() {
     if (!boardTasks) return;
     useBoardView.getState().pruneCollapsedEpics(new Set(boardTasks.filter((t) => t.kind === "epic").map((t) => t.id)));
   }, [boardTasks]);
-  // Esc drops the cards picked to plan; dialogs and menus handle their own Esc first, and so does a window over the
-  // board (Settings, Stats), where Esc closes the window.
+  // Esc drops the pick, and leaves the open task be until it is pressed again. Dialogs and menus handle their own Esc
+  // first, and so does a window over the board (Settings, Stats, the task window), where Esc closes the window.
   const hasPick = useBoardPick((s) => s.picked.length > 0);
+  const taskWindow = useTaskExpanded();
   useEffect(() => {
-    if (!hasPick) return;
+    if (!hasPick || taskWindow) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || anyDialogOpen(useDialogs.getState())) return;
       if (isAppModalPath(pagePath())) return;
+      event.preventDefault();
       useBoardPick.getState().clearPicked();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [hasPick]);
+  }, [hasPick, taskWindow]);
   // In-progress-only looks across every project, so a project scope waits (it comes back when the filter is off).
   const inProgressOnly = useBoardFilters().inProgress;
   const boardProjects = boardQuery.data?.projects;
@@ -716,138 +719,143 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
 
   return (
     <BoardContext value={context}>
-      {/* Opaque, with the grain scrolling along (bg-local), so Chromium scrolls it on the compositor. Over the main
+      <PickArea>
+        {/* Opaque, with the grain scrolling along (bg-local), so Chromium scrolls it on the compositor. Over the main
           area's background instead it kept subpixel text by repainting the whole screen every scroll frame. */}
-      <div
-        ref={scrollRef}
-        data-board-scroll
-        className="min-h-0 flex-1 overflow-auto bg-background surface-grain bg-local"
-      >
-        <div ref={setContent} className="relative w-full min-w-min pb-10">
-          {/* Its height (h-9 and the border) is also the pinned priority lane's sticky `top` in PriorityLane. */}
-          <div
-            ref={columnHeaderRef}
-            className="sticky top-0 z-10 border-b border-border/65 bg-background surface-grain"
-          >
-            <div className={cn(BOARD_GRID_CLASS_NAME, "h-9 items-center")} role="row">
-              {TASK_STATUSES.map(({ value, label }) => {
-                const mixed = isColumnMixed({ collapsedColumns, cellOverrides }, value, rowIds);
-                const collapsed = !mixed && !!collapsedColumns[value];
-                const action = `${collapsed ? "Expand" : "Collapse"} ${label} for every project`;
-                return (
-                  <div
-                    key={value}
-                    role="columnheader"
-                    data-vt-move
-                    className="flex items-center gap-2 px-1 text-xs font-medium text-muted-foreground"
-                  >
-                    {label}
-                    <span className="tabular-nums text-muted-foreground/60">{counts[value]}</span>
-                    <span className="ms-auto flex items-center gap-0.5">
-                      <ColumnSortMenu status={value} label={label} sorts={columnSorts} />
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              data-vt-move
-                              variant="ghost-muted"
-                              size="icon-xs"
-                              className="relative"
-                              aria-expanded={mixed ? undefined : !collapsed}
-                              aria-label={action}
-                              onClick={() => toggleColumnCollapsed(value, mixed)}
-                            />
-                          }
-                        >
-                          {collapsed ? <ChevronsUpDownIcon /> : <ChevronsDownUpIcon />}
-                          {mixed ? (
-                            <span aria-hidden className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary" />
-                          ) : null}
-                        </TooltipTrigger>
-                        <TooltipPopup>{mixed ? `Some projects differ. ${action}` : action}</TooltipPopup>
-                      </Tooltip>
-                    </span>
-                  </div>
-                );
-              })}
+        <div
+          ref={scrollRef}
+          data-board-scroll
+          className="min-h-0 flex-1 overflow-auto bg-background surface-grain bg-local"
+        >
+          <div ref={setContent} className="relative w-full min-w-min pb-10 group-data-picking/area:pb-24">
+            {/* Its height (h-9 and the border) is also the pinned priority lane's sticky `top` in PriorityLane. */}
+            <div
+              ref={columnHeaderRef}
+              className="sticky top-0 z-10 border-b border-border/65 bg-background surface-grain"
+            >
+              <div className={cn(BOARD_GRID_CLASS_NAME, "h-9 items-center")} role="row">
+                {TASK_STATUSES.map(({ value, label }) => {
+                  const mixed = isColumnMixed({ collapsedColumns, cellOverrides }, value, rowIds);
+                  const collapsed = !mixed && !!collapsedColumns[value];
+                  const action = `${collapsed ? "Expand" : "Collapse"} ${label} for every project`;
+                  return (
+                    <div
+                      key={value}
+                      role="columnheader"
+                      data-vt-move
+                      className="flex items-center gap-2 px-1 text-xs font-medium text-muted-foreground"
+                    >
+                      {label}
+                      <span className="tabular-nums text-muted-foreground/60">{counts[value]}</span>
+                      <span className="ms-auto flex items-center gap-0.5">
+                        <ColumnSortMenu status={value} label={label} sorts={columnSorts} />
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                data-vt-move
+                                variant="ghost-muted"
+                                size="icon-xs"
+                                className="relative"
+                                aria-expanded={mixed ? undefined : !collapsed}
+                                aria-label={action}
+                                onClick={() => toggleColumnCollapsed(value, mixed)}
+                              />
+                            }
+                          >
+                            {collapsed ? <ChevronsUpDownIcon /> : <ChevronsDownUpIcon />}
+                            {mixed ? (
+                              <span
+                                aria-hidden
+                                className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary"
+                              />
+                            ) : null}
+                          </TooltipTrigger>
+                          <TooltipPopup>{mixed ? `Some projects differ. ${action}` : action}</TooltipPopup>
+                        </Tooltip>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          </div>
-          <DndContext
-            sensors={sensors}
-            collisionDetection={collisionDetection}
-            onDragStart={handleDragStart}
-            onDragOver={handleDragOver}
-            onDragEnd={handleDragEnd}
-            onDragCancel={endDrag}
-            measuring={measuring}
-            // Dragged from the stuck lane, the board's top scroll zone would reach the lane's first rows and scroll the
-            // board up until the lane unsticks; the wheel still scrolls.
-            autoScroll={activeCompact ? false : autoScroll}
-            accessibility={{ announcements }}
-          >
-            {shownLanes.map((lane) => {
-              const overHere = overCell && laneRows(lane).some((row) => row.id === overCell.rowId) ? overCell : null;
-              if (lane.priority) {
+            <DndContext
+              sensors={sensors}
+              collisionDetection={collisionDetection}
+              onDragStart={handleDragStart}
+              onDragOver={handleDragOver}
+              onDragEnd={handleDragEnd}
+              onDragCancel={endDrag}
+              measuring={measuring}
+              // Dragged from the stuck lane, the board's top scroll zone would reach the lane's first rows and scroll the
+              // board up until the lane unsticks; the wheel still scrolls.
+              autoScroll={activeCompact ? false : autoScroll}
+              accessibility={{ announcements }}
+            >
+              {shownLanes.map((lane) => {
+                const overHere = overCell && laneRows(lane).some((row) => row.id === overCell.rowId) ? overCell : null;
+                if (lane.priority) {
+                  return (
+                    <PriorityLane
+                      key={lane.project.id}
+                      cells={lane.cells}
+                      selectedTaskId={selectedTaskId}
+                      draggingTaskId={activeRowId === PRIORITY_ROW_ID ? (activeTask?.id ?? null) : null}
+                      overCell={overHere}
+                      columnHeaderRef={columnHeaderRef}
+                    />
+                  );
+                }
                 return (
-                  <PriorityLane
+                  <BoardLane
                     key={lane.project.id}
+                    project={lane.project}
                     cells={lane.cells}
-                    selectedTaskId={selectedTaskId}
-                    draggingTaskId={activeRowId === PRIORITY_ROW_ID ? (activeTask?.id ?? null) : null}
+                    epicChildren={lane.epicChildren}
+                    selectedTaskId={selectedProjectId === lane.project.id ? selectedTaskId : null}
+                    bands={lane.bands}
+                    draggingTaskId={activeTask?.projectId === lane.project.id ? activeTask.id : null}
+                    draggingRowId={activeTask?.projectId === lane.project.id ? activeRowId : null}
+                    homeRowId={
+                      activeTask?.projectId === lane.project.id && activeRowId === PRIORITY_ROW_ID
+                        ? homeRowId(
+                            dropTask(activeTask, PRIORITY_ROW_ID),
+                            lane.bands.map((band) => band.id),
+                          )
+                        : null
+                    }
                     overCell={overHere}
-                    columnHeaderRef={columnHeaderRef}
+                    onToggleCollapsed={handleToggleCollapsed}
                   />
                 );
-              }
-              return (
-                <BoardLane
-                  key={lane.project.id}
-                  project={lane.project}
-                  cells={lane.cells}
-                  epicChildren={lane.epicChildren}
-                  selectedTaskId={selectedProjectId === lane.project.id ? selectedTaskId : null}
-                  bands={lane.bands}
-                  draggingTaskId={activeTask?.projectId === lane.project.id ? activeTask.id : null}
-                  draggingRowId={activeTask?.projectId === lane.project.id ? activeRowId : null}
-                  homeRowId={
-                    activeTask?.projectId === lane.project.id && activeRowId === PRIORITY_ROW_ID
-                      ? homeRowId(
-                          dropTask(activeTask, PRIORITY_ROW_ID),
-                          lane.bands.map((band) => band.id),
-                        )
-                      : null
-                  }
-                  overCell={overHere}
-                  onToggleCollapsed={handleToggleCollapsed}
-                />
-              );
-            })}
-            <DragOverlay dropAnimation={dropAnimation()}>
-              {activeTask ? (
-                <TaskCardOverlay
-                  task={activeTask}
-                  showProject={activeRowId === PRIORITY_ROW_ID}
-                  compact={activeCompact}
-                />
-              ) : null}
-            </DragOverlay>
-          </DndContext>
-          {lanes.length === 0 ? (
-            <p className="ps-(--workspace-gutter-start) pt-6 text-sm text-muted-foreground">
-              No tasks match the current filters.
-            </p>
-          ) : null}
-          <DependencyLines
-            container={content}
-            tasks={lineTasks}
-            projects={board.projects}
-            priorityLane={lanes.some((lane) => lane.priority)}
-            pinnedLane={pinPriorityLane && lanes.some((lane) => lane.priority)}
-            selectedTaskId={selectedTaskId}
-            suspended={activeId !== null}
-          />
+              })}
+              <DragOverlay dropAnimation={dropAnimation()}>
+                {activeTask ? (
+                  <TaskCardOverlay
+                    task={activeTask}
+                    showProject={activeRowId === PRIORITY_ROW_ID}
+                    compact={activeCompact}
+                  />
+                ) : null}
+              </DragOverlay>
+            </DndContext>
+            {lanes.length === 0 ? (
+              <p className="ps-(--workspace-gutter-start) pt-6 text-sm text-muted-foreground">
+                No tasks match the current filters.
+              </p>
+            ) : null}
+            <DependencyLines
+              container={content}
+              tasks={lineTasks}
+              projects={board.projects}
+              priorityLane={lanes.some((lane) => lane.priority)}
+              pinnedLane={pinPriorityLane && lanes.some((lane) => lane.priority)}
+              selectedTaskId={selectedTaskId}
+              suspended={activeId !== null}
+            />
+          </div>
         </div>
-      </div>
+      </PickArea>
     </BoardContext>
   );
 }

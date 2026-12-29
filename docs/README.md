@@ -75,6 +75,7 @@ files under each app.
 - [Bringing boards into Cortex](features/board-moves.md): the old board server's boards from its folder; board files, export and import
 - [Moving the server](features/server-moves.md): the whole Cortex to another machine or an installed Cortex, re-pointing runners, rolling back and moving back
 - [Board and panel layout](features/board-layout.md): collapsible columns and panel sections, links on cards, the settings page
+- [Selecting several tasks](features/bulk-select.md): clicks, ranges, tick boxes, the bar for the selected tasks, long press
 - [List view](features/list-view.md): the board's tasks as a table on a computer and a page per status on a phone
 - [Setup guide](features/setup-guide.md): what a new user sets up, run again from Settings, and the marks on what is missing
 - [Board filters and saved views](features/saved-views.md): filters as URL params, matching, named views kept on the server

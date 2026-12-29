@@ -12,6 +12,7 @@ import { copyToClipboard } from "~/components/task/InlineInput";
 import { toastManager } from "~/components/ui/toast";
 import { moveUpdate, sailUpdate } from "~/components/task/automation.logic";
 import { useEditLabels, useMoveTask, useResolveTask, useUpdateTask } from "~/state/mutations";
+import { useBoardPick } from "~/state/ui";
 import { bulkMove, bulkSummary, referenceList, type BulkCheck, type BulkMove } from "./bulkMenu.logic";
 
 /** Runs `fn` on every task at once and counts how many the server took. */
@@ -92,6 +93,8 @@ export function useBulkActions() {
 
   const archive = async (tasks: readonly TaskSummary[], archived: boolean) => {
     const { ok, failed } = await runAll(tasks, (t) => updateTask({ id: t.id, archived }));
+    // They leave the board. With one the server refused, the pick stays to try again.
+    if (archived && failed === 0) useBoardPick.getState().clearPicked();
     toast(
       bulkSummary((n) => `${archived ? "Archived" : "Unarchived"} ${n}`, { ok, failed }),
       { ok, failed },

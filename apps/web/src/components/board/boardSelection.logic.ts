@@ -1,16 +1,35 @@
 import { planTaskProblem, type TaskSummary } from "@repo/contracts";
 
-// Picking several cards: Ctrl/⌘-click toggles any card, a plain click or Esc clears the pick. The pick is what the
-// card menu's bulk actions apply to and what the planning picker starts with ticked, where only the cards a planning
-// session can take count (see planTaskProblem). See docs/features/agent-handoff.md.
+// Picking several cards: Ctrl/⌘-click toggles any card, Shift+click picks every one from the last picked to this one, a
+// plain click or Esc clears the pick. The pick is what the bar and the card menu's bulk actions apply to and what the
+// planning picker starts with ticked, where only the cards a planning session can take count (see planTaskProblem).
+// See docs/features/bulk-select.md.
 
-/** Whether a click toggles the card instead of opening it: Ctrl, or ⌘ on a Mac. */
-export const isPickClick = (event: { ctrlKey: boolean; metaKey: boolean }): boolean => event.ctrlKey || event.metaKey;
+interface PickKeys {
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+}
+
+/**
+ * How a click picks the card instead of opening it, or null when it opens it: Ctrl (⌘ on a Mac) toggles the card, Shift
+ * picks the range up to it, and both together add that range to the pick.
+ */
+export type PickMode = "toggle" | "range" | "add-range";
+
+export function pickMode(event: PickKeys): PickMode | null {
+  const one = event.ctrlKey || event.metaKey;
+  if (event.shiftKey) return one ? "add-range" : "range";
+  return one ? "toggle" : null;
+}
+
+/** Whether a click picks instead of opening. */
+export const isPickClick = (event: PickKeys): boolean => pickMode(event) !== null;
 
 /**
  * How a click opens a card (and an epic's header, its card or a task row in it), when it isn't a pick:
  * - `open`: a plain click (or Enter, whose click has no count) opens the docked panel at once.
- * - `window`: Alt+click opens the task window in one step. Not Shift: holding Shift shows the full dependency chains.
+ * - `window`: Alt+click opens the task window in one step. Not Shift: Shift+click picks a range.
  * - `expand`: the second click of a double-click expands the task the first click opened. The board narrows as the
  *   panel slides in, so that click can land on another card: it must not open that one.
  * - `none`: a third click and beyond.
@@ -37,6 +56,47 @@ export const isPlannable = (task: TaskSummary): boolean => planTaskProblem(task)
 /** `picked` with `id` added, or removed when it was there. */
 export const togglePicked = (picked: readonly string[], id: string): string[] =>
   picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id];
+
+/** The picked cards, and the one the next range counts from: the last one picked by itself. */
+export interface Picked {
+  picked: string[];
+  anchor: string | null;
+}
+
+/**
+ * The pick after a range up to `id`, with `shown` the cards it can take in, in the order they are on screen. `from` is
+ * where the range starts while nothing is picked: the open task, or none. A start that isn't among `shown` (in a folded
+ * section, or in another column of the board) makes no range, so just the card is picked. The start stays, so the next
+ * range grows or shrinks from the same card.
+ */
+export function pickRange(
+  { picked, anchor }: Picked,
+  shown: readonly string[],
+  id: string,
+  { from = null, add = false }: { from?: string | null; add?: boolean } = {},
+): Picked {
+  const wanted = picked.length > 0 ? anchor : from;
+  const start = wanted === null ? -1 : shown.indexOf(wanted);
+  const end = shown.indexOf(id);
+  const found = start >= 0 && end >= 0;
+  const range = found ? shown.slice(Math.min(start, end), Math.max(start, end) + 1) : [id];
+  return { picked: add ? [...new Set([...picked, ...range])] : range, anchor: found ? wanted : id };
+}
+
+/** `picked` with all of `ids` added, or taken out. */
+export function setPicked(picked: readonly string[], ids: readonly string[], on: boolean): string[] {
+  const these = new Set(ids);
+  return on ? [...new Set([...picked, ...ids])] : picked.filter((id) => !these.has(id));
+}
+
+/** How many of a section's tasks are picked, for its box: none, some or all of them. */
+export type PickedShare = "none" | "some" | "all";
+
+export function pickedShare(picked: readonly string[], ids: readonly string[]): PickedShare {
+  const these = new Set(picked);
+  const count = ids.filter((id) => these.has(id)).length;
+  return count === 0 ? "none" : count === ids.length ? "all" : "some";
+}
 
 /** The project's tasks a planning session can take, in number order: what the planning picker lists. */
 export const plannableTasks = (tasks: readonly TaskSummary[], projectId: string): TaskSummary[] =>

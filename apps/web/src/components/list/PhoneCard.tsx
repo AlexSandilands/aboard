@@ -5,9 +5,10 @@ import { ATTENTION_TONE, AttentionIcon } from "~/components/board/attention";
 import { useBoardContext } from "~/components/board/BoardContext";
 import { attentionDetail, attentionLabel } from "~/components/board/board.logic";
 import { useEpicFilter } from "~/components/board/boardNavigation";
-import { CardContextMenu } from "~/components/board/CardContextMenu";
+import { CardContextMenu, SingleMenuItems } from "~/components/board/CardContextMenu";
 import { cardLinks } from "~/components/board/cardLinks.logic";
 import { linkHandlers, PrStatusChip } from "~/components/board/CardLinks";
+import { PICKED_CARD, PICKED_ROW, PickMark } from "~/components/board/PickBox";
 import { blockedLabel } from "~/components/board/dependencies.logic";
 import { DueChip } from "~/components/board/TaskCard";
 import { Elapsed } from "~/components/board/Elapsed";
@@ -21,12 +22,14 @@ import { MachineNumber } from "~/components/task/RunOn";
 import { placementOf } from "~/components/task/runOn.logic";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Menu, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
+import { useReadOnly } from "~/state/connection";
 import { useFleet } from "~/state/fleet";
 import { useBoardPick, useDialogs } from "~/state/ui";
 import { needAction, shownStep, type NeedAction, type TaskNow } from "./list.logic";
-import { MoveMenu } from "./MoveMenu";
+import { MoveItems } from "./MoveMenu";
 import { StatusMark } from "./StatusMark";
 import { Highlighted, NowMark, PriorityStar, useTaskNow } from "./TaskParts";
 import { useTaskPress } from "./useTaskPress";
@@ -66,17 +69,18 @@ export const PhoneCard = memo(function PhoneCard({ task, showProject, showStatus
   const { done, total } = task.progress;
   const severity = now?.kind === "attention" ? now.reason.severity : now?.kind === "approval" ? "warning" : null;
   return (
-    <CardContextMenu task={task}>
+    <CardContextMenu task={task} longPressPicks>
       <div
         role="listitem"
         data-task-card={task.id}
+        data-pickable
         {...press}
         className={cn(
           "relative flex cursor-pointer flex-col gap-1 rounded-[14px] border border-border/60 bg-card/40 px-3.5 pt-2.5 pb-3 select-none active:bg-accent/40",
           "[contain-intrinsic-size:auto_100px] [content-visibility:auto]",
           severity && (severity === "error" ? "border-error/50" : "border-warning/50"),
           task.archivedAt && "opacity-60",
-          picked && "bg-primary/8 ring-2 ring-primary/70 ring-inset",
+          picked && PICKED_CARD,
         )}
       >
         {/* What doesn't fit goes on a line below: the ⋯ button's corner stays free. */}
@@ -145,7 +149,7 @@ export const PhoneCard = memo(function PhoneCard({ task, showProject, showStatus
           </div>
         ) : null}
         {action ? <NeedButton task={task} action={action} /> : null}
-        <More task={task} className="absolute top-0 right-0" />
+        <More task={task} picked={picked} className="absolute top-0 right-0" />
       </div>
     </CardContextMenu>
   );
@@ -162,16 +166,17 @@ export const PhoneRow = memo(function PhoneRow({ task, showProject, showStatus, 
   const step = shownStep(task) ?? resolutionLabel(task);
   const { done, total } = task.progress;
   return (
-    <CardContextMenu task={task}>
+    <CardContextMenu task={task} longPressPicks>
       <div
         role="listitem"
         data-task-card={task.id}
+        data-pickable
         {...press}
         className={cn(
           "flex min-h-15 cursor-pointer items-center border-b border-border/65 ps-4 select-none active:bg-accent/40",
           "[contain-intrinsic-size:auto_60px] [content-visibility:auto]",
           task.archivedAt && "opacity-60",
-          picked && "bg-primary/8 ring-2 ring-primary/70 ring-inset",
+          picked && PICKED_ROW,
         )}
       >
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-2">
@@ -202,7 +207,7 @@ export const PhoneRow = memo(function PhoneRow({ task, showProject, showStatus, 
             </span>
           </div>
         </div>
-        <More task={task} />
+        <More task={task} picked={picked} />
       </div>
     </CardContextMenu>
   );
@@ -315,16 +320,41 @@ function NeedButton({ task, action }: { task: TaskSummary; action: NeedAction })
   );
 }
 
-function More({ task, className }: { task: TaskSummary; className?: string }) {
+/**
+ * The ⋯ button: the statuses to move the task to, then its menu, which a long press opens elsewhere. While tasks are
+ * picked a tick takes its place, as a tap anywhere on the card then picks it.
+ */
+function More({ task, picked, className }: { task: TaskSummary; picked: boolean; className?: string }) {
+  const readOnly = useReadOnly();
   return (
-    <MoveMenu
-      task={task}
-      align="end"
-      trigger={
-        <Button variant="ghost-muted" size="icon-xl" className={className}>
-          <EllipsisIcon />
-        </Button>
-      }
-    />
+    <div className={cn("shrink-0", className)}>
+      <div className="group-data-picking/area:hidden">
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button variant="ghost-muted" size="icon-xl">
+                <EllipsisIcon />
+              </Button>
+            }
+            disabled={readOnly}
+            aria-label={`Menu of ${taskLabel(task)}. It is in ${STATUS_LABELS[task.status]}`}
+            {...linkHandlers}
+          />
+          {/* Its clicks bubble through React to the card it is in, which would open the task. */}
+          <MenuPopup align="end" className="min-w-52" {...linkHandlers}>
+            {task.archivedAt ? null : (
+              <>
+                <MoveItems task={task} />
+                <MenuSeparator />
+              </>
+            )}
+            <SingleMenuItems task={task} moves={false} />
+          </MenuPopup>
+        </Menu>
+      </div>
+      <span className="hidden size-11 items-center justify-center group-data-picking/area:flex">
+        <PickMark share={picked ? "all" : "none"} className="size-5 rounded-full" />
+      </span>
+    </div>
   );
 }

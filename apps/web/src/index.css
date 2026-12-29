@@ -190,6 +190,13 @@
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
+  --animate-pick-bar: pick-bar 160ms ease-out;
+  @keyframes pick-bar {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
   --animate-card-lift: card-lift 160ms cubic-bezier(0.2, 0, 0, 1);
   @keyframes card-lift {
     /* From the resting card to the overlay's lifted scale and shadow. */
