@@ -1,4 +1,4 @@
-import type { SailActiveRun, TaskLink, TaskSummary } from "@repo/contracts";
+import type { Machine, SailActiveRun, TaskLink, TaskSummary } from "@repo/contracts";
 
 /**
  * Whether the link is a thread or session with an agent at work in it. A thread that waits holds for its own subagents
@@ -13,32 +13,38 @@ function isWorkingLink(link: TaskLink): boolean {
   return link.kind === "agent_session" && link.snapshot?.status === "busy";
 }
 
-/**
- * The links with an agent at work in them. A session that T3 Code runs is left to the task's thread once that has a
- * status: a thread that asks the user something is in the middle of a turn, so its session still says "busy".
- */
-export function workingLinks(links: ReadonlyArray<TaskLink>): TaskLink[] {
-  const threadSpeaks = links.some((link) => link.kind === "t3_thread" && link.snapshot);
-  return links.filter(
-    (link) => isWorkingLink(link) && !(threadSpeaks && link.kind === "agent_session" && link.snapshot?.inApp),
-  );
-}
+/** A thread that waits for the user, unless it was put away. */
+const isAskingThread = (link: TaskLink): boolean =>
+  link.kind === "t3_thread" &&
+  (link.snapshot?.status === "input" || link.snapshot?.status === "approval") &&
+  !link.snapshot.settled &&
+  !link.snapshot.archived;
+
+/** A machine by both its ids: a task's hold names the board's own, a thread or session the machine's (`LinkMachine`). */
+export type OfflineMachine = Pick<Machine, "id" | "instanceId">;
 
 /**
  * Whether an agent is working on the task, which makes its card glow: in any of its threads and sessions, not only the
  * one the card shows, or in a Sail run that has started. What a machine that is offline last said is out of date, so it
- * doesn't count.
+ * doesn't count. Nor does a session T3 Code runs while a thread asks the user something: the thread is in the middle of
+ * a turn then, so its session still says "busy".
  */
 export function isAgentWorking(
   task: Pick<TaskSummary, "id" | "links"> & Partial<Pick<TaskSummary, "hold">>,
   runs: ReadonlyArray<Pick<SailActiveRun, "taskId" | "status">>,
-  offlineMachines: ReadonlyArray<string>,
+  offlineMachines: ReadonlyArray<OfflineMachine>,
 ): boolean {
-  if (task.hold && offlineMachines.includes(task.hold.machineId)) return false;
+  if (offlineMachines.some((machine) => machine.id === task.hold?.machineId)) return false;
   if (runs.some((run) => run.taskId === task.id && run.status === "running")) return true;
-  return workingLinks(task.links).some((link) => !offlineMachines.includes(machineOf(link) ?? ""));
+  const asking = task.links.some(isAskingThread);
+  return task.links.some(
+    (link) =>
+      isWorkingLink(link) &&
+      !(asking && link.kind === "agent_session" && link.snapshot?.inApp) &&
+      !offlineMachines.some((machine) => isLinkOn(link, machine)),
+  );
 }
 
-/** The machine a thread or session runs on, which for an epic's is the only one there is to go by. */
-const machineOf = (link: TaskLink): string | undefined =>
-  link.kind === "t3_thread" || link.kind === "agent_session" ? link.ref.machine?.id : undefined;
+/** Whether the thread or session runs on the machine. For an epic's, which no machine holds, that is all there is to go by. */
+export const isLinkOn = (link: TaskLink, machine: Pick<Machine, "instanceId">): boolean =>
+  (link.kind === "t3_thread" || link.kind === "agent_session") && link.ref.machine?.id === machine.instanceId;

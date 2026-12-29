@@ -80,10 +80,11 @@ since a theme's `--primary` and `--warning` can be nearly the same.
 - **What counts** (`isAgentWorking` in `agentWorking.logic.ts`, `useAgentWorking`): a T3 thread that is `working`, or `waiting` for its own
   subagents; a CLI session that is `busy`; a Sail run that has started. All of the task's links count, not only the one the card shows.
 - **What doesn't:** a queued run; a session that is only `running`, which is all Codex and Copilot say of one that is
-  open; one that waits for the user; and what a machine that is offline last said. A session T3 Code runs (`inApp`) is left to the
-  task's thread, as it still says `busy` while the thread asks the user something.
+  open; one that waits for the user; and what a machine that is offline last said. A session T3 Code runs (`inApp`)
+  doesn't count while a thread asks the user something: the thread is in the middle of a turn then, so its session still says `busy`.
+- A task's `hold` names a machine by the board's id, a link (`ref.machine`) by the machine's own `instanceId`. The two differ.
 - **Where:** full cards, the pinned priority lane's one-line cards, and an epic's header, for the epic's own sessions and, while it is folded, for
-  its tasks too (`useEpicWorking`). The panel has only the [status marks](agent-sessions.md#on-the-card-and-in-the-panel).
+  its tasks too (`useEpicWorking`). The [list view](list-view.md) says **Working** by the same test. The panel has only the [status marks](agent-sessions.md#on-the-card-and-in-the-panel).
 - **With "needs you":** the glow takes the place of the attention outline, and the warning icon stays.
 - It is drawn inside the edge, because cards use `content-visibility: auto`, which clips what is outside. Only its opacity
   moves, and it pauses off screen; under reduced motion it stays, still ([style](../reference/style.md)).

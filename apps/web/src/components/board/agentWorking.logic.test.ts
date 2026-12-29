@@ -1,6 +1,6 @@
 import type { AgentSessionStatus, SailActiveRun, T3ThreadSnapshot, TaskLink, TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { isAgentWorking } from "./agentWorking.logic";
+import { isAgentWorking, type OfflineMachine } from "./agentWorking.logic";
 
 const base = { taskId: "t", label: null, syncedAt: null, createdAt: "", url: "" };
 
@@ -34,7 +34,7 @@ const working = (
     runs = [],
     offline = [],
     hold = null,
-  }: { runs?: ReturnType<typeof run>[]; offline?: string[]; hold?: TaskSummary["hold"] } = {},
+  }: { runs?: ReturnType<typeof run>[]; offline?: OfflineMachine[]; hold?: TaskSummary["hold"] } = {},
 ) => isAgentWorking({ id: "t", links, hold }, runs, offline);
 
 describe("isAgentWorking", () => {
@@ -64,13 +64,20 @@ describe("isAgentWorking", () => {
     }
   });
 
-  it("leaves a session T3 Code runs to its thread, which knows when it waits for the user", () => {
+  it("leaves a session T3 Code runs out while a thread asks the user something", () => {
     const inT3 = session("busy", undefined, true);
     expect(working([thread({ status: "input" }), inT3])).toBe(false);
+    expect(working([thread({ status: "approval" }), inT3])).toBe(false);
     expect(working([thread({ status: "working" }), inT3])).toBe(true);
-    // No thread to go by: none linked, or one whose status was never read.
+    // Its own thread isn't linked, or wasn't read yet.
     expect(working([inT3])).toBe(true);
     expect(working([thread(null), inT3])).toBe(true);
+    for (const old of [
+      { status: "done" },
+      { status: "input", settled: true },
+      { status: "input", archived: true },
+    ] as const)
+      expect(working([thread(old), inT3])).toBe(true);
   });
 
   it("counts a Sail run on this task once it has started", () => {
@@ -80,12 +87,15 @@ describe("isAgentWorking", () => {
   });
 
   it("doesn't count what an offline machine last said", () => {
-    const offline = ["engine"];
+    // A hold and a link name a machine by different ids.
+    const offline = [{ id: "engine", instanceId: "engine-instance" }];
     expect(working([thread({ status: "working" })], { hold: heldBy("engine"), offline })).toBe(false);
     expect(working([], { runs: [run("running")], hold: heldBy("engine"), offline })).toBe(false);
     expect(working([session("busy")], { hold: heldBy("bridge"), offline })).toBe(true);
     // An epic is held by no machine, but its sessions run on one.
-    expect(working([session("busy", "engine")], { offline })).toBe(false);
-    expect(working([session("busy", "engine"), thread({ status: "working" }, "bridge")], { offline })).toBe(true);
+    expect(working([session("busy", "engine-instance")], { offline })).toBe(false);
+    expect(
+      working([session("busy", "engine-instance"), thread({ status: "working" }, "bridge-instance")], { offline }),
+    ).toBe(true);
   });
 });

@@ -2526,7 +2526,8 @@ const working: Scenario = (s) => {
     routes: [{ kind: "socket", deviceId: "seed-engine" }],
   });
   const away = task("At work when its machine went offline");
-  session(away, "busy", "claude-code", { id: engine.id, name: engine.name });
+  const onEngine = { id: engine.instanceId, name: engine.name };
+  session(away, "busy", "claude-code", onEngine);
   s.holds.place(away, engine.id, "user");
 
   const epic = (title: string) => s.tasks.create({ projectId: project.id, title, kind: "epic", actor: AGENT }).id;
@@ -2537,6 +2538,9 @@ const working: Scenario = (s) => {
   const inside = epic("Epic with a task at work: fold it");
   thread(task("At work inside the epic", "in_progress", inside), "working");
   task("Not started", "planned", inside);
+  const awayEpic = epic("Epic at work when its machine went offline");
+  task("Nothing on this one either", "planned", awayEpic);
+  session(awayEpic, "busy", "claude-code", onEngine);
 };
 
 export const SCENARIOS = {
