@@ -53,10 +53,11 @@ as above, only as deep as the task needs, then:
   asking**.
 - Stop and ask only when something is really the user's to decide: the task and the code don't settle it, no default is
   clearly sensible, and a wrong guess would cost real work or be hard to undo. Most tasks have no such question. Finish
-  the research first, then flag the task with \`request_attention(task, message)\` and ask everything at once, each with
-  the answer you recommend: with your question dialog if you have one, else as your last message. Don't save that task's
-  plan or move it until they answer. Then \`request_attention(task, clear: true)\` and finish, without asking them to
-  agree to the plan. With several tasks, plan and save the others first, then ask about all that wait together. A
+  the research first. Then flag the task with \`request_attention(task, message)\`, but only if a fresh \`get_task\` shows no
+  **Needs attention** line: a request replaces the one another agent left. Ask everything at once, each with the answer
+  you recommend: with your question dialog if you have one, else as your last message. Don't save that task's plan or
+  move it until they answer. Then, only if you flagged it and \`get_task\` still shows your message there,
+  \`request_attention(task, clear: true)\`. Finish without asking them to agree to the plan. With several tasks, plan and save the others first, then ask about all that wait together. A
   subagent, which can't ask, reports the questions back instead.
 - Size the plan to the task: one or two phases for a small one.
 - Save it as under Saving: \`set_plan\` with the suggested tier, 1-3 labels when it has none, and Planned when it is in

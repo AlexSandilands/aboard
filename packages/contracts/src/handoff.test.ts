@@ -96,7 +96,9 @@ describe("taskHandoffPrompt", () => {
     expect(prompt).toContain('Call get_task("abc-123")');
     expect(prompt).toContain("without showing me a draft or getting my agreement");
     expect(prompt).toContain("Stop and ask only when something is really mine to decide");
-    expect(prompt).toContain("flag the task with request_attention");
+    // A task has one request at a time: another agent's is neither replaced nor cleared.
+    expect(prompt).toContain("only if a fresh get_task shows no Needs attention line");
+    expect(prompt).toContain("only if you flagged it and get_task still shows your message there, clear the flag");
     expect(prompt).toContain("Don't save that task's plan or move it until I answer");
     expect(prompt).toContain("comes first wherever a skill");
     expect(prompt).toContain(`"${DECIDED_HEADING}" heading in the plan context`);

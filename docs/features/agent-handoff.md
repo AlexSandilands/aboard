@@ -74,7 +74,8 @@ link's label, the stats, where the session runs) treats them the same.
 - take the sensible default for an open point and list those under **Decided without asking** in the plan context;
 - stop only for what is really the user's to decide (nothing settles it, no default is clearly sensible, and a wrong guess
   would cost real work): it calls `request_attention`, asks everything at once, and saves the plan once they answer. Until
-  then the task has no new plan and isn't moved, so Sail can't start on a guess. With several tasks it saves the others first;
+  then the task has no new plan and isn't moved, so Sail can't start on a guess. With several tasks it saves the others first. A task
+  has one request at a time, so it makes none when `get_task` already shows a Needs attention line, and clears only its own;
 - size the plan to the task, set the suggested tier, and labels when there are none, and move a Backlog task to Planned;
 - leave the Sail flag, Check with me, priority and the machine alone, and say in a line which aren't set.
 
