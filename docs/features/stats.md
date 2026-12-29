@@ -153,7 +153,11 @@ or another machine's Sail run's, `sessionsElsewhere`). The report's arrays are b
 - hourly;
 - when the machine connects (once per time it comes up);
 - when Stats opens (`GET /api/stats`), for a machine and project whose last read is older than 15 minutes. The request
-  waits up to 10 seconds for those reads, then answers with what is stored; the rest shows next time.
+  doesn't wait for those reads: it answers with what is stored and says machines are being read (`readingMachines`).
+
+An open page gets what they brought by itself: `freshen` publishes `stats.changed`, on which the page asks again, once
+every read a request for Stats started or found under way has ended. A machine that doesn't answer doesn't hold back the
+others: while it is waited for, `stats.changed` is also sent every 10 seconds (`STATS_TELL_MS`) that stored something new.
 
 One read at a time per machine. What a read brought and where it stopped are stored in one transaction
 (`services.activity.store`; `activity_watermarks`), so a read that fails is sent again from the same place; a machine
@@ -286,9 +290,11 @@ The sections are 40 px (`space-y-10`) apart; the gaps inside a section are small
 labels read "Mon 13", the tooltips "Mon, Oct 13", and the titles and blurbs say "per day" / "each day"; the page
 passes the bucket kind to the charts through `BucketKindContext`, and the tiles compare with "previous week".
 
-`useStats(weeks, projectIds)` reads `GET /api/stats`. Nothing is pushed over SSE for stats, so it is stale at once
+`useStats(weeks, projectIds)` reads `GET /api/stats`. The numbers aren't pushed over SSE, so it is stale after two seconds
 and refetches when the window regains focus and when the period or projects change (a new query key). While a new key
-loads, the previous charts stay up, dimmed. A selection that names a project that no longer exists (404) offers "Show all projects".
+loads, the previous charts stay up, dimmed. It also refetches on `stats.changed`, when the machines being read have
+answered ([When](#commits)), and every 30 seconds until then in case that event was missed. Meanwhile a line beside the
+title says "Asking your machines for the latest…"; the charts keep their place and aren't dimmed when the answer comes. A selection that names a project that no longer exists (404) offers "Show all projects".
 
 The sections, in page order, are Throughput (with the period's finished tasks by label and by suggested model tier),
 Tokens & cost, Models ([The Models section](#the-models-section)), Cycle time, Flow, PRs, commits and reviews, PR flow, Sessions (with sessions by harness), Sail,
@@ -301,6 +307,23 @@ attempts, Sail giving up) colour the change. A series missing from
 the response (a per-automation one that didn't run) reads as quiet. When every series is zero in both periods the page
 says nothing happened instead of drawing empty charts; `open_tasks.*` doesn't count, since tasks sitting open aren't
 something that happened.
+
+### How fast it opens
+
+The first chart should be on screen within half a second of the click, however slow the machines are:
+
+- The request starts as the page is opened (`loadStats`, in the route's loader), not once the window has rendered.
+- The page draws its first section alone, and the ones below it just after that is painted (`useAfterFirstPaint`).
+  Opened on a link to a section or card, it draws them all at once, as the jump needs the page's full height.
+- SQLite picks the friction events and their kind (`logbook.frictionBetween`), so the server no longer reads every
+  Logbook entry of the period to find them; `weekly` still counts them, a row each.
+- Each model's price is looked up once per read.
+
+To measure it, run `pnpm sandbox --prod --bundle --seed large-stats`: a year of use with 512 tasks, 62,000 Logbook
+entries, 8,000 Sail runs and 11,000 usage rows (`dev/statsLargeSeed.ts`). On that data the first chart took 443 ms before
+and 285 ms after these, and over 6 seconds when the request still waited for three slow machines. `weekly` takes about
+150 ms for 12 weeks there. Two things that were tried and gained nothing: indexes on the Logbook by type and on runs by
+when they finished, and reading runs without their `detail`.
 
 ### The rail
 
@@ -431,9 +454,9 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
 | `apps/server/src/services/modelComparison.ts` | The phase rules (`runPhase`, `statusPhase`, `statusAt`), which model built or planned a task, the groups (`compareModels`; tested) |
 | `packages/contracts/src/activity.ts` | `ACTIVITY_READ_OPERATION`, `ActivityReport`: what a machine is asked and answers |
 | `apps/server/src/fleet/runner/activityOperation.ts` | The machine's side: the reflogs, patch ids, the squash guard, the usage it read |
-| `apps/server/src/fleet/cortex/activityReports.ts` | When Cortex reads each machine (hourly, on connect, on Stats open) |
+| `apps/server/src/fleet/cortex/activityReports.ts` | When Cortex reads each machine (hourly, on connect, on Stats open), and `stats.changed` once those Stats asked for have answered |
 | `apps/server/src/services/activity.ts`, `db/repos/activity.ts` | What a read is sent, and storing what it brought (`machine_commits`, `activity_watermarks`) |
-| `apps/server/src/db/repos/links.ts` | `prsMergedBetween` (with the link and its creation), `agentSessionsStartedBetween`, `sessionsStartedBetween` |
+| `apps/server/src/db/repos/links.ts` | `prsMergedBetween` (with the link and its creation), `sessionsStartedBetween` |
 | `apps/server/src/services/logbook.ts` | `statusStays`, shared with the Logbook report; `stallKind`, `wasRestarted`: the stall and restart definitions the friction series share with `board_logbook` |
 | `apps/server/src/http/routes/system.ts` | `GET /api/stats` |
 | `apps/server/src/services/stats.test.ts`, `http/stats.routes.test.ts` | Week boundaries, scoping, totals; query validation |
@@ -448,7 +471,8 @@ runs; PRs, sessions and reviews aren't backdated, so those charts stay flat).
 | `apps/web/src/components/stats/useChartPrefs.ts` | A card's remembered hidden series and scale, handed to its chart through context |
 | `apps/web/src/components/stats/SortedBars.tsx` | The sorted horizontal bars for a breakdown |
 | `apps/web/src/components/stats/stats.logic.ts` | Scales (linear, duration, log duration), series in use and legend toggles, formatting, change against the previous period, run grouping |
-| `apps/web/src/state/queries.ts` (`useStats`) | The query |
+| `apps/web/src/state/queries.ts` (`useStats`, `loadStats`) | The query, and starting it as the page opens |
 | `apps/server/src/dev/seeds.ts` (`stats`) | The sandbox seed with twelve weeks of history; `usageSeed.ts` (`ageLinks`) dates its sessions into phases for the model comparison |
+| `apps/server/src/dev/statsLargeSeed.ts` (`large-stats`) | A year of use, for measuring ([How fast it opens](#how-fast-it-opens)) |
 
 The Sail series read `sail_runs`, which the user can delete by hand ([run history](sail.md#run-history)), so deleted runs drop out of past weeks. `board_logbook` reads runs the same way.

@@ -84,6 +84,7 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
   // Check for new versions is one of them, and switching it on asks at once.
   "settings.changed": [queryKeys.settings, ["task"], queryKeys.cortexUpdate],
   "time_zone.changed": [["stats"]],
+  "stats.changed": [["stats"]],
 };
 
 /**

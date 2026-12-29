@@ -8,7 +8,7 @@ describe("GET /api/stats", () => {
     const res = await h.request("/api/stats");
     expect(res.status).toBe(200);
     const body = StatsResponse.parse(await res.json());
-    expect(body).toMatchObject({ weeks: 12, projects: [] });
+    expect(body).toMatchObject({ weeks: 12, projects: [], readingMachines: false });
     expect(body.buckets).toHaveLength(12);
   });
 

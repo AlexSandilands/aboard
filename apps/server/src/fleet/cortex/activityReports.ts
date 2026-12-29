@@ -5,6 +5,8 @@ import {
   ActivityReport,
   type Machine,
 } from "@repo/contracts";
+import { setImmediate } from "node:timers/promises";
+import type { EventBus } from "../../bus.ts";
 import type { Services } from "../../services/types.ts";
 import { messageOf, type Logger } from "../../integrations/util.ts";
 import type { FleetIntegration } from "./index.ts";
@@ -21,17 +23,18 @@ import { track } from "../../integrations/loopMonitor.ts";
 const TICK_MS = 60_000;
 /** A read that failed waits this long before the schedule or Stats asks again. */
 const FAILED_WAIT_MS = 10 * 60_000;
-/** The longest Stats waits for the reads it asked for before it answers with what is stored. */
-export const STATS_WAIT_MS = 10_000;
+/** While reads an open Stats page waits for go on, how often it is told of those stored meanwhile. */
+const STATS_TELL_MS = 10_000;
 
 export interface ActivityReports {
   /** A pass of the machine's link found it connected: once per time it comes up, every project there is read. */
   connected(machineId: string): void;
   /**
-   * Stats is opening: reads each machine's activity in these projects (all with none) whose last read is older than
-   * 15 minutes, and resolves once they are stored or after `waitMs`, whichever comes first.
+   * Stats is opening: starts reading each machine's activity in these projects (all with none) whose last read is older
+   * than 15 minutes, and answers at once whether any of these projects is being read. If so, `stats.changed` is
+   * published when those reads have ended.
    */
-  freshen(projectIds: readonly string[] | null, waitMs?: number): Promise<void>;
+  freshen(projectIds: readonly string[] | null): boolean;
   start(): void;
   stop(): void;
   /** Settles once every read going has ended; for tests. */
@@ -42,6 +45,7 @@ export function createActivityReports(deps: {
   services: () => Services;
   fleet: Pick<FleetIntegration, "list" | "can" | "checkouts">;
   work: Pick<RemoteWork, "taskless">;
+  bus: Pick<EventBus, "publish">;
   log?: Logger;
   now?: () => number;
 }): ActivityReports {
@@ -50,6 +54,12 @@ export function createActivityReports(deps: {
   /** Per machine: the projects still to read, and the read going through them. */
   const queued = new Map<string, Set<string>>();
   const running = new Map<string, Promise<void>>();
+  /** The machine and project pairs queued or being read. */
+  const reading = new Set<string>();
+  /** Those of them an open Stats page waits for, and whether one was stored since it was last told. */
+  const awaited = new Set<string>();
+  let untold = false;
+  let tellTimer: NodeJS.Timeout | null = null;
   const failedAt = new Map<string, number>();
   /** Machines read since they last came up. */
   const seen = new Set<string>();
@@ -75,15 +85,34 @@ export function createActivityReports(deps: {
     return [...ids];
   };
 
-  /** Not read for `olderThanMs`, and not failed lately. */
+  /** Not read for `olderThanMs`, not failed lately, and not queued or being read now. */
   const due = (machineId: string, projectId: string, olderThanMs: number): boolean => {
+    if (reading.has(key(machineId, projectId))) return false;
     const failed = failedAt.get(key(machineId, projectId));
     if (failed !== undefined && now() - failed < FAILED_WAIT_MS) return false;
     const stored = deps.services().activity.lastStored(machineId, projectId);
     return stored === null || now() - Date.parse(stored) >= olderThanMs;
   };
 
-  const readOne = async (machineId: string, projectId: string): Promise<void> => {
+  /** Open Stats pages read their numbers again. */
+  const tellStats = () => {
+    untold = false;
+    deps.bus.publish({ type: "stats.changed" });
+  };
+
+  /** A read ended, whatever came of it: Stats is told once the last it waits for has. */
+  const ended = (pair: string, stored: boolean) => {
+    reading.delete(pair);
+    if (!awaited.delete(pair)) return;
+    untold ||= stored;
+    if (awaited.size > 0) return;
+    if (tellTimer) clearInterval(tellTimer);
+    tellTimer = null;
+    tellStats();
+  };
+
+  /** Whether it was stored. */
+  const readOne = async (machineId: string, projectId: string): Promise<boolean> => {
     const s = deps.services();
     try {
       const asked = s.activity.readArgs(machineId, projectId);
@@ -93,8 +122,9 @@ export function createActivityReports(deps: {
         ACTIVITY_READ_OPERATION,
         asked,
       );
-      s.activity.store(machineId, projectId, ActivityReport.parse(raw), asked);
+      const stored = s.activity.store(machineId, projectId, ActivityReport.parse(raw), asked);
       failedAt.delete(key(machineId, projectId));
+      return stored;
     } catch (error) {
       failedAt.set(key(machineId, projectId), now());
       let where = projectId;
@@ -104,6 +134,7 @@ export function createActivityReports(deps: {
         // Gone meanwhile: the ids say enough.
       }
       log.warn(`[activity] couldn't read ${where}: ${messageOf(error)}`);
+      return false;
     }
   };
 
@@ -112,14 +143,21 @@ export function createActivityReports(deps: {
     if (projectIds.length === 0) return running.get(machineId) ?? Promise.resolve();
     const queue = queued.get(machineId) ?? new Set<string>();
     queued.set(machineId, queue);
-    for (const id of projectIds) queue.add(id);
+    for (const id of projectIds) {
+      queue.add(id);
+      reading.add(key(machineId, id));
+    }
     let going = running.get(machineId);
     if (!going) {
       going = (async () => {
         try {
           for (let next = queue.values().next(); !next.done; next = queue.values().next()) {
+            // What a read is sent is worked out from the whole project: after whoever asked has been answered.
+            await setImmediate();
             queue.delete(next.value);
-            await readOne(machineId, next.value);
+            const stored = await readOne(machineId, next.value);
+            // Queued again while it was being read: the next one ends it.
+            if (!queue.has(next.value)) ended(key(machineId, next.value), stored);
           }
         } finally {
           queued.delete(machineId);
@@ -155,26 +193,28 @@ export function createActivityReports(deps: {
       void read(machineId, projectsOn(machineId));
     },
 
-    async freshen(projectIds, waitMs = STATS_WAIT_MS) {
+    freshen(projectIds) {
       const asked = projectIds ? new Set(projectIds) : null;
-      const reads = machines()
-        .filter(readable)
-        .map((m) =>
-          read(
-            m.id,
-            projectsOn(m.id).filter((p) => (!asked || asked.has(p)) && due(m.id, p, ACTIVITY_STALE_MS)),
-          ),
+      let waiting = false;
+      for (const m of machines().filter(readable)) {
+        const projects = projectsOn(m.id).filter((p) => !asked || asked.has(p));
+        void read(
+          m.id,
+          projects.filter((p) => due(m.id, p, ACTIVITY_STALE_MS)),
         );
-      if (reads.length === 0) return;
-      let timeout: NodeJS.Timeout | undefined;
-      await Promise.race([
-        Promise.all(reads),
-        new Promise<void>((resolve) => {
-          timeout = setTimeout(resolve, waitMs);
-          timeout.unref?.();
-        }),
-      ]);
-      clearTimeout(timeout);
+        // One already under way brings something new too, whoever asked for it.
+        for (const pair of projects.map((p) => key(m.id, p))) {
+          if (!reading.has(pair)) continue;
+          awaited.add(pair);
+          waiting = true;
+        }
+      }
+      if (waiting && !tellTimer) {
+        // A machine that doesn't answer holds up its own numbers only.
+        tellTimer = setInterval(() => untold && tellStats(), STATS_TELL_MS);
+        tellTimer.unref?.();
+      }
+      return waiting;
     },
 
     start() {
@@ -187,7 +227,9 @@ export function createActivityReports(deps: {
 
     stop() {
       if (timer) clearInterval(timer);
+      if (tellTimer) clearInterval(tellTimer);
       timer = null;
+      tellTimer = null;
     },
 
     async idle() {

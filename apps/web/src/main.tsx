@@ -62,7 +62,7 @@ createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <ToastProvider>
-          <RouterProvider router={router} />
+          <RouterProvider router={router} context={{ queryClient }} />
         </ToastProvider>
       </TooltipProvider>
     </QueryClientProvider>

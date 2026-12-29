@@ -30,6 +30,7 @@ to its TanStack Query cache.
 | `providers.changed`    | the whole `providers` list    | Patches the settings query's `providers`, refetches `/api/providers` and the model scans. Also sent when a check run behind a cached answer finds something new ([agent sessions](agent-sessions.md#providers-and-detection)) |
 | `settings.changed`     | nothing                       | Invalidates the settings query: something shown in Settings was changed, in another window or on [another board of the server](boards.md#what-the-boards-share). And the open task's detail: Auto-review is part of why it isn't merging |
 | `time_zone.changed`    | the server's time zone     | Patches the settings query's `timeZone`, which every time shown goes by, and refetches Stats. Sent before the `sail.changed` of the same write ([Cortex](cortex.md#time-zone)) |
+| `stats.changed`        | nothing                       | Refetches Stats: the machines asked when it opened have answered ([Stats](stats.md#commits)) |
 | `fleet.changed`     | `onlyShown`, when all that changed is what the pages show of a machine, such as when it was last heard from | Invalidates Settings' machines query, either way ([Fleet](fleet.md#the-cortex-page)). With `onlyShown` Sail starts no pass |
 | `board.reset`          | nothing                     | Invalidates every query: a restore replaced the whole board ([backup](backup.md#restoring)) |
 

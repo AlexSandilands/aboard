@@ -9,6 +9,7 @@ import {
   ResumeMode,
   ResumeSessionInput,
   StatsQuery,
+  type StatsResponse,
   UpdateSettingsInput,
 } from "@repo/contracts";
 import type { Hono } from "hono";
@@ -36,9 +37,11 @@ export function registerSystemRoutes(app: Hono, { services, integrations, config
     "/api/stats",
     handle(async (c) => {
       const { weeks, projectIds } = parseQuery(c, StatsQuery);
-      // What the machines made and used since their last read, when that is a while ago (stats.md#commits).
-      await integrations.activity.freshen(projectIds?.length ? projectIds : null);
-      return c.json(await services.stats.weekly(weeks, projectIds));
+      const stats = await services.stats.weekly(weeks, projectIds);
+      // What is stored is answered at once. The machines are asked for what they made and used since, when that is a
+      // while ago, and `stats.changed` says when it is in (stats.md#commits).
+      const readingMachines = integrations.activity.freshen(projectIds.length ? projectIds : null);
+      return c.json({ ...stats, readingMachines } satisfies StatsResponse);
     }),
   );
 
