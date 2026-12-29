@@ -707,6 +707,7 @@ function AgentDetails({ form, patch, setForm, projects, automation }: StepProps)
             }
           >
             <Textarea
+              spellCheck={false}
               aria-label="Allowed tools"
               className="font-mono"
               rows={3}
@@ -867,6 +868,7 @@ function CommandDetails({ form, patch }: StepProps) {
           <Textarea
             ref={commandBox}
             autoFocus
+            spellCheck={false}
             aria-label="Command"
             className="font-mono"
             maxLength={CUSTOM_COMMAND_MAX}

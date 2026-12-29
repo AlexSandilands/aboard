@@ -202,6 +202,26 @@ elsewhere ([Where the server runs](#where-the-server-runs)).
   starts a navigation that `will-navigate` has to cancel, which is thought to be what made the page's zoom jump. Use those
   two for any link that may be an app's.
 
+### Right-click menu and spelling
+
+- Electron has no right-click menu of its own, so the window's `context-menu` event opens one (`contextMenuItems` in
+  `contextMenu.logic.ts`): on a misspelled word up to five suggestions, or **No suggestions**, and **Add to
+  dictionary**; in any text field Undo, Redo, Cut, Copy, Paste and Select all; **Copy** on selected text; **Copy link**
+  on a link. Anywhere else there is no menu. In a browser the browser's own menu does all this.
+- The board's own menus win: a card, a project or a plan step prevents the browser's menu, and Chromium then sends no
+  event. A text field inside one of them must not prevent it (`PlanStepRow.tsx`).
+- Chromium does the checking, with a dictionary it downloads from Google's server the first time a language is needed and
+  keeps in the profile. Without a connection then, words just aren't marked. The words themselves are checked on this
+  computer.
+- **Languages** come from the system's (`spellCheckLanguages.logic.ts`), each start, as Electron itself goes by the app's
+  locale and may give American English. English of a region with no dictionary is checked as British, as for New
+  Zealand, or as American where it is spelled that way, as in the Philippines. Electron keeps the list in the profile, so
+  the app notes in `prefs.json` what it left there: a list it didn't leave, and that Electron doesn't start with, is left
+  alone. A Mac picks its own.
+- Which fields are checked is the page's side ([style reference](../reference/style.md#5-key-class-strings-quick-copy)).
+- In the rich editor the menu's **Redo** is always grey, as the editor keeps its own history; Ctrl+Y works, and so does the
+  menu's Undo.
+
 ### When the window crashes
 
 The page runs in a process of its own, so it can die while the app goes on, which would leave a blank window
@@ -641,6 +661,7 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | `apps/desktop/src/shell.logic.ts`                                             | Pure helpers (tested): health check, navigation, log tail, update mode and state                                                                                               |
 | `apps/desktop/src/windowRecovery.ts`, `windowRecovery.logic.ts`, `windowLog.ts` | Reloading or asking when the window's page crashes or hangs, and `window.log` |
 | `apps/desktop/src/startLog.logic.ts` | The line each start adds to `start.log` (tested) |
+| `apps/desktop/src/contextMenu.logic.ts`, `spellCheckLanguages.logic.ts` | The right-click menu's items, and the dictionaries spelling is checked with (tested) |
 | `apps/desktop/src/titleBar.ts`                                                | Title bar overlay options and sync                                                                                                                                             |
 | `apps/desktop/src/loginItem.ts`                                               | Start at login: Electron's login item, or an XDG autostart entry on Linux                                                                                                      |
 | `packages/contracts/src/desktop.ts`                                           | `desktopSandboxEnv`, `readDesktopSandbox` (sandbox shell wiring and guard), the ports                                                                                          |

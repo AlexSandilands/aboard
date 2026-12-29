@@ -146,7 +146,10 @@ where a pop-up belongs:
 A device that asks to [manage Cortex](cortex.md#who-can-manage-cortex) isn't a notification of a board's: it has no row,
 no group and no switch, as an ask is the server's and has to be seen. Devices that can manage read the open ones with
 their session (`asks` in `/api/session`), and the bell shows them above the inbox, whatever its filter, with **Allow** and
-**Not now** (`devices/ManageAskRow.tsx`). They count in the badge until they are answered on any device. A new one pops up
+**Not now** (`devices/ManageAskRow.tsx`). They count in the badge until they are answered on any device. For as long,
+Settings shows them too: their number beside **Sign-in & devices** in its list of pages and the phone's page picker (a dot
+where the list is only icons), and a dot on the sidebar's **Settings** button, which takes over from the one for what
+isn't set up and names both (`settings/shell/waiting.logic.ts`). A new one pops up
 once where pop-ups are on (`newAsks`, `askPopup`), not those already waiting when the page opened, and its click opens
 Sign-in & devices (`settingsTarget`).
 
