@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 import { useOpenTask } from "~/components/board/boardNavigation";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
-import { onBoardFound } from "~/lib/boardAddress";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { useMarkNotificationRead } from "~/state/mutations";
 import { useNotifications, useSessionInfo } from "~/state/queries";
@@ -39,18 +38,7 @@ export function useNotificationDelivery() {
     void poppedUp(id, list?.items, markRead.mutateAsync(id)).then((found) => found && show(found));
   });
 
-  useEffect(() => {
-    let stop = startTabCoordination();
-    // With the tabs of the same board, by its id.
-    const stopWaiting = onBoardFound(() => {
-      stop();
-      stop = startTabCoordination();
-    });
-    return () => {
-      stopWaiting();
-      stop();
-    };
-  }, []);
+  useEffect(() => startTabCoordination(), []);
   useEffect(() => {
     setNotificationOpener((n) => open(n));
     const unsubscribe = desktopBridge()?.onNotificationClick((n) => open(n));
