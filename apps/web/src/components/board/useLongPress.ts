@@ -26,8 +26,8 @@ export function useLongPress(onLongPress: () => void) {
       cancel();
       press.current = null;
       const touch = event.touches[0];
-      // A control in the card has its own press.
-      if (event.touches.length !== 1 || !touch || isOwnControl(event)) return;
+      // A control in the card has its own press, and so has its menu.
+      if (event.touches.length !== 1 || !touch || !isInside(event) || isOwnControl(event)) return;
       const started = { x: touch.clientX, y: touch.clientY, timer: 0, done: false };
       started.timer = window.setTimeout(() => {
         started.done = true;
@@ -51,14 +51,16 @@ export function useLongPress(onLongPress: () => void) {
       cancel();
       press.current = null;
     },
-    // Android asks for a menu at a long press too.
+    // Android asks for a menu at a long press too, also at one in the card's open menu.
     onContextMenu: (event: MouseEvent & BaseUIEvent) => {
-      if (!press.current) return;
+      if (!press.current && isInside(event)) return;
       event.preventDefault();
       event.preventBaseUIHandler?.();
     },
   };
 }
 
+/** Whether it happened in the card itself: React passes on what happens in a menu opened from it too. */
+const isInside = (event: TouchEvent | MouseEvent) => event.currentTarget.contains(event.target as Node);
 const isOwnControl = (event: TouchEvent) =>
   (event.target as Element).closest("a, button:not([data-row-title])") !== null;

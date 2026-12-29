@@ -139,8 +139,9 @@ export const TaskRow = memo(function TaskRow({
             tabIndex={-1}
             onPick={(event) => {
               const pick = useBoardPick.getState();
-              if (event.shiftKey) pick.pickRange(shownAround(event.currentTarget).ids, task.id, { add: true });
-              else pick.togglePicked(task.id);
+              if (!event.shiftKey) return pick.togglePicked(task.id);
+              const { ids, openId } = shownAround(event.currentTarget);
+              pick.pickRange(ids, task.id, { from: openId, add: true });
             }}
             className="pointer-events-none absolute inset-0 justify-end pe-2.5 opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-data-picking/area:pointer-events-auto group-data-picking/area:opacity-100"
           />
