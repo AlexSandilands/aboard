@@ -107,8 +107,8 @@ another continent and back.
 
 |                                | One file at a time, all after the lock | Images first, 8 at once |
 | ------------------------------ | -------------------------------------- | ----------------------- |
-| The whole move                 | 330.7 s                                | 48.2 s                  |
-| Of it, the boards are read-only | 330.2 s                                | 7.5 s                   |
+| The whole move                 | 330.7 s                                | 57.2 s                  |
+| Of it, the boards are read-only | 330.2 s                                | 7.0 s                   |
 
 It leaves out how fast the line is: 50 MB of databases take at least 40 s more at 10 Mbit/s, and those are read-only
 time. Small files aren't bundled into one request, as the read-only time no longer depends on them.
