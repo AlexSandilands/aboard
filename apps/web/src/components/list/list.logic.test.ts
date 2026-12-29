@@ -24,6 +24,7 @@ import {
   readListView,
   reuseUnchangedGroups,
   shownStep,
+  shownTaskCount,
   sortGroups,
   sortTasks,
   splitMatches,
@@ -174,6 +175,27 @@ describe("otherProjectMatches", () => {
     expect(otherProjectMatches(board(tasks), { ...noFilters, projectIds: ["p", "q"], search: "pay" }, [], {})).toEqual(
       [],
     );
+  });
+});
+
+describe("shownTaskCount", () => {
+  const tasks = [
+    task("mine pay"),
+    task("their pay", { projectId: "q" }),
+    task("their urgent pay", { projectId: "q", priority: true }),
+  ];
+  const count = (view: "board" | "list", filters: Partial<BoardFilters>) =>
+    shownTaskCount(view, board(tasks), { ...noFilters, ...filters });
+
+  it("counts the board's priority lane, which has other projects' tasks too", () => {
+    expect(count("board", { projectIds: ["p"] })).toBe(2);
+    expect(count("list", { projectIds: ["p"] })).toBe(1);
+  });
+
+  it("counts what a search finds in other projects on the list", () => {
+    expect(count("list", { projectIds: ["p"], search: "pay" })).toBe(3);
+    expect(count("board", { projectIds: ["p"], search: "pay" })).toBe(2);
+    expect(count("list", { search: "pay" })).toBe(3);
   });
 });
 
@@ -420,7 +442,7 @@ describe("isNarrowed", () => {
     expect(isNarrowed(readFilters({}))).toBe(false);
     expect(isNarrowed(readFilters({ archived: true }))).toBe(false);
     expect(isNarrowed(readFilters({ q: "pay" }))).toBe(true);
-    expect(isNarrowed(readFilters({ q: "status:reviw" }))).toBe(false);
+    expect(isNarrowed(readFilters({ mistakes: "status:reviw" }))).toBe(false);
     expect(isNarrowed(readFilters({ not: "label:docs" }))).toBe(true);
   });
 });

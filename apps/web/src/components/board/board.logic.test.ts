@@ -690,6 +690,15 @@ describe("buildLanes: descriptions", () => {
   });
 });
 
+describe("buildLanes: a search from before there were typed filters", () => {
+  it("still finds the text it has", () => {
+    const tasks = [task("a", { title: "Support label:bug in the search" }), task("b", { labels: ["bug"] })];
+    const { text } = readFilters({ q: "label:bug" });
+    const [lane] = buildLanes(board(tasks), { ...noFilters, search: text });
+    expect(lane!.cells.backlog.map((t) => t.id)).toEqual(["a"]);
+  });
+});
+
 describe("buildLanes: task filters", () => {
   const ids = (lanes: ReturnType<typeof buildLanes>) =>
     lanes.flatMap((l) => STATUS_ALL.flatMap((s) => l.cells[s].map((t) => t.id)));
@@ -780,6 +789,28 @@ describe("buildLanes: task filters", () => {
     expect(bands("label:api")).toEqual(["e"]);
     expect(bands("label:docs")).toEqual(["e"]);
     expect(bands("label:docs,label:ui")).toEqual(["e"]);
+  });
+
+  it("leaves no empty band for the one epic filtered to when another filter takes its tasks", () => {
+    const parent = { id: "e", number: 1, title: "e" };
+    const tasks = [task("e", { kind: "epic", title: "Checkout" }), task("a", { parent, labels: ["docs"] }), task("b")];
+    const bands = (params: BoardFilterParams, search = "") =>
+      buildLanes(board(tasks), {
+        ...noFilters,
+        search,
+        epicId: "e",
+        labels: readFilters(params).labels,
+        taskFilters: readFilters(params),
+      }).flatMap((lane) => lane.bands.map((band) => [band.id, band.cells.backlog.length]));
+    expect(bands({})).toEqual([["e", 1]]);
+    expect(bands({ labels: "docs" })).toEqual([["e", 1]]);
+    expect(bands({}, "checkout")).toEqual([["e", 1]]);
+    for (const params of [{ not: "label:docs" }, { status: "done" }, { labels: "ui" }, { tier: "deep" }])
+      expect([params, bands(params)]).toEqual([params, []]);
+    expect(bands({}, "payment")).toEqual([]);
+    // One without tasks still shows while it alone is asked for.
+    const empty = buildLanes(board([task("f", { kind: "epic" })]), { ...noFilters, epicId: "f" });
+    expect(empty[0]!.bands.map((band) => band.id)).toEqual(["f"]);
   });
 
   it("filters to tasks that need approval, and leaves no epic band without one", () => {

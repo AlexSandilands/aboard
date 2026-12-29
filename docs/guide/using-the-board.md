@@ -333,7 +333,8 @@ projects you picked are never faded. Needs attention and Views open beside the r
 ## Filters and saved views
 
 The funnel in the board's top bar, or `/`, opens a field that searches and filters the board and the list. Pick from the
-panel under it, or type.
+panel under it, or type: `label:bug,ui` for either label, `-status:done` to leave something out, `is:blocked is:priority`
+for tasks that are both.
 
 To show only one project, click it in the sidebar; click it again, or **Show all**, to see all of them. **Ctrl/Cmd+click**
 adds or removes one. This works the same on the board and in the list. To go to a project's lane on the board instead, use

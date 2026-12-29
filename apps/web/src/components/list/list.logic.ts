@@ -111,6 +111,16 @@ export function laneTaskCount(lanes: ReadonlyArray<Lane>): number {
   return count;
 }
 
+/** How many tasks a view shows with these filters: the board, or the list with what a search finds in other projects. */
+export const shownTaskCount = (
+  view: TasksView,
+  board: BoardSnapshot,
+  filters: BoardFilters,
+  archived?: ReadonlyArray<TaskSummary>,
+): number =>
+  laneTaskCount(buildLanes(board, { ...filters, priorityLane: view === "board" }, archived)) +
+  (view === "list" ? otherProjectMatches(board, filters, archived, {}).length : 0);
+
 /** `next` with every status whose tasks are the same as before taken from `previous`, so its rows aren't drawn again. */
 export function reuseUnchangedGroups(previous: ListGroups, next: ListGroups): ListGroups {
   const groups: Record<TaskStatus, ReadonlyArray<TaskSummary>> = { ...next };

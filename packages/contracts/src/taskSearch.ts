@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { TaskSummary } from "./schemas.ts";
+import { parseTaskNumberRef, taskNumberText } from "./taskNumbers.ts";
 
 // The words and typed filters of the board's filter field (docs/features/saved-views.md#typed-filters): `rate limit
 // label:bug -status:done`. What the page and the server both read of it; what a filter's value means is the page's.
@@ -52,20 +53,33 @@ export function readFilterToken(token: string): FilterToken | null {
 }
 
 /**
- * What the text looks for, in lower case: every word and phrase, all of which a task must have. A typed filter isn't one,
- * also when its value means nothing: it filters nothing and the field says so. A key there is no filter for is a word.
+ * The text with what is written like a filter in quotes, so it reads as words in the field too. A search from before there
+ * were typed filters may have `label:bug` in it, which it looks for as it stands.
  */
+export const asWords = (text: string): string =>
+  text.replace(TOKEN, (token) => (readFilterToken(token) ? `"${token.replaceAll('"', "")}"` : token));
+
+/** What the text looks for, in lower case: every word and phrase, all of which a task must have. */
 export const searchWords = (text: string): string[] =>
   searchTokens(text)
-    .filter((token) => readFilterToken(token) === null)
     .map((token) => token.replaceAll('"', "").trim().toLowerCase())
     .filter(Boolean);
 
-/** Whether a task's card says the word (in lower case): in its title, `#number` or bare number, ticket keys or labels. */
-export function cardSays(task: Pick<TaskSummary, "title" | "number" | "labels" | "links">, word: string): boolean {
+/**
+ * Whether a task's card says the word (in lower case): in its title, its number (`#42`, `42`, or `#e7` for a machine's
+ * `#E7`), ticket keys or labels.
+ */
+export function cardSays(
+  task: Pick<TaskSummary, "title" | "number" | "numberPrefix" | "labels" | "links">,
+  word: string,
+): boolean {
   if (task.title.toLowerCase().includes(word)) return true;
-  const number = word.startsWith("#") ? word.slice(1) : word;
-  if (/^\d+$/.test(number) && String(task.number).startsWith(number)) return true;
+  const number = word.replace(/^#/, "");
+  if (
+    parseTaskNumberRef(number).length > 0 &&
+    [String(task.number), taskNumberText(task).toLowerCase()].some((own) => own.startsWith(number))
+  )
+    return true;
   if (task.labels.some((label) => label.includes(word))) return true;
   return task.links.some((link) => link.kind === "ticket" && link.ref.key.toLowerCase().includes(word));
 }

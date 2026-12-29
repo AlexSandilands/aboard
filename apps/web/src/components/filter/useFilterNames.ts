@@ -1,5 +1,6 @@
 import type { BoardSnapshot, TaskSummary } from "@repo/contracts";
 import { useMemo } from "react";
+import { withArchived } from "~/components/board/board.logic";
 import { useAppliedProjectFilter, useBoardFilters } from "~/components/board/boardNavigation";
 import { useArchivedTasks, useBoard, useBoardSelect } from "~/state/queries";
 import type { CountedTasks } from "./filterSuggest.logic";
@@ -42,12 +43,17 @@ export function useFilterNames(): FilterNames {
   }, [board, archived, archivedTasks, labels, excluded]);
 }
 
-/** The tasks the choices' numbers count. Follows every change to a task, so only what is open uses it. */
+/**
+ * The tasks the choices' numbers count, the archived ones too while they show. Follows every change to a task, so only
+ * what is open uses it.
+ */
 export function useCountedTasks(): CountedTasks {
-  const all = useBoard().data?.tasks ?? NO_TASKS;
+  const tasks = useBoard().data?.tasks ?? NO_TASKS;
+  const { archived } = useBoardFilters();
+  const archivedTasks = useArchivedTasks(archived).data;
   const scope = useAppliedProjectFilter();
-  return useMemo(
-    () => ({ all, scoped: scope.length === 0 ? all : all.filter((task) => scope.includes(task.projectId)) }),
-    [all, scope],
-  );
+  return useMemo(() => {
+    const all = withArchived(tasks, archived ? archivedTasks : undefined);
+    return { all, scoped: scope.length === 0 ? all : all.filter((task) => scope.includes(task.projectId)) };
+  }, [tasks, archived, archivedTasks, scope]);
 }

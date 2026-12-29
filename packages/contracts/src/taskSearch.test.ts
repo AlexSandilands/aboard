@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  asWords,
+  cardSays,
   closeQuote,
   excerptAround,
   readableDescription,
@@ -50,14 +52,51 @@ describe("readFilterToken", () => {
 });
 
 describe("searchWords", () => {
-  it("has the words and phrases in lower case, without the typed filters", () => {
-    expect(searchWords('Rate LIMIT "One page" label:bug status:reviw owner:alex')).toEqual([
-      "rate",
-      "limit",
-      "one page",
-      "owner:alex",
-    ]);
+  it("has the words and phrases in lower case", () => {
+    expect(searchWords('Rate LIMIT "One page" owner:alex')).toEqual(["rate", "limit", "one page", "owner:alex"]);
     expect(searchWords('""')).toEqual([]);
+  });
+
+  it("looks for what is written like a filter, as searches from before there were any do", () => {
+    expect(searchWords("label:bug -status:done")).toEqual(["label:bug", "-status:done"]);
+    expect(searchWords('project:"Web shop"')).toEqual(["project:web shop"]);
+  });
+});
+
+describe("asWords", () => {
+  it("puts what is written like a filter in quotes, and leaves the rest", () => {
+    expect(asWords("fix  label:bug -status:done")).toBe('fix  "label:bug" "-status:done"');
+    expect(asWords('project:"Web shop" label:')).toBe('"project:Web shop" "label:"');
+    for (const text of ["", "rate owner:alex", '"label:bug" "one pa']) expect(asWords(text)).toBe(text);
+  });
+
+  it("changes nothing the second time, nor what is looked for", () => {
+    const text = 'label:bug project:"Web shop" rate';
+    expect(asWords(asWords(text))).toBe(asWords(text));
+    expect(searchWords(asWords(text))).toEqual(searchWords(text));
+  });
+});
+
+describe("cardSays", () => {
+  const task = (number: number, numberPrefix?: string) => ({
+    title: "Rate limit",
+    number,
+    labels: ["api"],
+    links: [],
+    ...(numberPrefix ? { numberPrefix } : {}),
+  });
+
+  it("finds a number by its start, with or without the hash", () => {
+    for (const word of ["#42", "42", "4", "#4"]) expect(cardSays(task(42), word)).toBe(true);
+    for (const word of ["#43", "2", "#", "e42"]) expect(cardSays(task(42), word)).toBe(false);
+  });
+
+  it("finds a machine's number with its prefix, and by the number alone", () => {
+    for (const word of ["#e7", "e7", "7", "#7"]) expect(cardSays(task(7, "E"), word)).toBe(true);
+    expect(cardSays(task(71, "E"), "e7")).toBe(true);
+    expect(cardSays(task(7, "E2"), "#e27")).toBe(true);
+    for (const word of ["#f7", "e8", "#e"]) expect(cardSays(task(7, "E"), word)).toBe(false);
+    expect(searchWords("#E7 rate").every((word) => cardSays(task(7, "E"), word))).toBe(true);
   });
 });
 

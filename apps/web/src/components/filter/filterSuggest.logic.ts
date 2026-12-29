@@ -9,10 +9,11 @@ import {
   mistakeFix,
   nearest,
   readValue,
-  takesOneValue,
+  noSecondValue,
   typedValues,
   valueName,
   valueText,
+  withKey,
   wrongValue,
   type FilterNames,
   type FilterTerm,
@@ -34,7 +35,10 @@ export const CATEGORIES = [
 ] as const satisfies ReadonlyArray<{ id: string; label: string; keys: ReadonlyArray<FilterKey> }>;
 export type CategoryId = (typeof CATEGORIES)[number]["id"];
 
-/** One thing to filter by, and how many tasks it is true of. A date has no number: it changes by the minute. */
+/**
+ * One thing to filter by, and how many tasks it is true of. A date has no number, as it changes by the minute, and nor has
+ * a label that only epics have: it brings their tasks, which don't have it themselves.
+ */
 export interface Choice {
   key: FilterKey;
   value: string;
@@ -85,10 +89,13 @@ export function choicesOf(key: FilterKey, names: FilterNames, tasks: CountedTask
     count: isDateKey(key) || (key === "is" && value === "archived") ? null : inTasks(value),
   }));
   if (key !== "label") return choices;
-  return choices.sort((a, b) => b.count! - a.count! || (a.value < b.value ? -1 : 1));
+  const onEpics = new Set(tasks.scoped.flatMap((task) => (task.kind === "epic" ? task.labels : [])));
+  return choices
+    .map((choice) => (choice.count === 0 && onEpics.has(choice.value) ? { ...choice, count: null } : choice))
+    .sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || (a.value < b.value ? -1 : 1));
 }
 
-/** The labels worth a row: those of tasks in the chosen projects, and `kept`, such as the ones already filtered by. */
+/** The labels worth a row: those in the chosen projects, on epics too, and `kept`, such as the ones already filtered by. */
 export const labelsInUse = (choices: ReadonlyArray<Choice>, kept: ReadonlySet<string>): Choice[] =>
   choices.filter(({ value, count }) => count !== 0 || kept.has(value));
 
@@ -108,7 +115,7 @@ export type Suggestion =
 export type TypingNote =
   /** A value that can't be applied. `use` is the filter with the nearest one that can. */
   | { kind: "wrong-value"; key: FilterKey; not: boolean; wrong: WrongValue; use: FilterTerm | null }
-  /** Not a key: the word is searched for. `use` is the nearest key. */
+  /** Not a key: the word is searched for. `use` is the word with the nearest key. */
   | { kind: "no-key"; key: string; use: string | null };
 
 export interface Suggestions {
@@ -161,6 +168,7 @@ export function suggest(text: string, names: FilterNames, tasks: CountedTasks): 
   if (!start)
     return { ...NONE, groups: [{ heading: "Leave out", options: FILTER_KEYS.map((key) => keyOption(key, true)) }] };
   const unknown = /^-?([a-z]+):/i.exec(word)?.[1] ?? null;
+  const meant = unknown === null ? null : nearest(unknown, FILTER_KEYS);
   const keys = FILTER_KEYS.filter((key) => key.startsWith(start));
   const values = start.startsWith('"')
     ? []
@@ -175,7 +183,7 @@ export function suggest(text: string, names: FilterNames, tasks: CountedTasks): 
   ];
   const search: Suggestion = { kind: "search", id: "search", words: text.trim() };
   return {
-    note: unknown === null ? null : { kind: "no-key", key: unknown, use: nearest(unknown, FILTER_KEYS) },
+    note: unknown === null ? null : { kind: "no-key", key: unknown, use: meant && withKey(word, meant) },
     groups: [
       { heading: null, options: [search] },
       ...(options.length > 0 ? [{ heading: "Or filter by", options }] : []),
@@ -245,8 +253,8 @@ function suggestValues(
     use: mistakeFix({ token, key, not, wrong }, names),
   });
   const unknown = typed.find((one) => readValue(key, one, not, names) === null);
-  if (unknown === undefined && had.length > 0 && takesOneValue(key, not))
-    return { ...NONE, note: wrongNote({ value: part, why: "one-value" }) };
+  const why = noSecondValue(key, not);
+  if (unknown === undefined && had.length > 0 && why) return { ...NONE, note: wrongNote({ value: part, why }) };
   const rank = (choice: Choice) => {
     const text = valueText(key, choice.value, names).replace(/^#/, "");
     const wanted = part.replace(/^#/, "");
@@ -281,6 +289,6 @@ function suggestValues(
             },
           ],
     more: Math.max(found.length - SHOWN, 0),
-    tip: isDateKey(key) ? "date" : isApart(key) || takesOneValue(key, not) ? null : "several",
+    tip: isDateKey(key) ? "date" : isApart(key) || noSecondValue(key, not) ? null : "several",
   };
 }

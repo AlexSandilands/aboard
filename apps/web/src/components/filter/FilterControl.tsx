@@ -8,7 +8,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useFilterPanel } from "~/state/ui";
 import { FilterInput, useSuggesting } from "./FilterInput";
-import { filterCount, splitText, termText } from "./filterTerms.logic";
+import { filterCount, termText } from "./filterTerms.logic";
 import { useFilterField, type FilterField } from "./useFilterField";
 import { preloadFilterPanels, useFilterPanels } from "./useFilterPanels";
 
@@ -87,11 +87,10 @@ function ClosedFilter({
   const reset = useResetFilters();
   const shortcut = useShortcutLabel("filter.open");
   const count = filterCount(filters);
-  const { words } = splitText(filters.text, field.names);
   const on = [
     ...field.terms.filter((term) => term.key !== "project" || term.not).map((term) => termText(term, field.names)),
     ...field.mistakes.map((mistake) => mistake.token),
-    ...(words ? [words] : []),
+    ...(filters.text ? [filters.text] : []),
   ];
   return (
     <div

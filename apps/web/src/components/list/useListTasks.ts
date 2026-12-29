@@ -1,7 +1,7 @@
 import type { BoardSnapshot, TaskSummary } from "@repo/contracts";
 import { useMemo, useState } from "react";
 import { useBoardLanes } from "~/components/board/useBoardLanes";
-import type { DescriptionSearch } from "~/components/filter/useDescriptionSearch";
+import type { DescriptionSearch } from "~/components/filter/descriptionSearch.logic";
 import { taskActiveRuns } from "~/components/sail/sail.logic";
 import { useBoardView } from "~/state/ui";
 import {

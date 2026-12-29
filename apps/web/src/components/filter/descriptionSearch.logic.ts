@@ -1,6 +1,28 @@
 /** How long the typing pauses before the server is asked. */
 export const LOOK_AFTER_MS = 250;
 
+/** What the board's search finds by description so far, by task id with the text around it. */
+export interface DescriptionSearch {
+  found: ReadonlyMap<string, string> | undefined;
+  /** The server is still to answer, so there may be more. */
+  looking: boolean;
+}
+
+/**
+ * Where the search for `words` is: `asked` is what the server was asked for last, and `data` its answer. An answer for
+ * other words says nothing about these, and until theirs comes nothing can be said not to be there.
+ */
+export function descriptionSearch(
+  words: string,
+  asked: string,
+  data: ReadonlyMap<string, string> | undefined,
+  pending: boolean,
+): DescriptionSearch {
+  if (words === "") return { found: undefined, looking: false };
+  if (words !== asked) return { found: undefined, looking: true };
+  return { found: data, looking: pending && data === undefined };
+}
+
 /** A letter alone is in nearly every description. */
 const SHORTEST = 2;
 

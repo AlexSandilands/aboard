@@ -48,6 +48,9 @@ export interface FilterSet {
   projectIds: ReadonlyArray<string>;
 }
 
+/** What is typed besides the filters: the words to search for, and the filters that can't be applied. */
+export type TypedText = Pick<FilterState, "text" | "mistakes">;
+
 /** A task has one of these at most, so a new one takes the place of the old. */
 const ONE_VALUE: ReadonlySet<FilterKey> = new Set(["epic", "updated", "created", "due"]);
 /** Each of these is a filter of its own: a task must pass all of them. */
@@ -93,8 +96,8 @@ export function filterTerms({ filters, projectIds }: FilterSet): FilterTerm[] {
   return terms;
 }
 
-/** The terms as filters again, with the text left as it is. */
-export function filtersOf(terms: ReadonlyArray<FilterTerm>, text: string): FilterSet {
+/** The terms as filters again, with what is typed beside them left as it is. */
+export function filtersOf(terms: ReadonlyArray<FilterTerm>, { text, mistakes }: TypedText): FilterSet {
   const wanted = (key: FilterKey) => terms.flatMap((term) => (term.key === key && !term.not ? term.values : []));
   const flags = Object.fromEntries(
     Object.entries(FLAGS).map(([name, field]) => {
@@ -110,6 +113,7 @@ export function filtersOf(terms: ReadonlyArray<FilterTerm>, text: string): Filte
       ...EMPTY_FILTERS,
       ...flags,
       text,
+      mistakes,
       statuses: ordered("status", STATUS_ORDER),
       tiers: ordered<TierChoice>(
         "tier",
@@ -220,9 +224,12 @@ export function valueText(key: FilterKey, value: string, names: FilterNames): st
   return value;
 }
 
-/** A term as it is typed: `-label:docs,ui`. */
-export const termText = ({ key, values, not }: FilterTerm, names: FilterNames): string =>
-  `${not ? "-" : ""}${key}:${values.map((value) => valueText(key, value, names)).join(",")}`;
+/** A term as it is typed: `-label:docs,ui`. Several of `is:` or `has:` are written apart, as the chips they become. */
+export function termText({ key, values, not }: FilterTerm, names: FilterNames): string {
+  const start = `${not ? "-" : ""}${key}:`;
+  const written = values.map((value) => valueText(key, value, names));
+  return isApart(key) ? written.map((value) => start + value).join(" ") : start + written.join(",");
+}
 
 const CHOICES: Partial<Record<FilterKey, ReadonlyArray<string>>> = {
   status: STATUS_ORDER,
@@ -271,7 +278,9 @@ export interface WrongValue {
     /** There is such a thing, but it can't be left out. */
     | "no-minus"
     /** A task has one of these at most, and this is one more. */
-    | "one-value";
+    | "one-value"
+    /** After a comma, which means "or", but a task must pass each `is:` and `has:`. */
+    | "apart";
 }
 
 /** A filter that can't be applied, such as one for a label the board doesn't have: it stays as typed and filters nothing. */
@@ -285,6 +294,10 @@ export interface Mistake {
 
 /** Whether only one value of this filter can be asked for. Any number can be left out. */
 export const takesOneValue = (key: FilterKey, not: boolean): boolean => ONE_VALUE.has(key) && !not;
+
+/** Why a filter can't have a second value after a comma, or null when it can. */
+export const noSecondValue = (key: FilterKey, not: boolean): "one-value" | "apart" | null =>
+  not ? null : ONE_VALUE.has(key) ? "one-value" : isApart(key) ? "apart" : null;
 
 /** A value that `readValue` knows nothing for. */
 export const wrongValue = (key: FilterKey, value: string, not: boolean, names: FilterNames): WrongValue => ({
@@ -304,34 +317,30 @@ export function readToken(token: string, names: FilterNames): { term: FilterTerm
   if (wrong !== undefined) return { mistake: { token, key, not, wrong: wrongValue(key, wrong, not, names) } };
   if (values.length === 0) return { mistake: { token, key, not, wrong: { value: "", why: "unknown" } } };
   const known = [...new Set(values as string[])];
-  if (known.length > 1 && takesOneValue(key, not))
-    return { mistake: { token, key, not, wrong: { value: parts.at(-1)!, why: "one-value" } } };
+  const why = noSecondValue(key, not);
+  if (known.length > 1 && why) return { mistake: { token, key, not, wrong: { value: parts.at(-1)!, why } } };
   return { term: { key, not, values: known } };
 }
 
-/** The text of the filters (`?q=`) cut into what is searched for and what can't be applied. */
-export function splitText(text: string, names: FilterNames): { words: string; mistakes: Mistake[] } {
-  const words: string[] = [];
-  const mistakes: Mistake[] = [];
-  for (const token of searchTokens(text)) {
+/** The filters that couldn't be applied (`?mistakes=`), with what is wrong with each by now. */
+export const readMistakes = (text: string, names: FilterNames): Mistake[] =>
+  searchTokens(text).flatMap((token): Mistake[] => {
     const typed = readFilterToken(token);
-    if (!typed) {
-      words.push(token);
-      continue;
-    }
+    if (!typed) return [];
     const read = readToken(token, names);
-    mistakes.push(
+    return [
       read && "mistake" in read
         ? read.mistake
         : { token: closeQuote(token), key: typed.key, not: typed.not, wrong: null },
-    );
-  }
-  return { words: words.join(" "), mistakes };
-}
+    ];
+  });
 
-/** The words and the mistakes as one text again: what `?q=` holds. A phrase still being typed is closed in it. */
-export const joinText = (words: string, mistakes: ReadonlyArray<Pick<Mistake, "token">>): string =>
-  [words.trim(), ...mistakes.map((mistake) => mistake.token)].filter(Boolean).map(closeQuote).join(" ");
+/** The mistakes as one text again. */
+export const mistakesText = (mistakes: ReadonlyArray<Pick<Mistake, "token">>): string =>
+  mistakes.map((mistake) => mistake.token).join(" ");
+
+/** The word as it was typed with another key: `-lable:docs,ui` as `-label:docs,ui`. */
+export const withKey = (word: string, key: string): string => word.replace(/^(-?)[a-z]+:/i, `$1${key}:`);
 
 /** The word being typed: the last one, unless a space follows it. A quote that isn't closed yet keeps it open. */
 export function lastWord(text: string): string {
@@ -366,17 +375,49 @@ export function takeTerms(
   return { text: [...words, typing].join(" "), terms, mistakes };
 }
 
-/** What of the typed text is searched for already: not a filter that isn't finished, nor a minus that starts one. */
+/**
+ * What of the typed text is searched for already: not a filter that isn't finished, nor a minus that starts one. A phrase
+ * still being typed is closed.
+ */
 export const wordsWhileTyping = (text: string): string =>
-  searchTokens(text)
-    .filter((token) => token !== "-" && !readFilterToken(token))
-    .join(" ");
+  closeQuote(
+    searchTokens(text)
+      .filter((token) => token !== "-" && !readFilterToken(token))
+      .join(" "),
+  );
 
 /** How many filters are on: the chips in the field but the project scope, with the words as one. */
-export function filterCount(filters: FilterState): number {
-  const tokens = searchTokens(filters.text);
-  const typed = tokens.filter((token) => readFilterToken(token)).length;
-  return filterTerms({ filters, projectIds: [] }).length + typed + (tokens.length > typed ? 1 : 0);
+export const filterCount = (filters: FilterState): number =>
+  filterTerms({ filters, projectIds: [] }).length + searchTokens(filters.mistakes).length + (filters.text ? 1 : 0);
+
+/** A way out of filters that nothing passes: a filter to take off, or with null the words, and the tasks that brings. */
+export interface WayOut {
+  term: FilterTerm | null;
+  count: number;
+}
+
+/**
+ * What helps when nothing passes the filters. `one`: each of several filters that alone hides tasks. `reset`: how many a
+ * reset brings back when there is a single filter, so that taking it off is the same.
+ */
+export function waysOut(
+  terms: ReadonlyArray<FilterTerm>,
+  text: string,
+  count: (terms: ReadonlyArray<FilterTerm>, text: string) => number,
+): { one: WayOut[]; reset: number } {
+  const all: Array<FilterTerm | null> = text ? [...terms, null] : [...terms];
+  const ways = all.map((term) => ({
+    term,
+    count: term
+      ? count(
+          terms.filter((other) => termId(other) !== termId(term)),
+          text,
+        )
+      : count(terms, ""),
+  }));
+  return ways.length === 1
+    ? { one: [], reset: ways[0]!.count }
+    : { one: ways.filter((way) => way.count > 0), reset: 0 };
 }
 
 /** How many edits it takes to make one word of the other. */

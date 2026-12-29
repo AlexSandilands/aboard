@@ -22,7 +22,8 @@ filtered board can be bookmarked or shared, and Back undoes a filter. A default 
 | `status`     | Comma-separated statuses, any of them                                                   |
 | `tier`       | Comma-separated suggested model tiers (`light`, `standard`, `deep`, `none` for no tier) |
 | `sail`  | Comma-separated per-task Sail flags: `on`, `off`, `default`                        |
-| `q`          | Words, all of them: in the title, `#number`, ticket keys, labels or [description](#descriptions). Typed filters with a mistake are kept here too |
+| `q`          | Words, all of them: in the title, `#number`, ticket keys, labels or [description](#descriptions). `label:bug` in it is a word too |
+| `mistakes`   | [Typed filters](#typed-filters) that can't be applied, as they were typed. They filter nothing |
 | `not`        | What to leave out, as comma-separated `key:value` pairs: `label:docs,status:done`       |
 | `updated`, `created` | Changed or made within a time (`<7d`) or longer ago (`>30d`), in `h`, `d` or `w` |
 | `due`        | The same ahead, or `overdue`. A task in Done or without a date never matches            |
@@ -51,6 +52,7 @@ at the task itself, never at its epic: unlike text, attention, PR and labels (wh
 epic, so a matching epic shows all its children), a status filter must not let an epic's derived status stand in for
 its children. An epic with no matching children shows only when it passes the same filters itself, so a filter leaves
 no empty bands behind; one whose tasks were all left out (`not`) goes with them, but one found by its description stays. Lanes with no match are dropped, as for any filter.
+The epic chosen with `?epic=` keeps its band without any tasks, but not when another filter took them: then nothing matches.
 
 Within one filter, choices are "any of" (`status=review,done` is Review or Done); different filters are "all of", and so are
 the words of the text (`"in quotes"` is one). What is left out goes by the task itself.
@@ -69,8 +71,9 @@ motion it is just there (`prefersReducedMotion`). The panel is an element of the
 between field and panel all the time, and `data-slot="filter-popup"` is what keeps the board's own shortcuts away.
 
 - **The panel** (`FilterPanel`): kinds of filter and the saved views at the left, the choices of one kind at the right, each
-  with how many tasks have it in the project scope. Labels no task there has are left out; the rest go by use, those chosen when the panel opened first, with **Any of** and
-  **Without**. Under them the number of tasks left, **Reset** and **Save view…**, which asks for the name in its place.
+  with how many tasks have it in the project scope, archived ones too while they show. Labels nothing there has are left out; one that only epics have
+  is listed without a number. The rest go by use, those chosen when the panel opened first, with **Any of** and
+  **Without**. Under them the number of tasks the view shows (`shownTaskCount`: the board's has its priority lane, the list's what a search finds in other projects), **Reset** and **Save view…**, which asks for the name in its place.
 - **While a word is typed** suggestions take the panel's place (`suggest`, `filterSuggest.logic.ts`): searching for it, the
   filters it could start, or the values after a `key:`. Enter and Tab take the marked one; Tab leaves a plain word alone.
 - **Keys.** Down from the field goes into the panel, the arrows go through it, and typing there goes on in the field. Backspace in
@@ -83,6 +86,8 @@ between field and panel all the time, and `data-slot="filter-popup"` is what kee
 `packages/contracts/src/taskSearch.ts` cuts a text into tokens and says which are filters; `filterTerms.logic.ts` reads them
 against the board's labels, epics and projects. The keys are `is`, `has`, `status`, `label`, `epic`, `tier`, `sail`,
 `updated`, `created`, `due` and `project`. A comma is "or", a minus in front leaves out, and quotes hold a value with spaces.
+A task must pass every `is:` and `has:`, so those are written apart: a comma in one (`is:blocked,priority`) is a mistake, except
+after a minus, where any of them is left out.
 There is no AND, OR, bracket or ORDER BY.
 
 A finished filter leaves the text and becomes a **term**, one chip. Terms are only another way to write the URL's params (`filterTerms`,
@@ -91,15 +96,20 @@ its opposite; an epic and each date have one value, and two in one filter (`epic
 
 **Nothing typed is dropped.** What names something the board doesn't have (`status:reviw`, a label that is gone) filters nothing, with
 all of its values, also when the last of them was picked from the suggestions. It
-stays in `q` as it was typed, is amber in the field, and a note offers the nearest value there is (`mistakeFix`); closed, the
-note is a strip under the top bar. A key there is no filter for (`owner:alex`) is searched for as words, and the empty result says so.
+stays in `mistakes` as it was typed, is amber in the field, and a note offers the nearest value there is (`mistakeFix`); closed, the
+note is a strip under the top bar. A key there is no filter for (`owner:alex`) is searched for as words, and the empty result says so;
+while it is typed, a note offers the same word with the nearest key (`withKey`).
+
+`q` holds only words, so a URL or view from before there were typed filters finds what it did: `?q=label:bug` looks for that
+text. The field shows it in quotes (`asWords`), as it would be typed to be a word.
 
 ### Descriptions
 
 The board's page has no descriptions (`TaskSummary`), and they would make its snapshot much larger. So the page shows its
 own matches at once and, 250 ms after the last key, asks `GET /api/tasks/search?q=&includeArchived=` for the tasks that match only
 with their description (`searchDescriptions`): each word is on the card or in the description, and at least one in the
-description alone. A single letter isn't worth asking for (`searchedInDescriptions`), and each word is sent in quotes, so `"status:done"` stays
+description alone. The page asks once for all that is on it (`useAskDescriptions` in `Board`), so what comes into view while one
+types waits for the same pause. A single letter isn't worth asking for (`searchedInDescriptions`), and each word is sent in quotes, so `"status:done"` stays
 one. Offline the question fails at once and only the page's own matches show. The answer is ids with the
 text around the word, which the card and the row show so it is clear why they are there (`DescriptionExcerpt`). "Looking in
 descriptions too…" shows over the tasks when it takes longer than a moment. A changed task asks again
@@ -108,7 +118,7 @@ descriptions too…" shows over the tasks when it takes longer than a moment. A 
 ### Nothing found
 
 The board and the list both show `NoMatches`: each filter that alone hides the tasks, with how many come back without it, and
-**Reset filters**. It waits for the descriptions first.
+**Reset filters**. With a single filter the reset has that number (`waysOut`). It waits for the descriptions first.
 
 ### The project scope
 

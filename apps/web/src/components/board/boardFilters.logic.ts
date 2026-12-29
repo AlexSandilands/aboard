@@ -7,9 +7,13 @@ import {
   type TaskStatus,
   type TaskSummary,
   FILTER_KEYS,
+  asWords,
+  closeQuote,
   normalizeLabel,
   needsApproval,
   parseProjectScope,
+  readFilterToken,
+  searchTokens,
 } from "@repo/contracts";
 import { formatLabelFilter, parseLabelFilter } from "~/components/labels/labels.logic";
 import { localToday } from "~/components/task/dueDate.logic";
@@ -61,8 +65,10 @@ export interface FilterState {
   sail: ReadonlyArray<SailChoice>;
   labels: ReadonlyArray<string>;
   epicId: string | null;
-  /** Words to find, and typed filters that can't be applied (`searchWords` leaves those out). */
+  /** Words to find, all of them. What is written like a filter is in quotes (`asWords`). */
   text: string;
+  /** Typed filters that can't be applied, as they were typed. */
+  mistakes: string;
   /** What to leave out, by key and then value. */
   excluded: ReadonlyArray<Exclusion>;
   /** How long ago a task may have changed: `<7d`, `>30d` or null. */
@@ -90,6 +96,7 @@ export const EMPTY_FILTERS: FilterState = {
   labels: [],
   epicId: null,
   text: "",
+  mistakes: "",
   excluded: [],
   updated: null,
   created: null,
@@ -114,6 +121,7 @@ export const FILTER_PARAM_KEYS = [
   "tier",
   "sail",
   "q",
+  "mistakes",
   "not",
   "updated",
   "created",
@@ -202,7 +210,11 @@ export function readFilters(params: BoardFilterParams): FilterState {
     sail: parseChoices(params.sail, SAIL_VALUES),
     labels: parseLabelFilter(params.labels),
     epicId: params.epic || null,
-    text: params.q?.trim() ?? "",
+    text: asWords(params.q?.trim() ?? ""),
+    mistakes: searchTokens(params.mistakes ?? "")
+      .filter((token) => readFilterToken(token))
+      .map(closeQuote)
+      .join(" "),
     excluded: parseExclusions(params.not),
     updated: readDate("updated", params.updated),
     created: readDate("created", params.created),
@@ -239,6 +251,7 @@ export function filterParams(filters: FilterState, project?: string | null): Boa
     tier: formatChoices(filters.tiers),
     sail: formatChoices(filters.sail),
     q: filters.text || undefined,
+    mistakes: filters.mistakes || undefined,
     not: formatChoices(sortExclusions(filters.excluded).map(({ key, value }) => `${key}:${value}`)),
     updated: filters.updated ?? undefined,
     created: filters.created ?? undefined,

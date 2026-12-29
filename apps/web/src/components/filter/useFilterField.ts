@@ -7,13 +7,14 @@ import {
   useProjectFilter,
   useResetFilters,
 } from "~/components/board/boardNavigation";
+import { readFilters } from "~/components/board/boardFilters.logic";
 import {
   addTerm,
   filterTerms,
   inOrderSeen,
-  joinText,
   lastWord,
-  splitText,
+  mistakesText,
+  readMistakes,
   takeTerms,
   termId,
   termText,
@@ -22,10 +23,11 @@ import {
   type FilterNames,
   type FilterTerm,
   type Mistake,
+  type TypedText,
 } from "./filterTerms.logic";
 import { useFilterNames } from "./useFilterNames";
 
-const NO_NAMES: FilterNames = { labels: [], epics: [], projects: [] };
+const same = (a: TypedText, b: TypedText) => a.text === b.text && a.mistakes === b.mistakes;
 
 /** The filter field: the board's filters as chips, and what is typed after them. */
 export interface FilterField {
@@ -63,8 +65,8 @@ export function useFilterField(): FilterField {
   const change = useChangeFilterTerms();
   const applyParams = useApplyFilterParams();
   const resetFilters = useResetFilters();
-  const { text } = filters;
-  const { mistakes } = useMemo(() => splitText(text, names), [text, names]);
+  const { text, mistakes: mistaken } = filters;
+  const mistakes = useMemo(() => readMistakes(mistaken, names), [mistaken, names]);
 
   // Chips stay where they came in, whatever order the URL has them in.
   const known = useMemo(() => filterTerms({ filters, projectIds }), [filters, projectIds]);
@@ -74,39 +76,40 @@ export function useFilterField(): FilterField {
     setSeen([...seen.filter((id) => ids.includes(id)), ...ids.filter((id) => !seen.includes(id))]);
   const terms = useMemo(() => inOrderSeen(known, seen), [known, seen]);
 
-  const [draft, setDraft] = useState(() => splitText(text, names).words);
+  const [draft, setDraft] = useState(text);
   // What this field has put in the URL and the URL hasn't shown yet, oldest first.
-  const sent = useRef<string[]>([]);
-  const latest = () => sent.current.at(-1) ?? text;
+  const sent = useRef<TypedText[]>([]);
+  const latest = (): TypedText => sent.current.at(-1) ?? { text, mistakes: mistaken };
   useEffect(() => {
-    const at = sent.current.indexOf(text);
+    const at = sent.current.findIndex((one) => same(one, { text, mistakes: mistaken }));
     if (at >= 0) {
       sent.current = sent.current.slice(at + 1);
       return;
     }
     sent.current = [];
-    // Only the names of mistakes depend on the board, not which words are plain.
-    setDraft(splitText(text, NO_NAMES).words);
-  }, [text]);
+    setDraft(text);
+  }, [text, mistaken]);
+
+  const latestMistakes = () => readMistakes(latest().mistakes, names);
 
   /** Shows `next` in the input and writes its words, with what else changed, to the URL. */
   const write = (
     next: string,
     {
       update,
-      tokens = splitText(latest(), names).mistakes,
+      mistakes: kept = latestMistakes(),
     }: {
       update?: (terms: ReadonlyArray<FilterTerm>) => ReadonlyArray<FilterTerm>;
-      tokens?: ReadonlyArray<Pick<Mistake, "token">>;
+      mistakes?: ReadonlyArray<Mistake>;
     } = {},
   ) => {
     setDraft(next);
-    const words = joinText(wordsWhileTyping(next), tokens);
-    const sameText = words === latest();
+    const typed = { text: wordsWhileTyping(next), mistakes: mistakesText(kept) };
+    const sameText = same(typed, latest());
     if (sameText && !update) return;
-    if (!sameText) sent.current.push(words);
+    if (!sameText) sent.current.push(typed);
     // Letters typed replace the page's entry, so Back goes to before the search. A filter is a step of its own.
-    void change({ update, text: words }, { replace: !update });
+    void change({ update, typed }, { replace: !update });
   };
   const addAll = (added: ReadonlyArray<FilterTerm>) =>
     added.length === 0
@@ -114,9 +117,9 @@ export function useFilterField(): FilterField {
       : (now: ReadonlyArray<FilterTerm>) => added.reduce<ReadonlyArray<FilterTerm>>(addTerm, now);
   const take = (value: string, all: boolean) => {
     const taken = takeTerms(value, names, all);
-    const kept = splitText(latest(), names).mistakes;
+    const kept = latestMistakes();
     const fresh = taken.mistakes.filter((mistake) => !kept.some((other) => other.token === mistake.token));
-    write(taken.text, { update: addAll(taken.terms), tokens: [...kept, ...fresh] });
+    write(taken.text, { update: addAll(taken.terms), mistakes: [...kept, ...fresh] });
   };
   const beforeWord = () => draft.slice(0, draft.length - lastWord(draft).length);
 
@@ -133,21 +136,20 @@ export function useFilterField(): FilterField {
     remove: (term) => write(draft, { update: (now) => now.filter((other) => termId(other) !== termId(term)) }),
     removeMistake: (mistake, instead) =>
       write(draft, {
-        tokens: splitText(latest(), names).mistakes.filter((other) => other.token !== mistake.token),
+        mistakes: latestMistakes().filter((other) => other.token !== mistake.token),
         update: addAll(instead ? [instead] : []),
       }),
     edit: (token) => {
       const typed = [closeQuote(draft.trim()), "token" in token ? token.token : termText(token, names)]
         .filter(Boolean)
         .join(" ");
-      if ("token" in token)
-        write(typed, { tokens: splitText(latest(), names).mistakes.filter((other) => other.token !== token.token) });
+      if ("token" in token) write(typed, { mistakes: latestMistakes().filter((other) => other.token !== token.token) });
       else write(typed, { update: (now) => now.filter((other) => termId(other) !== termId(token)) });
     },
     finish: () => take(draft, true),
     apply: (view) => {
       sent.current = [];
-      setDraft(splitText(view.filters.q ?? "", names).words);
+      setDraft(readFilters(view.filters).text);
       void applyParams(view.filters);
     },
     reset: () => {

@@ -1,5 +1,6 @@
 import type { TaskSummary } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
+import { withArchived } from "~/components/board/board.logic";
 import { choicesOf, labelsInUse, suggest, type CountedTasks, type Suggestion } from "./filterSuggest.logic";
 import type { FilterNames } from "./filterTerms.logic";
 
@@ -45,7 +46,7 @@ describe("choicesOf", () => {
       ["bug", 2],
       ["ui", 1],
       ["backend", 0],
-      ["docs", 0],
+      ["docs", null],
     ]);
   });
 
@@ -58,9 +59,25 @@ describe("choicesOf", () => {
   });
 
   it("leaves labels of other projects out of the panel, but for the chosen ones", () => {
-    const labels = choicesOf("label", names, { all, scoped: all.slice(1) });
+    const labels = choicesOf("label", names, { all, scoped: all.slice(1, 2) });
     expect(labelsInUse(labels, new Set()).map((c) => c.value)).toEqual(["bug"]);
     expect(labelsInUse(labels, new Set(["docs"])).map((c) => c.value)).toEqual(["bug", "docs"]);
+  });
+});
+
+describe("labelsInUse", () => {
+  const inUse = (tasksOnPage: ReadonlyArray<TaskSummary>) =>
+    labelsInUse(choicesOf("label", names, { all: tasksOnPage, scoped: tasksOnPage }), new Set());
+
+  it("has a label that only epics have, without a number", () => {
+    expect(inUse([task({ kind: "epic", labels: ["docs"] })])).toEqual([{ key: "label", value: "docs", count: null }]);
+  });
+
+  it("has a label that only archived tasks have while they show", () => {
+    const old = [task({ id: "old", labels: ["ui"], archivedAt: "2026-01-01" })];
+    const active = [task({ labels: ["bug"] })];
+    expect(inUse(withArchived(active, old)).map((c) => c.value)).toEqual(["bug", "ui"]);
+    expect(inUse(withArchived(active)).map((c) => c.value)).toEqual(["bug"]);
   });
 });
 
@@ -99,6 +116,13 @@ describe("suggest", () => {
     expect(offered("-updated:<7d,").length).toBe(3);
   });
 
+  it("offers no second yes-or-no filter after a comma, but more to leave out", () => {
+    const { note, groups } = suggest("is:blocked,pri", names, tasks);
+    expect(groups).toEqual([]);
+    expect(note).toMatchObject({ wrong: { why: "apart" } });
+    expect(offered("-is:blocked,pri")).toEqual(["-is:priority"]);
+  });
+
   it("takes a time of one's own", () => {
     expect(offered("updated:<14d")).toEqual(["updated:<14d"]);
     expect(offered("updated:").length).toBe(4);
@@ -112,7 +136,8 @@ describe("suggest", () => {
       wrong: { value: "reviw", why: "unknown" },
       use: { key: "status", values: ["review"], not: false },
     });
-    expect(suggest("lable:bug", names, tasks).note).toEqual({ kind: "no-key", key: "lable", use: "label" });
+    expect(suggest("lable:bug", names, tasks).note).toEqual({ kind: "no-key", key: "lable", use: "label:bug" });
+    expect(suggest('-lable:docs,"big one"', names, tasks).note).toMatchObject({ use: '-label:docs,"big one"' });
     expect(suggest("label:", names, tasks).note).toBeNull();
   });
 

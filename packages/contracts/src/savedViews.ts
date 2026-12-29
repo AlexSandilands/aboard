@@ -34,8 +34,10 @@ export const BoardFilterParams = z.object({
   tier: text,
   /** Sail flags, any of them: `on`, `off` or `default`. */
   sail: text,
-  /** Words to find in the title, number, ticket keys, labels and description, and typed filters that can't be applied. */
+  /** Words to find in the title, number, ticket keys, labels and description: `label:bug` in it is a word too. */
   q: text,
+  /** Typed filters that can't be applied, as they were typed: `status:reviw`. They filter nothing. */
+  mistakes: text,
   /** What to leave out, as comma-separated `key:value` pairs: `label:docs,status:done`. */
   not: text,
   /** Only tasks changed within a time (`<7d`) or longer ago than it (`>30d`), in hours, days or weeks. */

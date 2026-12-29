@@ -6,18 +6,20 @@ import {
   filtersOf,
   filterTerms,
   inOrderSeen,
-  joinText,
   lastWord,
   mistakeFix,
+  mistakesText,
   nearest,
   projectSlugs,
+  readMistakes,
   readToken,
-  splitText,
   takeTerms,
   termText,
   toggleValue,
   valueName,
   valueState,
+  waysOut,
+  withKey,
   wordsWhileTyping,
   type FilterNames,
   type FilterTerm,
@@ -81,6 +83,15 @@ describe("typed filters", () => {
     expect(chips("epic:#41,41 -epic:#41,#E7")).toEqual(["epic:#41", "-epic:#41,#E7"]);
   });
 
+  it("doesn't take the comma of a yes-or-no filter for an or", () => {
+    expect(readToken("is:blocked,priority", names)).toHaveProperty("mistake.wrong", {
+      value: "priority",
+      why: "apart",
+    });
+    expect(readToken("has:pr,plan", names)).toHaveProperty("mistake.wrong.why", "apart");
+    expect(chips("is:blocked,blocked -is:blocked,priority")).toEqual(["is:blocked", "-is:blocked -is:priority"]);
+  });
+
   it("leaves the word being typed, and finishes it when the field closes", () => {
     expect(takeTerms("rate label:bug", names)).toEqual({ text: "rate label:bug", terms: [], mistakes: [] });
     expect(takeTerms("rate label:bug", names, true)).toMatchObject({ text: "rate", terms: [{ key: "label" }] });
@@ -95,25 +106,30 @@ describe("typed filters", () => {
   it("doesn't search for a filter that isn't finished", () => {
     expect(wordsWhileTyping("rate label:b")).toBe("rate");
     expect(wordsWhileTyping("rate -")).toBe("rate");
-    expect(wordsWhileTyping('owner:alex "one page')).toBe('owner:alex "one page');
+    expect(wordsWhileTyping('owner:alex "one page')).toBe('owner:alex "one page"');
   });
 
-  it("splits what the URL holds into words and mistakes", () => {
-    const { words, mistakes } = splitText("rate status:reviw limit label:bug", names);
-    expect(words).toBe("rate limit");
+  it("reads the mistakes the URL holds", () => {
+    const mistakes = readMistakes("status:reviw label:bug", names);
     expect(mistakes.map(({ token, wrong }) => [token, wrong?.value])).toEqual([
       ["status:reviw", "reviw"],
       ["label:bug", undefined],
     ]);
-    expect(joinText(words, mistakes)).toBe("rate limit status:reviw label:bug");
+    expect(mistakesText(mistakes)).toBe("status:reviw label:bug");
   });
 
-  it("keeps the mistakes apart from a phrase or a value whose quote is still open", () => {
-    const text = joinText('fix "rate lim', [{ token: 'label:"nope' }, { token: "status:reviw" }]);
-    const { words, mistakes } = splitText(text, names);
-    expect(words).toBe('fix "rate lim"');
-    expect(mistakes.map((mistake) => mistake.token)).toEqual(['label:"nope"', "status:reviw"]);
+  it("closes a phrase or a value whose quote is still open", () => {
+    expect(wordsWhileTyping('fix "rate lim')).toBe('fix "rate lim"');
+    const { mistakes } = readFilters({ mistakes: 'status:reviw label:"nope' });
+    expect(readMistakes(mistakes, names).map((mistake) => mistake.token)).toEqual(["status:reviw", 'label:"nope"']);
     expect(takeTerms('label:"nope', names, true).mistakes[0]!.token).toBe('label:"nope"');
+  });
+
+  it("keeps the words of an old search words, in the field too", () => {
+    const { text, mistakes } = readFilters({ q: "label:bug login" });
+    expect([text, mistakes]).toEqual(['"label:bug" login', ""]);
+    expect(takeTerms(`${text} `, names)).toMatchObject({ terms: [], mistakes: [] });
+    expect(wordsWhileTyping(text)).toBe(text);
   });
 });
 
@@ -125,7 +141,8 @@ describe("terms", () => {
       status: "planned,review",
       tier: "light,none",
       sail: "on,default",
-      q: "login status:reviw",
+      q: "login label:bug",
+      mistakes: "status:reviw",
       not: "is:blocked,has:pr,status:done,label:docs",
       updated: "<7d",
       created: ">4w",
@@ -142,7 +159,7 @@ describe("terms", () => {
     } as const;
     const filters = readFilters(params);
     const terms = filterTerms({ filters, projectIds: ["p1"] });
-    const back = filtersOf(terms, filters.text);
+    const back = filtersOf(terms, filters);
     expect(back.projectIds).toEqual(["p1"]);
     expect(filterParams(back.filters)).toEqual(filterParams(filters));
   });
@@ -192,7 +209,7 @@ describe("terms", () => {
 
 describe("mistakeFix", () => {
   const fix = (token: string) => {
-    const [mistake] = splitText(token, names).mistakes;
+    const [mistake] = readMistakes(token, names);
     const term = mistakeFix(mistake!, names);
     return term && termText(term, names);
   };
@@ -204,12 +221,18 @@ describe("mistakeFix", () => {
   });
 
   it("is the filter itself once the board knows its values", () => {
-    expect(splitText("label:bug", names).mistakes[0]!.wrong).toBeNull();
+    expect(readMistakes("label:bug", names)[0]!.wrong).toBeNull();
     expect(fix("label:bug")).toBe("label:bug");
   });
 
   it("has the last of two where there can be one", () => {
     expect(fix("epic:#41,#E7")).toBe("epic:#E7");
+  });
+
+  it("writes yes-or-no filters apart", () => {
+    expect(fix("is:blocked,priorty")).toBe("is:blocked is:priority");
+    const [mistake] = readMistakes("is:blocked,priority", names);
+    expect(write(addTerm([], mistakeFix(mistake!, names)!))).toBe("is:blocked is:priority");
   });
 
   it("offers nothing when one of the values is near nothing, or can't be left out", () => {
@@ -224,7 +247,37 @@ describe("filterCount", () => {
     expect(filterCount(readFilters({}))).toBe(0);
     expect(filterCount(readFilters({ project: "p" }))).toBe(0);
     expect(filterCount(readFilters({ status: "review,done", labels: "a,b", attention: true, not: "label:c" }))).toBe(4);
-    expect(filterCount(readFilters({ q: "rate limit status:reviw" }))).toBe(2);
+    expect(filterCount(readFilters({ q: "rate limit", mistakes: "status:reviw" }))).toBe(2);
+    expect(filterCount(readFilters({ q: "label:bug" }))).toBe(1);
+  });
+});
+
+describe("withKey", () => {
+  it("changes the key and nothing else", () => {
+    expect(withKey("-lable:docs", "label")).toBe("-label:docs");
+    expect(withKey('Lable:docs,"in the web:shop"', "label")).toBe('label:docs,"in the web:shop"');
+    expect(withKey("lable:", "label")).toBe("label:");
+  });
+});
+
+describe("waysOut", () => {
+  /** Every filter and the words hide one task of three each. */
+  const count = (terms: ReadonlyArray<FilterTerm>, text: string) => 3 - terms.length - (text ? 1 : 0);
+
+  it("has what a reset brings back when there is one filter or only words", () => {
+    expect(waysOut([], "rate", count)).toEqual({ one: [], reset: 3 });
+    expect(waysOut(typed("label:bug"), "", count)).toEqual({ one: [], reset: 3 });
+  });
+
+  it("has each of several that brings something back alone", () => {
+    const terms = typed("label:bug status:done");
+    expect(waysOut(terms, "", count).one).toEqual([
+      { term: terms[0], count: 2 },
+      { term: terms[1], count: 2 },
+    ]);
+    expect(waysOut(terms, "rate", count).one.map((way) => way.term)).toEqual([...terms, null]);
+    const onlyWords = waysOut(terms, "rate", (_, text) => (text ? 0 : 5));
+    expect(onlyWords).toEqual({ one: [{ term: null, count: 5 }], reset: 0 });
   });
 });
 

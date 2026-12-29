@@ -40,7 +40,7 @@ export function FilterSuggestions({
       ) : note ? (
         <FilterNote
           actions={
-            note.use ? <NoteAction onClick={() => field.typeInstead(`${note.use}:`)}>Use {note.use}:</NoteAction> : null
+            note.use ? <NoteAction onClick={() => field.typeInstead(note.use!)}>Use {note.use}</NoteAction> : null
           }
         >
           <b>{note.key}:</b> isn’t a filter, so it is searched for as words.

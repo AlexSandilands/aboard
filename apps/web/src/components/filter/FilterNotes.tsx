@@ -51,6 +51,12 @@ const NOUNS: Partial<Record<FilterKey, string>> = {
 export function WhyNot({ filter: { key, not }, wrong }: { filter: Pick<Mistake, "key" | "not">; wrong: WrongValue }) {
   const { value, why } = wrong;
   if (why === "one-value") return <>Only one {isDateKey(key) ? "time" : NOUNS[key]} can be chosen.</>;
+  if (why === "apart")
+    return (
+      <>
+        Each <b>{key}:</b> goes on its own: a task must pass them all.
+      </>
+    );
   if (why === "no-minus")
     return (
       <>

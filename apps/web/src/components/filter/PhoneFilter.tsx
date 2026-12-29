@@ -10,7 +10,7 @@ import { useFilterPanel } from "~/state/ui";
 import { useSavedViews } from "~/state/views";
 import { MistakeChip, TermChip } from "./FilterChips";
 import { FilterInput, useSuggesting } from "./FilterInput";
-import { filterCount, splitText, termId } from "./filterTerms.logic";
+import { filterCount, termId } from "./filterTerms.logic";
 import { useFilterField, type FilterField } from "./useFilterField";
 import { useFilterPanels } from "./useFilterPanels";
 
@@ -110,9 +110,8 @@ const CHIP = "inline-flex h-8 max-w-56 shrink-0 items-center rounded-md border b
  * epic has a heading of its own in the list.
  */
 function ActiveFilters({ field, inList, onEdit }: { field: FilterField; inList: boolean; onEdit: () => void }) {
-  const { text } = useBoardFilters();
+  const { text: words } = useBoardFilters();
   const view = activeView(useSavedViews(), useBoardFilterParams());
-  const { words } = splitText(text, field.names);
   const terms = field.terms.filter(({ key, not }) => not || (key !== "project" && !(inList && key === "epic")));
   if (terms.length + field.mistakes.length === 0 && !words) return null;
   const edit = (token: Parameters<FilterField["edit"]>[0]) => {

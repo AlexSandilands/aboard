@@ -112,6 +112,7 @@ import { DependencyLines } from "./DependencyLines";
 import { advanceReveal, revealHiddenMessage, revealProgressFor, type RevealProgress } from "./reveal.logic";
 import { revealCard } from "./revealCard";
 import { DescriptionsContext } from "~/components/filter/DescriptionExcerpt";
+import { DescriptionSearchContext, useAskDescriptions } from "~/components/filter/useDescriptionSearch";
 import { LookingInDescriptions, MistakesStrip, NoMatches } from "~/components/filter/FilterResults";
 import { isAppModalPath } from "~/components/layout/appModal.logic";
 import { TaskCardOverlay } from "./TaskCard";
@@ -226,25 +227,29 @@ export function Board() {
 
   const scopedIds = useMemo(() => scopedProjects.map((p) => p.id), [scopedProjects]);
 
+  const descriptions = useAskDescriptions();
+
   return (
-    <div className="group/page relative flex min-h-0 min-w-0 flex-1 flex-col">
-      {isMobile ? <PhoneHeader scopedProjects={scopedProjects} inList={view === "list"} /> : <BoardHeader />}
-      <MistakesStrip />
-      {boardQuery.data ? (
-        view === "list" ? (
-          <LazyListView board={boardQuery.data} projectFilter={scopedIds} />
+    <DescriptionSearchContext value={descriptions}>
+      <div className="group/page relative flex min-h-0 min-w-0 flex-1 flex-col">
+        {isMobile ? <PhoneHeader scopedProjects={scopedProjects} inList={view === "list"} /> : <BoardHeader />}
+        <MistakesStrip />
+        {boardQuery.data ? (
+          view === "list" ? (
+            <LazyListView board={boardQuery.data} projectFilter={scopedIds} />
+          ) : (
+            <BoardContent board={boardQuery.data} projectFilter={scopedIds} />
+          )
+        ) : boardQuery.isError ? (
+          <BoardLoadError message={boardQuery.error.message} onRetry={() => void boardQuery.refetch()} />
+        ) : view === "list" ? (
+          <ListSkeleton />
         ) : (
-          <BoardContent board={boardQuery.data} projectFilter={scopedIds} />
-        )
-      ) : boardQuery.isError ? (
-        <BoardLoadError message={boardQuery.error.message} onRetry={() => void boardQuery.refetch()} />
-      ) : view === "list" ? (
-        <ListSkeleton />
-      ) : (
-        <BoardSkeleton />
-      )}
-      <LookingInDescriptions />
-    </div>
+          <BoardSkeleton />
+        )}
+        <LookingInDescriptions />
+      </div>
+    </DescriptionSearchContext>
   );
 }
 

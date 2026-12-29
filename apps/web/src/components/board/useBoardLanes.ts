@@ -1,6 +1,7 @@
 import type { BoardSnapshot, TaskSummary } from "@repo/contracts";
 import { useMemo, useState } from "react";
-import { useDescriptionSearch, type DescriptionSearch } from "~/components/filter/useDescriptionSearch";
+import type { DescriptionSearch } from "~/components/filter/descriptionSearch.logic";
+import { useDescriptionSearch } from "~/components/filter/useDescriptionSearch";
 import { useNow } from "~/hooks/useNow";
 import { useArchivedTasks } from "~/state/queries";
 import { useBoardView } from "~/state/ui";

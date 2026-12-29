@@ -3,7 +3,7 @@ import { pagePath } from "~/lib/boardAddress";
 import { useMatch, useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useMemo } from "react";
 import { boardSearchAt } from "~/components/layout/appModal.logic";
-import { filtersOf, filterTerms, type FilterTerm } from "~/components/filter/filterTerms.logic";
+import { filtersOf, filterTerms, type FilterTerm, type TypedText } from "~/components/filter/filterTerms.logic";
 import type { BoardSearch } from "~/router";
 import { noteTaskOpened, noteWindowSource } from "~/lib/windowZoom";
 import { isMobileNow, useIsMobile } from "~/hooks/useMediaQuery";
@@ -159,7 +159,7 @@ export function useBoardFilters(): FilterState {
   return useMemo(() => readFilters(params), [params]);
 }
 
-/** Changes the filters as the typed ones they are in the filter field, the project scope among them, and the text. */
+/** Changes the filters as the typed ones they are in the filter field, the project scope among them, and what is typed. */
 export function useChangeFilterTerms() {
   const navigate = useNavigate();
   const order = useProjectIds();
@@ -167,8 +167,8 @@ export function useChangeFilterTerms() {
     (
       {
         update,
-        text,
-      }: { update?: ((terms: ReadonlyArray<FilterTerm>) => ReadonlyArray<FilterTerm>) | undefined; text: string },
+        typed,
+      }: { update?: ((terms: ReadonlyArray<FilterTerm>) => ReadonlyArray<FilterTerm>) | undefined; typed: TypedText },
       options?: { replace?: boolean },
     ) =>
       navigate({
@@ -177,9 +177,9 @@ export function useChangeFilterTerms() {
         search: (prev) => {
           const base = boardSearchFrom(prev);
           const filters = readFilters(base);
-          if (!update) return { ...base, ...filterParams({ ...filters, text }, base.project) };
+          if (!update) return { ...base, ...filterParams({ ...filters, ...typed }, base.project) };
           const terms = filterTerms({ filters, projectIds: parseProjectScope(base.project, order) });
-          const next = filtersOf(update(terms), text);
+          const next = filtersOf(update(terms), typed);
           const project = order ? formatProjectScope(next.projectIds, order) : next.projectIds.join(",");
           return { ...base, ...filterParams(next.filters, project) };
         },

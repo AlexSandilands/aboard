@@ -44,6 +44,7 @@ describe("readFilters / filterParams", () => {
       tier: "light,none",
       sail: "on,default",
       q: "login",
+      mistakes: "status:reviw",
       not: "is:blocked,status:done,label:docs",
       updated: "<7d",
       created: ">4w",
@@ -102,6 +103,11 @@ describe("sameFilters / normalizeParams", () => {
     expect(sameFilters({ status: "review" }, { status: "planned" })).toBe(false);
     expect(sameFilters({ project: "p" }, {})).toBe(false);
     expect(sameFilters({ attention: true }, { attention: true, q: " " })).toBe(true);
+  });
+
+  it("takes a search as the same however what looks like a filter is written", () => {
+    expect(sameFilters({ q: "label:bug" }, { q: '"label:bug"' })).toBe(true);
+    expect(sameFilters({ q: "label:bug" }, { mistakes: "label:bug" })).toBe(false);
   });
 
   it("compares the project ids as a set, written in any order", () => {

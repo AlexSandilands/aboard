@@ -1,4 +1,4 @@
-import { searchWords } from "@repo/contracts";
+import { readFilterToken, searchWords } from "@repo/contracts";
 import { FunnelIcon, SearchIcon } from "lucide-react";
 import { useBoardFilters } from "~/components/board/boardNavigation";
 import { Button } from "~/components/ui/button";
@@ -6,7 +6,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Spinner } from "~/components/ui/spinner";
 import { useFilterPanel } from "~/state/ui";
 import { FilterNote, MistakeNotes } from "./FilterNotes";
-import { joinText, splitText, termId, termText } from "./filterTerms.logic";
+import { termId, termText, waysOut } from "./filterTerms.logic";
 import { useDescriptionSearch } from "./useDescriptionSearch";
 import { useFilterField } from "./useFilterField";
 import { useCountTasks } from "./useMatchCount";
@@ -38,13 +38,6 @@ export function LookingInDescriptions() {
   );
 }
 
-interface WayOut {
-  id: string;
-  text: string;
-  count: number;
-  takeOff: () => void;
-}
-
 const tasksText = (count: number) => `${count} ${count === 1 ? "task" : "tasks"}`;
 
 /** What the board and the list say when nothing passes the filters: which one to take off, and what that brings back. */
@@ -53,27 +46,10 @@ export function NoMatches() {
   const field = useFilterField();
   const count = useCountTasks();
   const { looking } = useDescriptionSearch();
-  const { terms, names, mistakes, remove, type, reset } = field;
-  const { words } = splitText(filters.text, names);
-  const found: WayOut[] = terms.map((term) => ({
-    id: termId(term),
-    text: termText(term, names),
-    count: count(
-      terms.filter((other) => termId(other) !== termId(term)),
-      filters.text,
-    ),
-    takeOff: () => remove(term),
-  }));
-  if (words)
-    found.push({
-      id: "words",
-      text: `“${words}”`,
-      count: count(terms, joinText("", mistakes)),
-      takeOff: () => type(""),
-    });
-  // With one filter, taking it off is the same as Reset.
-  const ways = found.length > 1 ? found.filter((way) => way.count > 0) : [];
-  const unknown = searchWords(words).find((word) => /^-?[a-z]+:./.test(word));
+  const { terms, names, remove, type, reset } = field;
+  const words = filters.text;
+  const ways = waysOut(terms, words, count);
+  const unknown = searchWords(words).find((word) => /^-?[a-z]+:./.test(word) && !readFilterToken(word));
   if (looking)
     return (
       <p role="status" data-looking className="p-10 text-center text-sm text-muted-foreground max-md:text-base">
@@ -87,7 +63,7 @@ export function NoMatches() {
         <EmptyTitle className="[overflow-wrap:anywhere]">
           {words && terms.length === 0 ? `No tasks match “${words}”` : "No tasks match the filters"}
         </EmptyTitle>
-        {ways.length > 0 ? (
+        {ways.one.length > 0 ? (
           <EmptyDescription>Take one off:</EmptyDescription>
         ) : words && terms.length === 0 ? (
           <EmptyDescription>
@@ -101,20 +77,28 @@ export function NoMatches() {
             <b>{unknown.slice(0, unknown.indexOf(":") + 1)}</b> isn’t a filter, so it was searched for as words.
           </FilterNote>
         ) : null}
-        {ways.length > 0 ? (
+        {ways.one.length > 0 ? (
           <div className="flex w-full flex-col gap-1.5">
-            {ways.map((way) => (
-              <Button key={way.id} variant="outline" onClick={way.takeOff} className="w-full justify-between gap-4">
-                <span className="min-w-0 truncate">{way.text}</span>
+            {ways.one.map(({ term, count: back }) => (
+              <Button
+                key={term ? termId(term) : "words"}
+                variant="outline"
+                onClick={() => (term ? remove(term) : type(""))}
+                className="w-full justify-between gap-4"
+              >
+                <span className="min-w-0 truncate">{term ? termText(term, names) : `“${words}”`}</span>
                 <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
-                  {tasksText(way.count)} without it
+                  {tasksText(back)} without it
                 </span>
               </Button>
             ))}
           </div>
         ) : null}
-        <Button variant={ways.length > 0 ? "ghost" : "outline"} size="sm" onClick={reset}>
+        <Button variant={ways.one.length > 0 ? "ghost" : "outline"} size="sm" onClick={reset}>
           Reset filters
+          {ways.reset > 0 ? (
+            <span className="text-xs font-normal text-muted-foreground tabular-nums">{tasksText(ways.reset)}</span>
+          ) : null}
         </Button>
       </EmptyContent>
     </Empty>

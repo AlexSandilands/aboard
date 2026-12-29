@@ -1,23 +1,29 @@
 import { searchWords } from "@repo/contracts";
+import { createContext, use, useMemo } from "react";
 import { useBoardFilters } from "~/components/board/boardNavigation";
 import { useDebouncedValue } from "~/hooks/useDebouncedValue";
 import { useDescriptionHits } from "~/state/queries";
-import { LOOK_AFTER_MS, searchedInDescriptions } from "./descriptionSearch.logic";
+import {
+  descriptionSearch,
+  LOOK_AFTER_MS,
+  searchedInDescriptions,
+  type DescriptionSearch,
+} from "./descriptionSearch.logic";
 
-/** What the board's search finds by description so far, by task id with the text around it. */
-export interface DescriptionSearch {
-  found: ReadonlyMap<string, string> | undefined;
-  /** The server is still being asked, so there may be more. */
-  looking: boolean;
-}
+/** Given by the page to all that is on it. */
+export const DescriptionSearchContext = createContext<DescriptionSearch>({ found: undefined, looking: false });
 
-/** Asks the server once the typing pauses. Every caller on the page shares one question. */
-export function useDescriptionSearch(): DescriptionSearch {
+/** What the board's search finds by description, from the one `useAskDescriptions` of the page. */
+export const useDescriptionSearch = (): DescriptionSearch => use(DescriptionSearchContext);
+
+/**
+ * Asks the server once the typing pauses. Only the page itself does, and shares the answer: what comes and goes on it
+ * would start with a pause of its own and ask at once, with every letter.
+ */
+export function useAskDescriptions(): DescriptionSearch {
   const { text, archived } = useBoardFilters();
   const words = searchedInDescriptions(searchWords(text));
   const asked = useDebouncedValue(words, LOOK_AFTER_MS);
   const { data, isPending } = useDescriptionHits(asked, archived);
-  if (words === "") return { found: undefined, looking: false };
-  if (words !== asked) return { found: undefined, looking: true };
-  return { found: data, looking: isPending && data === undefined };
+  return useMemo(() => descriptionSearch(words, asked, data, isPending), [words, asked, data, isPending]);
 }
