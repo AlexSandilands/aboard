@@ -25,9 +25,9 @@ The list has a page for each status: swipe, or tap a name at the top. **⋯** on
 needs you, its card says why, and has a button if there is something to do right there: **Approve**, **Answer** or
 **See the pull request**. Tap a card to open the task on the whole screen; Back brings you back to where you were.
 
-Tap the project's name in the top bar to see another project, or all of them. **Compact rows**, under the filter button,
-swaps the cards for shorter rows. The magnifying glass searches: **Done** closes the field and keeps the search as a chip under the
-top bar, where × ends it. New task, Pause Sail and the command palette are in the sidebar.
+Tap the project's name in the top bar to see another project, or all of them. The funnel [searches and filters](#filters-and-saved-views): what
+is on stays in a row under the top bar, where a tap changes it and × takes it off. **Compact rows**, among the filters, swaps the cards for
+shorter rows. New task, Pause Sail and the command palette are in the sidebar.
 
 ## The General project
 
@@ -252,7 +252,7 @@ needs you), takes at most a share of the window and scrolls inside itself past t
 the board out of view; scroll back to the top and it returns to normal. Choose how much of the window it may take
 (Small 20%, Medium 30%, Large 45%) under **Pinned lane height** in Settings → General.
 
-To see only what is in progress, tick **In progress, all projects** in the filter menu.
+To see only what is in progress, tick **In progress, all projects** under **Show** in the [filters](#filters-and-saved-views).
 
 ## Manual tasks
 
@@ -323,12 +323,35 @@ again to see all of them.
 
 ## Filters and saved views
 
-The filter button in the board's top bar narrows the board by status, model tier, Sail flag, epic and labels
-(each "any of" what you pick), and by switches for needs attention, has a PR, blocked, priority and archived. The
-search box in the sidebar filters by title, `#number`, ticket key or label. While anything is filtered, a pill beside the
-title says so, and its ✕ clears every filter.
+The funnel in the board's top bar, or `/`, opens a field that searches and filters the board and the list. Pick from the
+panel under it, or type.
 
-To show only some of your projects, open the project menu beside the sidebar's search box and tick the ones you want;
+- **Words** find tasks by title, `#number`, ticket key, label or description. A task needs all of them; put quotes round
+  words that belong together. When it is the description that matched, the card shows that part of it.
+- **Filters** in the panel are by kind: what to show (needs attention, blocked, priority, archived and more), status, labels, epic, model
+  tier, Sail flag, dates and project. Several of one kind mean "any of"; different kinds must all fit. Under **Labels**, **Without** leaves out the
+  tasks with a label.
+- **Typed filters** do the same: each becomes a chip once it is finished. The field suggests as you type.
+
+| Type | To see |
+| ---- | ------ |
+| `label:bug,ui` | Tasks with either label |
+| `-label:docs` | Tasks without it. A minus works on every filter but `is:active` and `is:archived` |
+| `status:review` | `backlog`, `planned`, `in-progress`, `review` or `done` |
+| `is:blocked` | Also `attention`, `approval`, `priority`, `manual`, `active` (in progress, in every project) and `archived` |
+| `has:pr` | Also `plan` |
+| `updated:<7d` | Changed in the last 7 days; `>30d` for longer ago. Hours are `h`, weeks `w`. Also `created:` |
+| `due:<7d` | Due in the next 7 days, or `due:overdue` |
+| `epic:#41` | One epic's tasks |
+| `project:web-shop` | One project's tasks |
+| `tier:deep`, `sail:on` | The suggested model tier, the Sail flag |
+
+Click a chip to change it as text. A filter with a mistake in it turns amber, filters nothing, and offers the nearest one there
+is. When nothing matches, the board says which filter to take off and how many tasks that brings back.
+
+Close the field with `Esc` or a click elsewhere. The funnel then shows how many filters are on, and its × takes them all off.
+
+To show only some of your projects, open the project menu beside **Projects** in the sidebar and tick the ones you want;
 the menu stays open while you tick, and **All projects** shows every project again. The sidebar's Projects list shows just the ticked ones. Drag
 a project up or down in the menu to change the order of the lanes, as in the sidebar's Projects list (not while you
 are searching in it). The stats page has the same choice and starts from the projects you have ticked.
@@ -336,9 +359,9 @@ are searching in it). The stats page has the same choice and starts from the pro
 Every filter is part of the page's address, so you can bookmark or share a filtered board, and the browser's Back
 button undoes a filter.
 
-To keep a set of filters, choose **Save view…** in the filter menu (or the command palette) and name it. Saved views
+To keep a search or a set of filters, choose **Save view…** in the panel (or the command palette) and name it. Saved views
 list under **Views** in the sidebar: click one to apply it, hover to rename or delete it. The command palette and the
-filter menu switch views too. Views are saved on the server, so they follow you to another browser, and they are
+filter panel switch views too. Views are saved on the server, so they follow you to another browser, and they are
 included in backups.
 
 ## Handing a task to an agent
@@ -504,6 +527,7 @@ Manual, with the card where you dropped it.
 | ------------ | -------------------- |
 | `Ctrl/Cmd K` | Command palette      |
 | `Ctrl/Cmd ,` | [Settings](settings.md) |
+| `/`          | Search and filter the tasks |
 | `N`          | New task             |
 | `J`          | Jump to the open task on the board or in the list |
 | `Esc`        | Leave the task window (back to the panel or the board), close the task panel, or close Settings or Stats |

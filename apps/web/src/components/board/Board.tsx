@@ -222,7 +222,7 @@ export function Board() {
   const scopedIds = useMemo(() => scopedProjects.map((p) => p.id), [scopedProjects]);
 
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="group/page relative flex min-h-0 min-w-0 flex-1 flex-col">
       {isMobile ? <PhoneHeader scopedProjects={scopedProjects} inList={view === "list"} /> : <BoardHeader />}
       <MistakesStrip />
       {boardQuery.data ? (
@@ -720,7 +720,11 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
         <div
           ref={scrollRef}
           data-board-scroll
-          className="min-h-0 flex-1 overflow-auto bg-background surface-grain bg-local"
+          className={cn(
+            "min-h-0 flex-1 overflow-auto bg-background surface-grain bg-local",
+            // Measures what is in sight, for what says so when nothing matches.
+            lanes.length === 0 && "@container",
+          )}
         >
           <div ref={setContent} className="relative w-full min-w-min pb-10">
             {/* Its height (h-9 and the border) is also the pinned priority lane's sticky `top` in PriorityLane. */}
@@ -836,7 +840,7 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
             </DndContext>
             {lanes.length === 0 ? (
               // As wide as what is in sight: the columns may be wider.
-              <div className="sticky start-0 w-[min(100%,100cqw)]">
+              <div className="sticky start-0 w-[100cqw]">
                 <NoMatches />
               </div>
             ) : null}

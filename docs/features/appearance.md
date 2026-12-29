@@ -134,9 +134,9 @@ sun setting through a crimson glow, Tide's dusk harbour), a step deeper in dark 
 sidebar divider and finer grain tile went with its card.
 
 The sidebar banners themselves are in `components/stage/` (`STAGE_BANNERS`). `SidebarStageBackdrop` draws one behind
-the brand row and the search field, 44 px taller than the top bar (96 px in a browser, 84 px under the desktop title
-bar), and the `sidebar-stage-backdrop` utility fades it into the sidebar by the bottom of the search field, sooner in
-a light theme so the search text stays readable. **Firefly** (`FireflyArt.tsx`) is the board's own: a cartoon firefly
+the brand row and the first heading under it, 44 px taller than the top bar (96 px in a browser, 84 px under the desktop title
+bar), and the `sidebar-stage-backdrop` utility fades it into the sidebar by the bottom of that heading, sooner in
+a light theme so its text stays readable. **Firefly** (`FireflyArt.tsx`) is the board's own: a cartoon firefly
 with a glowing tail crossing a navy starry sky, its dotted flight loop behind it. It is still art with fixed colours
 (it doesn't follow the theme), the bug ends by x 208 so it stays whole at the narrowest sidebar, and the stars are a
 300-unit tile so a wider sidebar shows more sky. It is in the daily rotation.

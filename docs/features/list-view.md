@@ -30,7 +30,8 @@ each other in lane order. With more than one project in the list, each row shows
 A search also lists what it finds outside the chosen projects, under **In other projects**, with the other filters
 applied; a status's tab lists only those with that status (`othersUnder`). Titles mark what matched. A status with nothing
 says so, and on a computer it leads to the other statuses' matches, other projects' included; only when no status has any are the
-search and the filters blamed (`emptyBecause`).
+search and the filters blamed (`emptyBecause`), with [what to take off](saved-views.md#nothing-found). A task found by its description
+shows that part of it beside its title.
 
 ### On a computer
 
@@ -89,7 +90,7 @@ The tab changes once a page is more than half in view, and the swipe is over whe
 Safari versions have no `scrollend`. Each page keeps its own scroll position. While something is searched for there is one
 list of results instead, with each task's status.
 
-Tasks are cards, or two-line rows with **Compact rows** in the filter menu. **⋯** moves the task; what doesn't fit beside it on
+Tasks are cards, or two-line rows with **Compact rows** among the filters. **⋯** moves the task; what doesn't fit beside it on
 a card's first line goes on a line below. A card has a button only
 when the app can do something about what the task needs (`needAction`):
 
@@ -99,11 +100,10 @@ when the app can do something about what the task needs (`needAction`):
 | An answer (a waiting session, a request, a blocked step) | Answer     | Opens the task                       |
 | Work on its PR (checks, changes, a conflict)   | See the pull request | Opens it on the Git host             |
 
-`PhoneHeader` is the top bar over both views: the project button (one project, all, or another board), the view, notifications,
-the filter menu and a search that filters in place. The search field takes the bar's place while it is used. **Done** and Enter
-close it and keep the search, which then shows as a chip under the bar (`ActiveSearch`: a tap opens the field again, × ends the
-search), so the project, the view and the filters can be changed while searching. Escape ends the search. One that comes
-from a link or a saved view starts as the chip.
+`PhoneHeader` is the top bar over both views: the project button (one project, all, or another board), the view, notifications
+and the [filters](saved-views.md#the-filter-field), which open over the whole screen. What is on, the search included, is a row of
+chips under the bar: a tap changes one, × takes it off. The project isn't among them, as the bar names it, nor the epic, which
+has a heading in the list.
 
 [New task](board-layout.md#new-task), Pause Sail, the command palette and the [setup guide's button](setup-guide.md#what-reminds-of-it) are in the
 sidebar there (`SidebarPhoneActions`). A machine that Pause Sail
@@ -128,7 +128,7 @@ scroll to, and a second click shows all of them again.
 The table is a grid of `div`s with table roles. A heading that sorts is a button in its `columnheader`, which has `aria-sort`. The title is a button: Enter opens the task, Ctrl/⌘+Enter picks it, Delete offers
 to delete it (also while another task is open), and ↑ and ↓ go to the title above or below. The tabs take the arrow keys, Home and End. When a task leaves its section, `useKeepFocus`
 gives the focus that was in its row to the row that took its place, instead of letting it fall to the top of the page. A
-button that goes as it is pressed, such as **Clear the filters**, gives it to the open tab. It forgets the place once the focus goes elsewhere, except into a menu or window, which gives it back. On
+button that goes as it is pressed, such as **Reset filters**, gives it to the open tab. It forgets the place once the focus goes elsewhere, except into a menu or window, which gives it back. On
 a phone the pages beside the open one are `inert`.
 
 ### Speed
@@ -165,5 +165,5 @@ All under `apps/web/src/components/`.
 | `list/MoveMenu.tsx`, `announceMoved.ts`, `StatusMark.tsx`   | Moving a task, and the status marks                                     |
 | `list/useTaskPress.ts`, `useListReveal.ts`, `useKeepFocus.ts` | Opening and picking, revealing, keeping the keyboard's place          |
 | `board/useBoardLanes.ts`, `useCardContext.ts`               | What both views get: the lanes and what a card can do                   |
-| `board/PhoneHeader.tsx`, `sidebar/SidebarPhoneActions.tsx`  | The top bar on a phone, and what moved to the sidebar                   |
+| `board/PhoneHeader.tsx`, `filter/PhoneFilter.tsx`, `sidebar/SidebarPhoneActions.tsx` | The top bar on a phone, and what moved to the sidebar                   |
 | `board/Elapsed.tsx`, `../hooks/useClock.ts`, `clock.logic.ts` | Times that stay up to date (tested)                                   |

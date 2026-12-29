@@ -8,10 +8,9 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useFilterPanel } from "~/state/ui";
 import { FilterInput, useSuggesting } from "./FilterInput";
-import { FilterPanel } from "./FilterPanel";
-import { FilterSuggestions } from "./FilterSuggestions";
 import { filterCount, splitText, termText } from "./filterTerms.logic";
 import { useFilterField, type FilterField } from "./useFilterField";
+import { preloadFilterPanels, useFilterPanels } from "./useFilterPanels";
 
 const OPEN_MS = 240;
 const CLOSE_MS = 180;
@@ -31,17 +30,35 @@ export function FilterControl() {
   const [shown, setShown] = useState(open);
   if (open && !shown) setShown(true);
 
+  // The focus that comes back with it isn't a question about what the button does.
+  const [quiet, setQuiet] = useState(false);
+  // Once it is closed: until then the button is inert, and can't take the focus.
+  const refocus = useRef(false);
+  useLayoutEffect(() => {
+    if (open || !refocus.current) return;
+    refocus.current = false;
+    button.current?.focus({ preventScroll: true });
+  }, [open]);
+
   // Left open it would be so again as the board comes back.
   useEffect(() => () => setOpen(false), [setOpen]);
 
-  const close = ({ refocus }: { refocus: boolean }) => {
+  const close = (how: { refocus: boolean }) => {
+    refocus.current = how.refocus;
+    setQuiet(how.refocus);
     field.finish();
     setOpen(false);
-    if (refocus) button.current?.focus({ preventScroll: true });
   };
   return (
     <div className="flex min-w-fit flex-1 items-center justify-end self-stretch @min-[56rem]/topbar:relative">
-      <ClosedFilter ref={button} field={field} open={open} onOpen={() => setOpen(true)} />
+      <ClosedFilter
+        ref={button}
+        field={field}
+        open={open}
+        quiet={quiet}
+        onLeft={() => setQuiet(false)}
+        onOpen={() => setOpen(true)}
+      />
       {shown ? (
         <OpenFilter field={field} open={open} button={button} onClose={close} onGone={() => setShown(false)} />
       ) : null}
@@ -54,11 +71,16 @@ function ClosedFilter({
   ref,
   field,
   open,
+  quiet,
+  onLeft,
   onOpen,
 }: {
   ref: RefObject<HTMLButtonElement | null>;
   field: FilterField;
   open: boolean;
+  /** Keeps the tooltip away until the focus or the pointer has left. */
+  quiet: boolean;
+  onLeft: () => void;
   onOpen: () => void;
 }) {
   const filters = useBoardFilters();
@@ -80,7 +102,7 @@ function ClosedFilter({
         count > 0 && "h-7 border border-primary/30 bg-primary/8 pe-0.5",
       )}
     >
-      <Tooltip>
+      <Tooltip disabled={quiet}>
         <TooltipTrigger
           render={
             <Button
@@ -90,6 +112,9 @@ function ClosedFilter({
               aria-label={count > 0 ? `Filters: ${count} on` : "Filter tasks"}
               aria-expanded={open}
               onClick={onOpen}
+              onBlur={onLeft}
+              onPointerEnter={preloadFilterPanels}
+              onPointerLeave={onLeft}
               className={cn(count > 0 && "h-6.5 gap-1.5 px-1.5 text-foreground")}
             />
           }
@@ -127,7 +152,8 @@ function OpenFilter({
   const frame = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const suggesting = useSuggesting(field, () => onClose({ refocus: true }));
+  const { panels, instead } = useFilterPanels();
+  const suggesting = useSuggesting(panels, field, () => onClose({ refocus: true }));
   const gone = useEffectEvent(onGone);
   useLayoutEffect(() => {
     if (open) input.current?.focus({ preventScroll: true });
@@ -170,6 +196,7 @@ function OpenFilter({
     return () => document.removeEventListener("pointerdown", listener, { capture: true });
   }, [open]);
 
+  const focusInput = () => input.current?.focus({ preventScroll: true });
   const wrong = field.mistakes.length > 0;
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Escape and leaving it close it, wherever the focus is in it
@@ -184,12 +211,18 @@ function OpenFilter({
         event.stopPropagation();
         onClose({ refocus: true });
       }}
+      // A chip or a note that is taken off takes the focus with it.
+      onClick={() =>
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body) focusInput();
+        })
+      }
       onBlur={(event) => {
         // To another part of the page, not to another window.
         if (open && event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget))
           onClose({ refocus: false });
       }}
-      className="absolute start-(--workspace-gutter-start) end-(--workspace-gutter-end) top-[calc((var(--workspace-topbar-height)-2rem)/2)] z-10 [-webkit-app-region:no-drag] @min-[56rem]/topbar:inset-x-0"
+      className="absolute start-(--workspace-gutter-start) end-(--filter-field-end,var(--workspace-gutter-end)) top-[calc((var(--workspace-topbar-height)-2rem)/2)] z-10 [-webkit-app-region:no-drag] @min-[56rem]/topbar:inset-x-0"
     >
       <div
         ref={frame}
@@ -228,7 +261,7 @@ function OpenFilter({
           onKeyDown={(event) => {
             const { key, target } = event;
             if (key.length !== 1 || key === " " || event.ctrlKey || event.metaKey || event.altKey) return;
-            if (!(target instanceof HTMLInputElement)) input.current?.focus({ preventScroll: true });
+            if (!(target instanceof HTMLInputElement)) focusInput();
           }}
           className={cn(
             "dropdown-glass pointer-events-auto ms-auto flex w-full max-w-[38.75rem] min-w-[26rem] flex-col rounded-lg text-popover-foreground shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] transition-[opacity,translate] duration-150 motion-reduce:transition-none dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] starting:-translate-y-1.5 starting:opacity-0",
@@ -237,15 +270,17 @@ function OpenFilter({
             open ? "delay-75" : "-translate-y-1.5 opacity-0",
           )}
         >
-          {suggesting.on ? (
-            <FilterSuggestions
+          {!panels ? (
+            instead
+          ) : suggesting.on ? (
+            <panels.FilterSuggestions
               field={field}
               suggestions={suggesting.suggestions}
               marked={suggesting.marked}
               onChoose={suggesting.choose}
             />
           ) : (
-            <FilterPanel field={field} />
+            <panels.FilterPanel field={field} onNamed={focusInput} />
           )}
         </div>
       </div>

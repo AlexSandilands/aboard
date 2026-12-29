@@ -25,7 +25,7 @@ const STAGE_ART: Record<StageBannerId, ComponentType | null> = {
 
 /**
  * Header art for the sidebar. Static; no animation. Shows the user's banner unless one is passed.
- * It runs 44px past the top bar, to fade out behind the search field: the desktop app's bar is shorter.
+ * It runs 44px past the top bar, to fade out behind the first heading: the desktop app's bar is shorter.
  * Put `stage-ink` on the container and colour text with `--stage-ink` so it stays legible.
  */
 export function SidebarStageBackdrop({ banner }: { banner?: StageBannerId }) {

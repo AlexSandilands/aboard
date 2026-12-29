@@ -10,10 +10,9 @@ import { useFilterPanel } from "~/state/ui";
 import { useSavedViews } from "~/state/views";
 import { MistakeChip, TermChip } from "./FilterChips";
 import { FilterInput, useSuggesting } from "./FilterInput";
-import { PhoneFilterPanel } from "./FilterPanel";
-import { FilterSuggestions } from "./FilterSuggestions";
 import { filterCount, splitText, termId } from "./filterTerms.logic";
 import { useFilterField, type FilterField } from "./useFilterField";
+import { useFilterPanels } from "./useFilterPanels";
 
 /**
  * A phone's filters: the button in the top bar, which opens the field and the panel over the whole screen, and the
@@ -60,7 +59,8 @@ export function PhoneFilter({ inList, children }: { inList: boolean; children: (
 function FullScreen({ field, typing, onClose }: { field: FilterField; typing: boolean; onClose: () => void }) {
   const popup = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const suggesting = useSuggesting(field, onClose);
+  const { panels, instead } = useFilterPanels();
+  const suggesting = useSuggesting(panels, field, onClose, typing);
   return (
     <DialogPrimitive.Popup
       ref={popup}
@@ -85,15 +85,17 @@ function FullScreen({ field, typing, onClose }: { field: FilterField; typing: bo
           <XIcon />
         </Button>
       </div>
-      {suggesting.on ? (
-        <FilterSuggestions
+      {!panels ? (
+        instead
+      ) : suggesting.on ? (
+        <panels.FilterSuggestions
           field={field}
           suggestions={suggesting.suggestions}
           marked={suggesting.marked}
           onChoose={suggesting.choose}
         />
       ) : (
-        <PhoneFilterPanel field={field} onDone={onClose} />
+        <panels.PhoneFilterPanel field={field} onDone={onClose} />
       )}
     </DialogPrimitive.Popup>
   );

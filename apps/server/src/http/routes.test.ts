@@ -21,6 +21,19 @@ async function setup() {
 const errorCode = async (res: Response) => ((await res.json()) as ApiErrorBody).error.code;
 
 describe("REST", () => {
+  it("finds tasks by their description, which the board's page doesn't have", async () => {
+    const h = await setup();
+    const { id } = (await (
+      await h.request("/api/tasks", {
+        method: "POST",
+        json: { projectId: h.task.projectId, title: "Cart", description: "The drawer **re-renders** on every change." },
+      })
+    ).json()) as TaskDetail;
+    const hits = await h.request("/api/tasks/search?q=cart%20re-renders");
+    expect(await hits.json()).toEqual([{ id, excerpt: "The drawer re-renders on every change." }]);
+    expect((await h.request("/api/tasks/search")).status).toBe(400);
+  });
+
   it("creates with the header actor and fetches by #number", async () => {
     const h = await setup();
     expect(h.task.createdBy).toBe("codex");

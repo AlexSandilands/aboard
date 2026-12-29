@@ -85,8 +85,11 @@ function stepThroughRows(event: KeyboardEvent<HTMLElement>) {
   target.focus();
 }
 
-/** The panel under the field on a computer: the kinds of filter and the saved views, and beside them the choices. */
-export function FilterPanel({ field }: { field: FilterField }) {
+/**
+ * The panel under the field on a computer: the kinds of filter and the saved views, and beside them the choices.
+ * `onNamed` runs once the box a view is named in has gone, with the focus in it.
+ */
+export function FilterPanel({ field, onNamed }: { field: FilterField; onNamed: () => void }) {
   const category = useFilterPanel((s) => s.category);
   const setCategory = useFilterPanel((s) => s.setCategory);
   return (
@@ -114,7 +117,7 @@ export function FilterPanel({ field }: { field: FilterField }) {
           <Choices category={category} field={field} />
         </div>
       </div>
-      <PanelFooter field={field} />
+      <PanelFooter field={field} onNamed={onNamed} />
     </>
   );
 }
@@ -387,7 +390,7 @@ function CheckMark({ state }: { state: "wanted" | "excluded" | null }) {
 const tasksText = (count: number) => `${count} ${count === 1 ? "task" : "tasks"}`;
 
 /** How many tasks are left, and what to do with the filters. `onDone` is a phone's, whose panel covers the tasks. */
-function PanelFooter({ field, onDone }: { field: FilterField; onDone?: () => void }) {
+function PanelFooter({ field, onDone, onNamed }: { field: FilterField; onDone?: () => void; onNamed?: () => void }) {
   const [naming, setNaming] = useState(false);
   const filters = useBoardFilters();
   const params = useBoardFilterParams();
@@ -395,7 +398,15 @@ function PanelFooter({ field, onDone }: { field: FilterField; onDone?: () => voi
   const count = useCountTasks()();
   const saved = activeView(views, params) !== null;
   const off = filterCount(filters) === 0;
-  if (naming) return <SaveView onDone={() => setNaming(false)} />;
+  if (naming)
+    return (
+      <SaveView
+        onDone={() => {
+          setNaming(false);
+          onNamed?.();
+        }}
+      />
+    );
   const size = onDone ? "default" : "xs";
   return (
     <Foot>

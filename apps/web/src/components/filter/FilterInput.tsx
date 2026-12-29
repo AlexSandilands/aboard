@@ -1,11 +1,16 @@
 import { useState, type KeyboardEvent, type RefObject } from "react";
 import { cn } from "~/lib/utils";
 import { MistakeChip, TermChip } from "./FilterChips";
-import { optionId, SUGGESTIONS_ID } from "./FilterSuggestions";
-import { suggest, type Suggestion, type Suggestions } from "./filterSuggest.logic";
+import type { Suggestion, Suggestions } from "./filterSuggest.logic";
 import { lastWord, termId } from "./filterTerms.logic";
 import type { FilterField } from "./useFilterField";
 import { useCountedTasks } from "./useFilterNames";
+import type { FilterPanels } from "./useFilterPanels";
+
+export const SUGGESTIONS_ID = "filter-suggestions";
+export const optionId = (option: Suggestion) => `filter-option-${option.id}`;
+
+const NONE: Suggestions = { note: null, groups: [], more: 0, tip: null };
 
 /** The list under the field while a word is typed, and which of its options Enter takes. */
 export interface Suggesting {
@@ -16,27 +21,38 @@ export interface Suggesting {
   choose: (option: Suggestion) => void;
   /** Marks the option this many further down. */
   step: (by: number) => void;
-  /** Back to the first option: the word has changed. */
+  /** The word has changed: back to the first option. */
   restart: () => void;
 }
 
-export function useSuggesting(field: FilterField, onClose: () => void): Suggesting {
+/** Without `startsTyping` it opens on the panel, though words are searched for: the list comes once they are changed. */
+export function useSuggesting(
+  panels: FilterPanels | null,
+  field: FilterField,
+  onClose: () => void,
+  startsTyping = false,
+): Suggesting {
   const tasks = useCountedTasks();
   const [at, setAt] = useState(0);
-  const suggestions = suggest(field.draft, field.names, tasks);
+  const [typing, setTyping] = useState(startsTyping);
+  const suggestions = panels?.suggest(field.draft, field.names, tasks) ?? NONE;
   const options = suggestions.groups.flatMap((group) => group.options);
   return {
     suggestions,
-    on: lastWord(field.draft) !== "",
+    on: typing && lastWord(field.draft) !== "",
     marked: options[at] ?? null,
     choose: (option) => {
       setAt(0);
+      setTyping(option.kind === "key");
       if (option.kind === "term") field.pick(option.term);
       else if (option.kind === "key") field.typeInstead(option.text);
       else onClose();
     },
     step: (by) => setAt((now) => Math.min(Math.max(now + by, 0), options.length - 1)),
-    restart: () => setAt(0),
+    restart: () => {
+      setAt(0);
+      setTyping(true);
+    },
   };
 }
 

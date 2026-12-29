@@ -35,7 +35,8 @@ export const BoardHeader = memo(function BoardHeader() {
         "@container/topbar drag-region relative flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2 ps-(--workspace-gutter-start) pe-(--workspace-gutter-end)",
         // The filter panel hangs over the board's own sticky headings.
         filtering && "z-40",
-        atRightEdge && "wco:pe-(--workspace-native-controls-inset)",
+        atRightEdge &&
+          "wco:pe-(--workspace-native-controls-inset) wco:[--filter-field-end:var(--workspace-native-controls-inset)]",
       )}
     >
       {isMobile || !open ? (

@@ -4,13 +4,11 @@ import { LabelChip, useLabelColors } from "~/components/labels/LabelChip";
 import { StatusMark } from "~/components/list/StatusMark";
 import { TASK_STATUSES } from "@repo/contracts";
 import { cn } from "~/lib/utils";
+import { optionId, SUGGESTIONS_ID } from "./FilterInput";
 import { FilterNote, MistakeNotes, NoteAction } from "./FilterNotes";
 import type { Suggestion, Suggestions } from "./filterSuggest.logic";
 import { termText } from "./filterTerms.logic";
 import type { FilterField } from "./useFilterField";
-
-export const SUGGESTIONS_ID = "filter-suggestions";
-export const optionId = (option: Suggestion) => `filter-option-${option.id}`;
 
 /** What the word being typed could be, under the field. The keys that move through it are the input's. */
 export function FilterSuggestions({

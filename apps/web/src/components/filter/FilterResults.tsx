@@ -19,13 +19,16 @@ export function MistakesStrip() {
   return <MistakeNotes field={field} className="shrink-0 px-(--workspace-gutter-start) pb-2" />;
 }
 
-/** Over the tasks while the server still looks in descriptions. An answer that comes at once never shows it. */
+/**
+ * Over the tasks while the server still looks in descriptions. An answer that comes at once never shows it, and with no
+ * tasks `NoMatches` says it.
+ */
 export function LookingInDescriptions() {
   if (!useDescriptionSearch().looking) return null;
   return (
     <div
       role="status"
-      className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex animate-in justify-center fade-in fill-mode-backwards delay-300"
+      className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex group-has-[[data-looking]]/page:hidden animate-in justify-center fade-in fill-mode-backwards delay-300"
     >
       <span className="flex items-center gap-2 rounded-full border bg-popover px-3 py-1 text-xs text-muted-foreground shadow-md">
         <Spinner size="xs" />
@@ -73,7 +76,7 @@ export function NoMatches() {
   const unknown = searchWords(words).find((word) => /^-?[a-z]+:./.test(word));
   if (looking)
     return (
-      <p role="status" className="p-10 text-center text-sm text-muted-foreground max-md:text-base">
+      <p role="status" data-looking className="p-10 text-center text-sm text-muted-foreground max-md:text-base">
         Nothing in the titles. Looking in descriptions…
       </p>
     );
