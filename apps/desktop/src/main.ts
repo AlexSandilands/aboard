@@ -146,7 +146,7 @@ import {
   type ShellPage,
   waitsForServer,
 } from "./shellPage.logic.ts";
-import { spellCheckLanguages } from "./spellCheckLanguages.logic.ts";
+import { sameLanguages, spellCheckLanguages } from "./spellCheckLanguages.logic.ts";
 import { createThisComputer, type ThisComputerQuestion } from "./thisComputer.ts";
 import { syncTitleBar, titleBarOptions } from "./titleBar.ts";
 import { Updater } from "./updater.ts";
@@ -1788,13 +1788,18 @@ function openWindow(): void {
 function pickSpellCheckLanguages(): void {
   if (process.platform === "darwin") return;
   const { defaultSession } = session;
+  const current = defaultSession.getSpellCheckerLanguages();
+  const last = prefs.spellCheckLanguages;
   const languages = spellCheckLanguages({
-    current: defaultSession.getSpellCheckerLanguages(),
+    current,
+    last,
     locale: app.getLocale(),
     preferred: app.getPreferredSystemLanguages(),
     available: defaultSession.availableSpellCheckerLanguages,
   });
-  if (languages) defaultSession.setSpellCheckerLanguages(languages);
+  if (!languages) return;
+  if (!sameLanguages(languages, current)) defaultSession.setSpellCheckerLanguages(languages);
+  if (!last || !sameLanguages(languages, last)) savePrefs({ ...prefs, spellCheckLanguages: languages }, "dictionaries");
 }
 
 /** How often the list is read again while nothing else asks: a board made or renamed elsewhere shows up. */

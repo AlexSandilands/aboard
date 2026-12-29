@@ -215,7 +215,8 @@ elsewhere ([Where the server runs](#where-the-server-runs)).
   computer.
 - **Languages** come from the system's (`spellCheckLanguages.logic.ts`), each start, as Electron itself goes by the app's
   locale and may give American English. English of a region with no dictionary, such as New Zealand, is checked as British.
-  A list that isn't the one Electron starts with is left alone. A Mac picks its own.
+  Electron keeps the list in the profile, so the app notes in `prefs.json` what it left there: a list it didn't leave, and
+  that Electron doesn't start with, is left alone. A Mac picks its own.
 - Which fields are checked is the page's side ([style reference](../reference/style.md#5-key-class-strings-quick-copy)).
 - In the rich editor the menu's **Redo** is always grey, as the editor keeps its own history; Ctrl+Y works, and so does the
   menu's Undo.

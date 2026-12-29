@@ -5,21 +5,27 @@ const AMERICAN_ENGLISH = new Set(["us", "ph", "pr", "gu", "vi", "as", "mp", "um"
 
 const languageOf = (tag: string) => tag.split("-")[0]!;
 
+export const sameLanguages = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((language, i) => language === b[i]);
+
 /**
- * The dictionaries to check with, from the languages the system prefers; null leaves the ones in use alone. Those are
- * replaced only while they are the one Electron starts with, which it takes from the app's locale: any other list was
- * chosen, by the user or by an earlier start.
+ * The dictionaries to check with, from the languages the system prefers; null leaves the ones in use alone. Electron
+ * keeps the list in the profile, so it is the app's to change only while it is what the app left there (`last`) or the
+ * one Electron starts with, which it takes from the app's locale. Any other was set by someone else.
  */
 export function spellCheckLanguages(input: {
   current: readonly string[];
+  /** The list as the app last left it; null before it has picked one. */
+  last: readonly string[] | null;
   /** The app's locale (`app.getLocale()`). */
   locale: string;
   /** The system's languages, most wanted first (`app.getPreferredSystemLanguages()`). */
   preferred: readonly string[];
   available: readonly string[];
 }): string[] | null {
-  const { current, locale, available } = input;
-  if (current.length > 1 || (current[0] && current[0] !== FALLBACK && current[0] !== locale)) return null;
+  const { current, last, locale, available } = input;
+  const seeded = current.length === 0 || (current.length === 1 && [FALLBACK, locale].includes(current[0]!));
+  if (!seeded && !(last && sameLanguages(current, last))) return null;
 
   const find = (wanted: string) => available.find((language) => language.toLowerCase() === wanted);
   const tags = input.preferred.map((tag) => tag.split(/[.@]/)[0]!.replaceAll("_", "-").toLowerCase());
@@ -36,6 +42,6 @@ export function spellCheckLanguages(input: {
     match ??= find(language) ?? available.find((known) => known.toLowerCase().startsWith(`${language}-`));
     if (match) languages.add(match);
   }
-  const next = [...languages];
-  return next.length === 0 || (next.length === 1 && next[0] === current[0]) ? null : next;
+  // With a dictionary for none of them, whatever is in use stays.
+  return languages.size > 0 ? [...languages] : [...current];
 }

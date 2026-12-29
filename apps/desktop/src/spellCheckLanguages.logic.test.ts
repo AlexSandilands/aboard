@@ -3,8 +3,8 @@ import { spellCheckLanguages } from "./spellCheckLanguages.logic.ts";
 
 // Some of what Electron 45 lists.
 const available = ["de", "de-DE", "en", "en-AU", "en-CA", "en-GB", "en-US", "es", "es-419", "es-MX", "fr", "pt-BR"];
-const pick = (preferred: string[], current = ["en-US"], locale = "en-US") =>
-  spellCheckLanguages({ current, locale, preferred, available });
+const pick = (preferred: string[], current = ["en-US"], locale = "en-US", last: string[] | null = null) =>
+  spellCheckLanguages({ current, last, locale, preferred, available });
 
 describe("spellCheckLanguages", () => {
   it("checks New Zealand's English with the British dictionary", () => {
@@ -19,9 +19,9 @@ describe("spellCheckLanguages", () => {
   });
 
   it("keeps American English where it is written or no region is named", () => {
-    expect(pick(["en-US"])).toBeNull();
-    expect(pick(["en-PH"])).toBeNull();
-    expect(pick(["en"])).toBeNull();
+    expect(pick(["en-US"], ["en-GB"], "en-GB")).toEqual(["en-US"]);
+    expect(pick(["en-PH"], ["en-GB"], "en-GB")).toEqual(["en-US"]);
+    expect(pick(["en"], ["en-GB"], "en-GB")).toEqual(["en-US"]);
   });
 
   it("checks with every language the system prefers, in its order", () => {
@@ -30,16 +30,18 @@ describe("spellCheckLanguages", () => {
   });
 
   it("skips a language with no dictionary", () => {
-    expect(pick(["ja-JP"])).toBeNull();
+    expect(pick(["ja-JP"])).toEqual(["en-US"]);
     expect(pick(["ja-JP", "en-NZ"])).toEqual(["en-GB"]);
   });
 
-  it("leaves a list that was changed alone", () => {
+  it("leaves a list that something else changed alone", () => {
     expect(pick(["en-NZ"], ["fr"])).toBeNull();
     expect(pick(["en-NZ"], ["en-US", "de"])).toBeNull();
+    expect(pick(["en-NZ"], ["fr"], "en-US", ["en-GB"])).toBeNull();
   });
 
-  it("changes nothing when Electron already picked it", () => {
-    expect(pick(["en-NZ", "en"], ["en-GB"], "en-GB")).toBeNull();
+  it("follows the system when its languages change after the app picked", () => {
+    expect(pick(["de-DE"], ["en-GB"], "de", ["en-GB"])).toEqual(["de-DE"]);
+    expect(pick(["fr-FR"], ["de", "en-GB"], "fr", ["de", "en-GB"])).toEqual(["fr"]);
   });
 });

@@ -25,6 +25,8 @@ export interface DesktopPrefs {
    * builds record, so a cache from any other version is cleared before its old page can load (desktop.md).
    */
   cacheVersion: string | null;
+  /** The dictionaries the app last left spelling checked with, so a list set by anything else is told from its own. */
+  spellCheckLanguages: string[] | null;
   /**
    * Where the server runs, as the first run chose (docs/features/desktop.md#where-the-server-runs); null until it has, which shows
    * the first-run page. A choice this version doesn't offer, such as an older version's `board`, reads as none.
@@ -47,12 +49,15 @@ const DEFAULTS: DesktopPrefs = {
   lastSeenVersion: null,
   showReleaseNotes: true,
   cacheVersion: null,
+  spellCheckLanguages: null,
   setup: null,
   cortexUrl: null,
   shown: { board: null },
 };
 
 const version = (value: unknown): string | null => (typeof value === "string" && value.length <= 50 ? value : null);
+const languages = (value: unknown): string[] | null =>
+  Array.isArray(value) && value.every((item) => typeof item === "string") ? value : null;
 const FILE = "prefs.json";
 
 /** A Cortex address is kept only as `parseCortexAddress` gives it, so a hand-edited one can't point the app elsewhere. */
@@ -85,6 +90,7 @@ export function parsePrefs(value: unknown): DesktopPrefs {
     lastSeenVersion: version(raw.lastSeenVersion),
     showReleaseNotes: typeof raw.showReleaseNotes === "boolean" ? raw.showReleaseNotes : DEFAULTS.showReleaseNotes,
     cacheVersion: version(raw.cacheVersion),
+    spellCheckLanguages: languages(raw.spellCheckLanguages),
     setup,
     cortexUrl: cortexUrl(raw.cortexUrl),
     shown: shown(raw.shown),
