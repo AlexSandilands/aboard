@@ -1,4 +1,12 @@
-import type { Machine, SailActiveRun, TaskLink, TaskSummary } from "@repo/contracts";
+import {
+  hasSessionBeside,
+  type Machine,
+  type SailActiveRun,
+  type SessionLink,
+  type TaskLink,
+  type TaskSummary,
+  type ThreadLink,
+} from "@repo/contracts";
 
 /**
  * Whether the link is a thread or session with an agent at work in it. A thread that waits holds for its own subagents
@@ -14,7 +22,7 @@ function isWorkingLink(link: TaskLink): boolean {
 }
 
 /** A thread that waits for the user, unless it was put away. */
-const isAskingThread = (link: TaskLink): boolean =>
+const isAskingThread = (link: TaskLink): link is ThreadLink =>
   link.kind === "t3_thread" &&
   (link.snapshot?.status === "input" || link.snapshot?.status === "approval") &&
   !link.snapshot.settled &&
@@ -26,8 +34,9 @@ export type OfflineMachine = Pick<Machine, "id" | "instanceId">;
 /**
  * Whether an agent is working on the task, which makes its card glow: in any of its threads and sessions, not only the
  * one the card shows, or in a Sail run that has started. What a machine that is offline last said is out of date, so it
- * doesn't count. Nor does a session T3 Code runs while a thread asks the user something: the thread is in the middle of
- * a turn then, so its session still says "busy".
+ * doesn't count. Nor does the session of a thread that asks the user something: the thread is in the middle of a turn
+ * then, so its session still says "busy". Nothing says which session is whose, so each asking thread takes one it may
+ * be of (`hasSessionBeside`), and any session left over counts.
  */
 export function isAgentWorking(
   task: Pick<TaskSummary, "id" | "links"> & Partial<Pick<TaskSummary, "hold">>,
@@ -36,13 +45,12 @@ export function isAgentWorking(
 ): boolean {
   if (offlineMachines.some((machine) => machine.id === task.hold?.machineId)) return false;
   if (runs.some((run) => run.taskId === task.id && run.status === "running")) return true;
-  const asking = task.links.some(isAskingThread);
-  return task.links.some(
-    (link) =>
-      isWorkingLink(link) &&
-      !(asking && link.kind === "agent_session" && link.snapshot?.inApp) &&
-      !offlineMachines.some((machine) => isLinkOn(link, machine)),
+  const working = task.links.filter(
+    (link) => isWorkingLink(link) && !offlineMachines.some((machine) => isLinkOn(link, machine)),
   );
+  if (working.some((link) => link.kind === "t3_thread")) return true;
+  const sessions = working.filter((link): link is SessionLink => link.kind === "agent_session");
+  return hasSessionBeside(sessions, task.links.filter(isAskingThread));
 }
 
 /** Whether the thread or session runs on the machine. For an epic's, which no machine holds, that is all there is to go by. */

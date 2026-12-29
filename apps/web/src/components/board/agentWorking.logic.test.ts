@@ -1,4 +1,11 @@
-import type { AgentSessionStatus, SailActiveRun, T3ThreadSnapshot, TaskLink, TaskSummary } from "@repo/contracts";
+import type {
+  AgentHarness,
+  AgentSessionStatus,
+  SailActiveRun,
+  T3ThreadSnapshot,
+  TaskLink,
+  TaskSummary,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { isAgentWorking, type OfflineMachine } from "./agentWorking.logic";
 
@@ -12,12 +19,18 @@ const thread = (snapshot: Partial<T3ThreadSnapshot> | null, machine?: string): T
   snapshot: snapshot ? { title: "x", status: "done", ...snapshot } : null,
 });
 
-const session = (status: AgentSessionStatus | null, machine?: string, inApp = false): TaskLink => ({
+let sessions = 0;
+const session = (
+  status: AgentSessionStatus | null,
+  machine?: string,
+  inApp = false,
+  harness: AgentHarness = "claude-code",
+): TaskLink => ({
   ...base,
-  id: "session",
+  id: `session-${(sessions += 1)}`,
   kind: "agent_session",
   ref: {
-    harness: "claude-code",
+    harness,
     sessionId: "b76a4a91-3196-48df-a421-9a32d5ac9978",
     cwd: "/x",
     ...(machine ? { machine: { id: machine, name: machine } } : {}),
@@ -78,6 +91,29 @@ describe("isAgentWorking", () => {
       { status: "input", archived: true },
     ] as const)
       expect(working([thread(old), inT3])).toBe(true);
+  });
+
+  it("counts a session that can't be of the thread asking", () => {
+    const asking = thread({ status: "input", harness: "claude-code" }, "engine");
+    expect(working([asking, session("busy", "engine", true)])).toBe(false);
+    expect(working([asking, session("busy", "engine", true, "antigravity")])).toBe(true);
+    expect(working([asking, session("busy", "bridge", true)])).toBe(true);
+    expect(working([asking, session("busy", undefined, true)])).toBe(true);
+    // The thread's machine is away, the session's isn't.
+    const offline = [{ id: "e", instanceId: "engine" }];
+    expect(working([asking, session("busy", "bridge", true)], { offline })).toBe(true);
+    expect(working([asking, session("busy", "engine", true)], { offline })).toBe(false);
+  });
+
+  it("takes one session at most for each thread asking", () => {
+    const asking = thread({ status: "input", harness: "claude-code" });
+    const two = [session("busy", undefined, true), session("busy", undefined, true)];
+    expect(working([asking, ...two])).toBe(true);
+    expect(working([asking, { ...asking, id: "other" }, ...two])).toBe(false);
+    // One thread may be of any CLI, so it takes the session the other can't.
+    const any = { ...thread({ status: "approval" }), id: "any" };
+    const mixed = [session("busy", undefined, true), session("busy", undefined, true, "antigravity")];
+    expect(working([any, asking, ...mixed])).toBe(false);
   });
 
   it("counts a Sail run on this task once it has started", () => {

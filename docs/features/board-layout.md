@@ -80,8 +80,10 @@ since a theme's `--primary` and `--warning` can be nearly the same.
 - **What counts** (`isAgentWorking` in `agentWorking.logic.ts`, `useAgentWorking`): a T3 thread that is `working`, or `waiting` for its own
   subagents; a CLI session that is `busy`; a Sail run that has started. All of the task's links count, not only the one the card shows.
 - **What doesn't:** a queued run; a session that is only `running`, which is all Codex and Copilot say of one that is
-  open; one that waits for the user; and what a machine that is offline last said. A session T3 Code runs (`inApp`)
-  doesn't count while a thread asks the user something: the thread is in the middle of a turn then, so its session still says `busy`.
+  open; one that waits for the user; and what a machine that is offline last said. Nor does the
+  session of a thread that asks the user something: the thread is in the middle of a turn then, so its session still says `busy`.
+  Each asking thread takes one session at most, one T3 Code runs (`inApp`) on the same machine with the same CLI
+  (`hasSessionBeside`); any session left over counts.
 - A task's `hold` names a machine by the board's id, a link (`ref.machine`) by the machine's own `instanceId`. The two differ.
 - **Where:** full cards, the pinned priority lane's one-line cards, and an epic's header, for the epic's own sessions and, while it is folded, for
   its tasks too (`useEpicWorking`). The [list view](list-view.md) says **Working** by the same test. The panel has only the [status marks](agent-sessions.md#on-the-card-and-in-the-panel).
