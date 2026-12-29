@@ -230,7 +230,8 @@ export function useSetProjectScope() {
   );
 }
 
-/** Scrolls the board to a project's lane (lanes carry `id="lane-<projectId>"`). */
-export function scrollToLane(projectId: string) {
-  document.getElementById(`lane-${projectId}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+/** Goes to the board, as it was left, from a page that takes its place (the social feed). */
+export function useShowBoard() {
+  const navigate = useNavigate();
+  return useCallback(() => navigate({ to: "/", search: (prev) => boardSearchFrom(prev) }), [navigate]);
 }

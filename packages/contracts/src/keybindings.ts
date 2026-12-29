@@ -10,6 +10,7 @@ export const KeybindingCommand = z.enum([
   "back",
   "task.reveal",
   "sidebar.toggle",
+  "sidebar.hide",
   "panel.toggle",
   "panel.expand",
   "task.delete",
@@ -79,9 +80,16 @@ export const DEFAULT_KEYBINDINGS: Record<KeybindingCommand, KeybindingDef> = {
   },
   // Not in text fields, where mod+b is bold.
   "sidebar.toggle": {
-    title: "Show or hide the sidebar",
+    title: "Shrink the sidebar to icons, or show it in full",
     group: "Layout",
     key: "mod+b",
+    when: "!overlayOpen && !editableFocus",
+    immediate: true,
+  },
+  "sidebar.hide": {
+    title: "Hide the sidebar, or bring it back",
+    group: "Layout",
+    key: "mod+shift+b",
     when: "!overlayOpen && !editableFocus",
     immediate: true,
   },

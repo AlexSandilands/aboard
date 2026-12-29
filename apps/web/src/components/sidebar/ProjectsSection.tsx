@@ -1,106 +1,42 @@
-// Sortable project list adapted from T3 Code's LegacySidebar.tsx (MIT) — see NOTICE.
-import {
-  closestCorners,
-  DndContext,
-  KeyboardSensor,
-  PointerSensor,
-  pointerWithin,
-  useSensor,
-  useSensors,
-  type CollisionDetection,
-  type DragEndEvent,
-} from "@dnd-kit/core";
-import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
-import {
-  SortableContext,
-  sortableKeyboardCoordinates,
-  useSortable,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import type { BoardSnapshot, Project } from "@repo/contracts";
-import { FolderPlusIcon, SettingsIcon } from "lucide-react";
-import { memo, useMemo, useRef, useState } from "react";
+import { FolderPlusIcon, LocateFixedIcon, SettingsIcon } from "lucide-react";
+import { type MouseEvent, useMemo, useState } from "react";
+import { openTaskCounts } from "~/components/board/board.logic";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
+import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { Button } from "~/components/ui/button";
 import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-header";
-import { SidebarGroup, SidebarMenu, SidebarMenuButton, useSidebar } from "~/components/ui/sidebar";
-import { cn } from "~/lib/utils";
+import { SidebarGroup, SidebarMenuButton } from "~/components/ui/sidebar";
 import { useReadOnly } from "~/state/connection";
 import { usePalette } from "~/state/ui";
-import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
-import { useApplyProjectOrder, useDroppedOrder } from "~/components/project/useApplyProjectOrder";
-import { openTaskCounts } from "~/components/board/board.logic";
-import {
-  scrollToLane,
-  useBoardFilters,
-  useProjectFilter,
-  useSetProjectScope,
-} from "~/components/board/boardNavigation";
-import { useTasksView } from "~/components/list/useTasksView";
-import { moveAmongVisible } from "./projectsOrder.logic";
-
-const NO_PROJECTS: ReadonlyArray<string> = [];
-
-const collisionDetection: CollisionDetection = (args) => {
-  const hits = pointerWithin(args);
-  return hits.length > 0 ? hits : closestCorners(args);
-};
+import { SortableProjects, useSortableProject } from "./SortableProjects";
+import { useProjectClick } from "./useProjectClick";
 
 /**
- * "Projects": drag to reorder lanes, click to jump to a lane. With some projects ticked, only those are listed. The list
- * has no lanes: there every project stays listed, and a click shows that one alone, or every project again.
+ * "Projects": drag to reorder lanes, click to show one alone (see `clickProject`). Every project stays listed, with the
+ * shown ones marked. On the board the target button goes to a project's lane.
  */
 export function ProjectsSection({ board }: { board: BoardSnapshot }) {
   const [expanded, setExpanded] = useState(true);
-  const applyProjectOrder = useApplyProjectOrder();
   const readOnly = useReadOnly();
-  // In-progress-only looks across every project, so the project scope waits and every project is listed.
-  const inProgressOnly = useBoardFilters().inProgress;
-  const projectFilter = useProjectFilter();
-  const scope = inProgressOnly ? NO_PROJECTS : projectFilter;
-  const inList = useTasksView() === "list";
-  const setProjectScope = useSetProjectScope();
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { scope, hasLanes, onSelect, onJump, showAll } = useProjectClick();
   const counts = useMemo(() => openTaskCounts(board.tasks), [board.tasks]);
-  const suppressClickRef = useRef(false);
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
-  const [allProjects, rememberDrop] = useDroppedOrder(board.projects);
-  const allIds = useMemo(() => allProjects.map((p) => p.id), [allProjects]);
-  const projects = useMemo(
-    () => (scope.length && !inList ? allProjects.filter((p) => scope.includes(p.id)) : allProjects),
-    [allProjects, scope, inList],
-  );
-  const ids = useMemo(() => projects.map((p) => p.id), [projects]);
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    window.setTimeout(() => {
-      suppressClickRef.current = false;
-    }, 0);
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    const nextIds = moveAmongVisible(allIds, ids, String(active.id), String(over.id));
-    if (!nextIds) return;
-    rememberDrop(nextIds);
-    applyProjectOrder(nextIds);
-  };
-
-  const handleSelect = (projectId: string) => {
-    if (suppressClickRef.current) return;
-    if (!inList) scrollToLane(projectId);
-    else void setProjectScope(scope.length === 1 && scope[0] === projectId ? [] : [projectId]);
-    if (isMobile) setOpenMobile(false);
-  };
 
   return (
     <SidebarGroup>
-      <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded((value) => !value)}>
-        Projects
-      </CollapsibleSectionHeader>
-      {!expanded ? null : projects.length === 0 ? (
+      <div className="flex items-center">
+        <div className="min-w-0 flex-1">
+          <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded((value) => !value)}>
+            Projects
+          </CollapsibleSectionHeader>
+        </div>
+        {scope.length > 0 ? (
+          <Button variant="ghost-muted" size="xs" onClick={showAll}>
+            Show all
+          </Button>
+        ) : null}
+      </div>
+      {!expanded ? null : board.projects.length === 0 ? (
         <div className="flex flex-col items-start gap-2 px-2 py-2">
           <p className="text-xs text-sidebar-muted-foreground">Each project gets a swimlane on the board.</p>
           <Button
@@ -114,97 +50,102 @@ export function ProjectsSection({ board }: { board: BoardSnapshot }) {
           </Button>
         </div>
       ) : (
-        <DndContext
-          sensors={sensors}
-          collisionDetection={collisionDetection}
-          modifiers={[restrictToVerticalAxis, restrictToFirstScrollableAncestor]}
-          onDragStart={() => {
-            suppressClickRef.current = true;
-          }}
-          onDragEnd={handleDragEnd}
-          onDragCancel={() => {
-            window.setTimeout(() => {
-              suppressClickRef.current = false;
-            }, 0);
-          }}
-        >
-          <SidebarMenu>
-            <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-              {projects.map((project) => (
-                <SortableProjectRow
-                  key={project.id}
-                  project={project}
-                  shown={inList && scope.includes(project.id)}
-                  openCount={counts.get(project.id) ?? 0}
-                  onSelect={handleSelect}
-                />
-              ))}
-            </SortableContext>
-          </SidebarMenu>
-        </DndContext>
+        <SortableProjects projects={board.projects}>
+          {(project) => (
+            <ProjectRow
+              key={project.id}
+              project={project}
+              shown={scope.includes(project.id)}
+              openCount={counts.get(project.id) ?? 0}
+              onSelect={(event) => onSelect(project.id, event)}
+              onJump={hasLanes ? () => onJump(project.id) : null}
+            />
+          )}
+        </SortableProjects>
       )}
     </SidebarGroup>
   );
 }
 
-const SortableProjectRow = memo(function SortableProjectRow({
+function ProjectRow({
   project,
   shown,
   openCount,
   onSelect,
+  onJump,
 }: {
   project: Project;
-  /** Marks a project the list is narrowed to. */
+  /** Marks a project the board or the list is narrowed to. */
   shown: boolean;
   openCount: number;
-  onSelect: (projectId: string) => void;
+  onSelect: (event: MouseEvent) => void;
+  /** Null in the list, which has no lanes to go to. */
+  onJump: (() => void) | null;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging, isOver } = useSortable({
-    id: project.id,
-    disabled: useReadOnly(),
-  });
+  const { row, handle } = useSortableProject(project.id);
   const openSettingsPage = useOpenSettings();
   const openSettings = () => openSettingsPage("projects", { project: project.id });
   return (
-    <li
-      ref={setNodeRef}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={cn(
-        "group/menu-item relative rounded-md",
-        isDragging && "z-20 opacity-80",
-        isOver && !isDragging && "ring-1 ring-inset ring-primary/40",
-      )}
-      data-sidebar="menu-item"
-      data-slot="sidebar-menu-item"
-    >
+    <li {...row}>
       <SidebarMenuButton
-        {...attributes}
-        // Only its dragging is off while the board is read-only: a click still shows the project.
-        aria-disabled={undefined}
-        {...listeners}
+        {...handle}
         isActive={shown}
         aria-current={shown || undefined}
-        onClick={() => onSelect(project.id)}
+        // A touch screen has no hover to show the buttons, so there they always show, beside the count.
+        className={onJump ? "[@media(hover:none)]:pe-15" : "[@media(hover:none)]:pe-8"}
+        onClick={onSelect}
         onContextMenu={(event) => {
           event.preventDefault();
           openSettings();
         }}
       >
         <ProjectFavicon title={project.title} icon={project.icon} className="size-4" />
-        <span className="min-w-0 flex-1 truncate">{project.title}</span>
-        <span className="ms-auto shrink-0 pe-0.5 text-xs tabular-nums text-sidebar-muted-foreground/70 group-has-focus-visible/menu-item:opacity-0  [@media(hover:none)]:group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0">
+        <span
+          className={
+            onJump
+              ? "min-w-0 flex-1 truncate group-has-focus-visible/menu-item:pe-7 group-hover/menu-item:pe-7"
+              : "min-w-0 flex-1 truncate"
+          }
+        >
+          {project.title}
+        </span>
+        <span className="ms-auto shrink-0 pe-0.5 text-xs tabular-nums text-sidebar-muted-foreground/70 group-has-focus-visible/menu-item:opacity-0 group-hover/menu-item:opacity-0">
           {openCount > 0 ? openCount : ""}
         </span>
       </SidebarMenuButton>
-      <Button
-        variant="ghost-muted"
-        size="icon-xs"
-        aria-label={`Project settings for ${project.title}`}
-        className="absolute end-1 top-1/2 -translate-y-1/2 opacity-0 group-has-focus-visible/menu-item:opacity-100 [@media(hover:none)]:group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100"
-        onClick={openSettings}
-      >
-        <SettingsIcon className="size-3.5" />
-      </Button>
+      {/* Unseen, they let a tap through to the project. */}
+      <div className="pointer-events-none absolute end-1 top-1/2 flex -translate-y-1/2 items-center opacity-0 group-has-focus-visible/menu-item:pointer-events-auto group-has-focus-visible/menu-item:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 group-hover/menu-item:pointer-events-auto group-hover/menu-item:opacity-100">
+        {onJump ? <JumpToProjectButton project={project} onJump={onJump} /> : null}
+        <ProjectSettingsButton project={project} onOpen={openSettings} />
+      </div>
     </li>
   );
-});
+}
+
+export function JumpToProjectButton({ project, onJump }: { project: Project; onJump: () => void }) {
+  return (
+    <Button
+      variant="ghost-muted"
+      size="icon-xs"
+      aria-label={`Go to ${project.title} on the board`}
+      title="Go to its lane (Alt+click)"
+      onClick={onJump}
+    >
+      <LocateFixedIcon className="size-3.5" />
+    </Button>
+  );
+}
+
+export function ProjectSettingsButton({ project, onOpen }: { project: Project; onOpen: () => void }) {
+  return (
+    <Button
+      variant="ghost-muted"
+      size="icon-xs"
+      aria-label={`Project settings for ${project.title}`}
+      title="Project settings"
+      onClick={onOpen}
+    >
+      <SettingsIcon className="size-3.5" />
+    </Button>
+  );
+}

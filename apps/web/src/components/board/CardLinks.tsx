@@ -18,7 +18,7 @@ import {
   WrenchIcon,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode, SyntheticEvent } from "react";
+import type { KeyboardEvent, ReactNode, SyntheticEvent } from "react";
 import { FixInMenuItems, usePrSlot } from "~/components/handoff/FixPrMenu";
 import { fixChipLabel } from "~/components/handoff/fixPr.logic";
 import { mergeButtonLabel, mergeChipLabel } from "~/components/merge/merge.logic";
@@ -75,7 +75,11 @@ function RowText({ title, status }: { title: string; status: StatusLook | null }
 
 /** Links inside a card must not open the panel or start a drag. */
 const stop = (event: SyntheticEvent) => event.stopPropagation();
-export const linkHandlers = { onClick: stop, onPointerDown: stop, onKeyDown: stop };
+/** Esc is for the board, whatever has the focus: it drops the pick (see Board). */
+const stopKeys = (event: KeyboardEvent) => {
+  if (event.key !== "Escape") event.stopPropagation();
+};
+export const linkHandlers = { onClick: stop, onPointerDown: stop, onKeyDown: stopKeys };
 
 /** The task's PR chips, each with the one action it offers: fix in a session, Sail's state, or merge where that is on. */
 export function CardPrs({ task, links }: { task: TaskSummary; links: readonly PrLink[] }) {

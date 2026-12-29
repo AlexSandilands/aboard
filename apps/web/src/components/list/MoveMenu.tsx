@@ -11,29 +11,22 @@ import { needsPlanToMove } from "./list.logic";
 import { StatusMark } from "./StatusMark";
 
 /** The menu that moves a task to another status, opened by `trigger`: a button without a name, which this gives it. */
-export function MoveMenu({
-  task,
-  trigger,
-  align = "start",
-}: {
-  task: TaskSummary;
-  trigger: ReactElement;
-  align?: "start" | "end";
-}) {
+export function MoveMenu({ task, trigger }: { task: TaskSummary; trigger: ReactElement }) {
   const readOnly = useReadOnly();
   const label = `Move ${taskLabel(task)}. It is in ${STATUS_LABELS[task.status]}`;
   return (
     <Menu>
       <MenuTrigger render={trigger} disabled={readOnly || !!task.archivedAt} aria-label={label} {...linkHandlers} />
       {/* Its clicks bubble through React to the row it is in, which would open the task. */}
-      <MenuPopup align={align} className="min-w-52" {...linkHandlers}>
+      <MenuPopup align="start" className="min-w-52" {...linkHandlers}>
         <MoveItems task={task} />
       </MenuPopup>
     </Menu>
   );
 }
 
-function MoveItems({ task }: { task: TaskSummary }) {
+/** The statuses, for a menu to list. */
+export function MoveItems({ task }: { task: TaskSummary }) {
   const { openPlanEditor } = useBoardContext();
   const setStatus = useSetTaskStatus(
     task,

@@ -3,6 +3,7 @@ import { useDeferredValue } from "react";
 import { BoardContext } from "~/components/board/BoardContext";
 import { NoProjects } from "~/components/board/BoardEmpty";
 import { useBoardFilters, useSelectedTaskId } from "~/components/board/boardNavigation";
+import { PickArea } from "~/components/board/PickArea";
 import { useBoardFlip } from "~/components/board/cardMotion";
 import { useCardContext } from "~/components/board/useCardContext";
 import { useIsMobile } from "~/hooks/useMediaQuery";
@@ -46,7 +47,9 @@ export default function ListView({
     <BoardContext value={context}>
       <div className="@container/list flex min-h-0 flex-1 flex-col">
         <EpicHeading />
-        {phone ? <PhoneList {...shown} /> : <TaskTable {...shown} selectedTaskId={selectedTaskId} />}
+        <PickArea>
+          {phone ? <PhoneList {...shown} /> : <TaskTable {...shown} selectedTaskId={selectedTaskId} />}
+        </PickArea>
       </div>
     </BoardContext>
   );

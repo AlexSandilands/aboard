@@ -55,7 +55,7 @@ The header's filter menu holds the switches (in progress, needs attention, needs
 submenus for status, model tier, Sail flag and epic, the label list, and the views (switch, **Save view…**,
 **Reset filters**). While any filter is on, a pill beside the title says how many ("2 filters active", just the number where the bar is narrow: on a phone, or beside an open task) with a reset
 button, and the filter button is highlighted. A phone shows the pill and the chips under the top bar. When the filters are exactly a saved view's, the pill shows its name
-instead. The project scope doesn't count: it is set only from the sidebar's project menu, and a reset leaves it.
+instead. The project scope doesn't count: it is set from the sidebar's projects and project menu, and a reset leaves it.
 
 ### The project scope
 
@@ -87,10 +87,9 @@ project. After that the URL rules: moves inside the app keep their `?project=`, 
 a URL without one, forgets the scope. It is per browser, not a server setting, and the other filters still reset on
 restart.
 
-The project menu is the one place the scope is shown and changed on a computer (in the list view a click in the sidebar's Projects
-list changes it too, and a phone's top bar names the project and switches it): the board header keeps its "Board" title and the
-menu's button keeps its filter icon. The sidebar's Projects list shows only the ticked projects
-(see [board-layout.md](board-layout.md#the-sidebars-projects-list)). The new-task default and the palette's "Current
+On a computer the scope is shown and changed in the sidebar: by clicking projects, which marks the shown ones
+(see [board-layout.md](board-layout.md#the-sidebars-projects-list)), and in the project menu, which also has search. The board
+header keeps its "Board" title and the menu's button its filter icon. A phone's top bar names the project and switches it. The new-task default and the palette's "Current
 filter" hint need one project, so they apply only when exactly one is ticked; with several, the palette lists the ticked
 projects first. The palette's go-to-project still means "show only this project".
 

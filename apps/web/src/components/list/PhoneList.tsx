@@ -210,7 +210,10 @@ const Tasks = memo(function Tasks({
   return (
     <div
       role="list"
-      className={cn("flex flex-col pb-[calc(env(safe-area-inset-bottom)+--spacing(6))]", !compact && "gap-3 px-3 pt-3")}
+      className={cn(
+        "flex flex-col pb-[calc(env(safe-area-inset-bottom)+--spacing(6))] group-data-picking/area:pb-[calc(env(safe-area-inset-bottom)+--spacing(24))]",
+        !compact && "gap-3 px-3 pt-3",
+      )}
     >
       {tasks.map((task) => (
         <Task key={task.id} task={task} {...shown} />

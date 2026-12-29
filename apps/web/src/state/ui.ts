@@ -17,7 +17,14 @@ import { create } from "zustand";
 import type { BoardSearch } from "~/router";
 import { persist } from "zustand/middleware";
 import type { PickResolution } from "~/components/task/CloseTaskDialog";
-import { togglePicked } from "~/components/board/boardSelection.logic";
+import {
+  pickRange,
+  returnPicked,
+  setPicked,
+  togglePicked,
+  type Picked,
+  type TakenFromPick,
+} from "~/components/board/boardSelection.logic";
 import {
   DEFAULT_CARD_LAYOUT,
   normalizeCardLayout,
@@ -66,6 +73,7 @@ import {
   type SavedListView,
   type TasksView,
 } from "~/components/list/list.logic";
+import { DEFAULT_SIDEBAR_SIZING, readSidebarSizing, type SidebarSizing } from "~/components/ui/sidebarState";
 import { DEFAULT_APPEARANCE_PREFS, normalizeAppearancePrefs, type AppearancePrefs } from "~/theme/appearance.logic";
 
 /** Persisted board view preferences. The filters are not here: they are the board's URL params. */
@@ -145,17 +153,26 @@ export const useBoardView = create<BoardViewState>()(
   ),
 );
 
-/** Cards picked with Ctrl/⌘-click to plan together. Not persisted: a pick is for the moment. */
-interface BoardPickState {
-  picked: string[];
+/** Cards picked to act on together (see boardSelection.logic). Not persisted: a pick is for the moment. */
+interface BoardPickState extends Picked {
   togglePicked: (taskId: string) => void;
+  /** Picks every card from the last picked one to this one (see `pickRange`). */
+  pickRange: (shown: readonly string[], taskId: string, options?: { from?: string | null; add?: boolean }) => void;
+  /** Adds all of these, or takes them out. */
+  setPicked: (taskIds: readonly string[], on: boolean) => void;
+  /** Puts back what `setPicked` took out for a change the server then refused. */
+  returnPicked: (change: TakenFromPick) => void;
   clearPicked: () => void;
 }
 
 export const useBoardPick = create<BoardPickState>()((set) => ({
   picked: [],
-  togglePicked: (taskId) => set((s) => ({ picked: togglePicked(s.picked, taskId) })),
-  clearPicked: () => set((s) => (s.picked.length ? { picked: [] } : s)),
+  anchor: null,
+  togglePicked: (taskId) => set((s) => togglePicked(s, taskId)),
+  pickRange: (shown, taskId, options) => set((s) => pickRange(s, shown, taskId, options)),
+  setPicked: (taskIds, on) => set((s) => setPicked(s, taskIds, on)),
+  returnPicked: (change) => set((s) => returnPicked(s, change)),
+  clearPicked: () => set((s) => (s.picked.length ? { picked: [], anchor: null } : s)),
 }));
 
 /** Where a bulk planning session starts: a CLI in a terminal, or a prompt on the clipboard. */
@@ -729,6 +746,14 @@ interface ListViewState extends SavedListView {
   setTab: (tab: ListTab) => void;
   setPage: (page: TaskStatus) => void;
 }
+
+/** The sidebar's size on this device: full, the rail or hidden. Its full width is kept by the sidebar itself. */
+export const useSidebarSizing = create<SidebarSizing>()(
+  persist(() => DEFAULT_SIDEBAR_SIZING, {
+    name: storageKey("sidebar"),
+    merge: (persisted) => readSidebarSizing(persisted),
+  }),
+);
 
 export const useListView = create<ListViewState>()(
   persist(
