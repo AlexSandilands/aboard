@@ -159,7 +159,8 @@ export function TaskTable({
 /**
  * Keeps the list where it is scrolled to as its rows change places: when a heading sorts it, and when an update sorts a
  * task elsewhere while it is sorted. The browser holds on to a row in view while others move, which would take the list
- * along to wherever the sort put that row.
+ * along to wherever the sort put that row. The price is small: a row that moves in above the view pushes the others down by
+ * its own height.
  */
 function useStillWhileSorted(
   scroller: RefObject<HTMLElement | null>,
