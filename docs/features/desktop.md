@@ -294,6 +294,10 @@ and the app reads it every two minutes by itself.
 - **What is remembered.** The board on screen (`shown`: `{board}`, null for Cortex's default board) is kept in
   `prefs.json` and opened again at start. A choice saved by an older version, with `server: "local"`, reads as the
   default board.
+- **Which board a page is.** Its address has the board's [name](boards.md#addresses), and the app goes by the id, so the page
+  says it as it loads (`boardShown`), and `choiceOfUrl` keeps to that until another page loads. Until then, or with an
+  older server's page, an id in the address is taken as it is. For an app from before `boardShown`, which reads the address
+  alone, the page puts the id back in it (`idStaysInAddress` in `boardAddress.ts`).
 - **The bridge follows the switch.** Every IPC message is checked against the board on screen
   (`fromBoardOnScreen`: the top frame, Cortex's origin, not one of the app's own pages), and navigation against
   its origin.

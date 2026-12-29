@@ -6,11 +6,13 @@ import {
   cortexAuthPage,
   fromBoardOnScreen,
   healthVerdict,
+  isCortexPage,
   isShown,
   listNote,
   listedBoards,
   notACortex,
   resolveChoice,
+  saidBoard,
   shownName,
 } from "./boards.logic.ts";
 
@@ -38,21 +40,39 @@ describe("board pages", () => {
     expect(boardPageUrl("https://cortex.example.com", "k3f9x2ab")).toBe("https://cortex.example.com/b/k3f9x2ab/");
   });
 
-  it("tells which of Cortex's boards a page of the window is", () => {
+  it("knows a page of Cortex's from everything else", () => {
     const cortex = "https://cortex.example.com";
-    expect(choiceOfUrl("https://cortex.example.com/?task=12", cortex)).toEqual({ board: null });
-    expect(choiceOfUrl("https://cortex.example.com/b/k3f9x2ab/settings", cortex)).toEqual({
-      board: "k3f9x2ab",
-    });
-    expect(choiceOfUrl("https://elsewhere.example.com/b/k3f9x2ab/", cortex)).toBeNull();
-    expect(choiceOfUrl("data:text/html,hi", cortex)).toBeNull();
-    expect(choiceOfUrl("https://cortex.example.com/", null)).toBeNull();
+    for (const path of ["/?task=12", "/b/k3f9x2ab/settings", "/b/my-work/"]) {
+      expect(isCortexPage(`${cortex}${path}`, cortex)).toBe(true);
+      expect(isCortexPage(`${cortex}${path}`, null)).toBe(false);
+    }
+    expect(isCortexPage("https://elsewhere.example.com/b/k3f9x2ab/", cortex)).toBe(false);
+    expect(isCortexPage("data:text/html,hi", cortex)).toBe(false);
+    expect(isCortexPage("", cortex)).toBe(false);
+    // A board server of an older version on this computer.
+    expect(isCortexPage("http://127.0.0.1:4319/b/k3f9x2ab/", "http://127.0.0.1:4319")).toBe(true);
+    expect(isCortexPage("http://127.0.0.1:4317/", "http://127.0.0.1:4319")).toBe(false);
   });
 
-  it("knows a board server of an older version on this computer is no page of Cortex's", () => {
-    const cortex = "http://127.0.0.1:4319";
-    expect(choiceOfUrl("http://127.0.0.1:4319/b/k3f9x2ab/", cortex)).toEqual({ board: "k3f9x2ab" });
-    expect(choiceOfUrl("http://127.0.0.1:4317/", cortex)).toBeNull();
+  it("tells which board a page is by the id in its address, as an older server's pages have it", () => {
+    expect(choiceOfUrl("https://cortex.example.com/?task=12", null)).toEqual({ board: null });
+    expect(choiceOfUrl("https://cortex.example.com/b/k3f9x2ab/settings", null)).toEqual({ board: "k3f9x2ab" });
+  });
+
+  it("doesn't know whose a name in the address is until the page has said, and keeps to that", () => {
+    const at = "https://cortex.example.com/b/my-work";
+    expect(choiceOfUrl(`${at}/`, null)).toBeNull();
+    const said = saidBoard(`${at}/?task=12`, { board: "k3f9x2ab" });
+    expect(choiceOfUrl(`${at}/settings/boards`, said)).toEqual({ board: "k3f9x2ab" });
+    expect(choiceOfUrl("https://cortex.example.com/b/home/", said)).toBeNull();
+    expect(choiceOfUrl("https://cortex.example.com/", said)).toEqual({ board: null });
+    // A name that looks like an id is taken for one only until then.
+    const personal = "https://cortex.example.com/b/personal/";
+    expect(choiceOfUrl(personal, null)).toEqual({ board: "personal" });
+    expect(choiceOfUrl(personal, saidBoard(personal, { board: "k3f9x2ab" }))).toEqual({ board: "k3f9x2ab" });
+    // Nothing to remember at an address without a board, or from no address.
+    expect(saidBoard("https://cortex.example.com/", { board: "k3f9x2ab" })).toBeNull();
+    expect(saidBoard("", { board: "k3f9x2ab" })).toBeNull();
   });
 });
 

@@ -66,7 +66,7 @@ it for you. There are two ways:
 --cortex` or the [background service](#a-board-on-a-machine-without-the-app)). Other computers can then connect as machines and
   do nothing else: the page and the API stay closed to them.
 - **Over https:** put a proxy in front of the board that forwards only `/fleet/connect` and `/fleet/join` (under the board's
-  address on a server with several boards, such as `/b/main/fleet/join`; the window names them), and enter
+  address on a server with several boards, such as `/b/k3f9x2ab/fleet/join`; the window names them), and enter
   its address in Add machine's address field, which the line then uses.
 
 Plain `http` is refused on an ordinary home network, since the machine's credential would travel in the open.

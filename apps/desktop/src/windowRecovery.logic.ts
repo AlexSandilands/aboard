@@ -1,7 +1,7 @@
 // What to do when the window's page dies (docs/features/desktop.md#when-the-window-crashes). Pure, so the limit that
 // keeps a page that crashes as it loads from reloading forever can be tested without a window.
 
-import { choiceOfUrl } from "./boards.logic.ts";
+import { isCortexPage } from "./boards.logic.ts";
 import type { ShellPage } from "./shellPage.logic.ts";
 
 /** Reloads the app makes by itself within `RELOAD_WINDOW_MS`; the next crash asks instead. */
@@ -43,5 +43,5 @@ export type ReloadTarget = { kind: "shell-page"; page: ShellPage } | { kind: "ur
  */
 export function reloadTarget(shellPage: ShellPage | null, url: string, cortexPages: string | null): ReloadTarget {
   if (shellPage) return { kind: "shell-page", page: shellPage };
-  return choiceOfUrl(url, cortexPages) ? { kind: "url", url } : { kind: "shown" };
+  return isCortexPage(url, cortexPages) ? { kind: "url", url } : { kind: "shown" };
 }

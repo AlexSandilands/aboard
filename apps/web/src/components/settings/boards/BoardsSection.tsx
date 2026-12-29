@@ -1,4 +1,4 @@
-import type { BoardList, ListedBoard } from "@repo/contracts";
+import { boardBasePath, type BoardList, type ListedBoard } from "@repo/contracts";
 import { ChevronRightIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { BoardDot } from "~/components/boards/BoardDot";
@@ -23,7 +23,8 @@ type Ask = "edit" | "archive" | "delete" | "turn-on";
 
 function BoardRow({ board, list, onAsk }: { board: ListedBoard; list: BoardList; onAsk: (what: Ask) => void }) {
   const restore = useRestoreBoard();
-  const { copy } = useCopy("folder's path");
+  const { copy: copyFolder } = useCopy("folder's path");
+  const { copy: copyLink } = useCopy("link");
   const can = boardActions(board, list);
   const main = mainAction(can);
   const open = <a href={board.path} aria-label={`Open ${board.name}`} />;
@@ -102,7 +103,11 @@ function BoardRow({ board, list, onAsk }: { board: ListedBoard; list: BoardList;
               Download as a file
             </MenuItem>
           ) : null}
-          <MenuItem onClick={() => void copy(board.folder)}>Copy folder path</MenuItem>
+          {/* By its id: the address it opens at has its name, which a rename changes. */}
+          <MenuItem onClick={() => void copyLink(`${window.location.origin}${boardBasePath(board.id)}/`)}>
+            Copy link
+          </MenuItem>
+          <MenuItem onClick={() => void copyFolder(board.folder)}>Copy folder path</MenuItem>
           {can.archive || can.lastOpen || can.delete ? <MenuSeparator /> : null}
           {can.archive || can.lastOpen ? (
             <MenuItem disabled={can.lastOpen || restore.isPending} onClick={() => onAsk("archive")}>

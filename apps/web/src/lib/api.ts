@@ -58,14 +58,15 @@ let pinning: Promise<void> | null = null;
 let listing: Promise<BoardList> | null = null;
 
 /**
- * The board list from an address without a board, once at a time: the page's own read of it and `boardReady` share it,
+ * The board list for a page that doesn't know its board yet, once at a time: the page's own read of it and `boardReady` share it,
  * and its answer names the page's board.
  */
 function listBoards(): Promise<BoardList> {
-  listing ??= send<BoardList>(BOARDS_PATH, "GET").then(
+  // At the address without a board, whatever the page's names: until it knows its board, it can't ask that one.
+  listing ??= send<BoardList>(BOARDS_PATH, "GET", {}, BOARDS_PATH).then(
     (list) => {
       listing = null;
-      pinBoard(list.current);
+      pinBoard(list);
       return list;
     },
     (error: unknown) => {
@@ -78,7 +79,7 @@ function listBoards(): Promise<BoardList> {
 
 /**
  * Settles once requests know their board. At an address without one the server answers for its default board, which
- * archiving this one changes, so nothing is sent until it has said which board the page opened on: reads, writes,
+ * archiving this one changes, and one with a board's name says no id, so nothing is sent until the server has said which board the page opened on: reads, writes,
  * uploads and the event stream alike. One question at a time; a failed one is asked again by the next request.
  */
 export function boardReady(): Promise<void> {
@@ -141,12 +142,17 @@ export async function api<T>(
   return send<T>(path, method, init);
 }
 
-async function send<T>(path: string, method: string, init?: { body?: unknown; signal?: AbortSignal }): Promise<T> {
+async function send<T>(
+  path: string,
+  method: string,
+  init?: { body?: unknown; signal?: AbortSignal },
+  url = toBoard(path),
+): Promise<T> {
   const token = authToken();
   const headers: Record<string, string> = {};
   if (init?.body !== undefined) headers["content-type"] = "application/json";
   if (token) headers.authorization = `Bearer ${token}`;
-  const res = await fetch(toBoard(path), {
+  const res = await fetch(url, {
     method,
     headers,
     body: init?.body === undefined ? undefined : JSON.stringify(init.body),

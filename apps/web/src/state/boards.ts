@@ -10,7 +10,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { useEffect } from "react";
 import { isClosed, pageBoard, pageTitle } from "~/components/boards/boards.logic";
 import { api } from "~/lib/api";
-import { boardBase, pagePath, pinBoard, tellBoardsApart } from "~/lib/boardAddress";
+import { boardBase, boardCame, idStaysInAddress, pagePath, pinBoard, tellBoardsApart } from "~/lib/boardAddress";
 import { useConnection } from "./connection";
 import { queryKeys } from "./queries";
 
@@ -28,7 +28,7 @@ export function useBoards() {
       const list = await api<BoardList>(BOARDS_PATH, { signal });
       // An address without a board can open another one by now, and everything here is about the page's own: the
       // board the server had for it when it was opened, which its requests name from then.
-      return { ...list, current: pinBoard(list.current) };
+      return { ...list, current: pinBoard(list) };
     },
     refetchInterval: ({ state }) =>
       state.data && isClosed(pageBoard(state.data, state.data.current, boardBase)) ? CLOSED_EVERY_MS : false,
@@ -42,7 +42,9 @@ export const useSeveralBoards = (): boolean =>
 /** Loads a board's own pages, on the page that is open if `samePage`. */
 export function goToBoard(board: Pick<ListedBoard, "path">, { samePage = false } = {}): void {
   const { search, hash } = window.location;
-  window.location.assign(samePage ? `${board.path}${pagePath().slice(1)}${search}${hash}` : board.path);
+  // The address the page is leaving is no longer its board's, so Back mustn't go there.
+  if (samePage) return window.location.replace(`${board.path}${pagePath().slice(1)}${search}${hash}`);
+  window.location.assign(board.path);
 }
 
 /** Keeps the page on the board it was opened on, and says which that is; mounted once, above every page. */
@@ -51,7 +53,8 @@ export function useThisBoard(): void {
   useEffect(() => {
     if (!list) return;
     tellBoardsApart(list);
-    const { board, moveTo } = pageBoard(list, list.current, boardBase);
+    if (boardCame(list)) return window.location.reload();
+    const { board, moveTo } = pageBoard(list, list.current, boardBase, { idStays: idStaysInAddress });
     if (moveTo) return goToBoard({ path: moveTo }, { samePage: true });
     useConnection.getState().setArchived(board?.state === "archived");
     document.title = pageTitle(BRAND.name, list, list.current);

@@ -2,7 +2,7 @@ import type { DesktopNotification } from "@repo/contracts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { pinBoard } from "~/lib/boardAddress";
 
-pinBoard("main");
+pinBoard({ boards: [], current: "main" });
 
 const ask: DesktopNotification = {
   id: "manage-ask d1",

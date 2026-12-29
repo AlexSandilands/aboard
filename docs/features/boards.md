@@ -81,13 +81,27 @@ automations too, whose lines and requests name the other boards.
 
 ### Addresses
 
-`boards/front.ts` takes `/b/<id>` off a request's path and hands it to that board's app, which has the guard. Without it,
+A board's pages are under its name, `/b/my-work/`, and everything a program calls is under its id, `/b/<id>/api`, `/mcp`,
+`/events` and `/fleet`. Machines, agents, runs, a browser's storage keys and the folder on disk all have the id, so a rename breaks
+none of them. `boards/front.ts` reads the board off a request's path and hands it to that board's app, which has the guard. Without one,
 a request is the default board's: the first board, or the oldest active one once the first is archived. A board that
 couldn't be opened is never the default while another opens, even archived: once a [move of the whole
 server](server-moves.md) has archived every board that opens, one of those answers, so its pages say where the boards
 went.
 
-- The first board's pages stay at `/`; `/b/<first>/…` redirects there. The others are always at `/b/<id>/`.
+- **The name in an address** (`boardAddressNames` in contracts) is the board's in lower case without accents, anything else
+  a dash: "My Work!" is `my-work`. One with no Latin letter or digit left has its id. Of two that come to the same, the older
+  board has it and the other gets `-2`. `path` on the boards list is this address.
+- **An address is looked up by id first, then by name** (`atAddress`), as `personal` could be either. No board is given an
+  address that is another's id.
+- **A page at `/b/<id>/…` goes on to the name**, with the rest of the address kept (`boards/pages.ts`). So links with the
+  id last, and **Copy link** and the prompts for agents have it (`boardUrl` in the web app, `pagePath` on the server).
+- **A rename changes the address.** The old one then says there is no such board, and lists the others: nothing remembers old names, as
+  another board can take one.
+- **A name opens pages only.** `/b/my-work/api` and the like are a 404, so nothing comes to depend on a name.
+- **Nobody learns a name without signing in.** The front runs before the guard, so it sends on by ids alone; going on to a
+  name is behind it.
+- The first board's pages stay at `/`; `/b/<first>/…` redirects there. Archived, it is under its name like the others.
 - `/?task=<uuid>` goes to the board that has the task. `/?task=12` goes to the first board, whose links look like that.
 - A machine's `/fleet/connect` goes to the board its credential is for, and `/fleet/join` to the one that gave the code.
 
@@ -99,13 +113,15 @@ session it starts says which board it is about.
 
 ### The web app
 
-The address says which board a page is on, so two tabs can be on two boards (`apps/web/src/lib/boardAddress.ts`). It is
-the router's base path and goes in front of every request (`onBoard`), and what the browser remembers about a board
-has its id in the key (`boardStorageKey`). Going to another board loads the page anew.
+The address says which board a page is on, so two tabs can be on two boards (`apps/web/src/lib/boardAddress.ts`). What it
+has there is the router's base path (`boardBase`, `onBoard`). The id comes from the page itself, where the server writes it
+(`<meta name="board">`, `http/webApp.ts`; Vite does the same), or else from the boards list, before anything else is
+asked. It goes in front of every request (`toBoard`) and in the key of what the browser remembers about a board
+(`boardStorageKey`). Going to another board loads the page anew.
 
 The server's list decides what a page shows (`components/boards/boards.logic.ts`, read by `useThisBoard` in
-`state/boards.ts`). A page stays with the board it was opened on: when the address without a board comes to mean another
-one, as after archiving the first, it moves itself to `/b/<id>/`.
+`state/boards.ts`). A page stays with the board it was opened on: when that is at another address by now, as after a
+rename, or after archiving the first board, it loads the same page there.
 
 - **The switcher** (`BoardSwitcher`) is the top bar's title while there is another board to go to: the open board's
   dot and name, cut off when long. With one board the title is "Board". Archived boards aren't in it, apart from the
@@ -127,7 +143,8 @@ one, as after archiving the first, it moves itself to `/b/<id>/`.
 boards that run, then the archived ones folded away, unless the page is on one. A row says how many tasks the board has
 and when it was last used, or when it was archived (`boardFacts`). It has one button (`mainAction`: **Open**,
 **Restore**, or **Try again** for a board that couldn't be opened, whose error is under its line), and the rest is in its
-menu: **Name and colour…**, **Download as a file** ([board files](board-moves.md#board-files)), **Copy folder path**,
+menu: **Name and colour…**, **Download as a file** ([board files](board-moves.md#board-files)), **Copy link** (by the
+board's id, which is found nowhere else in the app), **Copy folder path**,
 **Archive…** and **Delete…**, and **Open** for an archived board, to read it.
 
 `boardActions` decides what a row offers and the server checks again. A refusal (agents at work, a name taken) shows in
@@ -152,7 +169,7 @@ ways.
 
 | Route                          |                                                                                                            |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `GET /api/boards`              | Every board with its folder, task count, dates and state; `current` is the one asked                       |
+| `GET /api/boards`              | Every board with its folder, address, task count, dates and state; `current` is the one asked              |
 | `POST /api/boards`             | Makes an empty one. What the boards share is on it at once                            |
 | `PATCH /api/boards/:id`        | Name and colour                                                                                            |
 | `POST /api/boards/:id/archive` | Refused for the last active board and while agents are at work for it, whoever started them                |
@@ -214,6 +231,7 @@ switch to, an archived one and one that can't be opened, with `local` sign-in or
 | `apps/server/src/boards/store.ts`                      | `server.sqlite`: the boards, the devices that may use them, the settings they share                   |
 | `apps/server/src/boards/folders.ts`, `onDisk.ts`       | Where each board's files and the server's databases are in the data dir                               |
 | `apps/server/src/boards/front.ts`                      | Which board a request is for, handed to that board's app                                              |
+| `apps/server/src/boards/pages.ts`                      | A page at a board's id going on to its name                                                           |
 | `apps/server/src/boards/runtime.ts`                    | What a board does by itself once the server listens, and what an archived one keeps doing             |
 | `apps/server/src/boards/types.ts`                      | What a board knows of its server (`AppContext.server`)                                                |
 | `apps/server/src/boards/boardMachines.ts`, `machineShare.ts` | The server's machines, each board's row of them, and one machine's limits across every board         |

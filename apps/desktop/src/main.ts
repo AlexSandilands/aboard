@@ -49,6 +49,9 @@ import { askCortex, checkCortexAddress, cortexSignedIn, readBoards, type ServerF
 import {
   boardPageUrl,
   choiceOfUrl,
+  isCortexPage,
+  saidBoard,
+  type SaidBoard,
   cortexAuthPage as cortexAuthPageOf,
   fromBoardOnScreen,
   isShown,
@@ -60,6 +63,7 @@ import {
 import { signInThroughBrowser, type BrowserSignIn } from "./cortexSignIn.ts";
 import { appIcon, menuIcon, trayIcon } from "./icon.ts";
 import {
+  BOARD_SHOWN_CHANNEL,
   BOARDS_CHANNEL,
   CANCEL_CORTEX_SIGN_IN_CHANNEL,
   CANCEL_KEEP_CONNECTED_CHANNEL,
@@ -633,6 +637,8 @@ function createWindow(show: boolean): BrowserWindow {
   });
   win.webContents.on("did-navigate", (_event, url) => {
     recovery.onLoaded();
+    // What the last page said of a name is no longer sure: another board may have it by now.
+    boardOnPage = null;
     onNavigated(url);
   });
   win.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
@@ -640,7 +646,7 @@ function createWindow(show: boolean): BrowserWindow {
   });
   win.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
     // -3 is a load that was replaced by another, which isn't a failure.
-    if (!isMainFrame || code === -3 || !choiceOfUrl(url, cortexPages())) return;
+    if (!isMainFrame || code === -3 || !isCortexPage(url, cortexPages())) return;
     showShellPage({ kind: "unreachable", cortexUrl: prefs.cortexUrl!, error: description, canChoose });
   });
   // The board never uses WebRTC, which CSP doesn't cover; this keeps a piece of art that gets hold of it off UDP.
@@ -851,11 +857,18 @@ async function loadShown(): Promise<void> {
   void refreshBoards();
 }
 
+/** The board the page on screen said its address names, until another page loads. */
+let boardOnPage: SaidBoard | null = null;
+
 /** A page of the window loaded: the board it is, if it is one, is now the one on screen. */
 function onNavigated(url: string): void {
-  const choice = choiceOfUrl(url, cortexPages());
-  if (!choice) return;
+  if (!isCortexPage(url, cortexPages())) return;
   shellPage = null;
+  // A page whose address has a board's name says itself which that is, in a moment.
+  onScreen(choiceOfUrl(url, boardOnPage) ?? shown);
+}
+
+function onScreen(choice: DesktopBoardChoice): void {
   if (!sameChoice(choice, shown)) {
     forgetBoardSignals();
     remember(choice);
@@ -1868,6 +1881,12 @@ if (app.requestSingleInstanceLock()) {
   ipcMain.on(SHOW_BOARD_CHANNEL, (event, value: unknown) => {
     const choice = parseDesktopBoardChoice(value);
     if (choice && fromBoard(event)) void showBoard(choice);
+  });
+  ipcMain.on(BOARD_SHOWN_CHANNEL, (event, value: unknown) => {
+    const choice = parseDesktopBoardChoice(value);
+    if (!choice || !fromBoard(event)) return;
+    boardOnPage = saidBoard(event.senderFrame?.url ?? "", choice);
+    if (boardOnPage) onScreen(choice);
   });
   ipcMain.on(SIGN_IN_TO_CORTEX_CHANNEL, (event) => {
     if (fromBoard(event)) void startSignIn();

@@ -27,7 +27,11 @@ It uses the settings your boards share, so automations that are on for every pro
 ## Switch between boards
 
 Once there are two, the open board's name is in the top bar, where it said **Board** before. Click it and pick another.
-Each board has its own address, so you can bookmark one or keep two open in two tabs. The tab says which board it is.
+Each board has its own address with its name in it, such as `/b/personal/`, so you can bookmark one or keep two open in two
+tabs. Your first board is at the server's own address. The tab says which board it is.
+
+Renaming a board changes its address, and a bookmark of the old one then shows your other boards instead. For a link that
+goes on working, use **Copy link** in the board's **⋯** menu in **Settings → Boards**, or in a task's menu.
 
 Pop-ups and badges come from the boards you have open. A board you haven't open keeps its notifications in its inbox.
 
@@ -56,7 +60,7 @@ A machine's limit, how many agents run at once, is for all its boards together. 
 ## The Boards page
 
 **Settings → Boards** lists every board with how many tasks it has and when it was last used. **Open** goes to a board.
-The rest is in its **⋯** menu: **Name and colour…**, **Download as a file**, **Copy folder path** (where the server keeps
+The rest is in its **⋯** menu: **Name and colour…**, **Download as a file**, **Copy link**, **Copy folder path** (where the server keeps
 it), **Archive…** and **Delete…**.
 
 **Archive…** puts away a board you are done with. It goes under **Archived** at the end of the list, and its menu can still open it to read,

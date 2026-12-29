@@ -124,11 +124,28 @@ const refuse = (code: "CONFLICT" | "NOT_FOUND" | "VALIDATION", why: string, boar
   refused: `${code}: ${why} ${ask} The boards here: ${boardNames(boards)}.`,
 });
 
-/** The board `ref` names by its id, or by its name in any case; null for none. */
-const boardNamed = (boards: Boards, ref: string): BoardSummary | null => {
+/**
+ * The board `ref` names by its id, by its name in any case, or as the address of its pages has it; null for none.
+ * Another board's address can read like a board's name ("Home!" is at `/b/home/`): then it is refused rather than guessed.
+ */
+const boardNamed = (boards: Boards, ref: string): BoardSummary | Refused | null => {
   const all = boards.all();
-  const name = ref.trim().toLowerCase();
-  return all.find((b) => b.id === name) ?? all.find((b) => b.name.toLowerCase() === name) ?? null;
+  const typed = ref.trim();
+  const name = typed.toLowerCase();
+  const byId = all.find((b) => b.id === name);
+  if (byId) return byId;
+  const byName = all.find((b) => b.name.toLowerCase() === name);
+  // An address has no capitals, so a name typed with some isn't one.
+  const at = typed === name ? boards.atAddress(name) : null;
+  const byAddress = all.find((b) => b.id === at);
+  if (byName && byAddress && byName !== byAddress) {
+    return {
+      refused:
+        `CONFLICT: "${typed}" is the name of the board "${byName.name}" (id ${byName.id}) and what the address of ` +
+        `"${byAddress.name}" (id ${byAddress.id}) has. Pass the id of the one you mean; ask the user if you don't know which.`,
+    };
+  }
+  return byName ?? byAddress ?? null;
 };
 
 /** What an agent on a machine from before its tools took `board` is told instead of "Pass board". */
@@ -172,6 +189,7 @@ export function chooseBoard(
   if (wanted?.trim()) {
     const named = boardNamed(boards, wanted);
     if (!named) return refuse("NOT_FOUND", `There is no board "${wanted.trim()}" here.`, boards, "Pass one of them.");
+    if ("refused" in named) return named;
     const board = readable.find((b) => b.id === named.id);
     return board
       ? { board, byDefault: false }
@@ -418,6 +436,7 @@ export async function routeCall(ctx: AppContext, request: Request, env: unknown)
     if (parsed === "batch" || !wanted?.trim() || routed.has(request)) return null;
     // This address is one board's, or the server has only one: another one's name must not end up here.
     const named = boardNamed(server.boards, wanted);
+    if (named && "refused" in named) return answer(parsed.id, named.refused);
     if (named?.id === server.boardId) return null;
     return answer(
       parsed.id,
@@ -590,7 +609,7 @@ export const severalBoardsInstructions = (names: string, { onMachine = false } =
       "repository no board knows goes to the default board, and so do draft_automation and suggest_change without " +
       "`board`. An archived board can't be used from this machine. "
     : "A folder or repository no board knows goes to the default board. ") +
-  'In a link such as <server>/b/k3f9x2ab/?task=12, k3f9x2ab is the board\'s id: get_task(task: "12", ' +
-  `board: "k3f9x2ab"). ${onMachine ? "Only" : "list_boards lists them; only"} the user makes, archives or deletes one. ` +
+  "In a link such as <server>/b/my-work/?task=12, what follows /b/ is the board, by its name in an address or its id: " +
+  `get_task(task: "12", board: "my-work"). ${onMachine ? "Only" : "list_boards lists them; only"} the user makes, archives or deletes one. ` +
   "The user can move a project or single tasks to another board, where tasks keep their uuids but may get new numbers: a number " +
   "from before then is answered with where the task is now and its uuid, so carry on with the uuid.";

@@ -337,6 +337,9 @@ of this: no `board` argument, no `list_boards`, the same results.
   have in mind, which may not be the one with a #12. Its changes name `board`, or only task ids or a `projectId`, or are
   refused with the boards listed (`chooseBoard(…, {strict})`). Its reads go as above.
 
+`board` takes a board's id, its name in any case, or its name as an [address](boards.md#addresses) has it, so an agent can pass
+what a link has after `/b/`. When one board's name is what another's address has, the call is refused with both ids.
+
 Each result ends with `Board: <name>`, or says that the board was the default. `READ_TOOLS` is the list of tools that
 only read; `boardRouting.test.ts` holds it to their annotations, so a new read-only tool goes there too. Several tool
 calls in one JSON-RPC batch are refused while there are several boards, as each may be for another one.

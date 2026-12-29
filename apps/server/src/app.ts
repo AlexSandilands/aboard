@@ -1,6 +1,7 @@
-import { BRAND, splitBoardPath, type Health } from "@repo/contracts";
+import { BRAND, splitBoardPath, splitPagePath, type Health } from "@repo/contracts";
 import { Hono } from "hono";
 import { getPath } from "hono/utils/url";
+import { registerPageAddress } from "./boards/pages.ts";
 import type { BoardScope } from "./boards/types.ts";
 import type { Config } from "./config.ts";
 import type { EventBus } from "./bus.ts";
@@ -97,10 +98,12 @@ let processMetadataReader: ClientMetadataReader | null = null;
 
 /**
  * An app behind the guard of its role, with nothing in it yet. The board in front of a path is taken off before any route
- * or rule looks at it, so `/b/<id>/api/tasks` is `/api/tasks` to all of them: the server picked this app by it.
+ * or rule looks at it, so `/b/<id>/api/tasks` is `/api/tasks` to all of them: the server picked this app by it. On Cortex
+ * that is any board in front, as its pages are under a name (boards/front.ts sends nothing else to a board by one).
  */
 export function guardedApp({ config, devices, connectorAccess }: GuardedBy): Hono {
-  const app = new Hono({ getPath: (request) => splitBoardPath(getPath(request)).path });
+  const split = config.role === "cortex" ? splitPagePath : splitBoardPath;
+  const app = new Hono({ getPath: (request) => split(getPath(request)).path });
   const { signIn } = config;
   if (config.role === "cortex") {
     // It is made to be reached from anywhere, so it never runs on the localhost guard.
@@ -187,6 +190,7 @@ export function createApp(ctx: AppContext): Hono {
       : {}),
   };
   const app = guardedApp(by);
+  if (ctx.server) registerPageAddress(app, ctx.server);
   registerSignIn(app, by);
   if (ctx.server) registerBoardRules(app, ctx.server);
   if (ctx.config.role === "cortex") {

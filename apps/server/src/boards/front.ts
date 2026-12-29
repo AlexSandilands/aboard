@@ -1,4 +1,4 @@
-import { BRAND, FLEET_CONNECT_PATH, FLEET_JOIN_PATH, JoinInput, SESSION_PATH, splitBoardPath } from "@repo/contracts";
+import { BRAND, FLEET_CONNECT_PATH, FLEET_JOIN_PATH, JoinInput, SESSION_PATH, splitPagePath } from "@repo/contracts";
 import type { Hono } from "hono";
 import { guardedApp, registerSignIn, type GuardedBy } from "../app.ts";
 import { AppError } from "../errors.ts";
@@ -10,20 +10,13 @@ import { createDevicesService } from "../services/access/devices.ts";
 import { createPasskeysService } from "../services/access/passkeys.ts";
 import { sessionMark } from "../signInConfig.ts";
 import type { BoardFetch, BoardHost } from "./host.ts";
+import { movedTo, opensPage, pathOnly, registerPageAddress } from "./pages.ts";
 
 // The door of a server with boards (ADR 0033): it reads which board a request is for and hands it to that board's app,
-// which has the guard. Nothing is answered here but where a page has moved to, and that says nothing about a board.
-
-/** Paths a program calls. Anything else is a page of the web app, or one of its files. */
-const isProgramPath = (path: string): boolean =>
-  /^\/(?:api|mcp|events|fleet|machine|auth|oauth|moves|server-moves|\.well-known)(?:\/|$)/.test(path) ||
-  /\.[a-z0-9]+$/i.test(path);
+// which has the guard. Nothing is answered here but where a page has moved to, by the ids of boards alone: it says nothing
+// about a board to somebody who isn't signed in. Going on to a board's name is behind the guard (pages.ts).
 
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-
-const moved = (to: string): Response =>
-  // Not for good: archiving and restoring a board move its pages.
-  new Response(null, { status: 302, headers: { location: to, "cache-control": "no-store" } });
 
 export function createFront(host: BoardHost, withWeb: (app: Hono) => BoardFetch): BoardFetch {
   /** Addresses of no board: one app for all of them, as what it says doesn't depend on which. */
@@ -59,24 +52,26 @@ export function createFront(host: BoardHost, withWeb: (app: Hono) => BoardFetch)
 
   return async (request, env) => {
     const url = new URL(request.url);
-    const { board, path } = splitBoardPath(url.pathname);
-    const opensPage = (request.method === "GET" || request.method === "HEAD") && !isProgramPath(path);
+    const { board: named, path } = splitPagePath(url.pathname);
+    const page = opensPage(request.method, path);
+    // Only a page goes by a board's name: what a program calls keeps its id, which a rename doesn't change.
+    const board = named && page ? (host.atAddress(named) ?? named) : named;
+    if (board && board !== named) return of(board)(request, env);
     if (board) {
       // The first board's pages have no board in their address, so that its links and what a browser keeps stay as they
       // were.
-      if (opensPage && host.first()?.id === board && host.scope(board).pagePath() === "") {
-        // One slash in front: two would be the address of another site.
-        return moved(`${path.replace(/^\/+/, "/")}${url.search}`);
+      if (page && host.first()?.id === board && host.scope(board).pagePath() === "") {
+        return movedTo(`${pathOnly(path)}${url.search}`);
       }
       // A task whose project moved on to another board since opens there.
-      const task = opensPage ? url.searchParams.get("task") : null;
+      const task = page ? url.searchParams.get("task") : null;
       const now = task ? host.projectMoves.whereIs(board, task)?.now : null;
-      if (now) return moved(now.path);
+      if (now) return movedTo(now.path);
       return of(board)(request, env);
     }
-    if (opensPage) {
+    if (page) {
       const elsewhere = pageElsewhere(url);
-      if (elsewhere) return moved(elsewhere);
+      if (elsewhere) return movedTo(elsewhere);
     }
     // Agents reach every board here, so one that is gone must not take the others with it (mcp/boardRouting.ts).
     if (path === "/mcp") return of(host.readable()[0]?.id ?? host.defaultId())(request, env);
@@ -123,6 +118,13 @@ export function createClosedApp(host: BoardHost, { id, why }: { id: string; why:
     devicesRefusal: (change) => host.serverMoves?.devicesRefusal(change) ?? null,
   };
   const app = guardedApp(by);
+  if (id) {
+    registerPageAddress(app, {
+      boardId: id,
+      pageAddress: () => host.scope(id).pageAddress(),
+      projectMoves: () => host.projectMoves,
+    });
+  }
   registerSignIn(app, by);
   registerBoardRoutes(app, { config, server: { boardId: id, boards: host } });
   app.get(

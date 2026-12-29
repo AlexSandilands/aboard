@@ -23,8 +23,8 @@ function staticHeaders(root: string) {
 
 /**
  * Serves the built web app from `root`. Its files go out compressed to whoever takes that, from the copies its build
- * made beside them (`compressedCopies` in apps/web/vite.config.ts). Every page is index.html with `board` in it, null for one that
- * can't be opened: the page asks for that board's tasks before its script has loaded.
+ * made beside them (`compressedCopies` in apps/web/vite.config.ts). Every page is index.html with the id of its `board` in it, null for an
+ * address that is no board's: the address has only the board's name, and the page asks for its tasks before its script has loaded.
  */
 export function serveWebApp(app: Hono, root: string, board: string | null): void {
   const page = async (c: Context, next: () => Promise<void>) => {

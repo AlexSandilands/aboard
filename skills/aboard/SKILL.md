@@ -83,8 +83,8 @@ that two boards have is refused, with the boards listed, unless you also pass th
 name or id). Two boards can have a project for the same folder or repository: a call that names only that is refused too,
 so pass `board` with it, or the project's `projectId` (from `list_projects` with that `board`) instead of the folder. When the user or your first message names the board, pass `board` on every call. Results end with
 `Board: <name>`: check it after you create something. When you don't know which board new work belongs on, ask the
-user. A board's link has its id in it: for `<board>/b/k3f9x2ab/?task=12`, call
-`get_task("12", board: "k3f9x2ab")`. An archived board can be read, not changed, and only on Cortex itself, never through
+user. A link has the board after `/b/`, by its name in an address or its id, and `board` takes either: for
+`<server>/b/my-work/?task=12`, call `get_task("12", board: "my-work")`. An archived board can be read, not changed, and only on Cortex itself, never through
 a runner. `list_boards`, which only Cortex itself has, lists them; through a runner, its instructions and a refusal name them.
 Only the user makes, renames, archives or deletes one. A board the user moved to another server stays behind read-only, and every
 change to it is refused with the address it moved to: carry on there, once the user connects you to it. The user can

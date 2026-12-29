@@ -182,8 +182,7 @@ describe("what is set up", () => {
   it("goes on in the board that connecting GitHub started from, though GitHub's return names none", async () => {
     const s = await boardsServer({ signIn: LOCAL_SIGN_IN });
     const other = await s.add("Home");
-    const at = other.path.replace(/\/$/, "");
-    expect(at).toBe(`/b/${other.id}`);
+    const at = `/b/${other.id}`;
     await s.request(`${at}${GITHUB_APP_CONNECT_PATH}?from=setup`);
     const back = await s.request(`${GITHUB_APP_PATH}/installed?installation_id=1`, { redirect: "manual" });
     expect(new URL(back.headers.get("location")!).pathname).toBe(`${at}/setup`);

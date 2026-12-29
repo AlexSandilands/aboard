@@ -59,6 +59,17 @@ describe("the board of an open page", () => {
     expect(pageBoard(boards, "mainmain", "").moveTo).toBe("/b/mainmain/");
   });
 
+  it("moves to its new address once it is renamed, unless the desktop app goes by the id in it", () => {
+    const renamed = { ...personal, name: "Home", path: "/b/home/" };
+    const boards = list([main, renamed]);
+    expect(pageBoard(boards, "personal", "/b/old-name").moveTo).toBe("/b/home/");
+    expect(pageBoard(boards, "personal", "/b/home").moveTo).toBeNull();
+    expect(pageBoard(boards, "personal", "/b/personal", { idStays: true }).moveTo).toBeNull();
+    expect(pageBoard(boards, "personal", "/b/old-name", { idStays: true }).moveTo).toBe("/b/personal/");
+    // The first board's address has neither.
+    expect(pageBoard(boards, "mainmain", "/b/mainmain", { idStays: true }).moveTo).toBe("/");
+  });
+
   it("is closed when it was deleted or can't be read, and not when it is archived", () => {
     const page = (id: string) => pageBoard(list([main, old, broken]), id, `/b/${id}`);
     expect(page("personal")).toEqual({ board: null, moveTo: null });

@@ -25,6 +25,8 @@ export const GET_BOARDS_CHANNEL = "desktop:get-boards";
 /** Main to page: the boards or the board on screen changed. */
 export const BOARDS_CHANNEL = "desktop:boards";
 export const SHOW_BOARD_CHANNEL = "desktop:show-board";
+/** Page to main: which board its address names. */
+export const BOARD_SHOWN_CHANNEL = "desktop:board-shown";
 export const SIGN_IN_TO_CORTEX_CHANNEL = "desktop:sign-in-to-cortex";
 export const CANCEL_CORTEX_SIGN_IN_CHANNEL = "desktop:cancel-cortex-sign-in";
 /** Page to main (invoke), Cortex's pages only: this computer's runner (`DesktopThisComputer`). */
