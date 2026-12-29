@@ -476,8 +476,16 @@
    behaviour composable without tying it to the global components layer. */
 @utility sidebar-stage-backdrop {
   --stage-fade: var(--sidebar-stage-fade, var(--app-chrome-background));
-  mask-image: linear-gradient(to bottom, black 0%, black 55%, transparent 92%);
-  -webkit-mask-image: linear-gradient(to bottom, black 0%, black 55%, transparent 92%);
+  /* The mask and the tint below multiply, so both start late and run long: the art carries on
+     behind the search field instead of ending in an edge above it. */
+  --stage-mask: linear-gradient(to bottom, black 0%, black 40%, transparent 92%);
+  mask-image: var(--stage-mask);
+  -webkit-mask-image: var(--stage-mask);
+
+  /* Dark art over a light sidebar greys the search text: let it go sooner. */
+  @variant light {
+    --stage-mask: linear-gradient(to bottom, black 0%, black 36%, transparent 76%);
+  }
 
   &::after {
     content: "";
@@ -485,14 +493,10 @@
     inset: 0;
     background: linear-gradient(
       to bottom,
-      transparent 0%,
-      transparent 28%,
-      color-mix(in srgb, var(--stage-fade) 10%, transparent) 40%,
-      color-mix(in srgb, var(--stage-fade) 30%, transparent) 52%,
-      color-mix(in srgb, var(--stage-fade) 58%, transparent) 64%,
-      color-mix(in srgb, var(--stage-fade) 82%, transparent) 75%,
-      color-mix(in srgb, var(--stage-fade) 96%, transparent) 85%,
-      var(--stage-fade) 93%
+      transparent 30%,
+      color-mix(in srgb, var(--stage-fade) 30%, transparent) 54%,
+      color-mix(in srgb, var(--stage-fade) 70%, transparent) 72%,
+      var(--stage-fade) 94%
     );
   }
 }

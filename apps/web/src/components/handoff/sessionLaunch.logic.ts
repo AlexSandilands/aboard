@@ -95,7 +95,7 @@ export function pickSessionBy(
 }
 
 /**
- * Plan with me switched: the model and effort follow the mode while they are still the ones the dialog chose (the
+ * Planning (of either kind) switched on or off: the model and effort follow the mode while they are still the ones the dialog chose (the
  * tier's model when working, the CLI's default when planning). Doesn't count as a pick.
  */
 export function picksAfterPlanToggle(

@@ -6,7 +6,9 @@ import {
   taskHandoffPrompt,
   taskReferenceLine,
   type AppSettings,
+  PLAN_DEPTHS,
   type HandoffMode,
+  type PlanDepth,
   type Project,
   type TaskSummary,
   type TargetFields,
@@ -22,8 +24,7 @@ import {
   SquareTerminalIcon,
   TerminalIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
-import type { SyntheticEvent } from "react";
+import { useState, type ReactNode, type SyntheticEvent } from "react";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -42,10 +43,12 @@ import {
   usePrefetchLaunchOptionsOnHover,
 } from "./LaunchPrefetch";
 import { offeredLaunchDialogs } from "./launchPrefetch.logic";
+import { PLAN_DEPTH_TEXT } from "./planChoice.logic";
+import { lastPlanDepth } from "./PlanPicker";
 import { SessionLaunchItems } from "./SessionLaunchItems";
 import { cn } from "~/lib/utils";
 import { useBoardSelect, useFollowupCodeBranch, useMachinePickPreview, useSettings } from "~/state/queries";
-import { useBoardPick, useDialogs } from "~/state/ui";
+import { useBoardPick, useDialogs, usePlanDepth } from "~/state/ui";
 import { pickedAmong, plannableTasks } from "~/components/board/boardSelection.logic";
 
 type Variant = "card" | "panel";
@@ -61,7 +64,7 @@ const cardHandlers = { onClick: stop, onPointerDown: stop, onKeyDown: stop };
  * `modelSettings` names the task's model in a work prompt (a custom model its label picks, else its tier's); without it
  * the line shows the bare tier.
  */
-export function copyHandoffPrompt(
+function copyHandoffPrompt(
   task: Pick<TaskSummary, "id" | "number" | "title" | "suggestedModel"> &
     Partial<Pick<TaskSummary, "labels" | "kind" | "blocked" | "delivery" | "parent" | "links" | "status">> &
     TargetFields,
@@ -69,24 +72,28 @@ export function copyHandoffPrompt(
   modelSettings: Pick<AppSettings, "modelTiers" | "modelProfiles"> | undefined,
   /** For a follow-up: the epic's branch while the task's code is only there (see useFollowupCodeBranch in state/queries). */
   codeBranch: string | null = null,
+  planDepth?: PlanDepth,
 ) {
   const prompt = taskHandoffPrompt({
     task,
     boardUrl: boardUrl(),
     mode,
+    planDepth,
     codeBranch,
     mcpName: pastedMcpName(),
     ...(modelSettings ? { modelTiers: modelSettings.modelTiers, modelProfiles: modelSettings.modelProfiles } : {}),
   });
   copyPrompt(
     prompt,
-    mode === "plan"
-      ? "planning prompt"
-      : mode === "orchestrate"
-        ? "orchestrating prompt"
-        : mode === "followup"
-          ? "follow-up prompt"
-          : "prompt",
+    planDepth === "quick"
+      ? "quick plan prompt"
+      : mode === "plan"
+        ? "planning prompt"
+        : mode === "orchestrate"
+          ? "orchestrating prompt"
+          : mode === "followup"
+            ? "follow-up prompt"
+            : "prompt",
   );
 }
 
@@ -305,6 +312,7 @@ export function HandoffMenu({
 /** The menu's items, which a card's right-click menu has too. Mounted while a menu is open. */
 export function HandoffMenuItems({ task, canStartT3 }: { task: TaskSummary; canStartT3: boolean }) {
   const suggested = defaultHandoffMode(task);
+  const [lastDepth] = useState(lastPlanDepth);
   const {
     modelSettings,
     runOn,
@@ -374,13 +382,22 @@ export function HandoffMenuItems({ task, canStartT3 }: { task: TaskSummary; canS
               <span className="ms-auto ps-3 text-xs text-muted-foreground">Suggested</span>
             ) : null}
           </MenuItem>
-          <MenuItem onClick={() => copyHandoffPrompt(task, "plan", modelSettings)}>
-            <LightbulbIcon />
-            Copy planning prompt
-            {suggested === "plan" ? (
-              <span className="ms-auto ps-3 text-xs text-muted-foreground">Suggested</span>
-            ) : null}
-          </MenuItem>
+          {PLAN_DEPTHS.map((depth) => (
+            <MenuItem
+              key={depth}
+              title={PLAN_DEPTH_TEXT[depth].hint}
+              onClick={() => {
+                usePlanDepth.getState().remember(depth);
+                copyHandoffPrompt(task, "plan", modelSettings, null, depth);
+              }}
+            >
+              <LightbulbIcon />
+              Copy {PLAN_DEPTH_TEXT[depth].label} prompt
+              {suggested === "plan" && depth === lastDepth ? (
+                <span className="ms-auto ps-3 text-xs text-muted-foreground">Suggested</span>
+              ) : null}
+            </MenuItem>
+          ))}
         </>
       )}
     </>

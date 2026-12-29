@@ -1,6 +1,6 @@
 ---
 name: aboard-plan
-description: Plan tasks from the user's task board with them before any code is written. Use when asked to plan one or several tasks, when the board hands you a planning prompt, or when Backlog tasks need plans. Researches each task, prints a draft plan, asks the open questions, then saves it with set_plan, a suggested model tier and labels. Never implements.
+description: Plan tasks from the user's task board with them before any code is written. Use when asked to plan one or several tasks, when the board hands you a planning prompt, or when Backlog tasks need plans. Researches each task, prints a draft plan, asks the open questions (a quick plan asks only what is really the user's to decide), then saves it with set_plan, a suggested model tier and labels. Never implements.
 ---
 
 # Planning tasks
@@ -32,6 +32,32 @@ labels. Don't implement anything.
    while researching. A small or related problem goes in the plan as a step, unless it is large, risky (a migration,
    security, what Sail may do by itself) or about something else: log that with `add_to_backlog`, after checking
    with `list_tasks` that no task covers it already (`add_note` there instead).
+
+## Quick plan
+
+When the prompt or the user asks for a **quick plan**, plan by yourself: show no draft and wait for no
+agreement, and ask only what is really the user's to decide (below). This part wins wherever another part of this skill says to ask, print first or get a yes. Read and research
+as above, only as deep as the task needs, then:
+
+- Take the sensible default for an open point, and list those choices in the plan context under **Decided without
+  asking**.
+- Stop and ask only when something is really the user's to decide: the task and the code don't settle it, no default is
+  clearly sensible, and a wrong guess would cost real work or be hard to undo. Most tasks have no such question. Finish
+  the research first. Then flag the task with `request_attention(task, message)`, but only if a fresh `get_task` shows no
+  **Needs attention** line: a request replaces the one another agent left. Ask everything at once, each with the answer
+  you recommend: with your question dialog if you have one, else as your last message. Don't save that task's plan or
+  move it until they answer. Then, only if you flagged it and `get_task` still shows your message there,
+  `request_attention(task, clear: true)`. Finish without asking them to agree to the plan. With several tasks, plan and save the others first, then ask about all that wait together. A
+  subagent, which can't ask, reports the questions back instead.
+- Size the plan to the task: one or two phases for a small one.
+- Save it as under Saving: `set_plan` with the suggested tier, 1-3 labels when it has none, and Planned when it is in
+  Backlog.
+- Plan it by its **Check with the user** line as it stands. Don't set that, the Sail flag, priority or the machine, and
+  don't ask about them.
+- Don't close or split a task: suggest it in the last message.
+- Once it is saved, end with one message: the plan and what you decided, then one line on which
+  of the Sail flag, Check with me and the machine aren't set. If the Sail flag is already on, add that Sail may start
+  the task once nothing holds it back.
 
 ## When it checks with the user
 

@@ -2,7 +2,9 @@ import {
   taskLabel,
   MAX_PLAN_TASKS,
   offSkillText,
+  PLAN_DEPTHS,
   planTasksPrompt,
+  type PlanDepth,
   type Project,
   type TaskSummary,
 } from "@repo/contracts";
@@ -20,13 +22,16 @@ import {
   DialogPopup,
   DialogTitle,
 } from "~/components/ui/dialog";
+import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { useBoard, useBoardProject, useSettings } from "~/state/queries";
 import { useSkillLibrary } from "~/state/skills";
-import { useBoardPick, useDialogs } from "~/state/ui";
+import { useBoardPick, useDialogs, usePlanDepth } from "~/state/ui";
 import { planSkillOf } from "./handoff.logic";
+import { PLAN_DEPTH_TEXT } from "./planChoice.logic";
+import { lastPlanDepth } from "./PlanPicker";
 
 /** The planning prompt for these tasks, with the skill the project (or the board) chose. */
-function usePlanPrompt(project: Project, tasks: readonly TaskSummary[]) {
+function usePlanPrompt(project: Project, tasks: readonly TaskSummary[], depth: PlanDepth) {
   const settings = useSettings().data;
   const skills = useSkillLibrary().data;
   const skill = planSkillOf(project, settings);
@@ -36,6 +41,7 @@ function usePlanPrompt(project: Project, tasks: readonly TaskSummary[]) {
       project,
       tasks,
       skill,
+      depth,
       skillText: offSkillText(skill, skills ?? []),
       boardUrl: boardUrl(),
       mcpName: pastedMcpName(),
@@ -64,15 +70,17 @@ function Picker({ project, onDone }: { project: Project; onDone: () => void }) {
   // Read once, so the list doesn't reorder or lose a row under the pointer while the board changes.
   const [tasks] = useState(() => plannableTasks(boardTasks ?? [], project.id));
   const [checked, setChecked] = useState(() => pickedAmong(useBoardPick.getState().picked, tasks));
+  const [depth, setDepth] = useState(lastPlanDepth);
   const chosen = tasks.filter((t) => checked.includes(t.id));
-  const promptFor = usePlanPrompt(project, chosen);
+  const promptFor = usePlanPrompt(project, chosen, depth);
   const tooMany = chosen.length > MAX_PLAN_TASKS;
 
   const toggle = (id: string) => setChecked((ids) => (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]));
 
   const submit = () => {
     if (chosen.length === 0 || tooMany) return;
-    copyPrompt(promptFor(), "planning prompt");
+    copyPrompt(promptFor(), depth === "quick" ? "quick plan prompt" : "planning prompt");
+    usePlanDepth.getState().remember(depth);
     useBoardPick.getState().clearPicked();
     onDone();
   };
@@ -82,8 +90,8 @@ function Picker({ project, onDone }: { project: Project; onDone: () => void }) {
       <DialogHeader>
         <DialogTitle>Plan tasks</DialogTitle>
         <DialogDescription>
-          One session walks you through a plan for each task you tick in {project.title}. Ctrl/⌘-click cards on the
-          board to tick them here.
+          One session writes a plan for each task you tick in {project.title}. Ctrl/⌘-click cards on the board to tick
+          them here.
         </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-2 px-6">
@@ -93,6 +101,23 @@ function Picker({ project, onDone }: { project: Project; onDone: () => void }) {
           </p>
         ) : (
           <>
+            <div className="flex flex-col gap-1.5">
+              <ToggleGroup
+                aria-label="Planning"
+                value={[depth]}
+                onValueChange={(next) => {
+                  const picked = PLAN_DEPTHS.find((d) => d === next[0]);
+                  if (picked) setDepth(picked);
+                }}
+              >
+                {PLAN_DEPTHS.map((d) => (
+                  <Toggle key={d} value={d}>
+                    {PLAN_DEPTH_TEXT[d].label}
+                  </Toggle>
+                ))}
+              </ToggleGroup>
+              <p className="text-xs text-muted-foreground">{PLAN_DEPTH_TEXT[depth].hint}.</p>
+            </div>
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="tabular-nums">
                 {chosen.length} of {tasks.length} ticked

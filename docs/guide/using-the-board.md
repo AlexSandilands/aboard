@@ -356,8 +356,27 @@ included in backups.
 
 Every task has a hand-off menu, except archived ones and [manual ones](#manual-tasks). On a finished task it offers **Copy
 follow-up prompt**, to ask about the work. On an open one, **Copy prompt** copies a ready-to-paste prompt for any agent
-(Claude Code, Codex, …), with a planning variant for tasks that have no plan yet. With [T3 Code](t3-code.md) connected on the task's
+(Claude Code, Codex, …), with planning variants for tasks that have no plan yet. With [T3 Code](t3-code.md) connected on the task's
 machine, **New T3 Code thread…** starts a thread for the task there directly.
+
+### Planning a task
+
+The light bulb in both windows says whether the agent plans before it writes any code:
+
+- **Off**: the agent starts work.
+- **Quick plan**: the agent reads the task and the code, decides what it can by itself, saves the plan and stops,
+  without showing you a draft. What it chose is in the plan's context under **Decided without asking**. It asks far less
+  than Plan with me: only when something is really yours to decide does it stop, flag the task under **Needs attention**
+  and wait for your answer before it saves the plan. Good for simple changes.
+- **Plan with me**: the agent asks its questions and agrees the plan with you.
+
+A task without a plan starts at the kind you used last on this device. Neither starts the work: the task goes
+to Planned. If it already has the Sail flag and needs no approval, Sail can start it from there, so take the flag off
+first if you want to read a quick plan before that.
+
+To paste a prompt instead, choose **Copy Quick plan prompt** or **Copy Plan with me prompt** in the menu.
+
+### Prompts and branches
 
 For a prompt you send often, save it as a [custom hand-off](#custom-hand-offs): it then sits in the same menu.
 
@@ -367,7 +386,7 @@ says to open its pull request against it, and the T3 dialog opens on a new workt
 
 When Claude Code, Codex or Antigravity is switched on in **Settings → Providers** and installed on the task's
 machine, **New Claude Code session…**, **New Codex session…** and **New Antigravity session…** start the CLI there,
-in tmux, with the task's prompt already typed in ([Terminal sessions](hosting.md#terminal-sessions)). The dialog lets you edit the prompt, switch to planning, pick a model (filled in from the task's
+in tmux, with the task's prompt already typed in ([Terminal sessions](hosting.md#terminal-sessions)). The dialog lets you edit the prompt, choose [how to plan](#planning-a-task), pick a model (filled in from the task's
 suggested tier, set in **Settings → Models**), choose whether the CLI asks before it acts (**Your CLI's
 settings**, the default) or runs everything without asking (**Bypass**, remembered for each CLI) and choose where it runs: a new git worktree
 from a branch you pick (the default), the task's own worktree, or the project's own folder. The board links the session to the task straight
@@ -425,10 +444,11 @@ Esc or a plain click drops the pick.
 To plan a batch of tasks in one go, Ctrl-click (⌘-click on a Mac) their cards to pick them, then use **Plan tasks…**
 in the project's lane header (the button shows how many of the picked tasks can be planned; Esc or a plain click drops the pick). Choose
 **Copy planning prompt…**, tick the tasks you want in the list (picked cards are already ticked), copy the prompt and
-paste it into an agent session in the project's folder. The agent then walks you through a plan for each task: it looks into
+paste it into an agent session in the project's folder. With **Plan with me** picked at the top of the list, the agent walks you through a plan for each task: it looks into
 the code, shows you its draft and asks its questions, lets you approve simple tasks together and goes through bigger
 ones one at a time, and saves each plan with its suggested model and labels. The agent links its session to every
-task, and works in the project's own folder since planning writes no code.
+task, and works in the project's own folder since planning writes no code. With **Quick plan** it [asks only what is really yours
+to decide](#planning-a-task) and ends with a table of the plans.
 
 Cortex can't start the planning thread or session itself yet, since no one machine has all the tasks: choose **Copy
 planning prompt** and paste it into an agent on a computer with the project.

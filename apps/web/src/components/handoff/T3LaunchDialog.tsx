@@ -23,8 +23,7 @@ import {
   taskTarget,
 } from "@repo/contracts";
 import { boardUrl } from "~/lib/boardAddress";
-import { pastedMcpName } from "~/lib/serverRole";
-import { AlertCircleIcon, ArrowUpIcon, LightbulbIcon } from "lucide-react";
+import { AlertCircleIcon, ArrowUpIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { copyPrompt } from "~/components/task/InlineInput";
 import { Button } from "~/components/ui/button";
@@ -35,14 +34,7 @@ import { toastManager } from "~/components/ui/toast";
 import { ApiError } from "~/lib/api";
 import { cn } from "~/lib/utils";
 import { useStartT3Thread } from "~/state/mutations";
-import {
-  useBoardTask,
-  useFollowupCodeBranch,
-  useMoveCheck,
-  usePrFix,
-  useSettings,
-  useT3LaunchOptions,
-} from "~/state/queries";
+import { useBoardTask, useFollowupCodeBranch, useMoveCheck, usePrFix, useT3LaunchOptions } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
 import {
   keepsCommandId,
@@ -55,14 +47,21 @@ import {
   withTaskRefs,
   type Picks,
 } from "./handoff.logic";
-import { copyHandoffPrompt } from "./HandoffActions";
 import { HandoffBadge, HandoffNote } from "./HandoffPreset";
 import { AddImageControl, LaunchImageThumbs, useLaunchImages } from "./LaunchImages";
 import { LaunchUnavailable, ToolbarSkeleton } from "./LaunchStates";
 import { RefPicker } from "./BranchPicker";
 import { HandoffWhereStrip, WhereStripSeparator } from "./HandoffWhereStrip";
 import { useHeldT3Entry } from "./useHeldT3Entry";
-import { AccessPicker, ComposerControl, WorkspaceMenu } from "./T3LaunchPickers";
+import { lastPlanDepth, PlanPicker } from "./PlanPicker";
+import {
+  initialPlanChoice,
+  isPlanning,
+  planPromptMode,
+  promptAfterPlanChoice,
+  type PlanChoice,
+} from "./planChoice.logic";
+import { AccessPicker, WorkspaceMenu } from "./T3LaunchPickers";
 import { T3ModelPicker } from "~/components/models/T3ModelPicker";
 import { useMovePick, useRunOn, type MovePick } from "~/components/task/RunOn";
 import {
@@ -78,12 +77,11 @@ import {
 interface LaunchSubject {
   /** Shown under the dialog's title. */
   label: string;
-  /** The generated first message; `plan` is the "Plan with me" toggle where the subject has one. */
-  promptFor: (plan: boolean) => string;
-  planToggle: boolean;
-  initialPlan: boolean;
+  /** The generated first message; `choice` is the planning menu's where the subject has one. */
+  promptFor: (choice: PlanChoice) => string;
+  planMenu: boolean;
+  initialPlan: PlanChoice;
   successDescription: string;
-  copyPrompt: () => void;
   /** An integration epic's branch, which the task's worktree starts from by default. */
   baseBranch?: string | null;
   /** A PR's branch the thread works on ("Fix in →"): the worktree starts from it, and the dialog says when it doesn't. */
@@ -100,7 +98,7 @@ interface LaunchSubject {
   taskNumber?: string;
   /** Where a thread that writes code on a started task runs, moving the task there first. */
   move?: MovePick;
-  /** Told when Plan with me changes, which decides whether the thread writes code. */
+  /** Told when planning is switched on or off, which decides whether the thread writes code. */
   onPlanChange?: (plan: boolean) => void;
 }
 
@@ -196,7 +194,7 @@ function TaskLaunchContent({
   preset: CustomHandoff | null;
   onDone: () => void;
 }) {
-  // An epic's thread orchestrates its tasks, which carry the plans, so it has no "Plan with me"; nor has a follow-up on
+  // An epic's thread orchestrates its tasks, which carry the plans, so it has no planning menu; nor has a follow-up on
   // a Done task, whose work is finished.
   const epic = task.kind === "epic";
   const followup = defaultHandoffMode(task) === "followup";
@@ -212,7 +210,6 @@ function TaskLaunchContent({
   );
   // A hand-off's options start on its model rather than the task's; a move's are the new machine's T3 Code.
   const options = useT3LaunchOptions(task.id, preset?.id, move.moveTo);
-  const modelSettings = useSettings().data;
   const mutation = useStartT3Thread({ silent: true });
   const codeBranch = useFollowupCodeBranch(task);
   const { placement } = useRunOn(task);
@@ -233,43 +230,40 @@ function TaskLaunchContent({
     ? {
         label: `Fix PR #${fix.number} · ${taskLabel(task)} ${task.title}`,
         promptFor: () => fix.prompt,
-        planToggle: false,
-        initialPlan: false,
+        planMenu: false,
+        initialPlan: "off",
         successDescription: `${taskLabel(task)} is linked to the new thread, which works on ${fix.branch}.`,
-        copyPrompt: () => copyPrompt(fix.prompt, "fix prompt"),
         baseBranch: fix.branch,
         fixBranch: fix.branch,
       }
     : preset
       ? {
           label: `${taskLabel(task)} ${task.title}`,
-          // The hand-off's own text: it has no planning variant, so there is no Plan with me.
+          // The hand-off's own text: it has no planning variant, so there is no planning menu.
           promptFor: () => renderCustomHandoffPrompt(preset, task, boardUrl(), CLOUD_MCP_NAME),
-          planToggle: false,
-          initialPlan: false,
+          planMenu: false,
+          initialPlan: "off",
           successDescription: `${taskLabel(task)} is linked to the new thread.`,
-          copyPrompt: () => copyPrompt(renderCustomHandoffPrompt(preset, task, boardUrl(), pastedMcpName()), "prompt"),
           baseBranch: taskTarget(task).branch,
           workspace: preset.workspace,
           handoffName: preset.name,
         }
       : {
           label: `${taskLabel(task)} ${task.title}`,
-          promptFor: (plan) =>
+          promptFor: (choice) =>
             taskHandoffPrompt({
               task,
               boardUrl: boardUrl(),
-              mode: epic ? "orchestrate" : followup ? "followup" : plan ? "plan" : "work",
+              ...(epic ? { mode: "orchestrate" } : followup ? { mode: "followup" } : planPromptMode(choice)),
               linkedThread: true,
               codeBranch,
               // The machine that starts the thread puts in the name its agent has the board under (withBoardServerName).
               mcpName: CLOUD_MCP_NAME,
             }),
-          planToggle: !epic && !followup,
+          planMenu: !epic && !followup,
           // An epic has no suggested model, so it starts on T3's default model, which is also what planning uses.
-          initialPlan: defaultHandoffMode(task) === "plan",
+          initialPlan: initialPlanChoice(task, lastPlanDepth()),
           successDescription: `${taskLabel(task)} is linked to the new thread.`,
-          copyPrompt: () => copyHandoffPrompt(task, defaultHandoffMode(task), modelSettings, codeBranch),
           // A follow-up starts where the code is: the branch it merged into while it's only there, else the default branch.
           baseBranch: followup ? codeBranch : taskTarget(task).branch,
         };
@@ -375,7 +369,8 @@ function Composer({
     () => (moveBranch ? { ...subject, baseBranch: moveBranch } : subject),
     [subject, moveBranch],
   );
-  const [planWithMe, setPlanWithMe] = useState(subject.initialPlan);
+  const [planChoice, setPlanChoice] = useState(subject.initialPlan);
+  const planning = isPlanning(planChoice);
   const moveLine =
     move?.moveTo && subject.taskNumber
       ? moveStatus(
@@ -408,11 +403,11 @@ function Composer({
           },
         }
       : { blocker: moveBlocker(moveLine), status: moveLine };
-  const [prompt, setPrompt] = useState(() => promptFor(planWithMe));
+  const [prompt, setPrompt] = useState(() => promptFor(planChoice));
   // The choices start from the options. The dialog may open on cached ones that a refresh then changes (the task's
   // model, say), so until the user picks something they follow the newest; after that a refresh never moves them.
-  const [pickState, setPickState] = useState(() => syncPicks(emptyPickState, options, subjectFor, planWithMe));
-  const synced = syncPicks(pickState, options, subjectFor, planWithMe);
+  const [pickState, setPickState] = useState(() => syncPicks(emptyPickState, options, subjectFor, planning));
+  const synced = syncPicks(pickState, options, subjectFor, planning);
   if (synced !== pickState) setPickState(synced);
   const picks = synced.picks;
   const ready = options && picks ? { options, ...picks } : null;
@@ -465,17 +460,18 @@ function Composer({
   const pickModel = (next: T3ModelSelection | null) =>
     setPickState((state) => pickBy(state, (c) => withModel(c, next)));
 
-  const togglePlan = () => {
-    const next = !planWithMe;
+  const pickPlan = (next: PlanChoice) => {
     // Swap the generated prompt and the mode's model, but never discard the user's own choices.
-    if (prompt === promptFor(planWithMe)) setPrompt(promptFor(next));
+    setPrompt(promptAfterPlanChoice(prompt, promptFor, planChoice, next));
+    setPlanChoice(next);
+    // Both kinds of planning start on the same model.
+    if (isPlanning(next) === planning) return;
     // Still loading: the model is chosen from the options when they arrive, for the mode the dialog is then in.
     if (ready) {
-      const nextModel = selectionAfterPlanToggle(ready.options, ready.selection, next);
+      const nextModel = selectionAfterPlanToggle(ready.options, ready.selection, !planning);
       setPickState((state) => (state.picks ? { ...state, picks: withModel(state.picks, nextModel) } : state));
     }
-    setPlanWithMe(next);
-    subject.onPlanChange?.(next);
+    subject.onPlanChange?.(!planning);
   };
 
   const submit = () => {
@@ -545,16 +541,7 @@ function Composer({
           ) : failure ? null : (
             <ToolbarSkeleton />
           )}
-          {subject.planToggle ? (
-            <ComposerControl
-              aria-pressed={planWithMe}
-              onClick={togglePlan}
-              title="The agent shapes the plan with you before any code is written"
-            >
-              <LightbulbIcon />
-              <span>Plan with me</span>
-            </ComposerControl>
-          ) : null}
+          {subject.planMenu ? <PlanPicker value={planChoice} onChange={pickPlan} /> : null}
           <div className="ms-auto flex shrink-0 items-center gap-1.5">
             <AddImageControl state={images} />
             <button
@@ -601,7 +588,7 @@ function Composer({
         />
       ) : null}
       {options?.suggestion ? (
-        <SuggestionNote suggestion={options.suggestion} planWithMe={planWithMe} handoffName={subject.handoffName} />
+        <SuggestionNote suggestion={options.suggestion} planning={planning} handoffName={subject.handoffName} />
       ) : null}
       {subject.handoffName ? <HandoffNote name={subject.handoffName} /> : null}
     </form>
@@ -633,16 +620,16 @@ function FixBranchNote({ branch, startsFrom }: { branch: string; startsFrom: str
 /** The task's model (a custom model its label picks, else its suggested tier), and whether the dialog is using it. */
 function SuggestionNote({
   suggestion,
-  planWithMe,
+  planning,
   handoffName,
 }: {
   suggestion: T3LaunchSuggestion;
-  planWithMe: boolean;
+  planning: boolean;
   /** The custom hand-off the dialog opened from, whose model the suggestion is when it picked one. */
   handoffName?: string | undefined;
 }) {
   const fromHandoff = handoffName && suggestion.source === "automation";
-  const status = planWithMe
+  const status = planning
     ? "Not used while planning."
     : suggestion.unavailable
       ? `${suggestion.unavailable} Using T3's default instead.`
@@ -658,7 +645,7 @@ function SuggestionNote({
       </span>
       {suggestion.reason ? ` · ${suggestion.reason}` : null}
       {status ? (
-        <span className={cn("block", !planWithMe && suggestion.unavailable && "text-warning")}>{status}</span>
+        <span className={cn("block", !planning && suggestion.unavailable && "text-warning")}>{status}</span>
       ) : null}
     </p>
   );

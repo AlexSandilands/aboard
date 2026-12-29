@@ -16,6 +16,7 @@ import {
   workingBranchLine,
 } from "./handoff.ts";
 import { MOCKUP_FIRST_SUBAGENT, MOCKUP_FIRST_WORK, PICK_STEP } from "./checkWithUser.ts";
+import { DECIDED_HEADING } from "./planDepth.ts";
 import type { TaskLink, TaskSummary } from "./schemas.ts";
 import { EMPTY_MODEL_TIERS, type SuggestedModel } from "./providers/modelTiers.ts";
 
@@ -85,6 +86,38 @@ describe("taskHandoffPrompt", () => {
     // Printed before the questions and restated last, so apps that fold a finished turn keep it in view.
     expect(prompt).toContain("Print it in full as its own message first");
     expect(prompt).toContain("restates the plan you saved");
+  });
+
+  it("has a quick plan decided by the agent, which asks only what is really the user's", () => {
+    const at = (over: object = {}, planDepth: "quick" | "with_user" = "quick") =>
+      taskHandoffPrompt({ task: { ...task, ...over }, boardUrl: "http://x", mode: "plan", planDepth });
+    const prompt = at();
+    expect(prompt).toContain(`Write a quick plan for #9 "Hand tasks to agents" from the ${BRAND.id} task board`);
+    expect(prompt).toContain('Call get_task("abc-123")');
+    expect(prompt).toContain("without showing me a draft or getting my agreement");
+    expect(prompt).toContain("Stop and ask only when something is really mine to decide");
+    // A task has one request at a time: another agent's is neither replaced nor cleared.
+    expect(prompt).toContain("only if a fresh get_task shows no Needs attention line");
+    expect(prompt).toContain("only if you flagged it and get_task still shows your message there, clear the flag");
+    expect(prompt).toContain("Don't save that task's plan or move it until I answer");
+    expect(prompt).toContain("comes first wherever a skill");
+    expect(prompt).toContain(`"${DECIDED_HEADING}" heading in the plan context`);
+    expect(prompt).toContain("Don't set the Sail flag");
+    expect(prompt).toContain("Don't implement anything.");
+    expect(prompt).toContain('label: "Planning #9"');
+    expect(prompt).not.toMatch(/together|clarifying|ask me whether|once I've answered/);
+    // Planning with the user is the default, and says nothing of the other.
+    expect(at({}, "with_user")).toBe(taskHandoffPrompt({ task, boardUrl: "http://x", mode: "plan" }));
+    expect(at({}, "with_user")).not.toContain("quick plan");
+    // What the task's Check with me asks of the plan holds for both.
+    expect(at({ mockupFirst: true })).toContain(`last step is "${PICK_STEP}"`);
+    expect(at({ autoMerge: true })).toContain("no step may wait for me");
+    expect(at({ autoMerge: true })).not.toContain("settle everything now");
+  });
+
+  it("leaves the depth out of every prompt but planning", () => {
+    const at = (planDepth?: "quick") => taskHandoffPrompt({ task, boardUrl: "http://x", mode: "work", planDepth });
+    expect(at("quick")).toBe(at());
   });
 
   it("tells a board-started thread it is already linked, instead of asking it to link itself", () => {
