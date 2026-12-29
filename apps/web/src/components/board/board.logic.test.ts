@@ -756,6 +756,11 @@ describe("buildLanes: task filters", () => {
       buildLanes(board(tasks), { ...noFilters, taskFilters: readFilters(params) });
     expect(lanes({ status: "backlog", not: "label:docs" })).toEqual([]);
     expect(lanes({ status: "backlog", not: "label:ui" })[0]!.bands.map((b) => b.id)).toEqual(["e"]);
+
+    // Also when the task it took was in the priority lane.
+    const urgent = tasks.map((t) => (t.id === "a" ? { ...t, priority: true } : t));
+    const taskFilters = readFilters({ status: "backlog", not: "label:docs" });
+    expect(buildLanes(board(urgent), { ...noFilters, priorityLane: true, taskFilters })).toEqual([]);
   });
 
   it("keeps an epic found by its description, whatever a minus filter does with its tasks", () => {

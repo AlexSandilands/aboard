@@ -237,7 +237,7 @@ export function buildLanes(
   const passesTaskFilters = (task: TaskSummary) =>
     (!filters.inProgressOnly || task.status === "in_progress") && (!wanted || matchesTaskOwnFilters(task, wanted, now));
   const leftOut = (task: TaskSummary) => filters.taskFilters !== undefined && isLeftOut(task, filters.taskFilters, now);
-  // Epics whose band would have had tasks, had a minus filter not left them out.
+  // Epics a minus filter took tasks from that the other filters keep.
   const emptied = new Set<string>();
   // An epic with no matching children shows only when it passes the filters itself. Those for tasks alone (tier, Sail,
   // blocked, priority) it never does: an epic has no tier or flag of its own, so it would pass "No tier" and "Default"
@@ -271,11 +271,17 @@ export function buildLanes(
   const projectOrder = new Map(board.projects.map((p, index) => [p.id, index]));
   for (const task of tasks) {
     if (task.kind === "epic" || !passesTaskFilters(task)) continue;
+    if (leftOut(task)) {
+      const epic = task.parent ? allEpics.get(task.parent.id) : undefined;
+      // One found by its description alone never had its tasks along, so it stands without them.
+      if (epic && matches(epic)) emptied.add(epic.id);
+      continue;
+    }
     if (inPriorityLane(task)) {
       // An epic's filter and its card filters look at the epic the task is in, which may be in another project.
       const epic = task.parent ? allEpics.get(task.parent.id) : undefined;
       if (epicFilter && task.parent?.id !== epicFilter) continue;
-      if (leftOut(task) || (!found(task) && !(epic && matches(epic)))) continue;
+      if (!found(task) && !(epic && matches(epic))) continue;
       priorityCells[task.status].push(task);
       priorityCount++;
       continue;
@@ -283,13 +289,7 @@ export function buildLanes(
     if (scoped && !scoped.has(task.projectId)) continue;
     const epic = task.parent ? epics.get(task.parent.id) : undefined;
     if (epicFilter && !epic) continue;
-    const withEpic = epic !== undefined && matches(epic);
-    if (leftOut(task)) {
-      // One found by its description alone never had its tasks along, so it stands without them.
-      if (withEpic) emptied.add(epic.id);
-      continue;
-    }
-    if (!found(task) && !withEpic) continue;
+    if (!found(task) && !(epic && matches(epic))) continue;
     const [target, key] = epic ? [bandCells, epic.id] : [looseCells, task.projectId];
     let cells = target.get(key);
     if (!cells) target.set(key, (cells = emptyCells()));
