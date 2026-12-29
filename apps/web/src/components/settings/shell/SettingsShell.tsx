@@ -22,6 +22,7 @@ import { afterScroll } from "~/hooks/useScrollSpy";
 import { flashElement } from "~/lib/flashElement";
 import { cn } from "~/lib/utils";
 import { useSuggestions } from "~/state/suggestions";
+import { useManageAsks } from "~/state/queries";
 import { useSettingsNav } from "~/state/ui";
 import { StatusDot } from "./settingsLayout";
 import { SettingsSearch } from "./SettingsSearch";
@@ -39,6 +40,7 @@ import {
 } from "./settingsNav.logic";
 import { useLeaveWindow, useOpenSettings } from "./settingsNavigation";
 import { useSettingsSetup } from "./useSettingsSetup";
+import { type WaitingCounts, waitingCounts } from "./waiting.logic";
 
 /** `/settings/<page>[/<editor>…]` → the page, and whether an editor sub-page is open. */
 function useSettingsLocation(): { page: SettingsPageId | null; inEditor: boolean } {
@@ -53,6 +55,25 @@ function useShownGroups() {
     label: group.label,
     pages: group.pages.filter((page) => isPageShown(page.id, setup)),
   }));
+}
+
+/** What waits on the user, by the page that answers it, which shows how much of it. */
+function useWaitingCounts(): WaitingCounts {
+  return waitingCounts({ suggestions: useSuggestions().data?.open ?? 0, asks: useManageAsks().length });
+}
+
+function CountBadge({ count, className }: { count: number; className?: string }) {
+  return (
+    <span
+      aria-label={`${count} open`}
+      className={cn(
+        "rounded-full bg-info/15 px-1.5 text-[10px] leading-4 font-medium text-info-foreground tabular-nums",
+        className,
+      )}
+    >
+      {count}
+    </span>
+  );
 }
 
 /**
@@ -89,8 +110,7 @@ function SettingsRail() {
   const openSettings = useOpenSettings();
   const expanded = useSettingsNav((s) => s.searchOpen);
   const setExpanded = useSettingsNav((s) => s.setSearchOpen);
-  // Open suggestions wait on the user, so the page that lists them shows how many.
-  const openSuggestions = useSuggestions().data?.open ?? 0;
+  const waiting = useWaitingCounts();
   const notSetUp = useNotSetUpPages();
   // The list is taller than a short window: keep the page being shown in view, also once the pages that wait on what
   // is set up have joined the list.
@@ -141,7 +161,7 @@ function SettingsRail() {
                 {group.pages.map((page) => {
                   const Icon = SETTINGS_PAGE_ICONS[page.id];
                   const here = page.id === current;
-                  const count = page.id === "skills" ? openSuggestions : 0;
+                  const count = waiting[page.id] ?? 0;
                   return (
                     <SidebarMenuItem key={page.id} data-page={page.id}>
                       <SidebarMenuButton
@@ -153,15 +173,15 @@ function SettingsRail() {
                         <Icon />
                         <span className={cn("truncate", !expanded && "max-md:sr-only")}>{page.label}</span>
                         {count > 0 ? (
-                          <span
-                            aria-label={`${count} open`}
-                            className={cn(
-                              "ms-auto rounded-full bg-info/15 px-1.5 text-[10px] leading-4 font-medium text-info-foreground tabular-nums",
-                              !expanded && "max-md:hidden",
-                            )}
-                          >
-                            {count}
-                          </span>
+                          <CountBadge count={count} className={cn("ms-auto", !expanded && "max-md:hidden")} />
+                        ) : null}
+                        {/* The rail of icons has no room for a number. */}
+                        {count > 0 && !expanded ? (
+                          <StatusDot
+                            tone="info"
+                            label={`${count} open`}
+                            className="absolute top-1 right-1 size-1.5 md:hidden"
+                          />
                         ) : null}
                         {notSetUp.has(page.id) ? (
                           <StatusDot
@@ -169,7 +189,9 @@ function SettingsRail() {
                             label="Not set up yet"
                             className={cn(
                               count === 0 && "ms-auto",
-                              !expanded && "max-md:absolute max-md:top-1 max-md:right-1 max-md:size-1.5",
+                              !expanded && "max-md:absolute max-md:right-1 max-md:size-1.5",
+                              // Under the count's dot where both are.
+                              !expanded && (count > 0 ? "max-md:bottom-1" : "max-md:top-1"),
                             )}
                           />
                         ) : null}
@@ -193,6 +215,7 @@ function PhonePagePicker({ page }: { page: SettingsPageId }) {
   const setSearchOpen = useSettingsNav((s) => s.setSearchOpen);
   const label = settingsPage(page).label;
   const notSetUp = useNotSetUpPages();
+  const waiting = useWaitingCounts();
   return (
     // Room is left for the window's close button, which the longest page name with a dot would push out at 320 px.
     <div className="flex max-w-[calc(100%-2.5rem)] min-w-0 shrink-0 items-center gap-1 sm:hidden">
@@ -201,6 +224,7 @@ function PhonePagePicker({ page }: { page: SettingsPageId }) {
           render={<Button variant="outline" size="sm" className="min-w-0 shrink" aria-label={`Page: ${label}`} />}
         >
           <span className="truncate">{label}</span>
+          {Object.keys(waiting).length > 0 ? <StatusDot tone="info" label="Some pages are waiting on you" /> : null}
           {notSetUp.size > 0 ? <StatusDot tone="warning" label="Some pages aren't set up yet" /> : null}
           <ChevronsUpDownIcon className="size-3.5 shrink-0 opacity-60" />
         </MenuTrigger>
@@ -209,18 +233,22 @@ function PhonePagePicker({ page }: { page: SettingsPageId }) {
             {groups.map((group) => (
               <MenuGroup key={group.label}>
                 <MenuGroupLabel>{group.label}</MenuGroupLabel>
-                {group.pages.map((entry) => (
-                  <MenuRadioItem key={entry.id} value={entry.id} closeOnClick>
-                    {notSetUp.has(entry.id) ? (
-                      <span className="flex items-center gap-2">
-                        {entry.label}
-                        <StatusDot tone="warning" label="Not set up yet" />
-                      </span>
-                    ) : (
-                      entry.label
-                    )}
-                  </MenuRadioItem>
-                ))}
+                {group.pages.map((entry) => {
+                  const count = waiting[entry.id] ?? 0;
+                  return (
+                    <MenuRadioItem key={entry.id} value={entry.id} closeOnClick>
+                      {count > 0 || notSetUp.has(entry.id) ? (
+                        <span className="flex items-center gap-2">
+                          {entry.label}
+                          {count > 0 ? <CountBadge count={count} /> : null}
+                          {notSetUp.has(entry.id) ? <StatusDot tone="warning" label="Not set up yet" /> : null}
+                        </span>
+                      ) : (
+                        entry.label
+                      )}
+                    </MenuRadioItem>
+                  );
+                })}
               </MenuGroup>
             ))}
           </MenuRadioGroup>

@@ -4,8 +4,10 @@ import type { ReactNode } from "react";
 import { SidebarFooter, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "~/components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { useTheme } from "~/hooks/useTheme";
+import { useManageAsks } from "~/state/queries";
 import { StatusDot } from "~/components/settings/shell/settingsLayout";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
+import { type SettingsMark, settingsMark } from "~/components/settings/shell/waiting.logic";
 import { useNotSetUpPages } from "~/components/setup/useSetupGuide";
 import { useInSocial, useLeaveSocial } from "~/components/social/useSocialNavigation";
 import { useOpenStats } from "~/components/stats/useOpenStats";
@@ -19,8 +21,8 @@ function SidebarUtilityItem({
 }: {
   icon: ReactNode;
   label: string;
-  /** What a dot on the icon stands for. */
-  mark?: string | null;
+  /** A dot on the icon, and what it stands for. */
+  mark?: SettingsMark | null;
   onClick: () => void;
 }) {
   return (
@@ -28,13 +30,15 @@ function SidebarUtilityItem({
       <Tooltip>
         <TooltipTrigger
           render={
-            <SidebarMenuButton aria-label={mark ? `${label}: ${mark}` : label} onClick={onClick} size="icon">
+            <SidebarMenuButton aria-label={mark ? `${label}: ${mark.label}` : label} onClick={onClick} size="icon">
               {icon}
-              {mark ? <StatusDot tone="warning" label={mark} className="absolute top-1 right-1 size-1.5" /> : null}
+              {mark ? (
+                <StatusDot tone={mark.tone} label={mark.label} className="absolute top-1 right-1 size-1.5" />
+              ) : null}
             </SidebarMenuButton>
           }
         />
-        <TooltipPopup side="top">{mark ? `${label}: ${mark}` : label}</TooltipPopup>
+        <TooltipPopup side="top">{mark ? `${label}: ${mark.label}` : label}</TooltipPopup>
       </Tooltip>
     </SidebarMenuItem>
   );
@@ -46,6 +50,7 @@ export function SidebarFooterMenu() {
   const openSettings = useOpenSettings();
   const openStats = useOpenStats();
   const notSetUp = useNotSetUpPages().size > 0;
+  const asks = useManageAsks().length;
   const { isMobile, setOpenMobile } = useSidebar();
   const leaveSocial = useLeaveSocial();
   const inSocial = useInSocial();
@@ -74,7 +79,7 @@ export function SidebarFooterMenu() {
         <SidebarUtilityItem
           icon={<SettingsIcon />}
           label="Settings"
-          mark={notSetUp ? "not everything is set up yet" : null}
+          mark={settingsMark({ asks, notSetUp })}
           onClick={() => openSettings()}
         />
         <SidebarUtilityItem icon={<BarChart3Icon />} label="Stats" onClick={() => void openStats()} />
