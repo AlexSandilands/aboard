@@ -63,7 +63,9 @@ export function keepAddress(router: AnyRouter): void {
   const { pathname, search, hash, state } = router.history.location;
   const address = onBoard(splitPagePath(pathname).path);
   if (!boardBase() || address === pathname) return;
-  router.history.replace(`${address}${search}${hash}`, state, { ignoreBlocker: true });
+  // The page stays where it is scrolled to, rather than going back to the address's anchor.
+  const stay = { ...state, __hashScrollIntoViewOptions: false };
+  router.history.replace(`${address}${search}${hash}`, stay, { ignoreBlocker: true });
 }
 
 /**

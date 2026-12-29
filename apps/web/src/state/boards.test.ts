@@ -67,6 +67,8 @@ describe("a board that is renamed while its page is open", () => {
     expect(page.shown()).toEqual(["/b/home/stats?weeks=4#top", "/stats"]);
     expect(page.replace).not.toHaveBeenCalled();
     expect(page.assign).not.toHaveBeenCalled();
+    // Nor does it scroll to the anchor again.
+    expect(page.router.history.location.state).toMatchObject({ __hashScrollIntoViewOptions: false });
     // Links on the page have the new name too.
     expect(page.router.buildLocation({ to: "/" }).publicHref).toBe("/b/home/");
     expect(page.onBoard("/settings")).toBe("/b/home/settings");
