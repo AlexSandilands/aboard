@@ -39,7 +39,7 @@ export interface OwnUpdate {
    * put out of use on the disk: a later start would still take it, so Cortex may take no change until this returns.
    */
   succeeded: () => void;
-  /** The new version didn't start this time. Kept, so that it is known should the process end before the way back. */
+  /** The new version didn't start this time. Kept if it can be, so that it is known should the process end before the way back. */
   didntStart: (why: string) => void;
 }
 
@@ -235,8 +235,12 @@ export function createUpdateSteps(deps: UpdateStepsDeps): UpdateSteps {
       },
 
       didntStart(why) {
-        const mark = files.mark();
-        if (mark) files.setMark({ ...mark, why });
+        try {
+          const mark = files.mark();
+          if (mark) files.setMark({ ...mark, why });
+        } catch (error) {
+          log.warn(`[update] couldn't write down why it didn't start (${why}): ${messageOf(error)}`);
+        }
       },
     },
 

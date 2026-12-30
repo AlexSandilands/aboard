@@ -31,7 +31,7 @@ The image's entry point decides, at each start:
 | A release that needs a newer image than this one | Nothing: the start stops and names the version to set |
 
 The image's own server isn't started on data a newer version has changed, such as a bucket's after the volume was lost. The
-start stops then too, and says to set a newer tag.
+start stops then too, and says to set that version's tag or a newer one. It can't name it.
 
 ### The order
 
@@ -40,7 +40,8 @@ Cortex downloads, checks and waits as in 0057. The rest is the entry point's, as
 1. Cortex writes the mark, at a new first stage, `asked`, and ends with a failure, for the host to start the container again.
 2. The entry point copies all data, puts the mark at `trying`, points at the release and starts it.
 3. The new version decides as it does in the service: once every board has opened, it removes the mark.
-4. When it hasn't after three starts, the entry point puts the copy back and starts the version before.
+4. When it hasn't after three starts, or a start can't be counted because the disk is full, the entry point puts the copy back and
+   starts the version before.
 
 All of that is before Litestream opens a database. A database that was put back loses what Litestream kept beside it, so that it
 sends the bucket a whole new copy. The bucket then ends with the old version's data, and what the new one made of it in between
@@ -52,7 +53,8 @@ also starts the next try itself, so that a failed update needs no more of the ho
 tried, and the next start has nothing above the server again.
 
 **A stop at any moment** goes on from the mark: `asked` copies, `copying` was cut short and changes nothing, `trying` counts one
-more start, `back` puts the copy back. A host that doesn't start the container again leaves it at `asked`, and the next start by
+more start, `back` puts the copy back. A full disk may keep `back` from being written, so `trying` with `current` not at the new
+version means the same. A host that doesn't start the container again leaves it at `asked`, and the next start by
 hand goes on.
 
 ### What a release needs of the image

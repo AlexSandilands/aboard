@@ -1324,11 +1324,15 @@ starts it from there, on the image's Node.
 - **Where.** `<data dir>/install/`, laid out as a service's install: `releases/`, `current` and `update/`. With no `current`, the
   image's own server runs. A release is there without its own Node (`onImage` in `releaseInstall.ts`), which leaves some 25 MB of it.
 - **Which one runs** (`choose` and `pick`): the newer of the image's and the volume's. Setting a newer tag removes the release. A tag
-  that is too old for the data, or for the release that ran on it, stops the start and names the version to set.
+  too old for the release that ran last stops the start and names the version to set. One too old for the data, with no release for it,
+  stops it too, and can only say to set the version that used it or a newer one.
 - **The restart.** Cortex writes `asked` and ends with code 75, or Litestream above it with 1. Both are failures, so Compose's `unless-stopped`,
   `always` and `on-failure` and Railway's restarts start the container again. Where nothing does, the next start by hand goes on.
 - **On trial** the entry point stays above Litestream or the server (`apps/cortex/src/trials.ts`), ends a version that hasn't decided
-  after 15 minutes, and starts the next try itself. Three starts, then the way back, as in the service.
+  after 15 minutes, and starts the next try itself, once the one before has let go of the data. Three starts, then the way back, as
+  in the service. A start that can't be counted, on a full disk say, isn't made: the way back comes at once, as it needs no room.
+- **`current` says which way it goes.** It points at the new version for as long as that may run. An update on trial whose `current`
+  points elsewhere only goes back (`settle`), as some of the data may be the old version's already.
 - **The way back and the bucket.** The copy goes in before Litestream starts, and what Litestream kept beside each database goes, so it
   sends a new whole copy. A restore from the bucket then has the old version's data.
 - **What a release needs.** `IMAGE_LEVEL` (`updates/imageLevel.ts`) is a number the image and each release carry. Raise it in the change that

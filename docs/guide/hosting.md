@@ -724,8 +724,9 @@ until it restarts.
   Docker Compose. Railway does it by itself. Without a volume there is no button.
 
 Now and then a version needs a new image, and Updates then says so. You can also change the image whenever you like, which brings the newest
-Node and system with it. The newer of the image and the volume runs, so don't set a tag older than the version you had:
-Cortex won't start with it, and its log names the tag to set.
+Node and system with it. The newer of the image and the volume runs, so after **Update now** an older tag changes nothing. But
+don't set a tag older than one you had set yourself: Cortex won't start on that version's data, and its log says to set
+the version you had or a newer one.
 
 - **Docker Compose:** `docker compose pull && docker compose up -d`, after changing a tag that names a version.
 - **Railway:** **Redeploy** the service, or change the image's tag under **Settings → Source**. Updates links to the service.

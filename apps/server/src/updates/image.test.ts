@@ -22,7 +22,7 @@ import { IMAGE_LEVEL_FILE } from "./imageLevel.ts";
 import { updateFiles } from "./mark.ts";
 
 // A stop at any moment, as in service.test.ts: one of the steps that have to be on the disk doesn't return.
-const power = vi.hoisted(() => ({ left: Infinity, cut: "before" as "before" | "after" }));
+const power = vi.hoisted(() => ({ left: Infinity, cut: "before" as "before" | "after", full: false }));
 class PowerCut extends Error {}
 vi.hoisted(() => vi.resetModules());
 vi.mock("../durableFile.ts", async (original) => {
@@ -38,14 +38,17 @@ vi.mock("../durableFile.ts", async (original) => {
   return {
     ...real,
     flush: until(real.flush),
-    writeDurably: until(real.writeDurably),
+    writeDurably: until((path: string, text: string) => {
+      if (power.full) throw new Error("ENOSPC: no space left on device");
+      real.writeDurably(path, text);
+    }),
     removeDurably: until(real.removeDurably),
   };
 });
 
 const dirs: string[] = [];
 afterEach(() => {
-  power.left = Infinity;
+  Object.assign(power, { left: Infinity, full: false });
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -135,7 +138,7 @@ async function boot(v: Volume, works: boolean, image = OLD): Promise<string> {
     const state = await launcher.settle();
     const { version } = launcher.pick();
     if (state === "none") return version;
-    launcher.countStart();
+    if (!launcher.countStart()) continue;
     const server = v.server(version);
     expect(server.onTrial()).toBe(true);
     // What it makes of the data as it opens it, whether or not it works.
@@ -282,6 +285,56 @@ describe("an update of the image's Cortex", { timeout: 60_000 }, () => {
         }
         expect(stops).toBeGreaterThan(10);
       }
+    }
+  });
+
+  it("comes back when a full disk keeps a try from being counted, as it would go on for ever", async () => {
+    const v = volume();
+    v.server(OLD).ask(NEW, BOARDS);
+    const launcher = v.image(OLD);
+    expect(await launcher.settle()).toBe("try");
+    v.write("new");
+    power.full = true;
+    // Why it didn't start can't be kept either, which stops nothing.
+    expect(() => launcher.didntStart("it broke")).not.toThrow();
+    expect(launcher.countStart()).toBe(false);
+    expect([launcher.onTrial(), await launcher.settle(), launcher.pick().version]).toEqual([false, "none", OLD]);
+    expect([v.current(), v.data()]).toEqual([null, ["old"]]);
+    power.full = false;
+
+    // The same for one whose count is gone.
+    v.put(NEW);
+    v.server(OLD).ask(NEW, BOARDS);
+    expect(await v.image(OLD).settle()).toBe("try");
+    v.write("new");
+    rmSync(join(v.root, "update", "trial"));
+    power.full = true;
+    expect(await v.image(OLD).settle()).toBe("none");
+    expect([v.current(), v.data()]).toEqual([null, ["old"]]);
+  });
+
+  it("goes on going back from a full disk, wherever that was cut short, also once there is room again", async () => {
+    for (const cut of ["before", "after"] as const) {
+      let stops = 0;
+      for (let at = 1, stopped = true; stopped; at++) {
+        const v = volume();
+        v.server(OLD).ask(NEW, BOARDS);
+        const launcher = v.image(OLD);
+        expect(await launcher.settle()).toBe("try");
+        v.write("new");
+        Object.assign(power, { left: at, cut, full: true });
+        try {
+          launcher.countStart();
+          stopped = false;
+        } catch (error) {
+          if (!(error instanceof PowerCut)) throw error;
+          stops++;
+        }
+        Object.assign(power, { left: Infinity, full: false });
+        expect([at, cut, await boot(v, false), v.data(), v.current()]).toEqual([at, cut, OLD, ["old"], null]);
+        rmSync(v.dataDir, { recursive: true });
+      }
+      expect(stops).toBeGreaterThan(5);
     }
   });
 

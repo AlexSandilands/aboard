@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Has the cloud server's image update itself (docs/decisions/0060-the-image-starts-a-release-from-its-volume.md), to releases
 # made from this checkout: one that works, one that doesn't start and comes back with its data, one that needs a newer image, a
-# newer and an older image tag afterwards, a runner that follows, and a stop at each stage, with a bucket and without.
+# newer and an older image tag afterwards, a runner that follows, a stop at each stage, with a bucket and without, and a full disk.
 # cortex-image-test.sh runs it at its end. It needs Docker, and takes an image already built:
 #
 #   .github/scripts/cortex-image-update-test.sh <image>
@@ -389,6 +389,26 @@ stopped_halfway() {
   echo "stopped on trial, and done at the next start"
 }
 
+# The new version filled the volume, so its next start can't be counted.
+full_disk() {
+  server=$run-full
+  local since
+  docker volume create --opt type=tmpfs --opt device=tmpfs --opt o=size=400m "$run-fulldata" > /dev/null
+  # What is on it is there for as long as a container has it.
+  docker run -d --name "$run-keeper" -v "$run-fulldata:/data" --entrypoint sleep "$image" 600 > /dev/null
+  asked_on fulldata
+  since=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
+  docker start "$server" > /dev/null
+  holding "$since"
+  docker kill "$server" > /dev/null
+  if docker exec "$run-keeper" sh -c 'cat /dev/zero > /data/filler' 2> /dev/null; then fail "the volume isn't full"; fi
+  docker start "$server" > /dev/null
+  runs $old
+  logged "its start couldn't be written down"
+  holds "before the update"
+  echo "on a full disk: the old version, with its data"
+}
+
 without_a_volume() {
   server=$run-none
   docker run -d --name "$server" --network "$run" "${settings[@]}" "${updates[@]}" "$image" > /dev/null
@@ -400,8 +420,8 @@ without_a_volume() {
   echo "no update is offered without a volume"
 }
 
-step "Updates itself, side by side: with a volume, with a bucket, stopped halfway with and without one, and without a volume"
-parts=("on_a_volume" "with_a_bucket" "stopped_halfway halfway" "stopped_halfway halfbucket bucketed" "without_a_volume")
+step "Updates itself, side by side: with a volume, with a bucket, stopped halfway with and without one, on a full disk, and without a volume"
+parts=("on_a_volume" "with_a_bucket" "stopped_halfway halfway" "stopped_halfway halfbucket bucketed" "full_disk" "without_a_volume")
 pids=()
 for n in "${!parts[@]}"; do
   read -ra part <<< "${parts[$n]}"

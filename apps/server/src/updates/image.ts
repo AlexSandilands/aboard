@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 import { BRAND, isNewerVersion } from "@repo/contracts";
 import { BOARD_DB_FILE } from "../boards/onDisk.ts";
 import type { BoardSummary } from "../boards/types.ts";
-import { dataIsNewer } from "../dataFolder.ts";
+import { dataFolderInUse, dataIsNewer } from "../dataFolder.ts";
 import { removeDurably } from "../durableFile.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import { releasesIn, type ReleaseInstall, type ReleaseInstallDeps } from "../releaseInstall.ts";
@@ -44,13 +44,30 @@ function imageInstall({ dataDir, level, ...deps }: ImageDeps): ReleaseInstall | 
   return {
     ...install,
     pointAt(release) {
-      if (existsSync(join(releases, release))) install.pointAt(release);
-      else removeDurably(join(root, "current"));
+      if (!existsSync(join(releases, release))) return removeDurably(join(root, "current"));
+      if (currentRelease(root) === release) return;
+      try {
+        install.pointAt(release);
+      } catch (error) {
+        // On a full disk it can still be removed, and without it an update only goes back (`settle`).
+        removeDurably(join(root, "current"));
+        throw error;
+      }
     },
     keepOnly(kept) {
       if (existsSync(releases)) install.keepOnly(kept);
     },
   };
+}
+
+/** The release `current` points at; null when it is the image's turn. */
+function currentRelease(root: string): string | null {
+  try {
+    return basename(readlinkSync(join(root, "current")));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
 }
 
 function imageSteps(deps: ImageDeps): UpdateSteps | null {
@@ -114,12 +131,17 @@ export interface ImageLauncher {
   choose: () => PickedServer;
   /** `choose`, to start it: removes what the image has overtaken, and refuses data the image is too old for. */
   pick: () => PickedServer;
-  /** Counts a start of the new version, before it. */
-  countStart: () => void;
+  /**
+   * Counts a start of the new version, before it. False when it couldn't, on a full disk say: as that would go on for ever, the
+   * version before is back then, and `settle` says so.
+   */
+  countStart: () => boolean;
   /** Whether the new version hasn't decided yet that it works. */
   onTrial: () => boolean;
   /** Why this start of the new version was ended. */
   didntStart: (why: string) => void;
+  /** Whether a server still has the data, such as one that was ended and takes its time. */
+  dataInUse: () => boolean;
 }
 
 /** Whether an update of the image's is under way. Reads nothing, as the image's health check asks it as root. */
@@ -138,9 +160,10 @@ export function createImageLauncher(deps: ImageDeps): ImageLauncher {
       settle: () => Promise.resolve("none"),
       choose: own,
       pick: own,
-      countStart: () => {},
+      countStart: () => true,
       onTrial: () => false,
       didntStart: () => {},
+      dataInUse: () => false,
     };
   }
   const { files } = steps;
@@ -165,18 +188,8 @@ export function createImageLauncher(deps: ImageDeps): ImageLauncher {
     return runsOn(level, folderOf(release)) ? null : `${wanted} needs a newer image than this one (${version})`;
   }
 
-  /** The release `current` points at; null when it is the image's turn. */
-  function currentRelease(): string | null {
-    try {
-      return basename(readlinkSync(join(root, "current")));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-      throw error;
-    }
-  }
-
   function choose(): PickedServer {
-    const release = currentRelease();
+    const release = currentRelease(root);
     if (release === null || !isNewerVersion(versionOf(release), version)) return { version, path: null };
     const why = unusable(release);
     if (why === null) return { version: versionOf(release), path: serverIn(release) };
@@ -202,8 +215,23 @@ export function createImageLauncher(deps: ImageDeps): ImageLauncher {
     const mark = files.mark();
     if (!mark || (mark.homes.length === 1 && mark.homes[0] === dataDir)) return mark;
     const here = { ...mark, homes: [dataDir] };
-    files.setMark(here);
+    try {
+      files.setMark(here);
+    } catch (error) {
+      log.warn(`[update] couldn't write down where the data is now: ${messageOf(error)}`);
+    }
     return here;
+  }
+
+  /** Does what a try needs on the disk. When it can't, the version before comes back, which needs no room; false then. */
+  function orComeBack(mark: UpdateMark, write: () => void): boolean {
+    try {
+      write();
+      return true;
+    } catch (error) {
+      steps!.comeBack({ ...mark, why: mark.why ?? `its start couldn't be written down: ${messageOf(error)}` });
+      return false;
+    }
   }
 
   return {
@@ -257,14 +285,15 @@ export function createImageLauncher(deps: ImageDeps): ImageLauncher {
         steps.leave(mark);
         return "none";
       }
-      if (why !== null || files.starts() >= TRIAL_STARTS) {
+      // One that doesn't point at the new version was cut short before the switch, or on a way back that a full disk kept from
+      // being written down. Some of the data may be back then, which the new version may not have again.
+      if (why !== null || files.starts() >= TRIAL_STARTS || currentRelease(root) !== mark.toRelease) {
         steps.comeBack(why === null ? mark : { ...mark, why });
         return "none";
       }
-      // Cut short between the copy and the switch: the copy is whole, so it goes on.
-      if (!files.onTrial()) files.beginTrial(mark);
-      if (currentRelease() !== mark.toRelease) install.pointAt(mark.toRelease);
-      return "try";
+      // Cut short as it ended well: it shows once more that it works.
+      const counts = files.onTrial() || orComeBack(mark, () => files.beginTrial(mark));
+      return counts ? "try" : "none";
     },
 
     pick() {
@@ -276,7 +305,7 @@ export function createImageLauncher(deps: ImageDeps): ImageLauncher {
             "Set the image's tag to that version or a newer one",
         );
       }
-      const overtaken = currentRelease();
+      const overtaken = currentRelease(root);
       if (overtaken !== null) {
         logInfo(log, "update", `the image's ${version} takes over from ${versionOf(overtaken)} on the volume`);
         // Before the releases, so that it never points at one that is gone.
@@ -289,8 +318,13 @@ export function createImageLauncher(deps: ImageDeps): ImageLauncher {
       return picked;
     },
 
-    countStart: () => files.countStart(),
+    countStart() {
+      const mark = markHere();
+      if (!mark) throw new Error("No update is under way");
+      return orComeBack(mark, () => files.countStart());
+    },
     onTrial: () => imageUpdateUnderWay(dataDir),
     didntStart: steps.own.didntStart,
+    dataInUse: () => dataFolderInUse(dataDir),
   };
 }

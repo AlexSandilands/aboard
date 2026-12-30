@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 /** Trials of a shell script, for as long as the file `$TRIAL` is there. */
-function trials({ limitMs = 20_000, betweenMs = 0 } = {}) {
+function trials({ limitMs = 20_000, betweenMs = 0, endingMs = 20_000, dataInUse = (): boolean => false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "trials-"));
   dirs.push(dir);
   const trial = join(dir, "trial");
@@ -20,11 +20,13 @@ function trials({ limitMs = 20_000, betweenMs = 0 } = {}) {
   const starts: number[] = [];
   const didntStart = vi.fn<(why: string) => void>();
   const made = createTrials({
-    countStart: () => starts.push(Date.now()),
+    countStart: () => starts.push(Date.now()) > 0,
     onTrial: () => existsSync(trial),
     didntStart,
+    dataInUse,
     limitMs,
     betweenMs,
+    endingMs,
     signals,
   });
   const run = (script: string) =>
@@ -92,13 +94,34 @@ describe.skipIf(process.platform === "win32")("a new version on trial", () => {
     expect(await ended).toBe(0);
   });
 
+  it("waits until the one it ended has let go of the data, and leaves the rest to the next start when it doesn't", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let looks = 0;
+    expect(await trials({ dataInUse: () => ++looks < 3 }).run("exit 1")).toBe("again");
+    expect(looks).toBe(3);
+    expect(await trials({ endingMs: 50, dataInUse: () => true }).run("exit 1")).toBe(1);
+  });
+
+  it("isn't started when that can't be counted", async () => {
+    const made = createTrials({
+      countStart: () => false,
+      onTrial: () => false,
+      didntStart: () => {},
+      dataInUse: () => false,
+      signals: new EventEmitter(),
+    });
+    // It would answer with its exit code.
+    expect(await made.run({ file: "/bin/sh", args: ["-c", "exit 7"], env: {} })).toBe("again");
+  });
+
   it("is a failed try when it can't be started at all", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { starts } = trials();
     const made = createTrials({
-      countStart: () => {},
+      countStart: () => true,
       onTrial: () => true,
       didntStart: () => {},
+      dataInUse: () => false,
       betweenMs: 0,
       signals: new EventEmitter(),
     });
