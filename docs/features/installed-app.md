@@ -44,6 +44,7 @@ with `env(safe-area-inset-*)`, which is 0 anywhere else:
 - The page beside the sidebar pads its left and right (`[data-slot="sidebar-inset"]` in `index.css`), so nothing in it, a
   docked task included, adds those itself. This is for a phone on its side, which is wide enough for the desktop layout.
 - The sidebar is wider by the left inset than `--sidebar-width`, which is what a drag of its edge changes and saves.
+  In a window too narrow for it (`--sidebar-max` in `AppShell`) it is drawn narrower, so that the page keeps 480 px.
 - A layer that floats over the page is `fixed inset-safe` (a utility in `index.css`) instead of `fixed inset-0`. Its backdrop
   stays `inset-0`.
 - A window that fills the phone's screen (`APP_WINDOW_FRAME_CLASS`) pads its top and bottom. A dialog at the bottom of the screen

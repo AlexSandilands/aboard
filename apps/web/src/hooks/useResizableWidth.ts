@@ -3,6 +3,7 @@ import { type PointerEvent as ReactPointerEvent, useCallback, useLayoutEffect, u
 
 import { finishSlides } from "~/lib/slide";
 import { readStoredNumber, writeStoredNumber } from "~/lib/storage";
+import { chosenWidth, dragStartWidth } from "./resizeWidth.logic";
 import { useResizeDrag } from "./useResizeDrag";
 
 /**
@@ -78,9 +79,10 @@ export function useResizableWidth(options: UseResizableWidthOptions): {
     const host = event.currentTarget.parentElement;
     // A slide still running (the task panel's) would hold the host's width against the drag.
     finishSlides();
+    // Drawn narrower than chosen where there is no room for it (its max-width): the drag starts from what is seen.
+    const startWidth = dragStartWidth(clampedWidth, host?.offsetWidth);
     return {
-      // Drawn narrower than chosen where there is no room for it (its max-width): the drag starts from what is seen.
-      width: Math.min(clampedWidth, host?.offsetWidth ?? clampedWidth),
+      width: startWidth,
       edge,
       resize(value) {
         const nextWidth = latestOptions.current.clamp(value);
@@ -88,14 +90,14 @@ export function useResizableWidth(options: UseResizableWidthOptions): {
         return nextWidth;
       },
       finish(finalWidth, moved) {
-        // A tap chooses nothing.
-        if (!moved) {
+        const chosen = chosenWidth(startWidth, finalWidth, moved);
+        if (chosen === null) {
           host?.style.setProperty(RESIZABLE_WIDTH_PROPERTY, `${latestOptions.current.width}px`);
           return;
         }
-        setWidthState({ storageKey, width: finalWidth });
+        setWidthState({ storageKey, width: chosen });
         // Commit once at drag-end to avoid 60Hz localStorage writes.
-        writeStoredNumber(latestOptions.current.storageKey, finalWidth);
+        writeStoredNumber(latestOptions.current.storageKey, chosen);
       },
       cleanup(committed) {
         // React skips the write when the rendered width did not change.

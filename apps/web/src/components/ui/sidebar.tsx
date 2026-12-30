@@ -6,6 +6,7 @@ import { PanelLeftCloseIcon, PanelLeftIcon, PanelLeftOpenIcon } from "lucide-rea
 import * as React from "react";
 import { flushSync } from "react-dom";
 import { type SidebarMotion, sidebarSnapshotMotion, startSidebarTransition } from "~/lib/boardMotion";
+import { chosenWidth, sidebarDragStart } from "~/hooks/resizeWidth.logic";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
 import { Input, type InputProps } from "~/components/ui/input";
@@ -163,7 +164,7 @@ function widthOf(container: HTMLElement, size: "full" | "rail"): number {
   const probe = document.createElement("div");
   probe.style.cssText = "position:absolute;visibility:hidden";
   // The rail's is in rem, which the interface font size sets.
-  probe.style.width = `calc(${size === "rail" ? "var(--sidebar-width-icon)" : "var(--sidebar-width)"} + env(safe-area-inset-left))`;
+  probe.style.width = `calc(${size === "rail" ? "var(--sidebar-width-icon)" : "min(var(--sidebar-width), var(--sidebar-max, 100vw))"} + env(safe-area-inset-left))`;
   container.append(probe);
   const width = probe.offsetWidth;
   probe.remove();
@@ -419,7 +420,7 @@ function Sidebar({
         <div
           className={cn(
             // useSidebarSlide animates the width, in step with the container's slide.
-            "relative w-[calc(var(--sidebar-width)+env(safe-area-inset-left))] bg-transparent",
+            "relative w-[calc(min(var(--sidebar-width),var(--sidebar-max,100vw))+env(safe-area-inset-left))] bg-transparent",
             "group-data-[collapsible=offcanvas]:w-0",
             "group-data-[side=right]:rotate-180",
             variant === "floating" || variant === "inset"
@@ -430,7 +431,7 @@ function Sidebar({
         />
         <div
           className={cn(
-            "fixed inset-y-0 z-10 hidden h-svh w-[calc(var(--sidebar-width)+env(safe-area-inset-left))] group-data-rail:w-[calc(var(--sidebar-width-icon)+env(safe-area-inset-left))] md:flex",
+            "fixed inset-y-0 z-10 hidden h-svh w-[calc(min(var(--sidebar-width),var(--sidebar-max,100vw))+env(safe-area-inset-left))] group-data-rail:w-[calc(var(--sidebar-width-icon)+env(safe-area-inset-left))] md:flex",
             // Moves with a translate, so its contents keep their full width; useSidebarSlide animates the move.
             side === "left"
               ? "left-0 group-data-[collapsible=offcanvas]:-translate-x-full"
@@ -527,8 +528,9 @@ function SidebarRail({
     const shownBefore = isRail ? "rail" : "full";
     // A slide still running would hold the gap's width against the drag.
     finishSlides();
-    let width = sidebarContainer.getBoundingClientRect().width - notch;
+    let width = sidebarDragStart(sidebarContainer.getBoundingClientRect().width, notch);
     if (size === "full") width = clampSidebarWidth(width, resolvedResizable);
+    const startWidth = width;
     suppressClickRef.current = false;
     draggingRef.current = true;
     // Drag frames write width to the gap and container only. Changing the
@@ -583,10 +585,12 @@ function SidebarRail({
         // It crossed the rail on its way out, but comes back as it was before the drag.
         if (dragSize === "hidden") latestSnapTo.current("hidden", shownBefore);
         if (dragSize !== "full") return;
-        wrapper.style.setProperty("--sidebar-width", `${finalWidth}px`);
+        const chosen = chosenWidth(startWidth, finalWidth, moved);
+        if (chosen === null) return;
+        wrapper.style.setProperty("--sidebar-width", `${chosen}px`);
         const options = latestResizable.current;
-        if (options?.storageKey) writeStoredNumber(options.storageKey, finalWidth);
-        options?.onResize?.(finalWidth);
+        if (options?.storageKey) writeStoredNumber(options.storageKey, chosen);
+        options?.onResize?.(chosen);
       },
       cleanup() {
         draggingRef.current = false;
