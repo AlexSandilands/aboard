@@ -1200,7 +1200,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     now,
     ...(overrides?.moveFetch ? { fetch: overrides.moveFetch } : {}),
     ...(overrides?.serverMoveTiming ? { timing: overrides.serverMoveTiming } : {}),
-    ownRunner: () => deps.ownRunner?.() ?? null,
+    ownRunner: () => overrides?.cortexOwnRunner?.() ?? deps.ownRunner?.() ?? null,
   });
   host.bringing = createBoardBringing(host, {
     log,

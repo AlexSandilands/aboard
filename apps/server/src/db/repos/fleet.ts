@@ -25,7 +25,10 @@ export interface MachineRecord {
   timeZone: string | null;
   /** Laptop, desktop or server, as it last said; null from one that hasn't. */
   kind: MachineKind | null;
-  /** When a new install took its place (replacements.ts); null without one. */
+  /**
+   * When a new install took this machine's place (replacements.ts); null without one. The record is the live machine
+   * either way, as the new install's own is deleted: never leave one out for it.
+   */
   replacedAt: string | null;
   createdAt: string;
 }
@@ -173,11 +176,16 @@ export function createFleetRepo(sql: Sql) {
         id,
       );
     },
-    /** What the machine last said of each part of its providers report, as stored (machine_reports). */
+    /**
+     * What the machine last said of each part of its providers report, as stored (machine_reports). What was kept before
+     * a new install took its place is the old one's and is left out. Filtered here, so servers that replaced machines
+     * before this need no cleanup.
+     */
     reports(id: string): Array<{ part: string; json: string }> {
       return sql
         .all<{ part: string; report_json: string }>(
-          "SELECT part, report_json FROM machine_reports WHERE machine_id = ?",
+          `SELECT r.part, r.report_json FROM machine_reports r JOIN fleet f ON f.id = r.machine_id
+           WHERE r.machine_id = ? AND (f.replaced_at IS NULL OR r.read_at >= f.replaced_at)`,
           id,
         )
         .map((r) => ({ part: r.part, json: r.report_json }));

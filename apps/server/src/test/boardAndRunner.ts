@@ -240,6 +240,19 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     others.push({ app, line: made });
     return { app, machine: await join(app, name, made), net: reach };
   };
+  /**
+   * Wipes the first machine, joins a new install and puts it in the old one's place by the board's own Replace (ADR
+   * 0031). The machine keeps its id, which from then on reaches the new install.
+   */
+  const replaceMachine = async (own: Parameters<typeof addRunner>[1] = {}) => {
+    const fresh = await addRunner("engine 2", own);
+    await setLink(false);
+    board.services.disconnects.disconnected(machine.id);
+    const { id, instanceId } = fresh.machine;
+    board.integrations.fleet.replace(machine.id, { id, instanceId }, "user");
+    await board.integrations.fleet.check(machine.id);
+    return fresh;
+  };
   const stop = () => {
     line.drop();
     for (const other of others) other.line.drop();
@@ -250,5 +263,19 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
   const forget = () => {
     forgotten = true;
   };
-  return { board, runner, machine, net, clock, cloned, sync, link: setLink, forget, stop, setUpFor, addRunner };
+  return {
+    board,
+    runner,
+    machine,
+    net,
+    clock,
+    cloned,
+    sync,
+    link: setLink,
+    forget,
+    stop,
+    setUpFor,
+    addRunner,
+    replaceMachine,
+  };
 }

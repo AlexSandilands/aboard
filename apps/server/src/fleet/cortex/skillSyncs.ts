@@ -71,6 +71,8 @@ interface Entry {
   syncedAt: string | null;
   /** When a sync was last started, done or not. */
   triedAt: number;
+  /** The install that sync went to: a replace keeps the machine's id, and the new one has none of the skills. */
+  triedOn: string | null;
   error: string | null;
   running: Promise<void> | null;
   /** Asked for again while one ran: the list it sent may be out of date already. */
@@ -102,6 +104,7 @@ export function createSkillSyncs(deps: {
         result: null,
         syncedAt: null,
         triedAt: 0,
+        triedOn: null,
         error: null,
         running: null,
         again: false,
@@ -162,7 +165,9 @@ export function createSkillSyncs(deps: {
       let machineName = machineId;
       const overwrite = [...entry.overwrite];
       try {
-        machineName = deps.services().fleet.get(machineId).name;
+        const machine = deps.services().fleet.get(machineId);
+        machineName = machine.name;
+        entry.triedOn = machine.instanceId;
         // Only the sending: a machine can take long to answer, and would be named in every stall until then.
         const { hash, answer } = trackSlow("skills to a machine", () => {
           const sending = listNow();
@@ -236,7 +241,10 @@ export function createSkillSyncs(deps: {
       if (!syncable(machineId)) return;
       const entry = entries.get(machineId);
       if (entry?.running) return;
-      const recent = entry && now() - entry.triedAt < ON_CONNECT_EVERY_MS;
+      const recent =
+        entry &&
+        entry.triedOn === deps.services().fleet.get(machineId).instanceId &&
+        now() - entry.triedAt < ON_CONNECT_EVERY_MS;
       if (recent && !entry.error && entry.sent === listNow().hash) return;
       void run(machineId);
     },

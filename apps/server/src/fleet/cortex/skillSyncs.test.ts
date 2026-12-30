@@ -35,6 +35,19 @@ async function pair() {
 }
 
 describe("the board's skills on its machines", () => {
+  it("sends a new install the skills as it connects, though the old one had them just now", async () => {
+    const t = await pair();
+    t.syncs.connected(t.machine.id);
+    await t.syncs.idle();
+    const home = mkdtempSync(join(tmpdir(), `${BRAND.id}-skill-syncs-new-`));
+    cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+    await t.replaceMachine({ userHome: home });
+    t.syncs.connected(t.machine.id);
+    await t.syncs.idle();
+    expect(t.asked()).toBe(2);
+    expect(existsSync(join(home, ".claude", "skills", BRAND.id, "SKILL.md"))).toBe(true);
+  });
+
   it("installs the built-ins and the board's own skills on Sync now, and says so on the machine", async () => {
     const { board, machine, syncs, read } = await pair();
     board.services.skills.add({ body: SKILL });
