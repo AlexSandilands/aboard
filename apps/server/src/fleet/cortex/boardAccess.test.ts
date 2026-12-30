@@ -1,7 +1,15 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { BRAND, FLEET_SETTINGS_PATH, heldForUpdateReason, type AgentHarness, type ProviderId } from "@repo/contracts";
+import {
+  BRAND,
+  FLEET_SETTINGS_PATH,
+  heldForUpdateReason,
+  SETUP_PATH,
+  type AgentHarness,
+  type ProviderId,
+  type SetupStatus,
+} from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { IntegrationOverrides } from "../../integrations/deps.ts";
 import { codexMcpEntries, mcpConfigPath, mcpEntriesOf, type McpEntry } from "../../integrations/agents/providers.ts";
@@ -111,6 +119,22 @@ async function pair(installed = ["claude", "codex", "agy"]) {
 const names = (entries: McpEntry[]) => entries.map((e) => e.name);
 
 describe("board access", () => {
+  it("lists a machine that a new install took the place of, connects it, and counts it as set up", async () => {
+    const t = await pair();
+    const next = fakeMachine(["codex"]);
+    await t.replaceMachine({ userHome: next.home, integrations: next.integrations });
+    await t.read();
+    t.on("codex");
+    await t.settle();
+
+    expect(t.access.list().map((m) => m.machineId)).toEqual([t.machine.id]);
+    expect(t.stateOf("codex")).toMatchObject({ state: "connected", error: null });
+    expect(names(next.entries("codex"))).toEqual(["cortex"]);
+    const owner = await signInBrowser(t.board);
+    const setup = (await (await owner.request(SETUP_PATH)).json()) as SetupStatus;
+    expect(setup.agents).toBe("done");
+  });
+
   it.each(["claude-code", "codex", "antigravity"] as const)(
     "connects %s when it is switched on, and takes it out when it is switched off",
     async (provider) => {

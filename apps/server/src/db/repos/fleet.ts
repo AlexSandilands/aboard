@@ -25,7 +25,10 @@ export interface MachineRecord {
   timeZone: string | null;
   /** Laptop, desktop or server, as it last said; null from one that hasn't. */
   kind: MachineKind | null;
-  /** When a new install took its place (replacements.ts); null without one. */
+  /**
+   * When a new install took this machine's place (replacements.ts); null without one. The record is the live machine
+   * either way, as the new install's own is deleted: never leave one out for it.
+   */
   replacedAt: string | null;
   createdAt: string;
 }

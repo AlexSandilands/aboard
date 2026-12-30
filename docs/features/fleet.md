@@ -839,6 +839,11 @@ stands: name, prefix, note, limits, the projects, tasks and automations set to r
 (`withMachineReplaced`), a change to an automation that waits for a yes included, and approvals, unless the choice has changed since (`approveMachineReplaced`). Open pages hear of each project and task whose choice was rewritten. The old install's credentials are
 revoked, and its runs end as Cortex last knew them, those of tasks whose agents went there included. Asked twice, the second does nothing.
 
+**It keeps its place everywhere.** The record left is the live machine, so it is read, asked and listed like any other:
+its agent CLIs, their models and plan limits, the settings Ask,
+[board access](mcp.md#board-access) and [server moves](server-moves.md), which count it and tell it the new address.
+`replacedAt` only says when the new install took the place; nothing may leave a machine out for it.
+
 **Its tasks stay with it** (`holds.comeBackReplaced`): no copy was lost, as there was none. A task that had started gets
 Sail off and an attention request saying that work never pushed is gone and that it goes on from what was last pushed,
 once its project is set up on the new install. Nothing starts by itself.

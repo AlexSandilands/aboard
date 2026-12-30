@@ -11,15 +11,18 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop();
 });
 
-/** A runner with Claude Code installed at /opt/claude, connected to a Cortex. */
+/** What makes a runner one with Claude Code installed at /opt/claude. */
+const HAS_CLAUDE = {
+  providerProbes: {
+    resolve: (cmd: string) => (cmd === "claude" ? "/opt/claude" : null),
+    version: () => Promise.resolve("2.1.0"),
+    readFile: () => null,
+  },
+};
+
+/** A runner with Claude Code installed, connected to a Cortex. */
 async function pair() {
-  const found = { providerProbes: { resolve: (cmd: string) => (cmd === "claude" ? "/opt/claude" : null) } };
-  const made = await createBoardAndRunner({
-    runner: {
-      ...found,
-      providerProbes: { ...found.providerProbes, version: () => Promise.resolve("2.1.0"), readFile: () => null },
-    },
-  });
+  const made = await createBoardAndRunner({ runner: HAS_CLAUDE });
   stops.push(made.stop);
   const { board, runner } = made;
   board.services.settings.update({ providers: [{ id: "claude-code", enabled: true }] });
@@ -225,6 +228,53 @@ describe("asking a machine for its agents", () => {
     await board.integrations.machineProviders.setCliPath(machine.id, "claude-code", null);
     expect(board.services.fleet.cliPaths(machine.id)).toEqual({ "claude-code": null });
     expect(runner.services.settings.get().providers[0]!.cliPath).toBeNull();
+  });
+});
+
+describe("a machine that a new install took the place of", () => {
+  it("is read and rescanned like any other, with its models and plan limits listed", async () => {
+    const made = await pair();
+    const { board, machine } = made;
+    const reply = {
+      type: "control_response",
+      response: { subtype: "success", request_id: "models", response: { models: [{ value: "opus" }] } },
+    };
+    const fresh = await made.replaceMachine({
+      integrations: {
+        ...HAS_CLAUDE,
+        agentModelProbes: {
+          resolve: HAS_CLAUDE.providerProbes.resolve,
+          version: HAS_CLAUDE.providerProbes.version,
+          claudeInit: () => Promise.resolve(JSON.stringify(reply)),
+          mtime: () => 1,
+        },
+      },
+    });
+    const asked = vi.spyOn(board.integrations.remoteWork, "providerReport");
+    const providers = board.integrations.machineProviders;
+
+    const { machines } = await providers.read({ parts: ["providers"] });
+    expect(machines).toMatchObject([
+      { machine: { id: machine.id, instanceId: fresh.machine.instanceId }, state: "live", error: null },
+    ]);
+    asked.mockClear();
+    await providers.read({ parts: ["providers"], refresh: true });
+    expect(asked).toHaveBeenCalledExactlyOnceWith(machine.id, { parts: ["providers"], refresh: true });
+
+    const claude = (await providers.agentModels()).harnesses.find((h) => h.harness === "claude-code");
+    expect(claude?.models.map((m) => m.value)).toEqual(["opus"]);
+    expect((await providers.providerLimits()).providers.map((p) => p.provider)).toEqual(["claude-code"]);
+  });
+
+  it("answers the settings Ask", async () => {
+    const made = await pair();
+    await made.replaceMachine();
+    const answer = await made.board.integrations.machineProviders.askSettings({
+      question: "where do I set the CLI path?",
+      entries: [{ id: "agents.providers", title: "Providers", description: "", location: "Agents", keywords: [] }],
+    });
+    // Its own Ask ran: in a test its agent is one that always fails, and that answer came back.
+    expect(answer).toEqual({ ok: false, error: "Claude Code is not available in tests" });
   });
 });
 

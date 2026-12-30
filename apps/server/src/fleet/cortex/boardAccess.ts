@@ -87,11 +87,7 @@ export function createBoardAccesses(deps: {
     return shared;
   };
   const changed = () => running().tell.forEach((each) => each());
-  const machines = (): MachineRecord[] =>
-    deps
-      .services()
-      .fleet.list()
-      .filter((m) => m.replacedAt === null);
+  const machines = (): MachineRecord[] => deps.services().fleet.list();
   const isConnected = (machineId: string) =>
     deps.fleet.list().machines.some((m) => m.id === machineId && m.connection === "connected");
   /** One that starts nothing until its server has restarted: `connected` is called for it once it is let go. */

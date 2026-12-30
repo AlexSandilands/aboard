@@ -245,11 +245,7 @@ export function createMachineProviders(deps: {
   };
 
   const machinesFor = (machineId: string | undefined): MachineRecord[] =>
-    machineId
-      ? [fleet().get(machineId)]
-      : fleet()
-          .list()
-          .filter((m) => m.replacedAt === null);
+    machineId ? [fleet().get(machineId)] : fleet().list();
 
   const read: MachineProvidersIntegration["read"] = async ({ machineId, parts, refresh = false }) => {
     const asked = ProviderReportPart.options.filter((p) => parts.includes(p));
@@ -338,7 +334,7 @@ export function createMachineProviders(deps: {
     async askSettings({ machineId, ...question }) {
       const connected = fleet()
         .list()
-        .filter((m) => m.replacedAt === null && m.disconnectedAt === null);
+        .filter((m) => m.disconnectedAt === null);
       const machine = machineId
         ? fleet().get(machineId)
         : (connected.find((m) => !fleet().heldForUpdate(m.id)) ?? connected[0]);

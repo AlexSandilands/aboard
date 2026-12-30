@@ -29,7 +29,7 @@ import type { BoardHost } from "../boards/host.ts";
 import { createConnectionFile } from "../fleet/runner/connectionFile.ts";
 import { startServer, type RunningServer, type ServiceParts } from "../server.ts";
 import { loadSignIn } from "../signInConfig.ts";
-import { boardsServer, stopServers } from "../test/boards.ts";
+import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
 import { TEST_SIGN_IN, withoutProcesses } from "../test/harness.ts";
 import { createGithubSsh } from "../test/fakeGithubSsh.ts";
 import { testEnv } from "../test/gitEnv.ts";
@@ -1493,6 +1493,90 @@ describe("moving back", () => {
     const res = await there.request(LOCAL_SERVER_MOVES_PATH, { method: "POST", json: { target: { kind: "back" } } });
     expect(res.status).toBe(409);
   }, 45_000);
+});
+
+describe("moving a server with a machine that a new install took the place of", () => {
+  /** A machine joins `old`, is wiped, joins again, and takes its old place by the board's own Replace (ADR 0031). */
+  async function replacedMachine(old: BoardsServer) {
+    const ctx = old.server.ctx;
+    const joinRunner = async () => {
+      const config = serverConfig({ role: "runner" });
+      const { token } = ctx.services.devices.add({ kind: "runner", name: "laptop" });
+      createConnectionFile(config.homeDir).write({
+        url: old.server.url,
+        token,
+        board: { instanceId: ctx.instanceId, name: "Main" },
+      });
+      const runner = await startServer(
+        config,
+        withoutProcesses({
+          log: { warn: () => {}, info: () => {} },
+          runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
+        }),
+      );
+      onTestFinished(async () => {
+        await runner.close();
+        rmSync(config.homeDir, { recursive: true, force: true });
+      });
+      const instanceId = runner.ctx.instanceId;
+      const id = await vi.waitFor(
+        () => {
+          const machine = ctx.integrations.fleet.list().machines.find((m) => m.instanceId === instanceId);
+          expect(machine?.connection).toBe("connected");
+          return machine!.id;
+        },
+        { timeout: 10_000 },
+      );
+      return { id, instanceId, runner, home: config.homeDir, token };
+    };
+
+    const first = await joinRunner();
+    await first.runner.close();
+    ctx.services.disconnects.disconnected(first.id);
+    const fresh = await joinRunner();
+    ctx.integrations.fleet.replace(first.id, fresh, "user");
+    await vi.waitFor(
+      () => expect(ctx.integrations.fleet.list().machines).toMatchObject([{ id: first.id, connection: "connected" }]),
+      { timeout: 10_000 },
+    );
+    return { ...fresh, id: first.id };
+  }
+
+  it("counts it, lists it, and tells it the new address", async () => {
+    const [old, fresh] = await Promise.all([cortex(), cortex()]);
+    await seed(old.now());
+    const machine = await replacedMachine(old.now());
+    const [atOld, atNew] = await Promise.all([ownerBrowser(old.now()), ownerBrowser(fresh.now())]);
+
+    const preview = await atOld.json<ServerMovePreview>(`${LOCAL_SERVER_MOVES_PATH}/preview`);
+    // The replaced one, and the one `seed` puts on the list.
+    expect(preview.counts.machines).toBe(2);
+    expect(preview.machines.find((m) => m.id === machine.id)).toMatchObject({ connected: true });
+
+    await startMove(atOld, atNew, fresh.now().server.url);
+    const verifying = await until(atOld, "verifying");
+    await fresh.restarted();
+    expect(verifying.runners).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: machine.id, state: "moved" })]),
+    );
+    expect(createConnectionFile(machine.home).read()).toMatchObject({
+      url: fresh.now().server.url,
+      token: machine.token,
+    });
+  }, 45_000);
+
+  it("still knows it as this Cortex's own runner", async () => {
+    let own: string | null = null;
+    const old = await cortex({ cortexOwnRunner: () => own });
+    const machine = await replacedMachine(old.now());
+    own = machine.instanceId;
+    const atOld = await ownerBrowser(old.now());
+
+    const preview = await atOld.json<ServerMovePreview>(`${LOCAL_SERVER_MOVES_PATH}/preview`);
+    expect(preview.onThisComputer).toBe(true);
+    // Its own runner is no machine to move to.
+    expect(preview.machines).toEqual([]);
+  }, 30_000);
 });
 
 describe("moving the whole server to a joined machine", () => {

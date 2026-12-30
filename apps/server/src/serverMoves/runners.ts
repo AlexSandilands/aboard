@@ -13,8 +13,7 @@ export const deviceOfMachine = (machine: Pick<ServerMachineRecord, "routes">): s
   machine.routes.find((route) => route.kind === "socket")?.deviceId ?? null;
 
 /** The machines on the server's list, as they are now. */
-export const machinesOf = (host: BoardHost): ServerMachineRecord[] =>
-  host.store.machines.all().filter((machine) => machine.replacedAt === null);
+export const machinesOf = (host: BoardHost): ServerMachineRecord[] => host.store.machines.all();
 
 /** Whether a machine is connected now, whichever board is archived. */
 export function isConnected(host: BoardHost, machine: Pick<ServerMachineRecord, "routes">): boolean {
