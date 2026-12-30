@@ -35,10 +35,10 @@ function scene({
   box: number;
   /** From This computer to the server. Curves all, so that one turns into another. */
   line: string;
-  shown: "here" | "cloud" | "elsewhere";
+  shown: "here" | "elsewhere";
 }): string {
   const [x, y, size] = server;
-  const shows = (["here", "cloud", "elsewhere"] as const).map((at) => `--${at}:${at === shown ? 1 : 0}`).join(";");
+  const shows = (["here", "elsewhere"] as const).map((at) => `--${at}:${at === shown ? 1 : 0}`).join(";");
   return `--server:translate(${x}px,${y}px) scale(${size});--box:${box}px;--box-height:${BOX_END - box}px;--line:path("${line}");--socket:${line.split(/[ C]/)[1]}px;${shows}`;
 }
 const BOX_END = 368;
@@ -54,10 +54,9 @@ const scenes = (oldBoard: boolean) =>
         shown: "here",
       }),
     ],
-    ["cloud", scene({ server: [120, 146, 0.5], box: 290, line: "M120 290C120 250 120 200 120 146", shown: "cloud" })],
     [
       "elsewhere",
-      scene({ server: [172, 118, 0.38], box: 290, line: "M120 290C120 205 172 215 172 118", shown: "elsewhere" }),
+      scene({ server: [120, 146, 0.5], box: 290, line: "M120 290C120 250 120 200 120 146", shown: "elsewhere" }),
     ],
   ] as const;
 
@@ -69,16 +68,14 @@ export function firstRunPicture(oldBoard: boolean): string {
   return (
     `<svg class="stars">${cortexStars(4)}</svg>` +
     `<svg class="picture" viewBox="0 0 240 380" fill="none">` +
-    `<g class="cloud"><path class="puff" d="M60 196a36 36 0 0 1-4-71.5 60 60 0 0 1 112-12 42 42 0 0 1 14 83.5z"/></g>` +
+    `<g class="elsewhere"><path class="puff" d="M60 196a36 36 0 0 1-4-71.5 60 60 0 0 1 112-12 42 42 0 0 1 14 83.5z"/></g>` +
     `<rect class="box main" x="20" y="12" width="200" height="356" rx="14"/>${old}` +
     `<path class="line join" d="M120 306C120 270 120 220 120 160"/><circle class="light" r="2.6"/>` +
     `<g class="server">${cortexStill()}<g class="icon" transform="translate(-19 -19) scale(1.6)">${ICONS.server}</g></g>` +
     `<circle class="socket" cx="120" cy="306" r="3"/>` +
-    words("cloud middle", 120, 28, "Your cloud server", "Keeps the boards") +
-    words("elsewhere middle", 120, 28, "A server elsewhere", "On another machine") +
+    words("elsewhere middle", 120, 28, "Your server", "In the cloud or on another machine") +
     icon("laptop", 38, 317) +
     words("here", 76, 326, "This computer", "Runs the server") +
-    words("cloud", 76, 326, "This computer", "Runs tasks for it") +
     words("elsewhere", 76, 326, "This computer", "Runs tasks for it") +
     `</svg>`
   );
@@ -97,7 +94,7 @@ ${(["#place-{}:checked", "#choice-{}:focus-within", "#choice-{}:hover"] as const
     scenes(oldBoard).map(([place, vars]) => `main:has(${state.replace("{}", place)}) .picture{${vars}}`),
   )
   .join("\n")}
-.picture .here{opacity:var(--here)}.picture .cloud{opacity:var(--cloud)}.picture .elsewhere{opacity:var(--elsewhere)}
+.picture .here{opacity:var(--here)}.picture .elsewhere{opacity:var(--elsewhere)}
 .picture .server{transform:var(--server)}
 .picture .box{fill:color-mix(in srgb,var(--surface) 72%,transparent);stroke:var(--input)}
 .picture .box.main{y:var(--box);height:var(--box-height);stroke:var(--glow);stroke-width:1.25}
@@ -114,7 +111,7 @@ ${(["#place-{}:checked", "#choice-{}:focus-within", "#choice-{}:hover"] as const
 main:has(#bring:checked) .unticked,main:not(:has(#bring:checked)) .ticked{display:none}
 main:not(:has(#bring:checked)) .old :is(.line,.box){stroke-dasharray:3 5;stroke:var(--text-muted);opacity:.6}
 @media (prefers-reduced-motion:no-preference){
-.picture :is(.here,.cloud,.elsewhere){transition:opacity .3s}
+.picture :is(.here,.elsewhere){transition:opacity .3s}
 .picture :is(.server,.box.main,.join,.socket){transition:transform .5s,y .5s,height .5s,d .5s,cy .5s;transition-timing-function:cubic-bezier(.3,.7,.2,1)}
 .picture .light{animation:along 3.6s ease-in-out infinite}
 }

@@ -4,6 +4,7 @@ import {
   CONNECT_CONFIRM_PATH,
   PASSKEY_NEW_OPTIONS_PATH,
   PASSKEY_NEW_PATH,
+  PASSKEY_OPTIONS_PATH,
   PASSKEY_PATH,
   PASSKEY_SCRIPT_PATH,
   PASSKEYS_PATH,
@@ -87,6 +88,18 @@ async function signIn(
   bend?: Bend,
 ): Promise<Response> {
   const response = authenticator.get(await signInOptions(browser), ORIGIN, bend);
+  return browser.request(PASSKEY_PATH, form({ response: JSON.stringify(response) }));
+}
+
+/** Signs in as the page's script does when the page's own options no longer count. */
+async function signInWithNewOptions(
+  browser: Browser,
+  authenticator: ReturnType<typeof softAuthenticator>,
+  to: { returnTo?: string; connect?: string },
+): Promise<Response> {
+  const asked = await browser.request(PASSKEY_OPTIONS_PATH, { method: "POST", json: to });
+  expect(asked.status).toBe(200);
+  const response = authenticator.get((await asked.json()) as PublicKeyCredentialRequestOptionsJSON, ORIGIN);
   return browser.request(PASSKEY_PATH, form({ response: JSON.stringify(response) }));
 }
 
@@ -212,9 +225,13 @@ describe("signing in with a passkey", () => {
   it("signs the owner in, back to where they set out, and notes when the passkey was used", async () => {
     const { h, authenticator } = await withPasskey();
     const browser = browserOf(h);
-    expect(await (await browser.request(SIGN_IN_PAGE_PATH)).text()).toContain("Sign in with a passkey");
-    await browser.request(`${SIGN_IN_PATH}?returnTo=%2F%3Ftask%3D7`);
-    const page = await (await browser.request(PASSKEY_PATH)).text();
+    // One page from a board link to the passkey, which says it all.
+    const opened = await browser.request("/?task=7", { headers: { accept: "text/html" } });
+    const signInPage = await browser.request(opened.headers.get("location")!);
+    expect(signInPage.status).toBe(302);
+    const page = await (await browser.request(signInPage.headers.get("location")!)).text();
+    expect(page).toContain("Sign in with a passkey");
+    expect(page).toContain("This board is private: sign in with a passkey you added to it");
     const options = JSON.parse(/id="passkey-options">(.*?)<\/script>/s.exec(page)![1]!);
     const signedIn = await browser.request(
       PASSKEY_PATH,
@@ -319,6 +336,38 @@ describe("signing in with a passkey", () => {
     expect((await ask()).status).toBe(429);
   });
 
+  it("signs in at the first click from a page left open past its challenge", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { h, authenticator } = await withPasskey();
+    const browser = browserOf(h);
+    await browser.request(`${PASSKEY_PATH}?returnTo=%2F%3Ftask%3D7`);
+    vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+    browser.cookies.clear();
+    const signedIn = await signInWithNewOptions(browser, authenticator, { returnTo: "/?task=7" });
+    expect(signedIn.headers.get("location")).toBe(`${ORIGIN}/?task=7`);
+    // Loaded again instead, it goes on to the board: there is nothing left to ask.
+    const again = await browser.request(`${PASSKEY_PATH}?returnTo=%2F%3Ftask%3D7`);
+    expect(again.headers.get("location")).toBe(`${ORIGIN}/?task=7`);
+  });
+
+  it("brings each of two tabs back to its own page, though they share the cookie", async () => {
+    const { h, authenticator } = await withPasskey();
+    const browser = browserOf(h);
+    await browser.request(`${PASSKEY_PATH}?returnTo=%2F%3Ftask%3D7`);
+    await browser.request(`${PASSKEY_PATH}?returnTo=%2F%3Ftask%3D8`);
+    const signedIn = await signInWithNewOptions(browser, authenticator, { returnTo: "/?task=7" });
+    expect(signedIn.headers.get("location")).toBe(`${ORIGIN}/?task=7`);
+  });
+
+  it("gives new options to a page of this server only, and never a way to another site", async () => {
+    const { h, authenticator } = await withPasskey();
+    const browser = browserOf(h);
+    const program = await browser.request(PASSKEY_OPTIONS_PATH, { method: "POST", json: {}, origin: null });
+    expect(program.status).toBe(403);
+    const signedIn = await signInWithNewOptions(browser, authenticator, { returnTo: "//evil.example/" });
+    expect(signedIn.headers.get("location")).toBe(`${ORIGIN}/`);
+  });
+
   it("asks to start again without the signing-in cookie", async () => {
     const { h, authenticator } = await withPasskey();
     const browser = browserOf(h);
@@ -412,14 +461,14 @@ describe("what signing in leads to, with a passkey", () => {
   /** The passkey page's options, once something has sent the browser there to sign in. */
   async function optionsAfter(browser: Browser, started: Response) {
     expect(started.status).toBe(302);
-    const page = await (await browser.request(new URL(started.headers.get("location")!, ORIGIN).pathname)).text();
+    const page = await (await browser.request(started.headers.get("location")!)).text();
     return JSON.parse(/id="passkey-options">(.*?)<\/script>/s.exec(page)![1]!) as PublicKeyCredentialRequestOptionsJSON;
   }
 
   it("an app connecting by signing in: the owner signs in with a passkey, then is asked", async () => {
     const { h, authenticator, owner: browser } = await withPasskey();
     const started = await browser.request(`${AUTHORIZE_PATH}?${authorizeQuery({ resource: `${ORIGIN}/mcp` })}`);
-    expect(started.headers.get("location")).toBe(PASSKEY_PATH);
+    expect(started.headers.get("location")).toMatch(new RegExp(`^${PASSKEY_PATH}\\?connect=`));
     const options = await optionsAfter(browser, started);
     const signedIn = await browser.request(
       PASSKEY_PATH,
@@ -430,6 +479,16 @@ describe("what signing in leads to, with a passkey", () => {
     expect(confirm.status).toBe(200);
     expect(await confirm.text()).toContain('name="nonce"');
     // Signing in to connect an app leaves this browser as it was.
+    expect(h.services.devices.list().filter((d) => d.kind === "browser")).toHaveLength(1);
+  });
+
+  it("an app connecting from a page whose challenge was replaced still gets its confirm page", async () => {
+    const { h, authenticator, owner: browser } = await withPasskey();
+    const started = await browser.request(`${AUTHORIZE_PATH}?${authorizeQuery({ resource: `${ORIGIN}/mcp` })}`);
+    const page = await (await browser.request(started.headers.get("location")!)).text();
+    const connect = /data-connect="([^"]+)"/.exec(page)![1]!;
+    const signedIn = await signInWithNewOptions(browser, authenticator, { returnTo: "/", connect });
+    expect(signedIn.headers.get("location")).toBe(`${ORIGIN}${CONNECT_CONFIRM_PATH}`);
     expect(h.services.devices.list().filter((d) => d.kind === "browser")).toHaveLength(1);
   });
 
@@ -445,9 +504,7 @@ describe("what signing in leads to, with a passkey", () => {
     const asked = await browser.request(question);
     const toSignIn = new URL(asked.headers.get("location")!);
     expect(toSignIn.pathname).toBe(SIGN_IN_PAGE_PATH);
-    const started = await browser.request(
-      `${SIGN_IN_PATH}?${new URLSearchParams({ returnTo: toSignIn.searchParams.get("returnTo")! }).toString()}`,
-    );
+    const started = await browser.request(toSignIn.pathname + toSignIn.search);
     const options = await optionsAfter(browser, started);
     const signedIn = await browser.request(
       PASSKEY_PATH,

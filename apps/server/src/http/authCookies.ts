@@ -93,11 +93,6 @@ function parseSigningIn(value: string | false | undefined): StampedSigningIn | n
   }
 }
 
-/** Reads the cookie and leaves it: the passkey page shows its challenge, and may be loaded again. */
-export async function readSigningInCookie(c: Context, secret: string): Promise<StampedSigningIn | null> {
-  return parseSigningIn(await getSignedCookie(c, keyOf(secret, SIGNING_IN), SIGNING_IN, "host"));
-}
-
 /** Reads the cookie and clears it: it is good for one way back. */
 export async function takeSigningInCookie(c: Context, secret: string): Promise<StampedSigningIn | null> {
   const value = await getSignedCookie(c, keyOf(secret, SIGNING_IN), SIGNING_IN, "host");

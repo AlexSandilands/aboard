@@ -46,8 +46,7 @@ describe("the app's own pages", () => {
 describe("every page", () => {
   const pages: ShellPage[] = [
     { kind: "unreachable", cortexUrl, error: null, canChoose: true },
-    { kind: "cortex-address", cloud: true, address: "", error: null, checking: false },
-    { kind: "cortex-address", cloud: false, address: "", error: null, checking: false },
+    { kind: "cortex-address", address: "", error: null, checking: false },
     { kind: "cortex-starting" },
     { kind: "cortex-stopped", error: null, canRestart: true, canChoose: true },
     { kind: "old-boards-export", status: "written", file: "/tmp/b.boards", lines: "" },
@@ -106,11 +105,10 @@ describe("the first run", () => {
     ...over,
   });
 
-  it("offers three places in a form, This computer first, chosen and recommended, and nothing else on a new computer", () => {
+  it("offers two places in a form, This computer first, chosen and recommended, and nothing else on a new computer", () => {
     const content = shellPageContent(firstRun());
     expect(content.choices?.map((c) => [c.place, c.recommended ?? false])).toEqual([
       ["this-computer", true],
-      ["cloud", false],
       ["elsewhere", false],
     ]);
     expect(content.notice).toBeNull();
@@ -118,7 +116,7 @@ describe("the first run", () => {
     const page = html(firstRun());
     expect(page).toContain(`<form class="first-run" action="${SHELL_ACTION_ORIGIN}/choose" method="get">`);
     expect(page).toContain('<input type="radio" name="place" value="this-computer" id="place-this-computer" checked>');
-    expect(page).toContain('<input type="radio" name="place" value="cloud" id="place-cloud">');
+    expect(page).toContain('<input type="radio" name="place" value="elsewhere" id="place-elsewhere">');
     expect(page).toContain('<button class="button primary" type="submit">Continue</button>');
     // No box, and no export, with no boards from before.
     expect(page).not.toContain('type="checkbox"');
@@ -126,7 +124,7 @@ describe("the first run", () => {
     expect(page).not.toContain("<script");
   });
 
-  it("shows one picture for the three places, which screen readers skip", () => {
+  it("shows one picture for both places, which screen readers skip", () => {
     const page = html(firstRun());
     expect(page).toContain('<figure class="illustration" aria-hidden="true">');
     expect(page).toContain('<legend class="sr-only">Where the server runs</legend>');
@@ -148,18 +146,18 @@ describe("the first run", () => {
       );
       // As specific as each other, so their order decides.
       expect(rules.map(([when]) => when)).toEqual([
-        ...["this-computer", "cloud", "elsewhere"].map((place) => `#place-${place}:checked`),
-        ...["this-computer", "cloud", "elsewhere"].map((place) => `#choice-${place}:focus-within`),
-        ...["this-computer", "cloud", "elsewhere"].map((place) => `#choice-${place}:hover`),
+        ...["this-computer", "elsewhere"].map((place) => `#place-${place}:checked`),
+        ...["this-computer", "elsewhere"].map((place) => `#choice-${place}:focus-within`),
+        ...["this-computer", "elsewhere"].map((place) => `#choice-${place}:hover`),
       ]);
       // Every place sets the same things, or a part would stay where the last one left it.
       const sets = rules.map(([, vars]) => [...vars.matchAll(/--[\w-]+(?=:)/g)].map((m) => m[0]).join());
       expect(new Set(sets).size).toBe(1);
       const used = new Set(
-        [...page.matchAll(/var\((--(?:server|box|box-height|line|socket|here|cloud|elsewhere))\)/g)].map((m) => m[1]!),
+        [...page.matchAll(/var\((--(?:server|box|box-height|line|socket|here|elsewhere))\)/g)].map((m) => m[1]!),
       );
       expect([...used].sort()).toEqual(sets[0]!.split(",").sort());
-      expect(new Set(rules.slice(0, 3).map(([, vars]) => vars)).size).toBe(3);
+      expect(new Set(rules.slice(0, 2).map(([, vars]) => vars)).size).toBe(2);
     }
   });
 
@@ -175,6 +173,13 @@ describe("the first run", () => {
   it("has the web favicon as its mark", () => {
     const favicon = readFileSync(new URL("../../web/public/favicons/a-card.svg", import.meta.url), "utf8");
     expect(LOGO_SVG).toBe(favicon.trim());
+  });
+
+  // Alex asked what In the cloud and Somewhere else did differently: nothing, so they are one.
+  it("covers a server in the cloud and one on another machine with Somewhere else, drawn in its cloud", () => {
+    const [, elsewhere] = shellPageContent(firstRun()).choices!;
+    expect(elsewhere).toMatchObject({ title: "Somewhere else", text: expect.stringMatching(/cloud or on another/) });
+    expect(html(firstRun())).toContain('<g class="elsewhere"><path class="puff"');
   });
 
   // U13: one short line per option, and no jargon.
@@ -200,34 +205,30 @@ describe("the first run", () => {
   it("brings the boards from before in with This computer, by a box ticked at first, and exports them for elsewhere", () => {
     const content = shellPageContent(firstRun({ oldBoard: "/home/u/.board" }));
     expect(content.notice).toBeNull();
-    expect(content.choices?.map((c) => c.place)).toEqual(["this-computer", "cloud", "elsewhere"]);
-    const [here, cloud, elsewhere] = content.choices!;
+    expect(content.choices?.map((c) => c.place)).toEqual(["this-computer", "elsewhere"]);
+    const [here, elsewhere] = content.choices!;
     expect(here!.bring).toEqual({
       label: "Bring in my old boards",
       ticked: "Your old boards come in once you confirm in Settings.",
       unticked: "Starts with an empty board. The old boards' folder is left as it is.",
     });
-    expect([here!.exportOldBoards, cloud!.exportOldBoards, elsewhere!.exportOldBoards]).toEqual([
-      undefined,
-      true,
-      true,
-    ]);
+    expect([here!.exportOldBoards, elsewhere!.exportOldBoards]).toEqual([undefined, true]);
     expect(content.buttons).toEqual([]);
     const page = html(firstRun({ oldBoard: "/home/u/.board" }));
     expect(page).toContain('<input type="checkbox" name="bring" id="bring" checked>Bring in my old boards');
-    expect(page.match(new RegExp(`href="${SHELL_ACTION_ORIGIN}/export-old-boards"`, "g"))).toHaveLength(2);
+    expect(page.match(new RegExp(`href="${SHELL_ACTION_ORIGIN}/export-old-boards"`, "g"))).toHaveLength(1);
   });
 
   it("reads the place and the box back from the form's submission, the box only with This computer", () => {
     const sent = (query: string) => shellFormChoice(`${SHELL_ACTION_ORIGIN}/choose?${query}`);
     expect(sent("place=this-computer&bring=on")).toEqual({ place: "this-computer", bring: true });
     expect(sent("place=this-computer")).toEqual({ place: "this-computer", bring: false });
-    expect(sent("place=cloud&bring=on")).toEqual({ place: "cloud", bring: false });
-    expect(sent("place=elsewhere")).toEqual({ place: "elsewhere", bring: false });
+    expect(sent("place=elsewhere&bring=on")).toEqual({ place: "elsewhere", bring: false });
+    expect(sent("place=cloud")).toBeNull();
     expect(sent("place=mars")).toBeNull();
     expect(sent("")).toBeNull();
-    expect(shellFormChoice(`${SHELL_ACTION_ORIGIN}/connect?place=cloud`)).toBeNull();
-    expect(shellFormChoice("https://cortex.example.com/choose?place=cloud")).toBeNull();
+    expect(shellFormChoice(`${SHELL_ACTION_ORIGIN}/connect?place=elsewhere`)).toBeNull();
+    expect(shellFormChoice("https://cortex.example.com/choose?place=elsewhere")).toBeNull();
     for (const gone of ["choose-this-computer", "bring-old-boards", "choose-cloud", "choose-elsewhere"]) {
       expect(shellActionOf(`${SHELL_ACTION_ORIGIN}/${gone}`)).toBeNull();
     }
@@ -264,10 +265,9 @@ describe("the first run", () => {
     expect(html(firstRun({ back: true }))).toContain(`<a class="button" href="${SHELL_ACTION_ORIGIN}/retry">Back</a>`);
   });
 
-  it("asks a Cortex elsewhere's address in a form that needs no script, with the guide for the cloud", () => {
-    const page = { kind: "cortex-address", cloud: true, address: "", error: null, checking: false } as const;
+  it("asks a Cortex elsewhere's address in a form that needs no script, with the hosting guide for who has none", () => {
+    const page = { kind: "cortex-address", address: "", error: null, checking: false } as const;
     expect(shellPageContent(page).buttons.map((b) => b.action)).toEqual(["open-hosting-guide", "choose-again"]);
-    expect(shellPageContent({ ...page, cloud: false }).buttons.map((b) => b.action)).toEqual(["choose-again"]);
     const form = html(page);
     expect(form).toContain(`<form action="${SHELL_ACTION_ORIGIN}/connect" method="get">`);
     expect(form).toContain(`form-action ${SHELL_ACTION_ORIGIN}`);
@@ -275,19 +275,16 @@ describe("the first run", () => {
   });
 
   // code-web-astra r2 R1: connecting also has this computer run the server's tasks, which the page must say.
-  it("says that after sign-in this computer runs tasks for the server, for either place", () => {
-    for (const cloud of [true, false]) {
-      const page = { kind: "cortex-address", cloud, address: "", error: null, checking: false } as const;
-      expect(shellPageContent(page).text).toBe(
-        "After sign-in, this computer will run tasks for this server. If another device manages it, allow this app there first.",
-      );
-    }
+  it("says that after sign-in this computer runs tasks for the server", () => {
+    const page = { kind: "cortex-address", address: "", error: null, checking: false } as const;
+    expect(shellPageContent(page).text).toBe(
+      "After sign-in, this computer will run tasks for this server. If another device manages it, allow this app there first.",
+    );
   });
 
   it("keeps what was typed and says why an address wasn't taken", () => {
     const page = {
       kind: "cortex-address",
-      cloud: false,
       address: '"><img src=x>',
       error: "Nothing answered at https://nope.example.com.",
       checking: false,
@@ -335,7 +332,7 @@ it("is over once a server runs only for the pages that say none does", () => {
     { kind: "unreachable", cortexUrl, error: null, canChoose: true },
     // The user is choosing, or typing.
     { kind: "first-run", oldBoard: null, platform: "linux" },
-    { kind: "cortex-address", cloud: false, address: "cor", error: null, checking: false },
+    { kind: "cortex-address", address: "cor", error: null, checking: false },
     { kind: "sign-in", cortexUrl, status: "idle", error: null, canChoose: true },
   ];
   expect(pages.map(waitsForServer)).toEqual([true, true, true, false, false, false]);

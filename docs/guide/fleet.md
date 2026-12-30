@@ -230,7 +230,7 @@ A project can need more than the machine's own tools: a pnpm or Node version, a 
 T3 Code threads for a task start in the machine's own T3 Code, and open in your T3 Code app when that machine is
 connected to it. Run T3 Code on the machine (the desktop app's SSH environment for it counts), then connect it here: pick
 the machine on the Cortex page, click **T3 Code** and paste a pairing link. The window has the steps: in the T3
-Code desktop app, switch to the machine's environment, open Settings → Connections there and create a link that allows
+Code desktop app, open Settings → Sharing & access, pick the machine there and create a link that allows
 "Operate tasks" (or threads can't be started), then paste it and press **Connect**. On the machine itself,
 `t3 auth pairing create --ttl 10m` prints a token that works too. A T3 server the desktop app started over SSH stops
 when the app disconnects, and the machine then says T3 Code isn't running; `t3 service install` (or `t3 up`) on the machine

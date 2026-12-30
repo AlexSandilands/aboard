@@ -120,7 +120,7 @@ export function t3Line(machine: Machine): T3Line {
   if (shared) return { badge, text: shared, connect: false };
   const detail = machine.t3.detail ? asSentence(machine.t3.detail) : null;
   // T3 Code there is often only the desktop app's SSH environment, so point at that, not at an app on the machine.
-  const where = `in T3 Code's environment for ${name}, under Settings → Connections`;
+  const where = `in T3 Code's environment for ${name}, under Settings → Sharing & access`;
   const texts: Record<MachineT3State, string> = {
     connected: `Threads of the tasks ${name} holds start in its own T3 Code.`,
     "read-only": `${detail ?? "This connection can only read threads."} Pair a link that allows “Operate tasks”.`,

@@ -23,8 +23,8 @@ export function PairingHelp({ name }: { name: string }) {
   return (
     <div className="space-y-2 text-xs text-muted-foreground">
       <ol className="list-decimal space-y-1 ps-4 text-foreground/90">
-        <li>In the T3 Code desktop app, switch to {name}’s environment (an SSH-connected one counts).</li>
-        <li>There, open Settings → Connections and create a link that allows “Operate tasks”.</li>
+        <li>In the T3 Code desktop app, open Settings → Sharing & access.</li>
+        <li>Pick {name} there (an SSH-connected one counts) and create a link that allows “Operate tasks”.</li>
         <li>Paste it here and press Connect.</li>
       </ol>
       <p>

@@ -967,7 +967,6 @@ async function runShellAction(action: ShellAction, url: string): Promise<void> {
       if (choice.place === "this-computer") return oneChoice(() => chooseThisComputer({ oldBoards: choice.bring }));
       return showShellPage({
         kind: "cortex-address",
-        cloud: choice.place === "cloud",
         address: "",
         error: null,
         checking: false,
@@ -1207,8 +1206,7 @@ const ownServerProblemAt = (to: string): string | null =>
 
 /** A Cortex elsewhere: check the address, keep it, start this computer's runner and go on to sign in. */
 async function chooseElsewhere(address: string): Promise<void> {
-  const cloud = shellPage?.kind === "cortex-address" && shellPage.cloud;
-  const asked = { kind: "cortex-address", cloud, address, error: null, checking: false } as const;
+  const asked = { kind: "cortex-address", address, error: null, checking: false } as const;
   showShellPage({ ...asked, checking: true });
   const checked = await checkCortexAddress(address, plainFetch);
   let error = checked.ok ? null : checked.error;
@@ -1660,7 +1658,7 @@ const serverOptions = (setup: DesktopSetup): ServerOptions => ({
 async function followMovedServer(url: string): Promise<string | null> {
   const checked = await checkCortexAddress(url, plainFetch);
   if (!checked.ok) {
-    showShellPage({ kind: "cortex-address", cloud: false, address: url, error: checked.error, checking: false });
+    showShellPage({ kind: "cortex-address", address: url, error: checked.error, checking: false });
     return checked.error;
   }
   await switchTo("elsewhere", checked.url);

@@ -2678,7 +2678,7 @@ link is on the board when the dialog's call returns. A refusal comes back as the
 A runner's T3 Code token is set from Cortex: a machine's settings on [the Cortex page](#the-cortex-page) have a **T3 Code**
 line under **On this machine** with the state `/fleet/status` reports, and a **Connect…** beside the problem when it needs
 one. Both open a window (`ConnectT3Dialog.tsx`) with a field for a pairing link (or token) made in T3 Code's environment for
-that machine under Settings → Connections, and the steps: the desktop app's environment for the machine (often an SSH one,
+that machine under Settings → Sharing & access, and the steps: the desktop app's environment for the machine (often an SSH one,
 with no T3 app installed there), `t3 auth pairing create` on the machine as the alternative, and `t3 service install` to
 keep a server running once the app that started it over SSH disconnects.
 

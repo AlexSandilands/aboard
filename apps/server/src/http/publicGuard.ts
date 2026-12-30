@@ -10,6 +10,7 @@ import {
   SERVER_MOVE_ALLOW_PATH,
   SERVER_MOVE_KEY_PATH,
   PASSKEY_NEW_PATH,
+  PASSKEY_OPTIONS_PATH,
   PASSKEY_PATH,
   PASSKEY_SCRIPT_PATH,
   SESSION_PATH,
@@ -58,6 +59,7 @@ const OPEN_PATHS = new Set([
   // Signing in with a passkey has its challenge in the signing-in cookie; adding one checks for the owner's browser or a
   // setup link's code itself (ADR 0041).
   PASSKEY_PATH,
+  PASSKEY_OPTIONS_PATH,
   PASSKEY_SCRIPT_PATH,
   PASSKEY_NEW_PATH,
   PASSKEY_NEW_OPTIONS_PATH,

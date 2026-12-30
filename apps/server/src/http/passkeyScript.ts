@@ -94,9 +94,43 @@ export const PASSKEY_SCRIPT = String.raw`"use strict";
         if (!reply.ok) return say(body.error || "The server answered " + reply.status + ".");
         creationOptions = creation(body);
         button.disabled = false;
+        took();
       })
       .catch(() => say("Couldn't reach the server."));
   }
+
+  // This browser keeps one challenge at a time, for ten minutes. The page's own is used while it still counts, as a
+  // request first can use up the click; after that, a click asks for a new one.
+  const FRESH_MS = 5 * 60 * 1000;
+  let signInOptions = signingIn ? JSON.parse(document.getElementById("passkey-options").textContent) : null;
+  let askedAt = Date.now();
+  let replaced = false;
+  const pages = window.BroadcastChannel ? new BroadcastChannel("passkey") : null;
+  /** Tells this browser's other passkey pages that the challenge is this page's now. */
+  const took = () => pages && pages.postMessage("took");
+  if (pages) pages.onmessage = () => (replaced = true);
+  // A page out of sight may miss a message.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) replaced = true;
+  });
+  if (signingIn) took();
+  const freshOptions = async () => {
+    const age = Date.now() - askedAt;
+    if (!replaced && age >= 0 && age < FRESH_MS) return signInOptions;
+    const body = { returnTo: form.dataset.returnTo };
+    if (form.dataset.connect) body.connect = form.dataset.connect;
+    const reply = await fetch(form.dataset.options, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }).catch(() => null);
+    if (!reply || !reply.ok) return null;
+    signInOptions = await reply.json();
+    askedAt = Date.now();
+    replaced = false;
+    took();
+    return signInOptions;
+  };
 
   let busy = false;
   form.addEventListener("submit", async (event) => {
@@ -105,10 +139,14 @@ export const PASSKEY_SCRIPT = String.raw`"use strict";
     busy = true;
     say("");
     try {
+      const options = signingIn ? await freshOptions() : null;
+      if (signingIn && !options) {
+        say("Couldn't reach the server.");
+        busy = false;
+        return;
+      }
       const credential = signingIn
-        ? await navigator.credentials.get({
-            publicKey: request(JSON.parse(document.getElementById("passkey-options").textContent)),
-          })
+        ? await navigator.credentials.get({ publicKey: request(options) })
         : await navigator.credentials.create({ publicKey: creationOptions });
       field("response").value = answer(credential);
       say("Checking\u2026");

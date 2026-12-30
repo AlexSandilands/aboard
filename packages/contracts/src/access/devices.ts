@@ -13,6 +13,8 @@ export const SIGN_IN_CALLBACK_PATH = "/auth/callback";
 export const SIGN_OUT_PATH = "/auth/sign-out";
 /** The passkey sign-in: GET the page that asks the browser for one of the owner's passkeys, POST what it answered. */
 export const PASSKEY_PATH = "/auth/passkey";
+/** POST: fresh options to sign in with, as JSON, for a passkey page whose own have run out or been replaced. */
+export const PASSKEY_OPTIONS_PATH = "/auth/passkey/options";
 /** GET the page that adds a passkey, POST the new one: signed in, or with a setup link's code (ADR 0041). */
 export const PASSKEY_NEW_PATH = "/auth/passkey/new";
 /** POST: the options for a new passkey, as JSON, with a challenge kept in this browser's signing-in cookie. */

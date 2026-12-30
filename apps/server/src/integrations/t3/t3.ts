@@ -362,11 +362,15 @@ export function looksLikePairingLink(value: string): boolean {
   return /[#?&]token=/.test(value);
 }
 
-/** Trades a pairing code for a bearer token (OAuth token exchange), asking only for the board's scopes. */
+/**
+ * Trades a pairing code for a bearer token (OAuth token exchange), asking only for the board's scopes. `computer` is
+ * what the user calls the computer T3 Code runs on, for a refusal.
+ */
 export async function exchangePairingCode(
   origin: string,
   code: string,
   fetchFn: FetchFn,
+  computer = "this computer",
 ): Promise<{ token: string; scopes: string[] | null }> {
   let response: Response;
   try {
@@ -388,7 +392,12 @@ export async function exchangePairingCode(
     throw new AppError("VALIDATION", `T3 Code unreachable: ${messageOf(error)}`);
   }
   if (response.status === 401) {
-    throw new AppError("VALIDATION", "This pairing link has expired or was already used. Create a new one in T3 Code");
+    // The same answer for each, so it can't say which.
+    throw new AppError(
+      "VALIDATION",
+      "This pairing link has expired, was already used or was made for another computer. " +
+        `In T3 Code, open Settings → Sharing & access, pick ${computer} there and create a new link`,
+    );
   }
   const body: unknown = await response.json().catch(() => null);
   if (response.status === 400 && (body as { reason?: unknown } | null)?.reason === "scope_not_granted") {
@@ -1520,7 +1529,7 @@ export function createT3Integration(deps: {
       if (!code && looksLikePairingLink(value)) {
         throw new AppError(
           "VALIDATION",
-          "That isn't a T3 pairing link. Create one in T3 Code under Settings → Connections",
+          "That isn't a T3 pairing link. Create one in T3 Code under Settings → Sharing & access",
         );
       }
       let bearer = value.trim();
@@ -1530,7 +1539,7 @@ export function createT3Integration(deps: {
       if (code) {
         await discover();
         if (!discovery.detected || !discovery.origin) throw new AppError("VALIDATION", "T3 Code is not running");
-        const exchanged = await exchangePairingCode(discovery.origin, code, fetchFn);
+        const exchanged = await exchangePairingCode(discovery.origin, code, fetchFn, deps.machine?.().name);
         bearer = exchanged.token;
         // T3 grants whichever requested scopes the link allows, so a read-only link still pairs.
         if (exchanged.scopes) {

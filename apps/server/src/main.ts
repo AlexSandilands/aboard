@@ -12,7 +12,7 @@ import { defaultHomeDir } from "./config.ts";
 import { runServer, runService } from "./run.ts";
 
 const USAGE = `Usage:
-  ${BRAND.id}-server setup                 the first run: where Cortex runs (this machine, the cloud, somewhere else)
+  ${BRAND.id}-server setup                 the first run: where Cortex runs (this machine or somewhere else)
   ${BRAND.id}-server --cortex              run Cortex on this computer, with local sign-in and this computer's runner
   ${BRAND.id}-server [--runner]           start Cortex signing in as it does in the cloud (--runner: a runner, no web app)
   ${BRAND.id}-server --service             run both in this process, as the background service does

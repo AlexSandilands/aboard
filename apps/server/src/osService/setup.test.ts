@@ -81,11 +81,23 @@ describe("setup", () => {
     expect(switches()).toMatchObject({ runner: true, cortex: false });
   });
 
-  it("points to the hosting guide for the cloud, then asks the address; connect asks for the code itself", async () => {
+  it("offers two places, and for somewhere else points to the hosting guide and asks the address", async () => {
     const { deps, ran, lines } = fakeSetup({ answers: ["2", "https://cortex.example.com"] });
     expect(await runSetupCommand([], deps)).toBe(0);
+    expect(lines.filter((line) => /^ {2}\d\)/.test(line))).toHaveLength(2);
+    expect(lines).toContain("Choose 1 or 2 [1]: ");
     expect(lines.join("\n")).toContain("docs/guide/hosting.md");
+    // `connect` asks for the code itself.
     expect(ran).toEqual(["connect https://cortex.example.com", "service install"]);
+  });
+
+  it("still takes cloud on the command line, as another word for elsewhere", async () => {
+    const run = async (word: string) => {
+      const { deps, ran, lines } = fakeSetup({ oldBoard: () => "/home/u/.board" });
+      expect(await runSetupCommand([word, "https://cortex.example.com", "K7P4-9QXM"], deps)).toBe(0);
+      return { ran, lines };
+    };
+    expect(await run("cloud")).toEqual(await run("elsewhere"));
   });
 
   it("installs nothing when the connection fails", async () => {
@@ -114,7 +126,7 @@ describe("setup", () => {
   it("offers a Cortex elsewhere the old boards in a file, written only when wanted", async () => {
     const url = "https://cortex.example.com";
     const yes = fakeSetup({ oldBoard: () => "/home/u/.board", answers: [""] });
-    expect(await runSetupCommand(["cloud", url, "K7P4-9QXM"], yes.deps)).toBe(0);
+    expect(await runSetupCommand(["elsewhere", url, "K7P4-9QXM"], yes.deps)).toBe(0);
     expect(yes.lines).toContain("Write the file now? [Y/n] ");
     expect(yes.ran.at(-1)).toBe("old-boards export");
 
@@ -130,7 +142,7 @@ describe("setup", () => {
   });
 
   it("refuses an unknown choice, and asks nothing without a terminal", async () => {
-    const unknown = fakeSetup({ answers: ["4"] });
+    const unknown = fakeSetup({ answers: ["3"] });
     expect(await runSetupCommand([], unknown.deps)).toBe(1);
     expect(unknown.ran).toEqual([]);
     expect(await runSetupCommand(["somewhere"], fakeSetup().deps)).toBe(2);

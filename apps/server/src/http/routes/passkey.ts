@@ -2,6 +2,7 @@ import {
   BRAND,
   PASSKEY_NEW_OPTIONS_PATH,
   PASSKEY_NEW_PATH,
+  PASSKEY_OPTIONS_PATH,
   PASSKEY_PATH,
   PASSKEY_SCRIPT_PATH,
   escapeHtml,
@@ -15,12 +16,12 @@ import { logInfo } from "../../integrations/util.ts";
 import type { FailureLimit } from "../../services/access/failureLimit.ts";
 import type { PasskeysService } from "../../services/access/passkeys.ts";
 import type { SignInConfig } from "../../signInConfig.ts";
-import { readSigningInCookie, setSigningInCookie, takeSigningInCookie } from "../authCookies.ts";
+import { setSigningInCookie, takeSigningInCookie } from "../authCookies.ts";
 import { browserName } from "../browserName.ts";
 import { clientAddressOf } from "../caller.ts";
 import { CANT_MANAGE } from "../managePaths.ts";
 import { PASSKEY_SCRIPT } from "../passkeyScript.ts";
-import { safeReturnTo, signInAgain, type SignInFlow } from "./auth.ts";
+import { safeReturnTo, signInAgain, type PendingSignIn, type SignInFlow } from "./auth.ts";
 import { page } from "../pages.ts";
 import type { DevicesChange } from "../../serverMoves/index.ts";
 
@@ -56,6 +57,9 @@ function answerOf(value: unknown): unknown {
     return null;
   }
 }
+
+/** Where a sign-in goes on to, as the passkey page's address and its script name it. */
+const SignInTo = z.object({ returnTo: z.string().optional(), connect: z.string().max(100).optional() });
 
 /** JSON in a page, where `</script>` in it would end the block. */
 const jsonBlock = (id: string, value: unknown) =>
@@ -102,9 +106,27 @@ export function registerPasskeyRoutes(
   const tooMany = (c: Context) =>
     page(c, 429, "Too many tries", "Wait a minute, then try again.", signInAgain("Sign in"));
 
+  const pendingOf = ({ returnTo, connect }: z.infer<typeof SignInTo>): PendingSignIn => ({
+    returnTo: safeReturnTo(returnTo, origin()),
+    ...(connect ? { connect } : {}),
+  });
+
+  /** Starts a sign-in with a fresh challenge, kept in this browser's cookie, where it takes the place of any before it. */
+  const signInOptions = async (c: Context, pending: PendingSignIn) => {
+    const challenge = random();
+    await setSigningInCookie(c, signIn.cookieSecret, { state: random(), codeVerifier: challenge, ...pending });
+    return passkeys.authenticationOptions({ origin: origin(), challenge });
+  };
+
   app.get(PASSKEY_PATH, async (c) => {
-    const pending = await readSigningInCookie(c, signIn.cookieSecret);
-    if (!pending) return startAgain(c);
+    const to = SignInTo.safeParse(c.req.query());
+    if (!to.success) return startAgain(c);
+    const pending = pendingOf(to.data);
+    // Signed in since, in this tab or another. An app's request to connect asks for the owner again all the same.
+    if (pending.connect === undefined && (await browserOf(c))) {
+      c.header("cache-control", "no-store");
+      return c.redirect(`${origin()}${pending.returnTo}`);
+    }
     if (passkeys.count() === 0) {
       return page(
         c,
@@ -113,19 +135,30 @@ export function registerPasskeyRoutes(
         `This board has no passkey to sign in with. Run ${SETUP_COMMAND}, then open the link it prints on the device that is to hold the passkey.`,
       );
     }
-    const options = await passkeys.authenticationOptions({ origin: origin(), challenge: pending.codeVerifier });
+    const options = await signInOptions(c, pending);
     return page(
       c,
       200,
       `Sign in to ${BRAND.name}`,
-      "Use a passkey you added to this board, on this device or one near it.",
+      "This board is private: sign in with a passkey you added to it, on this device or one near it.",
       jsonBlock("passkey-options", options) +
-        `<form id="passkey" method="post" action="${PASSKEY_PATH}" data-ceremony="sign-in">` +
+        `<form id="passkey" method="post" action="${PASSKEY_PATH}" data-ceremony="sign-in"` +
+        ` data-options="${PASSKEY_OPTIONS_PATH}" data-return-to="${escapeHtml(pending.returnTo)}"` +
+        ` data-connect="${escapeHtml(pending.connect ?? "")}">` +
         `<input type="hidden" name="response"><button class="primary">Sign in with a passkey</button></form>` +
         status,
       [],
       PASSKEY_SCRIPT_PATH,
     );
+  });
+
+  app.post(PASSKEY_OPTIONS_PATH, async (c) => {
+    c.header("cache-control", "no-store");
+    // A page of ours always says where it is; the guard has checked that it is this server.
+    if (c.req.header("origin") === undefined) return c.json({ error: "Ask from the passkey page." }, 403);
+    const to = SignInTo.safeParse(await c.req.json().catch(() => null));
+    if (!to.success) return c.json({ error: "Ask from the passkey page." }, 400);
+    return c.json(await signInOptions(c, pendingOf(to.data)));
   });
 
   app.post(PASSKEY_PATH, async (c) => {

@@ -13,8 +13,8 @@ active) and the task panel then get an **Open in T3 Code** button.
 Connect a machine's T3 Code to see whether each linked thread there is working, waiting for input or done, and to start
 new threads from a task:
 
-1. In the T3 Code desktop app, switch to that machine's environment (one connected over SSH counts), open **Settings →
-   Connections → Create link** and allow "Operate tasks". Or, on the machine, run
+1. In the T3 Code desktop app, open **Settings → Sharing & access**, pick that machine there (one connected over SSH
+   counts), click **Create link** and allow "Operate tasks". A link made for another machine is refused. Or, on the machine, run
    `t3 auth pairing create --ttl 10m`.
 2. In **Settings → Cortex**, pick the machine and click **T3 Code**, paste the link or token, and click **Connect**. The link works once.
 

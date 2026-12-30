@@ -59,7 +59,7 @@ here, each start logs where it is and where to bring them in (`BoardBringing.not
 - That read can take a while, so the line (`#server.boards.old`) shows that it is reading once that takes over half a
   second, and at once for a link to it, such as the first run's, which lands on it however late the report comes.
 - **Cortex elsewhere.** The desktop app's first run offers **Export the old boards to a file…**, and
-  `<id>-server setup cloud` / `elsewhere` offers to write one; `<id>-server old-boards export [file]` does it at a
+  `<id>-server setup elsewhere` offers to write one; `<id>-server old-boards export [file]` does it at a
   terminal. The owner imports the file on Cortex, under [Board files](#board-files). The app writes beside the file
   chosen and replaces it only once the new one is whole (`exportReplacing`), so a failed export keeps a file of that
   name as it was, and its page shows why.
