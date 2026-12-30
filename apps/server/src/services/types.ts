@@ -362,7 +362,8 @@ export interface TasksService {
    * `byUser`: the owner at a browser asks. Only they change where a started task's work goes, so every other caller
    * leaves it out. A `targetBranch` has been asked of the git host by the caller (Integrations.checkTargetBranch).
    * `usersWord`: `input` says what the user told the caller to set, as the connector does. `autoMerge: true` from either
-   * signs off every request PR reviewers have made so far; from anybody else it only sets the flag.
+   * signs off every request PR reviewers have made so far, and changing it from true takes their sign-offs back; from
+   * anybody else it only sets the flag.
    */
   update(
     id: string,

@@ -223,7 +223,7 @@ export const checkWithUserField = CheckWithUser.describe(
     "the user has also switched on its Into main). before_merge, the default: the user looks at the pull request and " +
     "merges it. mockup_first: the agent makes a mockup, stops until the user picks a version, then builds it in the same " +
     "session, and the user merges it. Whatever it says, a task whose epic has its own branch merges into that without the user, so " +
-    'there only mockup_first changes anything. never signs off what PR reviewers have asked the user to settle so far ("Needs a person: …") only when the user sets it on the board or through the app they talk to: set by a coding agent, those still wait for them. ' +
+    'there only mockup_first changes anything. never signs off what PR reviewers have asked the user to settle so far ("Needs a person: …") only when the user sets it on the board or through the app they talk to: set by a coding agent, those still wait for them. The user changing it from never takes their sign-offs back. ' +
     "Not for an epic or a manual task. Set it only when the user has said so; ask first, never on your own.",
 );
 

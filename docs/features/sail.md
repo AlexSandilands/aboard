@@ -911,7 +911,8 @@ merge only until they are.
   review makes any more is refused with `CONFLICT`. Either logs `signed_off`, and takes off the Review PRs flag that only
   asked for it once nothing waits any more (`awaitsSignOff`).
 - **How it is taken back.** The user setting Never to another choice drops the task's sign-offs (`sign_off_withdrawn`): they look at
-  the pull request themselves then, and an agent setting Never later lets nothing through that they haven't signed off again.
+  the pull request themselves then. What the newest review asks waits again, also if an agent sets Never later. A request that review left out,
+  being signed off by then, is asked again only by the next review.
 - **Who can give it.** The user: at a browser (`ownerAtBrowser`; the route answers anyone else 403), or through
   [the connector](mcp.md#the-connector), which passes on their word. A coding agent may be the one whose work waits for it, so `update_task`
   from one sets Never as before and signs nothing off.
