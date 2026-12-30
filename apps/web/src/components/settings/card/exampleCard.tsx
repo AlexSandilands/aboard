@@ -20,7 +20,7 @@ import { automationTone, type CardAutomationState } from "~/components/board/car
 import { type CardLayout, type CardPart, isOff } from "~/components/board/cardLayout.logic";
 import { CardLines, type CardPartNodes } from "~/components/board/CardLines";
 import { chipClassName, PrGroup } from "~/components/board/CardLinks";
-import { needsWorkingMark } from "~/components/board/agentWorking.logic";
+import { keptParts, needsWorkingMark } from "~/components/board/agentWorking.logic";
 import { cardSurfaceClassName } from "~/components/board/TaskCard";
 import { ProgressLine } from "~/components/board/TaskProgress";
 import { LabelChip } from "~/components/labels/LabelChip";
@@ -410,7 +410,7 @@ export function ExampleCard({ task, layout }: { task: ExampleTask; layout: CardL
   if (isOff(layout, "prs")) parts.prs = action && <PrAction action={action} />;
   return (
     <div className={cn(cardSurfaceClassName, "group/card bg-card/40")}>
-      <CardLines layout={layout} title={task.title} parts={parts} />
+      <CardLines layout={layout} title={task.title} parts={parts} kept={keptParts(badge)} />
     </div>
   );
 }

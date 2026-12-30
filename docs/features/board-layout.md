@@ -63,7 +63,7 @@ epics and the [list view](list-view.md) don't use it.
   narrower first, then chips go whole, the last before the filling space first and those at the right edge last. When
   that isn't enough, the project, the machine and the progress go whole too. Locked parts stay, but the importing and
   moved texts shorten to their mark, and a pull request may lose its number and keep its Merge or Fix (whose label then
-  says which PR it is of, when there are several). A new part that never leaves has to be narrow, or be a `text` with a
+  says which PR it is of, when there are several). A session badge that spins stays too (`keptParts`). A new part that never leaves has to be narrow, or be a `text` with a
   mark, so that all of them fit on the narrowest card. It is CSS alone (`lineBoxes`, and `.card-line`, `.card-run`,
   `.card-fold` and `.card-drop` in `index.css`), so no card is measured: a text starts at its narrowest and grows into the
   room there is, and what doesn't fit moves or wraps out of a cut-off box. A line with the pull requests is the exception
@@ -85,10 +85,10 @@ selected or picked, so a card that needs the user has its warning icon and no ou
   Each asking thread takes one session at most, one T3 Code runs (`inApp`) on the same machine with the same CLI
   (`hasSessionBeside`); any session left over counts.
 - A task's `hold` names a machine by the board's id, a link (`ref.machine`) by the machine's own `instanceId`. The two differ.
-- **Where there is no icon to circle** a small comet spins (`WorkingMark`): beside the number of a one-line card in the pinned priority lane, and of a
+- **Where there is no icon to circle** a small comet spins (`WorkingMark`): beside the number of a one-line card in the pinned priority lane without Sail's badge (`needsCompactWorkingMark`), and of a
   full card whose badge doesn't say it, since the user took the badge off, it is of another session, which waits for them, or there is only a Sail run
   (`needsWorkingMark`); and at the end of an epic's header, for the epic's own sessions and, while it is folded, for
-  its tasks too (`useEpicWorking`). Sail's own [badge](#sail-on-the-board) spins too, but a full line leaves it off. The [list view](list-view.md) says **Working** by the same test. The panel has only the [status marks](agent-sessions.md#on-the-card-and-in-the-panel).
+  its tasks too (`useEpicWorking`). Sail's own [badge](#sail-on-the-board) spins too, but a full line leaves it off, which it never does to a session badge that spins. The [list view](list-view.md) says **Working** by the same test. The panel has only the [status marks](agent-sessions.md#on-the-card-and-in-the-panel).
 - The ring is no taller than the badge, as a card's line clips what is outside. Both marks only turn a layer that is painted once, and
   pause off screen; under reduced motion they stay, still ([style](../reference/style.md)).
 

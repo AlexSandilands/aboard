@@ -8,6 +8,7 @@ import {
   type ThreadLink,
 } from "@repo/contracts";
 import type { StatusLook } from "~/components/sessions/statusLook.logic";
+import type { CardPart } from "./cardLayout.logic";
 
 /**
  * Whether the link is a thread or session with an agent at work in it. A thread that waits holds for its own subagents
@@ -57,10 +58,17 @@ export function isAgentWorking(
 /**
  * Whether a card that is worked on needs a mark of its own beside its number, as its session badge doesn't spin: the user
  * took the badge off, it is of another session, or there is only a Sail run. Sail's badge doesn't count, since a full line
- * leaves it off.
+ * leaves it off. It never does that to a session badge that spins (`keptParts`).
  */
 export const needsWorkingMark = (working: boolean, badge: Pick<StatusLook, "dotClass"> | null): boolean =>
   working && badge?.dotClass !== null;
+
+/** The parts a full line may not leave off: a session badge that spins, as it is all that says an agent works there. */
+export const keptParts = (badge: Pick<StatusLook, "dotClass"> | null): CardPart[] =>
+  badge?.dotClass === null ? ["thread"] : [];
+
+/** The same for a one-line card. It has no session badge, but Sail's, which spins, always fits there. */
+export const needsCompactWorkingMark = (working: boolean, sailBadge: boolean): boolean => working && !sailBadge;
 
 /** Whether the thread or session runs on the machine. For an epic's, which no machine holds, that is all there is to go by. */
 export const isLinkOn = (link: TaskLink, machine: Pick<Machine, "instanceId">): boolean =>

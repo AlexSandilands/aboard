@@ -8,7 +8,13 @@ import type {
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { STATUS_LOOK } from "~/components/sessions/statusLook.logic";
-import { isAgentWorking, needsWorkingMark, type OfflineMachine } from "./agentWorking.logic";
+import {
+  keptParts,
+  needsCompactWorkingMark,
+  isAgentWorking,
+  needsWorkingMark,
+  type OfflineMachine,
+} from "./agentWorking.logic";
 
 const base = { taskId: "t", label: null, syncedAt: null, createdAt: "", url: "" };
 
@@ -154,5 +160,25 @@ describe("needsWorkingMark", () => {
   it("marks nothing where no agent works", () => {
     expect(needsWorkingMark(false, null)).toBe(false);
     expect(needsWorkingMark(false, STATUS_LOOK.quiet)).toBe(false);
+  });
+});
+
+describe("keptParts", () => {
+  it("keeps a session badge that spins on its line, and no other", () => {
+    expect(keptParts(STATUS_LOOK.working)).toEqual(["thread"]);
+    expect(keptParts(STATUS_LOOK.needsUser)).toEqual([]);
+    expect(keptParts(null)).toEqual([]);
+  });
+});
+
+describe("needsCompactWorkingMark", () => {
+  it("marks a working card, unless Sail's badge is there to spin", () => {
+    expect(needsCompactWorkingMark(true, false)).toBe(true);
+    expect(needsCompactWorkingMark(true, true)).toBe(false);
+  });
+
+  it("marks nothing where no agent works", () => {
+    expect(needsCompactWorkingMark(false, false)).toBe(false);
+    expect(needsCompactWorkingMark(false, true)).toBe(false);
   });
 });

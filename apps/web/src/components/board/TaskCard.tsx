@@ -47,7 +47,7 @@ import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { ReviewBadge } from "~/components/review/ReviewBadge";
 import { useFollowupCodeBranch, usePrefetchTaskDetail, useTaskHasRun } from "~/state/queries";
 import type { DragData } from "./dnd.logic";
-import { needsWorkingMark } from "./agentWorking.logic";
+import { keptParts, needsCompactWorkingMark, needsWorkingMark } from "./agentWorking.logic";
 import { useAgentWorking } from "./useAgentWorking";
 import { hasProgressLine, TaskProgressLine } from "./TaskProgress";
 
@@ -176,6 +176,7 @@ function TaskCardLines({ task, archivable = false, showProject = false }: Omit<T
       layout={layout}
       title={task.title}
       parts={parts}
+      kept={keptParts(badgeLook)}
       note={<DescriptionExcerpt taskId={task.id} className="line-clamp-2 [overflow-wrap:anywhere]" />}
     />
   );
@@ -187,9 +188,7 @@ function CompactCardLine({ task, showProject = false }: Omit<TaskCardContentProp
   const attention = topAttention(task.attention);
   const blocked = blockedLabel(task);
   const pr = task.links.find((link) => link.kind === "pr");
-  // The line has no session badge, but Sail's, which spins, always fits.
-  const sail = useTaskHasRun(task.id);
-  const workingMark = useAgentWorking([task]) && !sail;
+  const workingMark = needsCompactWorkingMark(useAgentWorking([task]), useTaskHasRun(task.id));
   return (
     <div className="flex h-7 min-w-0 items-center gap-1.5 px-2 text-xs">
       <MachineNumber task={task} placement={placement} />
