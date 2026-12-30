@@ -1,5 +1,5 @@
 import type { AppSettings, MachineJobError, UpdateSettingsInput } from "@repo/contracts";
-import { MachineWaitError, RunAbandonedError, WorktreeHeadError } from "../../sail/types.ts";
+import { MachineWaitError, RunAbandonedError, SAYS_LOST_LAUNCH, WorktreeHeadError } from "../../sail/types.ts";
 import { messageOf } from "../../integrations/util.ts";
 
 // What both ends of a machine's work agree on (docs/features/fleet.md#work-on-the-machine): the board's settings a
@@ -55,7 +55,7 @@ export function jobError(error: unknown): MachineJobError {
   return {
     message: messageOf(error),
     ...(error instanceof Error ? { name: error.name } : {}),
-    ...(error instanceof RunAbandonedError && error.liveAgent ? { liveAgent: true } : {}),
+    ...(error instanceof RunAbandonedError && error.giveBack && !error.mayHaveLaunched ? { liveAgent: true } : {}),
   };
 }
 
@@ -66,7 +66,10 @@ export function reviveJobError(error: MachineJobError | undefined): Error {
   }
   // The run was stopped there on purpose (fleet.md#stopping-a-running-task): not a failure.
   if (error?.name === "RunAbandonedError") {
-    return new RunAbandonedError(error.message, { liveAgent: error.liveAgent === true });
+    const abandoned = new RunAbandonedError(error.message, { giveBack: error.liveAgent === true });
+    // A machine on an earlier version sends `liveAgent` even then, and tells of the lost answer only in its words.
+    abandoned.mayHaveLaunched = SAYS_LOST_LAUNCH.test(error.message);
+    return abandoned;
   }
   // Waiting for the machine (another run busy in a project's plain folder): the task waits for a later pass.
   if (error?.name === "MachineWaitError") return new MachineWaitError(error.message);

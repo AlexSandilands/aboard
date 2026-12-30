@@ -18,6 +18,7 @@ import { liveAgent } from "../sail/liveAgent.ts";
 import { HAND_BACK_RETRY_MS } from "./cortex/sync.ts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
+import { asRequester } from "../services/requester.ts";
 
 // The start lease (ADR 0048), Cortex's side with a runner: a grant is given for the task's count now, to the machine it
 // is placed on, over the connection open now; a machine the task moved from may still start until it answers or its
@@ -586,5 +587,15 @@ describe("Start planned's last check before a machine launches (startCheck)", ()
     const reply = await check();
     expect(reply.refusal).toContain("may still be at work");
     expect(reply.liveAgent).toBe(true);
+  });
+
+  it("says when the task itself can't be started just then, which gives the entry back too, but not for a switch", async () => {
+    const { board, task, check } = await startOn();
+    asRequester({ kind: "client", id: "non-owner", name: "agent" }, () =>
+      board.services.tasks.update(task.id, { planContext: "Another way" }, "agent"),
+    );
+    expect(await check()).toEqual({ refusal: "it needs approval", liveAgent: true });
+    asOwner(() => board.services.sail.setPaused(true));
+    expect(await check()).toEqual({ refusal: "Sail is paused" });
   });
 });

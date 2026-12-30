@@ -1221,7 +1221,8 @@ describe("start planned tasks: skipped when no longer eligible", () => {
       actor: "sail",
       update: () => {},
     });
-    expect(result).toMatchObject({ status: "skipped" });
+    // Given back: turned on again, the same entry into Planned is started.
+    expect(result).toMatchObject({ status: "skipped", release: true });
   });
 });
 
@@ -1316,7 +1317,7 @@ describe("start planned tasks: an abandoned start's entry (sail.md, Start planne
     // The machine saw an older thread working; it is idle again by the time Cortex reads the job's result.
     behaviour.refuse = () =>
       new RunAbandonedError("its T3 Code thread may still be at work", {
-        liveAgent: true,
+        giveBack: true,
       });
     const t = task("Build");
     turnOn();
@@ -1349,6 +1350,109 @@ describe("start planned tasks: an abandoned start's entry (sail.md, Start planne
     for (const link of s.tasks.summary(t.id).links) s.links.setSnapshot(link.id, { status: "finished", inApp: false });
     await pass();
     expect(requests).toHaveLength(2);
+  });
+
+  /** What can stop a task itself being started while its start waits, and what puts it right. */
+  type Setup = ReturnType<typeof setup>;
+  const reasons: Array<{
+    name: string;
+    why: string;
+    stop: (t: Setup, taskId: string) => void;
+    lift: (t: Setup, taskId: string) => void;
+  }> = [
+    {
+      name: "its approval was cancelled",
+      why: "it needs approval",
+      stop: ({ s }, id) =>
+        asRequester({ kind: "client", id: "non-owner", name: "agent" }, () =>
+          s.tasks.update(id, { planContext: "Another way" }, "agent"),
+        ),
+      lift: ({ s }, id) => asOwner(() => s.approvals.approve(id, s.tasks.summary(id).gate?.version ?? "")),
+    },
+    {
+      name: "its Sail flag was switched off",
+      why: "its Sail flag isn't On",
+      stop: ({ s }, id) => asOwner(() => s.tasks.update(id, { sail: false }, "user")),
+      lift: ({ s }, id) => asOwner(() => s.tasks.update(id, { sail: true }, "user")),
+    },
+    {
+      name: "a blocker was added",
+      why: "it's blocked by unfinished tasks",
+      stop: ({ s, task }, id) => {
+        const blocker = task("Blocker", { sail: false });
+        asOwner(() => s.tasks.update(id, { addBlockedBy: [blocker.id] }, "user"));
+      },
+      lift: ({ s }, id) => {
+        for (const blocker of s.tasks.detail(id).blockedBy) s.tasks.move(blocker.id, { status: "done" }, "user");
+      },
+    },
+  ];
+  /** Where the start hears of it: here as it waits, at its launch, or from the machine about to launch it. */
+  const places = ["whileWaiting", "atLaunch", "refuse"] as const;
+
+  it.each(reasons.flatMap((reason) => places.map((place) => ({ ...reason, place }))))(
+    "is given back when $name meanwhile ($place), and started only once that is put right",
+    async ({ why, stop, lift, place }) => {
+      const t = setup();
+      const { s, task, pass, runs, requests, behaviour, turnOn } = t;
+      const made = task("Build");
+      const entered = s.tasks.summary(made.id).statusChangedAt;
+      if (place === "refuse") {
+        behaviour.refuse = (id) => {
+          stop(t, id);
+          return new RunAbandonedError(why, { giveBack: true });
+        };
+      } else behaviour[place] = (id) => stop(t, id);
+      turnOn();
+      await pass();
+      // The fake runner words a wait that ended itself.
+      const said = expect.stringContaining(place === "whileWaiting" ? "Skipped" : why);
+      expect(runs()).toMatchObject([{ taskId: made.id, status: "skipped", needsAttention: false, summary: said }]);
+      delete behaviour[place];
+      // While the reason holds, nothing is started and no run is recorded.
+      await pass();
+      await pass();
+      expect(requests).toHaveLength(1);
+      expect(runs()).toHaveLength(1);
+      lift(t, made.id);
+      expect(s.tasks.summary(made.id).statusChangedAt).toBe(entered);
+      await pass();
+      expect(requests).toHaveLength(2);
+      expect(s.tasks.summary(made.id).status).toBe("in_progress");
+    },
+  );
+
+  it("isn't given back when the launch's answer was lost: a thread nothing links may be at work", async () => {
+    const { s, task, pass, runs, requests, behaviour, turnOn } = setup();
+    const made = task("Build");
+    const lost = new RunAbandonedError("it needs approval", { giveBack: true });
+    lost.mayHaveLaunched = true;
+    behaviour.refuse = (id) => {
+      asOwner(() => s.tasks.update(id, { sail: false }, "user"));
+      // The start hears of it by its own check as well.
+      expect(requests[0]!.stillWanted?.()).toBe(false);
+      return lost;
+    };
+    turnOn();
+    await pass();
+    expect(runs()).toMatchObject([{ taskId: made.id, status: "skipped" }]);
+    delete behaviour.refuse;
+    asOwner(() => s.tasks.update(made.id, { sail: true }, "user"));
+    await pass();
+    expect(requests).toHaveLength(1);
+  });
+
+  it("is judged as the refusal was made: one from a machine that says nothing of it stays spent", async () => {
+    const { task, pass, runs, requests, behaviour, turnOn } = setup();
+    // A machine too old to say the entry is given back.
+    behaviour.refuse = () => new RunAbandonedError("it needs approval");
+    const made = task("Build");
+    turnOn();
+    await pass();
+    expect(runs()).toMatchObject([{ taskId: made.id, status: "skipped" }]);
+    delete behaviour.refuse;
+    await pass();
+    expect(requests).toHaveLength(1);
   });
 
   it("is refused at the launch when Start planned was switched off meanwhile, and not given back", async () => {

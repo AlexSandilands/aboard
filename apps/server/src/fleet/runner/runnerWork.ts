@@ -274,10 +274,10 @@ export function createRunnerWork(deps: {
   /** Stops a task's work here: a run's job registers what it does before its agent starts, and asks it after. */
   stopper?: Pick<TaskStopper, "guard" | "stops">;
   /**
-   * Asks Cortex whether a start it sent may still launch (`startCheck`): why not, and whether that is an agent of the
-   * task's at work (which gives Start planned's entry back), or null.
+   * Asks Cortex whether a start it sent may still launch (`startCheck`): why not, and whether Start planned's
+   * entry is given back for it, or null.
    */
-  startCheck?: (runId: string) => Promise<{ why: string; liveAgent: boolean } | null>;
+  startCheck?: (runId: string) => Promise<{ why: string; giveBack: boolean } | null>;
   /**
    * The start lease of a task's job Cortex sent with its count (ADR 0048, `startLeaseFor`), which refuses when the store
    * works for no Cortex by then. Every step of the job that starts something waits on it.
@@ -526,7 +526,7 @@ export function createRunnerWork(deps: {
                 ? {
                     beforeLaunch: async () => {
                       const refusal = await deps.startCheck!(sent.run.id);
-                      if (refusal) throw new RunAbandonedError(refusal.why, { liveAgent: refusal.liveAgent });
+                      if (refusal) throw new RunAbandonedError(refusal.why, { giveBack: refusal.giveBack });
                     },
                   }
                 : {}),

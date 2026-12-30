@@ -431,17 +431,29 @@ export class MachineWaitError extends Error {
   }
 }
 
+/** What a run's error says when a launch's answer was lost, by the command its thread can be found by. */
+export const lostLaunch = (commandId: string): string =>
+  `a T3 Code thread may have started from launch ${commandId}, whose answer was lost`;
+/** `lostLaunch` in a message: all a machine from before `mayHaveLaunched` says of it, so the wording stays. */
+export const SAYS_LOST_LAUNCH = /a T3 Code thread may have started from launch \S+, whose answer was lost/;
+
 /** The runner stopped waiting because the request is no longer wanted (`stillWanted` said no). Not a failure. */
 export class RunAbandonedError extends Error {
   /**
-   * Whether it was abandoned because an agent of the task's may still be at work, as the refusal said when it was made:
-   * Start planned gives that entry back, and only that one (not by reading the rule again later).
+   * Whether Start planned gives the entry back, so a later pass tries it again: the task itself couldn't be started
+   * just then (it needs approval, say, or an agent of its may still be at work), as the refusal said when it was made
+   * and not by reading the rule again later.
    */
-  readonly liveAgent: boolean;
-  constructor(message: string, opts: { liveAgent?: boolean } = {}) {
+  readonly giveBack: boolean;
+  /**
+   * Set when a launch's answer was lost before the run was abandoned: its agent may be at work in a thread nothing
+   * links, which `liveAgent` can't see, so the entry isn't given back whatever the refusal said.
+   */
+  mayHaveLaunched = false;
+  constructor(message: string, opts: { giveBack?: boolean } = {}) {
     super(message);
     this.name = "RunAbandonedError";
-    this.liveAgent = opts.liveAgent === true;
+    this.giveBack = opts.giveBack === true;
   }
 }
 

@@ -1669,7 +1669,7 @@ started: …`), an epic, a manual task, an archived one, one in Planned (Start p
 the cap. Off until switched on. The headline automation: it starts an agent on a task.
 
 - **Eligible** (`notStartable` is the rule; the action re-checks it, so a flag turned off between the check and the
-  action skips the run): not an epic or archived, in Planned, `task.sail === true` (Default and Off never
+  action skips the run and gives its key back): not an epic or archived, in Planned, `task.sail === true` (Default and Off never
   start), a plan (`progress.total > 0`), not `blocked` by unfinished tasks and [approved](cortex.md#approval). A
   project with a repository or a folder on a machine (`onMachine`, [folder projects](fleet.md)) qualifies; one with
   neither has nowhere to run. While any agent may still be at work on the task, no second one starts. The rule is
@@ -1709,9 +1709,16 @@ the cap. Off until switched on. The headline automation: it starts an agent on a
   own preset session is linked only then, so the check can't take it for another agent). It also refuses a run whose
   task was moved or taken from that machine since Cortex sent it, and one Sail no longer wants: Sail paused or in
   Preview, or Start planned auto-paused, off or in Preview for the task. A refusal abandons the run; the entry is
-  given back only when the refusal was an agent of the task's at work (`RunAbandonedError.liveAgent`, carried back from
-  the machine), as it was when it was made, so it is tried again once that agent is done, and spent for any other
-  reason. A headless refusal removes the worktree and branch it made, which the run never recorded. On a machine the
+  given back when the task itself couldn't be started just then, as the refusal was when it was made
+  (`StartRefusal.giveBack`, `RunAbandonedError.giveBack`): any `notStartable` reason (it needs approval, its Sail flag
+  went off, a blocker or no plan), an agent of the task's at work, or the task changed since the start set out
+  (approved again meanwhile, say; the [dispatch fence](fleet.md#the-dispatch-fence)). The check leaves the task out
+  while the reason holds, so the next pass after it is gone starts it, and none before. The entry is spent for any other
+  reason: a stop, a move to another machine, or Start planned paused, off or in Preview; and once a T3 launch's answer
+  was lost (`mayHaveLaunched`; `SAYS_LOST_LAUNCH` reads it from the words of a machine on an earlier version), since a
+  thread nothing links may be at work. A machine carries it back as
+  `liveAgent` in the reply and the job's error, the name from when an agent at work was the only such reason, so
+  machines on earlier versions do too. A headless refusal removes the worktree and branch it made, which the run never recorded. On a machine the
   [start lease](fleet.md#the-start-lease) is asked before this and checked again, without asking, after it, so neither
   is stale when the start goes. A retry after the thread is up (T3 Code went away while it prepared) asks neither this,
   `stillWanted` nor the lease: that thread is the run's own, the retry re-sends the same launch command, and the run is
@@ -1722,7 +1729,8 @@ the cap. Off until switched on. The headline automation: it starts an agent on a
   then by project (in the board's order) and board position, and the engine starts as many as the cap leaves room for.
 
 - **Dedupe** `start:<taskId>:<statusChangedAt>`: once per entry into Planned, so moving a task out and back in is the
-  way to try again.
+  way to try a failed or stopped start again. A start that ended because the task couldn't be started just then gives
+  its key back (above), and so does one whose machine went away.
 - **Action**: `ctx.runner.start` with `taskHandoffPrompt` in work mode (`linkedThread: true`: the board links the
   thread or session itself, and the model line is left out, since the tier picks the model) plus an unattended note
   (no one to ask: block the step and stop) and, for a chosen skill, a line pointing at its `SKILL.md`. `tier` is the
