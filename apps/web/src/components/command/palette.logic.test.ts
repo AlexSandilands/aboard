@@ -7,6 +7,7 @@ import {
   asksWhenToCheck,
   issueImportRow,
   newTaskCheckFlags,
+  newTaskKeys,
   newTaskNote,
   movedTaskRow,
   normalizeDescription,
@@ -193,6 +194,7 @@ describe("issueImportRow", () => {
     });
     expect(issueImportRow("https://github.com/acme/app/issues/45", "backlog")).toMatchObject({
       title: "Import acme/app#45 from GitHub",
+      description: "Fills in the title, description and labels",
     });
   });
 
@@ -238,6 +240,34 @@ describe("newTaskCheckFlags", () => {
       expect(asksWhenToCheck(task)).toBe(false);
       expect(newTaskCheckFlags("never", task)).toEqual({});
       expect(newTaskCheckFlags("mockup_first", task)).toEqual({});
+    }
+  });
+});
+
+describe("newTaskKeys", () => {
+  const title = { flow: "backlog", inDescription: false, phone: false, mod: "Ctrl" } as const;
+
+  it("shows the keys that work in the title", () => {
+    expect(newTaskKeys(title)).toEqual({ create: "Enter", another: "Shift+Enter" });
+  });
+
+  it("adds the modifier in the description, where Enter is a new line", () => {
+    expect(newTaskKeys({ ...title, inDescription: true })).toEqual({
+      create: "Ctrl+Enter",
+      another: "Ctrl+Shift+Enter",
+    });
+    expect(newTaskKeys({ ...title, inDescription: true, mod: "⌘" }).create).toBe("⌘+Enter");
+  });
+
+  it("offers another only for a task in Backlog", () => {
+    for (const flow of ["planned", "epic"] as const) {
+      expect(newTaskKeys({ ...title, flow })).toEqual({ create: "Enter", another: null });
+    }
+  });
+
+  it("shows none on a phone", () => {
+    for (const inDescription of [false, true]) {
+      expect(newTaskKeys({ ...title, inDescription, phone: true })).toEqual({ create: null, another: null });
     }
   });
 });

@@ -232,6 +232,24 @@ export function newTaskNote(
   return epic ? `In epic ${epic}` : null;
 }
 
+/**
+ * The keys the new-task view shows, each the one that works where the user is: in the description Enter is a new line.
+ * `another` is the footer's, for what is made in a row. A phone has no keyboard, so it shows none.
+ */
+export function newTaskKeys({
+  flow,
+  inDescription,
+  phone,
+  mod,
+}: Pick<NewTaskKind, "flow"> & { inDescription: boolean; phone: boolean; mod: string }): {
+  create: string | null;
+  another: string | null;
+} {
+  if (phone) return { create: null, another: null };
+  const held = inDescription ? `${mod}+` : "";
+  return { create: `${held}Enter`, another: flow === "backlog" ? `${held}Shift+Enter` : null };
+}
+
 /** Whether the new-task view shows Check with me: an epic and a manual task have no such choice. */
 export const asksWhenToCheck = ({ flow, manual, issue }: NewTaskKind): boolean =>
   flow !== "epic" && !manual && !issue?.epic;

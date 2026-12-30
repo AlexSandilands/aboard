@@ -12,6 +12,7 @@ import {
 import { QUIET_CONTROL, valueInk } from "~/components/shared/OneRow";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { cn } from "~/lib/utils";
+import { explainsNewTaskCheck } from "./checkWithMe.logic";
 
 /** The setting's name wherever it is shown. */
 export const CHECK_WITH_ME = "Check with me";
@@ -84,14 +85,13 @@ export function NewTaskCheck({
 }) {
   const task: CheckFields = { integrationBranch: epic?.integrationBranch ?? null, ...(check ? checkFlags(check) : {}) };
   const choice = checkChoice(task);
-  const explained = choice === "never" || choice === "with_epic";
   return (
     <div role="group" aria-label={CHECK_WITH_ME} className="px-1 text-xs text-muted-foreground">
       <div className="flex items-center justify-between gap-3">
         <span>{CHECK_WITH_ME}</span>
         <CheckWithMeSelect task={task} onChange={onChange} />
       </div>
-      {explained ? <p>{CHECK_CHOICES[choice].hint}</p> : null}
+      {explainsNewTaskCheck(choice) ? <p>{CHECK_CHOICES[choice].hint}</p> : null}
     </div>
   );
 }

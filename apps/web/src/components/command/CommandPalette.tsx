@@ -44,7 +44,6 @@ import { Kbd, KbdGroup } from "~/components/ui/kbd";
 import { Switch } from "~/components/ui/switch";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { cn } from "~/lib/utils";
 import { useTheme } from "~/hooks/useTheme";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { ApiError } from "~/lib/api";
@@ -76,6 +75,7 @@ import { isEmptyView, readFilters } from "~/components/board/boardFilters.logic"
 import { filterCount } from "~/components/filter/filterTerms.logic";
 import { activeView, canAddView } from "~/components/views/views.logic";
 import { canMoveTasks, movesToBoard } from "~/components/task/moveTasks.logic";
+import { useIsMobile } from "~/hooks/useMediaQuery";
 import { useBoards } from "~/state/boards";
 import { useReadOnly } from "~/state/connection";
 import { useSavedViews } from "~/state/views";
@@ -97,6 +97,7 @@ import {
   startsBrowseFromRoot,
   movedTaskRow,
   newTaskCheckFlags,
+  newTaskKeys,
   newTaskNote,
   taskSearchTerms,
 } from "./palette.logic";
@@ -239,12 +240,12 @@ export function CommandPalette() {
 
 function InputAction(props: {
   label: string;
-  shortcut: string;
-  /** Leaves the key off on a phone, which has no keyboard. */
-  hideKeyOnPhone?: boolean;
+  /** Null shows no key. */
+  shortcut: string | null;
   disabled: boolean;
   onClick: () => void;
 }) {
+  const name = props.shortcut ? `${props.label} (${props.shortcut})` : props.label;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -254,7 +255,7 @@ function InputAction(props: {
             size="xs"
             tabIndex={-1}
             className="absolute inset-e-2.5 top-1/2 -translate-y-1/2"
-            aria-label={`${props.label} (${props.shortcut})`}
+            aria-label={name}
             disabled={props.disabled}
             onMouseDown={(event) => event.preventDefault()}
             onClick={props.onClick}
@@ -262,13 +263,13 @@ function InputAction(props: {
         }
       >
         <span>{props.label}</span>
-        <KbdGroup className={cn("pointer-events-none -me-0.5", props.hideKeyOnPhone && "max-sm:hidden")}>
-          <Kbd>{props.shortcut}</Kbd>
-        </KbdGroup>
+        {props.shortcut ? (
+          <KbdGroup className="pointer-events-none -me-0.5">
+            <Kbd>{props.shortcut}</Kbd>
+          </KbdGroup>
+        ) : null}
       </TooltipTrigger>
-      <TooltipPopup side="top">
-        {props.label} ({props.shortcut})
-      </TooltipPopup>
+      <TooltipPopup side="top">{name}</TooltipPopup>
     </Tooltip>
   );
 }
@@ -354,6 +355,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const [generation, setGeneration] = useState(0);
   // A manual task is a to-do for a person: it needs no plan, so the planned flow skips the plan editor.
   const [manual, setManual] = useState(false);
+  const phone = useIsMobile();
   const manualId = useId();
   const manualNoteId = useId();
   // When the next task checks with the user; null until they pick. Each task is asked for anew.
@@ -885,6 +887,12 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const hasHighlightedFolder = view.kind === "browse" && highlighted !== null && highlighted.startsWith("browse:");
   const titleProject = view.kind === "title" ? projectById.get(view.projectId) : undefined;
   const titleEpic = view.kind === "title" && view.epicId ? tasks.find((t) => t.id === view.epicId) : undefined;
+  const titleKeys = newTaskKeys({
+    flow: view.kind === "title" ? view.flow : "backlog",
+    inDescription,
+    phone,
+    mod: MOD_LABEL,
+  });
   const importRow = view.kind === "title" ? issueImportRow(query, view.flow, ticketSystems) : null;
   const checkRow =
     view.kind === "title" && asksWhenToCheck({ flow: view.flow, manual, issue: importRow }) ? (
@@ -1021,30 +1029,27 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
       break;
     case "title":
       placeholder = view.flow === "epic" ? "Epic title…" : "Task title…";
-      // Only the key nobody would guess. Shown for what is made in a row, not on a phone.
-      footer =
-        view.flow === "backlog" ? (
-          <CommandFooter className="max-sm:hidden">
-            <KbdGroup>
-              <Kbd>{inDescription ? `${MOD_LABEL}+Shift+Enter` : "Shift+Enter"}</Kbd>
-              <span>Add another</span>
-            </KbdGroup>
-          </CommandFooter>
-        ) : null;
+      // Only the key nobody would guess.
+      footer = titleKeys.another ? (
+        <CommandFooter>
+          <KbdGroup>
+            <Kbd>{titleKeys.another}</Kbd>
+            <span>Add another</span>
+          </KbdGroup>
+        </CommandFooter>
+      ) : null;
       inputAccessory = (
         <InputAction
           label={
             importRow ? (createTask.isPending ? "Importing" : "Import") : createTask.isPending ? "Creating" : "Create"
           }
-          // In the description, Enter is a new line.
-          shortcut={inDescription ? `${MOD_LABEL}+Enter` : "Enter"}
-          hideKeyOnPhone
+          shortcut={titleKeys.create}
           disabled={!query.trim() || createTask.isPending}
           onClick={() => submitTitle(false)}
         />
       );
       inputClassName = inDescription
-        ? "*:data-[slot=autocomplete-input]:pe-32! sm:*:data-[slot=autocomplete-input]:pe-38!"
+        ? "*:data-[slot=autocomplete-input]:pe-32! md:*:data-[slot=autocomplete-input]:pe-38!"
         : "*:data-[slot=autocomplete-input]:pe-32!";
       preamble = (
         <>

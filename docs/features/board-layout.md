@@ -26,7 +26,8 @@ palette's **New general task** goes straight there, and brings General back when
 The form shows labels, and a line of text only where a choice has a consequence (#592): what Manual task does once it is
 on, what Check with me does when it merges without you, the epic the task goes in, or that the plan editor comes next
 (`newTaskNote`). The keys shown are the ones that work where you are: Enter on **Create** and Shift+Enter in the footer (for a
-task in Backlog), with Ctrl (⌘) added in the description, where Enter is a new line. A phone shows no keys. The switch's
+task in Backlog), with Ctrl (⌘) added in the description, where Enter is a new line. A phone, by the board's own
+phone width, shows no keys (`newTaskKeys`). The switch's
 line is always there for screen readers.
 
 Beside an open task the top bar gives way bit by bit (`@container/topbar`): first the setup guide's button, then
