@@ -1026,7 +1026,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
         view.flow === "backlog" ? (
           <CommandFooter className="max-sm:hidden">
             <KbdGroup>
-              <Kbd>Shift+Enter</Kbd>
+              <Kbd>{inDescription ? `${MOD_LABEL}+Shift+Enter` : "Shift+Enter"}</Kbd>
               <span>Add another</span>
             </KbdGroup>
           </CommandFooter>

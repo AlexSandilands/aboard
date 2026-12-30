@@ -25,8 +25,9 @@ palette's **New general task** goes straight there, and brings General back when
 
 The form shows labels, and a line of text only where a choice has a consequence (#592): what Manual task does once it is
 on, what Check with me does when it merges without you, the epic the task goes in, or that the plan editor comes next
-(`newTaskNote`). The key on **Create** is the one that works where you are, as Enter is a new line in the description, and the
-footer has only Shift+Enter, for a task in Backlog. A phone shows no keys. The switch's line is always there for screen readers.
+(`newTaskNote`). The keys shown are the ones that work where you are: Enter on **Create** and Shift+Enter in the footer (for a
+task in Backlog), with Ctrl (⌘) added in the description, where Enter is a new line. A phone shows no keys. The switch's
+line is always there for screen readers.
 
 Beside an open task the top bar gives way bit by bit (`@container/topbar`): first the setup guide's button, then
 **Compact rows**, then the List / Board switch, and New task after that. With the sidebar hidden there is less room, and
