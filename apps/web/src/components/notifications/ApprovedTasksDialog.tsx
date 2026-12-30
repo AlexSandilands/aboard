@@ -41,7 +41,7 @@ export function ApprovedTasksDialog() {
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <ul className="flex flex-col divide-y divide-border/50 rounded-xl border border-border/60 bg-card/40">
+          <ul className="flex flex-col divide-y divide-border/50 rounded-xl border border-border/60 bg-card-faint-40">
             {rows.map((row) => (
               <li key={row.id} className="flex min-w-0 items-start gap-2 px-3 py-2 text-sm">
                 <span className="shrink-0 font-mono text-xs leading-5 text-muted-foreground tabular-nums">

@@ -26,7 +26,7 @@ export function VersionAndSocial({ settings }: { settings: AppSettings }) {
   return (
     <>
       {revealed || settings.socialNetwork ? <SocialSection settings={settings} /> : null}
-      <p className="text-center text-xs text-muted-foreground/70">
+      <p className="text-center text-xs text-faint-70">
         {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- an easter egg, not a control: it shouldn't be found by keyboard or screen reader */}
         <span className="cursor-default select-none" onClick={onVersionClick}>
           {BRAND.name} {BRAND.version}

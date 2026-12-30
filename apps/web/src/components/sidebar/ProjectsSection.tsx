@@ -172,7 +172,7 @@ function ProjectRow({
         >
           {project.title}
         </span>
-        <span className="ms-auto shrink-0 pe-0.5 text-xs tabular-nums text-sidebar-muted-foreground/70 group-has-focus-visible/menu-item:opacity-0 group-hover/menu-item:opacity-0">
+        <span className="ms-auto shrink-0 pe-0.5 text-xs tabular-nums text-sidebar-faint-70 group-has-focus-visible/menu-item:opacity-0 group-hover/menu-item:opacity-0">
           {openCount > 0 ? openCount : ""}
         </span>
       </SidebarMenuButton>

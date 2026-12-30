@@ -206,7 +206,7 @@ function KindRow({
     >
       <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <span className="shrink-0">{label}</span>
-      <span className="ms-auto min-w-0 truncate ps-1 text-xs text-primary max-md:text-sm">
+      <span className="ms-auto min-w-0 truncate ps-1 text-xs text-primary max-md:text-sm light:text-update-foreground">
         {chosenText(field.terms, id, field)}
       </span>
       {opens ? <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" /> : null}

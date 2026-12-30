@@ -86,7 +86,7 @@ export const BoardLane = memo(function BoardLane({
         <h2 className="max-w-80 min-w-10 shrink-3 truncate text-sm font-medium text-foreground/90">{project.title}</h2>
         <FolderRemoteBadge project={project} />
         {/* On a phone the room goes to the name and to what Sail is doing. */}
-        <span className="ms-1 flex items-center gap-1 text-2xs tabular-nums text-muted-foreground/70 max-sm:hidden">
+        <span className="ms-1 flex items-center gap-1 text-2xs tabular-nums text-faint-70 max-sm:hidden">
           {STATUS_ORDER.map((status, index) => (
             <span key={status} className="flex items-center gap-1" title={TASK_STATUSES[index]!.label}>
               {index > 0 ? <span aria-hidden>·</span> : null}

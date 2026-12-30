@@ -30,7 +30,7 @@ export function SocialFeedPage() {
           {feed.isPending ? (
             <Spinner />
           ) : feed.isError ? (
-            <p className="text-sm text-destructive">Couldn't load the posts.</p>
+            <p className="text-sm text-destructive light:text-destructive-foreground">Couldn't load the posts.</p>
           ) : threads.length === 0 ? (
             <p className="text-sm text-muted-foreground">Nobody has posted yet.</p>
           ) : (
@@ -44,7 +44,7 @@ export function SocialFeedPage() {
 
 function Thread({ thread }: { thread: SocialThread }) {
   return (
-    <section className="space-y-3 rounded-xl border border-border/60 bg-card/40 p-4">
+    <section className="space-y-3 rounded-xl border border-border/60 bg-card-faint-40 p-4">
       <Post post={thread.root} />
       {thread.replies.length > 0 ? (
         <div className="space-y-3 border-s border-border/60 ps-4">

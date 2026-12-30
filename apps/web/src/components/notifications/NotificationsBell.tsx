@@ -175,7 +175,7 @@ export function NotificationRow({
           <span className={cn("min-w-0 flex-1 truncate text-sm", unread ? "font-medium" : "text-muted-foreground")}>
             {n.title}
           </span>
-          <time dateTime={n.createdAt} className="shrink-0 text-xs text-muted-foreground/70">
+          <time dateTime={n.createdAt} className="shrink-0 text-xs text-faint-70">
             {formatRelativeTimeLabel(n.createdAt)}
           </time>
         </span>

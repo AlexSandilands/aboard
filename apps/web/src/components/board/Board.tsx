@@ -759,7 +759,7 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
                         className="flex items-center gap-2 px-1 text-xs font-medium text-muted-foreground"
                       >
                         {label}
-                        <span className="tabular-nums text-muted-foreground/60">{counts[value]}</span>
+                        <span className="tabular-nums text-faint-60">{counts[value]}</span>
                         <span className="ms-auto flex items-center gap-0.5">
                           <ColumnSortMenu status={value} label={label} sorts={columnSorts} />
                           <Tooltip>

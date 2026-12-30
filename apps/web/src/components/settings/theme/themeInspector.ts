@@ -1,7 +1,7 @@
 // Copied from T3 Code (apps/web/src/components/settings/themeInspector.ts), MIT — see NOTICE. The theme editor's
 // Inspect mode: which colour role paints an element, and spotlighting every element a role paints. A role is found by
 // briefly swapping its variable for a probe colour and seeing which computed styles change, all before the next paint.
-import { APP_THEME_VARIABLES, THEME_COLOR_ROLES, type ThemeColorRole } from "~/theme/palettes";
+import { APP_THEME_VARIABLES, THEME_COLOR_ROLES, type ThemeAppearance, type ThemeColorRole } from "~/theme/palettes";
 
 export type ThemePaintKind = "background" | "border" | "foreground";
 
@@ -70,6 +70,12 @@ const THEME_UTILITY_ROLES: Readonly<Partial<Record<string, ThemeColorRole>>> = {
   border: "border",
   input: "input",
   ring: "focus",
+  // The faint-* utilities (index.css), without their number.
+  "card-faint": "surface",
+  "mark-faint": "mutedForeground",
+  faint: "mutedForeground",
+  "sidebar-faint": "sidebarMutedForeground",
+  "label-faint": "secondaryLabel",
 };
 
 const THEME_UTILITY_PREFIXES: Readonly<Record<ThemePaintKind, ReadonlyArray<string>>> = {
@@ -342,20 +348,33 @@ export function themeRoleFromUtilityClass(className: string, kind: ThemePaintKin
   if (className.includes(":")) return null;
   for (const prefix of THEME_UTILITY_PREFIXES[kind]) {
     if (!className.startsWith(prefix)) continue;
-    const colorName = className.slice(prefix.length).split("/", 1)[0] ?? "";
+    const value = className.slice(prefix.length);
+    // A mixed colour, `bg-[color-mix(in_srgb,var(--accent)_75%,…)]`, counts as the first one in it.
+    const mixed = /^\[color-mix\([^)]*?var\(--([\w-]+)\)/.exec(value)?.[1];
+    const colorName = mixed ?? value.split("/", 1)[0]!.replace(/(^|-)faint-\d+$/, "$1faint");
     return THEME_UTILITY_ROLES[colorName] ?? null;
   }
   return null;
 }
 
-function themeRoleFromUtilities(element: Element): ThemeColorRole | null {
+/** The role an element's own classes paint it with: a class for the appearance shown now beats the plain one. */
+export function themeRoleFromClasses(
+  classNames: ReadonlyArray<string>,
+  appearance: ThemeAppearance,
+): ThemeColorRole | null {
+  const variant = `${appearance}:`;
+  const active = classNames.filter((name) => name.startsWith(variant)).map((name) => name.slice(variant.length));
   for (const kind of THEME_PAINT_KIND_ORDER) {
-    for (const className of element.classList) {
+    for (const className of [...active, ...classNames]) {
       const role = themeRoleFromUtilityClass(className, kind);
       if (role) return role;
     }
   }
   return null;
+}
+
+function themeRoleFromUtilities(element: Element): ThemeColorRole | null {
+  return themeRoleFromClasses([...element.classList], element.closest(".dark") ? "dark" : "light");
 }
 
 function themeInspectionCandidates(initialElement: Element): ReadonlyArray<Element> {

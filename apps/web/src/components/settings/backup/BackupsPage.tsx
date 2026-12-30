@@ -86,7 +86,7 @@ function Status({ backups, onOpen }: { backups: Backups; onOpen: (what: Open) =>
               aria-hidden
               className={cn(
                 "size-2 shrink-0 rounded-full",
-                tone === "success" ? "bg-success" : tone === "warning" ? "bg-warning" : "bg-muted-foreground/40",
+                tone === "success" ? "bg-success" : tone === "warning" ? "bg-warning" : "bg-mark-faint-40",
               )}
             />
             {title}

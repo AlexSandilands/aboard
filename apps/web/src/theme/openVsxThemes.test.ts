@@ -3,7 +3,7 @@ import JSZip from "jszip";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { importOpenVsxThemeExtension, searchOpenVsxThemes, type OpenVsxThemeExtension } from "./openVsxThemes";
-import { themeColorToHex } from "./color";
+import { parseThemeColor, themeColorToHex } from "./color";
 import { getThemeColorsForAppearance } from "./palettes";
 
 function urlOf(input: string | URL | Request): string {
@@ -363,7 +363,8 @@ describe("Open VSX themes", () => {
         getThemeColorsForAppearance(theme, "light") !== null && getThemeColorsForAppearance(theme, "dark") !== null,
     )!;
     expect(paired.label).toBe("Demo");
-    expect(themeColorToHex(paired.colors.canvas)).toBe("#fafafa");
+    // Neutral, so the page takes the accent's hue at the lightness every light theme has (lightRules.ts).
+    expect(parseThemeColor(paired.colors.canvas)!.color.L).toBeCloseTo(0.955, 3);
     expect(themeColorToHex(getThemeColorsForAppearance(paired, "dark")!.canvas)).toBe("#111111");
     expect(themeColorToHex(getThemeColorsForAppearance(paired, "dark")!.text)).toBe("#eeeeee");
     const darkColors = getThemeColorsForAppearance(paired, "dark")!;

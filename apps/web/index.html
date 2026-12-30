@@ -53,7 +53,7 @@
               if (name.indexOf("--app-theme-") === 0) root.style.setProperty(name, String(entry.vars[name]));
             }
           }
-          var background = (entry && entry.background) || (dark ? "#0a0a0a" : "#fcfcfc");
+          var background = (entry && entry.background) || (dark ? "#0a0a0a" : "#edf0f6");
           root.style.backgroundColor = background;
           // What a phone paints its status bar with.
           document.querySelector('meta[name="theme-color"]').content = background;

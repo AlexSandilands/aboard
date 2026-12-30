@@ -20,17 +20,18 @@ A theme is T3 Code's model, unchanged: an id, a label, a base `appearance` with 
 The built-ins come in two groups, shown in this order with the T3 Code card between them:
 
 - **The board's own** (`BOARD_THEMES`, `theme/aboardPalettes.ts`): Bridge (labelled with the product name,
-  `BRAND.name`, and the default), Firefly and Tide. They are original, not T3 Code's: each was derived with
-  `createVividThemeColors` from a canvas and an accent (neutral surfaces from a canvas-hued seed, so the accent's hue
-  doesn't tint every surface), then its canvas, cards, text, borders, controls and sidebar were set by hand to the
-  design mockup and committed as literal colours. Error and warning stay T3 Code's, so red still means failing. The
-  ids are neutral, so the product name can move to another palette by changing one label.
+  `BRAND.name`, and the default), Firefly and Tide. They are original, not T3 Code's. Light is a hue, an accent and
+  an action colour, by [the rules below](#light-themes). Dark was derived with `createVividThemeColors` from a canvas
+  and an accent (neutral surfaces from a canvas-hued seed, so the accent's hue doesn't tint every surface), then its
+  canvas, cards, text, borders, controls and sidebar were set by hand to the design mockup and committed as literal
+  colours. The ids are neutral, so the product name can move to another palette by changing one label.
 - **T3 Code's** (`T3_THEMES`, `theme/palettes.ts`): Grove, Ocean, Ember and Iris, copied verbatim from T3 Code's
   `packages/shared/src/themePalettes.ts`. T3 Chat's palette is kept there too but isn't offered: T3 Code's theme
-  files fill missing roles from it (below).
+  files fill missing roles from it (below). `theme/builtInThemes.ts` brings their light sides into line with the rules;
+  their dark sides are T3 Code's to the letter.
 
-**T3 Code** isn't a theme object: it is the board's own CSS tokens, which were already T3 Code's, so choosing it
-applies nothing. In code it is `null`; it is saved as `t3-code`, because a missing id now means the default.
+**T3 Code** isn't a theme object: it is the board's own CSS tokens (T3 Code's in dark, by the rules in light), so
+choosing it applies nothing. In code it is `null`; it is saved as `t3-code`, because a missing id now means the default.
 
 The user's choice is three things:
 
@@ -62,6 +63,31 @@ Saved custom themes live in `themes` (a list in T3 Code's stored shape, parsed l
 after the built-ins; themes sharing a `collection` (an Open VSX extension) share one card. See
 [Custom themes](#custom-themes).
 
+### Light themes
+
+Every light theme follows one set of rules, `theme/lightRules.ts`. A theme brings only what makes it itself: a hue, an
+accent and an action colour. The rules place everything else, so a card always stands out from its column, a column
+from the page and the page from the sidebar, and all text can be read. [The style guide](../reference/style.md#light-themes)
+has the values, and the recipe for a new light theme.
+
+- **Where they apply.** `applyLightRules` takes a finished palette and keeps its hue (the sidebar's, or the accent's
+  when the sidebar is grey), accent and action colour: T3 Code's themes and the T3 Code theme. `managedLightColors`
+  starts from a picked background and accent: the editor's simple mode and themes it saved (`managed`, made again each
+  time they are read). `lightThemeColorsFrom` does the same for VS Code imports. The picked background keeps its hue and tint, but its lightness is held to
+  0.93 to 0.955, since on a whiter page the cards disappear. In simple mode a background with hardly any tint takes the
+  accent's hue (`managedLightColors`), so the order of the two picks doesn't matter.
+- **Where they don't.** Colours set one by one in advanced mode, T3 Code theme files not marked `managed`, and themes imported before the
+  rules keep exactly what they hold. A light theme given a dark background is derived T3 Code's way.
+- **In CSS.** The T3 Code theme's light tokens in `index.css` are the rules' output written out, as are success, info
+  and important, which no theme sets. `--lane` (a board column) and `--lane-band` (an epic's band) are mixed from the
+  sidebar and the page; in dark they are clear and the old faint band.
+- **`faint-*` utilities.** Quiet text and cards used to be drawn at 40 to 80% of their colour, picked on dark, which in
+  light took text under 4.5:1 and let the page through the cards. `text-faint-70`, `text-sidebar-faint-70`,
+  `text-label-faint-90` and `bg-card-faint-40` fade in dark and keep the whole colour in light (`--faint-floor`).
+
+`lightRules.test.ts` holds every built-in light theme, and some awkward picks, to the contrasts and to surfaces that
+tell apart; checks `index.css` against the rules; and fails on quiet text or a card faded any other way.
+
 ### Custom themes
 
 **Colours.** Every saved colour is canonical `oklch(L C H)` (with `/ alpha` when translucent), as T3 Code saves it:
@@ -71,7 +97,7 @@ gamut mapping and WCAG contrast helpers. A theme file that leaves roles out is f
 (`getStandardThemeColors`).
 
 **Deriving a palette** (`theme/derive.ts`, copied from T3 Code). `createVividThemeColors(appearance, background,
-accent)` steps surfaces away from the canvas in OKLCH lightness, tinted with the accent's hue; it solves text to 7:1
+accent)` gives a light theme by [the rules](#light-themes). For a dark one it steps surfaces away from the canvas in OKLCH lightness, tinted with the accent's hue; it solves text to 7:1
 on the canvas and every foreground to 4.6:1 on its surface by bisecting lightness, and takes the error and warning
 colours from T3 Code's, with surfaces tinted from the canvas. Whether the palette is dark is decided by the canvas's
 luminance, not the appearance asked for. `updateThemeColorFamily` sets one role in advanced mode and re-derives the
@@ -101,7 +127,8 @@ most twice a second while the board changes.
 **Import** (`ThemeImportDialog.tsx`). JSON is pasted into a highlighted editor or read from files, each refused
 above 256 KB before it is read. A file is a T3 Code theme file, or a VS Code colour theme (workbench colours with
 dotted keys, or `tokenColors`), converted by `theme/vscodeThemeImport.ts`: matching workbench colours are flattened
-onto what they sit on and kept only when readable, and the rest is derived. Several files at once pair "X Light" and
+onto what they sit on and kept only when readable, and the rest is derived. A light theme keeps its background's tint,
+accent, button, terminal and search colours, and takes the rest from [the rules](#light-themes). Several files at once pair "X Light" and
 "X Dark" into one theme. An id already installed offers Update existing (keeping its collection) or Keep both (the
 file's name, then "Name (1)"). Reserved ids (the built-ins and appearance keywords) are refused.
 
@@ -120,8 +147,8 @@ theme sets `data-theme-id` plus one inline `--app-theme-*` variable per role (`a
 `theme/applyTheme.ts`). The `html[data-theme-id]` block in `index.css` maps those onto the board's tokens:
 canvas → `--background`, surface → `--card`, text → `--foreground`, `messageAction` → `--primary` (solid
 controls), focus → `--ring`, and error, warning and update roles onto their status tokens. A second block does
-the same inside `[data-app-sidebar]`, which sets its own palette. Success, info, label, epic and PR colours
-stay fixed. Terminal, composer, search-match and toolbar roles are kept in the data but nothing maps them.
+the same inside `[data-app-sidebar]`, which sets its own palette. Success, info, label and epic colours stay fixed;
+in light, PR states take the status colours. Terminal, composer, search-match and toolbar roles are kept in the data but nothing maps them.
 
 The fire of a card's lit [Sail icon](board-layout.md) is worked out from the theme, custom themes and the editor's draft
 included: `sailFire` (`theme/sailFire.ts`) takes orange, or where the accent (the ship) or the card is too close to it, gold
@@ -449,10 +476,15 @@ Those have no theme, and mostly no script, so they get a still of the same drawi
 - **Settings the board skips:** environment identification, composer context, chat width, diff colours, word
   wrap, and the prompt and terminal fonts. The board has none of those surfaces.
 
+- **Light themes leave T3 Code's look.** Its light themes put white cards on a near-white page, and a third of the
+  text on the main screens was under 4.5:1. Tinted columns was picked from three mockups (#583); dark still matches T3 Code.
+
 ## Alternatives considered
 
 | Option                                                  | Why not chosen                                                            |
 | ------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Light: a neutral grey page with shadowed cards          | The themes looked alike                                                  |
+| Light: a near-white page held together by dark lines    | Still very white, and busy                                               |
 | Store theme choices in server settings                  | Per-browser like T3 Code's; the server has no use for them               |
 | A transition on the task panel's width                  | Dragging its edge would lag behind the pointer                           |
 | Lay the main area out once, then glide it with a transform | Its right edge (header controls, the docked panel) jumped a sidebar width |
@@ -466,7 +498,9 @@ Those have no theme, and mostly no script, so they get a still of the same drawi
 
 | File                                                        | What it does                                                         |
 | ----------------------------------------------------------- | -------------------------------------------------------------------- |
-| `apps/web/src/theme/palettes.ts`                            | Roles, types, T3 Code's colours and themes, the built-in order, role → variable |
+| `apps/web/src/theme/palettes.ts`                            | Roles, types, T3 Code's colours and themes, role → variable          |
+| `apps/web/src/theme/builtInThemes.ts`                       | The themes on offer, in order, their light sides by the rules        |
+| `apps/web/src/theme/lightRules.ts` (tested)                 | The rules for light themes                                           |
 | `apps/web/src/theme/aboardPalettes.ts`                      | The board's own themes: Bridge (the default), Firefly, Tide          |
 | `apps/web/src/theme/themeFile.ts`                           | T3 Code's theme file: parse, serialize, stored themes               |
 | `apps/web/src/theme/color.ts`, `derive.ts`                  | Colour parsing and contrast; deriving palettes and colour families   |

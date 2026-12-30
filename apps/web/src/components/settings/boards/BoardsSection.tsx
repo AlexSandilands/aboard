@@ -155,7 +155,7 @@ function BoardsList({ list }: { list: BoardList }) {
             aria-hidden
             className={cn("size-3.5 transition-transform motion-reduce:transition-none", showArchived && "rotate-90")}
           />
-          Archived <span className="tabular-nums opacity-70">{archived.length}</span>
+          Archived <span className="tabular-nums dim-70">{archived.length}</span>
         </button>
       ) : null}
       {showArchived && archived.length > 0 ? <ListRows label="Archived boards">{rows(archived)}</ListRows> : null}

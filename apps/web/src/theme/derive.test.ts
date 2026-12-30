@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getThemeEditorColorFamily, THEME_EDITOR_ROLE_GROUPS } from "~/components/settings/theme/themeEditor.logic";
-import { getStandardThemeColors, themeColorToHex, toCanonicalThemeColor } from "./color";
+import { getStandardThemeColors } from "./builtInThemes";
+import { themeColorToHex, toCanonicalThemeColor } from "./color";
 import { createVividThemeColors, updateThemeColorFamily } from "./derive";
 import { THEME_COLOR_ROLES, type ThemeColorRole } from "./palettes";
 
@@ -35,13 +36,15 @@ describe("createVividThemeColors", () => {
     const colors = createVividThemeColors(appearance, canvas, accent);
     expect(Object.keys(colors).sort()).toEqual([...THEME_COLOR_ROLES].sort());
     for (const value of Object.values(colors)) expect(value).toMatch(/^oklch\(/);
-    expect(asHex(colors.canvas)).toBe(canvas);
+    // A light page is kept inside the range the rules allow (lightRules.ts); any other is taken as picked.
+    const ruled = appearance === "light" && canvas === "#f4f9f2";
+    expect(asHex(colors.canvas)).toBe(ruled ? "#ecf2ed" : canvas);
     expect(asHex(colors.accent)).toBe(accent);
-    expect(asHex(colors.update)).toBe(accent);
+    expect(asHex(colors.update)).toBe(ruled ? "#037e43" : accent);
 
     expect(contrast(colors.text, colors.canvas)).toBeGreaterThanOrEqual(7);
     expect(contrast(colors.textMuted, colors.canvas)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(colors.textMuted, colors.canvas)).toBeLessThan(5.5);
+    expect(contrast(colors.textMuted, colors.canvas)).toBeLessThan(ruled ? 6 : 5.5);
     expect(contrast(colors.mutedForeground, colors.muted)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(colors.placeholder, colors.surfaceRaised)).toBeGreaterThanOrEqual(4.5);
     const pairs: Array<[ThemeColorRole, ThemeColorRole]> = [

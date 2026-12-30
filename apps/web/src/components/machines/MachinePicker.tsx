@@ -68,7 +68,7 @@ export function MachinePicker({
   if (!options) {
     if (fleet.error) {
       return (
-        <p className={cn("text-destructive text-xs", className)}>
+        <p className={cn("text-xs text-destructive light:text-destructive-foreground", className)}>
           Couldn't list the machines: {fleet.error instanceof Error ? fleet.error.message : String(fleet.error)}
         </p>
       );

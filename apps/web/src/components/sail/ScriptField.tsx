@@ -232,7 +232,7 @@ export function ScriptTest({
   const failure = problem ?? (current && test.error instanceof Error ? test.error.message : null);
 
   return (
-    <div className="space-y-3 rounded-xl border border-border/60 bg-card/40 p-3">
+    <div className="space-y-3 rounded-xl border border-border/60 bg-card-faint-40 p-3">
       <div className="space-y-0.5">
         <span className="block text-sm font-medium">Test run</span>
         <span className="block text-xs text-muted-foreground">

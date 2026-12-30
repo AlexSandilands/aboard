@@ -3,14 +3,7 @@
 // the one T3 Code derives from the same two colours.
 import "culori/css";
 import { converter, parse } from "culori/fn";
-import {
-  T3_CODE_DARK_THEME_COLORS,
-  T3_CODE_LIGHT_THEME_COLORS,
-  THEME_COLOR_ROLES,
-  type ThemeAppearance,
-  type ThemeColorRole,
-  type ThemeColors,
-} from "./palettes";
+import { THEME_COLOR_ROLES, type ThemeColorRole, type ThemeColors } from "./palettes";
 
 export type ThemeRgbColor = { r: number; g: number; b: number };
 export type ThemeOklch = { L: number; C: number; h: number };
@@ -109,15 +102,6 @@ export function decodeThemeColors(colors: ThemeColors): ThemeColors {
       return [role, color];
     }),
   ) as Record<ThemeColorRole, string>;
-}
-
-let standardLightThemeColors: ThemeColors | undefined;
-let standardDarkThemeColors: ThemeColors | undefined;
-
-/** The default T3 Code palette in canonical form: where the editor starts from. */
-export function getStandardThemeColors(appearance: ThemeAppearance): ThemeColors {
-  if (appearance === "dark") return (standardDarkThemeColors ??= decodeThemeColors(T3_CODE_DARK_THEME_COLORS));
-  return (standardLightThemeColors ??= decodeThemeColors(T3_CODE_LIGHT_THEME_COLORS));
 }
 
 export function mixThemeRgbColors(base: ThemeRgbColor, overlay: ThemeRgbColor, amount: number): ThemeRgbColor {

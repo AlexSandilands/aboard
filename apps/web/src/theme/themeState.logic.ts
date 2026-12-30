@@ -1,7 +1,7 @@
 // Theme resolution adapted from T3 Code (apps/web/src/themePalette.ts, hooks/useTheme.ts), MIT — see NOTICE.
+import { BUILT_IN_THEMES } from "./builtInThemes";
 import {
   APP_THEME_VARIABLES,
-  BUILT_IN_THEMES,
   getThemeColorsForAppearance,
   getThemeModes,
   T3_CODE_THEME_ID,

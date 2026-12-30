@@ -102,7 +102,7 @@ export function PlanLimitsSection({ providers }: { providers: ReadonlyArray<Agen
           {reading ? (
             <Spinner size="sm" tone="muted" aria-label="Reading plan limits" />
           ) : refresh.isError ? (
-            <span className="text-destructive">Couldn't refresh</span>
+            <span className="text-destructive light:text-destructive-foreground">Couldn't refresh</span>
           ) : null}
           <Button
             variant="outline"
@@ -125,7 +125,9 @@ export function PlanLimitsSection({ providers }: { providers: ReadonlyArray<Agen
       </div>
       {reports.isError && !reports.data ? (
         <LimitsCard>
-          <p className="px-2 py-2.5 text-xs text-destructive">Couldn't read the plan limits.</p>
+          <p className="px-2 py-2.5 text-xs text-destructive light:text-destructive-foreground">
+            Couldn't read the plan limits.
+          </p>
         </LimitsCard>
       ) : !reports.data ? (
         <LimitsCard>
@@ -182,7 +184,9 @@ export function PlanLimitsSection({ providers }: { providers: ReadonlyArray<Agen
 
 function LimitsCard({ dimmed = false, children }: { dimmed?: boolean; children: ReactNode }) {
   return (
-    <div className={cn("@container rounded-xl border border-border/60 bg-card/40 px-2 py-1.5", dimmed && "opacity-70")}>
+    <div
+      className={cn("@container rounded-xl border border-border/60 bg-card-faint-40 px-2 py-1.5", dimmed && "dim-70")}
+    >
       {children}
     </div>
   );
