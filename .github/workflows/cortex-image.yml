@@ -16,10 +16,12 @@ on:
       - apps/server/src/boards/**
       - apps/server/src/bucketConfig.ts
       - apps/server/src/config.ts
+      - apps/server/src/dataFolder.ts
       - apps/server/src/db/**
       - apps/server/src/durableFile.ts
       - apps/server/src/integrations/backup/**
       - apps/server/src/integrations/bucket/**
+      - apps/server/src/integrations/updateCheck.ts
       - apps/server/src/cortexBackup/**
       - apps/server/src/releaseInstall.ts
       - apps/server/src/run.ts
