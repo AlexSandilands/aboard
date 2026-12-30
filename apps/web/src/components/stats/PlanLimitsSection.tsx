@@ -185,10 +185,7 @@ export function PlanLimitsSection({ providers }: { providers: ReadonlyArray<Agen
 function LimitsCard({ dimmed = false, children }: { dimmed?: boolean; children: ReactNode }) {
   return (
     <div
-      className={cn(
-        "@container rounded-xl border border-border/60 bg-card-faint-40 px-2 py-1.5",
-        dimmed && "opacity-70",
-      )}
+      className={cn("@container rounded-xl border border-border/60 bg-card-faint-40 px-2 py-1.5", dimmed && "dim-70")}
     >
       {children}
     </div>

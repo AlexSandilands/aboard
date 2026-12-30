@@ -78,7 +78,7 @@ export function StatusTabs<Id extends string>({
           className="relative flex shrink-0 cursor-pointer items-center gap-1.5 px-2.5 text-sm whitespace-nowrap text-muted-foreground outline-none after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-selected:text-foreground aria-selected:after:bg-primary max-md:text-base"
         >
           {label}
-          <span className="tabular-nums opacity-80">{count}</span>
+          <span className="tabular-nums dim-80">{count}</span>
           {dot ? (
             <span className={cn("size-1.5 rounded-full", dot === "error" ? "bg-error" : "bg-warning")}>
               <span className="sr-only">Something needs you</span>

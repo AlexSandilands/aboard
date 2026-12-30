@@ -3,7 +3,6 @@
 // colour. Text, icons and control edges are solved to a contrast on the darkest surface they can sit on.
 import {
   DARK_LUMINANCE,
-  mixThemeRgbColors,
   parseThemeColor,
   readableThemeForeground,
   solveOklchLightness,
@@ -61,7 +60,7 @@ const PAGE_RANGE = { minL: 0.93, maxL: 0.955, maxC: 0.03 } as const;
 /** Below this a colour has no hue of its own worth following. */
 const MIN_CHROMA = 0.0015;
 
-/** Below this an accent is a grey, and a theme with nothing else to follow takes the T3 Code theme's cool hue. */
+/** Below this a colour is a grey, and a theme with nothing else to follow takes the T3 Code theme's cool hue. */
 const MIN_ACCENT_CHROMA = 0.02;
 const NEUTRAL_HUE = 264;
 
@@ -70,6 +69,11 @@ const NEUTRAL_HUE = 264;
  * derives from its own last page, so that tint must not hold back the accent's hue.
  */
 const PICKED_PAGE_CHROMA = SURFACES.page.C + 0.002;
+
+/** The hue for a theme whose page has none: its accent's or its action colour's, unless they are greys too. */
+function hueOf(accent: ThemeOklch, action = accent): number {
+  return [accent, action].find(({ C }) => C >= MIN_ACCENT_CHROMA)?.h ?? NEUTRAL_HUE;
+}
 
 /** Hue and chroma of the status colours, the same in every light theme. */
 const STATUS = {
@@ -144,8 +148,6 @@ export function lightThemeColors({ hue: h, accent, action = accent, page: picked
   const filled = darkenTo(action, themeOklchToRgb(card), CONTRAST.action);
   const selected: ThemeOklch = { L: 0.915, C: Math.min(0.045, accent.C), h: accent.h };
   const selectedRgb = themeOklchToRgb(selected);
-  // A picked row under the pointer: PICKED_ROW and PICKED_CARD (PickBox.tsx) at their strongest, on the page.
-  const pickedRgb = mixThemeRgbColors(themeOklchToRgb(page), themeOklchToRgb(filled), 0.19);
 
   // Its mark also fills badges and buttons with white text.
   const errorFill = css(solveOn(THEME_WHITE_FOREGROUND, 0.23, STATUS.error[0], CONTRAST.filledText));
@@ -185,7 +187,7 @@ export function lightThemeColors({ hue: h, accent, action = accent, page: picked
     warningForeground: warning.text,
     warningSurface: warning.surface,
     update: css(filled),
-    updateForeground: css(darkenTo(action, darkerOf(selectedRgb, pickedRgb), CONTRAST.actionText)),
+    updateForeground: css(darkenTo(action, selectedRgb, CONTRAST.actionText)),
     updateSurface: css(selected),
     accentSurface: css(selected),
     accentSurfaceForeground: css(solveOn(selectedRgb, Math.min(0.09, accent.C), accent.h, CONTRAST.selectedText)),
@@ -242,7 +244,7 @@ export function isLightPage(appearance: ThemeAppearance, page: ThemeRgbColor): b
 
 /** The palette for a background, accent and action colour an imported theme brings, the background moved into range. */
 export function lightThemeColorsFrom(page: ThemeOklch, accent: ThemeOklch, action = accent): ThemeColors {
-  return lightThemeColors({ hue: page.C > MIN_CHROMA ? page.h : accent.h, accent, action, page });
+  return lightThemeColors({ hue: page.C > MIN_CHROMA ? page.h : hueOf(accent, action), accent, action, page });
 }
 
 /**
@@ -252,19 +254,15 @@ export function lightThemeColorsFrom(page: ThemeOklch, accent: ThemeOklch, actio
 export function managedLightColors(page: ThemeOklch, accent: ThemeOklch): ThemeColors {
   if (page.C > PICKED_PAGE_CHROMA) return lightThemeColors({ hue: page.h, accent, page });
   // Without its trace of tint, which the page made from it would carry on, and could then pass for a picked one.
-  const hue = accent.C >= MIN_ACCENT_CHROMA ? accent.h : NEUTRAL_HUE;
-  return lightThemeColors({ hue, accent, page: { ...page, C: 0 } });
+  return lightThemeColors({ hue: hueOf(accent), accent, page: { ...page, C: 0 } });
 }
 
 /** A palette made without the rules, brought into line: it keeps its hue, its accent and its action colour. */
 export function applyLightRules(colors: ThemeColors): ThemeColors {
   const accent = oklchOf(colors.accent)!;
+  const action = oklchOf(colors.messageAction)!;
   const sidebar = oklchOf(colors.sidebar)!;
-  return lightThemeColors({
-    hue: sidebar.C > MIN_CHROMA ? sidebar.h : accent.h,
-    accent,
-    action: oklchOf(colors.messageAction)!,
-  });
+  return lightThemeColors({ hue: sidebar.C > MIN_CHROMA ? sidebar.h : hueOf(accent, action), accent, action });
 }
 
 /** The theme with `change` made to its light colours, if it has any; its dark side stays as it is. */

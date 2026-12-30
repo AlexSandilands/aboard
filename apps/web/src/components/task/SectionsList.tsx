@@ -284,7 +284,7 @@ function GroupRows({ group, dimmed }: { group: GroupId; dimmed: boolean }) {
       <ul
         ref={setNodeRef}
         aria-label={PART_TITLES[group]}
-        className={cn("ms-3 flex flex-col border-s border-border/65 ps-2", dimmed && "opacity-50")}
+        className={cn("ms-3 flex flex-col border-s border-border/65 ps-2", dimmed && "dim-50")}
       >
         {rows.map((id) => (
           <Row key={id} id={id} />

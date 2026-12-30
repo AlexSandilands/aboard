@@ -191,7 +191,7 @@ export function RunOnItems({
                         className={cn(
                           "size-1.5 rounded-full",
                           option.disabled || option.group === "offline"
-                            ? "bg-muted-foreground/50"
+                            ? "bg-mark-faint-50"
                             : option.group === "ready"
                               ? "bg-success"
                               : "bg-warning",

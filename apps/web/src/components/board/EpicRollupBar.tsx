@@ -5,7 +5,7 @@ const ROLLUP_TONE: Record<TaskStatus, string> = {
   done: "bg-success",
   review: "bg-info",
   in_progress: "bg-primary",
-  planned: "bg-muted-foreground/45 light:bg-muted-foreground/75",
+  planned: "bg-mark-faint-45",
   backlog: "bg-muted-foreground/20 light:bg-muted-foreground/42",
 };
 

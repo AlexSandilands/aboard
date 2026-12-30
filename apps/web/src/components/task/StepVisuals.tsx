@@ -8,7 +8,7 @@ const MAX_SEGMENTS = 12;
 
 const SEGMENT_TONE: Record<StepStatus, string> = {
   done: "bg-success",
-  skipped: "bg-success/45",
+  skipped: "bg-success/45 light:bg-mark-faint-45",
   in_progress: "bg-primary",
   blocked: "bg-warning",
   todo: "bg-muted-foreground/25 light:bg-muted-foreground/42",

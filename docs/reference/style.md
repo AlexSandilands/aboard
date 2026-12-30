@@ -71,11 +71,19 @@ one looks wrong, change the rule for all of them.
 
 - Fade quiet text and cards with `text-faint-70`, `text-sidebar-faint-70`, `text-label-faint-90` and `bg-card-faint-40`,
   never `text-muted-foreground/70` or `bg-card/40`: they keep the whole colour in light. A test checks.
+- Set a whole element back (archived, off, not in use) with `dim-60`, never `opacity-60`: it fades in dark, and goes grey
+  in light, where fading takes its text under 4.5:1. Plain opacity is for icons, disabled controls and dragging.
+- A grey dot or bar that says something (quiet, offline, skipped) is `bg-mark-faint-40`, which reaches 3:1 in light. The
+  empty part of a progress bar is a track, at 42% in light; the count beside the bar says the same.
+- A picked card or row is opaque in light, between the card and the selection colour (`PickBox.tsx`). A tint over the
+  column takes quiet text under 4.5:1.
+- A filled button gets darker under the pointer in light, not see-through, so its white text keeps its contrast.
 - `text-warning`, `text-destructive` and the like are for icons. For words in light, use the `-foreground` colour.
 - Words in the action colour take `light:text-update-foreground`, which is dark enough on a selected row;
   `text-primary` alone is for icons and for links on a card.
 - No fixed Tailwind colours for a state in light: use the status colours, with `dark:` for dark's own shade.
-- A change for light only takes the `light:` variant, so dark stays T3 Code's.
+- A change for light only takes the `light:` variant, so dark stays T3 Code's. It outranks a plain class whatever the order:
+  replacing the colour of something that has a `light:` one (a field, a pressed toggle) needs a `light:` class too.
 
 ### Markdown prose (`.markdown`, ours, not T3's)
 

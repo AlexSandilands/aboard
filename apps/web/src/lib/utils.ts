@@ -11,7 +11,7 @@ const twMerge = extendTailwindMerge({
     theme: { text: ["2xs", "3xs", "4xs", "5xs"] },
     classGroups: {
       "text-color": [{ "text-faint": faint, "text-sidebar-faint": faint, "text-label-faint": faint }],
-      "bg-color": [{ "bg-card-faint": faint }],
+      "bg-color": [{ "bg-card-faint": faint, "bg-mark-faint": faint }],
     },
   },
 });

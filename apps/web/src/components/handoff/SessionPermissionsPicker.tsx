@@ -72,7 +72,7 @@ export function BypassCheckoutHint({ planning = false }: { planning?: boolean })
       <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
       <span>
         <span className="font-medium">Bypass in the project&apos;s checkout.</span>{" "}
-        <span className="opacity-85">
+        <span className="dim-85">
           The session runs commands and edits without asking, right in the folder you work in.
           {planning ? " Planning always runs here." : " A new worktree keeps its changes apart."}
         </span>

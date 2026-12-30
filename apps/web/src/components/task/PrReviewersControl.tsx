@@ -168,7 +168,7 @@ export function PrReviewersControl({
                     key={i}
                     className={cn(
                       "flex min-h-7 items-center gap-2 px-2 text-sm text-foreground",
-                      i >= running.length && "opacity-45",
+                      i >= running.length && "dim-45 light:text-muted-foreground",
                     )}
                   >
                     <span className="w-2.5 text-2xs text-muted-foreground tabular-nums">{i + 1}</span>

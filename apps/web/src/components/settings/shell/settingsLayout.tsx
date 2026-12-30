@@ -30,7 +30,7 @@ const DOT_TONES: Record<StatusTone, string> = {
   warning: "bg-warning",
   danger: "bg-destructive",
   info: "bg-info",
-  muted: "bg-muted-foreground/40",
+  muted: "bg-mark-faint-40",
 };
 
 /** A small coloured dot for an integration's state; `label` is read out and shown on hover. */

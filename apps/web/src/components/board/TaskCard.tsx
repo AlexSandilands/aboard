@@ -69,7 +69,7 @@ function taskCardClassName(task: TaskSummary, { selected, working }: { selected:
     selected ? "bg-sidebar-row-selected ring-1 ring-ring/40" : "bg-card-faint-40 hover:bg-accent/40",
     !selected && !working && attention && cardAttentionClassName[attention.severity],
     working && cardWorkingClassName,
-    task.archivedAt && "opacity-60",
+    task.archivedAt && "dim-60",
   );
 }
 

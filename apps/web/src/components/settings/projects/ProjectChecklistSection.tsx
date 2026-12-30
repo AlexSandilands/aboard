@@ -419,7 +419,7 @@ function ChecklistBody({
         }
       >
         {checks.length > 0 || editing === "new" ? (
-          <ul className={cn("mt-3 flex flex-col gap-1.5", checklist && !checklist.enabled && "opacity-60")}>
+          <ul className={cn("mt-3 flex flex-col gap-1.5", checklist && !checklist.enabled && "dim-60")}>
             {checks.map((check) => (
               <CheckItem
                 key={check.id}

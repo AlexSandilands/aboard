@@ -100,7 +100,7 @@ function StripStatus({ status, task }: { status: LaunchStatus; task: StripTask |
           <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
         )}
         <span>
-          <span className="font-medium">{status.headline}</span> <span className="opacity-85">{status.detail}</span>
+          <span className="font-medium">{status.headline}</span> <span className="dim-85">{status.detail}</span>
           {takeBack && !confirm ? (
             <Button
               variant="destructive-outline"

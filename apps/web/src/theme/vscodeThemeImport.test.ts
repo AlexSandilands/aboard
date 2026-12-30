@@ -519,6 +519,23 @@ describe("VS Code theme import", () => {
     expect(asHex(theme.colors.accent)).toBe("#69b1ff");
   });
 
+  it("gives a light theme of greys the neutral hue, not the red that a grey's hue of 0 means", () => {
+    const theme = parseVsCodeThemeFile({
+      name: "Mono",
+      type: "light",
+      colors: {
+        "editor.background": "#ffffff",
+        "editor.foreground": "#333333",
+        "sideBar.background": "#f3f3f3",
+        "button.background": "#666666",
+        focusBorder: "#666666",
+      },
+    });
+    for (const role of ["canvas", "sidebar", "surface", "text"] as const) {
+      expect([role, Math.round(parseThemeColor(theme.colors[role])!.color.h)]).toEqual([role, 264]);
+    }
+  });
+
   it("tells same-named variants apart by their file names", () => {
     // Dracula ships dracula.json and dracula-soft.json that both say
     // "Dracula" inside.

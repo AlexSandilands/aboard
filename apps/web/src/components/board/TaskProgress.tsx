@@ -8,7 +8,7 @@ const SEGMENT_TONE: Record<StepStatus, string> = {
   done: "bg-success",
   in_progress: "bg-primary",
   blocked: "bg-warning",
-  skipped: "bg-muted-foreground/40 light:bg-muted-foreground/70",
+  skipped: "bg-mark-faint-40",
   todo: "bg-muted-foreground/25 light:bg-muted-foreground/42",
 };
 

@@ -82,7 +82,7 @@ export const PhoneCard = memo(function PhoneCard({ task, showProject, showStatus
           "[contain-intrinsic-size:auto_100px] [content-visibility:auto]",
           severity === "error" && "border-error/50 light:border-error",
           severity === "warning" && "border-warning/50 light:border-warning",
-          task.archivedAt && "opacity-60",
+          task.archivedAt && "dim-60",
           picked && PICKED_CARD,
         )}
       >
@@ -179,7 +179,7 @@ export const PhoneRow = memo(function PhoneRow({ task, showProject, showStatus, 
         className={cn(
           "flex min-h-15 cursor-pointer items-center border-b border-border/65 ps-4 select-none active:bg-accent/40",
           "[contain-intrinsic-size:auto_60px] [content-visibility:auto]",
-          task.archivedAt && "opacity-60",
+          task.archivedAt && "dim-60",
           picked && PICKED_ROW,
         )}
       >

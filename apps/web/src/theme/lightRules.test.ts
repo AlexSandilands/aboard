@@ -2,6 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PROJECT_ICON_COLORS } from "~/components/project/projectIconColors";
+import { PICKED_CARD } from "~/components/board/PickBox";
+import { QUIET_CONTROL } from "~/components/shared/OneRow";
+import { toggleVariants } from "~/components/ui/toggle";
+import { cn } from "~/lib/utils";
 import { DEFAULT_BACKGROUND } from "./applyTheme";
 import { BUILT_IN_THEMES, getStandardThemeColors } from "./builtInThemes";
 import {
@@ -93,6 +97,22 @@ const APART: ReadonlyArray<[string, (colors: ThemeColors) => [ThemeRgbColor, The
   ["faded line on card", (c) => [mixThemeRgbColors(rgb(c.surface), rgb(c.border), 0.6), rgb(c.surface)], 1.4],
 ];
 
+/** What a picked card or row is painted with (PickBox.tsx): at rest, over the open task, and under the pointer. */
+const pickedSurfaces = (c: ThemeColors) =>
+  [0.75, 0.45, 1].map((share) => mixThemeRgbColors(rgb(c.surface), rgb(c.accentSurface), share));
+
+const ON_PICKED: ReadonlyArray<ThemeColorRole> = [
+  "text",
+  "mutedForeground",
+  "secondaryLabel",
+  "errorForeground",
+  "warningForeground",
+  "updateForeground",
+];
+
+/** The least a grey mark keeps of the quiet text's colour, `--mark-floor` in index.css. */
+const MARK_FLOOR = Number(/--mark-floor: (\d+)%/.exec(css)![1]) / 100;
+
 /** The pairs that fall short, so a failure names them all. */
 function shortfalls(colors: ThemeColors): string[] {
   const low: string[] = [];
@@ -105,8 +125,18 @@ function shortfalls(colors: ThemeColors): string[] {
     check(`${role} on column`, rgb(colors[role]), laneOf(colors), minimum);
   }
   for (const [a, b, minimum] of PAIRS) check(`${a} on ${b}`, rgb(colors[a]), rgb(colors[b]), minimum);
-  const picked = mixThemeRgbColors(rgb(colors.canvas), rgb(colors.messageAction), 0.19);
-  check("updateForeground on a picked row", rgb(colors.updateForeground), picked, 4.5);
+  const picked = pickedSurfaces(colors);
+  for (const role of ON_PICKED) {
+    for (const surface of picked) check(`${role} on a picked card`, rgb(colors[role]), surface, 4.5);
+  }
+  for (const surface of [...SURFACES.map((role) => rgb(colors[role])), laneOf(colors), ...picked]) {
+    check("grey mark", mixThemeRgbColors(surface, rgb(colors.mutedForeground), MARK_FLOOR), surface, 3);
+  }
+  // Filled buttons under the pointer (button.tsx, badge.tsx).
+  for (const role of ["messageAction", "error"] as const) {
+    const hovered = mixThemeRgbColors(rgb(colors[role]), rgb("#000"), 0.12);
+    check(`white on a hovered ${role}`, rgb("#fff"), hovered, 4.5);
+  }
   check("white on error", rgb("#fff"), rgb(colors.error), 4.5);
   check("black on warning", rgb("#000"), rgb(colors.warning), 4.5);
   for (const [name, of, minimum] of APART) check(name, ...of(colors), minimum);
@@ -124,7 +154,7 @@ describe("every light theme", () => {
   });
 
   it.each(LIGHT_THEMES)("%s can show the colours no theme sets", (_name, colors) => {
-    const grounds = [...SURFACES.map((role) => rgb(colors[role])), laneOf(colors)];
+    const grounds = [...SURFACES.map((role) => rgb(colors[role])), laneOf(colors), ...pickedSurfaces(colors)];
     const worst = (value: string) => Math.min(...grounds.map((ground) => themeContrastRatio(rgb(value), ground)));
     for (const { text, mark } of Object.values(sharedLightStatusColors())) {
       expect(worst(text)).toBeGreaterThanOrEqual(4.5);
@@ -267,6 +297,38 @@ describe("the components", () => {
       [...text.matchAll(faded)].filter((m) => !/ light:\S*text-/.test(m[1]!)).map((m) => `${file}: ${m[0]}`),
     );
     expect(found).toEqual([]);
+  });
+
+  // A whole element faded takes its text with it: the dim-* utilities (index.css) fade it in dark only.
+  it("set a whole element back with the dim-* utilities only", () => {
+    const faded =
+      /(?:archivedAt|inactive|heldBack|blocked|dimmed) (?:&&|\?) "[^"]*(?<![\w:-])opacity-\d+|tabular-nums opacity-\d+/g;
+    // Icons without a word in them.
+    const icons = ["SplitCard.tsx", "SidebarRailContent.tsx", "TaskSectionNav.tsx"];
+    const found = files
+      .filter(([file]) => !icons.some((icon) => file.endsWith(icon)))
+      .flatMap(([file, text]) => [...text.matchAll(faded)].map((m) => `${file}: ${m[0]}`));
+    expect(found).toEqual([]);
+  });
+
+  // The empty part of a progress bar (42% in light) is a track, and the count beside the bar says the same.
+  it("draw grey marks with bg-mark-faint-* only", () => {
+    const faded = /(?<![\w:-])bg-muted-foreground\/\d+(?![\d]| light:(?:bg-muted-foreground\/42|border ))/g;
+    const drawings = ["PanelAnimationsPreview.tsx", "skeleton.tsx"];
+    const found = files
+      .filter(([file]) => !drawings.some((drawing) => file.endsWith(drawing)))
+      .flatMap(([file, text]) => [...text.matchAll(faded)].map((m) => `${file}: ${m[0]}`));
+    expect(found).toEqual([]);
+  });
+
+  // `light:` outranks a plain class whatever the order, so whoever replaces a light: colour needs one too.
+  it("replace a light colour with a light one", () => {
+    const pressed = toggleVariants({ variant: "segmented" });
+    expect(cn(pressed).match(/(?<!\S)light:data-pressed:bg-\S+/g)).toEqual(["light:data-pressed:bg-card"]);
+    const select = cn("bg-background light:bg-card", QUIET_CONTROL);
+    expect(select.match(/(?<!\S)light:bg-\S+/g)).toEqual(["light:bg-transparent"]);
+    const card = cn("bg-card-faint-40 light:bg-card hover:bg-accent/40", PICKED_CARD);
+    expect(card.match(/(?<!\S)light:(?:hover:)?bg-\S+/g)).toHaveLength(2);
   });
 
   it("draw project icons that show on every surface", () => {

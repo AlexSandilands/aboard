@@ -1039,6 +1039,22 @@ html:active-view-transition-type(sidebar-rail):active-view-transition-type(sideb
   background-color: color-mix(in oklab, var(--card) max(--value(integer) * 1%, var(--faint-floor)), transparent);
 }
 
+/* A dot or bar that says something in grey (quiet, offline, skipped): in light dark enough for 3:1 on every surface. */
+@utility bg-mark-faint-* {
+  background-color: color-mix(
+    in oklab,
+    var(--contrast-muted-foreground) max(--value(integer) * 1%, var(--mark-floor)),
+    transparent
+  );
+}
+
+/* Something set back as a whole (archived, off): faded in dark. In light it goes grey instead, as fading would take its
+   text under 4.5:1. */
+@utility dim-* {
+  opacity: max(--value(integer) * 1%, var(--faint-floor));
+  filter: var(--dim-filter);
+}
+
 /* Suppress all transitions during theme changes */
 .no-transitions,
 .no-transitions *,
@@ -1093,7 +1109,7 @@ html:active-view-transition-type(sidebar-rail):active-view-transition-type(sideb
   --warning-foreground: oklch(0.500995 0.124191 55);
   --warning-surface: oklch(0.93 0.041788 55);
   --update: var(--primary);
-  --update-foreground: oklch(0.477377 0.217531 264.105);
+  --update-foreground: oklch(0.487701 0.217531 264.105);
   --update-surface: oklch(0.915 0.040731 264.105);
   --sidebar: oklch(0.912 0.02 264.105);
   --sidebar-foreground: var(--foreground);
@@ -1111,6 +1127,8 @@ html:active-view-transition-type(sidebar-rail):active-view-transition-type(sideb
   --lane-band: color-mix(in oklab, var(--lane) 55%, var(--background));
   /* How much of its colour a faint-* utility keeps at least (below): in light all of it. */
   --faint-floor: 100%;
+  --mark-floor: 80%;
+  --dim-filter: grayscale(1);
   /* Diff counts (+/-) */
   --diff-addition: var(--success);
   --diff-deletion: var(--destructive);
@@ -1163,6 +1181,8 @@ html:active-view-transition-type(sidebar-rail):active-view-transition-type(sideb
     --lane: transparent;
     --lane-band: color-mix(in oklab, var(--muted) 25%, transparent);
     --faint-floor: 0%;
+    --mark-floor: 0%;
+    --dim-filter: none;
     --diff-addition-foreground: var(--color-emerald-400);
     --diff-deletion-foreground: var(--color-red-400);
   }
