@@ -35,8 +35,9 @@ describe("a machine's colour", () => {
         outlined: themeContrastRatio(over(MACHINE_TONE.ink, hue), surface),
         ran: themeContrastRatio(over(MACHINE_TONE.ran, hue), surface),
       };
-      // The faded letter is history, with the number beside it and the words in its title: as large text, 3:1.
-      return ratios.filled < 4.5 || ratios.outlined < 4.5 || ratios.ran < 3 ? [{ hue, ...ratios }] : [];
+      // Dark fades the letter that is history, with the number beside it and the words in its title: as large text, 3:1.
+      const ran = appearance === "dark" ? 3 : 4.5;
+      return ratios.filled < 4.5 || ratios.outlined < 4.5 || ratios.ran < ran ? [{ hue, ...ratios }] : [];
     });
     expect(low).toEqual([]);
   });

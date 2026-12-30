@@ -15,7 +15,7 @@ export const TONE: Record<ChipTone, { text: string; surface: string; ring: strin
     ring: "ring-info/30 hover:ring-info/60",
   },
   own: {
-    text: "text-primary",
+    text: "text-primary light:text-update-foreground",
     surface: "bg-primary/10",
     ring: "ring-primary/30 hover:ring-primary/60",
   },

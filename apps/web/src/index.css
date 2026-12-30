@@ -1093,7 +1093,7 @@ html:active-view-transition-type(sidebar-rail):active-view-transition-type(sideb
   --warning-foreground: oklch(0.500995 0.124191 55);
   --warning-surface: oklch(0.93 0.041788 55);
   --update: var(--primary);
-  --update-foreground: var(--primary);
+  --update-foreground: oklch(0.477377 0.217531 264.105);
   --update-surface: oklch(0.915 0.040731 264.105);
   --sidebar: oklch(0.912 0.02 264.105);
   --sidebar-foreground: var(--foreground);

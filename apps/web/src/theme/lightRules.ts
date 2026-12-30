@@ -3,6 +3,7 @@
 // colour. Text, icons and control edges are solved to a contrast on the darkest surface they can sit on.
 import {
   DARK_LUMINANCE,
+  mixThemeRgbColors,
   parseThemeColor,
   readableThemeForeground,
   solveOklchLightness,
@@ -47,6 +48,8 @@ const CONTRAST = {
   focus: 3.2,
   action: 5,
   selectedText: 6,
+  /** Words in the action colour, on a selected or picked row. */
+  actionText: 4.6,
   statusText: 4.8,
   statusMark: 3.1,
   filledText: 4.5,
@@ -90,7 +93,11 @@ function darkenTo(color: ThemeOklch, ground: ThemeRgbColor, ratio: number): Them
 }
 
 function darkest(colors: ReadonlyArray<ThemeOklch>): ThemeRgbColor {
-  return colors.map(themeOklchToRgb).reduce((a, b) => (themeRelativeLuminance(b) < themeRelativeLuminance(a) ? b : a));
+  return colors.map(themeOklchToRgb).reduce(darkerOf);
+}
+
+function darkerOf(a: ThemeRgbColor, b: ThemeRgbColor): ThemeRgbColor {
+  return themeRelativeLuminance(b) < themeRelativeLuminance(a) ? b : a;
 }
 
 function surfacesOf(hue: number, picked?: ThemeOklch): Record<keyof typeof SURFACES, ThemeOklch> {
@@ -137,6 +144,8 @@ export function lightThemeColors({ hue: h, accent, action = accent, page: picked
   const filled = darkenTo(action, themeOklchToRgb(card), CONTRAST.action);
   const selected: ThemeOklch = { L: 0.915, C: Math.min(0.045, accent.C), h: accent.h };
   const selectedRgb = themeOklchToRgb(selected);
+  // A picked row under the pointer: PICKED_ROW and PICKED_CARD (PickBox.tsx) at their strongest, on the page.
+  const pickedRgb = mixThemeRgbColors(themeOklchToRgb(page), themeOklchToRgb(filled), 0.19);
 
   // Its mark also fills badges and buttons with white text.
   const errorFill = css(solveOn(THEME_WHITE_FOREGROUND, 0.23, STATUS.error[0], CONTRAST.filledText));
@@ -176,7 +185,7 @@ export function lightThemeColors({ hue: h, accent, action = accent, page: picked
     warningForeground: warning.text,
     warningSurface: warning.surface,
     update: css(filled),
-    updateForeground: css(darkenTo(action, selectedRgb, CONTRAST.statusText)),
+    updateForeground: css(darkenTo(action, darkerOf(selectedRgb, pickedRgb), CONTRAST.actionText)),
     updateSurface: css(selected),
     accentSurface: css(selected),
     accentSurfaceForeground: css(solveOn(selectedRgb, Math.min(0.09, accent.C), accent.h, CONTRAST.selectedText)),
@@ -241,8 +250,10 @@ export function lightThemeColorsFrom(page: ThemeOklch, accent: ThemeOklch, actio
  * clearly tinted gives the hue, else the accent does.
  */
 export function managedLightColors(page: ThemeOklch, accent: ThemeOklch): ThemeColors {
-  const accentHue = accent.C >= MIN_ACCENT_CHROMA ? accent.h : NEUTRAL_HUE;
-  return lightThemeColors({ hue: page.C > PICKED_PAGE_CHROMA ? page.h : accentHue, accent, page });
+  if (page.C > PICKED_PAGE_CHROMA) return lightThemeColors({ hue: page.h, accent, page });
+  // Without its trace of tint, which the page made from it would carry on, and could then pass for a picked one.
+  const hue = accent.C >= MIN_ACCENT_CHROMA ? accent.h : NEUTRAL_HUE;
+  return lightThemeColors({ hue, accent, page: { ...page, C: 0 } });
 }
 
 /** A palette made without the rules, brought into line: it keeps its hue, its accent and its action colour. */

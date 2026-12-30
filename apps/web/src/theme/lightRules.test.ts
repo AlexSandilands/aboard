@@ -105,6 +105,8 @@ function shortfalls(colors: ThemeColors): string[] {
     check(`${role} on column`, rgb(colors[role]), laneOf(colors), minimum);
   }
   for (const [a, b, minimum] of PAIRS) check(`${a} on ${b}`, rgb(colors[a]), rgb(colors[b]), minimum);
+  const picked = mixThemeRgbColors(rgb(colors.canvas), rgb(colors.messageAction), 0.19);
+  check("updateForeground on a picked row", rgb(colors.updateForeground), picked, 4.5);
   check("white on error", rgb("#fff"), rgb(colors.error), 4.5);
   check("black on warning", rgb("#000"), rgb(colors.warning), 4.5);
   for (const [name, of, minimum] of APART) check(name, ...of(colors), minimum);
@@ -164,6 +166,7 @@ describe("a theme made of two colours", () => {
     ["#fdf6e3", "#16a34a"],
     ["#ffffff", "#808080"],
     ["#dbeafe", "#dc2626"],
+    ["#fff5f5", "#db2777"],
   ])("looks the same whichever of %s and %s was picked first", (page, accent) => {
     const start = getStandardThemeColors("light");
     const pageFirst = createVividThemeColors(
