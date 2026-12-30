@@ -6,10 +6,11 @@ afterEach(() => {
 });
 
 describe("testWorkers", () => {
-  it("takes half the threads outside CI, on every system", () => {
+  it("takes three eighths of the threads outside CI, on every system", () => {
     for (const platform of ["linux", "darwin", "win32"] as const) {
-      expect(testWorkers({ ci: false, platform, threads: 16 })).toEqual({ maxWorkers: 8 });
-      expect(testWorkers({ ci: false, platform, threads: 7 })).toEqual({ maxWorkers: 3 });
+      expect(testWorkers({ ci: false, platform, threads: 16 })).toEqual({ maxWorkers: 6 });
+      expect(testWorkers({ ci: false, platform, threads: 12 })).toEqual({ maxWorkers: 4 });
+      expect(testWorkers({ ci: false, platform, threads: 32 })).toEqual({ maxWorkers: 12 });
     }
   });
 
@@ -34,6 +35,6 @@ describe("testWorkers", () => {
     vi.stubEnv("CI", "true");
     expect(testWorkers({ platform: "linux", threads: 16 })).toEqual({});
     vi.stubEnv("CI", "");
-    expect(testWorkers({ platform: "linux", threads: 16 })).toEqual({ maxWorkers: 8 });
+    expect(testWorkers({ platform: "linux", threads: 16 })).toEqual({ maxWorkers: 6 });
   });
 });

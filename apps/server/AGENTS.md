@@ -115,9 +115,9 @@ not lose, `dataFolder.ts` for the lock a server has on its data folder, `release
 ## Tests
 
 - vitest, files next to the code (`*.test.ts`).
-- Outside CI a run takes half the machine's threads, so that two agents' runs at once fit; every package's
-  config asks `scripts/test-workers.ts`. For a run with the machine to itself, `VITEST_MAX_WORKERS=<n>` sets
-  the count.
+- Outside CI a run takes three eighths of the machine's threads (6 of 16), so that two agents' runs at once
+  fit; every package's config asks `scripts/test-workers.ts`. For a run with the machine to itself,
+  `VITEST_MAX_WORKERS=<n>` sets the count.
 - Go through `src/test/harness.ts`: it builds the real app on an in-memory database with pollers off,
   calls it with `app.request` (no port) and collects published events.
 - MCP tests use the SDK client against the same app (`mcp/mcp.test.ts`).
