@@ -1,5 +1,5 @@
 import { ImagePreviewDialog } from "~/components/attachments/ImagePreviewDialog";
-import { PlanTasksDialog } from "~/components/handoff/PlanTasksDialog";
+import { PlanTasksHost } from "~/components/handoff/PlanTasksHost";
 import { SessionLaunchDialog } from "~/components/handoff/SessionLaunchDialog";
 import { T3LaunchDialog } from "~/components/handoff/T3LaunchDialog";
 import { TaskMenuDialogs } from "~/components/task/TaskMenuDialogs";
@@ -15,7 +15,7 @@ export function AppDialogs() {
     <>
       <T3LaunchDialog />
       <SessionLaunchDialog />
-      <PlanTasksDialog />
+      <PlanTasksHost />
       <MergePrDialog />
       <StartTasksDialog />
       <ApprovedTasksDialog />

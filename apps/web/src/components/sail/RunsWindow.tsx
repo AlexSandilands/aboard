@@ -1,25 +1,17 @@
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { LoadFailed } from "~/components/layout/LoadFailed";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
+import { useWindowScript } from "~/hooks/useWindowScript";
 import { useRunsWindow } from "~/state/runsWindow";
-import type * as RunHistoryModule from "./RunHistory";
 
-/** The run history's script, once the window has opened. Not `React.lazy`, which remembers a failed load for good. */
-function useRunHistory(open: boolean) {
-  const [loaded, setLoaded] = useState<typeof RunHistoryModule | null>(null);
-  const [failed, setFailed] = useState(false);
-  const wanted = open && !loaded && !failed;
-  useEffect(() => {
-    if (wanted) void import("./RunHistory").then(setLoaded, () => setFailed(true));
-  }, [wanted]);
-  return { RunHistory: loaded?.RunHistory, failed, retry: () => setFailed(false) };
-}
+const loadHistory = () => import("./RunHistory");
 
 /** The run history over whatever is open, from Sail's status line or an automation's All runs. Mounted once. */
 export function RunsWindow() {
   const { open, automation, search, setAutomation, setSearch, close } = useRunsWindow();
-  const { RunHistory, failed, retry } = useRunHistory(open);
+  const { script, failed, retry } = useWindowScript(open, loadHistory);
+  const RunHistory = script?.RunHistory;
   const router = useRouter();
   // A link in it goes somewhere else, so the window gets out of the way.
   useEffect(

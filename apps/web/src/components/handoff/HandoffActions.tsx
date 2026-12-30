@@ -135,7 +135,7 @@ export function SuggestEpicsMenu({ project }: { project: Project }) {
 /**
  * The lane header's "Plan tasks…": one session that walks the user through a plan for each of several of the
  * project's tasks, from a prompt to paste. It opens the picker of the tasks
- * (PlanTasksDialog), with the cards Ctrl/⌘-clicked in this lane ticked; their count shows on the button.
+ * (PlanTasksHost), with the cards Ctrl/⌘-clicked in this lane ticked; their count shows on the button.
  */
 export function PlanTasksMenu({ project }: { project: Project }) {
   const pickedIds = useBoardPick((s) => s.picked);

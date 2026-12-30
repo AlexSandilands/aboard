@@ -1142,8 +1142,8 @@ To add a command: add it to `KeybindingCommand` and `DEFAULT_KEYBINDINGS`, run i
 
 ### What loads when
 
-The board is the first download. Settings with its editors, Stats, the social feed, the run history and the rich editor are
-scripts of their own, and so are the [list view](list-view.md) and the [filter panel](saved-views.md#the-filter-field) (`lazyPages` in `components/layout/lazyPage.tsx`, or an `import()` that can be tried again), run when first opened, as code that has run
+The board is the first download. Settings with its editors, Stats, the social feed, the run history, Plan tasks, the desktop
+app's release notes and the rich editor are scripts of their own, and so are the [list view](list-view.md) and the [filter panel](saved-views.md#the-filter-field) (`lazyPages` in `components/layout/lazyPage.tsx` for a page, `hooks/useWindowScript.ts` for a window, or another `import()` that can be tried again), run when first opened, as code that has run
 stays in memory. Once the page is idle their files are fetched with `modulepreload`, which doesn't run them, so they
 open without a wait and also while the board is [offline](live-sync.md#offline): `IDLE_CHUNKS` in `vite.config.ts` lists
 them, the build names their files in `index.html`, and `lib/idlePreload.ts` fetches those. An import of one of them from
