@@ -52,6 +52,7 @@ import type {
   UpdateSettingsInput,
   UpdateTaskInput,
   TaskRef,
+  SignOffRequest,
 } from "@repo/contracts";
 import type { ImportRecord } from "../db/repos/imports.ts";
 import type { ReviewRecord } from "../db/repos/reviews.ts";
@@ -372,11 +373,11 @@ export interface TasksService {
     opts?: { byUser?: boolean; usersWord?: boolean },
   ): TaskDetail;
   /**
-   * The user signs off what PR reviewers asked a person to settle: `requests`, the titles they were shown, and no other,
+   * The user signs off what PR reviewers asked a person to settle: `requests`, as they were shown, each on its own pull request, and no other,
    * since a review may have asked for more meanwhile. The caller has checked that it is the user. Throws CONFLICT when no
    * review of the task's open pull requests asks for one of them.
    */
-  signOff(id: string, requests: readonly string[], actor: string): TaskDetail;
+  signOff(id: string, requests: readonly SignOffRequest[], actor: string): TaskDetail;
   /**
    * Sets an epic's delivery. `integration` needs the branch, which the caller has already created on origin, or, for
    * one the epic takes as it is (`adopted`), found there (see Integrations.setEpicDelivery). Going back to `main`, or to

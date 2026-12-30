@@ -512,7 +512,7 @@ have asked you on that task so far, so once you've looked, or asked for a last c
 
 - Points for the agent don't need you, however serious: it fixes them, they're reviewed again, and then Sail merges.
 - Sail stops again only when a later review asks you for something new. The task then says **Waiting for your
-  sign-off** and what for, under **Check with me** and on the pull request. Press **Sign off** there. The button is on every task a
+  sign-off** and what for, under **Check with me** and on the pull request. Press **Sign off** there. A task with several pull requests has a button for each. The button is on every task a
   reviewer asked you on, also when you merge it yourself: the next review then doesn't ask again.
 - Setting **Check with me** back from Never takes your sign-offs back, as you look at the pull request yourself again. If a review has run since, look for
   yourself: it left out what you had signed off, and only the next one asks again.

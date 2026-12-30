@@ -907,8 +907,9 @@ merge only until they are.
   request's title, who and when. A flag wouldn't do: the next request would go through with it.
 - **How it is given.** Setting [Check with me](task-lifecycle.md#check-with-me) to **Never** signs off every request any finished
   review of the task's unfinished PRs has made so far (`requestsMade`), also when it was on Never already. **Sign off** (the PR's row and under Check with me;
-  `POST /api/tasks/:id/sign-off`) covers the requests that were on the screen, on any task that has one waiting; one no
-  review makes any more is refused with `CONFLICT`. Either logs `signed_off`, and takes off the Review PRs flag that only
+  `POST /api/tasks/:id/sign-off`) covers the requests that were on the screen, each on
+  its own PR (`SignOffRequest`: the PR's link and the title), on any task that has one waiting. With several PRs each has a line and a button of its
+  own, and another PR's request with the same title isn't covered. One no review of that PR made is refused with `CONFLICT`. Either logs `signed_off`, and takes off the Review PRs flag that only
   asked for it once nothing waits any more (`awaitsSignOff`).
 - **How it is taken back.** The user setting Never to another choice drops the task's sign-offs (`sign_off_withdrawn`): they look at
   the pull request themselves then. What the newest review asks waits again, also if an agent sets Never later. A request that review left out,
@@ -919,12 +920,13 @@ merge only until they are.
 - **What reads it.** `prReviewsAtHead` takes the signed-off requests out of each verdict (`withSignOffs`), so the merge gate,
   Fix PRs, the hand-off and Merge into epic agree. The run keeps the verdict as the reviewer gave it. A run from before `requests`
   was counted may hide a finding behind a request rated too low; when the two can't be told apart it still holds, and the gate says it needs a new review or a merge by hand.
+  A request not signed off holds the gate whatever it was rated, also when such a run counted nothing as actionable.
 - **What is a new request.** The next review's prompt lists what is signed off: don't raise it again, nor the same thing in other
   words, and name what is new in the title of anything else. Every prompt, with sign-offs or without, says a title stands for exactly the same
   questions, as the user may sign one off while a review is running. The board compares titles (`signOffKey`: case, spacing and
   the full stop aside), so any other wording waits for the user again.
-- **What waits.** `TaskDetail.awaitsSignOff` (`sail/signOffs.ts`): what each reviewer's newest review asks and isn't signed
-  off. The panel shows it with the button, and `get_task` as "Waiting for the user's sign-off". The gate's reason
+- **What waits.** `TaskDetail.awaitsSignOff` (`sail/signOffs.ts`): what each reviewer's verdict at the PR's head asks and isn't signed
+  off, the same one the gate reads (a branch can go back to a commit reviewed earlier), or its newest review's while it has yet to look at the head. The panel shows it with the button, and `get_task` as "Waiting for the user's sign-off". The gate's reason
   is `signOffReason`.
 
 #### Several reviewers
@@ -966,11 +968,12 @@ applies to each.
   already reviewed or stopped at this head, while a review of its is queued or running (at this head or an older one: it
   has counted its round already), and while
   its last verdict holds "Needs a person" points nobody [signed off](#sign-off), so another reviewer with rounds left can't let the PR through with
-  the user's decision unmade. When none has rounds left, the first one is, plus any whose last verdict
+  the user's decision unmade. Once they are signed off it leaves, also if it had stopped at this head for rounds used up, when
+  another reviewer can still review or has reviewed the head; one whose run failed there stays. When none has rounds left, the first one is, plus any whose last verdict
   left points open: their verdicts still carry over base merges, and a change of the PR's own asks the user, so
   nothing goes through unreviewed. Each expected reviewer is **done** (a verdict at this head), **pending** (still to
   run, running, or tried again after a failure in passing) or **stopped** (its run at this head failed, or stopped for
-  rounds used up). A stopped one stays expected until its run is retried.
+  rounds used up). A stopped one stays expected until its run is retried, but for that sign-off.
 - **The combined verdict**, once none is pending: with one review and none stopped, that review's own handoff;
   otherwise `fix` when some review has points to fix (beyond "Needs a person" ones) and some reviewer can review again
   (a finished one below its last round, or a stopped one with rounds left), `gave_up` when none can, `needs_person`

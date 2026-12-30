@@ -1,12 +1,13 @@
-import { besidesSignOff, type NotMerging, type TaskDetail } from "@repo/contracts";
+import { besidesSignOff, signOffAsksByPr, type NotMerging, type SignOffAsk, type TaskDetail } from "@repo/contracts";
 
-type SignOffTask = Pick<TaskDetail, "awaitsSignOff" | "notMerging" | "status">;
+type SignOffTask = Pick<TaskDetail, "awaitsSignOff" | "links" | "notMerging" | "status">;
 
 /**
- * The requests PR reviewers made of the user that the panel shows with the button (sail.md#sign-off), whoever merges the
- * task: signed off, the next review doesn't ask them again.
+ * The requests PR reviewers made of the user that the panel shows with the button (sail.md#sign-off), by pull request, each
+ * with a button of its own. Whoever merges the task: signed off, the next review doesn't ask them again.
  */
-export const signOffAsks = (task: SignOffTask): string[] => (task.status === "done" ? [] : (task.awaitsSignOff ?? []));
+export const signOffAsks = (task: SignOffTask): SignOffAsk[] =>
+  task.status === "done" ? [] : signOffAsksByPr(task.awaitsSignOff ?? [], task.links);
 
 /** Why Sail isn't merging the task, but for the sign-off it waits for where that has a line of its own. */
 export function otherBlocker(task: SignOffTask): NotMerging | null {

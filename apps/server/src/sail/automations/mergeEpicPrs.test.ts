@@ -358,8 +358,9 @@ describe("merge into epic branch", () => {
     reviewed({ actionable: 1, counts, handoff: "needs_person", needsPerson: [ask], requests: 1 });
     await pass();
     expect(merges).toHaveLength(0);
-    expect(s.tasks.detail(task.id).awaitsSignOff).toEqual([ask]);
-    s.tasks.signOff(task.id, [ask], "user");
+    const waiting = s.tasks.detail(task.id).awaitsSignOff!;
+    expect(waiting.map((w) => w.request)).toEqual([ask]);
+    s.tasks.signOff(task.id, waiting, "user");
     await pass();
     expect(merges).toHaveLength(1);
   });

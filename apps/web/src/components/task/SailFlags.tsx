@@ -95,7 +95,9 @@ export function SailFlags({ task }: { task: TaskDetail }) {
         below={
           blocker || asks.length > 0 ? (
             <span className="flex flex-col gap-1.5">
-              {asks.length > 0 ? <SignOffLine taskId={task.id} requests={asks} /> : null}
+              {asks.map((ask) => (
+                <SignOffLine key={ask.linkId} taskId={task.id} ask={ask} named />
+              ))}
               {blocker ? (
                 <WarningLine>
                   <NotMergingText notMerging={blocker} />

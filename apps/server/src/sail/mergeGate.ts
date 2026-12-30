@@ -247,10 +247,12 @@ export function notMergeable(
         ? `Review PRs hasn't reviewed PR #${link.ref.number} at its head yet (waiting on ${names(at.pending)})${held}`
         : `Review PRs hasn't reviewed PR #${link.ref.number} at its head yet${held}`;
     }
+    // Findings and requests wait for different people, so each is counted by itself. A request holds whatever it was
+    // rated: a review from before one always counted as blocking may have it below the threshold, with nothing actionable.
+    const asks = at.combined.needsPerson;
     const open = at.combined.reviews.find((r) => r.actionable > 0);
+    if (!open && asks.length > 0) return signOffReason(asks);
     if (open) {
-      // Findings and requests wait for different people, so each is counted by itself.
-      const asks = at.combined.needsPerson;
       const toFix = at.combined.reviews.reduce((sum, r) => sum + pointsToFix(r), 0);
       if (toFix === 0 && asks.length > 0) return signOffReason(asks);
       // Signed off, but a review from before requests were counted may hide a finding behind one (withSignOffs).

@@ -72,8 +72,7 @@ export function PullRequestRow({ task, link, onRemove }: { task: TaskDetail; lin
   const notMerging = otherBlocker(task);
   const blocker =
     notMerging && notMergingLinkId(notMerging, task.attention, prs.filter(isLive)) === link.id ? notMerging : null;
-  // The requests are the task's, so one row has them.
-  const asks = prs.find(isLive)?.id === link.id ? signOffAsks(task) : [];
+  const ask = signOffAsks(task).find((a) => a.linkId === link.id);
   const optional = snapshot?.optionalChecks?.failing
     ? ` (${snapshot.optionalChecks.failing} optional failing)`
     : snapshot?.optionalChecks?.pending
@@ -216,7 +215,7 @@ export function PullRequestRow({ task, link, onRemove }: { task: TaskDetail; lin
         </>
       }
     >
-      {asks.length > 0 ? <SignOffLine taskId={task.id} requests={asks} /> : null}
+      {ask ? <SignOffLine taskId={task.id} ask={ask} /> : null}
       {blocker ? (
         <WarningLine>
           <NotMergingText notMerging={blocker} />

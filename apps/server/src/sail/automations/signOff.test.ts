@@ -94,8 +94,8 @@ function setup() {
   /** A finished review of the head, with these points; its run asks for the user as the real one does. */
   const reviewed = (
     headOid: string,
-    points: { requests?: string[]; major?: number; old?: boolean },
-    slotId = "default",
+    points: { requests?: string[]; major?: number; old?: boolean; belowThreshold?: boolean },
+    on = linkId,
   ) => {
     round += 1;
     const requests = points.requests ?? [];
@@ -107,7 +107,7 @@ function setup() {
     const handoff = reviewHandoff(issues.length, round, 3, requests.length);
     const output: PrReviewRunOutput = {
       kind: "pr_review",
-      linkId,
+      linkId: on,
       prUrl: "https://github.com/acme/app/pull/7",
       headOid,
       baseRef: "main",
@@ -119,15 +119,17 @@ function setup() {
       threshold: "major",
       actionable: issues.length,
       handoff,
-      // An old review leaves `requests` out, and here has a minor point too.
+      // An old review leaves `requests` out, and here has a minor point too, or rated its requests minor.
       ...(points.old
         ? { counts: { blocking: requests.length, major: 0, minor: 1, nit: 0 } }
-        : { requests: requests.length }),
+        : points.belowThreshold
+          ? { counts: { blocking: 0, major: 0, minor: requests.length, nit: 0 }, actionable: 0, handoff: "clean" }
+          : { requests: requests.length }),
       ...(requests.length > 0 ? { needsPerson: requests } : {}),
     };
     const run = s.sail.record({
       automation: SAIL_REVIEW_PRS,
-      candidate: { dedupeKey: prReviewDedupeKey(linkId, headOid, slotId), summary: "review", taskId: task.id },
+      candidate: { dedupeKey: prReviewDedupeKey(on, headOid), summary: "review", taskId: task.id },
       dryRun: false,
     })!;
     s.sail.start(run.id);
@@ -139,8 +141,16 @@ function setup() {
   };
   /** The user, on the board, sets Check with me to Never. */
   const never = () => s.tasks.update(task.id, { autoMerge: true }, "user", { byUser: true });
+  const waiting = () => (s.tasks.detail(task.id).awaitsSignOff ?? []).map((ask) => ask.request);
+  /** The user presses Sign off, having been shown `requests` on one pull request. */
+  const signOff = (requests: string[], on = linkId) =>
+    s.tasks.signOff(
+      task.id,
+      requests.map((request) => ({ linkId: on, request })),
+      "user",
+    );
   const why = () => s.tasks.detail(task.id).notMerging?.reason ?? null;
-  return { ...h, s, task, linkId, setPr, reviewed, pass, never, why, merged, deps };
+  return { ...h, s, task, linkId, snapshot, setPr, reviewed, pass, never, waiting, signOff, why, merged, deps };
 }
 
 describe("the user's sign-off", () => {
@@ -187,7 +197,7 @@ describe("the user's sign-off", () => {
   });
 
   it("covers a last change: its review, the same request repeated, and then the merge", async () => {
-    const { s, task, setPr, reviewed, pass, never, merged, why } = setup();
+    const { setPr, reviewed, pass, never, merged, why, waiting } = setup();
     setPr();
     reviewed(SHA_A, { requests: [COPY] });
     never();
@@ -196,13 +206,13 @@ describe("the user's sign-off", () => {
     expect(merged).toEqual([]);
     expect(why()).toContain("hasn't reviewed PR #7 at its head yet");
     reviewed(SHA_B, { requests: ["Needs a person:  Sign off the new wording."] });
-    expect(s.tasks.detail(task.id).awaitsSignOff).toBeUndefined();
+    expect(waiting()).toEqual([]);
     await pass();
     expect(merged).toEqual([SHA_B]);
   });
 
   it("stops again on a new request, until the user signs that off", async () => {
-    const { s, task, setPr, reviewed, pass, never, merged, why, deps } = setup();
+    const { task, setPr, reviewed, pass, never, merged, why, deps, waiting, signOff } = setup();
     setPr();
     reviewed(SHA_A, { requests: [COPY] });
     never();
@@ -211,13 +221,13 @@ describe("the user's sign-off", () => {
     await pass();
     expect(merged).toEqual([]);
     expect(why()).toBe("a reviewer asks for the user's sign-off: decide the price");
-    expect(s.tasks.detail(task.id).awaitsSignOff).toEqual([PRICE]);
+    expect(waiting()).toEqual([PRICE]);
     // merge_task_pr goes through the same gate.
     await expect(mergeTaskPr(deps, task.id, {}, "agent")).rejects.toThrow(
       "asks for the user's sign-off: decide the price",
     );
-    s.tasks.signOff(task.id, [PRICE], "user");
-    expect(s.tasks.detail(task.id).awaitsSignOff).toBeUndefined();
+    signOff([PRICE]);
+    expect(waiting()).toEqual([]);
     await pass();
     expect(merged).toEqual([SHA_B]);
   });
@@ -253,43 +263,43 @@ describe("the user's sign-off", () => {
   });
 
   it("covers only what a review asks, once, and says so in the Logbook", () => {
-    const { s, task, setPr, reviewed } = setup();
+    const { s, task, setPr, reviewed, signOff } = setup();
     setPr();
     reviewed(SHA_A, { requests: [COPY] });
-    expect(() => s.tasks.signOff(task.id, [COPY, PRICE], "user")).toThrow("nothing was signed off");
+    expect(() => signOff([COPY, PRICE])).toThrow("nothing was signed off");
     expect(s.tasks.summary(task.id).signOffs).toBeUndefined();
-    s.tasks.signOff(task.id, [COPY], "user");
-    s.tasks.signOff(task.id, [COPY], "user");
+    signOff([COPY]);
+    signOff([COPY]);
     expect(s.tasks.summary(task.id).signOffs).toHaveLength(1);
     const logged = s.tasks.detail(task.id).events.filter((e) => e.type === "signed_off");
     expect(logged.map((e) => e.payload)).toEqual([{ requests: [COPY] }]);
   });
 
   it("takes the flag that asked the user off, but not while another request stands", () => {
-    const { s, task, setPr, reviewed } = setup();
+    const { s, task, setPr, reviewed, signOff } = setup();
     setPr();
     reviewed(SHA_A, { requests: [COPY, PRICE] });
     const flagged = () => s.tasks.summary(task.id).attention.some((r) => r.kind === "sail");
     expect(flagged()).toBe(true);
-    s.tasks.signOff(task.id, [COPY], "user");
+    signOff([COPY]);
     expect(flagged()).toBe(true);
-    s.tasks.signOff(task.id, [PRICE], "user");
+    signOff([PRICE]);
     expect(flagged()).toBe(false);
   });
 
   it("takes the flag off when an earlier review asked something the newest no longer does", () => {
-    const { s, task, setPr, reviewed } = setup();
+    const { s, task, setPr, reviewed, waiting, signOff } = setup();
     setPr();
     reviewed(SHA_A, { requests: [COPY] });
     setPr({ headOid: SHA_B });
     reviewed(SHA_B, { requests: [PRICE] });
-    expect(s.tasks.detail(task.id).awaitsSignOff).toEqual([PRICE]);
-    s.tasks.signOff(task.id, [PRICE], "user");
+    expect(waiting()).toEqual([PRICE]);
+    signOff([PRICE]);
     expect(s.tasks.summary(task.id).attention.some((r) => r.kind === "sail")).toBe(false);
   });
 
   it("is taken back when the user wants to look at the pull request again, not when an agent says so", async () => {
-    const { s, task, setPr, reviewed, pass, never, merged, why } = setup();
+    const { s, task, setPr, reviewed, pass, never, merged, why, waiting } = setup();
     setPr({ checks: "failing" });
     reviewed(SHA_A, { requests: [COPY] });
     never();
@@ -298,7 +308,7 @@ describe("the user's sign-off", () => {
     never();
     s.tasks.update(task.id, { autoMerge: null }, "user", { byUser: true });
     expect(s.tasks.summary(task.id).signOffs).toBeUndefined();
-    expect(s.tasks.detail(task.id).awaitsSignOff).toEqual([COPY]);
+    expect(waiting()).toEqual([COPY]);
     expect(s.tasks.detail(task.id).events.filter((e) => e.type === "sign_off_withdrawn")).toHaveLength(1);
     setPr();
     s.tasks.update(task.id, { autoMerge: true }, "agent");
@@ -313,5 +323,64 @@ describe("the user's sign-off", () => {
     reviewed(SHA_A, { requests: [COPY], old: true });
     never();
     expect(why()).toContain("is from before a sign-off could settle it");
+  });
+
+  it("holds for a request an older review rated below the threshold, until it is signed off", async () => {
+    const { s, task, setPr, reviewed, pass, merged, waiting, signOff, why, deps } = setup();
+    setPr();
+    reviewed(SHA_A, { requests: [COPY], belowThreshold: true });
+    s.tasks.update(task.id, { autoMerge: true }, "agent");
+    await pass();
+    expect(merged).toEqual([]);
+    expect(waiting()).toEqual([COPY]);
+    expect(why()).toBe("a reviewer asks for the user's sign-off: sign off the new wording");
+    await expect(mergeTaskPr(deps, task.id, {}, "agent")).rejects.toThrow("asks for the user's sign-off");
+    signOff([COPY]);
+    await pass();
+    expect(merged).toEqual([SHA_A]);
+  });
+
+  it("asks for what the review of the head asks when the branch goes back to an earlier commit", async () => {
+    const { s, task, setPr, reviewed, pass, merged, waiting, signOff, why } = setup();
+    setPr();
+    reviewed(SHA_A, { requests: [COPY] });
+    setPr({ headOid: SHA_B });
+    reviewed(SHA_B, { requests: [PRICE] });
+    s.tasks.update(task.id, { autoMerge: true }, "agent");
+    expect(waiting()).toEqual([PRICE]);
+    setPr({ headOid: SHA_A });
+    expect(waiting()).toEqual([COPY]);
+    expect(why()).toBe("a reviewer asks for the user's sign-off: sign off the new wording");
+    // Read against another branch, that review says nothing of this head: the newest one asks still.
+    setPr({ headOid: SHA_A, baseRef: "develop" });
+    expect(waiting()).toEqual([PRICE]);
+    setPr({ headOid: SHA_A });
+    signOff([COPY]);
+    expect(waiting()).toEqual([]);
+    await pass();
+    expect(merged).toEqual([SHA_A]);
+  });
+
+  it("covers the pull request it was given on, never another's request with the same title", () => {
+    const { s, task, linkId, snapshot, setPr, reviewed, never, waiting, signOff } = setup();
+    const other = s.links.add(task.id, { value: "https://github.com/acme/app/pull/8" }, "agent").id;
+    s.links.setSnapshot(other, snapshot());
+    setPr();
+    reviewed(SHA_A, { requests: [COPY] });
+    // The panel is open with the first one's request as the second one's review comes in.
+    reviewed(SHA_A, { requests: [COPY, PRICE] }, other);
+    signOff([COPY]);
+    expect(s.tasks.summary(task.id).signOffs).toMatchObject([{ linkId, request: COPY }]);
+    expect(s.tasks.detail(task.id).awaitsSignOff).toEqual([
+      { linkId: other, request: COPY },
+      { linkId: other, request: PRICE },
+    ]);
+    // Asked on the other one only.
+    expect(() => signOff([PRICE])).toThrow("nothing was signed off");
+    signOff([COPY], other);
+    expect(waiting()).toEqual([PRICE]);
+    // Never is for everything asked so far, on each of them.
+    never();
+    expect(waiting()).toEqual([]);
   });
 });

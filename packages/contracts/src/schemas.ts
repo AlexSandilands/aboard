@@ -25,7 +25,7 @@ import { ProjectChecklist } from "./projectChecks.ts";
 import { ProviderSettings } from "./providers/providers.ts";
 import { SetupGuide } from "./setupGuide.ts";
 import { TaskPrReviewers } from "./reviews/prReview.ts";
-import { SignOff } from "./reviews/signOff.ts";
+import { SignOff, SignOffRequest } from "./reviews/signOff.ts";
 import { PlanSkillRef, ReviewSkillRef, TaskReview, TaskReviewSummary } from "./reviews/reviews.ts";
 import { SavedViews } from "./savedViews.ts";
 import { TicketRef, TicketSystem, TicketSystems } from "./ticketSystems.ts";
@@ -916,10 +916,10 @@ export const TaskDetail = TaskSummary.extend({
    */
   notMerging: NotMerging.optional(),
   /**
-   * What PR reviewers asked the user to settle on its open pull requests and they haven't signed off, by title: nothing
+   * What PR reviewers asked the user to settle on its open pull requests and they haven't signed off, each with its pull request: nothing
    * merges it without them until they do. Absent when nothing waits.
    */
-  awaitsSignOff: z.array(z.string()).optional(),
+  awaitsSignOff: z.array(SignOffRequest).optional(),
 });
 export type TaskDetail = z.infer<typeof TaskDetail>;
 

@@ -2310,12 +2310,13 @@ const merging: Scenario = (s) => {
   const accounts = s.projects.create({ title: "Accounts", repository: acme("accounts") });
   intoMain(accounts.id, true);
   s.sail.setScope("project", accounts.id, "review_prs", { mode: "on" });
-  /** A task whose PR one reviewer read, asking the user to settle `asks` beside `major` findings of the agent's. */
-  const asked = (title: string, asks: string[], over: { major?: number; pr?: Partial<PrSnapshot> } = {}) => {
-    const id = withPr(title, { ...ready, ...over.pr }, [], accounts.id);
-    const link = s.tasks.detail(id).links.find((l) => l.kind === "pr")!;
+  /** One reviewer's review of a task's PR, asking the user to settle `asks` beside `major` findings of the agent's. */
+  const reviewAsks = (id: string, linkId: string, asks: string[], major = 0) => {
+    const link = s.tasks
+      .detail(id)
+      .links.filter((l) => l.kind === "pr")
+      .find((l) => l.id === linkId)!;
     const { headOid, baseRef } = link.snapshot as PrSnapshot;
-    const major = over.major ?? 0;
     const needsPerson = asks.map((ask) => `Needs a person: ${ask}`);
     const output: PrReviewRunOutput = {
       kind: "pr_review",
@@ -2347,6 +2348,23 @@ const merging: Scenario = (s) => {
       runner: "headless",
       needsAttention: true,
     });
+  };
+  /** A task whose PR was reviewed so; with `second`, it has another PR whose review asks that. */
+  const asked = (title: string, asks: string[], over: { major?: number; second?: string[] } = {}) => {
+    const id = withPr(title, ready, [], accounts.id);
+    const first = s.tasks.detail(id).links.find((l) => l.kind === "pr")!;
+    reviewAsks(id, first.id, asks, over.major);
+    if (over.second) {
+      prNumber += 1;
+      const link = s.links.add(id, { value: `https://${acme("accounts")}/pull/${prNumber}` }, AGENT);
+      const snapshot = {
+        ...(first.snapshot as PrSnapshot),
+        headRef: `feature/pr-${prNumber}`,
+        title: `${title}: help`,
+      };
+      s.links.setSnapshot(link.id, { ...snapshot, headOid: `head-${prNumber}` });
+      reviewAsks(id, link.id, over.second);
+    }
     return id;
   };
   // Set by an agent, which signs nothing off.
@@ -2362,6 +2380,9 @@ const merging: Scenario = (s) => {
     ),
   );
   asked("Ask for a phone number at sign-up", ["decide whether it is required"]);
+  asked("Rename the account page", ["sign off the wording"], {
+    second: ["sign off the wording", "decide which articles stay"],
+  });
   s.tasks.update(asked("Shorten the welcome email", ["sign off the new text"]), { autoMerge: true }, "user", {
     byUser: true,
   });

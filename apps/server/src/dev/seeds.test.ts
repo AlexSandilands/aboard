@@ -227,6 +227,7 @@ describe("seed scenarios", () => {
       "Cache the product images",
       "Look up a gift card's balance",
       "Remember the last used address",
+      "Rename the account page",
       "Retry failed card payments",
       "Sort orders by total",
     ]);

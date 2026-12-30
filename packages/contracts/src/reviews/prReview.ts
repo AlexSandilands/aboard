@@ -626,11 +626,26 @@ const combinedKey = (reviews: readonly PrReviewRunOutput[]): string =>
     .sort((a, b) => a.localeCompare(b))
     .join(",")}`;
 
+/** One reviewer's verdict on the PR at `headOid`, read against the branch it goes into now. `runs` are newest first. */
+const verdictAt = (
+  runs: readonly KeyedReviewRun[],
+  linkId: string,
+  slotId: string,
+  headOid: string,
+  base: ReviewedBase | undefined,
+): PrReviewRunOutput | undefined =>
+  runs
+    .filter((r) => atHeadKey(r.dedupeKey, linkId, slotId, headOid))
+    .map((r) => prReviewOutput(r))
+    .find((o): o is PrReviewRunOutput => o?.headOid === headOid && reviewHoldsFor(o, base));
+
 /**
  * The reviewers' verdicts on a PR at its head, and what they add up to: what Fix PRs, the merge gate and Merge into
  * epic act on. A reviewer is expected at the head while it has rounds left, when it already reviewed, is reviewing or
  * stopped at this head, or while its last verdict holds "Needs a person" points the user hasn't signed off. When none has rounds left, the first one is, and so is any whose last verdict left points open: their
- * verdicts carry over base merges, and anything else asks the user, so nothing goes through unreviewed.
+ * verdicts carry over base merges, and anything else asks the user, so nothing goes through unreviewed. One that was
+ * here only for such a request leaves with its sign-off, also if it stopped at this head by then, when another reviewer
+ * covers the head.
  */
 export function prReviewsAtHead(
   runs: ReadonlyArray<KeyedReviewRun & Pick<SailRun, "model" | "error" | "summary">>,
@@ -648,12 +663,9 @@ export function prReviewsAtHead(
   );
   const states = slots.map((slot) => {
     const rounds = reviewerRounds(runs, linkId, slot, headOid);
-    const atHead = ofLink.filter((r) => atHeadKey(r.dedupeKey, linkId, slot.id, headOid));
-    const given = atHead
-      .map((r) => prReviewOutput(r))
-      .find((o): o is PrReviewRunOutput => o?.headOid === headOid && reviewHoldsFor(o, base));
+    const given = verdictAt(ofLink, linkId, slot.id, headOid, base);
     const review = given ? withSignOffs(given, signedOff) : null;
-    const newest = atHead[0];
+    const newest = ofLink.find((r) => atHeadKey(r.dedupeKey, linkId, slot.id, headOid));
     // A review still queued or running (here, or at an older head the PR has since left) has counted its round
     // already, so it keeps the reviewer expected until it finishes.
     const inFlight =
@@ -664,10 +676,11 @@ export function prReviewsAtHead(
       );
     const newestReview = latestPrReview(ofLink, linkId, slot.id);
     const latest = newestReview && withSignOffs(newestReview, signedOff);
-    const stopped =
-      !review &&
-      newest !== undefined &&
-      (newest.status === "failed" || (newest.status === "skipped" && newest.output?.[REVIEW_ROUNDS_USED_UP] === true));
+    const failed = !review && newest?.status === "failed";
+    const outOfRounds = !review && newest?.status === "skipped" && newest.output?.[REVIEW_ROUNDS_USED_UP] === true;
+    const stopped = failed || outOfRounds;
+    // By title, as one from before `requests` keeps its requests in the verdict when it can't be settled (withSignOffs).
+    const forPerson = notSignedOff(latest?.needsPerson ?? [], signedOff).length > 0;
     return {
       slot,
       state: review ? "done" : stopped ? "stopped" : "pending",
@@ -675,22 +688,32 @@ export function prReviewsAtHead(
       rounds,
       stop: stopped
         ? {
-            failed: newest.status === "failed",
+            failed,
             reviewer: newest.model ?? (newest.status === "skipped" ? (latest?.reviewer ?? null) : null),
             reason: stopReason(newest.status === "failed" ? newest.error : newest.summary),
           }
         : null,
-      atHead: review !== null || stopped || inFlight,
+      atHead: review !== null || failed || inFlight,
+      outOfRounds,
       roundsLeft: rounds.used < rounds.maxRounds,
       openBefore: (latest?.actionable ?? 0) > 0,
       // Points only the user can settle hold the PR whoever else still has rounds: the reviewer that raised them stays
       // expected, so a base merge carries them and a change asks the user, as with one reviewer.
-      forPerson: (latest?.needsPerson?.length ?? 0) > 0,
+      forPerson,
+      signedOff: !forPerson && (newestReview?.needsPerson?.length ?? 0) > 0,
     } as const;
   });
   const anyLeft = states.some((s) => s.roundsLeft);
+  const reviewed = states.some((s) => s.review !== null);
+  const expected = (s: (typeof states)[number], i: number): boolean => {
+    if (s.atHead || s.roundsLeft || s.forPerson) return true;
+    // Only its request kept it here, and that is settled: whether it stopped at this head before the sign-off or never
+    // ran makes no difference. With points of its own open, only a reviewer that can still review takes over from it.
+    if (s.signedOff && (anyLeft || (reviewed && !s.openBefore))) return false;
+    return s.outOfRounds || (!anyLeft && (i === 0 || s.openBefore));
+  };
   const reviewers: ReviewerAtHead[] = states
-    .filter((s, i) => s.atHead || s.roundsLeft || s.forPerson || (!anyLeft && (i === 0 || s.openBefore)))
+    .filter(expected)
     .map(({ slot, state, review, rounds, stop }) => ({ slot, state, review, rounds, stop }));
   const pending = reviewers.filter((r) => r.state === "pending");
   const stopped = reviewers.filter((r) => r.state === "stopped");
@@ -730,17 +753,23 @@ export function prReviewsAtHead(
 }
 
 /**
- * The requests on one pull request that wait for the user's sign-off: those of each reviewer's newest finished review,
- * at whatever head, as one that has yet to look at the newest commit asks still.
+ * The requests on one pull request that wait for the user's sign-off: those of each reviewer's verdict at the head, the
+ * one `prReviewsAtHead` acts on (a branch can go back to a commit reviewed earlier), or of its newest finished review
+ * while it has yet to look at the head, as it asks still.
  */
 export const requestsWaiting = (
-  runs: readonly ReviewRun[],
+  runs: readonly KeyedReviewRun[],
   linkId: string,
+  headOid: string | null | undefined,
   slots: ReadonlyArray<Pick<ResolvedReviewer, "id">>,
+  base: ReviewedBase | undefined,
   signedOff: ReadonlySet<string>,
 ): string[] =>
   notSignedOff(
-    slots.flatMap((slot) => latestPrReview(runs, linkId, slot.id)?.needsPerson ?? []),
+    slots.flatMap((slot) => {
+      const atHead = headOid ? verdictAt(runs, linkId, slot.id, headOid, base) : undefined;
+      return (atHead ?? latestPrReview(runs, linkId, slot.id))?.needsPerson ?? [];
+    }),
     signedOff,
   );
 

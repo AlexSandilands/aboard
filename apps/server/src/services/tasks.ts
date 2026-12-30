@@ -39,6 +39,7 @@ import {
   signedOffOn,
   type SailRun,
   type SignOff,
+  type SignOffRequest,
 } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
 import { nowIso } from "../db/database.ts";
@@ -202,7 +203,7 @@ export function createTasksService(
     /** Why Merge ready PRs isn't merging the task, for its detail; optional as `usage` is. */
     whyNotMerging?: (task: TaskSummary) => NotMerging | null;
     /** What reviewers ask the user to settle on its open pull requests (sail/signOffs.ts). */
-    awaitsSignOff?: (task: TaskSummary) => string[];
+    awaitsSignOff?: (task: TaskSummary) => SignOffRequest[];
     /** To mark read what told the user of a request they have signed off since. */
     notifications?: Pick<NotificationsService, "resolve">;
     /** Tokens of the task's sessions for its detail; optional so tests that build tasks alone needn't. */
@@ -562,12 +563,21 @@ export function createTasksService(
     });
   };
 
+  /** Whether `asks` has this request, on the same pull request. */
+  const hasRequest = (asks: readonly SignOffRequest[], { linkId, request }: SignOffRequest): boolean =>
+    asks.some((a) => a.linkId === linkId && signOffKey(a.request) === signOffKey(request));
+
   /** The task's sign-offs with those the user gives now, inside their write: of the requests in `only`, or of all made. */
-  const signedOffBy = (task: TaskRecord, only: ReadonlySet<string> | null, actor: string, fx: Effects): SignOff[] => {
+  const signedOffBy = (
+    task: TaskRecord,
+    only: readonly SignOffRequest[] | null,
+    actor: string,
+    fx: Effects,
+  ): SignOff[] => {
     const at = nowIso();
     const given = askedOn(task.id).flatMap(({ linkId, requests }) =>
       notSignedOff(requests, signedOffOn(task.signOffs, linkId))
-        .filter((request) => only === null || only.has(signOffKey(request)))
+        .filter((request) => only === null || hasRequest(only, { linkId, request }))
         .map((request) => ({ linkId, request, by: actor, at })),
     );
     if (given.length) fx.log(task.id, actor, "signed_off", { requests: given.map((s) => s.request) });
@@ -1099,15 +1109,16 @@ export function createTasksService(
     signOff(id, requests, actor) {
       core.write((fx) => {
         const current = record(id);
-        const wanted = new Set(requests.map(signOffKey));
-        const made = new Set(askedOn(id).flatMap((asked) => asked.requests.map(signOffKey)));
-        if (![...wanted].every((key) => made.has(key))) {
+        const made = askedOn(id).flatMap(({ linkId, requests: asked }) =>
+          asked.map((request) => ({ linkId, request })),
+        );
+        if (!requests.every((wanted) => hasRequest(made, wanted))) {
           throw new AppError(
             "CONFLICT",
             `The reviews of ${taskLabel(current)}'s pull request changed, so nothing was signed off. Look at what they ask now.`,
           );
         }
-        const signOffs = signedOffBy(current, wanted, actor, fx);
+        const signOffs = signedOffBy(current, requests, actor, fx);
         // Said again (a second tab, a double click): it stays as first recorded.
         if (signOffs.length === current.signOffs.length) return;
         repos.tasks.update({ ...current, signOffs, updatedAt: nowIso() });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { TaskLink } from "../schemas.ts";
 import type { PrReviewRunOutput } from "./prReview.ts";
 
 // The user's sign-off on what PR reviewers asked a person to settle ("Needs a person: …",
@@ -16,8 +17,12 @@ export const SignOff = z.object({
 });
 export type SignOff = z.infer<typeof SignOff>;
 
-/** The titles somebody at the board was shown, and signs off. */
-export const SignOffInput = z.object({ requests: z.array(z.string().min(1)).min(1).max(100) });
+/** One request a reviewer makes of the user, on the pull request it is about: another's may have the same title. */
+export const SignOffRequest = SignOff.pick({ linkId: true }).extend({ request: z.string().min(1) });
+export type SignOffRequest = z.infer<typeof SignOffRequest>;
+
+/** The requests somebody at the board was shown, and signs off. */
+export const SignOffInput = z.object({ requests: z.array(SignOffRequest).min(1).max(100) });
 export type SignOffInput = z.infer<typeof SignOffInput>;
 
 /**
@@ -43,6 +48,26 @@ export function notSignedOff(titles: readonly string[], signedOff: ReadonlySet<s
     if (!signedOff.has(key) && !left.has(key)) left.set(key, title);
   }
   return [...left.values()];
+}
+
+/** The requests of one pull request, as a reader is shown them. */
+export interface SignOffAsk {
+  linkId: string;
+  /** Which pull request it is ("#7"), when the task has others it could be; null when it has one. */
+  pr: string | null;
+  requests: string[];
+}
+
+/** What waits for the user's sign-off, by pull request in the order of the task's links. */
+export function signOffAsksByPr(waiting: readonly SignOffRequest[], links: readonly TaskLink[]): SignOffAsk[] {
+  const prs = links.flatMap((link) => (link.kind === "pr" ? [link] : []));
+  const oneRepository = new Set(prs.map((link) => link.ref?.repo)).size === 1;
+  return prs.flatMap(({ id, ref, url }): SignOffAsk[] => {
+    const requests = waiting.filter((w) => w.linkId === id).map((w) => w.request);
+    if (requests.length === 0) return [];
+    const pr = ref ? `${oneRepository ? "" : ref.repo}#${ref.number}` : url;
+    return [{ linkId: id, pr: prs.length > 1 ? pr : null, requests }];
+  });
 }
 
 /** How many of a review's `actionable` points are requests, which are the user's to settle and never Fix PRs' to fix. */

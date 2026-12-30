@@ -245,7 +245,9 @@ describe("the tools the connector is offered", () => {
     };
     const signedOff = (h: Harness, id: string) => (h.services.tasks.summary(id).signOffs ?? []).map((s) => s.request);
     const path = (id: string) => `/api/tasks/${id}/sign-off`;
-    const post = { method: "POST", body: JSON.stringify({ requests: [ASK] }) };
+    const askOn = (h: Harness, id: string, request = ASK) => ({
+      requests: [{ linkId: h.services.tasks.summary(id).links.find((l) => l.kind === "pr")!.id, request }],
+    });
     const headers = { host: "127.0.0.1:4317", "content-type": "application/json" };
 
     it("is refused to an agent: its Never signs nothing off, and the board's button is not its to press", async () => {
@@ -255,6 +257,7 @@ describe("the tools the connector is offered", () => {
       expect((await agent.call("update_task", { task: task.id, checkWithUser: "never" })).isError).toBe(false);
       expect(h.services.tasks.summary(task.id).autoMerge).toBe(true);
       expect(signedOff(h, task.id)).toEqual([]);
+      const post = { method: "POST", body: JSON.stringify(askOn(h, task.id)) };
       expect((await h.request(path(task.id), { ...post, headers })).status).toBe(403);
       // Nor the app's credential on that route: it passes the user's word on with update_task.
       const { access_token: key } = await connectApp(h);
@@ -282,9 +285,12 @@ describe("the tools the connector is offered", () => {
       const h = cortex();
       const task = asked(h);
       const browser = await signInBrowser(h);
-      const unasked = await browser.request(path(task.id), { method: "POST", json: { requests: ["Something else"] } });
+      const unasked = await browser.request(path(task.id), {
+        method: "POST",
+        json: askOn(h, task.id, "Something else"),
+      });
       expect(unasked.status).toBe(409);
-      const res = await browser.request(path(task.id), { method: "POST", json: { requests: [ASK] } });
+      const res = await browser.request(path(task.id), { method: "POST", json: askOn(h, task.id) });
       expect(res.status).toBe(200);
       expect(signedOff(h, task.id)).toEqual([ASK]);
 

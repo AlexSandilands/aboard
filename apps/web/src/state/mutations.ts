@@ -31,6 +31,7 @@ import type {
   TaskReview,
   SetDeliveryInput,
   SetRunOnInput,
+  SignOffRequest,
   StartSessionInput,
   StartSessionResult,
   StartT3ThreadInput,
@@ -203,7 +204,7 @@ export const useDismissAttention = (opts?: MutationOpts) =>
 /** Signs off what PR reviewers asked the user to settle: the requests as shown, never one that came in since. */
 export const useSignOff = (taskId: string, opts?: MutationOpts) =>
   useApiMutation(
-    (requests: string[]) => api<TaskDetail>(`/api/tasks/${enc(taskId)}/sign-off`, { body: { requests } }),
+    (requests: SignOffRequest[]) => api<TaskDetail>(`/api/tasks/${enc(taskId)}/sign-off`, { body: { requests } }),
     opts,
   );
 /** Shows a dismissed flag again, or with no key every dismissed flag of the task. */
