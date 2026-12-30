@@ -214,7 +214,7 @@ flag tasks but never change Sail's own settings.
 **Check with me** says when a task's agent stops for you:
 
 - **Never**: Sail merges its pull request once it's reviewed and the checks pass, where you switched on
-  [Merge ready PRs](sail.md#merge-ready-prs).
+  [Merge ready PRs](sail.md#merge-ready-prs). It also [signs off](sail.md#signing-off-what-a-reviewer-asks) what reviewers have asked you to settle so far.
 - **Before it merges**, unless you choose something else: you look at the pull request and merge it.
 - **Mockup first**: you pick a version of a mockup before it's built, and look again before it merges.
 

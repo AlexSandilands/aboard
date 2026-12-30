@@ -347,6 +347,24 @@ describe("merge into epic branch", () => {
     expect(merges).toHaveLength(1);
   });
 
+  it("waits for the user's sign-off where a reviewer asked for it, and merges once they give it", async () => {
+    const { s, task, setPr, toReview, pass, turnOn, merges, reviewed } = setup();
+    turnOn();
+    turnOn(SAIL_REVIEW_PRS);
+    setPr();
+    toReview();
+    const ask = "Needs a person: decide the price";
+    const counts = { blocking: 1, major: 0, minor: 0, nit: 0 };
+    reviewed({ actionable: 1, counts, handoff: "needs_person", needsPerson: [ask], requests: 1 });
+    await pass();
+    expect(merges).toHaveLength(0);
+    const waiting = s.tasks.detail(task.id).awaitsSignOff!;
+    expect(waiting.map((w) => w.request)).toEqual([ask]);
+    s.tasks.signOff(task.id, waiting, "user");
+    await pass();
+    expect(merges).toHaveLength(1);
+  });
+
   it("with Review PRs in Preview, still waits for a real review rather than merging unreviewed", async () => {
     const { s, project, setPr, toReview, pass, turnOn, merges, reviewed } = setup();
     turnOn();

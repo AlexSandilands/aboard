@@ -972,7 +972,7 @@ describe("review PRs: the agent", () => {
     expect(prompt).toContain("The plan shows the author's progress, not acceptance criteria");
     expect(prompt).toContain("an unticked one isn't met unless the change plainly meets it");
     expect(prompt).toContain("Only the user settles it");
-    expect(prompt).toContain("again until the task above says it is settled");
+    expect(prompt).toContain("or the task above says it is settled");
     expect(prompt).toContain("you can't call get_task");
     // The spec comes before the skill, which tells it to read the task first.
     expect(prompt.indexOf("## The task")).toBeLessThan(prompt.indexOf("## How to review"));
@@ -1403,6 +1403,42 @@ describe("review PRs: verdict, threshold and hand-off", () => {
     expect(run!.summary).toContain("sign off the plan");
   });
 
+  it("counts a request as blocking whatever the reviewer rated it, so a sign-off can't stand in for a finding", async () => {
+    const { setPr, pass, turnOn, setIssues, runs, posts } = setup();
+    setIssues([issue("major"), issue("minor", { title: "Needs a person: sign off the plan", file: undefined })]);
+    turnOn();
+    setPr();
+    await pass();
+    const output = prReviewOutput(runs()[0]!)!;
+    expect(output).toMatchObject({ actionable: 2, requests: 1, counts: { blocking: 1, major: 1, minor: 0 } });
+    expect(posts[0]!.input.body).toContain("**blocking**: Needs a person: sign off the plan");
+  });
+
+  it("tells the next review what the user signed off, and asks them nothing it covers", async () => {
+    const { s, task, setPr, pass, turnOn, setIssues, runs, requests } = setup();
+    const ask = "Needs a person: sign off the plan";
+    setIssues([issue("major"), issue("blocking", { title: ask, file: undefined, line: undefined })]);
+    turnOn();
+    setPr();
+    await pass();
+    expect(requests[0]!.prompt).not.toContain("## Signed off by the user");
+    // Said before anything is signed off too: the user may do it while a review runs.
+    expect(requests[0]!.prompt).toContain("keep a title only for exactly the same questions");
+    s.tasks.update(task.id, { autoMerge: true }, "user", { byUser: true });
+    // The reviewer raises it again all the same, beside nothing else.
+    setIssues([issue("blocking", { title: ask, file: undefined, line: undefined })]);
+    setPr({ headOid: SHA_B });
+    await pass();
+    expect(requests[1]!.prompt).toContain(`## Signed off by the user`);
+    expect(requests[1]!.prompt).toContain(`- ${ask}`);
+    const last = runs().find((r) => r.dedupeKey.endsWith(SHA_B))!;
+    expect(last).toMatchObject({ status: "succeeded", needsAttention: false });
+    expect(last.summary).toContain("nothing at or above");
+    expect(last.summary).not.toContain("waiting on your decision");
+    // Its verdict stays as it was given: what is signed off is read with it.
+    expect(prReviewOutput(last)).toMatchObject({ handoff: "needs_person", needsPerson: [ask] });
+  });
+
   it("gives up on the last round with issues still open: Needs attention and a notification", async () => {
     const { s, task, setPr, pass, turnOn, setIssues, runs, prSettings } = setup();
     prSettings({ rounds: 2 });
@@ -1622,7 +1658,9 @@ describe("review PRs: what each round is for", () => {
       expect(prompt).toContain("read the whole diff instead");
       expect(prompt).toContain("already there at your last round is FYI**, unless it is serious");
       expect(prompt).toContain("don't ask for another guard");
-      expect(prompt).toContain("raise it every round until the task does");
+      expect(prompt).toContain(
+        "raise it every round, under the same title, until the user signs it off or the task settles it",
+      );
       expect(prompt.includes("this is the last round")).toBe(n === 3);
     }
   });
@@ -2167,6 +2205,11 @@ describe("review PRs: several reviewers", () => {
     const link = summary.links.find(isPrLink)!;
     return notMergeable(s, summary, link, "main", runs, { now: Date.now() + 3_600_000, headSince: 0 });
   };
+  /** The user signs off a request on the task's PR, given without its marker. */
+  const signOff = ({ s, task }: ReturnType<typeof setup>, what: string) => {
+    const linkId = s.tasks.summary(task.id).links.find(isPrLink)!.id;
+    s.tasks.signOff(task.id, [{ linkId, request: `Needs a person: ${what}` }], "user");
+  };
   const isCodex = (request: RunnerRequest) =>
     (request.options.modelChoice as { provider?: string } | undefined)?.provider === "codex";
 
@@ -2225,6 +2268,140 @@ describe("review PRs: several reviewers", () => {
     // Nothing more at this head.
     await pass();
     expect(requests).toHaveLength(2);
+  });
+
+  it("takes the hand-off's flag off once the user signs off what either reviewer asked", async () => {
+    const env = setup();
+    const { s, task, setPr, pass, turnOn, answerWith, engineSettings } = env;
+    engineSettings({ maxConcurrent: 4 });
+    turnOn(twoReviewers());
+    const ask = (what: string) =>
+      issue("blocking", { title: `Needs a person: ${what}`, file: undefined, line: undefined });
+    answerWith((request) => ({ summary: "ok", issues: [ask(isCodex(request) ? "sign off B" : "sign off A")] }));
+    setPr({ baseRef: "main" });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    await pass();
+    await pass();
+    const flagged = () => s.tasks.summary(task.id).attention.some((r) => r.kind === "sail");
+    expect(flagged()).toBe(true);
+    expect(gateOn(env)).toBe("a reviewer asks for the user's sign-off: sign off A; sign off B");
+    signOff(env, "sign off A");
+    expect(flagged()).toBe(true);
+    expect(gateOn(env)).toBe("a reviewer asks for the user's sign-off: sign off B");
+    signOff(env, "sign off B");
+    expect(flagged()).toBe(false);
+    expect(gateOn(env)).toBeNull();
+  });
+
+  it("holds for one reviewer's finding when the other's request is signed off", async () => {
+    const env = setup();
+    const { s, task, setPr, pass, turnOn, answerWith, engineSettings } = env;
+    engineSettings({ maxConcurrent: 4 });
+    turnOn(twoReviewers());
+    const ask = issue("blocking", { title: "Needs a person: sign off A", file: undefined, line: undefined });
+    answerWith((request) => ({ summary: "ok", issues: [isCodex(request) ? issue("major") : ask] }));
+    setPr({ baseRef: "main" });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    await pass();
+    await pass();
+    s.tasks.update(task.id, { autoMerge: true }, "user", { byUser: true });
+    expect(gateOn(env)).toBe("Review PRs found 1 point(s) at or above major");
+  });
+
+  it("waits for a reviewer with no round left while its request stands, and for the other alone once it is signed off", async () => {
+    const env = setup();
+    const { s, task, setPr, pass, turnOn, answerWith, engineSettings } = env;
+    engineSettings({ maxConcurrent: 4 });
+    turnOn(twoReviewers(1));
+    const ask = issue("blocking", { title: "Needs a person: sign off A", file: undefined, line: undefined });
+    answerWith((request) => ({ summary: "ok", issues: isCodex(request) ? [ask] : [] }));
+    setPr({ baseRef: "main" });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    await pass();
+    await pass();
+    setPr({ baseRef: "main", headOid: SHA_B });
+    const expected = () => {
+      const summary = s.tasks.summary(task.id);
+      return taskPrReviewsAtHead(s, summary, s.sail.runsForTask(task.id), summary.links.find(isPrLink)!).reviewers.map(
+        (r) => r.slot.id,
+      );
+    };
+    expect(expected()).toEqual(["claude", "codex"]);
+    signOff(env, "sign off A");
+    expect(expected()).toEqual(["claude"]);
+    // The new head still isn't let through unreviewed.
+    expect(gateOn(env)).toContain("hasn't reviewed PR #7 at its head yet");
+    await pass();
+    expect(gateOn(env)).toBeNull();
+  });
+
+  it.each([
+    ["the last listed", ["claude", "codex"], null],
+    ["the first listed, and the other passes on its last round", ["codex", "claude"], 2],
+  ])(
+    "lets a reviewer that stopped at the head for its request go once that is signed off: %s",
+    async (_name, order, otherRounds) => {
+      const env = setup();
+      const { s, task, setPr, pass, turnOn, answerWith, engineSettings } = env;
+      engineSettings({ maxConcurrent: 4 });
+      const { reviewers } = twoReviewers(1);
+      const slots = order.map((id) => reviewers.find((r) => r.id === id)!);
+      turnOn({
+        reviewers: slots.map((r) => (r.id === "claude" ? { ...r, rounds: otherRounds } : r)),
+        reviewerCount: 2,
+      });
+      const ask = issue("blocking", { title: "Needs a person: sign off A", file: undefined, line: undefined });
+      answerWith((request) => ({ summary: "ok", issues: isCodex(request) ? [ask] : [] }));
+      setPr({ baseRef: "main" });
+      s.tasks.move(task.id, { status: "review" }, "agent");
+      await pass();
+      await pass();
+      // The last change is pushed before the sign-off, so the reviewer with no round left stops at it.
+      setPr({ baseRef: "main", headOid: SHA_B });
+      await pass();
+      await pass();
+      expect(gateOn(env)).toBe("Review PRs' Codex · gpt-5.5 stopped at PR #7's head: retry its run");
+      signOff(env, "sign off A");
+      expect(gateOn(env)).toBeNull();
+    },
+  );
+
+  it("keeps a reviewer that failed at the head after its request is signed off", async () => {
+    const env = setup();
+    const { s, task, setPr, pass, turnOn, answerWith, engineSettings } = env;
+    engineSettings({ maxConcurrent: 4 });
+    turnOn(twoReviewers(2));
+    const ask = issue("blocking", { title: "Needs a person: sign off A", file: undefined, line: undefined });
+    let fails = false;
+    answerWith((request) => {
+      if (isCodex(request) && fails) throw new Error("Authentication required");
+      return { summary: "ok", issues: isCodex(request) ? [ask] : [] };
+    });
+    setPr({ baseRef: "main" });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    await pass();
+    await pass();
+    fails = true;
+    setPr({ baseRef: "main", headOid: SHA_B });
+    await pass();
+    await pass();
+    signOff(env, "sign off A");
+    expect(gateOn(env)).toBe("Review PRs' Codex · gpt-5.5 stopped at PR #7's head: retry its run");
+  });
+
+  it("still asks the user when the reviewer that stopped was the only one, its request signed off", async () => {
+    const env = setup();
+    const { s, task, setPr, pass, turnOn, answerWith } = env;
+    turnOn({ reviewers: [twoReviewers(1).reviewers[1]!], reviewerCount: 1 });
+    const ask = issue("blocking", { title: "Needs a person: sign off A", file: undefined, line: undefined });
+    answerWith(() => ({ summary: "ok", issues: [ask] }));
+    setPr({ baseRef: "main" });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    await pass();
+    setPr({ baseRef: "main", headOid: SHA_B });
+    await pass();
+    signOff(env, "sign off A");
+    expect(gateOn(env)).toContain("hasn't reviewed PR #7 at its head yet");
   });
 
   it("drops a reviewer with its own one round after its first review, while the other carries on", async () => {

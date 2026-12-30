@@ -3,6 +3,7 @@ import {
   prReviewsAtHead,
   resolvePrReviewers,
   reviewerLabel,
+  signedOffOn,
   type SailRun,
   type PrReviewsAtHead,
   type ResolvedReviewer,
@@ -45,7 +46,7 @@ export const reviewedBase = (task: TargetFields, link: PrTaskLink): ReviewedBase
 /** The task's reviewers' verdicts on one PR link at its head, into its base. `runs` are the task's, newest first. */
 export function taskPrReviewsAtHead(
   services: Services,
-  task: Pick<TaskSummary, "projectId" | "parent" | "prReviewers"> & TargetFields,
+  task: Pick<TaskSummary, "projectId" | "parent" | "prReviewers" | "signOffs"> & TargetFields,
   runs: readonly SailRun[],
   link: PrTaskLink,
 ): PrReviewsAtHead {
@@ -55,6 +56,7 @@ export function taskPrReviewsAtHead(
     link.snapshot?.headOid,
     taskPrReviewers(services, task),
     reviewedBase(task, link),
+    signedOffOn(task.signOffs, link.id),
   );
 }
 

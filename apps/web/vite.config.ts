@@ -97,6 +97,7 @@ const IDLE_CHUNKS = [
   "components/stats/StatsPage.tsx",
   "components/social/SocialFeedPage.tsx",
   "components/sail/RunHistory.tsx",
+  "components/sail/StartTasksDialog.tsx",
   "components/editor/richEditor.module.ts",
 ];
 

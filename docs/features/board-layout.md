@@ -1149,7 +1149,9 @@ then opens all the same and says so, with Try again and its close button, as the
 also opens, with a spinner, when a load takes over a second. Don't use the router's `lazyRouteComponent` for these: it
 reloads the page when a script is missing, which drops text not yet saved.
 
-The desktop app's release notes dialog loads when it first opens (`ReleaseNotesHost`), which a browser never does.
+Two dialogs load when they first open, through `LazyDialog` (`components/layout/`), which says so in their place when the
+script can't be loaded: **Start these tasks?**, which is in `IDLE_CHUNKS`, and the desktop app's release notes, which a
+browser never opens.
 
 The build fails when the first download (its script, what that imports, and the styles) passes `FIRST_DOWNLOAD_KB`.
 

@@ -541,7 +541,13 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
       // Nor were there target branches or Mockup first then.
       projects: dump.projects.map(({ target_branch: _tb, ...project }) => project),
       tasks: dump.tasks.map((bundle) => {
-        const { target_branch: _tb, integration_branch_adopted: _ia, mockup_first: _mo, ...task } = bundle.task;
+        const {
+          target_branch: _tb,
+          integration_branch_adopted: _ia,
+          mockup_first: _mo,
+          sign_offs_json: _so,
+          ...task
+        } = bundle.task;
         return { ...bundle, task, task_reviews: roundsBeforeTargets(bundle) };
       }),
       settings,
@@ -646,6 +652,7 @@ describe("restore", { timeout: DISK_TEST_TIMEOUT }, () => {
           due_date: _dd,
           auto_merge: _am,
           mockup_first: _mo,
+          sign_offs_json: _so,
           review_model_json: _rm,
           pr_reviewers_json: _prv,
           operation_models_json: _om,
