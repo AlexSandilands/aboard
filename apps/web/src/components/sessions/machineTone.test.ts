@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { SUGGESTED_HUES } from "~/components/labels/labels.logic";
 import { mixThemeRgbColors, parseThemeRgbColor, themeContrastRatio, themeOklchToRgb } from "~/theme/color";
-import { BOARD_THEMES, getThemeColorsForAppearance, type ThemeAppearance } from "~/theme/palettes";
+import { BOARD_THEMES } from "~/theme/builtInThemes";
+import { getThemeColorsForAppearance, type ThemeAppearance } from "~/theme/palettes";
 import { MACHINE_TONE, machineColorOf, machineTone } from "./machineTone";
 
 /** The colour a class takes for `hue`, with its opacity: `text-[oklch(0.46_0.16_var(--machine-hue)/0.7)]`. */

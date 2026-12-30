@@ -211,7 +211,7 @@ export function Legend({
                 aria-pressed={on}
                 className={cn(
                   "flex items-center gap-1.5 rounded-md border border-transparent px-2 py-0.5 outline-none hover:border-border hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring",
-                  on ? "text-foreground" : "text-muted-foreground/70",
+                  on ? "text-foreground" : "text-faint-70",
                 )}
                 onAnimationEnd={(event) => event.currentTarget.classList.remove("legend-refused")}
                 onClick={(event) => {

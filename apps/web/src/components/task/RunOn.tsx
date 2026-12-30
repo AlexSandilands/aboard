@@ -868,7 +868,7 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
   const number = taskLabel(task);
   const loaded = useFleetLoaded();
   if (placement.state === "here" || placement.state === "any") {
-    return <span className="shrink-0 font-mono tabular-nums text-muted-foreground/70">{number}</span>;
+    return <span className="shrink-0 font-mono tabular-nums text-faint-70">{number}</span>;
   }
   const { letter, rest } = machineNumberParts(task, placement);
   const color = placement.state === "ran" ? placement.color : placement.machine?.color;
@@ -880,7 +880,7 @@ export function MachineNumber({ task, placement }: { task: RunOnTask; placement:
         style={tone.style}
         title={placementTitle(placement) ?? undefined}
         data-machine-number="ran"
-        className="inline-flex shrink-0 items-center gap-0.5 font-mono text-xs tabular-nums text-muted-foreground/70"
+        className="inline-flex shrink-0 items-center gap-0.5 font-mono text-xs tabular-nums text-faint-70"
       >
         <b className={cn("font-bold", tone.ran)}>{letter}</b>
         {rest}

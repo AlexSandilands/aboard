@@ -150,6 +150,7 @@
   --color-diff-addition-foreground: var(--diff-addition-foreground);
   --color-diff-deletion-foreground: var(--diff-deletion-foreground);
   --color-info-foreground: var(--info-foreground);
+  --color-important-foreground: var(--important-foreground);
   --color-info: var(--info);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-ring: var(--ring);
@@ -177,6 +178,8 @@
   --color-background: var(--background);
   --color-surface-raised: var(--surface-raised);
   --color-sidebar: var(--sidebar);
+  --color-lane: var(--lane);
+  --color-lane-band: var(--lane-band);
   --color-sidebar-foreground: var(--contrast-sidebar-foreground);
   --color-sidebar-muted-foreground: var(--contrast-sidebar-muted-foreground);
   --color-sidebar-control-surface: var(--sidebar-control-surface);
@@ -1002,6 +1005,36 @@ html:active-view-transition-type(sidebar-rail):active-view-transition-type(sideb
   background-size: var(--surface-grain-size);
 }
 
+/* Text and cards in N% of their colour, in dark. Light keeps --faint-floor of it, the whole colour: at 40 to 80% quiet
+   text falls under 4.5:1 there, and a see-through card fades into the page behind it. */
+@utility text-faint-* {
+  color: color-mix(
+    in oklab,
+    var(--contrast-muted-foreground) max(--value(integer) * 1%, var(--faint-floor)),
+    transparent
+  );
+}
+
+@utility text-sidebar-faint-* {
+  color: color-mix(
+    in oklab,
+    var(--contrast-sidebar-muted-foreground) max(--value(integer) * 1%, var(--faint-floor)),
+    transparent
+  );
+}
+
+@utility text-label-faint-* {
+  color: color-mix(
+    in oklab,
+    var(--contrast-secondary-label) max(--value(integer) * 1%, var(--faint-floor)),
+    transparent
+  );
+}
+
+@utility bg-card-faint-* {
+  background-color: color-mix(in oklab, var(--card) max(--value(integer) * 1%, var(--faint-floor)), transparent);
+}
+
 /* Suppress all transitions during theme changes */
 .no-transitions,
 .no-transitions *,
@@ -1014,64 +1047,71 @@ html:active-view-transition-type(sidebar-rail):active-view-transition-type(sideb
 :root {
   color-scheme: light;
   --radius: 0.625rem;
-  --background: var(--color-zinc-25);
+  /* Light: the T3 Code theme by the rules for light themes (theme/lightRules.ts), which a test checks. The status
+     colours no theme sets (success, info, important) serve every light theme. */
+  --background: oklch(0.955 0.009 264.105);
   --app-chrome-background: var(--background);
-  --surface-raised: color-mix(in srgb, var(--card) 20%, transparent);
-  --foreground: var(--color-zinc-800);
-  --card: var(--color-white);
-  --card-foreground: var(--color-zinc-800);
-  --popover: var(--color-white);
-  --popover-foreground: var(--color-zinc-800);
+  --surface-raised: oklch(0.935 0.013 264.105);
+  --foreground: oklch(0.24 0.035 264.105);
+  --card: oklch(0.992 0.003 264.105);
+  --card-foreground: oklch(0.24 0.035 264.105);
+  --popover: oklch(0.992 0.003 264.105);
+  --popover-foreground: oklch(0.24 0.035 264.105);
   /* The fire of a card's lit Sail icon; a theme sets its own (theme/sailFire.ts). */
   --sail-fire: var(--color-orange-500);
-  --primary: oklch(0.488 0.217 264);
+  --primary: oklch(0.487701 0.217531 264.105);
   --primary-foreground: var(--color-white);
-  --secondary: var(--color-zinc-50);
-  --secondary-foreground: var(--color-zinc-800);
-  --muted: var(--color-zinc-50);
-  --muted-foreground: var(--color-zinc-500);
+  --secondary: oklch(0.942 0.011 264.105);
+  --secondary-foreground: oklch(0.24 0.035 264.105);
+  --muted: oklch(0.942 0.011 264.105);
+  --muted-foreground: oklch(0.481516 0.03 264.105);
   --placeholder: var(--muted-foreground);
   --secondary-label: var(--muted-foreground);
-  --icon-muted: var(--muted-foreground);
-  --accent: var(--color-zinc-100);
-  --accent-foreground: var(--color-zinc-900);
-  --error: var(--color-red-500);
-  --error-foreground: var(--color-red-700);
+  --icon-muted: oklch(0.503981 0.02 264.105);
+  --accent: oklch(0.915 0.040731 264.105);
+  --accent-foreground: oklch(0.442576 0.09 264.105);
+  --error: oklch(0.621299 0.23 27);
+  --error-foreground: oklch(0.51386 0.2 27);
   --tool-error-icon: var(--error);
-  --error-surface: color-mix(in srgb, var(--error) 8%, transparent);
+  --error-surface: oklch(0.93 0.035483 27);
   --destructive: var(--error);
-  --border: var(--color-zinc-200);
-  --input: var(--color-zinc-300);
+  --border: oklch(0.75 0.032 264.105);
+  --input: oklch(0.611399 0.02 264.105);
   --ring: var(--primary);
   --destructive-foreground: var(--error-foreground);
-  --info: var(--color-blue-500);
-  --info-foreground: var(--color-blue-700);
+  --info: oklch(0.578279 0.21 258);
+  --info-foreground: oklch(0.472996 0.175353 258);
   /* GitHub alerts' Important (.markdown-alert); no other UI is violet. */
-  --important-foreground: var(--color-violet-700);
-  --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-700);
-  --warning: var(--color-amber-500);
-  --warning-foreground: var(--color-amber-700);
-  --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
+  --important-foreground: oklch(0.491435 0.2 295);
+  --success: oklch(0.55347 0.129548 158);
+  --success-foreground: oklch(0.454032 0.106327 158);
+  --warning: oklch(0.606274 0.150213 55);
+  --warning-foreground: oklch(0.500995 0.124191 55);
+  --warning-surface: oklch(0.93 0.041788 55);
   --update: var(--primary);
   --update-foreground: var(--primary);
-  --update-surface: color-mix(in srgb, var(--update) 12%, transparent);
-  --sidebar: var(--color-zinc-50);
+  --update-surface: oklch(0.915 0.040731 264.105);
+  --sidebar: oklch(0.912 0.02 264.105);
   --sidebar-foreground: var(--foreground);
   --sidebar-muted-foreground: var(--muted-foreground);
-  --sidebar-control-surface: var(--color-zinc-100);
-  --sidebar-row-hover: var(--color-zinc-25);
-  --sidebar-row-active: var(--color-white);
-  --sidebar-row-selected: var(--color-white);
-  --sidebar-border: var(--border);
+  --sidebar-control-surface: oklch(0.882 0.02 264.105);
+  --sidebar-row-hover: oklch(0.942 0.02 264.105);
+  --sidebar-row-active: oklch(0.992 0.003 264.105);
+  --sidebar-row-selected: oklch(0.992 0.003 264.105);
+  --sidebar-border: oklch(0.845 0.024 264.105);
   --sidebar-stage-fade: var(--sidebar);
-  --code-background: color-mix(in srgb, var(--card) 90%, var(--background));
+  --code-background: oklch(0.935 0.013 264.105);
   --code-foreground: var(--foreground);
+  /* The board's columns, behind the cards, and the band of an epic across them. */
+  --lane: color-mix(in oklab, var(--sidebar) 77%, var(--background));
+  --lane-band: color-mix(in oklab, var(--lane) 55%, var(--background));
+  /* How much of its colour a faint-* utility keeps at least (below): in light all of it. */
+  --faint-floor: 100%;
   /* Diff counts (+/-) */
   --diff-addition: var(--success);
   --diff-deletion: var(--destructive);
-  --diff-addition-foreground: var(--color-emerald-600);
-  --diff-deletion-foreground: var(--color-red-600);
+  --diff-addition-foreground: var(--success-foreground);
+  --diff-deletion-foreground: var(--error-foreground);
 
   @variant dark {
     color-scheme: dark;
@@ -1097,9 +1137,13 @@ html:active-view-transition-type(sidebar-rail):active-view-transition-type(sideb
     --error-surface: color-mix(in srgb, var(--error) 16%, transparent);
     --border: --alpha(var(--color-white) / 6%);
     --input: --alpha(var(--color-white) / 8%);
+    --icon-muted: var(--muted-foreground);
+    --info: var(--color-blue-500);
     --info-foreground: var(--color-blue-400);
     --important-foreground: var(--color-violet-400);
+    --success: var(--color-emerald-500);
     --success-foreground: var(--color-emerald-400);
+    --warning: var(--color-amber-500);
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
     --update-foreground: var(--color-blue-400);
@@ -1109,33 +1153,38 @@ html:active-view-transition-type(sidebar-rail):active-view-transition-type(sideb
     --sidebar-row-hover: var(--accent);
     --sidebar-row-active: var(--accent);
     --sidebar-row-selected: var(--muted);
+    --sidebar-border: var(--border);
     --sidebar-stage-fade: var(--card);
+    --code-background: color-mix(in srgb, var(--card) 90%, var(--background));
+    --lane: transparent;
+    --lane-band: color-mix(in oklab, var(--muted) 25%, transparent);
+    --faint-floor: 0%;
     --diff-addition-foreground: var(--color-emerald-400);
     --diff-deletion-foreground: var(--color-red-400);
   }
 }
 
-/* Light: zinc-50 navigation, zinc-25 hover, white selected/raised surfaces.
+/* Light: the same as :root above, by the rules for light themes.
    Dark: pure black sidebar with 8/11/7% foreground row mixes. */
 [data-app-sidebar] {
-  --background: var(--color-zinc-25);
-  --foreground: var(--color-zinc-800);
-  --card: var(--color-white);
-  --card-foreground: var(--color-zinc-800);
-  --accent: var(--color-zinc-100);
-  --accent-foreground: var(--color-zinc-900);
-  --muted: var(--color-zinc-50);
-  --muted-foreground: var(--color-zinc-500);
-  --border: var(--color-zinc-200);
-  --input: var(--color-zinc-300);
-  --sidebar: var(--color-zinc-50);
-  --sidebar-foreground: var(--color-zinc-800);
-  --sidebar-muted-foreground: var(--color-zinc-500);
-  --sidebar-control-surface: var(--color-zinc-100);
-  --sidebar-row-hover: var(--color-zinc-25);
-  --sidebar-row-active: var(--color-white);
-  --sidebar-row-selected: var(--color-white);
-  --sidebar-border: var(--color-zinc-200);
+  --background: oklch(0.955 0.009 264.105);
+  --foreground: oklch(0.24 0.035 264.105);
+  --card: oklch(0.992 0.003 264.105);
+  --card-foreground: oklch(0.24 0.035 264.105);
+  --accent: oklch(0.915 0.040731 264.105);
+  --accent-foreground: oklch(0.442576 0.09 264.105);
+  --muted: oklch(0.942 0.011 264.105);
+  --muted-foreground: oklch(0.481516 0.03 264.105);
+  --border: oklch(0.75 0.032 264.105);
+  --input: oklch(0.611399 0.02 264.105);
+  --sidebar: oklch(0.912 0.02 264.105);
+  --sidebar-foreground: oklch(0.24 0.035 264.105);
+  --sidebar-muted-foreground: oklch(0.481516 0.03 264.105);
+  --sidebar-control-surface: oklch(0.882 0.02 264.105);
+  --sidebar-row-hover: oklch(0.942 0.02 264.105);
+  --sidebar-row-active: oklch(0.992 0.003 264.105);
+  --sidebar-row-selected: oklch(0.992 0.003 264.105);
+  --sidebar-border: oklch(0.845 0.024 264.105);
   --sidebar-stage-fade: var(--sidebar);
 
   @variant dark {

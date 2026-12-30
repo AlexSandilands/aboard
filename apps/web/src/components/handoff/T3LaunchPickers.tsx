@@ -36,7 +36,7 @@ export function ComposerControl({
       className={cn(
         "relative inline-flex min-w-0 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-(--control-radius) border border-transparent outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64 data-popup-open:bg-accent [&_svg]:pointer-events-none [&_svg]:shrink-0",
         size === "xs"
-          ? "h-6 gap-1 px-1.75 text-xs font-normal text-muted-foreground/70 hover:text-foreground/80 [&_svg:not([class*='size-'])]:size-3.5"
+          ? "h-6 gap-1 px-1.75 text-xs font-normal text-faint-70 hover:text-foreground/80 [&_svg:not([class*='size-'])]:size-3.5"
           : "h-7 gap-1.5 px-2.5 text-sm font-medium text-secondary-label hover:text-foreground [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground",
         "aria-pressed:bg-accent aria-pressed:text-accent-foreground",
         className,

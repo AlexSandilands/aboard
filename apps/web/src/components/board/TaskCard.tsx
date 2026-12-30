@@ -49,7 +49,10 @@ import { useAgentWorking } from "./useAgentWorking";
 import { hasProgressLine, TaskProgressLine } from "./TaskProgress";
 
 export const cardSurfaceClassName = "relative w-full select-none rounded-xl border border-border/60 text-left";
-export const cardAttentionClassName = { error: "ring-1 ring-error/40", warning: "ring-1 ring-warning/40" } as const;
+export const cardAttentionClassName = {
+  error: "ring-1 ring-error/40 light:border-error light:ring-error/45",
+  warning: "ring-1 ring-warning/40 light:border-warning light:ring-warning/45",
+} as const;
 
 /** While an agent works on the task: the glow (index.css), with the card's own border in its colour. */
 export const cardWorkingClassName = "agent-glow border-primary/60";
@@ -63,7 +66,7 @@ function taskCardClassName(task: TaskSummary, { selected, working }: { selected:
   return cn(
     cardSurfaceClassName,
     "cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-    selected ? "bg-sidebar-row-selected ring-1 ring-ring/40" : "bg-card/40 hover:bg-accent/40",
+    selected ? "bg-sidebar-row-selected ring-1 ring-ring/40" : "bg-card-faint-40 hover:bg-accent/40",
     !selected && !working && attention && cardAttentionClassName[attention.severity],
     working && cardWorkingClassName,
     task.archivedAt && "opacity-60",

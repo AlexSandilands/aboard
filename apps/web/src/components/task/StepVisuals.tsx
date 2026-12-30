@@ -11,7 +11,7 @@ const SEGMENT_TONE: Record<StepStatus, string> = {
   skipped: "bg-success/45",
   in_progress: "bg-primary",
   blocked: "bg-warning",
-  todo: "bg-muted-foreground/25",
+  todo: "bg-muted-foreground/25 light:bg-muted-foreground/42",
 };
 
 /** T3 TaskSegments-style progress: one 3px pill per step, coloured by status. */
@@ -22,7 +22,10 @@ export function StepSegments({ statuses, className }: { statuses: ReadonlyArray<
     return (
       <span
         aria-hidden
-        className={cn("flex h-[3px] w-10 shrink-0 overflow-hidden rounded-full bg-muted-foreground/25", className)}
+        className={cn(
+          "flex h-[3px] w-10 shrink-0 overflow-hidden rounded-full bg-muted-foreground/25 light:bg-muted-foreground/42",
+          className,
+        )}
       >
         <span className="h-full rounded-full bg-success" style={{ width: `${(done / statuses.length) * 100}%` }} />
       </span>
@@ -58,9 +61,9 @@ export function StepStatusGlyph({ status, size = "md" }: { status: StepStatus; s
     case "blocked":
       return <CircleAlertIcon className={cn(icon, "text-warning")} />;
     case "skipped":
-      return <CircleSlashIcon className={cn(icon, "text-muted-foreground/40")} />;
+      return <CircleSlashIcon className={cn(icon, "text-faint-40")} />;
     case "todo":
-      return <CircleIcon className={cn(icon, "text-muted-foreground/40")} />;
+      return <CircleIcon className={cn(icon, "text-faint-40")} />;
   }
 }
 

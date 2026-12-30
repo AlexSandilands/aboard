@@ -81,7 +81,7 @@ function PrAction({ action }: { action: "merge" | "fix" }) {
 }
 
 function Number({ task: { machine, number } }: { task: ExampleTask }) {
-  if (!machine) return <span className="shrink-0 font-mono tabular-nums text-muted-foreground/70">#{number}</span>;
+  if (!machine) return <span className="shrink-0 font-mono tabular-nums text-faint-70">#{number}</span>;
   const tone = machineTone(machine.color);
   return (
     <span
@@ -215,7 +215,7 @@ const DRAW: Record<CardPart, (task: ExampleTask) => ReactNode> = {
       <PrGroup
         chip={
           <span className={chipClassName}>
-            <GitPullRequestArrowIcon className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-300/90" />
+            <GitPullRequestArrowIcon className="size-3.5 shrink-0 text-success-foreground dark:text-emerald-300/90" />
             <span className="tabular-nums">#{pr.number}</span>
             <span className={cn("size-1.5 shrink-0 rounded-full", pr.dot)} />
           </span>
@@ -402,7 +402,7 @@ export function ExampleCard({ task, layout }: { task: ExampleTask; layout: CardL
     <div
       className={cn(
         cardSurfaceClassName,
-        "group/card bg-card/40",
+        "group/card bg-card-faint-40",
         working ? cardWorkingClassName : task.attention && cardAttentionClassName[task.attention],
       )}
     >

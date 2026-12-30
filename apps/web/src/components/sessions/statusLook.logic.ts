@@ -18,8 +18,8 @@ export const STATUS_LOOK = {
   failed: { colorClass: "text-error-foreground", dotClass: "bg-error" },
   done: { colorClass: "text-muted-foreground", dotClass: "bg-success" },
   /** Open, and not known to be doing anything. */
-  quiet: { colorClass: "text-muted-foreground", dotClass: "bg-muted-foreground/40" },
-  unknown: { colorClass: "text-muted-foreground", dotClass: "bg-muted-foreground/20" },
+  quiet: { colorClass: "text-muted-foreground", dotClass: "bg-muted-foreground/40 light:bg-muted-foreground/75" },
+  unknown: { colorClass: "text-muted-foreground", dotClass: "bg-muted-foreground/20 light:bg-muted-foreground/45" },
 } as const satisfies Record<string, Look>;
 
 const THREAD_STATUS: Record<T3ThreadStatus, StatusLook> = {

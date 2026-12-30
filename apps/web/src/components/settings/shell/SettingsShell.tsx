@@ -150,7 +150,7 @@ function SettingsRail() {
             <SidebarGroup key={group.label} className="pb-0 last:pb-3">
               <h2
                 className={cn(
-                  "m-0 px-(--sidebar-row-content-inset) pb-1 text-xs font-medium text-sidebar-muted-foreground/80",
+                  "m-0 px-(--sidebar-row-content-inset) pb-1 text-xs font-medium text-sidebar-faint-80",
                   index > 0 && "pt-4",
                   !expanded && "max-md:hidden",
                 )}
@@ -294,7 +294,7 @@ export function SettingsTopBar({
               // Keyed by place: a page may be named like its heading.
               <Fragment key={index === 0 ? "heading" : index === 1 ? "page" : "editor"}>
                 {index > 0 ? (
-                  <li aria-hidden className="shrink-0 text-muted-foreground/60 max-sm:hidden">
+                  <li aria-hidden className="shrink-0 text-faint-60 max-sm:hidden">
                     /
                   </li>
                 ) : null}

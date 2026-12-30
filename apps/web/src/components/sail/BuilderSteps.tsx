@@ -154,7 +154,7 @@ export function Stepper({
                   ? "font-medium text-foreground"
                   : done
                     ? "text-muted-foreground hover:text-foreground"
-                    : "text-muted-foreground/60",
+                    : "text-faint-60",
               )}
             >
               <span

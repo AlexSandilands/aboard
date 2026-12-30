@@ -41,7 +41,7 @@ export function OpModelRow({ op, title, status }: { op: BoardOperationId; title:
               )}
             </span>
           )}
-          {line.ok && line.note ? <span className="block text-muted-foreground/80">{line.note}</span> : null}
+          {line.ok && line.note ? <span className="block text-faint-80">{line.note}</span> : null}
           {status}
         </>
       }

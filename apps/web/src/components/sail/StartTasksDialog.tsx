@@ -178,7 +178,7 @@ export function StartTasksDialog() {
             ) : null}
           </div>
           {rows.length === 0 ? (
-            <p className="rounded-xl border border-border bg-card/40 p-4 text-sm text-muted-foreground">
+            <p className="rounded-xl border border-border bg-card-faint-40 p-4 text-sm text-muted-foreground">
               No task waits for your yes.
             </p>
           ) : (
@@ -207,7 +207,7 @@ export function StartTasksDialog() {
                   </Button>
                 </div>
               ) : null}
-              <ul className="flex flex-col divide-y divide-border/50 rounded-xl border border-border/60 bg-card/40">
+              <ul className="flex flex-col divide-y divide-border/50 rounded-xl border border-border/60 bg-card-faint-40">
                 {rows.map((row) => (
                   <Row
                     key={row.task.id}

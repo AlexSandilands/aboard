@@ -272,7 +272,7 @@ function ContextRow(props: { icon: ReactNode; title: ReactNode; description: Rea
         {props.icon}
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-foreground text-sm">{props.title}</span>
-          <span className="truncate text-muted-foreground/85 text-xs">{props.description}</span>
+          <span className="truncate text-faint-85 text-xs">{props.description}</span>
         </span>
       </div>
     </div>

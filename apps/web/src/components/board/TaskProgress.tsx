@@ -8,8 +8,8 @@ const SEGMENT_TONE: Record<StepStatus, string> = {
   done: "bg-success",
   in_progress: "bg-primary",
   blocked: "bg-warning",
-  skipped: "bg-muted-foreground/40",
-  todo: "bg-muted-foreground/25",
+  skipped: "bg-muted-foreground/40 light:bg-muted-foreground/70",
+  todo: "bg-muted-foreground/25 light:bg-muted-foreground/42",
 };
 
 /** Per-step segments for short plans, one continuous done-fraction bar for long ones. */
@@ -27,7 +27,7 @@ export function TaskSegments({
     return (
       <span
         aria-hidden
-        className="relative flex h-[3px] w-16 shrink-0 overflow-hidden rounded-full bg-muted-foreground/25"
+        className="relative flex h-[3px] w-16 shrink-0 overflow-hidden rounded-full bg-muted-foreground/25 light:bg-muted-foreground/42"
       >
         <span className="h-full rounded-full bg-success" style={{ width: `${percent}%` }} />
       </span>
@@ -53,7 +53,7 @@ export const hasProgressLine = (task: TaskSummary): boolean =>
  */
 export function TaskProgressLine({ task }: { task: TaskSummary }) {
   if (!hasProgressLine(task)) return null;
-  if (task.progress.total === 0) return <div className="truncate text-xs text-muted-foreground/60">No plan yet</div>;
+  if (task.progress.total === 0) return <div className="truncate text-xs text-faint-60">No plan yet</div>;
   const step = task.currentStep;
   return (
     <ProgressLine

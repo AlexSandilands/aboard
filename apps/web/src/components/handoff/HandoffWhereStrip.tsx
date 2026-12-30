@@ -72,7 +72,7 @@ export function HandoffWhereStrip({
 /** The › between the strip's pickers, read in order: machine › folder › branch. */
 export function WhereStripSeparator() {
   return (
-    <span aria-hidden className="px-0.5 text-xs text-muted-foreground/45">
+    <span aria-hidden className="px-0.5 text-xs text-faint-45">
       ›
     </span>
   );

@@ -61,7 +61,7 @@ function Card({
       type="button"
       onClick={() => choose(path)}
       className={cn(
-        "group flex min-w-0 cursor-pointer flex-col rounded-xl border bg-card/40 text-left transition-colors outline-none hover:border-primary/60 hover:bg-accent/30 focus-visible:ring-2 focus-visible:ring-ring",
+        "group flex min-w-0 cursor-pointer flex-col rounded-xl border bg-card-faint-40 text-left transition-colors outline-none hover:border-primary/60 hover:bg-accent/30 focus-visible:ring-2 focus-visible:ring-ring",
         chosen ? "border-primary/60" : "border-border/70",
       )}
     >

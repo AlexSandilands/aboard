@@ -96,7 +96,7 @@ function Picker({ project, onDone }: { project: Project; onDone: () => void }) {
       </DialogHeader>
       <div className="flex flex-col gap-2 px-6">
         {tasks.length === 0 ? (
-          <p className="rounded-xl border border-border bg-card/40 p-4 text-sm text-muted-foreground">
+          <p className="rounded-xl border border-border bg-card-faint-40 p-4 text-sm text-muted-foreground">
             No task here needs a plan: Backlog tasks and open tasks without a plan show up here.
           </p>
         ) : (
@@ -129,7 +129,7 @@ function Picker({ project, onDone }: { project: Project; onDone: () => void }) {
                 Select none
               </Button>
             </div>
-            <ul className="flex max-h-80 flex-col overflow-y-auto rounded-xl border border-border/60 bg-card/40 p-1">
+            <ul className="flex max-h-80 flex-col overflow-y-auto rounded-xl border border-border/60 bg-card-faint-40 p-1">
               {tasks.map((task) => (
                 <li key={task.id}>
                   <label className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-accent/50">
@@ -150,7 +150,11 @@ function Picker({ project, onDone }: { project: Project; onDone: () => void }) {
                 </li>
               ))}
             </ul>
-            {tooMany ? <p className="text-xs text-warning">One session takes up to {MAX_PLAN_TASKS} tasks.</p> : null}
+            {tooMany ? (
+              <p className="text-xs text-warning light:text-warning-foreground">
+                One session takes up to {MAX_PLAN_TASKS} tasks.
+              </p>
+            ) : null}
           </>
         )}
       </div>

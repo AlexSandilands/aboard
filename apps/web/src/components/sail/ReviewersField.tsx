@@ -122,7 +122,7 @@ export function ReviewersField({
         <span className="text-xs text-muted-foreground">{reviewersSummary(config[field.countKey], rows.length)}</span>
       </div>
       {listed ? (
-        <p className="text-xs text-muted-foreground/80">
+        <p className="text-xs text-faint-80">
           Each reviewer runs on the model in its row, so the Model setting isn&apos;t used. Reset this list to go back
           to one reviewer on it.
         </p>
@@ -169,7 +169,7 @@ function ReviewerRow({
             ref={setActivatorNodeRef}
             aria-label={`Reorder ${name}`}
             title="Drag to reorder"
-            className="flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/60 outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+            className="flex h-7 w-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-faint-60 outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
             {...attributes}
             {...listeners}
           >

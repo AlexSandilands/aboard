@@ -119,7 +119,7 @@ function UsageRow({ row, automationTitle }: { row: TaskUsageRow; automationTitle
           <span className="flex min-w-0 items-center gap-2">
             <ChevronRightIcon
               aria-hidden
-              className={cn("size-3 shrink-0 text-muted-foreground/70 transition-transform", open && "rotate-90")}
+              className={cn("size-3 shrink-0 text-faint-70 transition-transform", open && "rotate-90")}
             />
             <RowIcon row={row} />
             <span className="flex min-w-0 flex-col">

@@ -17,7 +17,7 @@ import { useHeldActivity, useSailActivities } from "./useSailActivities";
 
 /** Border, fill and text per state; the epic button wears them too. */
 export const PILL_CLASS_NAME: Record<PillState, string> = {
-  off: "border-border/50 text-muted-foreground/55 hover:text-muted-foreground",
+  off: "border-border/50 text-faint-55 hover:text-muted-foreground",
   idle: "border-primary/40 bg-primary/8 text-foreground/85 hover:bg-primary/14",
   paused: "border-warning/50 bg-warning/8 text-warning-foreground",
   active: "border-transparent bg-primary/10 text-foreground",

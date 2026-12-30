@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { applyThemePalette, applyThemePreview } from "./applyTheme";
 import { FIREFLY_THEME } from "./aboardPalettes";
 import { parseThemeColor } from "./color";
+import { BUILT_IN_THEMES } from "./builtInThemes";
 import {
-  BUILT_IN_THEMES,
   getThemeColorsForAppearance,
   T3_CODE_DARK_THEME_COLORS,
   T3_CODE_LIGHT_THEME_COLORS,

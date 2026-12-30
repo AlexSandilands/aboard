@@ -259,7 +259,7 @@ function HandoffRow({
               ref={setActivatorNodeRef}
               aria-label={`Reorder ${handoff.name}`}
               title={`${handoffTargetLabel(handoff.target)}. Drag to reorder.`}
-              className="-me-1.5 flex h-9 w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground/60 outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+              className="-me-1.5 flex h-9 w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-faint-60 outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
               {...attributes}
               {...listeners}
             >

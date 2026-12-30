@@ -181,13 +181,7 @@ function NavButton({ entry, current, onClick }: { entry: NavEntry; current: bool
       )}
     >
       <Icon aria-hidden className={cn("size-3.75 shrink-0", dimmed && "opacity-50")} />
-      <span
-        className={cn(
-          "min-w-0 flex-1 truncate text-start opacity-0",
-          OPEN_NAME_CLASS,
-          dimmed && "text-muted-foreground/75",
-        )}
-      >
+      <span className={cn("min-w-0 flex-1 truncate text-start opacity-0", OPEN_NAME_CLASS, dimmed && "text-faint-75")}>
         {entry.title}
       </span>
       {attention ? (

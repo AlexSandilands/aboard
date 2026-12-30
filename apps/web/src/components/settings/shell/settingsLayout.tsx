@@ -142,9 +142,7 @@ export function SettingsRow({
             ) : null}
             {override ? <OverrideMarker {...override} /> : null}
           </div>
-          {description ? (
-            <p className="max-w-xl text-xs leading-normal text-muted-foreground/80">{description}</p>
-          ) : null}
+          {description ? <p className="max-w-xl text-xs leading-normal text-faint-80">{description}</p> : null}
           {status ? <div className="min-w-0 pt-0.5 text-xs text-muted-foreground">{status}</div> : null}
         </div>
         {control ? (

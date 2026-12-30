@@ -36,7 +36,7 @@ const badgeVariants = cva(
         warning: "bg-warning/8 text-warning-foreground dark:bg-warning/16",
         // A code-host label tinted from the --label color the consumer sets in style.
         label:
-          "bg-[color-mix(in_srgb,var(--label)_8%,transparent)] text-[color-mix(in_srgb,var(--label)_30%,var(--color-foreground))] dark:bg-[color-mix(in_srgb,var(--label)_12%,transparent)] dark:text-[color-mix(in_srgb,var(--label)_45%,var(--color-foreground))]",
+          "border-[color-mix(in_srgb,var(--label)_45%,var(--color-card))] bg-[color-mix(in_srgb,var(--label)_20%,var(--color-card))] text-[color-mix(in_srgb,var(--label)_38%,#111)] dark:border-transparent dark:bg-[color-mix(in_srgb,var(--label)_12%,transparent)] dark:text-[color-mix(in_srgb,var(--label)_45%,var(--color-foreground))]",
       },
     },
   },

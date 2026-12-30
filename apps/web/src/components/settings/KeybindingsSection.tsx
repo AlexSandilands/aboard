@@ -175,7 +175,7 @@ function WhenEditor({
           error && "text-destructive-foreground",
         )}
       >
-        <span className="shrink-0 text-muted-foreground/70">When</span>
+        <span className="shrink-0 text-faint-70">When</span>
         <span className={cn("min-w-0 truncate", when.trim() !== "" && "font-mono")}>{whenSummary(when)}</span>
         <ChevronDownIcon aria-hidden className="size-3 shrink-0 opacity-60" />
       </PopoverTrigger>
