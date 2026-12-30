@@ -19,21 +19,14 @@ const PNG_SIZES = [48, 96, 192];
 const ICO_SIZES = [16, 32, 48];
 const APPLE_ICON_SIZE = 180;
 
+/** The pages in site/ that hold placeholders. Without a 404.html, Cloudflare answers every address with the home page. */
+const PAGES = ["index.html", "404.html"];
 /** Files published as they are, by the name each is published under. */
 const COPIES = {
   "robots.txt": "site/robots.txt",
   "demo.avif": ".github/assets/demo.avif",
   "still.webp": ".github/assets/task-panel.webp",
 };
-
-/** The demo and its alt text are the README's, so re-recording it updates both. */
-function demoAlt(): string {
-  const alt = /<img src="\.github\/assets\/demo\.avif" alt="([^"]+)"/.exec(
-    readFileSync(join(root, "README.md"), "utf8"),
-  )?.[1];
-  if (!alt) throw new Error("README.md no longer shows .github/assets/demo.avif with an alt text");
-  return alt;
-}
 
 export function siteValues(): Record<string, string> {
   if (!BRAND_REPOSITORY) throw new Error("package.json's repository isn't on GitHub");
@@ -42,7 +35,6 @@ export function siteValues(): Record<string, string> {
     description: pkg.description,
     repository: `https://github.com/${BRAND_REPOSITORY.owner}/${BRAND_REPOSITORY.repo}`,
     siteUrl: pkg.siteUrl,
-    demoAlt: demoAlt(),
   };
 }
 
@@ -95,8 +87,10 @@ function writeIcons(outDir: string): void {
 export function buildSite(outDir: string): void {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
-  const template = readFileSync(join(root, "site/index.html"), "utf8");
-  writeFileSync(join(outDir, "index.html"), fillTemplate(template, siteValues()));
+  const values = siteValues();
+  for (const page of PAGES) {
+    writeFileSync(join(outDir, page), fillTemplate(readFileSync(join(root, "site", page), "utf8"), values));
+  }
   writeIcons(outDir);
   for (const [name, source] of Object.entries(COPIES)) copyFileSync(join(root, source), join(outDir, name));
 }

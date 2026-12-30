@@ -18,14 +18,14 @@ time to pick an icon up.
 
 | Output                                                  | From                                                              |
 | ------------------------------------------------------- | ----------------------------------------------------------------- |
-| `index.html`                                            | `site/index.html`, with its `{{placeholders}}` filled in          |
+| `index.html`, `404.html`                                | the same files in `site/`, with their `{{placeholders}}` filled in |
 | `favicon.svg`, `favicon.ico`, `icon-*.png`, Apple's icon | `apps/web/public/favicons/a-card.svg`, the app's main icon        |
 | `demo.avif`, `still.webp`                               | the README's demo and `.github/assets/task-panel.webp`            |
 | `robots.txt`                                            | `site/robots.txt`, which lets every crawler in                    |
 
-The name, the line, the links and the page's own address come from the root `package.json`, and the demo's alt text
-from the README, so none of them is typed into the page. The build fails on a placeholder it has no value for. The
-page runs no JavaScript and loads nothing from another host. It follows the system's light or dark colours, and shows
+The name, the line, the links and the page's own address come from the root `package.json`, so none of them is typed
+into the page. The build fails on a placeholder it has no value for. Without a `404.html`, Cloudflare Pages would
+answer every unknown address with the home page. The demo and the still share one alt text. The page runs no JavaScript and loads nothing from another host. It follows the system's light or dark colours, and shows
 the still to whoever asks for reduced motion, as the demo can't be paused.
 
 ## Hosting
@@ -77,6 +77,7 @@ it answers with the icon, remove the connector in Claude and add it again.
 | File                         | What it does                              |
 | ---------------------------- | ----------------------------------------- |
 | `site/index.html`            | The page, as a template                   |
+| `site/404.html`              | The page for any other address            |
 | `site/robots.txt`            | Lets every crawler in                     |
 | `scripts/build-site.ts`      | Fills the template and draws the icons    |
 | `scripts/build-site.test.ts` | Builds it and checks every file it names  |

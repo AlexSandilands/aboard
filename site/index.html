@@ -138,11 +138,14 @@
         <li><a href="{{repository}}#learn-more">Guide</a></li>
         <li><a href="{{repository}}">GitHub</a></li>
       </ul>
-      <!-- The demo moves for 45 seconds and can't be paused, so whoever asked for less motion gets a still. -->
+      <!--
+        The demo moves for 45 seconds and can't be paused, so whoever asked for less motion gets a still. The two
+        share one alt text, so it says only what both show.
+      -->
       <picture>
         <source media="(prefers-reduced-motion: reduce)" srcset="/still.webp" width="1600" height="1200" />
         <source type="image/avif" srcset="/demo.avif" width="1280" height="832" />
-        <img class="demo" src="/still.webp" alt="{{demoAlt}}" width="1600" height="1200" />
+        <img class="demo" src="/still.webp" alt="The board, with a task open beside it" width="1600" height="1200" />
       </picture>
     </main>
   </body>

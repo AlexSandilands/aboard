@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Page not found · {{name}}</title>
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+
+      body {
+        margin: 0;
+        padding: 3.5rem 1rem;
+        background: light-dark(#fcfcfc, #0a0a0a);
+        color: light-dark(#18181b, #f4f4f5);
+        font:
+          1rem/1.6 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          system-ui,
+          sans-serif;
+        text-align: center;
+      }
+
+      a {
+        color: light-dark(#4f46e5, #a5b4fc);
+      }
+    </style>
+  </head>
+  <body>
+    <img src="/favicon.svg" alt="" width="64" height="64" />
+    <h1>Page not found</h1>
+    <p><a href="/">Go to {{name}}</a></p>
+  </body>
+</html>

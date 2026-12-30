@@ -33,6 +33,12 @@ describe("the built site", () => {
     expect(page).toContain(`<title>${pkg.displayName}</title>`);
   });
 
+  it("answers an unknown address with its own page", () => {
+    const notFound = readFileSync(join(out, "404.html"), "utf8");
+    expect(notFound).not.toContain("{{");
+    expect(notFound).toContain(`Go to ${pkg.displayName}`);
+  });
+
   it("has every file it names", () => {
     const attributes = page.matchAll(/(?:href|src|srcset|content)="([^"]+)"/g);
     const named = [...attributes].flatMap(([, value]) => {
