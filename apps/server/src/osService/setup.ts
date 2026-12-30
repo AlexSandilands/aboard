@@ -21,7 +21,7 @@ import { readSwitches, writeSwitches } from "./switches.ts";
 // `<id>-server setup`: the first run on a computer without the desktop app (docs/guide/install.md#without-the-desktop-app),
 // asking what the app's first-run page asks: where Cortex runs. This machine switches on the background service's local
 // Cortex, with this machine's runner inside it (ADR 0041). Somewhere else connects this machine's runner to
-// a Cortex elsewhere with a join code, and run the runner alone in the service.
+// a Cortex elsewhere with a join code, and runs the runner alone in the service.
 
 type SetupChoice = "this-machine" | "elsewhere";
 

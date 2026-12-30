@@ -108,12 +108,20 @@ export const PASSKEY_SCRIPT = String.raw`"use strict";
   const pages = window.BroadcastChannel ? new BroadcastChannel("passkey") : null;
   /** Tells this browser's other passkey pages that the challenge is this page's now. */
   const took = () => pages && pages.postMessage("took");
-  if (pages) pages.onmessage = () => (replaced = true);
+  if (pages) {
+    pages.onmessage = (event) => {
+      replaced = true;
+      // Pages opened together may run this in another order than the server answered them, so neither knows whose
+      // challenge counts: the one that opened is told of this page, and both ask for a new one.
+      if (event.data === "opened") pages.postMessage("here");
+    };
+  }
   // A page out of sight may miss a message.
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) replaced = true;
   });
-  if (signingIn) took();
+  if (signingIn && pages) pages.postMessage("opened");
+  /** The options a click signs in with, or null once it has said why there are none. */
   const freshOptions = async () => {
     const age = Date.now() - askedAt;
     if (!replaced && age >= 0 && age < FRESH_MS) return signInOptions;
@@ -124,8 +132,12 @@ export const PASSKEY_SCRIPT = String.raw`"use strict";
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     }).catch(() => null);
-    if (!reply || !reply.ok) return null;
-    signInOptions = await reply.json();
+    const fresh = reply && (await reply.json().catch(() => null));
+    if (!reply || !reply.ok || !fresh) {
+      say(reply ? (fresh && fresh.error) || "The server answered " + reply.status + "." : "Couldn't reach the server.");
+      return null;
+    }
+    signInOptions = fresh;
     askedAt = Date.now();
     replaced = false;
     took();
@@ -141,7 +153,6 @@ export const PASSKEY_SCRIPT = String.raw`"use strict";
     try {
       const options = signingIn ? await freshOptions() : null;
       if (signingIn && !options) {
-        say("Couldn't reach the server.");
         busy = false;
         return;
       }

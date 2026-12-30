@@ -55,9 +55,10 @@ in [ADR 0026](../decisions/0026-cortex-sign-in-and-devices.md) and, for the choi
 `stand-in` is a fifth redirect provider for tests and the sandbox: a page with a button signs anyone in.
 
 1. Opening any page sends a browser that isn't signed in to `/auth`, the sign-in screen. The server writes it itself, as
-   everything of the web app needs a session (`http/pages.ts`, [how these pages look](#the-servers-own-pages)). Its button goes to `/auth/sign-in`, which starts the provider's way. With passkeys `/auth` goes straight on to the [passkey page](#passkeys), which is that screen and asks for the passkey itself:
+   everything of the web app needs a session (`http/pages.ts`, [how these pages look](#the-servers-own-pages)). Its button goes to `/auth/sign-in`, which starts the provider's way:
    a redirect provider gets a fresh state, a PKCE challenge and (OpenID Connect) a nonce, kept for ten minutes in a
-   signed cookie that says when it was set, so a copy is no good after them either; the passkey page gets its challenge in the same cookie; Tailscale is asked who this is.
+   signed cookie that says when it was set, so a copy is no good after them either; the passkey page gets its challenge in the same cookie; Tailscale is asked who this is. With
+   passkeys there is no such button: `/auth` goes straight on to the [passkey page](#passkeys), which is that screen and asks for the passkey itself.
 2. The browser comes back: to `/auth/callback` from a redirect provider, whose code is traded for the account, or from
    the passkey page with the passkey's answer. The state has to be the one this browser set out with. An account has to
    have a verified address, and it has to be the owner's.
@@ -133,7 +134,7 @@ the rest. Nothing names the owner by address, so `OWNER_EMAIL` isn't read.
 - **A page left open still signs in at the first click.** The cookie is good for ten minutes and there is one per browser,
   so another tab takes its place. The page's script uses its own options while they count, as a request between the click
   and the browser's prompt can use up the click. Once they are five minutes old, the page was out of sight, or another
-  passkey page took the cookie (they tell each other over a `BroadcastChannel`), a click first gets new ones from
+  passkey page opened or took the cookie (they tell each other over a `BroadcastChannel`), a click first gets new ones from
   `POST /auth/passkey/options`, with this page's way back.
 - **The first passkey: a setup link.** On the server's computer, `<id>-server sign-in setup` (in the image,
   `node /app/entrypoint.mjs sign-in setup`) writes a one-time code into `server.sqlite` and prints

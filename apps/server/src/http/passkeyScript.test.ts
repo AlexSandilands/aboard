@@ -10,7 +10,8 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /** One browser: its tabs hear each other's messages. */
 function browser() {
-  const channels: { onmessage: (() => void) | null }[] = [];
+  type Listener = (event: { data: string }) => void;
+  const channels: { onmessage: Listener | null }[] = [];
   let asked = 0;
   const open = (returnTo: string) => {
     let submit: (event: object) => Promise<void> = async () => {};
@@ -19,10 +20,11 @@ function browser() {
     const challenges: string[] = [];
     const bodies: unknown[] = [];
     let reachable = true;
+    let refusal: string | null = null;
     const channel = {
-      onmessage: null as (() => void) | null,
-      postMessage: () => {
-        for (const other of channels) if (other !== channel) other.onmessage?.();
+      onmessage: null as Listener | null,
+      postMessage: (data: string) => {
+        for (const other of channels) if (other !== channel) other.onmessage?.({ data });
       },
     };
     channels.push(channel);
@@ -63,6 +65,7 @@ function browser() {
       },
       fetch: async (_: string, init: { body: string }) => {
         if (!reachable) throw new Error("offline");
+        if (refusal) return { ok: false, status: 403, json: async () => ({ error: refusal }) };
         bodies.push(JSON.parse(init.body));
         return { ok: true, json: async () => ({ challenge: Buffer.from(`new${++asked}`).toString("base64url") }) };
       },
@@ -88,7 +91,8 @@ function browser() {
       status,
       form,
       hide: () => hide(),
-      goOffline: () => (reachable = false),
+      setReachable: (now: boolean) => (reachable = now),
+      refuse: (error: string) => (refusal = error),
       click: async () => {
         await submit({ preventDefault: () => {} });
         await tick();
@@ -134,12 +138,35 @@ describe("the passkey page's challenge", () => {
     expect(alone.bodies).toHaveLength(1);
   });
 
+  it("is a new one on the tab that opened last too, as another's cookie may have come after its own", async () => {
+    const { open } = browser();
+    open("/?task=7");
+    const last = open("/?task=8");
+    await last.click();
+    expect(last.challenges).toEqual(["new1"]);
+    expect(last.bodies).toEqual([{ returnTo: "/?task=8" }]);
+  });
+
   it("says so when a new one can't be had, and tries again on the next click", async () => {
     const tab = browser().open("/");
     vi.setSystemTime(Date.now() + 60 * 60 * 1000);
-    tab.goOffline();
+    tab.setReachable(false);
     await tab.click();
     expect(tab.status.textContent).toBe("Couldn't reach the server.");
+    expect(tab.form.submit).not.toHaveBeenCalled();
+
+    tab.setReachable(true);
+    await tab.click();
+    expect(tab.challenges).toEqual(["new1"]);
+    expect(tab.form.submit).toHaveBeenCalledOnce();
+  });
+
+  it("gives the server's own reason when it refuses a new one", async () => {
+    const tab = browser().open("/");
+    vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+    tab.refuse("Not from here.");
+    await tab.click();
+    expect(tab.status.textContent).toBe("Not from here.");
     expect(tab.form.submit).not.toHaveBeenCalled();
   });
 });
