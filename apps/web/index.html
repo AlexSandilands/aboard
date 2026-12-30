@@ -2,9 +2,13 @@
 <html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0a0a0a" />
     <link rel="icon" type="image/svg+xml" href="/favicons/a-card.svg" />
+    <!-- Installing it on a phone or computer: installFiles.ts, docs/features/installed-app.md. -->
+    <link rel="manifest" href="%MANIFEST_PATH%" />
+    <link rel="apple-touch-icon" href="%APPLE_ICON_PATH%" />
+    <meta name="apple-mobile-web-app-title" content="%BRAND_NAME%" />
     <title>%BRAND_NAME%</title>
     <!-- The server fills in which board this page is of, by its id (apps/server/src/http/webApp.ts); Vite does the same. -->
     <meta name="board" content="" />
@@ -49,7 +53,10 @@
               if (name.indexOf("--app-theme-") === 0) root.style.setProperty(name, String(entry.vars[name]));
             }
           }
-          root.style.backgroundColor = (entry && entry.background) || (dark ? "#0a0a0a" : "#fcfcfc");
+          var background = (entry && entry.background) || (dark ? "#0a0a0a" : "#fcfcfc");
+          root.style.backgroundColor = background;
+          // What a phone paints its status bar with.
+          document.querySelector('meta[name="theme-color"]').content = background;
         } catch (e) {}
         try {
           var look = stored("%STORAGE_KEY(appearance-paint)%");

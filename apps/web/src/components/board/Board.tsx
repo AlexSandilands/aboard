@@ -737,7 +737,10 @@ function BoardContent({ board, projectFilter }: { board: BoardSnapshot; projectF
               lanes.length === 0 && "@container",
             )}
           >
-            <div ref={setContent} className="relative w-full min-w-min pb-10 group-data-picking/area:pb-24">
+            <div
+              ref={setContent}
+              className="relative w-full min-w-min pb-[calc(env(safe-area-inset-bottom)+--spacing(10))] group-data-picking/area:pb-[calc(env(safe-area-inset-bottom)+--spacing(24))]"
+            >
               {/* Its height (h-9 and the border) is also the pinned priority lane's sticky `top` in PriorityLane. */}
               <div
                 ref={columnHeaderRef}

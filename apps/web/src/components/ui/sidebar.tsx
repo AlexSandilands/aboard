@@ -159,7 +159,7 @@ function widthOf(container: HTMLElement, size: "full" | "rail"): number {
   const probe = document.createElement("div");
   probe.style.cssText = "position:absolute;visibility:hidden";
   // The rail's is in rem, which the interface font size sets.
-  probe.style.width = size === "rail" ? "var(--sidebar-width-icon)" : "var(--sidebar-width)";
+  probe.style.width = `calc(${size === "rail" ? "var(--sidebar-width-icon)" : "var(--sidebar-width)"} + env(safe-area-inset-left))`;
   container.append(probe);
   const width = probe.offsetWidth;
   probe.remove();
@@ -368,10 +368,7 @@ function Sidebar({
         <Sheet onOpenChange={setOpenMobile} open={openMobile}>
           <SheetPopup
             ref={setMobileSheetElement}
-            className={cn(
-              "w-(--sidebar-width) max-w-none bg-sidebar surface-grain p-0 text-sidebar-foreground",
-              className,
-            )}
+            className={cn("w-(--sidebar-width) max-w-none bg-sidebar surface-grain text-sidebar-foreground", className)}
             data-mobile="true"
             data-sidebar="sidebar"
             data-slot="sidebar"
@@ -413,18 +410,18 @@ function Sidebar({
         <div
           className={cn(
             // useSidebarSlide animates the width, in step with the container's slide.
-            "relative w-(--sidebar-width) bg-transparent",
+            "relative w-[calc(var(--sidebar-width)+env(safe-area-inset-left))] bg-transparent",
             "group-data-[collapsible=offcanvas]:w-0",
             "group-data-[side=right]:rotate-180",
             variant === "floating" || variant === "inset"
               ? "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]"
-              : "group-data-[collapsible=icon]:w-(--sidebar-width-icon)",
+              : "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+env(safe-area-inset-left))]",
           )}
           data-slot="sidebar-gap"
         />
         <div
           className={cn(
-            "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) group-data-rail:w-(--sidebar-width-icon) md:flex",
+            "fixed inset-y-0 z-10 hidden h-svh w-[calc(var(--sidebar-width)+env(safe-area-inset-left))] group-data-rail:w-[calc(var(--sidebar-width-icon)+env(safe-area-inset-left))] md:flex",
             // Moves with a translate, so its contents keep their full width; useSidebarSlide animates the move.
             side === "left"
               ? "left-0 group-data-[collapsible=offcanvas]:-translate-x-full"
@@ -432,7 +429,7 @@ function Sidebar({
             // Adjust the padding for floating and inset variants.
             variant === "floating" || variant === "inset"
               ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
-              : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
+              : "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+env(safe-area-inset-left))] group-data-[side=left]:border-r group-data-[side=right]:border-l",
             className,
           )}
           data-slot="sidebar-container"
@@ -440,7 +437,7 @@ function Sidebar({
           {...props}
         >
           <div
-            className="flex h-full w-full flex-col bg-sidebar surface-grain group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:border-sidebar-border group-data-[variant=floating]:shadow-sm/5"
+            className="flex h-full w-full flex-col bg-sidebar pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] surface-grain group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:border-sidebar-border group-data-[variant=floating]:shadow-sm/5"
             data-sidebar="sidebar"
             data-slot="sidebar-inner"
           >

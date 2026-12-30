@@ -10,6 +10,8 @@ import { defineConfig } from "vitest/config";
 import { boardAtAddress, splitPagePath, type BoardList } from "../../packages/contracts/src/boards.ts";
 import { BRAND, brandEnv, storageKey } from "../../packages/contracts/src/brand.ts";
 import { DEFAULT_CORTEX_PORT, DEFAULT_WEB_PORT } from "../../packages/contracts/src/desktop.ts";
+import { APPLE_ICON_PATH, MANIFEST_PATH } from "../../packages/contracts/src/webAppFiles.ts";
+import { installable } from "./installFiles.ts";
 import defaultThemePaintSnapshot from "./src/theme/defaultThemePaint.json" with { type: "json" };
 
 const brotli = promisify(brotliCompress);
@@ -35,8 +37,8 @@ const changeOrigin = env[brandEnv("SANDBOX_LIVE")] === "1";
 const defaultThemePaint = JSON.stringify(defaultThemePaintSnapshot);
 
 /**
- * Fills placeholders in index.html: `%BRAND_NAME%`, `%STORAGE_KEY(name)%` for `storageKey("name")` and
- * `%DEFAULT_THEME_PAINT%`.
+ * Fills placeholders in index.html: `%BRAND_NAME%`, `%STORAGE_KEY(name)%` for `storageKey("name")`,
+ * `%DEFAULT_THEME_PAINT%`, `%MANIFEST_PATH%` and `%APPLE_ICON_PATH%`.
  */
 function brandHtml(): Plugin {
   return {
@@ -46,6 +48,8 @@ function brandHtml(): Plugin {
       handler: (html) =>
         html
           .replaceAll("%BRAND_NAME%", BRAND.name)
+          .replaceAll("%MANIFEST_PATH%", MANIFEST_PATH)
+          .replaceAll("%APPLE_ICON_PATH%", APPLE_ICON_PATH)
           .replaceAll("%DEFAULT_THEME_PAINT%", defaultThemePaint)
           .replace(/%STORAGE_KEY\(([a-z-]+)\)%/g, (_match, name: string) => storageKey(name)),
     },
@@ -229,7 +233,16 @@ const events: ProxyOptions = {
 };
 
 export default defineConfig({
-  plugins: [brandHtml(), boardInPage(), idleChunks(), firstDownloadLimit(), compressedCopies(), react(), tailwindcss()],
+  plugins: [
+    brandHtml(),
+    installable(),
+    boardInPage(),
+    idleChunks(),
+    firstDownloadLimit(),
+    compressedCopies(),
+    react(),
+    tailwindcss(),
+  ],
   resolve: {
     alias: { "~": fileURLToPath(new URL("./src", import.meta.url)) },
   },

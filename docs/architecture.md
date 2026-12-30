@@ -134,7 +134,7 @@ Which model each operation runs on is one of them, `operationModels` (`ModelChoi
 ## The guard
 
 Cortex's guard is `http/publicGuard.ts`: every path needs a signed-in browser or a device's credential, except the
-health check, the sign-in and passkey pages (`OPEN_PATHS`), the desktop app's sign-in, the ones an app connects through,
+health check, the files a browser installs the web app from (`INSTALL_FILES`), the sign-in and passkey pages (`OPEN_PATHS`), the desktop app's sign-in, the ones an app connects through,
 `/fleet/join`, and a server move's paths, each of which its route checks itself (`isMoveApiPath`, `OPEN_PATHS`): the
 move's hello answers anyone; the allow page asks the signed-in owner there; the key exchange takes the code that page
 gave and the old Cortex's secret; a move's own calls (`/server-moves/<id>/…`) take that move's key; and Move back takes

@@ -72,6 +72,12 @@
   }
 }
 
+/* The sidebar has the notch of a phone on its side to itself (components/ui/sidebar.tsx), so the page beside it needs no
+   room for it. */
+[data-slot="sidebar"]:not([data-collapsible="offcanvas"]) ~ [data-slot="sidebar-inset"] {
+  --workspace-gutter-start: var(--workspace-gutter);
+}
+
 /* Desktop title bar: top bars shrink to the overlay's height, and the header at the right edge
    pads past the native min/max/close buttons, and past the "Restart to update" pill while it shows
    (components/desktop/UpdatePill.tsx sets --title-bar-pill-space). */
@@ -494,6 +500,12 @@
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--background) !important;
   }
+}
+
+/* Fills the screen but for a phone's notch, rounded corners and home bar, for a layer that floats over the page. All four
+   insets are 0 anywhere else. */
+@utility inset-safe {
+  inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
 @utility dialog-glass {

@@ -73,7 +73,12 @@ export function AppShell({
   const sizing = useSidebarSizing();
 
   return (
-    <SidebarProvider className="h-dvh! min-h-0!" hasRail sizing={sizing} onSizingChange={saveSidebarSizing}>
+    <SidebarProvider
+      className="h-dvh! min-h-0! pt-[env(safe-area-inset-top)]"
+      hasRail
+      sizing={sizing}
+      onSizingChange={saveSidebarSizing}
+    >
       <Sidebar
         side="left"
         collapsible="offcanvas"

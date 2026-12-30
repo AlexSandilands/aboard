@@ -165,6 +165,8 @@ function applyCurrent(suppressTransitions: boolean) {
   applyThemePalette(root, active);
   const background = active?.colors.canvas ?? DEFAULT_BACKGROUND[appearance];
   root.style.backgroundColor = background;
+  // What a phone paints its status bar with, which the installed app has right above its own top bar.
+  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute("content", background);
   // A tab or OS change mid-edit re-applies the saved theme; the draft stays on top of it.
   if (preview) applyThemePreview(root, preview.colors, preview.appearance);
   write(THEME_PAINT_KEY, JSON.stringify(buildPaintSnapshot(selection, custom)));

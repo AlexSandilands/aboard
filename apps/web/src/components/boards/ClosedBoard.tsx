@@ -14,7 +14,7 @@ export function ClosedBoard({ list }: { list: BoardList }) {
   const board = list.boards.find(({ id }) => id === list.current);
   const others = list.boards.filter(({ id, error }) => id !== list.current && error === null);
   return (
-    <main className="flex h-dvh flex-col overflow-y-auto">
+    <main className="flex h-dvh flex-col overflow-y-auto pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
       {/* The desktop app's window is moved by its top. */}
       <div className="drag-region h-[var(--workspace-topbar-height)] shrink-0" />
       <Empty>
