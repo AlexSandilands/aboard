@@ -7,6 +7,7 @@ import {
   asksWhenToCheck,
   issueImportRow,
   newTaskCheckFlags,
+  newTaskNote,
   movedTaskRow,
   normalizeDescription,
   queryForEntry,
@@ -199,7 +200,7 @@ describe("issueImportRow", () => {
     expect(issueImportRow(" https://ghe.example.com/team/svc/milestone/3 ", "backlog")).toEqual({
       sourceUrl: "https://ghe.example.com/team/svc/milestone/3",
       title: "Import team/svc milestone 3 from GitHub",
-      description: "Imports it as an epic of its open issues in the background",
+      description: "Imports it as an epic of its open issues",
       epic: true,
     });
     expect(issueImportRow("https://github.com/acme/app/milestones", "backlog")).toBeNull();
@@ -238,6 +239,22 @@ describe("newTaskCheckFlags", () => {
       expect(newTaskCheckFlags("never", task)).toEqual({});
       expect(newTaskCheckFlags("mockup_first", task)).toEqual({});
     }
+  });
+});
+
+describe("newTaskNote", () => {
+  it("says nothing for an ordinary task or a new epic", () => {
+    expect(newTaskNote({ flow: "backlog", manual: false }, null)).toBeNull();
+    expect(newTaskNote({ flow: "epic", manual: false }, null)).toBeNull();
+  });
+
+  it("names the epic a task goes in", () => {
+    expect(newTaskNote({ flow: "backlog", manual: true }, "#40 Checkout")).toBe("In epic #40 Checkout");
+  });
+
+  it("says that the plan editor comes next, but not for a manual task, which has none", () => {
+    expect(newTaskNote({ flow: "planned", manual: false }, null)).toBe("Opens the plan editor next");
+    expect(newTaskNote({ flow: "planned", manual: true }, null)).toBeNull();
   });
 });
 

@@ -33,17 +33,18 @@ import {
   SunMoonIcon,
   BarChart3Icon,
 } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useId, useMemo, useState } from "react";
 import { AttachmentThumbs } from "~/components/attachments/AttachmentThumbs";
 import { MarkdownInput, type MarkdownKey, useMarkdownInput } from "~/components/editor/MarkdownInput";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { NewTaskCheck } from "~/components/task/CheckWithMe";
 import { Button } from "~/components/ui/button";
-import { CommandDialog, CommandDialogPopup } from "~/components/ui/command";
+import { CommandDialog, CommandDialogPopup, CommandFooter } from "~/components/ui/command";
 import { Kbd, KbdGroup } from "~/components/ui/kbd";
 import { Switch } from "~/components/ui/switch";
 import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { cn } from "~/lib/utils";
 import { useTheme } from "~/hooks/useTheme";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { ApiError } from "~/lib/api";
@@ -96,6 +97,7 @@ import {
   startsBrowseFromRoot,
   movedTaskRow,
   newTaskCheckFlags,
+  newTaskNote,
   taskSearchTerms,
 } from "./palette.logic";
 import { MachinePicker } from "~/components/machines/MachinePicker";
@@ -235,7 +237,14 @@ export function CommandPalette() {
   );
 }
 
-function InputAction(props: { label: string; shortcut: string; disabled: boolean; onClick: () => void }) {
+function InputAction(props: {
+  label: string;
+  shortcut: string;
+  /** Leaves the key off on a phone, which has no keyboard. */
+  hideKeyOnPhone?: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
   return (
     <Tooltip>
       <TooltipTrigger
@@ -253,7 +262,7 @@ function InputAction(props: { label: string; shortcut: string; disabled: boolean
         }
       >
         <span>{props.label}</span>
-        <KbdGroup className="pointer-events-none -me-0.5">
+        <KbdGroup className={cn("pointer-events-none -me-0.5", props.hideKeyOnPhone && "max-sm:hidden")}>
           <Kbd>{props.shortcut}</Kbd>
         </KbdGroup>
       </TooltipTrigger>
@@ -265,14 +274,16 @@ function InputAction(props: { label: string; shortcut: string; disabled: boolean
 }
 
 /** A non-interactive context row above the results, e.g. the project a new task goes to. */
-function ContextRow(props: { icon: ReactNode; title: ReactNode; description: ReactNode }) {
+function ContextRow(props: { icon: ReactNode; title: ReactNode; description?: ReactNode }) {
   return (
     <div className="p-2">
       <div className="flex min-h-8 items-center gap-2 rounded-sm px-2 py-1.5">
         {props.icon}
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-foreground text-sm">{props.title}</span>
-          <span className="truncate text-muted-foreground/85 text-xs">{props.description}</span>
+          {props.description ? (
+            <span className="truncate text-muted-foreground/85 text-xs">{props.description}</span>
+          ) : null}
         </span>
       </div>
     </div>
@@ -336,12 +347,15 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   const view = stack.at(-1) ?? { kind: "root" };
   const [query, setQuery] = useState(() => initialQueryFor(view));
   const [description, setDescription] = useState("");
+  const [inDescription, setInDescription] = useState(false);
   // An image pasted here has no task yet; creating the task claims the ones its description refers to.
   const descriptionInput = useMarkdownInput({ taskId: null, value: description, onChange: setDescription });
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
   // A manual task is a to-do for a person: it needs no plan, so the planned flow skips the plan editor.
   const [manual, setManual] = useState(false);
+  const manualId = useId();
+  const manualNoteId = useId();
   // When the next task checks with the user; null until they pick. Each task is asked for anew.
   const [check, setCheck] = useState<CheckChoice | null>(null);
 
@@ -501,6 +515,8 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
           });
           if (keepOpen) {
             setDescription("");
+            // The box is put up anew without a blur.
+            setInDescription(false);
             setCheck(null);
             replaceQuery("");
           } else {
@@ -915,6 +931,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
   let footerActionLabel: string | undefined = "Select";
   let inputAccessory: ReactNode = null;
   let inputClassName: string | undefined;
+  let footer: ReactNode;
   let footerTrailing: ReactNode = null;
   let preamble: ReactNode = null;
   let emptyStateMessage: ReactNode = "No matching commands.";
@@ -1004,32 +1021,40 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
       break;
     case "title":
       placeholder = view.flow === "epic" ? "Epic title…" : "Task title…";
-      footerActionLabel = importRow ? "Import" : "Create";
+      // Only the key nobody would guess. Shown for what is made in a row, not on a phone.
+      footer =
+        view.flow === "backlog" ? (
+          <CommandFooter className="max-sm:hidden">
+            <KbdGroup>
+              <Kbd>Shift+Enter</Kbd>
+              <span>Add another</span>
+            </KbdGroup>
+          </CommandFooter>
+        ) : null;
       inputAccessory = (
         <InputAction
           label={
             importRow ? (createTask.isPending ? "Importing" : "Import") : createTask.isPending ? "Creating" : "Create"
           }
-          shortcut="Enter"
+          // In the description, Enter is a new line.
+          shortcut={inDescription ? `${MOD_LABEL}+Enter` : "Enter"}
+          hideKeyOnPhone
           disabled={!query.trim() || createTask.isPending}
           onClick={() => submitTitle(false)}
         />
       );
-      inputClassName = "*:data-[slot=autocomplete-input]:pe-32!";
+      inputClassName = inDescription
+        ? "*:data-[slot=autocomplete-input]:pe-32! sm:*:data-[slot=autocomplete-input]:pe-38!"
+        : "*:data-[slot=autocomplete-input]:pe-32!";
       preamble = (
         <>
           <ContextRow
             icon={titleProject ? projectIcon(titleProject) : <FolderIcon className={ITEM_ICON_CLASS} />}
             title={titleProject?.title ?? "Unknown project"}
-            description={
-              view.flow === "epic"
-                ? "Groups tasks; its column follows theirs"
-                : view.flow === "planned"
-                  ? "Opens the task with the plan editor"
-                  : titleEpic
-                    ? `In epic ${taskLabel(titleEpic)} ${titleEpic.title} · Shift+Enter to add another`
-                    : "Lands in Backlog · Shift+Enter to add another"
-            }
+            description={newTaskNote(
+              { flow: view.flow, manual },
+              titleEpic ? `${taskLabel(titleEpic)} ${titleEpic.title}` : null,
+            )}
           />
           {importRow ? (
             <>
@@ -1043,16 +1068,31 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
           ) : (
             <div className="space-y-2 px-4 pb-3">
               {view.flow !== "epic" ? (
-                <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
-                  <Switch size="sm" checked={manual} aria-label="Manual task" onCheckedChange={(on) => setManual(on)} />
-                  Manual task · a to-do for a person, which agents and Sail leave alone
+                <div className="px-1 text-xs text-muted-foreground">
+                  <label htmlFor={manualId} className="flex w-fit cursor-pointer items-center gap-2">
+                    <Switch
+                      id={manualId}
+                      size="sm"
+                      checked={manual}
+                      aria-label="Manual task"
+                      aria-describedby={manualNoteId}
+                      onCheckedChange={(on) => setManual(on)}
+                    />
+                    Manual task
+                  </label>
+                  {/* Off, only a screen reader hears it: the switch says what it would do. */}
+                  <p id={manualNoteId} className={manual ? "ps-9.5 sm:ps-8.5" : "sr-only"}>
+                    For a person. Agents and Sail leave it alone
+                  </p>
                 </div>
               ) : null}
               <MarkdownInput
                 input={descriptionInput.input}
                 ariaLabel="Description (optional)"
-                placeholder={`Description (optional) · Tab to focus · ${MOD_LABEL}+Enter to create`}
+                placeholder="Description (optional)"
                 onKey={handleDescriptionKey}
+                onFocus={() => setInDescription(true)}
+                onBlur={() => setInDescription(false)}
               />
               {descriptionInput.uploading || descriptionInput.error ? (
                 <p
@@ -1094,6 +1134,7 @@ function PaletteBody({ intent }: { intent: PaletteIntent }) {
       key={`${stack.length}-${view.kind}-${generation}`}
       aria-label="Command palette"
       autoHighlight={autoHighlight ? "always" : false}
+      footer={footer}
       footerActionLabel={footerActionLabel}
       footerTrailing={footerTrailing}
       inputAccessory={inputAccessory}
