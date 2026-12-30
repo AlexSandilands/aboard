@@ -1,11 +1,32 @@
 import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, expect, inject } from "vitest";
+import { afterAll, afterEach, expect, inject, vi } from "vitest";
 import { removeGitTemplate } from "./gitRepo.ts";
 
 // Vitest setup: runs for every test file, so per-file cleanup of shared test helpers happens even though the files
 // share one module graph per worker (`isolate: false` in vitest.config.ts).
 afterAll(removeGitTemplate);
+
+// A file's mocks must not reach the next one. Between files vitest forgets only the mocked modules themselves: those
+// that imported them would keep the mock. So a file that mocked something also leaves no module behind. This is done
+// where vitest clears its mocks, since a file whose tests are all skipped runs no `afterAll`. The mocker isn't in
+// vitest's types: afterFile.test.ts fails if an upgrade moves it.
+interface Mocker {
+  registries: Map<string, { keys(): Iterable<string> }>;
+  reset(): void;
+  resetsModules?: boolean;
+}
+const { __vitest_mocker__: mocker } = globalThis as typeof globalThis & { __vitest_mocker__: Mocker };
+// Once per worker: this file runs again for each test file.
+if (!mocker.resetsModules) {
+  mocker.resetsModules = true;
+  const reset = mocker.reset.bind(mocker);
+  mocker.reset = () => {
+    // Every file that imports gets a registry, so only an entry in one says it mocked something.
+    if ([...mocker.registries.values()].some((registry) => [...registry.keys()].length > 0)) vi.resetModules();
+    reset();
+  };
+}
 
 // Each worker makes its temp folders in a folder of its own under the run's (`tempRoot.ts`), so what one test leaves
 // there is seen by the next test of that worker only, never by a test running beside it in another. The folder is
