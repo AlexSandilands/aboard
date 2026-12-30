@@ -77,6 +77,8 @@ one looks wrong, change the rule for all of them.
   empty part of a progress bar is a track, at 42% in light; the count beside the bar says the same.
 - A picked card or row is opaque in light, between the card and the selection colour (`PickBox.tsx`). A tint over the
   column takes quiet text under 4.5:1.
+- The pressed segment of a switch has an edge in the muted icon colour, 3:1 against the track and its own fill: the card
+  and the track alone are too close to show which one is on.
 - A filled button gets darker under the pointer in light, not see-through, so its white text keeps its contrast.
 - `text-warning`, `text-destructive` and the like are for icons. For words in light, use the `-foreground` colour.
 - Words in the action colour take `light:text-update-foreground`, which is dark enough on a selected row;

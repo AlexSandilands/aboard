@@ -134,6 +134,14 @@ function shortfalls(colors: ThemeColors): string[] {
     // The arc and the comet of an agent at work (.working-ring and .working-comet in index.css).
     check("working mark", rgb(colors.messageAction), surface, 3);
   }
+  // The edge of a pressed segment (toggle.tsx), against the track around it and its fill: the card, or On's and Preview's
+  // tint (ModeSwitch.tsx).
+  const fills = [rgb(colors.warning), rgb(sharedLightStatusColors().info.mark)].map((mark) =>
+    mixThemeRgbColors(rgb(colors.surface), mark, 0.16),
+  );
+  for (const ground of [rgb(colors.sidebar), rgb(colors.surface), ...fills]) {
+    check("edge of a pressed segment", rgb(colors.iconMuted), ground, 3);
+  }
   // Filled buttons under the pointer (button.tsx, badge.tsx).
   for (const role of ["messageAction", "error"] as const) {
     const hovered = mixThemeRgbColors(rgb(colors[role]), rgb("#000"), 0.12);
@@ -327,6 +335,7 @@ describe("the components", () => {
   it("replace a light colour with a light one", () => {
     const pressed = toggleVariants({ variant: "segmented" });
     expect(cn(pressed).match(/(?<!\S)light:data-pressed:bg-\S+/g)).toEqual(["light:data-pressed:bg-card"]);
+    expect(pressed).toContain("light:data-pressed:border-icon-muted");
     const select = cn("bg-background light:bg-card", QUIET_CONTROL);
     expect(select.match(/(?<!\S)light:bg-\S+/g)).toEqual(["light:bg-transparent"]);
     const card = cn("bg-card-faint-40 light:bg-card hover:bg-accent/40", PICKED_CARD);
