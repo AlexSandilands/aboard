@@ -11,6 +11,7 @@ import { boardAtAddress, splitPagePath, type BoardList } from "../../packages/co
 import { BRAND, brandEnv, storageKey } from "../../packages/contracts/src/brand.ts";
 import { DEFAULT_CORTEX_PORT, DEFAULT_WEB_PORT } from "../../packages/contracts/src/desktop.ts";
 import { APPLE_ICON_PATH, MANIFEST_PATH } from "../../packages/contracts/src/webAppFiles.ts";
+import { testWorkers } from "../../scripts/test-workers.ts";
 import { installable } from "./installFiles.ts";
 import defaultThemePaintSnapshot from "./src/theme/defaultThemePaint.json" with { type: "json" };
 
@@ -267,5 +268,6 @@ export default defineConfig({
     isolate: false,
     // So no file's mocks and fake globals reach the next, and shared stores start each test as they were made.
     setupFiles: ["src/test/afterFile.ts", "src/test/resetStores.ts"],
+    ...testWorkers(),
   },
 });

@@ -526,7 +526,8 @@ Node with the server's code loaded takes about 130 MB before it has any data, so
 - Contracts: the pure helpers.
 - Under load (Windows, a busy CI runner, several agents on one machine) a test's time goes to starting processes, not
   to running code. So `pnpm test` runs one package at a time (`--workspace-concurrency=1`), and
-  `apps/server/vitest.config.ts` gives tests 15s instead of 5s and, on Windows, leaves one core free of workers.
+  `apps/server/vitest.config.ts` gives tests 15s instead of 5s. Outside CI every run takes three eighths of the
+  machine's threads (`scripts/test-workers.ts`; `VITEST_MAX_WORKERS` sets another count), so that two runs at once fit.
   A test that runs real processes (git, a shell) sets `PROCESS_TEST_TIMEOUT` from `src/test/timeouts.ts`; it only
   matters when something hangs, so don't tune it down. A `vi.waitFor` on git or a process passes `PROCESS_WAIT`
   rather than the default 1s, which a real clone on Windows CI outlasts. Build expensive fixtures once per file, not per test:

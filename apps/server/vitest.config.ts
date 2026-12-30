@@ -1,11 +1,6 @@
-import { availableParallelism } from "node:os";
 import { defineConfig } from "vitest/config";
+import { testWorkers } from "../../scripts/test-workers.ts";
 import ShardSequencer from "./src/test/shardSequencer.ts";
-
-// Windows starts processes slowly and the server suite starts many (git, shells), so with a worker per core the tests
-// starve each other and time out. One core is left for those processes: on GitHub's 4-vCPU runner that is three
-// workers, which finished the slowest shard sooner than two did.
-const limitWorkers = process.platform === "win32";
 
 export default defineConfig({
   test: {
@@ -33,6 +28,6 @@ export default defineConfig({
     silent: "passed-only",
     testTimeout: 15_000,
     hookTimeout: 30_000,
-    ...(limitWorkers ? { maxWorkers: Math.max(1, availableParallelism() - 1) } : {}),
+    ...testWorkers(),
   },
 });
