@@ -1,15 +1,15 @@
 import { BaseSequencer, type TestSpecification } from "vitest/node";
 import { defineConfig } from "vitest/config";
 
-/** Runs the cases in name order, so with one worker the file that leaves a repository goes first. */
+/** Runs the cases in name order: each pair of them is a file that leaves something and the next one. */
 class ByName extends BaseSequencer {
   override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
     return [...files].sort((a, b) => a.moduleId.localeCompare(b.moduleId));
   }
 }
 
-// The two setup files under test, as the server suite runs them (../../../vitest.config.ts), on the cases beside this
-// file. `afterFile.test.ts` runs it.
+// The setup file under test, as the server suite runs it (../../../vitest.config.ts), on the cases beside this file.
+// `afterFile.test.ts` runs it.
 export default defineConfig({
   test: {
     include: ["*.case.ts"],

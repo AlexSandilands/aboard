@@ -10,6 +10,8 @@ import { PROCESS_TEST_TIMEOUT } from "./test/timeouts.ts";
 
 /** A name no word of the script has in it, as the real one may ("riv" is in "private"). */
 const USERNAME = "kay-the-user";
+// An earlier file of this worker may have loaded privateFile.ts with the real node:os.
+vi.hoisted(() => vi.resetModules());
 vi.mock("node:os", async (original) => {
   const os = await original<{ userInfo: () => UserInfo<string> }>();
   return { ...os, userInfo: () => ({ ...os.userInfo(), username: USERNAME }) };

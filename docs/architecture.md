@@ -504,9 +504,10 @@ Node with the server's code loaded takes about 130 MB before it has any data, so
   which saves importing the server again for each file. So module state outlives a file. A helper that keeps state
   between files resets it from a setup file (`src/test/afterFile.ts` runs per file; a module-level `afterAll` runs for
   the first file only), and a test stops what it started (monitors, timers, fake clocks, held requests) in its own
-  `afterEach`. A file that mocks one of our modules (`vi.mock`) starts with `vi.hoisted(() => vi.resetModules())`, or it
-  gets modules an earlier file loaded with the real one or a mock of its own. A test that only fails after another file in
-  the same worker is usually one of these; `--sequence.shuffle.files` with a low `--maxWorkers` finds them.
+  `afterEach`. A file that mocks a module (`vi.mock`) starts with `vi.hoisted(() => vi.resetModules())`, or it
+  gets modules an earlier file loaded with the real one or a mock of its own. In the server suite `afterFile.ts` also
+  forgets every module once such a file ends, so the next one gets the real ones. A test that only fails after another
+  file in the same worker is usually one of these; `--sequence.shuffle.files` with a low `--maxWorkers` finds them.
 - What an earlier file left running goes on during a test, so a test checks its own code, not what the process shares.
   With a fake clock on, `vi.getTimerCount()` counts everybody's timers: advance the clock past the longest wait and check
   that nothing was done. Where a stopped flag also holds the work back, check that its own timer was cleared as well, but
