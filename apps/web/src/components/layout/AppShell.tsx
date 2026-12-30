@@ -47,6 +47,12 @@ const SIDEBAR_WIDTH_STORAGE_KEY = storageKey("sidebar-width");
 /** The main area keeps at least this much room when the sidebar is dragged wider. */
 const MAIN_CONTENT_MIN_WIDTH = 480;
 
+/** What the main area keeps clear at its right for a phone on its side (`[data-slot="sidebar-inset"]` in index.css). */
+function mainEndInset(wrapper: HTMLElement): number {
+  const main = wrapper.querySelector("[data-slot='sidebar-inset']");
+  return main ? Number.parseFloat(getComputedStyle(main).paddingRight) || 0 : 0;
+}
+
 const saveSidebarSizing = (sizing: SidebarSizing) => useSidebarSizing.setState(sizing);
 
 /**
@@ -90,8 +96,9 @@ export function AppShell({
           minWidth: 208,
           maxWidth: 480,
           storageKey: SIDEBAR_WIDTH_STORAGE_KEY,
-          shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
-            nextWidth <= currentWidth || wrapper.clientWidth - nextWidth >= MAIN_CONTENT_MIN_WIDTH,
+          shouldAcceptWidth: ({ currentWidth, nextWidth, notch, wrapper }) =>
+            nextWidth <= currentWidth ||
+            wrapper.clientWidth - notch - nextWidth - mainEndInset(wrapper) >= MAIN_CONTENT_MIN_WIDTH,
         }}
       >
         <AppSidebar />

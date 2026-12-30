@@ -79,14 +79,20 @@ export function useResizableWidth(options: UseResizableWidthOptions): {
     // A slide still running (the task panel's) would hold the host's width against the drag.
     finishSlides();
     return {
-      width: clampedWidth,
+      // Drawn narrower than chosen where there is no room for it (its max-width): the drag starts from what is seen.
+      width: Math.min(clampedWidth, host?.offsetWidth ?? clampedWidth),
       edge,
       resize(value) {
         const nextWidth = latestOptions.current.clamp(value);
         host?.style.setProperty(RESIZABLE_WIDTH_PROPERTY, `${nextWidth}px`);
         return nextWidth;
       },
-      finish(finalWidth) {
+      finish(finalWidth, moved) {
+        // A tap chooses nothing.
+        if (!moved) {
+          host?.style.setProperty(RESIZABLE_WIDTH_PROPERTY, `${latestOptions.current.width}px`);
+          return;
+        }
         setWidthState({ storageKey, width: finalWidth });
         // Commit once at drag-end to avoid 60Hz localStorage writes.
         writeStoredNumber(latestOptions.current.storageKey, finalWidth);

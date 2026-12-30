@@ -68,6 +68,8 @@ type SidebarResizableOptions = {
   shouldAcceptWidth?: (context: {
     currentWidth: number;
     nextWidth: number;
+    /** What is drawn on top of either width, beside a phone's notch. */
+    notch: number;
     rail: HTMLButtonElement;
     side: "left" | "right";
     sidebarRoot: HTMLElement;
@@ -83,6 +85,8 @@ type SidebarResolvedResizableOptions = {
   shouldAcceptWidth?: (context: {
     currentWidth: number;
     nextWidth: number;
+    /** What is drawn on top of either width, beside a phone's notch. */
+    notch: number;
     rail: HTMLButtonElement;
     side: "left" | "right";
     sidebarRoot: HTMLElement;
@@ -562,6 +566,7 @@ function SidebarRail({
           options.shouldAcceptWidth?.({
             currentWidth: width,
             nextWidth,
+            notch,
             rail,
             side,
             sidebarRoot,

@@ -97,11 +97,13 @@ export function TaskPanel({
       data-task-panel
       aria-hidden={closing || undefined}
       inert={closing}
-      className="relative z-20 flex h-full min-h-0 max-w-[70vw] shrink-0"
+      className="relative z-20 flex h-full min-h-0 max-w-[min(70vw-env(safe-area-inset-left)-env(safe-area-inset-right),100%)] shrink-0"
       style={{ [RESIZABLE_WIDTH_PROPERTY]: `${width}px`, width: `var(${RESIZABLE_WIDTH_PROPERTY})` } as CSSProperties}
     >
       <ResizeHandle handlers={handlers} />
       {/* Keeps the contents at the panel's full width (at least MIN_WIDTH) and is the container the @ queries see.
+          Their cap leaves out a phone's notch and corners, which fits them beside a sidebar in full there. The aside
+          also stops at the room there is; the contents can't go by its width, which moves in a slide.
           Pinned to the right edge, so it slides on its own transform while the aside's width opens the board up. The
           aside's z-20 puts the whole panel above the board's sticky column headers, which the contents cover when the
           window is narrower than MIN_WIDTH / 70vw. It has to be on the aside: the aside's view-transition-name makes it
@@ -109,7 +111,7 @@ export function TaskPanel({
       <div
         ref={contentsRef}
         data-panel-contents=""
-        className="@container absolute inset-y-0 right-0 z-20 flex min-h-0 max-w-[70vw] flex-col border-l border-border bg-background"
+        className="@container absolute inset-y-0 right-0 z-20 flex min-h-0 max-w-[calc(70vw-env(safe-area-inset-left)-env(safe-area-inset-right))] flex-col border-l border-border bg-background"
         style={{ width: `var(${RESIZABLE_WIDTH_PROPERTY})`, minWidth: MIN_WIDTH }}
       >
         {inWindow ? <InWindowPlaceholder /> : <TaskPanelContent key={taskId} taskId={taskId} onClose={onClose} />}
