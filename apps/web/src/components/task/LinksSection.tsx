@@ -1,6 +1,7 @@
 import {
   BRAND,
   classifyLink,
+  isMockupLink,
   type AppSettings,
   type T3IntegrationStatus,
   type TaskDetail,
@@ -14,6 +15,7 @@ import {
   EllipsisIcon,
   GitPullRequestArrowIcon,
   GlobeIcon,
+  PencilRulerIcon,
   PlusIcon,
   SquareTerminalIcon,
   TicketIcon,
@@ -189,6 +191,11 @@ function linkRow(
     }
     case "url": {
       const artifact = isClaudeArtifactUrl(link.url);
+      if (isMockupLink(link)) {
+        // Its name says what it is, and the right edge where it goes.
+        const end = artifact ? "Artifact" : hostnameOf(link.url);
+        return { icon: <PencilRulerIcon />, title: link.url, name: link.label ?? "", href: link.url, end };
+      }
       return {
         icon: <UrlIcon url={link.url} />,
         title: link.url,

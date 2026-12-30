@@ -180,6 +180,7 @@ function escalateStuck(
         `${taskLabel(t)} has been stuck for a day: nothing has happened on it since ${t.quietSince.slice(0, 16).replace("T", " ")} UTC, ` +
           "through Orchestrate's looks. Check its thread, its PR and its last notes.",
         ORCHESTRATE_ACTOR,
+        { fromBoard: true },
       );
       asked.push(t.id);
     } catch {

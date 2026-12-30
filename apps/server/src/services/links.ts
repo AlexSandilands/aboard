@@ -1,15 +1,18 @@
 import {
   AGENT_HARNESSES,
   agentSessionUrl,
+  isMockupLink,
   isOfRepository,
   isWaitingSession,
   linkMachineOf,
+  MOCKUP_LABEL,
   classifyLink,
   rejectedValueText,
   nextPrChanges,
   t3DesktopThreadUrl,
   taskLabel,
   taskTarget,
+  webAddressesIn,
   type AgentSessionRef,
   type AgentSessionSnapshot,
   type ClassifiedLink,
@@ -81,6 +84,9 @@ const refJson = (c: ClassifiedLink, window?: string | null, role?: "followup", t
 /** The machine a session or thread is linked on now, when the link had another one or none; else null. */
 const movedMachine = (stored: LinkMachine | undefined, now: LinkMachine | undefined): LinkMachine | null =>
   now && (now.id !== stored?.id || now.name !== stored.name) ? now : null;
+
+/** A link to a task on a board (`?task=`), which a message about the task may well have. */
+const isBoardTaskUrl = (url: string): boolean => new URL(url).searchParams.has("task");
 
 /** A thread snapshot's title; null for none. Stored JSON isn't checked, and a title is no reason to lose a status. */
 const titleIn = (snapshot: unknown): string | null => {
@@ -500,6 +506,13 @@ export function createLinksService(
               return toLink(repos.links.row(existing.id)!);
             }
           }
+          // A page linked without saying what it is can be named later, which is how an agent marks it as the mockup.
+          if (classified.kind === "url" && input.label && input.label !== existing.label) {
+            repos.links.setLabel(existing.id, input.label);
+            fx.log(task.id, actor, "link_updated", { linkId: existing.id, kind: existing.kind, label: input.label });
+            fx.task(task.id);
+            return toLink(repos.links.row(existing.id)!);
+          }
           return toLink(existing);
         }
         const row: LinkRow = {
@@ -518,6 +531,27 @@ export function createLinksService(
         fx.log(task.id, actor, "link_added", { linkId: row.id, kind: row.kind, url: row.url });
         if (row.kind === "pr") deps.syncEpic(task.id, actor, fx);
         return toLink(row);
+      });
+    },
+
+    addMockups(taskId, text, actor) {
+      core.write(() => {
+        const { ticketSystems } = deps.settings.get();
+        for (const address of webAddressesIn(text)) {
+          if (!URL.canParse(address)) continue;
+          if (classifyLink(address, { ticketSystems })?.kind !== "url" || isBoardTaskUrl(address)) continue;
+          const links = repos.links.forTasks([taskId]).map(toLink);
+          const page = new URL(address).href;
+          const linked = links.find((l) => l.kind === "url" && URL.canParse(l.url) && new URL(l.url).href === page);
+          if (linked && isMockupLink(linked)) continue;
+          const others = links.filter(isMockupLink).length;
+          const label = linked?.label
+            ? `${MOCKUP_LABEL}: ${linked.label}`
+            : others > 0
+              ? `${MOCKUP_LABEL} ${others + 1}`
+              : MOCKUP_LABEL;
+          service.add(taskId, { value: linked?.url ?? address, label }, actor);
+        }
       });
     },
 

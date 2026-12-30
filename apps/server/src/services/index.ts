@@ -332,6 +332,7 @@ export function createServices(deps: ServiceDeps): Services {
     task: tasks.record,
     summary: (id) => tasks.service.summary(id),
     notifications,
+    links: links.service,
   });
 
   const recurring = createRecurringService(core, { projects, tasks: tasks.service });

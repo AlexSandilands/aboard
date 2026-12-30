@@ -211,6 +211,8 @@ attention** list and the `attentionOnly` filters show it, and the same write sen
 - It stands until the user dismisses it (**×** on its row in the panel's [Now](board-layout.md#now), `DELETE /api/tasks/:id/attention-request`) or
   an agent calls `request_attention(task, clear: true)`. Opening the panel marks the notification read but leaves the
   flag, so a glance doesn't lose it.
+- On a Mockup first task at the user's pick, it is refused until the mockup is in the task's links, where an address in the message
+  puts it ([task-lifecycle.md](task-lifecycle.md#the-mockup-in-the-tasks-links)).
 - With **An agent needs you** off the flag still shows; only the notification is skipped.
 - A task that is finished (moved to Done or closed) loses its request, and one can't be made on a Done task.
 - The task's Logbook has `attention_requested` and `attention_cleared`.

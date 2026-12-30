@@ -1,5 +1,6 @@
 import {
   approvalBlockText,
+  isMockupLink,
   isT3ThreadId,
   type ClassifiedLink,
   type IssueSnapshot,
@@ -154,14 +155,15 @@ export interface LinkGroups {
   sessionRows: Array<ThreadLink | SessionLink>;
   /** Claude Code sessions in each thread's menu, by thread link id, newest first. */
   folded: Map<string, SessionLink[]>;
-  /** The Links section: PRs, then issues, tickets and other URLs. */
+  /** The Links section: PRs, then mockups (the newest first), issues, tickets and other URLs. */
   links: PlainLink[];
 }
 
 /** A link that isn't a session: those have their own section. */
 export type PlainLink = Exclude<TaskLink, { kind: "t3_thread" | "agent_session" }>;
 
-const LINK_KIND_ORDER: Record<PlainLink["kind"], number> = { pr: 0, issue: 1, ticket: 2, url: 3 };
+const LINK_KIND_ORDER: Record<PlainLink["kind"], number> = { pr: 0, issue: 2, ticket: 3, url: 4 };
+const linkRank = (link: PlainLink) => (isMockupLink(link) ? 1 : LINK_KIND_ORDER[link.kind]);
 
 const createdMs = (link: TaskLink) => {
   const ms = Date.parse(link.createdAt);
@@ -198,7 +200,9 @@ export function groupLinks(links: ReadonlyArray<TaskLink>): LinkGroups {
     folded,
     links: links
       .filter((link): link is PlainLink => !isSessionLink(link))
-      .toSorted((a, b) => LINK_KIND_ORDER[a.kind] - LINK_KIND_ORDER[b.kind]),
+      .toSorted(
+        (a, b) => linkRank(a) - linkRank(b) || (isMockupLink(a) && isMockupLink(b) ? createdMs(b) - createdMs(a) : 0),
+      ),
   };
 }
 

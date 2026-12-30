@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { taskTarget, type TargetFields } from "./delivery.ts";
 import type { PlanDepth } from "./planDepth.ts";
-import type { TaskDetail, TaskSummary } from "./schemas.ts";
+import type { TaskDetail, TaskLink, TaskSummary } from "./schemas.ts";
 
 // When a task checks with the user ("Check with me" on the board, docs/features/task-lifecycle.md#check-with-me). It is
 // stored as two flags: `autoMerge`, which is all that anything that merges reads, and `mockupFirst`, which only tells
@@ -75,6 +75,9 @@ export function pickIsMade(task: Pick<TaskDetail, "phases">): boolean {
   return status === "done" || status === "skipped";
 }
 
+/** The name of a mockup's link, by which the board knows it (`isMockupLink`). */
+export const MOCKUP_LABEL = "Mockup";
+
 /**
  * How a Mockup first task is worked on, for the agent that does. The whole of it is done in one session, with a stop for
  * the pick, and the task stays in In Progress until there is code: moved to Review, the mockup itself would be reviewed.
@@ -82,9 +85,9 @@ export function pickIsMade(task: Pick<TaskDetail, "phases">): boolean {
 export const MOCKUP_FIRST_WORK =
   `This task is set to Mockup first: the user picks a version of a mockup before anything is built. Unless the plan shows ` +
   `the pick is made, make only the mockup, publish it as a page they can open from any device, and at the step ` +
-  `"${PICK_STEP}" (add it if the plan has none) mark the step blocked with a note, call request_attention with the link ` +
-  "and stop. Keep the task in In Progress: a mockup isn't moved to review and gets no review round and no pull request. " +
-  "The user answers in this session, for as many rounds as they like. Once they pick, clear the request " +
+  `"${PICK_STEP}" (add it if the plan has none) mark the step blocked with a note, call request_attention with the ` +
+  "mockup's full address in the message, which also puts it in the task's links (the board refuses the request while no mockup is there), and stop. Keep the task in In Progress: a mockup isn't moved to review and gets no review round and no pull request. " +
+  "The user answers in this session, for as many rounds as they like; a mockup at a new address goes in the next request the same way. Once they pick, clear the request " +
   "(request_attention with clear: true), mark the step done, save what was decided in the plan context, add the build " +
   "steps with add_steps (with a Screen capture step when it changes what the user sees), start a clean branch from the task's target branch, so that none of the mockup's files reach " +
   "the pull request, and build it in this same session. Move the task to review once, with the code.";
@@ -97,11 +100,24 @@ export const MOCKUP_FIRST_UNATTENDED =
 /** The same for a subagent, which can't ask the user: its orchestrator does. */
 export const MOCKUP_FIRST_SUBAGENT =
   "This task is set to Mockup first: the user picks a version of a mockup before anything is built. Unless the plan shows " +
-  `the pick is made, make only the mockup and publish it as a page they can open. At the step "${PICK_STEP}" mark the step ` +
+  `the pick is made, make only the mockup, publish it as a page they can open and put it in the task's links: link(value: "<its address>", label: "${MOCKUP_LABEL}"). At the step "${PICK_STEP}" mark the step ` +
   "blocked with a note that has the link, leave the task in In Progress (no review round and no pull request for a mockup), " +
   "then stop and report the link back: the orchestrator gets the user's pick. Told what they picked, mark the step done, " +
   "save what was decided in the plan context, add the build steps with add_steps (with a Screen capture step when it changes what the user sees) and build it on a clean branch from the " +
   "task's target branch, without the mockup's files.";
+
+/**
+ * Whether a Mockup first task has come to the step for the pick, so that a request for the user's attention asks for it.
+ * A request made at an earlier step is about something else (a login that is missing, say).
+ */
+export const isAtPick = (
+  task: Pick<TaskSummary, "status"> & Partial<Pick<TaskSummary, "mockupFirst" | "currentStep">>,
+): boolean =>
+  !!task.mockupFirst && task.status === "in_progress" && !!task.currentStep && isPickTitle(task.currentStep.title);
+
+/** Whether a link is a mockup: a plain URL whose name says so ("Mockup 2", "Checkout mockup"). */
+export const isMockupLink = (link: Pick<TaskLink, "kind" | "label">): boolean =>
+  link.kind === "url" && /\bmock-?ups?\b/i.test(link.label ?? "");
 
 /**
  * Whether a Mockup first task is stopped at the step for the user's pick, which only they can end: nothing is stalled, and
@@ -109,11 +125,7 @@ export const MOCKUP_FIRST_SUBAGENT =
  */
 export const waitsForPick = (
   task: Pick<TaskSummary, "status"> & Partial<Pick<TaskSummary, "mockupFirst" | "currentStep">>,
-): boolean =>
-  !!task.mockupFirst &&
-  task.status === "in_progress" &&
-  task.currentStep?.status === "blocked" &&
-  isPickTitle(task.currentStep.title);
+): boolean => isAtPick(task) && task.currentStep?.status === "blocked";
 
 /** How to plan a task by when it checks with the user, who is there and is written as "me"; null for the default. */
 export function checkPlanLine(task: CheckFields, depth: PlanDepth = "with_user"): string | null {

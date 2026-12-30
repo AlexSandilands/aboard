@@ -526,14 +526,19 @@ Sessions group of the Links section (#111, split out by #118). A task with none 
 
 #### The Links section
 
-Issues, tickets and other URLs, each kind in link order (`groupLinks`). The task's pull requests aren't here but in
+Mockups (the newest first), then issues, tickets and other URLs, each kind in link order (`groupLinks`). The task's pull requests aren't here but in
 [Now](#now), so they aren't counted either. Its header has **Copy link** and the list ends with **Add link**; pasting a
 T3 thread there still works, and the thread lands in Sessions, as a pull request does in Now.
 
 A URL that is a published Claude artifact (`https://claude.ai/artifact/<id>`, `/code/artifact/<id>` or a
 public share link, `/public/artifacts/<id>`; `isClaudeArtifactUrl`) shows the Claude mark and a muted **Artifact** tag instead of the globe, so it isn't mistaken for
 a Claude Code session; with no label it reads "Claude artifact" rather than the hostname. It is still a plain `url`
-link. Every other URL keeps the globe.
+link. Every other URL keeps the globe, but for a [mockup](task-lifecycle.md#the-mockup-in-the-tasks-links), which has a pencil and ruler,
+its name, and **Artifact** or its host on the right. Folded, the section says when there is one ("2 · mockup").
+
+Text in the panel that isn't Markdown (an agent's request, flags, the closed handover, the Logbook's lines) shows its http and https
+addresses as links too (`LinkedText`, `splitWebAddresses` in contracts). It shows the address itself, as other people and agents
+write these texts, and leaves every other scheme as text.
 
 A link's name is one line, cut with "…". What it belongs to (the ticket system, "Artifact") or an issue's state is on the
 right edge, and its menu shows when you point at the row. In Usage, a session's name and model (`PanelLabel`) are one line with an ellipsis. They clip on x (`overflow-x-clip`) instead of using `truncate`, whose `overflow: hidden` would turn the `overflow-y-visible` that keeps trimmed text from being cut into a scroll container. While a truncated label is hovered it pans to show its end, pauses, and jumps back (`label-pan` in `index.css`, distance from `labelPan` in `labelPan.logic.ts`); it stays still under `prefers-reduced-motion`.

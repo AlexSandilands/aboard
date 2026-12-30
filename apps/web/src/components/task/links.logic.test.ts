@@ -157,6 +157,20 @@ describe("groupLinks", () => {
     expect(ids(groupLinks(links).links)).toEqual(["p1", "p2", "i1", "J-1", "u1", "u2"]);
   });
 
+  it("puts mockups ahead of the other links, the newest round first", () => {
+    const mockup = (id: string, label: string, createdAt: string): TaskLink => ({
+      ...base,
+      id,
+      label,
+      createdAt,
+      kind: "url",
+      url: `https://example.com/${id}`,
+    });
+    const first = mockup("m1", "Mockup", "2026-01-01T00:00:00Z");
+    const second = mockup("m2", "Mockup 2", "2026-01-02T00:00:00Z");
+    expect(ids(groupLinks([url("u"), first, issue("i"), second, pr("p")]).links)).toEqual(["p", "m2", "m1", "i", "u"]);
+  });
+
   it("keeps threads and sessions out of the Links group", () => {
     const groups = groupLinks([pr("p"), thread("t", null), session("s", { harness: "copilot-cli" })]);
     expect(ids(groups.links)).toEqual(["p"]);

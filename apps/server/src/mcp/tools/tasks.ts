@@ -3,6 +3,8 @@ import {
   taskLabel,
   classifyLink,
   CloseTaskInput,
+  isAtPick,
+  isMockupLink,
   isT3ThreadId,
   rejectedValueText,
   SELF_LINK_T3_REFUSED,
@@ -10,6 +12,7 @@ import {
   TaskStatusInput,
   type LinkInput,
   type T3ThreadRef,
+  type TaskSummary,
 } from "@repo/contracts";
 import type { AppContext } from "../../app.ts";
 import { cameFromField, needsApprovalNote } from "./approvals.ts";
@@ -69,6 +72,14 @@ import {
   newProjectNotice,
   writingProject,
 } from "../shared.ts";
+
+/** After a request for the user's pick: the mockups the task's links have, which the request may have added to. */
+function mockupsLine(task: TaskSummary): string {
+  const mockups = isAtPick(task) ? task.links.filter(isMockupLink) : [];
+  return mockups.length > 0
+    ? `\nMockups in the task's links: ${mockups.map((link) => `${link.label} ${link.url}`).join(", ")}`
+    : "";
+}
 
 const PLAN_REQUIRED_HINT =
   "Fix: call set_plan for this task (phases with concrete steps, or a markdown checklist), then retry move_task. " +
@@ -746,7 +757,9 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         "is not for progress updates (use add_note) and not a replacement for a step you can mark blocked with a " +
         "note. A new request replaces the one standing. The user dismisses it from the task; if the problem goes " +
         "away or the user has answered, remove it with clear: true. Do not use it unless there is something for " +
-        "the user to act on, because every call interrupts them.",
+        "the user to act on, because every call interrupts them. On a Mockup first task at the user's pick, put the " +
+        "mockup's full address in the message: the board adds it to the task's links, and refuses the request while " +
+        "the task has no mockup there.",
       inputSchema: {
         task: taskField,
         message: z
@@ -777,7 +790,7 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
         if (!args.message) throw new AppError("VALIDATION", "Pass a message saying what the user should look at.");
         const summary = services.attention.request(id, args.message, actor(args.actor));
         return textResult(
-          `Flagged ${taskLabel(summary)} for the user. It shows under Needs attention until dismissed.`,
+          `Flagged ${taskLabel(summary)} for the user. It shows under Needs attention until dismissed.${mockupsLine(summary)}`,
         );
       }),
   );

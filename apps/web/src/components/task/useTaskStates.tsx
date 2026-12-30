@@ -14,6 +14,7 @@ import {
 import type { ReactNode } from "react";
 
 import { useOpenTask } from "~/components/board/boardNavigation";
+import { LinkedText } from "~/components/shared/LinkedText";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { useNow } from "~/hooks/useNow";
@@ -83,8 +84,10 @@ export function useTaskStates(task: TaskDetail): ReactNode[] {
   return rows;
 }
 
-const Message = ({ children }: { children: ReactNode }) => (
-  <p className="text-sm text-foreground/85 wrap-anywhere">{children}</p>
+const Message = ({ children }: { children: string }) => (
+  <p className="text-sm text-foreground/85 wrap-anywhere">
+    <LinkedText>{children}</LinkedText>
+  </p>
 );
 
 function CheckMachineButton({ machineId }: { machineId: string }) {

@@ -25,6 +25,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { useAddNote } from "~/state/mutations";
 import { cn } from "~/lib/utils";
+import { LinkedText } from "~/components/shared/LinkedText";
 import { IN_LINE, OneRow } from "~/components/shared/OneRow";
 import { describeEvent, type LogbookIcon } from "./logbook.logic";
 import { stepIndexLabels } from "./plan.logic";
@@ -84,7 +85,8 @@ export function Logbook({ task, projects }: { task: TaskDetail; projects: Readon
               icon={ICONS[line.icon]}
               name={
                 <span className="text-muted-foreground">
-                  <span className="text-foreground/85">{actorTitle(event.actor)}</span> {line.text}
+                  <span className="text-foreground/85">{actorTitle(event.actor)}</span>{" "}
+                  <LinkedText>{line.text}</LinkedText>
                 </span>
               }
               end={
