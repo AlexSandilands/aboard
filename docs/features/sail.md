@@ -907,20 +907,23 @@ merge only until they are.
   request's title, who and when. A flag wouldn't do: the next request would go through with it.
 - **How it is given.** Setting [Check with me](task-lifecycle.md#check-with-me) to **Never** signs off every request any finished
   review of the task's unfinished PRs has made so far (`requestsMade`), also when it was on Never already. **Sign off** (the PR's row and under Check with me;
-  `POST /api/tasks/:id/sign-off`) covers the requests that were on the screen, for a task that is on Never or merges into its epic's branch; one no
+  `POST /api/tasks/:id/sign-off`) covers the requests that were on the screen, on any task that has one waiting; one no
   review makes any more is refused with `CONFLICT`. Either logs `signed_off`, and takes off the Review PRs flag that only
-  asked for it once nothing else is asked.
+  asked for it once nothing waits any more (`awaitsSignOff`).
+- **How it is taken back.** The user setting Never to another choice drops the task's sign-offs (`sign_off_withdrawn`): they look at
+  the pull request themselves then, and an agent setting Never later lets nothing through that they haven't signed off again.
 - **Who can give it.** The user: at a browser (`ownerAtBrowser`; the route answers anyone else 403), or through
   [the connector](mcp.md#the-connector), which passes on their word. A coding agent may be the one whose work waits for it, so `update_task`
   from one sets Never as before and signs nothing off.
 - **What reads it.** `prReviewsAtHead` takes the signed-off requests out of each verdict (`withSignOffs`), so the merge gate,
   Fix PRs, the hand-off and Merge into epic agree. The run keeps the verdict as the reviewer gave it. A run from before `requests`
-  was counted may hide a finding behind a request rated too low; when the two can't be told apart it still holds.
+  was counted may hide a finding behind a request rated too low; when the two can't be told apart it still holds, and the gate says it needs a new review or a merge by hand.
 - **What is a new request.** The next review's prompt lists what is signed off: don't raise it again, nor the same thing in other
-  words, and name what is new in the title of anything else. The board compares titles (`signOffKey`: case, spacing and
+  words, and name what is new in the title of anything else. Every prompt, with sign-offs or without, says a title stands for exactly the same
+  questions, as the user may sign one off while a review is running. The board compares titles (`signOffKey`: case, spacing and
   the full stop aside), so any other wording waits for the user again.
 - **What waits.** `TaskDetail.awaitsSignOff` (`sail/signOffs.ts`): what each reviewer's newest review asks and isn't signed
-  off. The panel shows it with the button, or for a task the user merges as a note, and `get_task` as "Waiting for the user's sign-off". The gate's reason
+  off. The panel shows it with the button, and `get_task` as "Waiting for the user's sign-off". The gate's reason
   is `signOffReason`.
 
 #### Several reviewers

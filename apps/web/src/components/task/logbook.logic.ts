@@ -503,9 +503,11 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
         return line("other", `approved this with your yes, passed on by ${by}`);
       }
       return line("other", APPROVED_HOW[str(p.how) ?? ""] ?? "approved this with your spoken yes");
-    case "signed_off": {
+    case "signed_off":
+    case "sign_off_withdrawn": {
       const requests = Array.isArray(p.requests) ? p.requests.filter((r): r is string => typeof r === "string") : [];
-      return line("other", "signed off what a reviewer asked", requests.map(requestText).join("; ") || null);
+      const did = event.type === "signed_off" ? "signed off" : "took back the sign-off on";
+      return line("other", `${did} what a reviewer asked`, requests.map(requestText).join("; ") || null);
     }
     case "approval_cancelled":
       // Logged as the user's for a trust they lowered or a credential they revoked.

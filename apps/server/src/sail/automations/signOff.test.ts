@@ -92,7 +92,11 @@ function setup() {
   const setPr = (over: Partial<PrSnapshot> = {}) => s.links.setSnapshot(linkId, snapshot(over));
   let round = 0;
   /** A finished review of the head, with these points; its run asks for the user as the real one does. */
-  const reviewed = (headOid: string, points: { requests?: string[]; major?: number }, slotId = "default") => {
+  const reviewed = (
+    headOid: string,
+    points: { requests?: string[]; major?: number; old?: boolean },
+    slotId = "default",
+  ) => {
     round += 1;
     const requests = points.requests ?? [];
     const issue = (severity: "blocking" | "major", title: string) => ({ severity, title, body: "", fyi: false });
@@ -115,7 +119,10 @@ function setup() {
       threshold: "major",
       actionable: issues.length,
       handoff,
-      requests: requests.length,
+      // An old review leaves `requests` out, and here has a minor point too.
+      ...(points.old
+        ? { counts: { blocking: requests.length, major: 0, minor: 1, nit: 0 } }
+        : { requests: requests.length }),
       ...(requests.length > 0 ? { needsPerson: requests } : {}),
     };
     const run = s.sail.record({
@@ -268,5 +275,43 @@ describe("the user's sign-off", () => {
     expect(flagged()).toBe(true);
     s.tasks.signOff(task.id, [PRICE], "user");
     expect(flagged()).toBe(false);
+  });
+
+  it("takes the flag off when an earlier review asked something the newest no longer does", () => {
+    const { s, task, setPr, reviewed } = setup();
+    setPr();
+    reviewed(SHA_A, { requests: [COPY] });
+    setPr({ headOid: SHA_B });
+    reviewed(SHA_B, { requests: [PRICE] });
+    expect(s.tasks.detail(task.id).awaitsSignOff).toEqual([PRICE]);
+    s.tasks.signOff(task.id, [PRICE], "user");
+    expect(s.tasks.summary(task.id).attention.some((r) => r.kind === "sail")).toBe(false);
+  });
+
+  it("is taken back when the user wants to look at the pull request again, not when an agent says so", async () => {
+    const { s, task, setPr, reviewed, pass, never, merged, why } = setup();
+    setPr({ checks: "failing" });
+    reviewed(SHA_A, { requests: [COPY] });
+    never();
+    s.tasks.update(task.id, { autoMerge: false }, "agent");
+    expect(s.tasks.summary(task.id).signOffs).toHaveLength(1);
+    never();
+    s.tasks.update(task.id, { autoMerge: null }, "user", { byUser: true });
+    expect(s.tasks.summary(task.id).signOffs).toBeUndefined();
+    expect(s.tasks.detail(task.id).awaitsSignOff).toEqual([COPY]);
+    expect(s.tasks.detail(task.id).events.filter((e) => e.type === "sign_off_withdrawn")).toHaveLength(1);
+    setPr();
+    s.tasks.update(task.id, { autoMerge: true }, "agent");
+    await pass();
+    expect(merged).toEqual([]);
+    expect(why()).toBe("a reviewer asks for the user's sign-off: sign off the new wording");
+  });
+
+  it("says a review from before requests were counted needs another, when it had another point", () => {
+    const { setPr, reviewed, never, why } = setup();
+    setPr();
+    reviewed(SHA_A, { requests: [COPY], old: true });
+    never();
+    expect(why()).toContain("is from before a sign-off could settle it");
   });
 });

@@ -34,7 +34,7 @@ import { NowRow } from "./NowRow";
 import { StuckHandOverButton } from "./RunOn";
 import { NotMergingText } from "./SailFlags";
 import { SignOffLine } from "./SignOff";
-import { otherBlocker, signOffView } from "./signOff.logic";
+import { otherBlocker, signOffAsks } from "./signOff.logic";
 
 export type PrLink = Extract<TaskLink, { kind: "pr" }>;
 
@@ -73,7 +73,7 @@ export function PullRequestRow({ task, link, onRemove }: { task: TaskDetail; lin
   const blocker =
     notMerging && notMergingLinkId(notMerging, task.attention, prs.filter(isLive)) === link.id ? notMerging : null;
   // The requests are the task's, so one row has them.
-  const asks = prs.find(isLive)?.id === link.id ? signOffView(task).asks : [];
+  const asks = prs.find(isLive)?.id === link.id ? signOffAsks(task) : [];
   const optional = snapshot?.optionalChecks?.failing
     ? ` (${snapshot.optionalChecks.failing} optional failing)`
     : snapshot?.optionalChecks?.pending

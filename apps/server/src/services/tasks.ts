@@ -579,9 +579,8 @@ export function createTasksService(
    * give-up, a failed run) stands, and so does one while a request does.
    */
   const answered = (id: string): void => {
-    const { signOffs } = record(id);
-    if (askedOn(id).some((asked) => notSignedOff(asked.requests, signedOffOn(signOffs, asked.linkId)).length > 0))
-      return;
+    // By what still waits, as the panel shows it: an earlier review may have asked what the newest no longer does.
+    if (deps.awaitsSignOff?.(service.summary(id)).length) return;
     const standing = repos.sailRuns.forTask(id, REVIEW_RUNS_READ).filter((r) => r.needsAttention && !r.dismissedAt);
     const asks = (run: SailRun) =>
       run.automation === SAIL_REVIEW_PRS &&
@@ -1027,7 +1026,14 @@ export function createTasksService(
           if (!input.archived) next.position = endOfLane(next);
           fx.log(id, actor, input.archived ? "archived" : "unarchived");
         }
-        if (input.autoMerge && (opts.byUser || opts.usersWord)) next.signOffs = signedOffBy(current, null, actor, fx);
+        if (opts.byUser || opts.usersWord) {
+          if (input.autoMerge) next.signOffs = signedOffBy(current, null, actor, fx);
+          // The user looks at the pull request themselves again, so an agent's Never later lets nothing through unseen.
+          else if (current.autoMerge && !next.autoMerge && current.signOffs.length) {
+            next.signOffs = [];
+            fx.log(id, actor, "sign_off_withdrawn", { requests: current.signOffs.map((s) => s.request) });
+          }
+        }
         repos.tasks.update(withSuggestedModel(next, input.suggestedModel, actor, fx));
         // An epic takes its children along, since they must share its project.
         if (movedProject && current.kind === "epic") {

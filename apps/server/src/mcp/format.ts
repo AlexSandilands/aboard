@@ -90,6 +90,7 @@ const modelChoiceText = (choice: ModelChoice): string =>
       : "profile" in choice
         ? choice.profile
         : `${choice.provider}:${choice.model}`;
+import { currentRequester } from "../services/requester.ts";
 import { redact } from "../integrations/agents/claudeTranscript.ts";
 import type { SessionTranscript } from "../integrations/agents/sessionTranscript.ts";
 
@@ -407,9 +408,11 @@ export function eventText(event: LogbookEntry): string {
       what = `the user approved it ${by[how] ?? "by starting a thread on the board"}`;
       break;
     }
-    case "signed_off": {
+    case "signed_off":
+    case "sign_off_withdrawn": {
       const requests = Array.isArray(p.requests) ? p.requests.filter((r): r is string => typeof r === "string") : [];
-      what = `the user signed off what a reviewer asked: ${requests.map(requestText).join("; ")}`;
+      const did = event.type === "signed_off" ? "signed off" : "took back their sign-off on";
+      what = `the user ${did} what a reviewer asked: ${requests.map(requestText).join("; ")}`;
       break;
     }
     case "approval_cancelled":
@@ -1059,8 +1062,13 @@ export const WHOSE_CHOICE: Record<"task" | "epic" | "project", string> = {
 };
 
 /** What PR reviewers asked the user to settle. An agent can't sign it off, so the line says who can and where. */
-const signOffLine = (requests: readonly string[]): string =>
-  `Waiting for the user's sign-off: ${requests.map(requestText).join("; ")} (PR reviewers asked; only the user can give it, with Sign off on the task on the board, so leave these to them)`;
+const signOffLine = (requests: readonly string[]): string => {
+  const how =
+    currentRequester()?.kind === "connector"
+      ? "the user gives it with Sign off on the task on the board, or by telling you yes to checkWithUser: never, which also lets the PR merge without them"
+      : "only the user can give it, with Sign off on the task on the board, so leave these to them";
+  return `Waiting for the user's sign-off: ${requests.map(requestText).join("; ")} (PR reviewers asked; ${how})`;
+};
 
 /** Why Sail isn't merging the task. A switch is the user's, and holds back only Sail, not merge_task_pr. */
 function notMergingLine({ reason, setting, orElse }: NotMerging, epicBranch: boolean): string {

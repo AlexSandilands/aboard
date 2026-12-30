@@ -253,7 +253,11 @@ export function notMergeable(
       const asks = at.combined.needsPerson;
       const toFix = at.combined.reviews.reduce((sum, r) => sum + pointsToFix(r), 0);
       if (toFix === 0 && asks.length > 0) return signOffReason(asks);
-      const found = `Review PRs found ${toFix || at.combined.actionable} point(s) at or above ${open.threshold}`;
+      // Signed off, but a review from before requests were counted may hide a finding behind one (withSignOffs).
+      if (toFix === 0) {
+        return `the review of PR #${link.ref.number} is from before a sign-off could settle it, so it needs a new commit, which is reviewed again, or a merge by hand`;
+      }
+      const found = `Review PRs found ${toFix} point(s) at or above ${open.threshold}`;
       return asks.length > 0 ? `${found}, and ${signOffReason(asks)}` : found;
     }
   } else {

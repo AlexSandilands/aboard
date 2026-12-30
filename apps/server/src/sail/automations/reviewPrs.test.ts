@@ -1422,6 +1422,8 @@ describe("review PRs: verdict, threshold and hand-off", () => {
     setPr();
     await pass();
     expect(requests[0]!.prompt).not.toContain("## Signed off by the user");
+    // Said before anything is signed off too: the user may do it while a review runs.
+    expect(requests[0]!.prompt).toContain("keep a title only for exactly the same questions");
     s.tasks.update(task.id, { autoMerge: true }, "user", { byUser: true });
     // The reviewer raises it again all the same, beside nothing else.
     setIssues([issue("blocking", { title: ask, file: undefined, line: undefined })]);
@@ -2261,6 +2263,71 @@ describe("review PRs: several reviewers", () => {
     // Nothing more at this head.
     await pass();
     expect(requests).toHaveLength(2);
+  });
+
+  it("takes the hand-off's flag off once the user signs off what either reviewer asked", async () => {
+    const env = setup();
+    const { s, task, setPr, pass, turnOn, answerWith, engineSettings } = env;
+    engineSettings({ maxConcurrent: 4 });
+    turnOn(twoReviewers());
+    const ask = (what: string) =>
+      issue("blocking", { title: `Needs a person: ${what}`, file: undefined, line: undefined });
+    answerWith((request) => ({ summary: "ok", issues: [ask(isCodex(request) ? "sign off B" : "sign off A")] }));
+    setPr({ baseRef: "main" });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    await pass();
+    await pass();
+    const flagged = () => s.tasks.summary(task.id).attention.some((r) => r.kind === "sail");
+    expect(flagged()).toBe(true);
+    expect(gateOn(env)).toBe("a reviewer asks for the user's sign-off: sign off A; sign off B");
+    s.tasks.signOff(task.id, ["Needs a person: sign off A"], "user");
+    expect(flagged()).toBe(true);
+    expect(gateOn(env)).toBe("a reviewer asks for the user's sign-off: sign off B");
+    s.tasks.signOff(task.id, ["Needs a person: sign off B"], "user");
+    expect(flagged()).toBe(false);
+    expect(gateOn(env)).toBeNull();
+  });
+
+  it("holds for one reviewer's finding when the other's request is signed off", async () => {
+    const env = setup();
+    const { s, task, setPr, pass, turnOn, answerWith, engineSettings } = env;
+    engineSettings({ maxConcurrent: 4 });
+    turnOn(twoReviewers());
+    const ask = issue("blocking", { title: "Needs a person: sign off A", file: undefined, line: undefined });
+    answerWith((request) => ({ summary: "ok", issues: [isCodex(request) ? issue("major") : ask] }));
+    setPr({ baseRef: "main" });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    await pass();
+    await pass();
+    s.tasks.update(task.id, { autoMerge: true }, "user", { byUser: true });
+    expect(gateOn(env)).toBe("Review PRs found 1 point(s) at or above major");
+  });
+
+  it("waits for a reviewer with no round left while its request stands, and for the other alone once it is signed off", async () => {
+    const env = setup();
+    const { s, task, setPr, pass, turnOn, answerWith, engineSettings } = env;
+    engineSettings({ maxConcurrent: 4 });
+    turnOn(twoReviewers(1));
+    const ask = issue("blocking", { title: "Needs a person: sign off A", file: undefined, line: undefined });
+    answerWith((request) => ({ summary: "ok", issues: isCodex(request) ? [ask] : [] }));
+    setPr({ baseRef: "main" });
+    s.tasks.move(task.id, { status: "review" }, "agent");
+    await pass();
+    await pass();
+    setPr({ baseRef: "main", headOid: SHA_B });
+    const expected = () => {
+      const summary = s.tasks.summary(task.id);
+      return taskPrReviewsAtHead(s, summary, s.sail.runsForTask(task.id), summary.links.find(isPrLink)!).reviewers.map(
+        (r) => r.slot.id,
+      );
+    };
+    expect(expected()).toEqual(["claude", "codex"]);
+    s.tasks.signOff(task.id, ["Needs a person: sign off A"], "user");
+    expect(expected()).toEqual(["claude"]);
+    // The new head still isn't let through unreviewed.
+    expect(gateOn(env)).toContain("hasn't reviewed PR #7 at its head yet");
+    await pass();
+    expect(gateOn(env)).toBeNull();
   });
 
   it("drops a reviewer with its own one round after its first review, while the other carries on", async () => {

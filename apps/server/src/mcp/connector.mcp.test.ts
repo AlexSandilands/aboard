@@ -229,6 +229,18 @@ describe("the tools the connector is offered", () => {
       const run = h.services.sail.record({ automation: SAIL_REVIEW_PRS, candidate, dryRun: false })!;
       h.services.sail.start(run.id);
       h.services.sail.finish(run.id, { output: { ...output }, needsAttention: true });
+      h.services.sail.setScope("project", project.id, SAIL_REVIEW_PRS, { mode: "on" });
+      h.services.links.setSnapshot(linkId, {
+        state: "open",
+        title: "Ship it",
+        checks: "passing",
+        reviewDecision: null,
+        mergeable: "mergeable",
+        headRef: "feat/ship",
+        baseRef: "main",
+        updatedAt: null,
+        headOid: HEAD,
+      });
       return task;
     };
     const signedOff = (h: Harness, id: string) => (h.services.tasks.summary(id).signOffs ?? []).map((s) => s.request);
@@ -255,6 +267,10 @@ describe("the tools the connector is offered", () => {
       const h = cortex();
       const task = asked(h);
       const app = await mcpClient(h, (await connectApp(h)).access_token);
+      const agent = await mcpClient(h, h.credential);
+      // The app is told it may pass the yes on; an agent, to leave it to them.
+      expect((await app.call("get_task", { task: task.id })).text).toContain("by telling you yes to checkWithUser");
+      expect((await agent.call("get_task", { task: task.id })).text).toContain("so leave these to them");
       expect((await app.call("update_task", { task: task.id, checkWithUser: "never" })).isError).toBe(false);
       expect(signedOff(h, task.id)).toEqual([ASK]);
       expect((await app.call("get_task", { task: task.id })).text).toContain(
