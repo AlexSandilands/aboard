@@ -7,6 +7,8 @@ import { Kbd, KbdGroup } from "~/components/ui/kbd";
 type PaletteContentProps = Omit<ComponentProps<typeof Command>, "children"> & {
   readonly children: ReactNode;
   readonly footerActionLabel?: ReactNode;
+  /** Replaces the key hints; null leaves the footer out. */
+  readonly footer?: ReactNode;
   readonly footerTrailing?: ReactNode;
   readonly inputAccessory?: ReactNode;
   readonly inputProps: ComponentProps<typeof CommandInput>;
@@ -19,6 +21,7 @@ type PaletteContentProps = Omit<ComponentProps<typeof Command>, "children"> & {
  */
 export function PaletteContent({
   children,
+  footer,
   footerActionLabel,
   footerTrailing,
   inputAccessory,
@@ -40,36 +43,40 @@ export function PaletteContent({
         {inputAccessory}
       </div>
       <CommandPanel className="max-h-[min(28rem,70vh)]">{children}</CommandPanel>
-      <CommandFooter className="max-sm:flex-col max-sm:items-start">
-        <div className="flex items-center gap-3">
-          <KbdGroup>
-            <Kbd>
-              <ArrowUpIcon />
-            </Kbd>
-            <Kbd>
-              <ArrowDownIcon />
-            </Kbd>
-            <span>Navigate</span>
-          </KbdGroup>
-          {footerActionLabel !== undefined ? (
+      {footer !== undefined ? (
+        footer
+      ) : (
+        <CommandFooter className="max-sm:flex-col max-sm:items-start">
+          <div className="flex items-center gap-3">
             <KbdGroup>
-              <Kbd>Enter</Kbd>
-              <span>{footerActionLabel}</span>
+              <Kbd>
+                <ArrowUpIcon />
+              </Kbd>
+              <Kbd>
+                <ArrowDownIcon />
+              </Kbd>
+              <span>Navigate</span>
             </KbdGroup>
-          ) : null}
-          {showBackHint ? (
+            {footerActionLabel !== undefined ? (
+              <KbdGroup>
+                <Kbd>Enter</Kbd>
+                <span>{footerActionLabel}</span>
+              </KbdGroup>
+            ) : null}
+            {showBackHint ? (
+              <KbdGroup>
+                <Kbd>Backspace</Kbd>
+                <span>Back</span>
+              </KbdGroup>
+            ) : null}
             <KbdGroup>
-              <Kbd>Backspace</Kbd>
-              <span>Back</span>
+              <Kbd>Esc</Kbd>
+              <span>Close</span>
             </KbdGroup>
-          ) : null}
-          <KbdGroup>
-            <Kbd>Esc</Kbd>
-            <span>Close</span>
-          </KbdGroup>
-        </div>
-        {footerTrailing}
-      </CommandFooter>
+          </div>
+          {footerTrailing}
+        </CommandFooter>
+      )}
     </Command>
   );
 }

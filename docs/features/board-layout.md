@@ -23,6 +23,13 @@ board is filtered to when it is filtered to one, else after asking which. **In p
 aside, so it asks (`newTaskIntent`, which the `N` shortcut uses too). The General project is among those it offers; the
 palette's **New general task** goes straight there, and brings General back when it was archived or deleted.
 
+The form shows labels, and a line of text only where a choice has a consequence (#592): what Manual task does once it is
+on, what Check with me does when it merges without you, the epic the task goes in, or that the plan editor comes next
+(`newTaskNote`). The keys shown are the ones that work where you are: Enter on **Create** and Shift+Enter in the footer (for a
+task in Backlog), with Ctrl (⌘) added in the description, where Enter is a new line. A phone, by the board's own
+phone width, shows no keys (`newTaskKeys`). The switch's
+line is always there for screen readers.
+
 Beside an open task the top bar gives way bit by bit (`@container/topbar`): first the setup guide's button, then
 **Compact rows**, then the List / Board switch, and New task after that. With the sidebar hidden there is less room, and
 New task gives way before the switch. While Sail is paused, **Sail paused · Resume** drops to its icon on a narrow bar.

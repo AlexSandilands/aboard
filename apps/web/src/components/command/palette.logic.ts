@@ -222,6 +222,34 @@ interface NewTaskKind {
   issue: IssueImportRow | null;
 }
 
+/** The line under the project's name in the new-task view: only what differs from an ordinary task in Backlog. */
+export function newTaskNote(
+  { flow, manual }: Pick<NewTaskKind, "flow" | "manual">,
+  epic: string | null,
+): string | null {
+  // A manual task needs no plan, so it opens without the editor.
+  if (flow === "planned") return manual ? null : "Opens the plan editor next";
+  return epic ? `In epic ${epic}` : null;
+}
+
+/**
+ * The keys the new-task view shows, each the one that works where the user is: in the description Enter is a new line.
+ * `another` is the footer's, for what is made in a row. A phone has no keyboard, so it shows none.
+ */
+export function newTaskKeys({
+  flow,
+  inDescription,
+  phone,
+  mod,
+}: Pick<NewTaskKind, "flow"> & { inDescription: boolean; phone: boolean; mod: string }): {
+  create: string | null;
+  another: string | null;
+} {
+  if (phone) return { create: null, another: null };
+  const held = inDescription ? `${mod}+` : "";
+  return { create: `${held}Enter`, another: flow === "backlog" ? `${held}Shift+Enter` : null };
+}
+
 /** Whether the new-task view shows Check with me: an epic and a manual task have no such choice. */
 export const asksWhenToCheck = ({ flow, manual, issue }: NewTaskKind): boolean =>
   flow !== "epic" && !manual && !issue?.epic;
@@ -251,8 +279,8 @@ export function issueImportRow(
     }`,
     description:
       source.kind === "milestone"
-        ? "Imports it as an epic of its open issues in the background"
-        : "Fills in the title, description and labels from the issue in the background",
+        ? "Imports it as an epic of its open issues"
+        : "Fills in the title, description and labels",
     epic: source.kind === "milestone",
   };
 }

@@ -6,7 +6,9 @@ Done**. Agents move tasks along over MCP; you can do everything they can from th
 ![A task in Review beside the board: what it needs from you now, its pull request and last handover, then its description](../../.github/assets/task-panel.webp)
 
 **New task** in the top bar (or `N`) adds a task to Backlog, on the board and in the list. When the board is filtered to
-one project the task goes there; otherwise you pick the project first. On a phone, New task is in the sidebar.
+one project the task goes there; otherwise you pick the project first. On a phone, New task is in the sidebar. Press
+**Enter** to create it, **Ctrl** (⌘) **+ Enter** while you are in the description, or add **Shift** to either to create it and add
+another.
 
 ## The board as a list
 
@@ -266,7 +268,7 @@ To see only what is in progress, tick **In progress, all projects** under **Show
 ## Manual tasks
 
 Some work isn't code: asking for access, getting a sign-off, a call to make. Turn on **For a person** in the task
-panel's Properties section, or with the switch under the description when you create a task from the command
+panel's Properties section, or **Manual task** above the description when you create a task from the command
 palette, and the card gets a **Manual** badge. A manual task needs no plan, so you can drag it to any column, and
 agents and Sail leave it alone: no hand-off menu, no review round, no Sail switch and no Check with me. It can
 still sit in an epic and block a code task, and Sail still tells you when finishing it unblocks one. Agents

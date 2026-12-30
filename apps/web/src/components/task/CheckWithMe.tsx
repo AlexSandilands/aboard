@@ -12,6 +12,7 @@ import {
 import { QUIET_CONTROL, valueInk } from "~/components/shared/OneRow";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { cn } from "~/lib/utils";
+import { explainsNewTaskCheck } from "./checkWithMe.logic";
 
 /** The setting's name wherever it is shown. */
 export const CHECK_WITH_ME = "Check with me";
@@ -68,7 +69,10 @@ export function CheckWithMeSelect({
   );
 }
 
-/** The choice for a task that isn't there yet, on a line of its own; `check` is null until one is picked. */
+/**
+ * The choice for a task that isn't there yet, on a line of its own; `check` is null until one is picked. Explained only
+ * when the task merges without you: the list says what each choice means.
+ */
 export function NewTaskCheck({
   epic,
   check,
@@ -80,13 +84,14 @@ export function NewTaskCheck({
   onChange: (choice: CheckChoice) => void;
 }) {
   const task: CheckFields = { integrationBranch: epic?.integrationBranch ?? null, ...(check ? checkFlags(check) : {}) };
+  const choice = checkChoice(task);
   return (
     <div role="group" aria-label={CHECK_WITH_ME} className="px-1 text-xs text-muted-foreground">
       <div className="flex items-center justify-between gap-3">
         <span>{CHECK_WITH_ME}</span>
         <CheckWithMeSelect task={task} onChange={onChange} />
       </div>
-      <p>{CHECK_CHOICES[checkChoice(task)].hint}</p>
+      {explainsNewTaskCheck(choice) ? <p>{CHECK_CHOICES[choice].hint}</p> : null}
     </div>
   );
 }
