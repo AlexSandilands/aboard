@@ -57,6 +57,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@tailwindcss/vite": "^4.3.5",
     "@types/culori": "^4.0.1",
     "@types/react": "^19.3.3",

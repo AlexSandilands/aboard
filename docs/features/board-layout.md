@@ -1142,8 +1142,8 @@ To add a command: add it to `KeybindingCommand` and `DEFAULT_KEYBINDINGS`, run i
 
 ### What loads when
 
-The board is the first download. Settings with its editors, Stats, the social feed, the run history, Plan tasks, the desktop
-app's release notes and the rich editor are scripts of their own, and so are the [list view](list-view.md) and the [filter panel](saved-views.md#the-filter-field) (`lazyPages` in `components/layout/lazyPage.tsx` for a page, `lib/windowScript.logic.ts` with `hooks/useWindowScript.ts` for a window, or another `import()` that can be tried again), run when first opened, as code that has run
+The board is the first download. Settings with its editors, Stats, the social feed, the run history and the rich editor are
+scripts of their own, and so are the [list view](list-view.md) and the [filter panel](saved-views.md#the-filter-field) (`lazyPages` in `components/layout/lazyPage.tsx`, or an `import()` that can be tried again), run when first opened, as code that has run
 stays in memory. Once the page is idle their files are fetched with `modulepreload`, which doesn't run them, so they
 open without a wait and also while the board is [offline](live-sync.md#offline): `IDLE_CHUNKS` in `vite.config.ts` lists
 them, the build names their files in `index.html`, and `lib/idlePreload.ts` fetches those. An import of one of them from
@@ -1153,6 +1153,10 @@ A script can still be missing: the server went away before it was fetched, or an
 then opens all the same and says so, with Try again and its close button, as the board behind it is inert by then; it
 also opens, with a spinner, when a load takes over a second. Don't use the router's `lazyRouteComponent` for these: it
 reloads the page when a script is missing, which drops text not yet saved.
+
+Three dialogs load when they first open, through `LazyDialog` (`components/layout/`), which says so in their place when the
+script can't be loaded: **Plan tasks** and **Start these tasks?**, which are in `IDLE_CHUNKS`, and the desktop app's release
+notes, which a browser never opens.
 
 The build fails when the first download (its script, what that imports, and the styles) passes `FIRST_DOWNLOAD_KB`.
 
@@ -1170,7 +1174,7 @@ They live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
   (the priority lane and the Sail countdown, which are on for everyone).
 - `list-view` holds the list view: whether it is shown, its folded sections and the row height ([list-view.md](list-view.md#choosing-the-view)).
 - `sidebar` holds [the sidebar's size](#the-sidebars-sizes) and the one a hidden sidebar comes back at; its full width is
-  `sidebar-width`.
+  `sidebar-width`, which stays as chosen while a narrow window draws it narrower to leave the page 480 px.
 - `card-layout` holds [what a task card shows](#what-a-task-card-shows), one layout for every board. The standard card is saved as
   `null`, so a later version's standard card reaches whoever hasn't changed theirs. It is read through
   `normalizeCardLayout`, which drops ids it doesn't know and repeats, and puts back any part that is missing.

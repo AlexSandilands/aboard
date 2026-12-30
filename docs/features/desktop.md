@@ -598,7 +598,7 @@ version last seen. The same dialog opens any time from Settings → General → 
   split with `splitReleaseNotes` (contracts) at `## Details`, or `## What's Changed` in releases from before the format
   ([releases](releases.md#release-notes)). Unauthenticated, GitHub allows 60 requests an hour per address; one per
   run is far below that, and a 403 says so.
-- **The dialog** (`components/desktop/ReleaseNotesDialog.tsx`, mounted once in `AppShell` by `ReleaseNotesHost`, a script of its own,
+- **The dialog** (`components/desktop/ReleaseNotesDialog.tsx`, mounted once in `AppShell` by `ReleaseNotesHost`,
   driven by `useDialogs().releaseNotes`). Versions on the left, the selected release on the right: its Highlights
   through `Markdown` (images off), split at their `###` headings (`highlightSections`) so New, Improved and Fixed
   show as green, blue and amber pills (other headings stay plain), then a folded **Details** with the generated list. After an update the list puts

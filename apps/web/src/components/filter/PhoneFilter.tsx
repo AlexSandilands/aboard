@@ -68,7 +68,7 @@ function FullScreen({ field, typing, onClose }: { field: FilterField; typing: bo
       ref={popup}
       data-slot="dialog-popup"
       initialFocus={typing ? input : popup}
-      className="fixed inset-0 z-50 flex h-dvh flex-col bg-background pt-[env(safe-area-inset-top)] text-foreground outline-none transition-[opacity,translate] duration-200 data-ending-style:translate-y-2 data-ending-style:opacity-0 data-starting-style:translate-y-2 data-starting-style:opacity-0 motion-reduce:transition-none"
+      className="fixed inset-0 z-50 flex h-dvh flex-col bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] text-foreground outline-none transition-[opacity,translate] duration-200 data-ending-style:translate-y-2 data-ending-style:opacity-0 data-starting-style:translate-y-2 data-starting-style:opacity-0 motion-reduce:transition-none"
     >
       <DialogPrimitive.Title className="sr-only">Filter tasks</DialogPrimitive.Title>
       <div className="flex shrink-0 items-start gap-1 border-b border-border/65 py-1.5 ps-3 pe-1.5">

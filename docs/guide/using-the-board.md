@@ -31,6 +31,8 @@ Tap the project's name in the top bar to see another project, or all of them. Th
 is on stays in a row under the top bar, where a tap changes it and × takes it off. **Compact rows**, among the filters, swaps the cards for
 shorter rows. New task, Pause Sail and the command palette are in the sidebar.
 
+A board hosted in the cloud can be [installed on the phone](hosting.md#on-your-phone), to open like any other app.
+
 ## The General project
 
 Not everything you track belongs to a code project: a presentation to update, something a colleague sent you to

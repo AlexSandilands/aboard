@@ -1,18 +1,25 @@
 import { useRouter } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { LoadFailed } from "~/components/layout/LoadFailed";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
-import { useWindowScript } from "~/hooks/useWindowScript";
-import { windowScript } from "~/lib/windowScript.logic";
 import { useRunsWindow } from "~/state/runsWindow";
+import type * as RunHistoryModule from "./RunHistory";
 
-const historyScript = windowScript(() => import("./RunHistory"));
+/** The run history's script, once the window has opened. Not `React.lazy`, which remembers a failed load for good. */
+function useRunHistory(open: boolean) {
+  const [loaded, setLoaded] = useState<typeof RunHistoryModule | null>(null);
+  const [failed, setFailed] = useState(false);
+  const wanted = open && !loaded && !failed;
+  useEffect(() => {
+    if (wanted) void import("./RunHistory").then(setLoaded, () => setFailed(true));
+  }, [wanted]);
+  return { RunHistory: loaded?.RunHistory, failed, retry: () => setFailed(false) };
+}
 
 /** The run history over whatever is open, from Sail's status line or an automation's All runs. Mounted once. */
 export function RunsWindow() {
   const { open, automation, search, setAutomation, setSearch, close } = useRunsWindow();
-  const { script, failed, retrying, retry } = useWindowScript(open, historyScript);
-  const RunHistory = script?.RunHistory;
+  const { RunHistory, failed, retry } = useRunHistory(open);
   const router = useRouter();
   // A link in it goes somewhere else, so the window gets out of the way.
   useEffect(
@@ -37,7 +44,7 @@ export function RunsWindow() {
                 onAutomation={setAutomation}
               />
             ) : (
-              <LoadFailed title="Couldn't load the runs" retrying={retrying} onRetry={retry} />
+              <LoadFailed title="Couldn't load the runs" onRetry={retry} />
             )}
           </DialogPanel>
         </DialogPopup>
