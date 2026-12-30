@@ -10,7 +10,7 @@
       "entry": ["src/entrypoint.ts"]
     },
     "apps/web": {
-      "entry": ["src/dev/**/*.tsx"],
+      "entry": ["src/dev/**/*.tsx", "src/test/afterFile/*.case.ts"],
       "ignore": ["src/components/ui/**"]
     },
     "apps/desktop": {

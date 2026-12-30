@@ -11,6 +11,8 @@ import { queryDefaults } from "./queryDefaults";
 let client: QueryClient;
 let cleanups: Array<() => void> = [];
 
+// The worker's files share their modules: one loaded before would keep the real module, or that file's mock of it.
+vi.hoisted(() => vi.resetModules());
 vi.mock("react", async (actual) => ({
   ...(await actual<typeof React>()),
   useEffect: (effect: () => void | (() => void)) => {
