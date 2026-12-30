@@ -18,6 +18,8 @@ const ICON_SOURCE = "apps/web/public/favicons/a-card.svg";
 const PNG_SIZES = [48, 96, 192];
 const ICO_SIZES = [16, 32, 48];
 const APPLE_ICON_SIZE = 180;
+/** The icon has no text. Resvg would otherwise read every font on the computer for each size, seconds of work on Windows. */
+const NO_FONTS = { loadSystemFonts: false };
 
 /** The pages in site/ that hold placeholders. Without a 404.html, Cloudflare answers every address with the home page. */
 const PAGES = ["index.html", "404.html"];
@@ -73,7 +75,7 @@ export function ico(images: { size: number; png: Buffer }[]): Buffer {
 function writeIcons(outDir: string): void {
   const svg = readFileSync(join(root, ICON_SOURCE), "utf8");
   const png = (size: number, background?: string) =>
-    new Resvg(svg, { fitTo: { mode: "width", value: size }, background }).render().asPng();
+    new Resvg(svg, { fitTo: { mode: "width", value: size }, background, font: NO_FONTS }).render().asPng();
 
   writeFileSync(join(outDir, "favicon.svg"), svg);
   writeFileSync(join(outDir, "favicon.ico"), ico(ICO_SIZES.map((size) => ({ size, png: png(size) }))));
