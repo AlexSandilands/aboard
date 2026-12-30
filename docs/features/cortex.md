@@ -57,7 +57,8 @@ in [ADR 0026](../decisions/0026-cortex-sign-in-and-devices.md) and, for the choi
 1. Opening any page sends a browser that isn't signed in to `/auth`, the sign-in screen. The server writes it itself, as
    everything of the web app needs a session (`http/pages.ts`, [how these pages look](#the-servers-own-pages)). Its button goes to `/auth/sign-in`, which starts the provider's way:
    a redirect provider gets a fresh state, a PKCE challenge and (OpenID Connect) a nonce, kept for ten minutes in a
-   signed cookie that says when it was set, so a copy is no good after them either; the passkey page gets its challenge in the same cookie; Tailscale is asked who this is.
+   signed cookie that says when it was set, so a copy is no good after them either; the passkey page gets its challenge in the same cookie; Tailscale is asked who this is. With
+   passkeys there is no such button: `/auth` goes straight on to the [passkey page](#passkeys), which is that screen and asks for the passkey itself.
 2. The browser comes back: to `/auth/callback` from a redirect provider, whose code is traded for the account, or from
    the passkey page with the passkey's answer. The state has to be the one this browser set out with. An account has to
    have a verified address, and it has to be the owner's.
@@ -123,17 +124,23 @@ credential that doesn't verify reaches only the paths open to anyone.
 (`passkeys` in `server.sqlite`, `services/access/passkeys.ts` with `@simplewebauthn/server`), and the browser and the device do
 the rest. Nothing names the owner by address, so `OWNER_EMAIL` isn't read.
 
-- **Signing in.** `/auth/sign-in` sets the signing-in cookie with a fresh challenge and sends the browser to
-  `/auth/passkey`. The page holds the options in a JSON block and runs one script, the server's own
+- **Signing in.** `/auth` and `/auth/sign-in` send the browser to `/auth/passkey`, with the way back (`returnTo`, or an
+  app's `connect`) in its address. The page sets the signing-in cookie with a fresh challenge each time it loads, holds the options in a JSON block and runs one script, the server's own
   (`/auth/passkey.js`, `http/passkeyScript.ts`, no package), which asks the browser for any passkey of this site and
   posts the answer. The server checks it against the cookie's challenge, the public address (origin and RP ID, the host
   name a passkey is bound to), the stored key and its counter; a counter that went back is refused, as a copied
   authenticator would send it. Each challenge is answered once (remembered in memory for its ten minutes, one list for the whole server, so another board's address doesn't take it again), so a copied
   cookie and answer can't sign in again with a passkey that keeps no counter. Only these pages run a script: their CSP adds `script-src 'self'` and nothing else.
+- **A page left open still signs in at the first click.** The cookie is good for ten minutes and there is one per browser,
+  so another tab takes its place. The page's script uses its own options while they count, as a request between the click
+  and the browser's prompt can use up the click. Once they are five minutes old, the page was out of sight, or another
+  sign-in page opened or took the cookie (they tell each other over a `BroadcastChannel`), a click first gets new ones from
+  `POST /auth/passkey/options`, with this page's way back.
 - **The first passkey: a setup link.** On the server's computer, `<id>-server sign-in setup` (in the image,
   `node /app/entrypoint.mjs sign-in setup`) writes a one-time code into `server.sqlite` and prints
   `<public address>/auth/passkey/new#code=…`. The code is after `#`, so no request carries it and no proxy logs it; the
-  page's script sends it with its request for the options. It works once, for 30 minutes, and a new one replaces it. A
+  page's script sends it with its request for the options, whose challenge is in a cookie of its own, so signing in or
+  opening the board in another tab leaves it alone. It works once, for 30 minutes, and a new one replaces it. A
   passkey that doesn't verify leaves it working; one that does uses it up and signs that browser in. Whoever has a shell
   on the server's computer is the owner, as with the [localhost guard](../decisions/0003-localhost-guard.md), so the same
   command is the way back in when every passkey is lost. While there is none, the server says so at every start, and the

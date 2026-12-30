@@ -286,7 +286,7 @@ or the one it is set to run on. Only you can start one, and starting it approves
 Once the server is up, point the desktop app at it. The app shows one Cortex, and this computer runs its tasks
 ([installing](install.md)).
 
-1. Choose **In the cloud** on the app's first run, or, if you chose before, after **Change…** under **Settings › Cortex** or
+1. Choose **Somewhere else** on the app's first run, or, if you chose before, after **Change…** under **Settings › Cortex** or
    **Where the server runs…** in the tray menu.
    Type the server's address and click **Connect**, then **Sign in**.
 2. Your browser opens at the server, where you sign in as usual and click **Let the app sign in**. The app is signed in

@@ -34,7 +34,7 @@ export type ShellAction = (typeof SHELL_ACTIONS)[number];
 const ADDRESS_FIELD = "address";
 
 /** The first run's places, the `place` its form submits to `choose`. */
-export const SHELL_PLACES = ["this-computer", "cloud", "elsewhere"] as const;
+export const SHELL_PLACES = ["this-computer", "elsewhere"] as const;
 export type ShellPlace = (typeof SHELL_PLACES)[number];
 /** The first run's fields: the place chosen, and This computer's Bring in my old boards box (`on` when ticked). */
 const PLACE_FIELD = "place";
@@ -99,8 +99,8 @@ export type ShellPage =
       /** Why the last choice changed nothing. */
       refused?: string | null;
     }
-  /** The address of a Cortex elsewhere, as typed, and why it wasn't taken; `cloud` came from In the cloud. */
-  | { kind: "cortex-address"; cloud: boolean; address: string; error: string | null; checking: boolean }
+  /** The address of a Cortex elsewhere, as typed, and why it wasn't taken. */
+  | { kind: "cortex-address"; address: string; error: string | null; checking: boolean }
   /**
    * The old board server's boards written to a file for a Cortex elsewhere: under way, written, or why not.
    * `lines` are what the command said: where the file is, how to import it, the machines to connect again.
@@ -125,7 +125,7 @@ const hostOf = (url: string) => {
   }
 };
 
-/** One of the first run's three places, a radio card with a line under it. */
+/** One of the first run's places, a radio card with a line under it. */
 interface Choice {
   place: ShellPlace;
   title: string;
@@ -173,7 +173,7 @@ export function shellPageContent(page: ShellPage): PageContent {
       return firstRunContent(page);
     case "cortex-address":
       return {
-        title: page.cloud ? "Connect to your server in the cloud" : "Connect to your server",
+        title: "Connect to your server",
         // Connecting also joins this computer to the server, to run its tasks (joinChosenCortex): say so.
         text: "After sign-in, this computer will run tasks for this server. If another device manages it, allow this app there first.",
         detail: null,
@@ -186,7 +186,7 @@ export function shellPageContent(page: ShellPage): PageContent {
         },
         busy: page.checking,
         buttons: [
-          ...(page.cloud ? [{ action: "open-hosting-guide", label: "Open the hosting guide" } as Button] : []),
+          { action: "open-hosting-guide", label: "No server yet? Open the hosting guide" },
           { action: "choose-again", label: "Back" },
         ],
       };
@@ -251,15 +251,9 @@ function firstRunContent(page: Extract<ShellPage, { kind: "first-run" }>): PageC
           : {}),
       },
       {
-        place: "cloud",
-        title: "In the cloud",
-        text: "Host it yourself and reach it from anywhere.",
-        exportOldBoards: old,
-      },
-      {
         place: "elsewhere",
         title: "Somewhere else",
-        text: "Sign in to a server on another machine.",
+        text: "Sign in to a server in the cloud or on another machine.",
         exportOldBoards: old,
       },
     ],

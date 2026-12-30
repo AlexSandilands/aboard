@@ -25,9 +25,9 @@ versions before Cortex was the only server, reads as no choice, so the first run
   ([Cortex](cortex.md#this-computers-runner)). There is no sign-in: `local` sign-in lets the app's window in from
   loopback. If this computer's runner works for another server, the app asks before taking it back
   (`takeoverDialog`); Cancel returns to the first run as it was, and a runner that won't stop returns to it saying why.
-- **Cloud and Somewhere else** ask for the address on a page with a form (the only one with a form: it submits to
-  `https://app.invalid/connect?address=`, which `form-action` in its CSP allows and nothing else). Cloud also opens the
-  [hosting guide](../guide/hosting.md) (`HOSTING_GUIDE_URL`, from the repository in `package.json`). The address is
+- **Somewhere else**, in the cloud or on another machine, asks for the address on a page with a form (the only one with a form: it submits to
+  `https://app.invalid/connect?address=`, which `form-action` in its CSP allows and nothing else). For who
+  has no server yet, the page links to the [hosting guide](../guide/hosting.md) (`HOSTING_GUIDE_URL`, from the repository in `package.json`). The address is
   checked as Settings checks one (`checkCortexAddress`); this computer's own Cortex is refused, as that is the first
   choice. The app then starts the runner, and the usual sign-in page follows.
 - **The runner joins the Cortex by itself** (`ownRunner.ts`). Once signed in, the app makes a join code on that Cortex
@@ -38,11 +38,11 @@ versions before Cortex was the only server, reads as no choice, so the first run
   runs `connect stop` first; working for another remote Cortex, it leaves it alone and logs why, as a machine works for
   one board. Use this computer on that Cortex's page goes through the same code, so its dialog says to stop by removing
   the machine on Cortex.
-- **The choice is one form.** The three places are radio cards (This computer chosen and marked Recommended) and
+- **The choice is one form.** The two places are radio cards (This computer chosen and marked Recommended) and
   **Continue**, which submits `place` (and `bring`) to `https://app.invalid/choose` (`shellFormChoice`), as the
   address page submits to `connect`. One picture beside the cards (`firstRunPicture.logic.ts`) shows the black hole of
   the [Cortex look](appearance.md#the-cortex-look) and this computer: in the same box for This computer, joined to
-  a server further away for Somewhere else, joined to one in a cloud for In the cloud. It goes to the card under the
+  one up in a cloud for Somewhere else. It goes to the card under the
   pointer, else the one with the keyboard's focus, else the chosen one, and shows whether the old boards come in. The page
   runs no script, so CSS does it: `:has()` rules set a few variables in that order (`firstRunPictureCss`) and the
   picture's parts read them, gliding over unless motion is reduced. It is hidden from screen readers, as each card's line
@@ -57,7 +57,7 @@ versions before Cortex was the only server, reads as no choice, so the first run
   ([Migrating into Cortex](board-moves.md#migrating-into-cortex)), and, marked, takes the place of the starter board
   while nothing was done on it ([A first run's bring](board-moves.md#a-first-runs-bring)). Bringing boards in is for the
   owner at a page (`ownerOnlyTo`), so the app doesn't ask for it itself.
-  **Export the old boards to a file…**, a link in the In the cloud and Somewhere else cards, is for a Cortex there: it
+  **Export the old boards to a file…**, a link in the Somewhere else card, is for a Cortex there: it
   asks where to save, runs `old-boards export` from the bundle (`runBundleCommand`), which reads the folder and changes
   nothing, and shows the file on a page of its own with **Show the file**. The app never runs the old board server.
 - **Windows** has no background service, so the first run says this computer's server runs while the app is open. On Linux the owner can

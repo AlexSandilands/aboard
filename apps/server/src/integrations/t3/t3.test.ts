@@ -583,7 +583,11 @@ describe("T3 connect", () => {
   });
 
   it.each([
-    [401, { code: "auth_invalid" }, /expired or was already used/],
+    [
+      401,
+      { code: "auth_invalid" },
+      /expired, was already used or was made for another computer.*pick this computer there/,
+    ],
     [400, { code: "invalid_request", reason: "scope_not_granted" }, /View environment/],
     [500, {}, /HTTP 500/],
   ])("keeps the current token when T3 answers %i", async (status, body, message) => {
@@ -596,6 +600,18 @@ describe("T3 connect", () => {
     });
     await expect(t3.connect(LINK)).rejects.toThrow(message);
     expect(services.settings.t3Token()).toBe("old");
+  });
+
+  it("names the machine a refused pairing link has to be made for", async () => {
+    const { services } = fakeServices();
+    const t3 = createT3Integration({
+      t3Home: makeT3Home(),
+      bus: new EventBus(),
+      services: () => services,
+      fetch: t3Fetch({ exchange: { status: 401, body: { code: "auth_invalid" } } }),
+      machine: () => ({ id: "machine-1", name: "bridge" }),
+    });
+    await expect(t3.connect(LINK)).rejects.toThrow("pick bridge there and create a new link");
   });
 
   it("needs T3 Code running to exchange a pairing link", async () => {

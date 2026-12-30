@@ -179,10 +179,15 @@ export function createSignInFlow({
         await setSigningInCookie(c, signIn.cookieSecret, { state, codeVerifier: random(), ...pending });
         return c.redirect(`${SIGN_IN_CALLBACK_PATH}?${new URLSearchParams({ state }).toString()}`);
       }
-      case "ceremony":
-        // The passkey's challenge is the verifier: random, and good for this browser's one sign-in.
-        await setSigningInCookie(c, signIn.cookieSecret, { state: random(), codeVerifier: random(), ...pending });
-        return c.redirect(PASSKEY_PATH);
+      case "ceremony": {
+        // In the page's address, not a cookie: it may stay open or be loaded again after any cookie has run out, and
+        // each tab has its own way back.
+        const query = new URLSearchParams({
+          ...(returnTo === "/" ? {} : { returnTo }),
+          ...(connect ? { connect } : {}),
+        });
+        return c.redirect(query.size === 0 ? PASSKEY_PATH : `${PASSKEY_PATH}?${query.toString()}`);
+      }
       case "redirect": {
         const state = random();
         const codeVerifier = random();
@@ -265,6 +270,8 @@ export function registerAuthRoutes(
       c.header("cache-control", "no-store");
       return c.redirect(`${origin()}${returnTo}`);
     }
+    // The passkey page is a sign-in page itself, so this one would only ask twice.
+    if (provider.kind === "ceremony") return flow.start(c, { returnTo });
     const query = returnTo === "/" ? "" : `?${new URLSearchParams({ returnTo }).toString()}`;
     const href = escapeHtml(`${SIGN_IN_PATH}${query}`);
     if (provider.kind === "header") {
@@ -280,13 +287,12 @@ export function registerAuthRoutes(
         `<a class="button primary" href="${href}">Sign in as ${escapeHtml(account.email)}</a>`,
       );
     }
-    const label = provider.kind === "ceremony" ? "Sign in with a passkey" : "Sign in";
     return page(
       c,
       200,
       `Sign in to ${BRAND.name}`,
       "This board is private. Sign in as its owner to open it.",
-      `<a class="button primary" href="${href}">${label}</a>`,
+      `<a class="button primary" href="${href}">Sign in</a>`,
     );
   });
 

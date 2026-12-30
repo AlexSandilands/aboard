@@ -11,8 +11,7 @@ The first time it opens, it asks **Where should the server run?**
 | Choice                          | What happens                                                                                                                                                                               |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **This computer** (the default) | Cortex starts on this computer, with this computer running its tasks, and the board opens. There's nothing to sign in to: anything on this computer, you and your agents, is let in as you |
-| **In the cloud**                | Opens the [hosting guide](hosting.md), to put Cortex on Railway or a machine with Docker. Then enter its address, as below                                                                 |
-| **Somewhere else**              | Enter the address of a Cortex already running on another machine. You sign in through your browser, and this computer joins it as one of its machines, ready to run tasks                  |
+| **Somewhere else** | For a server in the cloud or on another machine of yours. Enter its address: you sign in through your browser, and this computer joins it as one of its machines, ready to run tasks. No server yet? The page links to the [hosting guide](hosting.md), to put one on Railway or a machine with Docker |
 
 With **This computer**, Cortex is at `http://127.0.0.1:4319`, and this computer's runner, which runs its tasks, is
 started inside it on port 4318. Agents on this computer use the runner's address, `http://127.0.0.1:4318/mcp`
@@ -31,7 +30,7 @@ Pick one and click **Continue**. The picture beside the choices shows what each 
 there until you bring its boards in, as below. **This computer** then has a **Bring in my old boards** box, ticked at
 first: Cortex runs here and opens Settings, where you bring them in with one more click. They keep their names, and the
 empty board Cortex started with makes way for them, so the app opens on your old default board. Untick it to start with
-an empty board and leave the old folder as it is. **In the cloud** and **Somewhere else** have **Export the old boards
+an empty board and leave the old folder as it is. **Somewhere else** has **Export the old boards
 to a file…**, which writes them to a file for a Cortex there. This version doesn't run the old board server any more,
 so agents that used it need the new address.
 
@@ -99,8 +98,7 @@ aboard-server setup
    it, at `http://127.0.0.1:4319`, and this machine's runner inside Cortex. It keeps running after you log out, and
    starts again after a reboot. If this machine already runs tasks for a Cortex elsewhere, `setup` says so and changes
    nothing: end that first with `aboard-server connect stop`, and remove the machine there.
-2. **In the cloud**: prints the address of the hosting guide, then goes on as 3.
-3. **Somewhere else**: asks for Cortex's address and a code from **Add machine** in its **Settings → Cortex** (under **Already installed?**), connects this machine to it, and installs the background service to keep it connected.
+2. **Somewhere else**, in the cloud or on another machine: gives the address of the [hosting guide](hosting.md) in case you have no Cortex yet, asks for Cortex's address and a code from **Add machine** in its **Settings → Cortex** (under **Already installed?**), connects this machine to it, and installs the background service to keep it connected.
 
 To only add a machine to a Cortex elsewhere, you don't need these two commands: **Add machine** there shows
 [one line](fleet.md#add-a-machine) that installs and connects it.
@@ -141,7 +139,7 @@ set anything in it, its settings stay, and boards add only the automations, swit
 
 **Cortex in the cloud or on another computer.** Write the old boards to a file, then import it there:
 
-- the desktop app's first run has **Export the old boards to a file…**, and `aboard-server setup cloud` or `elsewhere`
+- the desktop app's first run has **Export the old boards to a file…**, and `aboard-server setup elsewhere`
   offers to write one;
 - or, with the old board server stopped:
 
