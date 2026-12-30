@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{{name}}</title>
+    <meta name="description" content="{{description}}" />
+    <link rel="canonical" href="{{siteUrl}}/" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="{{name}}" />
+    <meta property="og:description" content="{{description}}" />
+    <meta property="og:url" content="{{siteUrl}}/" />
+    <meta property="og:image" content="{{siteUrl}}/icon-192.png" />
+    <meta property="og:image:width" content="192" />
+    <meta property="og:image:height" content="192" />
+    <meta name="twitter:card" content="summary" />
+
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/icon-48.png" type="image/png" sizes="48x48" />
+    <link rel="icon" href="/icon-96.png" type="image/png" sizes="96x96" />
+    <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --background: light-dark(#fcfcfc, #0a0a0a);
+        --text: light-dark(#18181b, #f4f4f5);
+        --muted: light-dark(#52525b, #a1a1aa);
+        --border: light-dark(#e4e4e7, #27272a);
+        --accent: light-dark(#4f46e5, #a5b4fc);
+        --on-accent: light-dark(#ffffff, #16161b);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--background);
+        color: var(--text);
+        font:
+          1rem/1.6 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          system-ui,
+          sans-serif;
+      }
+
+      main {
+        max-width: 62rem;
+        margin: 0 auto;
+        padding: 3.5rem 1rem 4rem;
+        text-align: center;
+      }
+
+      .mark {
+        display: block;
+        margin: 0 auto;
+      }
+
+      h1 {
+        margin: 1rem 0 0;
+        font-size: 2.25rem;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+      }
+
+      p {
+        max-width: 36rem;
+        margin: 0.75rem auto 0;
+        color: var(--muted);
+        font-size: 1.0625rem;
+        text-wrap: balance;
+      }
+
+      ul {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.75rem;
+        margin: 1.75rem 0 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      a {
+        display: inline-block;
+        padding: 0.5rem 1.125rem;
+        border: 1px solid var(--border);
+        border-radius: 0.5rem;
+        color: inherit;
+        font-weight: 500;
+        text-decoration: none;
+      }
+
+      a:hover {
+        border-color: var(--accent);
+      }
+
+      a:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      a.primary {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+
+      a.primary:hover {
+        filter: brightness(1.08);
+      }
+
+      img.demo {
+        display: block;
+        width: 100%;
+        height: auto;
+        margin: 3rem auto 0;
+        border: 1px solid var(--border);
+        border-radius: 0.75rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img class="mark" src="/favicon.svg" alt="" width="96" height="96" />
+      <h1>{{name}}</h1>
+      <p>{{description}}</p>
+      <ul>
+        <li><a class="primary" href="{{repository}}/releases/latest">Latest release</a></li>
+        <li><a href="{{repository}}#learn-more">Guide</a></li>
+        <li><a href="{{repository}}">GitHub</a></li>
+      </ul>
+      <!-- The demo moves for 45 seconds and can't be paused, so whoever asked for less motion gets a still. -->
+      <picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="/still.webp" width="1600" height="1200" />
+        <source type="image/avif" srcset="/demo.avif" width="1280" height="832" />
+        <img class="demo" src="/still.webp" alt="{{demoAlt}}" width="1600" height="1200" />
+      </picture>
+    </main>
+  </body>
+</html>
