@@ -173,7 +173,7 @@ function ResizeHandle({ handlers }: { handlers: ResizableWidthHandlers }) {
       role="separator"
       aria-orientation="vertical"
       aria-label="Resize task panel"
-      className="group absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize select-none"
+      className="group absolute inset-y-0 -left-1 z-30 w-2 cursor-col-resize select-none"
       {...handlers}
     >
       <span

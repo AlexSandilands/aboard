@@ -208,8 +208,9 @@ animations at 0 and under reduced motion.
   (`startReveal`): container and gap change width together, over contents already laid out at their final width. A size
   reached by dragging the edge doesn't slide. The sizes are in [board-layout.md](board-layout.md#the-sidebars-sizes).
 - **Task panel** (`usePanelSlide` in `task/TaskPanel.tsx`): the room is the `<aside>`, the mover its contents, an
-  inner wrapper pinned to the aside's right edge at `var(--resizable-width)` (at least 380px, the `@container` the
-  panel's `@[460px]` queries measure). `AppLayout` keeps it mounted on the closed task until the slide-out ends.
+  inner wrapper pinned to the aside's right edge and as wide as it: the chosen width, at most 70vw and the room beside
+  the sidebar. `holdWidth` keeps it that wide while the slide changes the aside's. It is the `@container` the panel's
+  `@[460px]` queries measure. `AppLayout` keeps it mounted on the closed task until the slide-out ends.
   `panel.toggle` (Ctrl/Cmd+Alt+B) closes it or reopens the last task.
   A panel that is there when the app loads on the board with `?task=` appears in place, with no slide: `AppLayout`
   decides once, when it mounts, and passes `slideIn={false}`. Closing it, and any later open or close, still animate.
