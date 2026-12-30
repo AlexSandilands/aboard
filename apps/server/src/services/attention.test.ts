@@ -308,6 +308,17 @@ describe("asking for the pick on a Mockup first task", () => {
     expect(links()).toEqual([["Mockup", "https://example.com/a"]]);
   });
 
+  it("holds a second pick to the rule too, once the first is made", () => {
+    const { s, id, links, ask } = mockupTask();
+    const [phase] = s.tasks.detail(id).phases;
+    s.plans.updateStep(phase!.steps[1]!.id, { status: "done" }, "claude-code");
+    const [again] = s.plans.addSteps(phase!.id, [{ title: PICK_STEP }], "claude-code");
+    s.plans.updateStep(again!.id, { status: "blocked" }, "claude-code");
+    expect(() => ask("Pick a version")).toThrow(/no mockup/);
+    ask("Pick a version: https://example.com/a");
+    expect(links()).toEqual([["Mockup", "https://example.com/a"]]);
+  });
+
   it("gives the pages of one message one time, and no name twice after one is removed", () => {
     const { s, id, links, ask } = mockupTask();
     ask("Pick: https://example.com/a or https://example.com/b, or https://example.com/c");

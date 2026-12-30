@@ -161,7 +161,6 @@ export interface LinksModule {
   completeIfPrsDone(taskId: string): void;
 }
 
-/** Task links (PRs, tickets, T3 threads, URLs) and their poller snapshots. */
 /** The number in a mockup's name as `addMockups` gives it: 1 for "Mockup", 2 for "Mockup 2", 0 for any other link. */
 function mockupNumber(link: TaskLink): number {
   const [word, number, ...rest] = (link.label ?? "").split(" ");
@@ -169,6 +168,7 @@ function mockupNumber(link: TaskLink): number {
   return number === undefined ? 1 : /^\d{1,6}$/.test(number) ? Number(number) : 0;
 }
 
+/** Task links (PRs, tickets, T3 threads, URLs) and their poller snapshots. */
 export function createLinksService(
   core: Core,
   deps: {

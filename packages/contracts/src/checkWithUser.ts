@@ -113,8 +113,14 @@ export const MOCKUP_FIRST_SUBAGENT =
  */
 export function isAtPick(task: Pick<TaskDetail, "status" | "mockupFirst" | "currentStep" | "phases">): boolean {
   if (!task.mockupFirst || task.status !== "in_progress") return false;
-  const step = pickStep(task);
-  return !!step && (step.status === "in_progress" || step.status === "blocked" || task.currentStep?.id === step.id);
+  // Any of them: a plan can have a second pick, after the first is made.
+  return task.phases
+    .flatMap((phase) => phase.steps)
+    .some(
+      (step) =>
+        isPickTitle(step.title) &&
+        (step.status === "in_progress" || step.status === "blocked" || task.currentStep?.id === step.id),
+    );
 }
 
 /** Whether a link is a mockup: a plain URL whose name says so ("Mockup 2", "Checkout mockup"). */

@@ -12,6 +12,7 @@ import {
   TaskStatusInput,
   type LinkInput,
   type T3ThreadRef,
+  hasPickStep,
   PICK_STEP,
   pickIsMade,
   type TaskDetail,
@@ -87,9 +88,11 @@ function mockupsLine(task: TaskDetail, message: string): string {
   }
   if (!task.mockupFirst || task.status !== "in_progress" || pickIsMade(task)) return "";
   if (webAddressesIn(message).length === 0) return "";
+  const has = hasPickStep(task);
   return (
-    `\nNothing was added to the task's links, as its plan isn't at the step "${PICK_STEP}" yet. If this asks for the ` +
-    "pick, mark that step blocked and call request_attention again."
+    `\nNothing was added to the task's links, as its plan ${has ? "isn't at" : "doesn't have"} the step "${PICK_STEP}"` +
+    `${has ? " yet" : ""}. If this asks for the pick, ${has ? "mark that step" : "add that step with add_steps, mark it"} ` +
+    "blocked and call request_attention again."
   );
 }
 

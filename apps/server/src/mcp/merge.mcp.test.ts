@@ -648,6 +648,10 @@ describe("merge_task_pr", () => {
 
     await call("update_step", { task, step: "1.2", status: "done" });
     expect((await ask(`Look at ${page}`)).text).not.toContain("task's links");
+
+    const phases = [{ title: "Mockup", steps: [{ title: "Draw" }] }];
+    await call("set_plan", { task, phases, allowDeletes: true });
+    expect((await ask(`Pick a version: ${page}`)).text).toContain("add that step with add_steps");
   });
 
   it("asks for the step at which the user picks while a Mockup first task's plan has none", async () => {
