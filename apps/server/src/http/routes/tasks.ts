@@ -13,6 +13,7 @@ import {
   ReassignInput,
   ReleaseInput,
   SetDeliveryInput,
+  SignOffInput,
   StartCustomHandoffInput,
   StartSessionInput,
   StartT3ThreadInput,
@@ -25,6 +26,7 @@ import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { ownerAtBrowser } from "../caller.ts";
+import { ownerOnlyTo } from "../publicGuard.ts";
 import { actorOf, handle, noContent, parseBody, parseQuery, queryFlag, idParam } from "../respond.ts";
 
 const TaskListQuery = z.object({
@@ -156,6 +158,16 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
         await integrations.checkTargetBranch(projectId, input.targetBranch);
       }
       return c.json(services.tasks.update(id, input, actorOf(c), { byUser: byUser(c) }));
+    }),
+  );
+  // The user's sign-off on what PR reviewers asked them to settle (sail.md#sign-off): never an agent's, not even on this
+  // computer, as it may be the one whose work waits for it.
+  app.post(
+    "/api/tasks/:id/sign-off",
+    ownerOnlyTo("sign off what a reviewer asks"),
+    handle(async (c) => {
+      const { requests } = await parseBody(c, SignOffInput);
+      return c.json(services.tasks.signOff(taskId(c), requests, actorOf(c)));
     }),
   );
   app.delete(

@@ -113,6 +113,8 @@ When a task's agent stops for the user. It is one choice with the same words on 
   the user was asked, so a planning agent doesn't ask again (`isCheckChosen`).
 - **A task that goes into its epic's own branch** ([delivery](epics.md#delivery)) merges there without asking, whatever
   its flags say. It offers **With the epic** (the default) and **Mockup first**, which is a stop for the pick only.
+- **Never also signs off** what PR reviewers have asked the user to settle so far, when the user sets it, on the board or
+  through the connector ([sign-off](sail.md#sign-off)). An agent's Never doesn't.
 - **Epics and tasks for a person** have no such choice.
 - **What is enforced.** Only the merge. Mockup first is told to agents: in the hand-off prompts, by `get_task` and in the
   shipped skills, with a hint while the plan has no step for the pick ([mcp.md](mcp.md)). Nothing is refused.

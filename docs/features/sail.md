@@ -824,10 +824,10 @@ head>`, ignoring case): when the file differs, or the PR touches a file it names
   is blocking, and one that asks for a person's decision in
   review (open questions, a sign-off), or a task or document that calls itself a draft for review, is raised as a
   blocking point titled "Needs a person: …", which only the user settles: the reviewer can't tell who wrote a comment
-  or a change, so once raised it raises the point again on every round (a declined reply doesn't settle it) until the
-  task says it is settled or the user merges by hand. Fix PRs' prompt tells its agent to leave such a point alone and only reply that it waits. The server reads the
-  title (`isNeedsPersonTitle`): such points are listed in the run's `needsPerson`, still count in `actionable` (so the
-  merge gate stays shut), and flag the run for the user's attention with the questions (see Hand-off).
+  or a change, so once raised it raises the point again on every round, under the same title (a declined reply doesn't settle it), until the
+  user [signs it off](#sign-off), the task says it is settled or the user merges by hand. Fix PRs' prompt tells its agent to leave such a point alone and only reply that it waits. The server reads the
+  title (`isNeedsPersonTitle`): such points always count as blocking, whatever the reviewer rated them, are listed in the run's `needsPerson` and counted in `requests`, still count in `actionable` (so the
+  merge gate stays shut until they are signed off), and flag the run for the user's attention with the questions (see Hand-off).
 
 - **The server posts.** The agent answers with a summary and every point (severity, file, line, body, suggestion,
   `fyi`). `renderReview` builds one review from it: the summary under `📋 <displayName> Sail review`
@@ -896,6 +896,33 @@ head>`, ignoring case): when the file differs, or the PR touches a file it names
 - **Limits.** Switching the automation on reviews every open PR already linked in the project, once per head
   commit; Preview shows which first.
 
+#### Sign-off
+
+A reviewer that needs the user to settle something says so with a "Needs a person: …" point. That marker, never the
+severity, is what tells a request from a finding: findings are the agent's to fix, whatever they are rated, and hold a
+merge only until they are.
+
+- **What it covers.** `tasks.sign_offs_json` (migration `126_sign_offs`, `SignOff` in
+  `packages/contracts/src/reviews/signOff.ts`) has one entry for each request the user signed off: the PR's link, the
+  request's title, who and when. A flag wouldn't do: the next request would go through with it.
+- **How it is given.** Setting [Check with me](task-lifecycle.md#check-with-me) to **Never** signs off every request any finished
+  review of the task's unfinished PRs has made so far (`requestsMade`), also when it was on Never already. **Sign off** (the PR's row and under Check with me;
+  `POST /api/tasks/:id/sign-off`) covers the requests that were on the screen, for a task that is on Never or merges into its epic's branch; one no
+  review makes any more is refused with `CONFLICT`. Either logs `signed_off`, and takes off the Review PRs flag that only
+  asked for it once nothing else is asked.
+- **Who can give it.** The user: at a browser (`ownerAtBrowser`; the route answers anyone else 403), or through
+  [the connector](mcp.md#the-connector), which passes on their word. A coding agent may be the one whose work waits for it, so `update_task`
+  from one sets Never as before and signs nothing off.
+- **What reads it.** `prReviewsAtHead` takes the signed-off requests out of each verdict (`withSignOffs`), so the merge gate,
+  Fix PRs, the hand-off and Merge into epic agree. The run keeps the verdict as the reviewer gave it. A run from before `requests`
+  was counted may hide a finding behind a request rated too low; when the two can't be told apart it still holds.
+- **What is a new request.** The next review's prompt lists what is signed off: don't raise it again, nor the same thing in other
+  words, and name what is new in the title of anything else. The board compares titles (`signOffKey`: case, spacing and
+  the full stop aside), so any other wording waits for the user again.
+- **What waits.** `TaskDetail.awaitsSignOff` (`sail/signOffs.ts`): what each reviewer's newest review asks and isn't signed
+  off. The panel shows it with the button, or for a task the user merges as a note, and `get_task` as "Waiting for the user's sign-off". The gate's reason
+  is `signOffReason`.
+
 #### Several reviewers
 
 Review PRs can run several independent reviewers on each task PR head, each on its own model. One model reviewing its
@@ -934,7 +961,7 @@ applies to each.
 - **Who is expected at a head** (`prReviewsAtHead`). A reviewer is expected while it has rounds left, when it
   already reviewed or stopped at this head, while a review of its is queued or running (at this head or an older one: it
   has counted its round already), and while
-  its last verdict holds "Needs a person" points, so another reviewer with rounds left can't let the PR through with
+  its last verdict holds "Needs a person" points nobody [signed off](#sign-off), so another reviewer with rounds left can't let the PR through with
   the user's decision unmade. When none has rounds left, the first one is, plus any whose last verdict
   left points open: their verdicts still carry over base merges, and a change of the PR's own asks the user, so
   nothing goes through unreviewed. Each expected reviewer is **done** (a verdict at this head), **pending** (still to
@@ -1417,7 +1444,7 @@ of the task's own or its project's, always on with it, for tasks that never [che
   blocking or major finding open; into a branch somebody named, with local review on and Review PRs off, its last round read the
   pull request's head compared with that branch (`localReviewElsewhere`; a push or a new target waits for another round, and a task that never had one waits, on a machine or not); no Review PRs or Fix PRs run of the task is queued or running; when Review PRs is
   on for the task, every reviewer it expects at the current head (`prReviewsAtHead`, [several
-  reviewers](#several-reviewers)) has reviewed it and found nothing actionable: one still pending or stopped there
+  reviewers](#several-reviewers)) has reviewed it and found nothing actionable, requests the user [signed off](#sign-off) aside: one still pending or stopped there
   keeps the gate shut, and the reason names the reviewers it waits on (a verdict Review PRs
   kept across a base merge counts, so a PR that only merged the epic's branch in after its last round still
   merges; one whose own code changed after it waits, and Review PRs' run says why under Needs attention); no reviewer

@@ -361,8 +361,21 @@ export interface TasksService {
   /**
    * `byUser`: the owner at a browser asks. Only they change where a started task's work goes, so every other caller
    * leaves it out. A `targetBranch` has been asked of the git host by the caller (Integrations.checkTargetBranch).
+   * `usersWord`: `input` says what the user told the caller to set, as the connector does. `autoMerge: true` from either
+   * signs off every request PR reviewers have made so far; from anybody else it only sets the flag.
    */
-  update(id: string, input: UpdateTaskInput, actor: string, opts?: { byUser?: boolean }): TaskDetail;
+  update(
+    id: string,
+    input: UpdateTaskInput,
+    actor: string,
+    opts?: { byUser?: boolean; usersWord?: boolean },
+  ): TaskDetail;
+  /**
+   * The user signs off what PR reviewers asked a person to settle: `requests`, the titles they were shown, and no other,
+   * since a review may have asked for more meanwhile. The caller has checked that it is the user. Throws CONFLICT when no
+   * review of the task's open pull requests asks for one of them.
+   */
+  signOff(id: string, requests: readonly string[], actor: string): TaskDetail;
   /**
    * Sets an epic's delivery. `integration` needs the branch, which the caller has already created on origin, or, for
    * one the epic takes as it is (`adopted`), found there (see Integrations.setEpicDelivery). Going back to `main`, or to

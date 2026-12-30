@@ -2,6 +2,7 @@ import {
   CHECK_CHOICES,
   checkChoice,
   overrideValue,
+  requestText,
   SAIL_MERGE_EPIC_PRS,
   type ModelChoice,
   type NotMerging,
@@ -22,6 +23,8 @@ import { gateNotice } from "~/components/sail/gate.logic";
 import { PartHeading, QUIET_CONTROL, SettingRow, valueInk, WarningLine } from "~/components/shared/OneRow";
 import { CHECK_WITH_ME, CHECK_WITH_ME_INFO, CheckWithMeSelect } from "./CheckWithMe";
 import { PrReviewersControl } from "./PrReviewersControl";
+import { SignOffLine } from "./SignOff";
+import { otherBlocker, signOffView } from "./signOff.logic";
 import { TaskOperationPicker } from "./TaskOperationPicker";
 
 /** Where each switch that keeps a task from merging by itself is changed. */
@@ -69,6 +72,8 @@ export function SailFlags({ task }: { task: TaskDetail }) {
   const open = choice ?? own > 0;
   const notice = gateNotice(task);
   // That it is approved is in the section's header; here is only what approving it still leaves to do.
+  const signOff = signOffView(task);
+  const blocker = otherBlocker(task);
   const approval = notice && !notice.needed ? notice.go : null;
   return (
     <>
@@ -89,10 +94,21 @@ export function SailFlags({ task }: { task: TaskDetail }) {
         info={CHECK_WITH_ME_INFO}
         detail={CHECK_CHOICES[checkChoice(task)].hint}
         below={
-          task.notMerging ? (
-            <WarningLine>
-              <NotMergingText notMerging={task.notMerging} />
-            </WarningLine>
+          blocker || signOff.asks.length > 0 || signOff.note.length > 0 ? (
+            <span className="flex flex-col gap-1.5">
+              {signOff.asks.length > 0 ? <SignOffLine taskId={task.id} requests={signOff.asks} /> : null}
+              {blocker ? (
+                <WarningLine>
+                  <NotMergingText notMerging={blocker} />
+                </WarningLine>
+              ) : null}
+              {signOff.note.length > 0 ? (
+                <span className="text-xs leading-4 text-muted-foreground">
+                  Reviewers ask you to settle: {signOff.note.map(requestText).join("; ")}. Choosing Never signs that off
+                  too.
+                </span>
+              ) : null}
+            </span>
           ) : null
         }
       >

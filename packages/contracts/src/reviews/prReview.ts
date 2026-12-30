@@ -6,6 +6,7 @@ import { legacyPrReviewMarker } from "../legacyNames.ts";
 import { ModelChoice, modelChoiceKey, sameModelChoice } from "../providers/modelProfiles.ts";
 import { PROVIDERS, type ProviderId } from "../providers/providers.ts";
 import { FINDING_SEVERITIES, FindingSeverity, type SeverityCounts } from "./reviews.ts";
+import { notSignedOff, pointsToFix, withSignOffs } from "./signOff.ts";
 
 // Sail's PR review (docs/guide/sail.md#review-prs): a read-only agent reviews a linked pull request and
 // answers with its findings; the server posts them on GitHub as a comment review. The board keeps only the verdict,
@@ -389,8 +390,13 @@ export const PrReviewRunOutput = z.object({
   /** Non-FYI issues at or above `threshold`. */
   actionable: z.number().int(),
   handoff: PrReviewHandoff,
-  /** The titles of the points only the user can settle ("Needs a person: …"); counted in `actionable`, never fixed. */
+  /**
+   * The titles of the points only the user can settle ("Needs a person: …"), one for each point; counted in `actionable`,
+   * never fixed. As the reviewer gave them: `withSignOffs` takes out what the user signed off since.
+   */
   needsPerson: z.array(z.string()).optional(),
+  /** How many of `actionable` those are. Left out by reviews from before a request always counted as blocking. */
+  requests: z.number().int().nonnegative().optional(),
   /** Sail's own earlier threads this round confirmed fixed and resolved. */
   resolvedThreads: z.number().int().optional(),
   /**
@@ -592,11 +598,11 @@ export interface CombinedPrReview {
    * `needs_person` when only points for the user are left, or `clean`.
    */
   handoff: PrReviewHandoff;
-  /** Every review's points at or above its threshold, "Needs a person" ones included. */
+  /** Every review's points at or above its threshold, "Needs a person" ones not signed off included. */
   actionable: number;
-  /** The "Needs a person" titles of every review, each once. */
+  /** The "Needs a person" titles of every review that the user hasn't signed off, each once. */
   needsPerson: string[];
-  /** The finished reviews, in the reviewers' order. */
+  /** The finished reviews, in the reviewers' order, without what the user signed off (`withSignOffs`). */
   reviews: PrReviewRunOutput[];
   /** Those with points for Fix PRs (actionable beyond the "Needs a person" ones). */
   toFix: PrReviewRunOutput[];
@@ -623,7 +629,7 @@ const combinedKey = (reviews: readonly PrReviewRunOutput[]): string =>
 /**
  * The reviewers' verdicts on a PR at its head, and what they add up to: what Fix PRs, the merge gate and Merge into
  * epic act on. A reviewer is expected at the head while it has rounds left, when it already reviewed, is reviewing or
- * stopped at this head, or while its last verdict holds "Needs a person" points. When none has rounds left, the first one is, and so is any whose last verdict left points open: their
+ * stopped at this head, or while its last verdict holds "Needs a person" points the user hasn't signed off. When none has rounds left, the first one is, and so is any whose last verdict left points open: their
  * verdicts carry over base merges, and anything else asks the user, so nothing goes through unreviewed.
  */
 export function prReviewsAtHead(
@@ -633,6 +639,8 @@ export function prReviewsAtHead(
   slots: readonly ResolvedReviewer[],
   /** Where the PR goes now: a review of this head read against another branch doesn't count. */
   base?: ReviewedBase,
+  /** What the user signed off on this PR (`signedOffOn`): those requests no longer count in any verdict. */
+  signedOff: ReadonlySet<string> = new Set(),
 ): PrReviewsAtHead {
   if (!headOid || slots.length === 0) return { reviewers: [], pending: [], stopped: [], combined: null };
   const ofLink = runs.filter(
@@ -641,10 +649,10 @@ export function prReviewsAtHead(
   const states = slots.map((slot) => {
     const rounds = reviewerRounds(runs, linkId, slot, headOid);
     const atHead = ofLink.filter((r) => atHeadKey(r.dedupeKey, linkId, slot.id, headOid));
-    const review =
-      atHead
-        .map((r) => prReviewOutput(r))
-        .find((o): o is PrReviewRunOutput => o?.headOid === headOid && reviewHoldsFor(o, base)) ?? null;
+    const given = atHead
+      .map((r) => prReviewOutput(r))
+      .find((o): o is PrReviewRunOutput => o?.headOid === headOid && reviewHoldsFor(o, base));
+    const review = given ? withSignOffs(given, signedOff) : null;
     const newest = atHead[0];
     // A review still queued or running (here, or at an older head the PR has since left) has counted its round
     // already, so it keeps the reviewer expected until it finishes.
@@ -654,7 +662,8 @@ export function prReviewsAtHead(
         (r) =>
           (r.status === "queued" || r.status === "running") && parseReviewKey(r.dedupeKey, linkId)?.slotId === slot.id,
       );
-    const latest = latestPrReview(ofLink, linkId, slot.id);
+    const newestReview = latestPrReview(ofLink, linkId, slot.id);
+    const latest = newestReview && withSignOffs(newestReview, signedOff);
     const stopped =
       !review &&
       newest !== undefined &&
@@ -687,8 +696,11 @@ export function prReviewsAtHead(
   const stopped = reviewers.filter((r) => r.state === "stopped");
   const reviews = reviewers.flatMap((r) => (r.review ? [r.review] : []));
   if (pending.length > 0 || reviews.length === 0) return { reviewers, pending, stopped, combined: null };
-  const needsPerson = [...new Set(reviews.flatMap((r) => r.needsPerson ?? []))];
-  const toFix = reviews.filter((r) => r.actionable - (r.needsPerson?.length ?? 0) > 0);
+  const needsPerson = notSignedOff(
+    reviews.flatMap((r) => r.needsPerson ?? []),
+    signedOff,
+  );
+  const toFix = reviews.filter((r) => pointsToFix(r) > 0);
   // Who can review again after this head: a finished reviewer below its last round, or a stopped one with rounds left.
   const again = reviews.some((r) => r.round < r.maxRounds) || stopped.some((r) => r.rounds.used < r.rounds.maxRounds);
   // One reviewer's verdict stands as it was given: the review run decided it with what it knew.
@@ -716,6 +728,31 @@ export function prReviewsAtHead(
     },
   };
 }
+
+/**
+ * The requests on one pull request that wait for the user's sign-off: those of each reviewer's newest finished review,
+ * at whatever head, as one that has yet to look at the newest commit asks still.
+ */
+export const requestsWaiting = (
+  runs: readonly ReviewRun[],
+  linkId: string,
+  slots: ReadonlyArray<Pick<ResolvedReviewer, "id">>,
+  signedOff: ReadonlySet<string>,
+): string[] =>
+  notSignedOff(
+    slots.flatMap((slot) => latestPrReview(runs, linkId, slot.id)?.needsPerson ?? []),
+    signedOff,
+  );
+
+/** Every request any finished review of the pull request has made, each once: what a sign-off can cover. */
+export const requestsMade = (runs: readonly ReviewRun[], linkId: string): string[] =>
+  notSignedOff(
+    runs.flatMap((run) => {
+      const review = prReviewOutput(run);
+      return review?.linkId === linkId ? (review.needsPerson ?? []) : [];
+    }),
+    new Set(),
+  );
 
 /** Whether a review used one of the PR's rounds: one that cost none says so in `basis`. */
 export const isCountedReview = (output: Pick<PrReviewRunOutput, "basis">): boolean => output.basis === undefined;

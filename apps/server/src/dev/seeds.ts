@@ -8,6 +8,8 @@ import {
   type AgentHarness,
   type AgentSessionSnapshot,
   type PlanInput,
+  type PrReviewRunOutput,
+  prReviewDedupeKey,
   attachmentToken,
   type PrSnapshot,
   type ProjectIcon,
@@ -2179,7 +2181,8 @@ const starting: Scenario = (s, opts) => {
  * the user, for the reason under Check with me that each isn't merging: Into main is off in one project and on in
  * another, whose PRs wait for something or for nothing (the sandbox's pollers are off, so that one isn't merged). A
  * third project's work goes into `develop`, with tasks whose target branch is set at each level and each reason a PR
- * isn't merged into one.
+ * isn't merged into one. In a fourth a PR reviewer asked for the user: one task waits only for their sign-off, one
+ * has findings to fix too, one the user merges, and one is signed off.
  */
 const merging: Scenario = (s) => {
   const project = s.projects.create({ title: "Shop", repository: acme("shop") });
@@ -2303,6 +2306,65 @@ const merging: Scenario = (s) => {
   for (const title of ["Route sign-in through the gateway", "Log requests at the gateway"]) {
     addTask(s, platform.id, { title, status: "planned", labels: ["api"], epicId: gateway.id });
   }
+
+  const accounts = s.projects.create({ title: "Accounts", repository: acme("accounts") });
+  intoMain(accounts.id, true);
+  s.sail.setScope("project", accounts.id, "review_prs", { mode: "on" });
+  /** A task whose PR one reviewer read, asking the user to settle `asks` beside `major` findings of the agent's. */
+  const asked = (title: string, asks: string[], over: { major?: number; pr?: Partial<PrSnapshot> } = {}) => {
+    const id = withPr(title, { ...ready, ...over.pr }, [], accounts.id);
+    const link = s.tasks.detail(id).links.find((l) => l.kind === "pr")!;
+    const { headOid, baseRef } = link.snapshot as PrSnapshot;
+    const major = over.major ?? 0;
+    const needsPerson = asks.map((ask) => `Needs a person: ${ask}`);
+    const output: PrReviewRunOutput = {
+      kind: "pr_review",
+      linkId: link.id,
+      prUrl: link.url,
+      headOid: headOid!,
+      baseRef: baseRef!,
+      round: 1,
+      maxRounds: 3,
+      reviewUrl: `${link.url}#pullrequestreview-1`,
+      reviewId: 1,
+      counts: { blocking: asks.length, major, minor: 0, nit: 0 },
+      fyi: 0,
+      threshold: "major",
+      actionable: asks.length + major,
+      handoff: major > 0 ? "fix" : "needs_person",
+      needsPerson,
+      requests: asks.length,
+    };
+    const run = s.sail.record({
+      automation: "review_prs",
+      candidate: { dedupeKey: prReviewDedupeKey(link.id, headOid!), summary: "review the pull request", taskId: id },
+      dryRun: false,
+    })!;
+    s.sail.start(run.id);
+    s.sail.finish(run.id, {
+      summary: `Reviewed the pull request; waiting on your decision: ${needsPerson.join("; ")}`,
+      output: { ...output },
+      runner: "headless",
+      needsAttention: true,
+    });
+    return id;
+  };
+  // Set by an agent, which signs nothing off.
+  const byAgent = (id: string) => s.tasks.update(id, { autoMerge: true }, AGENT);
+  byAgent(asked("Reword the cookie banner", ["sign off the new wording"]));
+  byAgent(
+    asked(
+      "Let customers close their account",
+      ["decide how long closed accounts are kept", "sign off the goodbye email"],
+      {
+        major: 2,
+      },
+    ),
+  );
+  asked("Ask for a phone number at sign-up", ["decide whether it is required"]);
+  s.tasks.update(asked("Shorten the welcome email", ["sign off the new text"]), { autoMerge: true }, "user", {
+    byUser: true,
+  });
 };
 
 /** A board of somebody's own, beside the one for work (`--boards`). */

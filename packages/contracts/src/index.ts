@@ -62,6 +62,7 @@ export * from "./sail/sailWhere.ts";
 export * from "./sail/automationSets.ts";
 export * from "./sail/automationPrompts.ts";
 export * from "./reviews/prReview.ts";
+export * from "./reviews/signOff.ts";
 export * from "./reviews/repoPrReview.ts";
 export * from "./sail/recurring.ts";
 export * from "./toolRules.ts";

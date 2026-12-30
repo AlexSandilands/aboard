@@ -972,7 +972,7 @@ describe("review PRs: the agent", () => {
     expect(prompt).toContain("The plan shows the author's progress, not acceptance criteria");
     expect(prompt).toContain("an unticked one isn't met unless the change plainly meets it");
     expect(prompt).toContain("Only the user settles it");
-    expect(prompt).toContain("again until the task above says it is settled");
+    expect(prompt).toContain("or the task above says it is settled");
     expect(prompt).toContain("you can't call get_task");
     // The spec comes before the skill, which tells it to read the task first.
     expect(prompt.indexOf("## The task")).toBeLessThan(prompt.indexOf("## How to review"));
@@ -1403,6 +1403,40 @@ describe("review PRs: verdict, threshold and hand-off", () => {
     expect(run!.summary).toContain("sign off the plan");
   });
 
+  it("counts a request as blocking whatever the reviewer rated it, so a sign-off can't stand in for a finding", async () => {
+    const { setPr, pass, turnOn, setIssues, runs, posts } = setup();
+    setIssues([issue("major"), issue("minor", { title: "Needs a person: sign off the plan", file: undefined })]);
+    turnOn();
+    setPr();
+    await pass();
+    const output = prReviewOutput(runs()[0]!)!;
+    expect(output).toMatchObject({ actionable: 2, requests: 1, counts: { blocking: 1, major: 1, minor: 0 } });
+    expect(posts[0]!.input.body).toContain("**blocking**: Needs a person: sign off the plan");
+  });
+
+  it("tells the next review what the user signed off, and asks them nothing it covers", async () => {
+    const { s, task, setPr, pass, turnOn, setIssues, runs, requests } = setup();
+    const ask = "Needs a person: sign off the plan";
+    setIssues([issue("major"), issue("blocking", { title: ask, file: undefined, line: undefined })]);
+    turnOn();
+    setPr();
+    await pass();
+    expect(requests[0]!.prompt).not.toContain("## Signed off by the user");
+    s.tasks.update(task.id, { autoMerge: true }, "user", { byUser: true });
+    // The reviewer raises it again all the same, beside nothing else.
+    setIssues([issue("blocking", { title: ask, file: undefined, line: undefined })]);
+    setPr({ headOid: SHA_B });
+    await pass();
+    expect(requests[1]!.prompt).toContain(`## Signed off by the user`);
+    expect(requests[1]!.prompt).toContain(`- ${ask}`);
+    const last = runs().find((r) => r.dedupeKey.endsWith(SHA_B))!;
+    expect(last).toMatchObject({ status: "succeeded", needsAttention: false });
+    expect(last.summary).toContain("nothing at or above");
+    expect(last.summary).not.toContain("waiting on your decision");
+    // Its verdict stays as it was given: what is signed off is read with it.
+    expect(prReviewOutput(last)).toMatchObject({ handoff: "needs_person", needsPerson: [ask] });
+  });
+
   it("gives up on the last round with issues still open: Needs attention and a notification", async () => {
     const { s, task, setPr, pass, turnOn, setIssues, runs, prSettings } = setup();
     prSettings({ rounds: 2 });
@@ -1622,7 +1656,9 @@ describe("review PRs: what each round is for", () => {
       expect(prompt).toContain("read the whole diff instead");
       expect(prompt).toContain("already there at your last round is FYI**, unless it is serious");
       expect(prompt).toContain("don't ask for another guard");
-      expect(prompt).toContain("raise it every round until the task does");
+      expect(prompt).toContain(
+        "raise it every round, under the same title, until the user signs it off or the task settles it",
+      );
       expect(prompt.includes("this is the last round")).toBe(n === 3);
     }
   });

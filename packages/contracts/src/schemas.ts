@@ -25,6 +25,7 @@ import { ProjectChecklist } from "./projectChecks.ts";
 import { ProviderSettings } from "./providers/providers.ts";
 import { SetupGuide } from "./setupGuide.ts";
 import { TaskPrReviewers } from "./reviews/prReview.ts";
+import { SignOff } from "./reviews/signOff.ts";
 import { PlanSkillRef, ReviewSkillRef, TaskReview, TaskReviewSummary } from "./reviews/reviews.ts";
 import { SavedViews } from "./savedViews.ts";
 import { TicketRef, TicketSystem, TicketSystems } from "./ticketSystems.ts";
@@ -840,6 +841,8 @@ export const TaskSummary = z.object({
    * the two with `checkChoice`. Optional: a copy from before it existed has none.
    */
   mockupFirst: z.boolean().optional(),
+  /** What the user signed off of what PR reviewers asked a person to settle. Absent when nothing. */
+  signOffs: z.array(SignOff).optional(),
   /** True shows the task in the priority lane above every project; always false for an epic. */
   priority: z.boolean(),
   /**
@@ -912,6 +915,11 @@ export const TaskDetail = TaskSummary.extend({
    * into its epic's branch with no flag, when its PR is of another repository.
    */
   notMerging: NotMerging.optional(),
+  /**
+   * What PR reviewers asked the user to settle on its open pull requests and they haven't signed off, by title: nothing
+   * merges it without them until they do. Absent when nothing waits.
+   */
+  awaitsSignOff: z.array(z.string()).optional(),
 });
 export type TaskDetail = z.infer<typeof TaskDetail>;
 

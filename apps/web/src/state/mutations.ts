@@ -200,6 +200,12 @@ export const useDismissAttention = (opts?: MutationOpts) =>
       shownInTasks(new Map([[taskId, dismissedFlags(key, THE_USER, new Date().toISOString())]]), knownTask(client)),
     order: ({ taskId }) => taskOrder(taskId),
   }));
+/** Signs off what PR reviewers asked the user to settle: the requests as shown, never one that came in since. */
+export const useSignOff = (taskId: string, opts?: MutationOpts) =>
+  useApiMutation(
+    (requests: string[]) => api<TaskDetail>(`/api/tasks/${enc(taskId)}/sign-off`, { body: { requests } }),
+    opts,
+  );
 /** Shows a dismissed flag again, or with no key every dismissed flag of the task. */
 export const useRestoreAttention = (opts?: MutationOpts) =>
   useAtOnce<{ taskId: string; key?: string }, TaskSummary>(titleOf(opts, "Couldn't restore it"), (client) => ({

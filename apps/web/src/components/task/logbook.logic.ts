@@ -1,4 +1,11 @@
-import { passedOnBy, storedTaskNumber, TASK_STATUSES, sailRunEventText, type LogbookEntry } from "@repo/contracts";
+import {
+  passedOnBy,
+  requestText,
+  storedTaskNumber,
+  TASK_STATUSES,
+  sailRunEventText,
+  type LogbookEntry,
+} from "@repo/contracts";
 
 export type LogbookIcon =
   | "created"
@@ -496,6 +503,10 @@ export function describeEvent(event: LogbookEntry, ctx: LogbookContext): Logbook
         return line("other", `approved this with your yes, passed on by ${by}`);
       }
       return line("other", APPROVED_HOW[str(p.how) ?? ""] ?? "approved this with your spoken yes");
+    case "signed_off": {
+      const requests = Array.isArray(p.requests) ? p.requests.filter((r): r is string => typeof r === "string") : [];
+      return line("other", "signed off what a reviewer asked", requests.map(requestText).join("; ") || null);
+    }
     case "approval_cancelled":
       // Logged as the user's for a trust they lowered or a credential they revoked.
       if (p.reason === "revoked") {

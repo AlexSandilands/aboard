@@ -8,8 +8,10 @@ import {
   isOfRepository,
   isUnapproved,
   reviewsTaskPrs,
+  pointsToFix,
   reviewIsInProgress,
   saysBlocked,
+  signOffReason,
   type SailRun,
   type PrChanges,
   type PrRef,
@@ -113,7 +115,7 @@ export function checksWaitEnds(
  * Review PRs reviews the task's PR, in Preview too: a merge then waits for its review. In Preview that review
  * never comes, which holds merges back rather than letting a PR through unreviewed.
  */
-const reviewPrsOn = (services: Services, task: TaskSummary): boolean => {
+export const reviewPrsOn = (services: Services, task: TaskSummary): boolean => {
   const automation = services.sail.automations().find((a) => a.key === SAIL_REVIEW_PRS);
   if (!automation) return false;
   const resolved = services.sail.resolve(automation, task.projectId, task.parent?.id ?? null);
@@ -180,8 +182,8 @@ function localReviewElsewhere(services: Services, task: TaskSummary, branch: str
  * - the PR is of the project's own repository, whose branch and switches these are;
  * - the task is In Review and its PR is open (not a draft), into the branch, at a known head;
  * - its local review loop is over: no round pending, running or stalled, no blocking or major finding open;
- * - Review PRs, when it is on for the task, reviewed this head and found nothing at or above the fix threshold; when it
- *   is off, the local review read this head, for a branch somebody named (`localReviewElsewhere`);
+ * - Review PRs, when it is on for the task, reviewed this head, found nothing at or above the fix threshold and asks the
+ *   user for nothing they haven't signed off (docs/features/sail.md#sign-off); when it is off, the local review read this head, for a branch somebody named (`localReviewElsewhere`);
  * - no review or fix of the task's PRs is running, and no reviewer requested changes on GitHub;
  * - its checks pass, or none has reported for long enough since the head was first seen (GitHub reports none for a
  *   moment after a push): 10 minutes, or 1 in a repository known to have no CI (`checksWait`), and GitHub says it merges cleanly. With required checks, `checks` is their verdict
@@ -245,10 +247,14 @@ export function notMergeable(
         ? `Review PRs hasn't reviewed PR #${link.ref.number} at its head yet (waiting on ${names(at.pending)})${held}`
         : `Review PRs hasn't reviewed PR #${link.ref.number} at its head yet${held}`;
     }
-    const open = at.combined.reviews.filter((r) => r.actionable > 0);
-    if (open.length > 0) {
-      const threshold = open[0]!.threshold;
-      return `Review PRs found ${at.combined.actionable} point(s) at or above ${threshold}`;
+    const open = at.combined.reviews.find((r) => r.actionable > 0);
+    if (open) {
+      // Findings and requests wait for different people, so each is counted by itself.
+      const asks = at.combined.needsPerson;
+      const toFix = at.combined.reviews.reduce((sum, r) => sum + pointsToFix(r), 0);
+      if (toFix === 0 && asks.length > 0) return signOffReason(asks);
+      const found = `Review PRs found ${toFix || at.combined.actionable} point(s) at or above ${open.threshold}`;
+      return asks.length > 0 ? `${found}, and ${signOffReason(asks)}` : found;
     }
   } else {
     const uncovered = localReviewElsewhere(services, task, branch, snapshot.headOid);

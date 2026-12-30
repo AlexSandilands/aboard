@@ -154,6 +154,9 @@ agent itself only reads the pull request and reports its findings; Sail posts th
 - Points at or above the **fix threshold** (Fix PRs' **Fix findings at or above**, major by default) are the ones a
   fix would address. When the last
   round still has some, the card says "Sail gave up" under Needs attention and you get a notification.
+- When something is yours to decide, such as wording to sign off or an open question, the reviewer asks for you
+  ("Needs a person: …") and you get a notification. Nothing merges the pull request without you until you
+  [sign it off](#signing-off-what-a-reviewer-asks).
 - Its settings: **Rounds per PR**, the **review skill** it follows (the built-in one by default), **Review drafts**,
   and the model and timeout, plus the reviewers ([several reviewers](#several-reviewers)). It always runs headless, since it must be held to read-only. The
   reviewer can read any file on the machine and the project's whole git history (on Antigravity, its checkout only), but can't edit, commit or push. It
@@ -488,8 +491,8 @@ Switch **Merge ready PRs** on for the epic (or its project).
 
 A task's pull request reaches the default branch, or a [target branch](using-the-board.md#target-branch) of its own, without you only when you've allowed it on that task: set
 [**Check with me**](using-the-board.md#check-with-me) to **Never** in the task panel's Sail section, or tell an agent to (`update_task` with
-`checkWithUser: "never"`). The board can't tell an agent from you, so any agent with the board's tools could set it; agents
-are told to only when you ask. Then two things may merge it, both through the same check (ready, above), and only at
+`checkWithUser: "never"`). The board takes an agent's word for that, so any agent with the board's tools could set it; agents
+are told to only when you ask. What a reviewer asked you to settle still [waits for you](#signing-off-what-a-reviewer-asks) then. Then two things may merge it, both through the same check (ready, above), and only at
 the commit it checked:
 
 - **Merge ready PRs**, by itself, one at a time per repository; into the default branch only with **Into main** on;
@@ -501,6 +504,20 @@ With any other choice both refuse and the merge stays yours.
 While such a task's pull request is open and Sail isn't merging it, the reason shows under **Check with me** and on the pull request: its checks are
 still running, it goes into another branch than the task's target, that branch is gone, **Into main** is off, and so on. When a setting stops it, a
 link beside the reason opens that setting. Agents see the same reason.
+
+### Signing off what a reviewer asks
+
+A reviewer can ask for you to settle something. Setting **Check with me** to **Never** signs off everything reviewers
+have asked you on that task so far, so once you've looked, or asked for a last change, set it and leave the rest to Sail:
+
+- Points for the agent don't need you, however serious: it fixes them, they're reviewed again, and then Sail merges.
+- Sail stops again only when a later review asks you for something new. The task then says **Waiting for your
+  sign-off** and what for, under **Check with me** and on the pull request. Press **Sign off** there. A task that merges
+  into its epic's own branch has the same button.
+- Failing checks and conflicts still hold the merge until they're fixed.
+
+If you don't agree with what is asked, say so on the task or tell its agent instead; the next review reads the task.
+Only you can sign off, on the board or through the assistant you connected to it. When a coding agent sets Never, it signs nothing off.
 
 ## Orchestrate
 
