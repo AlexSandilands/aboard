@@ -25,6 +25,7 @@ export * from "./derive.ts";
 export * from "./providers/sessionHealth.ts";
 export * from "./identity.ts";
 export * from "./links.ts";
+export * from "./webAddresses.ts";
 export * from "./repository.ts";
 export * from "./ticketSystems.ts";
 export * from "./ticketPresets.ts";

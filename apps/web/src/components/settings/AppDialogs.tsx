@@ -1,5 +1,4 @@
 import { ImagePreviewDialog } from "~/components/attachments/ImagePreviewDialog";
-import { PlanTasksDialog } from "~/components/handoff/PlanTasksDialog";
 import { SessionLaunchDialog } from "~/components/handoff/SessionLaunchDialog";
 import { T3LaunchDialog } from "~/components/handoff/T3LaunchDialog";
 import { TaskMenuDialogs } from "~/components/task/TaskMenuDialogs";
@@ -11,8 +10,25 @@ import { LazyDialog } from "~/components/layout/LazyDialog";
 import { loadable } from "~/lib/loadable.logic";
 import { useDialogs } from "~/state/ui";
 
-/** A script of its own, so the first download stays small; fetched ahead once the page is idle (`IDLE_CHUNKS`). */
+/** Scripts of their own, so the first download stays small; fetched ahead once the page is idle (`IDLE_CHUNKS`). */
+const planTasksScript = loadable(() => import("~/components/handoff/PlanTasksDialog"));
 const startTasksScript = loadable(() => import("~/components/sail/StartTasksDialog"));
+
+function PlanTasks() {
+  const open = useDialogs((s) => s.planPicker !== null);
+  const close = useDialogs((s) => s.closePlanPicker);
+  return (
+    <LazyDialog
+      page={planTasksScript}
+      open={open}
+      onClose={close}
+      title="Plan tasks"
+      failedTitle="Couldn't load the tasks"
+    >
+      {({ PlanTasksDialog }) => <PlanTasksDialog />}
+    </LazyDialog>
+  );
+}
 
 function StartTasks() {
   const open = useDialogs((s) => s.startTasks);
@@ -36,7 +52,7 @@ export function AppDialogs() {
     <>
       <T3LaunchDialog />
       <SessionLaunchDialog />
-      <PlanTasksDialog />
+      <PlanTasks />
       <MergePrDialog />
       <StartTasks />
       <ApprovedTasksDialog />

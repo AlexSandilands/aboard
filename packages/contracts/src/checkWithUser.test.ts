@@ -8,6 +8,7 @@ import {
   hasPickStep,
   isCheckChosen,
   PICK_STEP,
+  isMockupLink,
   pickIsMade,
   waitsForPick,
 } from "./checkWithUser.ts";
@@ -80,6 +81,37 @@ describe("when a task checks with the user", () => {
     const picked = plan("Draw it", PICK_STEP);
     picked.phases[0]!.steps[1]!.status = "done";
     expect(pickIsMade(picked)).toBe(true);
+    // A second pick is still to be made.
+    picked.phases.push(...plan(PICK_STEP).phases);
+    expect(pickIsMade(picked)).toBe(false);
+    picked.phases[1]!.steps[0]!.status = "skipped";
+    expect(pickIsMade(picked)).toBe(true);
+  });
+
+  it("takes only a page on the web, named a mockup, for one", () => {
+    const link = (url: string, label: string | null = "Mockup", kind: "url" | "pr" = "url") =>
+      isMockupLink({ kind, label, url });
+    for (const url of [
+      "https://example.com",
+      "http://localhost:5173/a?b=1",
+      "https://[::1]:80/",
+      "HTTPS://bücher.example/",
+    ])
+      expect(link(url)).toBe(true);
+    for (const url of [
+      "file:///tmp/mockup.html",
+      "https://",
+      "https:///a",
+      "https://a b.example",
+      "https://a:port/",
+      "https://preview.test:80800/a",
+      "https://192.168.1.300/",
+      "ftp://a.example/",
+    ])
+      expect(link(url)).toBe(false);
+    expect(link("https://example.com", "Notes")).toBe(false);
+    expect(link("https://example.com", null)).toBe(false);
+    expect(link("https://example.com", "Mockup", "pr")).toBe(false);
   });
 
   it("doesn't take a build step for it, also once the pick is made", () => {

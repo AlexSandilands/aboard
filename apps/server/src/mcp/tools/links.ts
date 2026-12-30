@@ -57,7 +57,7 @@ export const registerLinkTools: ToolRegistrar = (server, tc) => {
             `your thread. In ${HARNESS_NAMES} ` +
             "(inside T3 Code too, except Antigravity, which links only its T3 thread there), also pass `agentSession` with your own session: the board can reopen it in a terminal and " +
             'shows whether it is running. Give a session a `label` saying what it does ("Implementing #107", "Planning #107", or "Orchestrating #107" for an epic you run): ' +
-            `the board shows it as the session's name, and linking the same session again with a new label renames it. ${SELF_LINK_SUBAGENT} ` +
+            `the board shows it as the session's name, and linking the same session or URL again with a new label renames it. ${SELF_LINK_SUBAGENT} ` +
             `${SELF_LINK_ENV_RULE} ${SELF_LINK_OTHER_HOST} ${SELF_LINK_FAILED} Pass one of value, t3Thread or agentSession per call.`),
       inputSchema: {
         task: taskField,

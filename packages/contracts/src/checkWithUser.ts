@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { taskTarget, type TargetFields } from "./delivery.ts";
 import type { PlanDepth } from "./planDepth.ts";
-import type { TaskDetail, TaskSummary } from "./schemas.ts";
+import type { TaskDetail, TaskLink, TaskSummary } from "./schemas.ts";
+import { isWebAddress } from "./webAddresses.ts";
 
 // When a task checks with the user ("Check with me" on the board, docs/features/task-lifecycle.md#check-with-me). It is
 // stored as two flags: `autoMerge`, which is all that anything that merges reads, and `mockupFirst`, which only tells
@@ -62,18 +63,21 @@ export const PICK_STEP = "The user picks a version";
 const isPickTitle = (title: string): boolean =>
   title.trim().replace(/\.$/, "").toLowerCase() === PICK_STEP.toLowerCase();
 
-/** The step at which the user picks. */
-const pickStep = (task: Pick<TaskDetail, "phases">) =>
-  task.phases.flatMap((phase) => phase.steps).find((step) => isPickTitle(step.title));
+/** The steps at which the user picks: a plan can have a second one, after the first pick is made. */
+const pickSteps = (task: Pick<TaskDetail, "phases">) =>
+  task.phases.flatMap((phase) => phase.steps).filter((step) => isPickTitle(step.title));
 
 /** Whether a Mockup first task's plan has the step at which its agent stops for the user's pick. */
-export const hasPickStep = (task: Pick<TaskDetail, "phases">): boolean => pickStep(task) !== undefined;
+export const hasPickStep = (task: Pick<TaskDetail, "phases">): boolean => pickSteps(task).length > 0;
 
-/** Whether the user has picked, as the plan says it: that step is finished. */
+/** Whether the user has picked, as the plan says it: every such step is finished. */
 export function pickIsMade(task: Pick<TaskDetail, "phases">): boolean {
-  const status = pickStep(task)?.status;
-  return status === "done" || status === "skipped";
+  const steps = pickSteps(task);
+  return steps.length > 0 && steps.every((step) => step.status === "done" || step.status === "skipped");
 }
+
+/** The name of a mockup's link, by which the board knows it (`isMockupLink`). */
+export const MOCKUP_LABEL = "Mockup";
 
 /**
  * How a Mockup first task is worked on, for the agent that does. The whole of it is done in one session, with a stop for
@@ -82,9 +86,9 @@ export function pickIsMade(task: Pick<TaskDetail, "phases">): boolean {
 export const MOCKUP_FIRST_WORK =
   `This task is set to Mockup first: the user picks a version of a mockup before anything is built. Unless the plan shows ` +
   `the pick is made, make only the mockup, publish it as a page they can open from any device, and at the step ` +
-  `"${PICK_STEP}" (add it if the plan has none) mark the step blocked with a note, call request_attention with the link ` +
-  "and stop. Keep the task in In Progress: a mockup isn't moved to review and gets no review round and no pull request. " +
-  "The user answers in this session, for as many rounds as they like. Once they pick, clear the request " +
+  `"${PICK_STEP}" (add it if the plan has none) mark the step blocked with a note, call request_attention with the ` +
+  "mockup's full address in the message, which also puts it in the task's links (the board refuses the request while no mockup is there), and stop. Keep the task in In Progress: a mockup isn't moved to review and gets no review round and no pull request. " +
+  "The user answers in this session, for as many rounds as they like; a mockup at a new address goes in the next request the same way. Once they pick, clear the request " +
   "(request_attention with clear: true), mark the step done, save what was decided in the plan context, add the build " +
   "steps with add_steps (with a Screen capture step when it changes what the user sees), start a clean branch from the task's target branch, so that none of the mockup's files reach " +
   "the pull request, and build it in this same session. Move the task to review once, with the code.";
@@ -97,11 +101,30 @@ export const MOCKUP_FIRST_UNATTENDED =
 /** The same for a subagent, which can't ask the user: its orchestrator does. */
 export const MOCKUP_FIRST_SUBAGENT =
   "This task is set to Mockup first: the user picks a version of a mockup before anything is built. Unless the plan shows " +
-  `the pick is made, make only the mockup and publish it as a page they can open. At the step "${PICK_STEP}" mark the step ` +
+  `the pick is made, make only the mockup, publish it as a page they can open and put it in the task's links: link(value: "<its address>", label: "${MOCKUP_LABEL}"). At the step "${PICK_STEP}" mark the step ` +
   "blocked with a note that has the link, leave the task in In Progress (no review round and no pull request for a mockup), " +
   "then stop and report the link back: the orchestrator gets the user's pick. Told what they picked, mark the step done, " +
   "save what was decided in the plan context, add the build steps with add_steps (with a Screen capture step when it changes what the user sees) and build it on a clean branch from the " +
   "task's target branch, without the mockup's files.";
+
+/**
+ * Whether a Mockup first task has come to the step for the pick, so that a request for the user's attention asks for it.
+ * The step is the current one, or was started or blocked while an agent left an earlier one open. A request made before
+ * that is about something else (a login that is missing, say).
+ */
+export function isAtPick(task: Pick<TaskDetail, "status" | "mockupFirst" | "currentStep" | "phases">): boolean {
+  if (!task.mockupFirst || task.status !== "in_progress") return false;
+  return pickSteps(task).some(
+    (step) => step.status === "in_progress" || step.status === "blocked" || task.currentStep?.id === step.id,
+  );
+}
+
+/**
+ * Whether a link is a mockup: a page on the web whose name says so ("Mockup 2", "Checkout mockup"). A file on the agent's
+ * machine is none, as the user can't open it.
+ */
+export const isMockupLink = (link: Pick<TaskLink, "kind" | "label" | "url">): boolean =>
+  link.kind === "url" && isWebAddress(link.url) && /\bmock-?ups?\b/i.test(link.label ?? "");
 
 /**
  * Whether a Mockup first task is stopped at the step for the user's pick, which only they can end: nothing is stalled, and

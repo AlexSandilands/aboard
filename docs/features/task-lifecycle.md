@@ -116,18 +116,37 @@ When a task's agent stops for the user. It is one choice with the same words on 
 - **Never also signs off** what PR reviewers have asked the user to settle so far, when the user sets it, on the board or
   through the connector ([sign-off](sail.md#sign-off)). An agent's Never doesn't. The user changing it from Never to another choice takes those sign-offs back.
 - **Epics and tasks for a person** have no such choice.
-- **What is enforced.** Only the merge. Mockup first is told to agents: in the hand-off prompts, by `get_task` and in the
-  shipped skills, with a hint while the plan has no step for the pick ([mcp.md](mcp.md)). Nothing is refused.
+- **What is enforced.** The merge, and that the mockup is in the task's links before the user is asked to pick
+  ([below](#the-mockup-in-the-tasks-links)). The rest of Mockup first is told to agents: in the hand-off prompts, by
+  `get_task` and in the shipped skills, with a hint while the plan has no step for the pick ([mcp.md](mcp.md)).
 - **It can change at any time**, also after the pick. It is part of what a yes is for
   ([approval](cortex.md#approval)), but changing it later cancels no approval.
 
 **A Mockup first task stays in In Progress until there is code.** Its plan has a Mockup phase that ends with the step "The user
 picks a version" (`PICK_STEP`), and only outlines the build. The agent publishes the mockup, marks that step blocked and
-calls `request_attention` with the link. Meanwhile its Sail slot is free, as its thread is idle, no review round opens, as
+calls `request_attention` with the mockup's address. Meanwhile its Sail slot is free, as its thread is idle, no review round opens, as
 it isn't in Review, and Orchestrate leaves it alone (`waitsForPick`), also after the user dismissed the request. The user
 answers in the thread. Then the agent marks the step done, saves what was decided in the plan context, adds the build
 steps and builds it in the same thread, on a clean branch without the mockup's files. The added steps cancel no approval, as
 the task has started ([approval](cortex.md#approval)). It goes to Review once.
+
+#### The mockup in the task's links
+
+At the pick (`isAtPick`: the task is In Progress, and that step is the current one, or was started or blocked while an earlier one was left open), `services/attention.ts` puts every web page the
+request names in the task's links as a mockup (`links.addMockups`), and refuses the request while the task has none.
+
+- A mockup is a plain URL link whose name has the word "mockup" (`isMockupLink`), so an agent can also link one itself with
+  `link(value, label: "Mockup")`. There is no kind of its own to migrate or back up.
+- Later rounds add a new address as "Mockup 2" and so on, one more than the highest there. An address that is linked already isn't added again; with another name it
+  becomes "Mockup: <name>".
+- Pull requests, issues, tickets, T3 Code threads and links to a task on a board (`?task=` at this board's address, or with a
+  uuid on another's page) are left out. Any other page the message names counts, as the board can't tell a mockup from a page it
+  refers to; the user can remove one.
+- The panel lists the last request's pages first, in the order it names them, a page linked before included: `addMockups` sets
+  their `created_at` anew.
+- Only an http or https address counts, however it was linked: the user can't open a file on the agent's machine.
+- A request at an earlier step is about something else, and the board's own requests (`fromBoard`) ask for no pick, so neither
+  is held to it; the result of an agent's says when it added nothing. A plan with no step for the pick isn't either: `pickStepHint` asks for the step.
 
 ### Entering Review
 

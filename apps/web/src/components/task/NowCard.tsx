@@ -22,6 +22,7 @@ import { FlagRetryButton } from "~/components/sail/FlagRetryButton";
 import { gateNotice } from "~/components/sail/gate.logic";
 import { ShowWaitingButton } from "~/components/sail/ShowWaitingButton";
 import { CardGroup, CardHeading } from "~/components/shared/CardGroup";
+import { LinkedText } from "~/components/shared/LinkedText";
 import { Button } from "~/components/ui/button";
 import { flashElement } from "~/lib/flashElement";
 import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
@@ -131,7 +132,9 @@ export function NowCard({
             about={formatRelativeTimeLabel(request.requestedAt)}
             actions={<DismissButton title="Dismiss" onClick={() => dismissRequest(task.id)} />}
           >
-            <p className="text-sm whitespace-pre-wrap text-foreground/85 wrap-anywhere">{request.message}</p>
+            <p className="text-sm whitespace-pre-wrap text-foreground/85 wrap-anywhere">
+              <LinkedText>{request.message}</LinkedText>
+            </p>
           </NowRow>
         ) : null}
         {notice?.needed ? (
@@ -160,9 +163,7 @@ export function NowCard({
               </>
             }
           >
-            {flagText(flag).message ? (
-              <p className="text-sm text-foreground/85 wrap-anywhere">{flagText(flag).message}</p>
-            ) : null}
+            <FlagMessage flag={flag} />
           </NowRow>
         ))}
         {states}
@@ -189,6 +190,15 @@ function showSection(id: SectionId) {
 
 const flagIcon = (flag: AttentionReason) =>
   flag.kind.startsWith("review_") ? <ShieldCheckIcon /> : <TriangleAlertIcon />;
+
+function FlagMessage({ flag }: { flag: AttentionReason }) {
+  const { message } = flagText(flag);
+  return message ? (
+    <p className="text-sm text-foreground/85 wrap-anywhere">
+      <LinkedText>{message}</LinkedText>
+    </p>
+  ) : null;
+}
 
 const STEP_STATE = { in_progress: "In progress", blocked: "Blocked", todo: "Up next" } as const;
 
@@ -284,7 +294,9 @@ function HandoverRow({ note }: { note: NonNullable<TaskDetail["lastNote"]> }) {
           {text}
         </Markdown>
       ) : (
-        <p className="line-clamp-2 text-sm text-foreground/85 wrap-anywhere">{text.replace(/[*`]/g, "")}</p>
+        <p className="line-clamp-2 text-sm text-foreground/85 wrap-anywhere">
+          <LinkedText>{text.replace(/[*`]/g, "")}</LinkedText>
+        </p>
       )}
     </NowRow>
   );
@@ -317,7 +329,9 @@ function DismissedRow({ task }: { task: TaskDetail }) {
         ? dismissed.map((flag) => (
             <div key={flag.key} className="flex items-center gap-3 pb-2.5 ps-6">
               <div className="min-w-0 flex-1">
-                <p className="text-sm text-muted-foreground wrap-anywhere">{flag.message}</p>
+                <p className="text-sm text-muted-foreground wrap-anywhere">
+                  <LinkedText>{flag.message}</LinkedText>
+                </p>
                 <p className="text-xs text-faint-80">
                   {flag.dismissedBy} · {formatRelativeTimeLabel(flag.dismissedAt)}
                 </p>

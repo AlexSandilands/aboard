@@ -2,21 +2,29 @@ import {
   taskLabel,
   ATTENTION_SAIL_KEY,
   ATTENTION_REQUEST_KEY,
+  isAtPick,
+  isMockupLink,
+  MOCKUP_LABEL,
   type AttentionReason,
+  type TaskDetail,
   type TaskSummary,
 } from "@repo/contracts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
 import { AppError } from "../errors.ts";
 import type { Core, Effects } from "./core.ts";
 import type { NotificationsService } from "./notifications.ts";
+import type { LinksService } from "./types.ts";
 
 /** An agent's request for the user to look at a task (docs/features/notifications.md). */
 export interface AttentionService {
   /**
    * Flags the task for the user with what to look at, replacing any request already standing, and sends an
    * `agent_request` notification. Throws VALIDATION for an empty message or a task that is done.
+   *
+   * On a Mockup first task that has come to the user's pick, the pages the message names go into the task's links as its
+   * mockups, and it throws VALIDATION while the task has none. `fromBoard`: the board's own requests, which ask for no pick.
    */
-  request(taskId: string, message: string, actor: string): TaskSummary;
+  request(taskId: string, message: string, actor: string, opts?: { fromBoard?: boolean }): TaskSummary;
   /** Takes the standing request off; false when there was none. The user dismissing it and an agent clearing it are the same. */
   clear(taskId: string, actor: string): { cleared: boolean; task: TaskSummary };
   /**
@@ -39,7 +47,9 @@ export function createAttentionService(
   deps: {
     task: (id: string) => TaskRecord;
     summary: (id: string) => TaskSummary;
+    detail: (id: string) => TaskDetail;
     notifications: NotificationsService;
+    links: Pick<LinksService, "addMockups">;
   },
 ): AttentionService {
   const { repos } = core;
@@ -157,13 +167,24 @@ export function createAttentionService(
     restore: (taskId, key, actor) => restoreReasons(taskId, [key], actor),
     restoreAll: (taskId, actor) => restoreReasons(taskId, "all", actor),
 
-    request(taskId, message, actor) {
+    request(taskId, message, actor, opts = {}) {
       const text = message.trim();
       if (!text) throw new AppError("VALIDATION", "Say what the user should look at");
       core.write((fx) => {
         const task = deps.task(taskId);
         if (task.status === "done") {
           throw new AppError("VALIDATION", `${taskLabel(task)} is done; a finished task doesn't ask for attention`);
+        }
+        if (!opts.fromBoard && isAtPick(deps.detail(taskId))) {
+          deps.links.addMockups(taskId, text, actor);
+          if (!deps.summary(taskId).links.some(isMockupLink)) {
+            throw new AppError(
+              "VALIDATION",
+              `${taskLabel(task)} is at the user's pick, but no mockup is in its links. Publish the mockup as a page and call ` +
+                "request_attention again with its full https:// address in the message, which links it, or link it yourself " +
+                `first: link(value: "<its address>", label: "${MOCKUP_LABEL}").`,
+            );
+          }
         }
         const requestedAt = core.now().toISOString();
         repos.tasks.update({

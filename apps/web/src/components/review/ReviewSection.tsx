@@ -10,6 +10,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { LinkedText } from "~/components/shared/LinkedText";
 import { Markdown } from "~/components/markdown/Markdown";
 import { copyPrompt, InlineInput } from "~/components/task/InlineInput";
 import {
@@ -148,7 +149,11 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
           />
           <div className={cn(IN_LINE, "pb-1.5")}>
             {latest.summary ? <Markdown size="sm">{latest.summary}</Markdown> : null}
-            {latest.error ? <p className="text-sm text-destructive-foreground">{latest.error}</p> : null}
+            {latest.error ? (
+              <p className="text-sm text-destructive-foreground wrap-anywhere">
+                <LinkedText>{latest.error}</LinkedText>
+              </p>
+            ) : null}
             {latest.findings.length === 0 && latest.status === "submitted" ? (
               <p className="text-xs text-muted-foreground">No findings.</p>
             ) : null}

@@ -263,6 +263,8 @@ describe("summarizeSection", () => {
     const pr = { id: "p", kind: "pr" } as TaskLink;
     expect(summarizeSection("links", task({ links: [thread, session, pr] }))).toBe("None");
     expect(summarizeSection("links", task({ links: [thread, pr, link] }))).toBe("1");
+    const mockup = { ...link, kind: "url", label: "Mockup" } as typeof link;
+    expect(summarizeSection("links", task({ links: [link, mockup] }))).toBe("2 · mockup");
   });
 
   it("relations, naming only the blockers still open", () => {

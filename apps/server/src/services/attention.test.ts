@@ -1,5 +1,14 @@
-import type { BoardEvent, PrSnapshot, T3ThreadStatus, TaskDetail, TaskSummary } from "@repo/contracts";
-import { describe, expect, it } from "vitest";
+import {
+  checkFlags,
+  PICK_STEP,
+  type BoardEvent,
+  type PrSnapshot,
+  type T3ThreadStatus,
+  type TaskDetail,
+  type TaskSummary,
+} from "@repo/contracts";
+import { describe, expect, it, vi } from "vitest";
+import { boardUrlOf } from "../config.ts";
 import { createTestHarness } from "../test/harness.ts";
 
 function setup() {
@@ -236,5 +245,179 @@ describe("dismissing flags", () => {
     expect(kinds()).toContain("session_failed");
     s.tasks.move(task.id, { status: "done" }, "user");
     expect(kinds()).not.toContain("session_failed");
+  });
+});
+
+describe("asking for the pick on a Mockup first task", () => {
+  const mockupTask = (draw: "todo" | "done" = "done") => {
+    const base = setup();
+    const { id } = base.s.tasks.create({
+      projectId: base.project.id,
+      title: "Draw it",
+      plan: { phases: [{ title: "Mockup", steps: [{ title: "Draw", status: draw }, { title: PICK_STEP }] }] },
+    });
+    base.s.tasks.update(id, checkFlags("mockup_first"), "user");
+    base.s.tasks.move(id, { status: "in_progress" }, "claude-code");
+    const links = () =>
+      base.s.tasks
+        .detail(id)
+        .links.map((l) => [l.label, l.url])
+        .toSorted((a, b) => a[1]!.localeCompare(b[1]!));
+    const ask = (message: string) => base.s.attention.request(id, message, "claude-code");
+    return { ...base, id, links, ask };
+  };
+
+  it("refuses a request with no mockup, and leaves nothing behind", () => {
+    const { s, id, links, ask, created } = mockupTask();
+    expect(() => ask("Pick a version")).toThrow(/no mockup is in its links/);
+    // Pages that are something else don't count.
+    expect(() => ask("Pick: https://github.com/acme/alpha/pull/3 https://github.com/acme/alpha/issues/4")).toThrow(
+      /link\(value/,
+    );
+    expect(links()).toEqual([]);
+    expect(s.tasks.summary(id).attentionRequest).toBeNull();
+    expect(created()).toHaveLength(0);
+  });
+
+  it("links the mockup the message names", () => {
+    const { links, ask, created } = mockupTask();
+    const asked = ask("Pick a version: https://example.com/shop.");
+    expect(asked.attentionRequest?.message).toBe("Pick a version: https://example.com/shop.");
+    expect(links()).toEqual([["Mockup", "https://example.com/shop"]]);
+    expect(created()).toHaveLength(1);
+  });
+
+  it("adds a later round's address, and none twice", () => {
+    const { links, ask } = mockupTask();
+    ask("Pick: https://example.com");
+    ask("Changed it, same page: https://EXAMPLE.com/");
+    ask("Look at the page again");
+    expect(links()).toEqual([["Mockup", "https://example.com"]]);
+    ask("New: https://example.com/two (the first was https://example.com)");
+    expect(links()).toEqual([
+      ["Mockup", "https://example.com"],
+      ["Mockup 2", "https://example.com/two"],
+    ]);
+  });
+
+  it("holds a request to the rule when the pick is blocked and an earlier step was left open", () => {
+    const { s, id, links, ask } = mockupTask("todo");
+    const [draw, pick] = s.tasks.detail(id).phases[0]!.steps;
+    s.plans.updateStep(draw!.id, { status: "in_progress" }, "claude-code");
+    s.plans.updateStep(pick!.id, { status: "blocked" }, "claude-code");
+    expect(s.tasks.summary(id).currentStep?.id).toBe(draw!.id);
+    expect(() => ask("Pick a version")).toThrow(/no mockup/);
+    ask("Pick a version: https://example.com/a");
+    expect(links()).toEqual([["Mockup", "https://example.com/a"]]);
+  });
+
+  it("holds a second pick to the rule too, once the first is made", () => {
+    const { s, id, links, ask } = mockupTask();
+    const [phase] = s.tasks.detail(id).phases;
+    s.plans.updateStep(phase!.steps[1]!.id, { status: "done" }, "claude-code");
+    const [again] = s.plans.addSteps(phase!.id, [{ title: PICK_STEP }], "claude-code");
+    s.plans.updateStep(again!.id, { status: "blocked" }, "claude-code");
+    expect(() => ask("Pick a version")).toThrow(/no mockup/);
+    ask("Pick a version: https://example.com/a");
+    expect(links()).toEqual([["Mockup", "https://example.com/a"]]);
+  });
+
+  it("leaves out links to a board and to T3 threads, but not a page with a task of its own", () => {
+    const { ask, links, config } = mockupTask();
+    const uuid = "3f0c2b8e-7a41-4d5e-9c1b-52d8e6f7a901";
+    for (const page of [
+      `${boardUrlOf(config)}/?task=2`,
+      `${boardUrlOf(config)}/b/my-work/?task=E7`,
+      `https://other-board.dev/?task=${uuid}`,
+      `https://other-board.dev/b/my-work/?task=${uuid}`,
+      `http://engine:3773/${uuid}/${uuid}`,
+      `http://engine:3773/${uuid}/thread%3Aproject%3A${uuid}`,
+    ]) {
+      expect(() => ask(`Pick: ${page}`)).toThrow(/no mockup/);
+    }
+    ask(`Pick: https://preview.example.com/demo?task=605 or https://preview.example.com/?task=605`);
+    expect(links()).toHaveLength(2);
+  });
+
+  it("leaves out a thread of the T3 Code found here, whatever its environment is called", () => {
+    const status = { detected: true, origin: "http://127.0.0.1:3773", environmentId: "env-1", label: null };
+    const { ask, integrations } = mockupTask();
+    vi.spyOn(integrations, "t3Status").mockReturnValue({ ...status, liveStatus: "ok", error: null });
+    expect(() => ask("Pick: http://127.0.0.1:3773/env-1/thread-1")).toThrow(/no mockup/);
+  });
+
+  it("takes no file or broken address the agent linked for a mockup", () => {
+    const { s, id, ask } = mockupTask();
+    for (const value of [
+      "file:///tmp/mockup.html",
+      "https://",
+      "https://preview.test:80800/a",
+      "https://192.168.1.300/",
+    ]) {
+      s.links.add(id, { value, label: "Mockup" }, "claude-code");
+      expect(() => ask("Pick a version")).toThrow(/no mockup/);
+    }
+    s.links.add(id, { value: "https://example.com/a", label: "Mockup" }, "claude-code");
+    expect(ask("Pick a version").attentionRequest).not.toBeNull();
+  });
+
+  it("puts the last request's pages first, in its order, also ones linked before", () => {
+    const { s, id, ask } = mockupTask();
+    const page = (name: string) => `https://example.com/${name}`;
+    const shown = () =>
+      s.tasks
+        .detail(id)
+        .links.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+        .map((l) => l.url.slice(page("").length));
+    ask(`Pick: ${page("a")}`);
+    ask(`Pick: ${page("b")}`);
+    expect(shown()).toEqual(["b", "a"]);
+    ask(`Changed: ${page("a")}`);
+    expect(shown()).toEqual(["a", "b"]);
+    ask(`Changed: ${page("b")}, with notes: ${page("notes")}`);
+    expect(shown()).toEqual(["b", "notes", "a"]);
+    ask(`New: ${page("c")} (before: ${page("a")})`);
+    expect(shown()).toEqual(["c", "a", "b", "notes"]);
+  });
+
+  it("gives no name twice after one is removed", () => {
+    const { s, links, ask, id } = mockupTask();
+    ask("Pick: https://example.com/a or https://example.com/b, or https://example.com/c");
+    s.links.remove(s.tasks.detail(id).links.find((l) => l.label === "Mockup 2")!.id, "user");
+    ask("New: https://example.com/d");
+    expect(links()).toEqual([
+      ["Mockup", "https://example.com/a"],
+      ["Mockup 3", "https://example.com/c"],
+      ["Mockup 4", "https://example.com/d"],
+    ]);
+  });
+
+  it("takes a mockup the agent linked, and names one linked without saying so", () => {
+    const { s, id, links, ask } = mockupTask();
+    s.links.add(id, { value: "https://example.com/a", label: "Shop page" }, "claude-code");
+    expect(() => ask("Pick a version")).toThrow(/no mockup/);
+    ask("Pick a version: https://example.com/a");
+    expect(links()).toEqual([["Mockup: Shop page", "https://example.com/a"]]);
+
+    const other = mockupTask();
+    other.s.links.add(other.id, { value: "https://example.com/a" }, "claude-code");
+    other.s.links.add(other.id, { value: "https://example.com/a", label: "Mockup" }, "claude-code");
+    other.ask("Pick a version");
+    expect(other.links()).toEqual([["Mockup", "https://example.com/a"]]);
+  });
+
+  it("leaves other requests alone: at an earlier step, on another task, after the pick and the board's own", () => {
+    const early = mockupTask("todo");
+    early.ask("I can't sign in: https://example.com/login");
+    expect(early.links()).toEqual([]);
+
+    const { s, id, task, links, ask } = mockupTask();
+    s.attention.request(task.id, "Look at https://example.com/a", "claude-code");
+    expect(s.tasks.detail(task.id).links).toEqual([]);
+    s.attention.request(id, "Stuck for a day", "sail", { fromBoard: true });
+    const pick = s.tasks.detail(id).phases[0]!.steps[1]!;
+    s.plans.updateStep(pick.id, { status: "done" }, "claude-code");
+    ask("Which database?");
+    expect(links()).toEqual([]);
   });
 });

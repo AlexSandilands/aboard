@@ -243,7 +243,7 @@ approves the task as it is; until you approve a task, it doesn't merge by itself
 
 ### How a Mockup first task runs
 
-1. The agent makes the mockup and sends you a notification with the link. The task stays in **In Progress** and waits for you, and Sail goes on with
+1. The agent makes the mockup and sends you a notification with the link, which is also in the task's **Links**, named Mockup. The task stays in **In Progress** and waits for you, and Sail goes on with
    other tasks.
 2. Open the task's thread or session and answer there. Ask for as many changes as you like.
 3. Once you pick a version, the agent writes your choice in the plan, adds the steps to build it and goes on in the same

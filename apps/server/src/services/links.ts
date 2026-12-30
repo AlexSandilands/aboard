@@ -1,15 +1,20 @@
 import {
   AGENT_HARNESSES,
   agentSessionUrl,
+  isMockupLink,
   isOfRepository,
+  isT3ThreadId,
   isWaitingSession,
   linkMachineOf,
+  MOCKUP_LABEL,
   classifyLink,
   rejectedValueText,
+  splitPagePath,
   nextPrChanges,
   t3DesktopThreadUrl,
   taskLabel,
   taskTarget,
+  webAddressesIn,
   type AgentSessionRef,
   type AgentSessionSnapshot,
   type ClassifiedLink,
@@ -22,6 +27,7 @@ import {
   type TicketRef,
   type TicketSystem,
 } from "@repo/contracts";
+import { z } from "zod";
 import { parseJson } from "../db/database.ts";
 import { toLink, type LinkRow } from "../db/repos/links.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
@@ -81,6 +87,31 @@ const refJson = (c: ClassifiedLink, window?: string | null, role?: "followup", t
 /** The machine a session or thread is linked on now, when the link had another one or none; else null. */
 const movedMachine = (stored: LinkMachine | undefined, now: LinkMachine | undefined): LinkMachine | null =>
   now && (now.id !== stored?.id || now.name !== stored.name) ? now : null;
+
+/**
+ * A link to a task on a board (`?task=`), which a message about the task may well have: one at this board's own address, or
+ * a board's page that names a task by its uuid, as another board's. Any other page may have a `task` of its own.
+ */
+function isBoardTaskUrl(url: URL, boardUrl: string | null): boolean {
+  const task = url.searchParams.get("task");
+  if (!task) return false;
+  if (boardUrl && URL.canParse(boardUrl) && new URL(boardUrl).origin === url.origin) return true;
+  return splitPagePath(url.pathname).path === "/" && z.uuid().safeParse(task).success;
+}
+
+/** A thread's page in T3 Code, `/<environment>/<thread>`, whichever machine's T3 Code it is. */
+function isT3ThreadPage(url: URL): boolean {
+  const [environment, thread, ...rest] = url.pathname.split("/").filter(Boolean).map(decoded);
+  return rest.length === 0 && z.uuid().safeParse(environment).success && !!thread && isT3ThreadId(thread);
+}
+
+const decoded = (segment: string): string => {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+};
 
 /** A thread snapshot's title; null for none. Stored JSON isn't checked, and a title is no reason to lose a status. */
 const titleIn = (snapshot: unknown): string | null => {
@@ -155,6 +186,13 @@ export interface LinksModule {
   completeIfPrsDone(taskId: string): void;
 }
 
+/** The number in a mockup's name as `addMockups` gives it: 1 for "Mockup", 2 for "Mockup 2", 0 for any other link. */
+function mockupNumber(link: TaskLink): number {
+  const [word, number, ...rest] = (link.label ?? "").split(" ");
+  if (link.kind !== "url" || word !== MOCKUP_LABEL || rest.length > 0) return 0;
+  return number === undefined ? 1 : /^\d{1,6}$/.test(number) ? Number(number) : 0;
+}
+
 /** Task links (PRs, tickets, T3 threads, URLs) and their poller snapshots. */
 export function createLinksService(
   core: Core,
@@ -166,6 +204,8 @@ export function createLinksService(
     settings: SettingsService;
     notifications: NotificationsService;
     polls: (host: string) => boolean;
+    /** Where the user opens this board, by which its own links are known. */
+    boardUrl?: (() => string) | undefined;
   },
 ): LinksModule {
   const { repos } = core;
@@ -500,6 +540,13 @@ export function createLinksService(
               return toLink(repos.links.row(existing.id)!);
             }
           }
+          // A page linked without saying what it is can be named later, which is how an agent marks it as the mockup.
+          if (classified.kind === "url" && input.label && input.label !== existing.label) {
+            repos.links.setLabel(existing.id, input.label);
+            fx.log(task.id, actor, "link_updated", { linkId: existing.id, kind: existing.kind, label: input.label });
+            fx.task(task.id);
+            return toLink(repos.links.row(existing.id)!);
+          }
           return toLink(existing);
         }
         const row: LinkRow = {
@@ -518,6 +565,45 @@ export function createLinksService(
         fx.log(task.id, actor, "link_added", { linkId: row.id, kind: row.kind, url: row.url });
         if (row.kind === "pr") deps.syncEpic(task.id, actor, fx);
         return toLink(row);
+      });
+    },
+
+    addMockups(taskId, text, actor) {
+      core.write((fx) => {
+        const opts = { ticketSystems: deps.settings.get().ticketSystems, t3: core.t3Status() };
+        const pages = new Map<string, string>();
+        for (const address of webAddressesIn(text)) {
+          if (!URL.canParse(address) || classifyLink(address, opts)?.kind !== "url") continue;
+          const url = new URL(address);
+          if (isBoardTaskUrl(url, deps.boardUrl?.() ?? null) || isT3ThreadPage(url)) continue;
+          if (!pages.has(url.href)) pages.set(url.href, address);
+        }
+        if (pages.size === 0) return;
+        const mockups = () => repos.links.forTasks([taskId]).map(toLink);
+        // The panel lists the newest first, so the pages of this request are dated after every other mockup, one linked
+        // before included, and the first it names (usually the mockup itself) last of all.
+        const newest = Math.max(
+          ...mockups()
+            .filter(isMockupLink)
+            .map((link) => Date.parse(link.createdAt)),
+        );
+        let at = Math.max(core.now().getTime(), newest + pages.size);
+        for (const [page, address] of pages) {
+          const links = mockups();
+          const linked = links.find((l) => l.kind === "url" && URL.canParse(l.url) && new URL(l.url).href === page);
+          let id = linked?.id;
+          if (!linked || !isMockupLink(linked)) {
+            const last = Math.max(0, ...links.map(mockupNumber));
+            const label = linked?.label
+              ? `${MOCKUP_LABEL}: ${linked.label}`
+              : last > 0
+                ? `${MOCKUP_LABEL} ${last + 1}`
+                : MOCKUP_LABEL;
+            id = service.add(taskId, { value: linked?.url ?? address, label }, actor).id;
+          }
+          repos.links.setCreatedAt(id!, new Date(at--).toISOString());
+        }
+        fx.task(taskId);
       });
     },
 

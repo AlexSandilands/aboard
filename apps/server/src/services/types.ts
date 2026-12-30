@@ -555,11 +555,16 @@ export interface SnapshotRead {
 
 export interface LinksService {
   /**
-   * Idempotent on (task, kind, url). Infers kind via classifyLink when omitted. An `agentSession` is one link per
+   * Idempotent on (task, kind, url); linking a URL again with another label renames it. Infers kind via classifyLink when omitted. An `agentSession` is one link per
    * harness and session id; the board links sessions it starts itself (Sail's headless runs) the same way an
    * agent links its own, and the folder may be anywhere, such as a worktree outside the project.
    */
   add(taskId: string, input: LinkInput, actor: string, opts?: AddLinkOptions): TaskLink;
+  /**
+   * Puts the web pages `text` names in the task's links as its mockups. One linked already isn't added again, only named
+   * as a mockup when it isn't, and dated anew: the pages of the last request are the newest, the first it names ahead. Pull requests, issues, tickets, threads and links to a task of the board are no mockups.
+   */
+  addMockups(taskId: string, text: string, actor: string): void;
   remove(linkId: string, actor: string): void;
   /**
    * Removes the task's link that `value` names: a link id, a URL, or a ticket key (any URL of the ticket counts too).

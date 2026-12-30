@@ -1,5 +1,6 @@
 import {
   checkChoice,
+  isMockupLink,
   isUiTask,
   MODEL_TIERS,
   needsApproval,
@@ -343,6 +344,9 @@ export function summarizeSection(
       return usageSummary(task.usage);
     case "links": {
       const count = task.links.filter(isOtherLink).length;
+      const mockups = task.links.filter(isMockupLink).length;
+      // Named while the section is folded, as a mockup is what the user comes to the links for.
+      if (mockups > 0) return `${count} · ${mockups === 1 ? "mockup" : "mockups"}`;
       return count === 0 ? "None" : String(count);
     }
     case "relations": {

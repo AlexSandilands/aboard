@@ -346,17 +346,20 @@ that has another, or do what it says to put a Mockup phase ahead of a build that
 **Working on it:**
 
 1. Make only the mockup, and publish it as a page the user can open from any device.
-2. At the pick step, mark it `blocked` with a note, call `request_attention(task, message)` with the link, and stop. Leave the
-   task in In Progress: a mockup isn't moved to `review`, and gets no review round and no pull request.
-3. The user answers in your session, for as many rounds as they like. Change the mockup and ask again.
+2. At the pick step, mark it `blocked` with a note, call `request_attention(task, message)` with the mockup's full address in the
+   message, and stop. The board puts that address in the task's links as **Mockup**, and refuses the request while no mockup is there
+   (`link(value: "<its address>", label: "Mockup")` adds one yourself). Leave the task in In Progress: a mockup isn't moved
+   to `review`, and gets no review round and no pull request.
+3. The user answers in your session, for as many rounds as they like. Change the mockup and ask again; a new
+   address goes in the message too, and is added to the links.
 4. Once they pick: `request_attention(task, clear: true)`, mark the step `done`, save what was decided in the plan context
    (`update_task` with `planContext`), and add the build steps with `add_steps`, with a
    **Screen capture** step when it changes what the user sees.
 5. Start a clean branch from the task's target branch, so that none of the mockup's files reach the pull request, and build it
    in the same session. Move the task to `review` once, with the code.
 
-A subagent can't ask the user: it stops at the pick step, reports the link back, and the orchestrator gets the pick. When you
-orchestrate, that pick is always the user's: never answer it yourself.
+A subagent can't ask the user: it links the mockup itself, stops at the pick step, reports the link back, and the
+orchestrator gets the pick. When you orchestrate, that pick is always the user's: never answer it yourself.
 
 ## Epics
 
