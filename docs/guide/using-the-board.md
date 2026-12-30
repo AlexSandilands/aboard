@@ -149,10 +149,11 @@ their own.
 
 ## Seeing where an agent is working
 
-A card glows while an agent works on its task: in a T3 Code thread, in a Claude Code or Antigravity session, or in a run
-Sail started. A small spinner beside the session's icon marks the one at work. An epic's header glows for its own session and, while the epic is folded, for its
-tasks. A session that waits for you has a warning icon instead. A Codex session only says that it is open, so it doesn't
-make a card glow, and neither does work on a machine that is offline.
+While an agent works on a task, in a T3 Code thread or a Claude Code or Antigravity session, an arc circles the session's icon on
+its card. A run Sail started has a spinner on its Sail badge. Where a card has no such icon to circle, a small spinner is beside its number.
+An epic's header ends in a spinner for its own session and, while the epic is folded, for its
+tasks. A session that waits for you has a warning icon instead. A Codex session only says that it is open, so it has no
+spinner, and neither does work on a machine that is offline.
 
 ## Fixing a PR
 

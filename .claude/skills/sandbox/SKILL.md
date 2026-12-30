@@ -87,7 +87,7 @@ runner, on a made-up machine "Workstation" that never connects.
 - `epics`: for the links on cards and epic headers: cards with one and five sessions, three PRs and one waiting for the
   user, and epics one, two and five columns wide with long titles, up to eight sessions, and an integration branch under
   way, waiting to merge and merged.
-- `working`: what makes a card glow and what doesn't, beside each other: threads and sessions at work, waiting for the
+- `working`: what makes a card show an agent at work and what doesn't, beside each other: threads and sessions at work, waiting for the
   user, only open, or on a machine that is away, priority tasks for the one-line cards, and epics with work on the epic
   itself or on a task inside (fold that one).
 - `dense`: for checking rendering cost. A project with twenty cards in every column, one with an epic whose children

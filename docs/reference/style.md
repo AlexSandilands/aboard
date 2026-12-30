@@ -101,8 +101,8 @@ Rules carried over (from `C:\Code\t3code\docs\internals\web-ui.md` + AGENTS.md "
   a run is active, and is off under `prefers-reduced-motion`.
   The other is the map on the Cortex page: Cortex, and the light on the lines to working machines, move on one canvas.
   It draws only while the map is in sight, and stands still under `prefers-reduced-motion`.
-  The third is the glow of a card an agent works on (`.agent-glow`, [board-layout](../features/board-layout.md#the-glow-of-a-card-an-agent-works-on)). Only the opacity of its light
-  changes, so nothing repaints; it pauses off screen, and stays, still, under `prefers-reduced-motion`.
+  The third is the mark of an agent at work, on cards and epic headers (`.working-ring` and `.working-comet`, [board-layout](../features/board-layout.md#a-card-an-agent-works-on)).
+  It only turns a layer painted once; it pauses off screen, and stays, still, under `prefers-reduced-motion`.
 
 ## 4. Pattern sources for our components
 

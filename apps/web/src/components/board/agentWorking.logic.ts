@@ -32,7 +32,7 @@ const isAskingThread = (link: TaskLink): link is ThreadLink =>
 export type OfflineMachine = Pick<Machine, "id" | "instanceId">;
 
 /**
- * Whether an agent is working on the task, which makes its card glow: in any of its threads and sessions, not only the
+ * Whether an agent is working on the task, which its card then shows: in any of its threads and sessions, not only the
  * one the card shows, or in a Sail run that has started. What a machine that is offline last said is out of date, so it
  * doesn't count. Nor does the session of a thread that asks the user something: the thread is in the middle of a turn
  * then, so its session still says "busy". Nothing says which session is whose, so each asking thread takes one it may

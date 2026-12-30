@@ -2446,8 +2446,8 @@ const epics: Scenario = (s) => {
 };
 
 /**
- * What makes a card glow (an agent at work on its task) and what doesn't, beside each other: one task per state, priority
- * tasks for the one-line cards, epics that glow for their own session or for a task inside, and enough at work at once to
+ * What makes a card show an agent at work on its task and what doesn't, beside each other: one task per state, priority
+ * tasks for the one-line cards, epics that show it for their own session or for a task inside, and enough at work at once to
  * judge the whole board. A running Sail run can't be seeded, so the style gallery shows that one.
  */
 const working: Scenario = (s) => {

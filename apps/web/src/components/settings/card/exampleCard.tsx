@@ -20,12 +20,12 @@ import { automationTone, type CardAutomationState } from "~/components/board/car
 import { type CardLayout, type CardPart, isOff } from "~/components/board/cardLayout.logic";
 import { CardLines, type CardPartNodes } from "~/components/board/CardLines";
 import { chipClassName, PrGroup } from "~/components/board/CardLinks";
-import { cardAttentionClassName, cardSurfaceClassName, cardWorkingClassName } from "~/components/board/TaskCard";
+import { cardSurfaceClassName } from "~/components/board/TaskCard";
 import { ProgressLine } from "~/components/board/TaskProgress";
 import { LabelChip } from "~/components/labels/LabelChip";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { machineTone } from "~/components/sessions/machineTone";
-import { HarnessIcon, StatusMark, T3Icon } from "~/components/sessions/SessionParts";
+import { HarnessIcon, IconWithStatus, T3Icon } from "~/components/sessions/SessionParts";
 import { dueStateClassName } from "~/components/task/dueDate.logic";
 import { Badge } from "~/components/ui/badge";
 import { Spinner } from "~/components/ui/spinner";
@@ -226,8 +226,9 @@ const DRAW: Record<CardPart, (task: ExampleTask) => ReactNode> = {
   thread: ({ thread }) =>
     thread && (
       <span className={chipClassName}>
-        {thread.from === "t3" ? <T3Icon /> : <HarnessIcon harness={thread.from} />}
-        <StatusMark look={{ dotClass: thread.dot }} />
+        <IconWithStatus look={{ dotClass: thread.dot }}>
+          {thread.from === "t3" ? <T3Icon /> : <HarnessIcon harness={thread.from} />}
+        </IconWithStatus>
       </span>
     ),
   automation: ({ automation }) =>
@@ -397,15 +398,8 @@ export function ExampleCard({ task, layout }: { task: ExampleTask; layout: CardL
     parts[part] = draw(task);
   const action = task.pr?.action === "merge" && !showMerge ? undefined : task.pr?.action;
   if (isOff(layout, "prs")) parts.prs = action && <PrAction action={action} />;
-  const working = task.sail || task.thread?.dot === null;
   return (
-    <div
-      className={cn(
-        cardSurfaceClassName,
-        "group/card bg-card/40",
-        working ? cardWorkingClassName : task.attention && cardAttentionClassName[task.attention],
-      )}
-    >
+    <div className={cn(cardSurfaceClassName, "group/card bg-card/40")}>
       <CardLines layout={layout} title={task.title} parts={parts} />
     </div>
   );

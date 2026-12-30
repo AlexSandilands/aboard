@@ -339,48 +339,64 @@
   }
 }
 
-/* A card or an epic's header while an agent works on it (components/board/useAgentWorking.ts): a line round its edge, and
-   a soft glow inside that breathes. All inside the edge, as a card's content-visibility clips what is drawn past it.
-   Only the opacity of a layer that is painted once changes, so nothing repaints however many cards glow. It stands
-   still under prefers-reduced-motion. */
-.agent-glow {
+/* An agent at work, on a card and an epic's header (WorkingRing and WorkingMark in components/sessions/SessionParts.tsx):
+   an arc that circles the session's own icon and, where there is no icon to circle, a small comet. They run for as long
+   as the agent works, so each only turns a layer that is painted once. They stand still under prefers-reduced-motion. */
+.working-ring {
   position: relative;
+  display: flex;
+  flex-shrink: 0;
 }
 
-.agent-glow::before,
-.agent-glow::after {
-  content: "";
+/* 3px round the 14px icon, which is as tall as the badge: a card's line clips what is drawn past it. */
+.working-ring-arc {
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
+  inset: -3px;
+  overflow: clip;
+  border-radius: 6px;
+  padding: 1.5px;
+  background: color-mix(in srgb, var(--primary) 24%, transparent);
+  /* Keep only the 1.5px edge. */
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
   pointer-events: none;
 }
 
-.agent-glow::before {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 60%, transparent);
+/* Larger than the ring, so it covers the corners at every angle. */
+.working-ring-arc::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  background: conic-gradient(transparent 55%, var(--primary) 92%, transparent 92%);
 }
 
-.agent-glow::after {
-  box-shadow: inset 0 0 14px 1px color-mix(in srgb, var(--primary) 48%, transparent);
-  opacity: 0.8;
+.working-comet {
+  display: block;
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: conic-gradient(from 20deg, transparent 12%, var(--primary) 94%, transparent 94%);
+  -webkit-mask: radial-gradient(closest-side, transparent 62%, #000 66%);
+  mask: radial-gradient(closest-side, transparent 62%, #000 66%);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .agent-glow::after {
-    animation: agent-glow 2.8s ease-in-out infinite;
+  .working-ring-arc::before {
+    animation: sail-sweep 1.8s linear infinite;
   }
-  .agent-glow[data-off-screen]::after {
+  .working-comet {
+    animation: sail-sweep 1.1s linear infinite;
+  }
+  [data-off-screen] .working-ring-arc::before,
+  [data-off-screen] .working-comet {
     animation-play-state: paused;
-  }
-}
-
-@keyframes agent-glow {
-  0%,
-  100% {
-    opacity: 0.4;
-  }
-  50% {
-    opacity: 1;
   }
 }
 
