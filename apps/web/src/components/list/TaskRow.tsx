@@ -117,7 +117,7 @@ export const TaskRow = memo(function TaskRow({
           "group/row relative cursor-pointer border-b border-border/50 text-sm [content-visibility:auto]",
           compact ? "h-9 [contain-intrinsic-size:auto_36px]" : "h-11.5 [contain-intrinsic-size:auto_46px]",
           selected ? "bg-sidebar-row-selected" : "hover:bg-accent/40",
-          task.archivedAt && "opacity-60",
+          task.archivedAt && "dim-60",
           picked && (selected ? PICKED_OPEN_ROW : PICKED_ROW),
         )}
       >

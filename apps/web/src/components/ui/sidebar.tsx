@@ -6,6 +6,7 @@ import { PanelLeftCloseIcon, PanelLeftIcon, PanelLeftOpenIcon } from "lucide-rea
 import * as React from "react";
 import { flushSync } from "react-dom";
 import { type SidebarMotion, sidebarSnapshotMotion, startSidebarTransition } from "~/lib/boardMotion";
+import { chosenWidth, sidebarDragStart } from "~/hooks/resizeWidth.logic";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
 import { Input, type InputProps } from "~/components/ui/input";
@@ -68,6 +69,8 @@ type SidebarResizableOptions = {
   shouldAcceptWidth?: (context: {
     currentWidth: number;
     nextWidth: number;
+    /** What is drawn on top of either width, beside a phone's notch. */
+    notch: number;
     rail: HTMLButtonElement;
     side: "left" | "right";
     sidebarRoot: HTMLElement;
@@ -83,6 +86,8 @@ type SidebarResolvedResizableOptions = {
   shouldAcceptWidth?: (context: {
     currentWidth: number;
     nextWidth: number;
+    /** What is drawn on top of either width, beside a phone's notch. */
+    notch: number;
     rail: HTMLButtonElement;
     side: "left" | "right";
     sidebarRoot: HTMLElement;
@@ -159,11 +164,16 @@ function widthOf(container: HTMLElement, size: "full" | "rail"): number {
   const probe = document.createElement("div");
   probe.style.cssText = "position:absolute;visibility:hidden";
   // The rail's is in rem, which the interface font size sets.
-  probe.style.width = size === "rail" ? "var(--sidebar-width-icon)" : "var(--sidebar-width)";
+  probe.style.width = `calc(${size === "rail" ? "var(--sidebar-width-icon)" : "min(var(--sidebar-width), var(--sidebar-max, 100vw))"} + env(safe-area-inset-left))`;
   container.append(probe);
   const width = probe.offsetWidth;
   probe.remove();
   return width;
+}
+
+/** The part of the sidebar's width that is a phone's notch: on top of `--sidebar-width`, and no part of what is saved. */
+function notchOf(container: HTMLElement): number {
+  return Number.parseFloat(getComputedStyle(container.firstElementChild ?? container).paddingLeft) || 0;
 }
 
 /** The button that brings a hidden sidebar back, in the top bar; null while the sidebar shows. */
@@ -368,10 +378,7 @@ function Sidebar({
         <Sheet onOpenChange={setOpenMobile} open={openMobile}>
           <SheetPopup
             ref={setMobileSheetElement}
-            className={cn(
-              "w-(--sidebar-width) max-w-none bg-sidebar surface-grain p-0 text-sidebar-foreground",
-              className,
-            )}
+            className={cn("w-(--sidebar-width) max-w-none bg-sidebar surface-grain text-sidebar-foreground", className)}
             data-mobile="true"
             data-sidebar="sidebar"
             data-slot="sidebar"
@@ -413,18 +420,18 @@ function Sidebar({
         <div
           className={cn(
             // useSidebarSlide animates the width, in step with the container's slide.
-            "relative w-(--sidebar-width) bg-transparent",
+            "relative w-[calc(min(var(--sidebar-width),var(--sidebar-max,100vw))+env(safe-area-inset-left))] bg-transparent",
             "group-data-[collapsible=offcanvas]:w-0",
             "group-data-[side=right]:rotate-180",
             variant === "floating" || variant === "inset"
               ? "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]"
-              : "group-data-[collapsible=icon]:w-(--sidebar-width-icon)",
+              : "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+env(safe-area-inset-left))]",
           )}
           data-slot="sidebar-gap"
         />
         <div
           className={cn(
-            "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) group-data-rail:w-(--sidebar-width-icon) md:flex",
+            "fixed inset-y-0 z-10 hidden h-svh w-[calc(min(var(--sidebar-width),var(--sidebar-max,100vw))+env(safe-area-inset-left))] group-data-rail:w-[calc(var(--sidebar-width-icon)+env(safe-area-inset-left))] md:flex",
             // Moves with a translate, so its contents keep their full width; useSidebarSlide animates the move.
             side === "left"
               ? "left-0 group-data-[collapsible=offcanvas]:-translate-x-full"
@@ -432,7 +439,7 @@ function Sidebar({
             // Adjust the padding for floating and inset variants.
             variant === "floating" || variant === "inset"
               ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
-              : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
+              : "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+env(safe-area-inset-left))] group-data-[side=left]:border-r group-data-[side=right]:border-l",
             className,
           )}
           data-slot="sidebar-container"
@@ -440,7 +447,7 @@ function Sidebar({
           {...props}
         >
           <div
-            className="flex h-full w-full flex-col bg-sidebar surface-grain group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:border-sidebar-border group-data-[variant=floating]:shadow-sm/5"
+            className="flex h-full w-full flex-col bg-sidebar pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] surface-grain group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:border-sidebar-border group-data-[variant=floating]:shadow-sm/5"
             data-sidebar="sidebar"
             data-slot="sidebar-inner"
           >
@@ -515,12 +522,15 @@ function SidebarRail({
 
     const side = sidebarInstance?.side ?? "left";
     let dragSize = size;
-    const railWidth = widthOf(sidebarContainer, "rail");
+    // The drag is in what --sidebar-width holds, without the notch; only what is drawn has it added.
+    const notch = notchOf(sidebarContainer);
+    const railWidth = widthOf(sidebarContainer, "rail") - notch;
     const shownBefore = isRail ? "rail" : "full";
     // A slide still running would hold the gap's width against the drag.
     finishSlides();
-    let width = sidebarContainer.getBoundingClientRect().width;
+    let width = sidebarDragStart(sidebarContainer.getBoundingClientRect().width, notch);
     if (size === "full") width = clampSidebarWidth(width, resolvedResizable);
+    const startWidth = width;
     suppressClickRef.current = false;
     draggingRef.current = true;
     // Drag frames write width to the gap and container only. Changing the
@@ -530,7 +540,7 @@ function SidebarRail({
     const widthTargets = [gap, sidebarContainer].filter((element): element is HTMLElement => element !== null);
     const setTargetWidth = (value: number) => {
       widthTargets.forEach((element) => {
-        element.style.setProperty("width", `${value}px`);
+        element.style.setProperty("width", `${value + notch}px`);
       });
     };
     setTargetWidth(width);
@@ -558,6 +568,7 @@ function SidebarRail({
           options.shouldAcceptWidth?.({
             currentWidth: width,
             nextWidth,
+            notch,
             rail,
             side,
             sidebarRoot,
@@ -574,10 +585,12 @@ function SidebarRail({
         // It crossed the rail on its way out, but comes back as it was before the drag.
         if (dragSize === "hidden") latestSnapTo.current("hidden", shownBefore);
         if (dragSize !== "full") return;
-        wrapper.style.setProperty("--sidebar-width", `${finalWidth}px`);
+        const chosen = chosenWidth(startWidth, finalWidth, moved);
+        if (chosen === null) return;
+        wrapper.style.setProperty("--sidebar-width", `${chosen}px`);
         const options = latestResizable.current;
-        if (options?.storageKey) writeStoredNumber(options.storageKey, finalWidth);
-        options?.onResize?.(finalWidth);
+        if (options?.storageKey) writeStoredNumber(options.storageKey, chosen);
+        options?.onResize?.(chosen);
       },
       cleanup() {
         draggingRef.current = false;
@@ -818,7 +831,7 @@ const sidebarMenuButtonVariants = cva(
         sm: "h-7 rounded-lg p-2 text-xs",
       },
       variant: {
-        default: "font-medium text-sidebar-muted-foreground/80",
+        default: "font-medium text-sidebar-faint-80",
         outline: "bg-sidebar-control-surface ring-1 ring-sidebar-border",
       },
     },

@@ -31,7 +31,7 @@ import { stepIndexLabels } from "./plan.logic";
 import { TaskSection } from "./TaskSection";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 
-const ICON_CLASS = "size-3.5 text-muted-foreground/70";
+const ICON_CLASS = "size-3.5 text-faint-70";
 
 const ICONS: Record<LogbookIcon, ReactNode> = {
   created: <SparklesIcon className={ICON_CLASS} />,

@@ -23,6 +23,7 @@ import {
   type ThemeOklch,
   type ThemeRgbColor,
 } from "./color";
+import { isLightPage, managedLightColors } from "./lightRules";
 import type { ThemeAppearance, ThemeColorRole, ThemeColors } from "./palettes";
 import { getDefaultThemeColors } from "./themeFile";
 
@@ -65,7 +66,8 @@ function standardStatusColors(canvas: ThemeRgbColor) {
 }
 
 /**
- * Every role from a background and an accent: surfaces step away from the canvas in OKLCH lightness, tinted with the
+ * Every role from a background and an accent. Light themes follow the board's rules (lightRules.ts). The rest is T3
+ * Code's way: surfaces step away from the canvas in OKLCH lightness, tinted with the
  * accent's hue; text is solved to 7:1 on the canvas and 4.6:1 on the surfaces it sits on.
  */
 export function createVividThemeColors(
@@ -78,6 +80,7 @@ export function createVividThemeColors(
   const accentRgb = parseThemeRgbColor(accentValue, FALLBACK_ACCENT);
   const canvas = themeRgbToOklch(canvasRgb);
   const accent = themeRgbToOklch(accentRgb);
+  if (isLightPage(appearance, canvasRgb)) return managedLightColors(canvas, accent);
   // The canvas decides, not the appearance asked for: a light canvas in a "dark" theme still needs dark text.
   const dark = themeRelativeLuminance(canvasRgb) < DARK_LUMINANCE;
   const hue = accent.C < 0.02 ? canvas.h : accent.h;

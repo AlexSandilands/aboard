@@ -222,7 +222,7 @@ export function Diff({ before, after }: { before: string; after: string }) {
       {lines.map((line, index) =>
         line.kind === "skipped" ? (
           // oxlint-disable-next-line react/no-array-index-key -- lines have no identity; the list is rebuilt whole
-          <div key={index} className="px-3 py-0.5 text-muted-foreground/70 italic">
+          <div key={index} className="px-3 py-0.5 text-faint-70 italic">
             {line.count} unchanged line{line.count === 1 ? "" : "s"}
           </div>
         ) : (

@@ -35,7 +35,7 @@ export const FLAG_TONE = { warning: TONE.warning, error: TONE.error };
 
 /** A quiet value with a chevron, in place of a boxed select: the box shows on hover and focus. */
 export const QUIET_CONTROL =
-  "w-auto min-w-0 max-w-56 border-transparent bg-transparent px-1.75 text-xs shadow-none before:hidden hover:bg-accent dark:bg-transparent dark:hover:bg-accent -me-1.75 [&_svg]:size-3.5!";
+  "w-auto min-w-0 max-w-56 border-transparent bg-transparent px-1.75 text-xs shadow-none before:hidden hover:bg-accent light:bg-transparent light:hover:bg-accent dark:bg-transparent dark:hover:bg-accent -me-1.75 [&_svg]:size-3.5!";
 /** What is set on this task reads bright; what it takes from elsewhere, or doesn't have, reads muted. */
 export const valueInk = (set: boolean) => (set ? "text-foreground/85" : "text-muted-foreground");
 

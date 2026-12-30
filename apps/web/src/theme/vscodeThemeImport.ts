@@ -1,8 +1,10 @@
 // Copied from T3 Code (apps/web/src/vscodeThemeImport.ts), MIT — see NOTICE. Turns a VS Code colour theme into a
 // board theme: the workbench colours that have a counterpart are taken (flattened onto what they sit on, and only
 // when readable), and createVividThemeColors fills in the rest from the editor background and an accent.
-import { getStandardThemeColors, themeColorToHex } from "./color";
+import { getStandardThemeColors } from "./builtInThemes";
+import { parseThemeColor, themeColorToHex } from "./color";
 import { createVividThemeColors } from "./derive";
+import { isLightPage, lightThemeColorsFrom } from "./lightRules";
 import {
   getThemeModes,
   RESERVED_THEME_IDS,
@@ -312,6 +314,19 @@ export function parseVsCodeThemeFile(value: unknown): ThemeDefinition {
   overrides.messageAction = actionHex;
   overrides.messageActionForeground = readableOn(actionHex, derived.messageActionForeground, "button.foreground");
   overrides.accentForeground = readableOn(accentHex, derived.accentForeground, "button.foreground");
+
+  // A light theme brings its page, hue, accent and button colour; the board's rules place the surfaces, lines and text,
+  // as VS Code's light themes are mostly white on white. The terminal and search colours stay its own.
+  const page = parseThemeColor(canvasHex)!.color;
+  if (isLightPage(appearance, canvas)) {
+    const sidebarColor = parseThemeColor(sidebarHex)!.color;
+    const tinted = page.C > sidebarColor.C ? page : { ...page, C: sidebarColor.C, h: sidebarColor.h };
+    const ruled = lightThemeColorsFrom(tinted, parseThemeColor(accentHex)!.color, parseThemeColor(actionHex)!.color);
+    for (const role of Object.keys(overrides) as ThemeColorRole[]) {
+      if (!/^(terminal|searchMatch)/.test(role)) delete overrides[role];
+    }
+    Object.assign(derived, ruled);
+  }
 
   const name = resolveName(value);
   const generatedId = themeIdFromName(name);

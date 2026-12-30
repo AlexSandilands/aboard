@@ -5,7 +5,7 @@ import { SAIL_FIRE_VARIABLE, sailFire } from "./sailFire";
 import type { ActiveTheme } from "./themeState.logic";
 
 /** The board's own `--background` per appearance: what the default T3 Code theme paints. */
-export const DEFAULT_BACKGROUND: Record<ThemeAppearance, string> = { light: "#fcfcfc", dark: "#0a0a0a" };
+export const DEFAULT_BACKGROUND: Record<ThemeAppearance, string> = { light: "#edf0f6", dark: "#0a0a0a" };
 
 /** Sets the lit Sail icon's fire for these colours, or keeps the last one while they aren't colours yet. */
 function applySailFire(root: HTMLElement, colors: ThemeColors): void {

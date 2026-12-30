@@ -39,7 +39,7 @@ export function useSeveralMachines(props: Omit<Parameters<typeof SeveralMachines
   };
 }
 
-const TONE_DOT = { ready: "bg-success", warning: "bg-warning", off: "bg-muted-foreground/50" } as const;
+const TONE_DOT = { ready: "bg-success", warning: "bg-warning", off: "bg-mark-faint-50" } as const;
 
 function SeveralMachines({
   options,

@@ -41,16 +41,16 @@ import { CardRun } from "./CardRun";
 
 // PR state colours from T3 Code's pullRequestIcons.tsx (MIT) — see NOTICE.
 const PR_STATE: Record<PrSnapshot["state"], { label: string; tone: string; Icon: LucideIcon }> = {
-  open: { label: "Open", tone: "text-emerald-600 dark:text-emerald-300/90", Icon: GitPullRequestArrowIcon },
-  draft: { label: "Draft", tone: "text-zinc-500 dark:text-zinc-400/80", Icon: GitPullRequestDraftIcon },
-  closed: { label: "Closed", tone: "text-red-600 dark:text-red-300/90", Icon: GitPullRequestClosedIcon },
-  merged: { label: "Merged", tone: "text-violet-600 dark:text-violet-300/90", Icon: GitMergeIcon },
+  open: { label: "Open", tone: "text-success-foreground dark:text-emerald-300/90", Icon: GitPullRequestArrowIcon },
+  draft: { label: "Draft", tone: "text-muted-foreground dark:text-zinc-400/80", Icon: GitPullRequestDraftIcon },
+  closed: { label: "Closed", tone: "text-error-foreground dark:text-red-300/90", Icon: GitPullRequestClosedIcon },
+  merged: { label: "Merged", tone: "text-important-foreground dark:text-violet-300/90", Icon: GitMergeIcon },
 };
 
-const CHECKS: Record<Exclude<PrSnapshot["checks"], "none">, { label: string; dot: string }> = {
-  failing: { label: "Checks failing", dot: "bg-red-500" },
-  pending: { label: "Checks pending", dot: "bg-amber-500" },
-  passing: { label: "Checks passing", dot: "bg-emerald-500" },
+export const CHECKS: Record<Exclude<PrSnapshot["checks"], "none">, { label: string; dot: string }> = {
+  failing: { label: "Checks failing", dot: "bg-error dark:bg-red-500" },
+  pending: { label: "Checks pending", dot: "bg-warning dark:bg-amber-500" },
+  passing: { label: "Checks passing", dot: "bg-success dark:bg-emerald-500" },
 };
 
 export const chipClassName =

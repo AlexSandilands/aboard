@@ -106,7 +106,7 @@ export function PlanStepRow({
             {...attributes}
             {...listeners}
             aria-label={`Reorder ${label} ${step.title}`}
-            className="mt-1.5 flex size-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/70 opacity-0 outline-none group-hover/step:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing pointer-coarse:opacity-100"
+            className="mt-1.5 flex size-5 shrink-0 cursor-grab touch-none items-center justify-center rounded text-faint-70 opacity-0 outline-none group-hover/step:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing pointer-coarse:opacity-100"
           >
             <GripVerticalIcon className="size-3.5" />
           </button>
@@ -203,7 +203,7 @@ export function PlanStepRow({
                       <AttachmentThumbs text={step.notes} large={large} />
                     </>
                   ) : (
-                    <span className="text-xs text-muted-foreground/70">No notes yet.</span>
+                    <span className="text-xs text-faint-70">No notes yet.</span>
                   )}
                   <span className="text-xs">
                     <InlineButton tone="muted" disabled={readOnly} onClick={editNotes}>
@@ -227,7 +227,7 @@ export function PlanStepRow({
               setEditingNotes(false);
             }}
             className={cn(
-              "flex size-6 items-center justify-center rounded-md text-muted-foreground/70 outline-none hover:bg-black/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.08]",
+              "flex size-6 items-center justify-center rounded-md text-faint-70 outline-none hover:bg-black/[0.035] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-white/[0.08]",
               !hasNotes &&
                 !expanded &&
                 "opacity-0 group-hover/step:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",

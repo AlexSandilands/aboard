@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { BRAND } from "@repo/contracts";
 import { isThemeColor, parseThemeRgbColor, themeContrastRatio } from "./color";
 import { BRIDGE_THEME } from "./aboardPalettes";
+import { BOARD_THEMES } from "./builtInThemes";
 import {
-  BOARD_THEMES,
   getThemeColorsForAppearance,
   RESERVED_THEME_IDS,
   THEME_COLOR_ROLES,

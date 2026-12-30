@@ -4,7 +4,7 @@ import { hashHue } from "~/components/labels/labels.logic";
 // An epic reads as a frame around cards, not as a card: a heavier neutral border (cards have 1px at 60%), a larger
 // radius, and a faint fill on its header like a folder tab. Not coloured, since a blue border would be mistaken for the
 // selection state.
-export const EPIC_FRAME_CLASS = "rounded-2xl border-2 border-foreground/14 bg-muted/25";
+export const EPIC_FRAME_CLASS = "rounded-2xl border-2 border-foreground/14 bg-lane-band";
 export const EPIC_HEADER_CLASS = "rounded-t-xl bg-foreground/5";
 
 /**

@@ -32,7 +32,7 @@ function ThemeJsonEditor({ id, value, onChange }: { id: string; value: string; o
     highlight.scrollLeft = event.currentTarget.scrollLeft;
   };
   return (
-    <div className="relative overflow-hidden rounded-xl border border-input bg-background shadow-xs/5 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/24 focus-within:ring-inset">
+    <div className="relative overflow-hidden rounded-xl border border-input bg-background light:bg-card shadow-xs/5 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/24 focus-within:ring-inset">
       {isPlainText ? null : (
         <pre
           ref={highlightRef}

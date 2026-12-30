@@ -19,7 +19,7 @@ import { AutomationIcon } from "~/components/board/CardAutomation";
 import { automationTone, type CardAutomationState } from "~/components/board/cardAutomation.logic";
 import { type CardLayout, type CardPart, isOff } from "~/components/board/cardLayout.logic";
 import { CardLines, type CardPartNodes } from "~/components/board/CardLines";
-import { chipClassName, PrGroup } from "~/components/board/CardLinks";
+import { CHECKS, chipClassName, PrGroup } from "~/components/board/CardLinks";
 import { keptParts, needsWorkingMark } from "~/components/board/agentWorking.logic";
 import { cardSurfaceClassName } from "~/components/board/TaskCard";
 import { ProgressLine } from "~/components/board/TaskProgress";
@@ -82,7 +82,7 @@ function PrAction({ action }: { action: "merge" | "fix" }) {
 }
 
 function Number({ task: { machine, number } }: { task: ExampleTask }) {
-  if (!machine) return <span className="shrink-0 font-mono tabular-nums text-muted-foreground/70">#{number}</span>;
+  if (!machine) return <span className="shrink-0 font-mono tabular-nums text-faint-70">#{number}</span>;
   const tone = machineTone(machine.color);
   return (
     <span
@@ -216,7 +216,7 @@ const DRAW: Record<CardPart, (task: ExampleTask) => ReactNode> = {
       <PrGroup
         chip={
           <span className={chipClassName}>
-            <GitPullRequestArrowIcon className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-300/90" />
+            <GitPullRequestArrowIcon className="size-3.5 shrink-0 text-success-foreground dark:text-emerald-300/90" />
             <span className="tabular-nums">#{pr.number}</span>
             <span className={cn("size-1.5 shrink-0 rounded-full", pr.dot)} />
           </span>
@@ -271,7 +271,7 @@ const EVERYTHING: ExampleTask = {
   waits: "Waiting for Engine",
   steps: ["done", "done", "done", "in_progress", "todo", "todo"],
   currentStep: "Merge the two baskets on sign-in",
-  pr: { number: 341, dot: "bg-emerald-500", action: "merge" },
+  pr: { number: 341, dot: CHECKS.passing.dot, action: "merge" },
   thread: { from: "t3", dot: null },
   automation: { starts: true, merges: true },
   handoff: true,
@@ -294,7 +294,7 @@ export const BUSY_TASK: ExampleTask = {
   labels: ["checkout", "ui", "backend"],
   steps: ["done", "done", "done", "in_progress", "todo", "todo"],
   currentStep: "Merge the two baskets on sign-in",
-  pr: { number: 341, dot: "bg-emerald-500", action: "merge" },
+  pr: { number: 341, dot: CHECKS.passing.dot, action: "merge" },
   thread: { from: "t3", dot: null },
   automation: { starts: true, merges: true },
   handoff: true,
@@ -333,7 +333,7 @@ export const EXAMPLE_BOARD: ReadonlyArray<{
           sail: true,
           blocked: true,
           due: { label: "Today", state: "today" },
-          pr: { number: 341, dot: "bg-red-500", action: "fix" },
+          pr: { number: 341, dot: CHECKS.failing.dot, action: "fix" },
         },
       },
       {
@@ -370,7 +370,7 @@ export const EXAMPLE_BOARD: ReadonlyArray<{
           screenshots: 3,
           labels: ["ui", "settings"],
           steps: ["done", "done", "done", "done", "done"],
-          pr: { number: 338, dot: "bg-emerald-500", action: "merge" },
+          pr: { number: 338, dot: CHECKS.passing.dot, action: "merge" },
           thread: { from: "t3", dot: "bg-success" },
           automation: { starts: false, merges: true },
           handoff: true,
@@ -409,7 +409,7 @@ export function ExampleCard({ task, layout }: { task: ExampleTask; layout: CardL
   }
   if (isOff(layout, "prs")) parts.prs = action && <PrAction action={action} />;
   return (
-    <div className={cn(cardSurfaceClassName, "group/card bg-card/40")}>
+    <div className={cn(cardSurfaceClassName, "group/card bg-card-faint-40")}>
       <CardLines layout={layout} title={task.title} parts={parts} kept={keptParts(badge)} />
     </div>
   );

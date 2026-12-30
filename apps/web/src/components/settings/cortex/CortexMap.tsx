@@ -293,7 +293,7 @@ export function CortexMap({
             type="button"
             disabled={!onAdd}
             onClick={() => onAdd?.()}
-            className="absolute flex h-[52px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-muted-foreground/35 bg-card/40 text-sm whitespace-nowrap text-muted-foreground transition-colors outline-none hover:border-muted-foreground/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64"
+            className="absolute flex h-[52px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-muted-foreground/35 bg-card-faint-40 text-sm whitespace-nowrap text-muted-foreground transition-colors outline-none hover:border-muted-foreground/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64"
             style={{ width: layout.cell }}
           >
             <PlusIcon aria-hidden className="size-4" />
@@ -579,7 +579,7 @@ function Names({
         >
           <span
             className={cn(
-              "absolute rounded-md border bg-card/90 px-1.5 py-0.5 text-xs whitespace-nowrap",
+              "absolute rounded-md border bg-card-faint-90 px-1.5 py-0.5 text-xs whitespace-nowrap",
               machines[i]!.id === selected ? "border-primary text-foreground" : "border-border/70 text-foreground/80",
             )}
             style={{ left: dx, top: dy }}

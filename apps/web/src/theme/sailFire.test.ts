@@ -2,11 +2,10 @@ import { describe, expect, it } from "vitest";
 import { applyThemePalette, applyThemePreview } from "./applyTheme";
 import { FIREFLY_THEME } from "./aboardPalettes";
 import { parseThemeColor } from "./color";
+import { BUILT_IN_THEMES, getStandardThemeColors } from "./builtInThemes";
 import {
-  BUILT_IN_THEMES,
   getThemeColorsForAppearance,
   T3_CODE_DARK_THEME_COLORS,
-  T3_CODE_LIGHT_THEME_COLORS,
   type ThemeAppearance,
   type ThemeColors,
 } from "./palettes";
@@ -21,7 +20,7 @@ const oklch = (value: string) => parseThemeColor(value)!.color;
 
 describe("sailFire", () => {
   const themes = [
-    ["t3-code", "light", T3_CODE_LIGHT_THEME_COLORS],
+    ["t3-code", "light", getStandardThemeColors("light")],
     ["t3-code", "dark", T3_CODE_DARK_THEME_COLORS],
     ...BUILT_IN_THEMES.flatMap((theme) =>
       (["light", "dark"] as const).map((mode) => [theme.id, mode, getThemeColorsForAppearance(theme, mode)!] as const),

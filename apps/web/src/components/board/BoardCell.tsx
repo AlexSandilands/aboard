@@ -82,7 +82,7 @@ export const BoardCell = memo(function BoardCell({
       style={gridRow ? { gridRow } : undefined}
       data-drop-state={dropState ?? undefined}
       className={cn(
-        "flex min-w-0 flex-col rounded-xl p-1",
+        "flex min-w-0 flex-col rounded-xl bg-lane p-1",
         compact ? "min-h-9 gap-1" : "min-h-14 gap-1.5",
         dropState === "valid" && "bg-accent/30 ring-1 ring-inset ring-primary/30",
         dropState === "invalid" && "cursor-not-allowed bg-error/5 ring-1 ring-inset ring-error/40",

@@ -250,7 +250,7 @@ function MachinePickerSample() {
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-xl border border-border/60 bg-card/40">
+    <section className="rounded-xl border border-border/60 bg-card-faint-40">
       <h2 className="border-b border-border/65 px-4 py-2 text-xs font-medium text-muted-foreground">{title}</h2>
       <div className="flex flex-wrap items-start gap-3 p-4">{children}</div>
     </section>

@@ -77,9 +77,9 @@ export const PhoneCard = memo(function PhoneCard({ task, showProject, showStatus
         data-pickable
         {...press}
         className={cn(
-          "relative flex cursor-pointer flex-col gap-1 rounded-[14px] border border-border/60 bg-card/40 px-3.5 pt-2.5 pb-3 select-none active:bg-accent/40",
+          "relative flex cursor-pointer flex-col gap-1 rounded-[14px] border border-border/60 bg-card-faint-40 px-3.5 pt-2.5 pb-3 select-none active:bg-accent/40",
           "[contain-intrinsic-size:auto_100px] [content-visibility:auto]",
-          task.archivedAt && "opacity-60",
+          task.archivedAt && "dim-60",
           picked && PICKED_CARD,
         )}
       >
@@ -176,7 +176,7 @@ export const PhoneRow = memo(function PhoneRow({ task, showProject, showStatus, 
         className={cn(
           "flex min-h-15 cursor-pointer items-center border-b border-border/65 ps-4 select-none active:bg-accent/40",
           "[contain-intrinsic-size:auto_60px] [content-visibility:auto]",
-          task.archivedAt && "opacity-60",
+          task.archivedAt && "dim-60",
           picked && PICKED_ROW,
         )}
       >

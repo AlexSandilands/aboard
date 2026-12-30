@@ -225,6 +225,8 @@ describe("startServer", { timeout: 20_000 }, () => {
     dirs.push(webDist);
     writeFileSync(join(webDist, "index.html"), "<!doctype html><title>board</title>");
     writeFileSync(join(webDist, "favicon.svg"), "<svg/>");
+    writeFileSync(join(webDist, "app.webmanifest"), "{}");
+    writeFileSync(join(webDist, "service-worker.js"), "");
     mkdirSync(join(webDist, "assets"));
     writeFileSync(join(webDist, "assets", "app-abc.js"), "console.log(1)");
     const server = await startServer(localConfig({ webDist }), withoutProcesses());
@@ -238,6 +240,11 @@ describe("startServer", { timeout: 20_000 }, () => {
     // A client-side route gets index.html through the SPA fallback.
     expect(await cacheControl("/settings")).toBe("no-cache");
     expect(await cacheControl("/favicon.svg")).toBe("no-cache");
+    // An installed app is updated through these two.
+    expect(await cacheControl("/app.webmanifest")).toBe("no-cache");
+    expect(await cacheControl("/service-worker.js")).toBe("no-cache");
+    const manifest = await ownFetch(`${server.url}/app.webmanifest`);
+    expect(manifest.headers.get("content-type")).toContain("application/manifest+json");
     expect(await cacheControl("/assets/app-abc.js")).toBe("public, max-age=31536000, immutable");
     expect((await cacheControl("/api/health")) ?? "").not.toContain("immutable");
     await server.close();

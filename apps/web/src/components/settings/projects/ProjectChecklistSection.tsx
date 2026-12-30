@@ -94,7 +94,7 @@ function CheckEditor({
           <label key={field.key} className={cn("flex min-w-0 flex-col gap-1", field.wide && "sm:col-span-2")}>
             <span className="text-xs text-muted-foreground">
               {field.label}
-              {field.hint ? <span className="text-muted-foreground/70"> · {field.hint}</span> : null}
+              {field.hint ? <span className="text-faint-70"> · {field.hint}</span> : null}
             </span>
             <Input
               size="sm"
@@ -419,7 +419,7 @@ function ChecklistBody({
         }
       >
         {checks.length > 0 || editing === "new" ? (
-          <ul className={cn("mt-3 flex flex-col gap-1.5", checklist && !checklist.enabled && "opacity-60")}>
+          <ul className={cn("mt-3 flex flex-col gap-1.5", checklist && !checklist.enabled && "dim-60")}>
             {checks.map((check) => (
               <CheckItem
                 key={check.id}

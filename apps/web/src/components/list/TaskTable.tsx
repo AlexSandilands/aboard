@@ -122,7 +122,11 @@ export function TaskTable({
           <NothingHere elsewhere={elsewhere} onShowAll={() => pickTab("all")} />
         )}
         {empty && otherRows.length === 0 ? null : (
-          <div role="table" aria-label="Tasks" className="pb-6 group-data-picking/area:pb-20">
+          <div
+            role="table"
+            aria-label="Tasks"
+            className="pb-[calc(env(safe-area-inset-bottom)+--spacing(6))] group-data-picking/area:pb-[calc(env(safe-area-inset-bottom)+--spacing(20))]"
+          >
             <ColumnHeader />
             {tab === "all" ? (
               shown.map(({ value, label }) => (

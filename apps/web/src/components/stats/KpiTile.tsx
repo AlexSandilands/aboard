@@ -26,7 +26,7 @@ export function KpiTile({
   const Icon =
     change?.direction === "up" ? ArrowUpRightIcon : change?.direction === "down" ? ArrowDownRightIcon : MinusIcon;
   return (
-    <div className="rounded-xl border border-border/60 bg-card/40 px-4 py-3">
+    <div className="rounded-xl border border-border/60 bg-card-faint-40 px-4 py-3">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
       <div

@@ -2,12 +2,13 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { randomUUID } from "node:crypto";
-import { DEVICES_PATH } from "@repo/contracts";
+import { DEVICES_PATH, prReviewDedupeKey, SAIL_REVIEW_PRS, type PrReviewRunOutput } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../errors.ts";
 import { asRequester } from "../services/requester.ts";
 import { connectApp, testMetadata } from "../test/connectApp.ts";
 import { createTestHarness } from "../test/harness.ts";
+import { signInBrowser } from "../test/signIn.ts";
 import { READ_TOOLS } from "./boardRouting.ts";
 import { ASK_FIRST, CONNECTOR_TOOLS, LEFT_OUT_OF_CONNECTOR } from "./connectorTools.ts";
 
@@ -192,6 +193,113 @@ describe("the tools the connector is offered", () => {
       expect(isError).toBe(false);
       expect(text).toBe("Nothing was running #1 Idle. Sail is now off for #1, so it won't start again by itself.");
       expect(await (await mcpClient(h, h.credential)).names()).not.toContain("stop_task");
+    });
+  });
+
+  describe("signing off what a PR reviewer asks (sail.md#sign-off)", () => {
+    const ASK = "Needs a person: decide the price";
+    const HEAD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+    /** A task whose pull request a reviewer asked the user about. */
+    const asked = (h: Harness) => {
+      const project = h.services.projects.create({ title: "Work", repository: "github.com/o/work" });
+      const task = h.services.tasks.create({
+        projectId: project.id,
+        title: "Ship it",
+        links: [{ value: "https://github.com/o/work/pull/7" }],
+      });
+      const linkId = h.services.tasks.summary(task.id).links.find((l) => l.kind === "pr")!.id;
+      const output: PrReviewRunOutput = {
+        kind: "pr_review",
+        linkId,
+        prUrl: "https://github.com/o/work/pull/7",
+        headOid: HEAD,
+        round: 1,
+        maxRounds: 3,
+        reviewUrl: "https://github.com/o/work/pull/7#pullrequestreview-1",
+        reviewId: 1,
+        counts: { blocking: 1, major: 0, minor: 0, nit: 0 },
+        fyi: 0,
+        threshold: "major",
+        actionable: 1,
+        handoff: "needs_person",
+        needsPerson: [ASK],
+        requests: 1,
+      };
+      const candidate = { dedupeKey: prReviewDedupeKey(linkId, HEAD, "default"), summary: "review", taskId: task.id };
+      const run = h.services.sail.record({ automation: SAIL_REVIEW_PRS, candidate, dryRun: false })!;
+      h.services.sail.start(run.id);
+      h.services.sail.finish(run.id, { output: { ...output }, needsAttention: true });
+      h.services.sail.setScope("project", project.id, SAIL_REVIEW_PRS, { mode: "on" });
+      h.services.links.setSnapshot(linkId, {
+        state: "open",
+        title: "Ship it",
+        checks: "passing",
+        reviewDecision: null,
+        mergeable: "mergeable",
+        headRef: "feat/ship",
+        baseRef: "main",
+        updatedAt: null,
+        headOid: HEAD,
+      });
+      return task;
+    };
+    const signedOff = (h: Harness, id: string) => (h.services.tasks.summary(id).signOffs ?? []).map((s) => s.request);
+    const path = (id: string) => `/api/tasks/${id}/sign-off`;
+    const askOn = (h: Harness, id: string, request = ASK) => ({
+      requests: [{ linkId: h.services.tasks.summary(id).links.find((l) => l.kind === "pr")!.id, request }],
+    });
+    const headers = { host: "127.0.0.1:4317", "content-type": "application/json" };
+
+    it("is refused to an agent: its Never signs nothing off, and the board's button is not its to press", async () => {
+      const h = cortex();
+      const task = asked(h);
+      const agent = await mcpClient(h, h.credential);
+      expect((await agent.call("update_task", { task: task.id, checkWithUser: "never" })).isError).toBe(false);
+      expect(h.services.tasks.summary(task.id).autoMerge).toBe(true);
+      expect(signedOff(h, task.id)).toEqual([]);
+      const post = { method: "POST", body: JSON.stringify(askOn(h, task.id)) };
+      expect((await h.request(path(task.id), { ...post, headers })).status).toBe(403);
+      // Nor the app's credential on that route: it passes the user's word on with update_task.
+      const { access_token: key } = await connectApp(h);
+      const asApp = { ...headers, authorization: `Bearer ${key}` };
+      expect((await h.app.request(path(task.id), { ...post, headers: asApp })).status).toBe(403);
+      expect(signedOff(h, task.id)).toEqual([]);
+    });
+
+    it("is the user's through the app they talk to, by setting Never", async () => {
+      const h = cortex();
+      const task = asked(h);
+      const app = await mcpClient(h, (await connectApp(h)).access_token);
+      const agent = await mcpClient(h, h.credential);
+      // The app is told it may pass the yes on; an agent, to leave it to them.
+      expect((await app.call("get_task", { task: task.id })).text).toContain("by telling you yes to checkWithUser");
+      expect((await agent.call("get_task", { task: task.id })).text).toContain("so leave these to them");
+      expect((await app.call("update_task", { task: task.id, checkWithUser: "never" })).isError).toBe(false);
+      expect(signedOff(h, task.id)).toEqual([ASK]);
+      expect((await app.call("get_task", { task: task.id })).text).toContain(
+        "the user signed off what a reviewer asked: decide the price",
+      );
+    });
+
+    it("is the user's on the board, by the button or by setting Never", async () => {
+      const h = cortex();
+      const task = asked(h);
+      const browser = await signInBrowser(h);
+      const unasked = await browser.request(path(task.id), {
+        method: "POST",
+        json: askOn(h, task.id, "Something else"),
+      });
+      expect(unasked.status).toBe(409);
+      const res = await browser.request(path(task.id), { method: "POST", json: askOn(h, task.id) });
+      expect(res.status).toBe(200);
+      expect(signedOff(h, task.id)).toEqual([ASK]);
+
+      const other = cortex();
+      const again = asked(other);
+      const page = await signInBrowser(other);
+      const json = { autoMerge: true };
+      expect((await page.request(`/api/tasks/${again.id}`, { method: "PATCH", json })).status).toBe(200);
+      expect(signedOff(other, again.id)).toEqual([ASK]);
     });
   });
 

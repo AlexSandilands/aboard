@@ -228,7 +228,7 @@ function AddPhaseRow({ taskId, onAdd }: { taskId: string; onAdd: (title: string)
       <>
         {rows}
         <div className="flex items-center gap-1.5 ps-1 pe-1 pt-1">
-          <PlusIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
+          <PlusIcon className="size-3.5 shrink-0 text-faint-70" />
           <Input
             autoFocus
             spellCheck

@@ -45,16 +45,16 @@ export const ModelListRow = memo(function ModelListRow(props: {
           <span className="sr-only">, {props.providerLabel}</span>
         </div>
         {showValue ? (
-          <span className="min-w-0 shrink truncate font-mono text-2xs text-muted-foreground/70">{row.value}</span>
+          <span className="min-w-0 shrink truncate font-mono text-2xs text-faint-70">{row.value}</span>
         ) : null}
         {row.detail ? (
-          <span className="min-w-0 shrink truncate text-xs text-muted-foreground/70" title={row.detail}>
+          <span className="min-w-0 shrink truncate text-xs text-faint-70" title={row.detail}>
             {row.detail}
           </span>
         ) : null}
         {row.badge === "new" ? (
           <span
-            className="shrink-0 rounded border border-info/40 px-0.5 py-px text-3xs font-bold uppercase leading-none tracking-wide text-info"
+            className="shrink-0 rounded border border-info/40 px-0.5 py-px text-3xs font-bold uppercase leading-none tracking-wide text-info light:text-info-foreground"
             aria-label="New model"
           >
             New

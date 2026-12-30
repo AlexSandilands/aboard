@@ -3,6 +3,7 @@
 // saved in canonical `oklch(L C H)` form, as T3 Code saves it.
 import { z } from "zod";
 import { decodeThemeColors, toCanonicalThemeColor } from "./color";
+import { remakeManagedLight } from "./lightRules";
 import {
   RESERVED_THEME_IDS,
   T3_CHAT_THEME,
@@ -125,7 +126,7 @@ export function parseThemeFile(value: unknown): ThemeDefinition {
     variants[mode] = { ...getDefaultThemeColors(mode), ...parseColorOverrides(variantColors) };
   }
 
-  return {
+  return remakeManagedLight({
     id,
     label: label.data,
     appearance: data.appearance,
@@ -133,7 +134,7 @@ export function parseThemeFile(value: unknown): ThemeDefinition {
     ...(Object.keys(variants).length > 0 ? { variants } : {}),
     ...(parsedCollection?.success ? { collection: parsedCollection.data } : {}),
     ...(data.managed === true ? { managed: true } : {}),
-  };
+  });
 }
 
 /** The theme with every colour in canonical form; throws when one isn't a colour. */
@@ -200,7 +201,7 @@ export function parseStoredTheme(value: unknown): ThemeDefinition | null {
     }
   }
   const parsedCollection = collection.safeParse(value.collection);
-  return {
+  return remakeManagedLight({
     id: id.data,
     label: label.data,
     appearance: mode.data,
@@ -208,7 +209,7 @@ export function parseStoredTheme(value: unknown): ThemeDefinition | null {
     ...(Object.keys(variants).length > 0 ? { variants } : {}),
     ...(parsedCollection.success ? { collection: parsedCollection.data } : {}),
     ...(value.managed === true ? { managed: true } : {}),
-  };
+  });
 }
 
 /** Reads the saved custom theme list, skipping unusable entries and repeated ids. */

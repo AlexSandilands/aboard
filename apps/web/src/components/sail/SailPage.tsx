@@ -123,7 +123,7 @@ function StatusStrip({ overview, anyOn }: { overview: SailOverview; anyOn: boole
   const delivery = pauseDeliveryText(useSailMachines().data ?? [], paused);
   const state = paused ? "Paused: no new runs start" : anyOn ? "Running" : "Nothing is on";
   return (
-    <CardGroup className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4">
+    <CardGroup className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4 light:[&>*+*]:border-t-0">
       <StatusDot tone={paused ? "warning" : anyOn ? "success" : "muted"} label={state} />
       <span className="text-sm font-medium text-foreground">{state}</span>
       <span className="min-w-0 text-xs text-muted-foreground">

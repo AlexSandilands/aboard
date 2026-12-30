@@ -66,7 +66,7 @@ export function CustomHandoffItems({
             {handoff.skipDialog ? "" : "…"}
           </span>
           {handoff.skipDialog ? (
-            <span className="ms-auto flex shrink-0 items-center gap-1 ps-3 text-xs whitespace-nowrap text-primary">
+            <span className="ms-auto flex shrink-0 items-center gap-1 ps-3 text-xs whitespace-nowrap text-primary light:text-update-foreground">
               <ZapIcon aria-hidden className="size-3" />
               starts now
             </span>

@@ -15,7 +15,7 @@ export function LaunchUnavailable({
   onCopy: () => void;
 }) {
   return (
-    <div className="mt-3 flex flex-col gap-3 rounded-xl border border-border bg-card/40 p-4 text-sm">
+    <div className="mt-3 flex flex-col gap-3 rounded-xl border border-border bg-card-faint-40 p-4 text-sm">
       <p className="flex items-start gap-2">
         <AlertCircleIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
         <span>{message}</span>

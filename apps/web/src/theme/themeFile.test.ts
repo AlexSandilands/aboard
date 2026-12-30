@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decodeThemeColors, isThemeColor, toCanonicalThemeColor } from "./color";
-import { BUILT_IN_THEMES, T3_CHAT_THEME, THEME_COLOR_ROLES } from "./palettes";
+import { BUILT_IN_THEMES } from "./builtInThemes";
+import { T3_CHAT_THEME, THEME_COLOR_ROLES } from "./palettes";
 import { parseStoredThemes, parseThemeFile, serializeThemeFile, themeIdFromName } from "./themeFile";
 
 const file = (over: Record<string, unknown> = {}) => ({

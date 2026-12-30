@@ -113,6 +113,8 @@ When a task's agent stops for the user. It is one choice with the same words on 
   the user was asked, so a planning agent doesn't ask again (`isCheckChosen`).
 - **A task that goes into its epic's own branch** ([delivery](epics.md#delivery)) merges there without asking, whatever
   its flags say. It offers **With the epic** (the default) and **Mockup first**, which is a stop for the pick only.
+- **Never also signs off** what PR reviewers have asked the user to settle so far, when the user sets it, on the board or
+  through the connector ([sign-off](sail.md#sign-off)). An agent's Never doesn't. The user changing it from Never to another choice takes those sign-offs back.
 - **Epics and tasks for a person** have no such choice.
 - **What is enforced.** Only the merge. Mockup first is told to agents: in the hand-off prompts, by `get_task` and in the
   shipped skills, with a hint while the plan has no step for the pick ([mcp.md](mcp.md)). Nothing is refused.
@@ -258,8 +260,8 @@ agent's request, which is stored on the task. A task needs attention when it has
 - a machine holding it that the board has lost contact with, until it is Done ([Fleet](fleet.md#disconnected-machines));
 - a standing request from an agent (`request_attention`, see [notifications](notifications.md#agent-requests)).
 
-These drive the card's ring and the sidebar's **Needs attention** list. Every task keeps its own reasons (and its
-card's ring), but the list shows one row per waiting or failed T3 thread, not per task: tasks linked to the same
+These drive the card's icon and the sidebar's **Needs attention** list. Every task keeps its own reasons (and its
+card's icon), but the list shows one row per waiting or failed T3 thread, not per task: tasks linked to the same
 thread (a bulk planning session) collapse into a row with the thread's title and the task numbers, which `attentionItems`
 (`apps/web/src/components/board/board.logic.ts`) groups by `environmentId:threadId`. The row opens the first task,
 each number its own. A thread with one task stays a task row, and a grouped task with another reason (failing

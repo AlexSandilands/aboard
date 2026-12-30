@@ -5,6 +5,7 @@ import {
   FLEET_CONNECT_PATH,
   FLEET_JOIN_PATH,
   GITHUB_APP_CONNECT_PATH,
+  INSTALL_FILES,
   PASSKEY_NEW_OPTIONS_PATH,
   SERVER_MOVE_ALLOWED_PATH,
   SERVER_MOVE_ALLOW_PATH,
@@ -74,6 +75,13 @@ const OPEN_PATHS = new Set([
   SERVER_MOVE_ALLOW_PATH,
   SERVER_MOVE_KEY_PATH,
 ]);
+
+/**
+ * What a browser asks for to install the web app, as it does without the page's cookie, and a phone's icon service from
+ * outside altogether. Files of the build, the same on every server, so they open to a read only, and only at the
+ * server's own address: under a board's, an answer would say that there is such a board.
+ */
+const INSTALL_PATHS = new Set(INSTALL_FILES);
 
 /** Paths a program calls, which get a 401 to act on. Anything else a browser opens is a page: it goes to sign in. */
 const isProgramPath = (path: string) =>
@@ -276,6 +284,10 @@ export function publicGuard({ config, signIn, devices, connections }: PublicGuar
     // Every browser sends Origin with a write. Without one it isn't a page of ours, whatever cookie came along.
     if (bearer === undefined && !reading && from === undefined && (await readSessionCookie(c, signIn))) {
       return forbidden(c, "Forbidden origin");
+    }
+    if (bearer === undefined && reading && INSTALL_PATHS.has(new URL(c.req.url).pathname)) {
+      setCaller(c, { device: null, address });
+      return withHeaders(c, next, origin);
     }
     // An app connecting by signing in (ADR 0035) has no credential until it is done.
     // The move API takes no device's credential at all: each call has the key of its move, which the route checks.

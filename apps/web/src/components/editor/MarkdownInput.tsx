@@ -132,7 +132,7 @@ export function MarkdownInput({
   const { mode, value, emit, editor, paste } = input;
   const { module: rich, failed } = useRichEditor();
   const frame = cn(
-    "relative w-full rounded-lg border border-input bg-background not-dark:bg-clip-padding text-base text-foreground shadow-xs/5 ring-ring/24 transition-shadow focus-within:border-ring focus-within:shadow-none focus-within:ring-[3px] focus-within:ring-inset sm:text-sm dark:bg-input/32",
+    "relative w-full rounded-lg border border-input bg-background light:bg-card not-dark:bg-clip-padding text-base text-foreground shadow-xs/5 ring-ring/24 transition-shadow focus-within:border-ring focus-within:shadow-none focus-within:ring-[3px] focus-within:ring-inset sm:text-sm dark:bg-input/32",
     className,
   );
   // Only for the moment the editor's code takes to arrive, usually none: see nearRichEditor.

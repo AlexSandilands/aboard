@@ -12,7 +12,7 @@ interface MachineTone {
   fill: string;
   /** A machine's letter or name, on the fill or in the outline. */
   ink: string;
-  /** The letter of a task that ran there: the ink, faded, on the card itself. */
+  /** The letter of a task that ran there: the ink on the card itself, faded in dark. */
   ran: string;
 }
 
@@ -24,7 +24,7 @@ export const MACHINE_TONE = {
   outline: "shadow-[color:oklch(0.62_0.17_var(--machine-hue)/0.6)]",
   fill: "bg-[oklch(0.62_0.17_var(--machine-hue)/0.2)]",
   ink: "text-[oklch(0.46_0.16_var(--machine-hue))] dark:text-[oklch(0.79_0.15_var(--machine-hue))]",
-  ran: "text-[oklch(0.46_0.16_var(--machine-hue)/0.7)] dark:text-[oklch(0.79_0.15_var(--machine-hue)/0.7)]",
+  ran: "text-[oklch(0.46_0.16_var(--machine-hue))] dark:text-[oklch(0.79_0.15_var(--machine-hue)/0.7)]",
 } as const;
 
 /** A machine with no colour the board knows: one that was removed. */
@@ -32,7 +32,7 @@ const NO_COLOR: MachineTone = {
   outline: "shadow-violet-500/45",
   fill: "bg-violet-500/14",
   ink: "text-violet-700 dark:text-violet-300",
-  ran: "text-violet-700/60 dark:text-violet-300/60",
+  ran: "text-violet-700 dark:text-violet-300/60",
 };
 
 /** A machine whose colour can't be told yet, because the machines haven't loaded. */

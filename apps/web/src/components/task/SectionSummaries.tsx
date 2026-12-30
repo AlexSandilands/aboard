@@ -63,7 +63,7 @@ export function PlanSummary({ task }: { task: TaskDetail }) {
         {done}/{total}
       </span>
       {task.currentStep ? (
-        <span className="min-w-0 truncate text-xs text-muted-foreground/80">
+        <span className="min-w-0 truncate text-xs text-faint-80">
           {task.currentStep.index} {task.currentStep.title}
         </span>
       ) : null}

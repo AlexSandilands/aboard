@@ -213,5 +213,5 @@ const SEGMENTS = {
   now: "bg-primary",
   done: "bg-success",
   skipped: "bg-warning",
-  todo: "bg-muted-foreground/25",
+  todo: "bg-muted-foreground/25 light:bg-muted-foreground/42",
 } as const;

@@ -41,7 +41,10 @@ export function NowMark({ now, iconOnly = false }: { now: TaskNow; iconOnly?: bo
       );
     case "working":
       return (
-        <span title="An agent is working on it" className="flex min-w-0 items-center gap-1.5 text-primary">
+        <span
+          title="An agent is working on it"
+          className="flex min-w-0 items-center gap-1.5 text-primary light:text-update-foreground"
+        >
           <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
           <span className={text}>Working</span>
         </span>

@@ -14,7 +14,7 @@ import { SETTINGS_PICKER_WIDTH } from "../shell/settingsLayout";
  * doesn't fit in w-56.
  */
 export const CONTROL_PICKER = cn(
-  "w-full max-w-none justify-between rounded-lg border-input bg-background font-normal text-foreground shadow-xs/5 dark:bg-input/32",
+  "w-full max-w-none justify-between rounded-lg border-input bg-background light:bg-card font-normal text-foreground shadow-xs/5 dark:bg-input/32",
   SETTINGS_PICKER_WIDTH,
 );
 
