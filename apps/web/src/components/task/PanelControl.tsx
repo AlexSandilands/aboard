@@ -51,7 +51,7 @@ export function PanelControl({
         className: cn(
           "relative inline-flex shrink-0 cursor-pointer items-center whitespace-nowrap border outline-none transition-[box-shadow,scale] [&:active:not([aria-haspopup])]:scale-[0.97] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64 aria-disabled:cursor-not-allowed aria-disabled:opacity-64 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
           parts[part],
-          tone === "muted" && "text-muted-foreground/70 hover:text-foreground/80",
+          tone === "muted" && "text-faint-70 hover:text-foreground/80",
           tone === "primary" && "text-primary hover:text-primary",
           tone === "destructive" && "text-destructive-foreground",
           className,

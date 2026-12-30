@@ -78,7 +78,7 @@ export function FilterChip({
       )}
     >
       {label}
-      <span className={cn("tabular-nums", id === "attention" && count > 0 ? "text-warning-foreground" : "opacity-70")}>
+      <span className={cn("tabular-nums", id === "attention" && count > 0 ? "text-warning-foreground" : "dim-70")}>
         {count}
       </span>
     </button>

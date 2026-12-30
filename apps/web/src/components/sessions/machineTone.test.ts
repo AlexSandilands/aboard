@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { SUGGESTED_HUES } from "~/components/labels/labels.logic";
 import { mixThemeRgbColors, parseThemeRgbColor, themeContrastRatio, themeOklchToRgb } from "~/theme/color";
-import { BOARD_THEMES, getThemeColorsForAppearance, type ThemeAppearance } from "~/theme/palettes";
+import { BOARD_THEMES } from "~/theme/builtInThemes";
+import { getThemeColorsForAppearance, type ThemeAppearance } from "~/theme/palettes";
 import { MACHINE_TONE, machineColorOf, machineTone } from "./machineTone";
 
 /** The colour a class takes for `hue`, with its opacity: `text-[oklch(0.46_0.16_var(--machine-hue)/0.7)]`. */
@@ -34,8 +35,9 @@ describe("a machine's colour", () => {
         outlined: themeContrastRatio(over(MACHINE_TONE.ink, hue), surface),
         ran: themeContrastRatio(over(MACHINE_TONE.ran, hue), surface),
       };
-      // The faded letter is history, with the number beside it and the words in its title: as large text, 3:1.
-      return ratios.filled < 4.5 || ratios.outlined < 4.5 || ratios.ran < 3 ? [{ hue, ...ratios }] : [];
+      // Dark fades the letter that is history, with the number beside it and the words in its title: as large text, 3:1.
+      const ran = appearance === "dark" ? 3 : 4.5;
+      return ratios.filled < 4.5 || ratios.outlined < 4.5 || ratios.ran < ran ? [{ hue, ...ratios }] : [];
     });
     expect(low).toEqual([]);
   });

@@ -182,7 +182,7 @@ function ChoiceRow({
       className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent disabled:cursor-not-allowed disabled:opacity-45 aria-current:bg-accent/60"
     >
       <span className="min-w-0 truncate">{children}</span>
-      {badge ? <span className="max-w-1/2 shrink-0 truncate text-xs text-muted-foreground/70">{badge}</span> : null}
+      {badge ? <span className="max-w-1/2 shrink-0 truncate text-xs text-faint-70">{badge}</span> : null}
     </button>
   );
 }

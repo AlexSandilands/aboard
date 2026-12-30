@@ -179,7 +179,7 @@ function TurnOnRow({ item, ticked, onToggle }: { item: ListedAutomation; ticked:
     <label
       className={cn(
         "flex items-start gap-3 px-3 py-2.5 transition-colors",
-        blocked ? "opacity-64" : "cursor-pointer hover:bg-muted/25",
+        blocked ? "dim-64" : "cursor-pointer hover:bg-muted/25",
       )}
     >
       <input

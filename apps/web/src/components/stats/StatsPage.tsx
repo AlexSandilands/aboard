@@ -202,7 +202,7 @@ export function StatsPage() {
             </BucketKindContext>
           </div>
         ) : stats.isError ? (
-          <p className="text-sm text-destructive">Couldn't load the stats.</p>
+          <p className="text-sm text-destructive light:text-destructive-foreground">Couldn't load the stats.</p>
         ) : (
           <Spinner />
         )}
@@ -960,7 +960,7 @@ function StatsSection({ id, description, children }: { id: StatsSectionId; descr
   );
 }
 
-const CARD_CLASS = "rounded-xl border border-border/60 bg-card/40 p-4";
+const CARD_CLASS = "rounded-xl border border-border/60 bg-card-faint-40 p-4";
 // A jump lands a little below the scroll area's top edge rather than flush against it.
 const JUMP_TARGET_CLASS = "scroll-mt-4";
 

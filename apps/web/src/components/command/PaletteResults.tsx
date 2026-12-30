@@ -82,7 +82,7 @@ function RowBody({ item }: { item: PaletteItem }) {
             {item.leading}
             <span className="truncate">{item.title}</span>
           </span>
-          <span className="min-w-0 truncate text-muted-foreground/70 text-xs">{item.description}</span>
+          <span className="min-w-0 truncate text-faint-70 text-xs">{item.description}</span>
         </span>
       ) : (
         <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-foreground">
@@ -113,7 +113,7 @@ function ItemRow({ item, index }: { item: PaletteItem; index: number }) {
     >
       <RowBody item={item} />
       {item.shortcut ? <CommandShortcut>{item.shortcut}</CommandShortcut> : null}
-      {item.submenu ? <ChevronRightIcon className="-me-0.5 ms-auto size-4 shrink-0 text-muted-foreground/70" /> : null}
+      {item.submenu ? <ChevronRightIcon className="-me-0.5 ms-auto size-4 shrink-0 text-faint-70" /> : null}
     </CommandItem>
   );
 }

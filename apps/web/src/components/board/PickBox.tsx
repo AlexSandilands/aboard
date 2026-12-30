@@ -6,13 +6,17 @@ import { linkHandlers } from "./CardLinks";
 
 /**
  * What a picked row and a picked card look like: one flat tint, so picked rows that touch read as one block. Over the
- * open task's own colour it is a layer, so that one still stands out.
+ * open task's own colour it is a layer, so that one still stands out. In light the surface is opaque, between the card
+ * and the selection colour: a tint over the column would take quiet and status text under 4.5:1.
  */
-export const PICKED_ROW = "border-primary/19 bg-primary/13 hover:bg-primary/18";
-export const PICKED_OPEN_ROW = "border-primary/19 bg-sidebar-row-selected bg-linear-to-b from-primary/15 to-primary/15";
-export const PICKED_CARD = "border-primary/42 bg-primary/14 hover:bg-primary/19 ring-0";
+export const PICKED_ROW =
+  "border-primary/19 bg-primary/13 hover:bg-primary/18 light:bg-[color-mix(in_srgb,var(--accent)_75%,var(--card))] light:hover:bg-accent";
+export const PICKED_OPEN_ROW =
+  "border-primary/19 bg-sidebar-row-selected bg-linear-to-b from-primary/15 to-primary/15 light:bg-[color-mix(in_srgb,var(--accent)_45%,var(--card))] light:bg-none";
+export const PICKED_CARD =
+  "border-primary/42 bg-primary/14 hover:bg-primary/19 light:bg-[color-mix(in_srgb,var(--accent)_75%,var(--card))] light:hover:bg-accent ring-0";
 export const PICKED_OPEN_CARD =
-  "border-primary bg-sidebar-row-selected bg-linear-to-b from-primary/15 to-primary/15 ring-0";
+  "border-primary bg-sidebar-row-selected bg-linear-to-b from-primary/15 to-primary/15 light:bg-[color-mix(in_srgb,var(--accent)_45%,var(--card))] light:bg-none ring-0";
 
 /** The box itself, without a control around it: a square, or on a phone a circle. */
 export function PickMark({ share, className }: { share: PickedShare; className?: string }) {
@@ -22,7 +26,7 @@ export function PickMark({ share, className }: { share: PickedShare; className?:
       className={cn(
         "flex size-4 shrink-0 items-center justify-center rounded-[4.5px] border-[1.5px]",
         share === "none"
-          ? "border-muted-foreground/75 group-hover/box:border-primary"
+          ? "border-muted-foreground/75 light:border-muted-foreground group-hover/box:border-primary"
           : "border-primary bg-primary text-primary-foreground",
         className,
       )}

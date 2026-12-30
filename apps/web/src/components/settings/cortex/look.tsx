@@ -85,7 +85,7 @@ export const STATUS_DOT: Record<MachineState, string> = {
   ready: "bg-success",
   working: "bg-primary",
   attention: "bg-warning",
-  offline: "bg-muted-foreground/40",
-  connecting: "bg-muted-foreground/40",
-  resting: "border border-muted-foreground/70 bg-transparent",
+  offline: "bg-mark-faint-40",
+  connecting: "bg-mark-faint-40",
+  resting: "border border-muted-foreground/70 light:border-muted-foreground bg-transparent",
 };

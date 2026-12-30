@@ -213,7 +213,7 @@ function Grip({ title, item }: { title: string; item: ReturnType<typeof useItem>
       {...item.attributes}
       {...item.listeners}
       aria-label={`Reorder ${title}`}
-      className="flex size-6 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/70 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+      className="flex size-6 shrink-0 cursor-grab touch-none items-center justify-center rounded text-faint-70 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
     >
       <GripVerticalIcon className="size-3.5" />
     </button>
@@ -284,7 +284,7 @@ function GroupRows({ group, dimmed }: { group: GroupId; dimmed: boolean }) {
       <ul
         ref={setNodeRef}
         aria-label={PART_TITLES[group]}
-        className={cn("ms-3 flex flex-col border-s border-border/65 ps-2", dimmed && "opacity-50")}
+        className={cn("ms-3 flex flex-col border-s border-border/65 ps-2", dimmed && "dim-50")}
       >
         {rows.map((id) => (
           <Row key={id} id={id} />

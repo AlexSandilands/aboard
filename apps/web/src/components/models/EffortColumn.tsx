@@ -32,7 +32,7 @@ function ColumnRow(props: { option: EffortOption; selected: boolean; tabStop: bo
           <CheckIcon aria-hidden="true" className="size-3.5" />
         </>
       ) : props.option.isDefault ? (
-        <span className="text-xs text-muted-foreground/70">Default</span>
+        <span className="text-xs text-faint-70">Default</span>
       ) : null}
     </button>
   );

@@ -26,7 +26,8 @@ import { toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { customThemeLibrary, useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
-import { BOARD_THEMES, getThemeModes, T3_THEMES, type ThemeAppearance, type ThemeDefinition } from "~/theme/palettes";
+import { BOARD_THEMES, T3_THEMES } from "~/theme/builtInThemes";
+import { getThemeModes, type ThemeAppearance, type ThemeDefinition } from "~/theme/palettes";
 import { serializeThemeFile } from "~/theme/themeFile";
 import { findTheme, themeOwners, type ThemeMode } from "~/theme/themeState.logic";
 import { collectionVariantLabels, groupCustomThemes } from "./themeCards.logic";
@@ -140,7 +141,7 @@ export function ThemeLibrary() {
               aria-pressed={isActive}
               className={cn(
                 "flex cursor-pointer flex-col items-stretch gap-1.5 rounded-xl border p-2 outline-none transition-colors focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
-                isActive ? "border-transparent bg-accent/30" : "border-border/70 bg-card/60 hover:bg-accent/10",
+                isActive ? "border-transparent bg-accent/30" : "border-border/70 bg-card-faint-60 hover:bg-accent/10",
               )}
               key={tile}
               style={isActive ? { boxShadow: "inset 0 0 0 1px var(--ring)" } : undefined}
@@ -366,7 +367,7 @@ function ThemeCard({
           // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- see above
           <div
             className={cn(
-              "cursor-pointer overflow-hidden rounded-xl border border-border/70 bg-card/60 transition-colors hover:bg-accent/10",
+              "cursor-pointer overflow-hidden rounded-xl border border-border/70 bg-card-faint-60 transition-colors hover:bg-accent/10",
               isActive && "bg-accent/30",
             )}
             data-theme-library-card={theme.id}

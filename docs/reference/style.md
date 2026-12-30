@@ -35,12 +35,57 @@ Copy these blocks (line numbers approximate):
 | `sidebar-stage-backdrop` utility + `--stage-night-*` vars | search | For `SidebarStageBackdrop.tsx` |
 
 Resolved defaults (dark): background `#0a0a0a`, card/popover `#111111`, text `#f5f5f5`, muted text `#818181`,
-border `rgb(255 255 255/6%)`, input `/8%`, primary `oklch(0.571 0.21 264)` (light: `oklch(0.488 0.217 264)`),
+border `rgb(255 255 255/6%)`, input `/8%`, primary `oklch(0.571 0.21 264)`,
 radius `0.625rem`. Semantic: success = emerald-500, info = blue-500, warning = amber-500, error = red-500;
-`-foreground` variants are -700 (light) / -400 (dark). Full table: `C:\Code\t3code\packages\shared\src\themePalettes.ts`
+`-foreground` variants are -400. Light is ours: [below](#light-themes). Full table: `C:\Code\t3code\packages\shared\src\themePalettes.ts`
 (`T3_CODE_LIGHT_THEME_COLORS` / `T3_CODE_DARK_THEME_COLORS`).
 
 Radius scale: sm = r-4px, md = r-2px, lg = r, xl = r+4, 2xl = r+8, 3xl = r+12.
+
+### Light themes
+
+Ours, not T3's. Every light theme follows these rules (`theme/lightRules.ts`), so none is too white and all read well.
+**Steps come from brightness, not shadows, and colour comes from the theme's hue.** From light to dark: card, page,
+column, sidebar.
+
+| What | OKLCH lightness / chroma, in the theme's hue |
+|---|---|
+| Card, menu, field | .992 / .003, always opaque |
+| Page | .955 / .009 |
+| Muted fill, raised fill and code | .942 / .011, .935 / .013 |
+| Column (`bg-lane`) | .922 / .017 |
+| Sidebar | .912 / .020; hover +.03, the selected row is a card |
+| Line | .75 / .032 as `border`, drawn at 50 to 70%, which over a card is about .85 |
+| Text | .24 / .035 |
+| Selection | .915 / up to .045, in the accent's hue |
+
+These are solved to a contrast on the darkest surface they can sit on: quiet text 5:1, muted icons 4.5:1, the edge of a
+field and an off switch 3.1:1, focus 3.2:1, status text 4.8:1 (also on its own tint), status dots and icons 3.1:1. The
+accent and action colours stay as given where they are dark enough.
+
+**A new light theme** is a hue, an accent and an action colour passed to `lightThemeColors`, as in
+`theme/aboardPalettes.ts`; add it to `builtInThemes.ts` and the tests cover it. Don't tune single colours by hand: if
+one looks wrong, change the rule for all of them.
+
+**In components:**
+
+- Fade quiet text and cards with `text-faint-70`, `text-sidebar-faint-70`, `text-label-faint-90` and `bg-card-faint-40`,
+  never `text-muted-foreground/70` or `bg-card/40`: they keep the whole colour in light. A test checks.
+- Set a whole element back (archived, off, not in use) with `dim-60`, never `opacity-60`: it fades in dark, and goes grey
+  in light, where fading takes its text under 4.5:1. Plain opacity is for icons, disabled controls and dragging.
+- A grey dot or bar that says something (quiet, offline, skipped) is `bg-mark-faint-40`, which reaches 3:1 in light. The
+  empty part of a progress bar is a track, at 42% in light; the count beside the bar says the same.
+- A picked card or row is opaque in light, between the card and the selection colour (`PickBox.tsx`). A tint over the
+  column takes quiet text under 4.5:1.
+- The pressed segment of a switch has an edge in the muted icon colour, 3:1 against the track and its own fill: the card
+  and the track alone are too close to show which one is on.
+- A filled button gets darker under the pointer in light, not see-through, so its white text keeps its contrast.
+- `text-warning`, `text-destructive` and the like are for icons. For words in light, use the `-foreground` colour.
+- Words in the action colour take `light:text-update-foreground`, which is dark enough on a selected row;
+  `text-primary` alone is for icons and for links on a card.
+- No fixed Tailwind colours for a state in light: use the status colours, with `dark:` for dark's own shade.
+- A change for light only takes the `light:` variant, so dark stays T3 Code's. It outranks a plain class whatever the order:
+  replacing the colour of something that has a `light:` one (a field, a pressed toggle) needs a `light:` class too.
 
 ### Markdown prose (`.markdown`, ours, not T3's)
 
@@ -178,11 +223,11 @@ folder that uses it until another area needs it, and then moves to `shared/`.
 - Settings controls share one right edge and three widths (`settingsLayout.tsx`): `SETTINGS_NUMBER_WIDTH` for numbers, times and anything with a unit, `SETTINGS_TEXT_WIDTH` for free text and selects, `SETTINGS_PICKER_WIDTH` for model pickers (a catalog name plus its effort needs the extra room). A number's unit is a trailing addon inside the field (`UnitInput`, an `InputGroup`: `[ 30 | minutes ]`), never text beside it. Sail's number fields also pass `stepper`, small up and down arrows after the unit (the arrow keys do the same); they step within the field's range and save once the clicking stops. A multiline field passes no `control` and puts its textarea in the row's children, full width under the title; a reset goes beside the title (`SettingResetButton` in `resetAction`). Section-heading actions are `size="xs"` buttons; loading and error text is `SettingsNote`.
 - Card surface: `CardGroup`, never these classes by hand.
 - Sidebar row surface: `group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring` + idle `hover:bg-sidebar-row-hover`, selected `bg-sidebar-row-selected`.
-- Step icons: done `text-success`, in progress `text-primary`, pending `text-muted-foreground/40`; text (`STEP_TITLE_TONE`) done `text-muted-foreground`, active and blocked `text-foreground`, pending `text-foreground/85`.
-- Segments: wrapper `flex w-10 shrink-0 items-center gap-0.5`, segment `h-[3px] min-w-0 flex-1 rounded-full` + `bg-success | bg-primary | bg-muted-foreground/25`.
+- Step icons: done `text-success`, in progress `text-primary`, pending `text-faint-40`; text (`STEP_TITLE_TONE`) done `text-muted-foreground`, active and blocked `text-foreground`, pending `text-foreground/85`.
+- Segments: wrapper `flex w-10 shrink-0 items-center gap-0.5`, segment `h-[3px] min-w-0 flex-1 rounded-full` + `bg-success | bg-primary | bg-muted-foreground/25 light:bg-muted-foreground/42`.
 - Soft status chip: `bg-{tone}/8 text-{tone}-foreground dark:bg-{tone}/16` (Badge success/warning/error/info).
-- Connected machine: `machineTone(hue)` in `components/sessions/machineTone.ts` turns [the machine's colour](../features/fleet.md#a-machines-colour) into an outline, a fill, an ink and a faded ink, shared by a card's machine number and the "on Engine" `MachineLabel`. Only the hue varies; lightness and chroma are fixed per theme, and `machineTone.test.ts` holds the 12 swatches to 4.5:1 on every built-in theme (3:1 for the faded letter). Violet (`violet-500/14`, `violet-700`, `dark:violet-300`) for a machine the board no longer has; the secondary fill and ink while its colour can't be told.
-- PR states: open `text-emerald-600 dark:text-emerald-300/90`, draft `text-zinc-500 dark:text-zinc-400/80`, closed `text-red-600 dark:text-red-300/90`, merged `text-violet-600 dark:text-violet-300/90`.
+- Connected machine: `machineTone(hue)` in `components/sessions/machineTone.ts` turns [the machine's colour](../features/fleet.md#a-machines-colour) into an outline, a fill, an ink and an ink for where a task ran (faded in dark), shared by a card's machine number and the "on Engine" `MachineLabel`. Only the hue varies; lightness and chroma are fixed per theme, and `machineTone.test.ts` holds the 12 swatches to 4.5:1 on every built-in theme (3:1 for the faded letter in dark). Violet (`violet-500/14`, `violet-700`, `dark:violet-300`) for a machine the board no longer has; the secondary fill and ink while its colour can't be told.
+- PR states: open `text-success-foreground dark:text-emerald-300/90`, draft `text-muted-foreground dark:text-zinc-400/80`, closed `text-error-foreground dark:text-red-300/90`, merged `text-important-foreground dark:text-violet-300/90`.
 - Kbd: `pointer-events-none inline-flex h-5 min-w-5 select-none items-center justify-center gap-1 rounded bg-muted px-1 font-medium font-sans text-muted-foreground text-xs`.
 
 ## 6. The task panel

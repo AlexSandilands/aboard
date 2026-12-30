@@ -122,7 +122,7 @@ function ChildRow({ task, onOpen }: { task: TaskSummary; onOpen: () => void }) {
   return (
     <OneRow
       icon={attention ? <AttentionIcon severity={attention.severity} className="size-4" /> : STATUS_ICON[task.status]}
-      className={cn(task.archivedAt && "opacity-60")}
+      className={cn(task.archivedAt && "dim-60")}
       title={attention?.message}
       target={{ onClick: onOpen }}
       name={

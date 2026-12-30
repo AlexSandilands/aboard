@@ -112,7 +112,7 @@ function OptionText({ option }: { option: Suggestion }) {
   if (option.kind === "key")
     return (
       <>
-        <span className="min-w-20 shrink-0 text-primary">{option.text}</span>
+        <span className="min-w-20 shrink-0 text-primary light:text-update-foreground">{option.text}</span>
         <span className="min-w-0 truncate text-xs text-muted-foreground max-md:text-sm">{option.hint}</span>
       </>
     );
@@ -128,7 +128,7 @@ function OptionText({ option }: { option: Suggestion }) {
         </span>
       ) : (
         <>
-          <span className="min-w-20 shrink-0 text-primary">{option.code}</span>
+          <span className="min-w-20 shrink-0 text-primary light:text-update-foreground">{option.code}</span>
           <span className="min-w-0 truncate text-xs text-muted-foreground max-md:text-sm">{option.name}</span>
         </>
       )}

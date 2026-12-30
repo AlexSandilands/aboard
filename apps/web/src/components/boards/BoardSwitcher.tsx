@@ -60,7 +60,9 @@ export function BoardMenuItems() {
           >
             <BoardDot color={board.color} />
             <span className="min-w-0 flex-1 truncate">{board.name}</span>
-            {board.state === "failed" ? <span className="text-xs text-destructive">Can&apos;t open</span> : null}
+            {board.state === "failed" ? (
+              <span className="text-xs text-destructive light:text-destructive-foreground">Can&apos;t open</span>
+            ) : null}
             {board.state === "archived" ? <span className="text-xs text-muted-foreground">Archived</span> : null}
             {board.id === open.id ? <CheckIcon className="size-3.5!" /> : null}
           </MenuItem>

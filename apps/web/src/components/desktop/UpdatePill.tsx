@@ -39,7 +39,7 @@ export function UpdatePill() {
         disabled={installing}
         title={`v${update.state.version} is downloaded`}
         onClick={update.install}
-        className="pointer-events-auto [-webkit-app-region:no-drag] inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full bg-primary px-2.5 text-xs font-medium text-primary-foreground shadow-xs outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:cursor-default disabled:opacity-70"
+        className="pointer-events-auto [-webkit-app-region:no-drag] inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full bg-primary px-2.5 text-xs font-medium text-primary-foreground shadow-xs outline-none hover:bg-primary/90 light:hover:bg-[color-mix(in_srgb,var(--primary)_88%,black)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:cursor-default disabled:opacity-70"
       >
         <RocketIcon className="size-3.5" />
         {installing ? "Restarting…" : "Restart to update"}

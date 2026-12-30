@@ -36,7 +36,10 @@ export function LabelChip({
       variant="label"
       size={size}
       style={labelStyle(hue ?? labelHue(label, colors))}
-      className={cn("max-w-40 border-[color-mix(in_srgb,var(--label)_28%,transparent)]", className)}
+      className={cn(
+        "max-w-40 border-[color-mix(in_srgb,var(--label)_45%,var(--color-card))] dark:border-[color-mix(in_srgb,var(--label)_28%,transparent)]",
+        className,
+      )}
     >
       <span className="min-w-0 truncate">{label}</span>
       {children}

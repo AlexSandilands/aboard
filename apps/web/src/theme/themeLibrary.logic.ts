@@ -1,7 +1,8 @@
 // Adapted from T3 Code (apps/web/src/themePalette.ts), MIT — see NOTICE. Changes to the saved custom theme list, as
 // pure functions over what is stored. Entries this version can't read are kept as they are, so a newer app's themes
 // survive an older one writing the list.
-import { BUILT_IN_THEMES, RESERVED_THEME_IDS, type ThemeDefinition } from "./palettes";
+import { BUILT_IN_THEMES } from "./builtInThemes";
+import { RESERVED_THEME_IDS, type ThemeDefinition } from "./palettes";
 import { canonicalizeThemeDefinition, parseStoredTheme } from "./themeFile";
 
 export interface ThemeLibrary {

@@ -6,6 +6,7 @@ import { GROVE_THEME, OCEAN_THEME, T3_CODE_LIGHT_THEME_COLORS, type ThemeDefinit
 import {
   buildPaintSnapshot,
   DEFAULT_THEME_ID,
+  findTheme,
   migrateThemeSelection,
   parseThemeHalves,
   parseThemeId,
@@ -157,12 +158,14 @@ describe("resolveActiveTheme", () => {
   it("uses the base theme's colours for the appearance", () => {
     const active = resolveActiveTheme(selection({ themeId: "grove" }), "dark", custom);
     expect(active?.colors).toBe(GROVE_THEME.variants?.dark);
-    expect(resolveActiveTheme(selection({ themeId: "grove" }), "light", custom)?.colors).toBe(GROVE_THEME.colors);
+    expect(resolveActiveTheme(selection({ themeId: "grove" }), "light", custom)?.colors).toBe(
+      findTheme("grove", custom)!.colors,
+    );
   });
 
   it("prefers the half over the base", () => {
     const s = selection({ themeId: "grove", halves: { light: "ocean" } });
-    expect(resolveActiveTheme(s, "light", custom)?.colors).toBe(OCEAN_THEME.colors);
+    expect(resolveActiveTheme(s, "light", custom)?.colors).toBe(findTheme("ocean", custom)!.colors);
     expect(resolveActiveTheme(s, "dark", custom)?.theme.id).toBe("grove");
   });
 });

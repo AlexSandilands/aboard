@@ -122,7 +122,7 @@ export const EpicBand = memo(function EpicBand({
         EPIC_FRAME_CLASS,
         EPIC_ACCENT_BAR && EPIC_ACCENT_CLASS,
         selected && "border-primary/50 ring-1 ring-primary/30",
-        epic.archivedAt && "opacity-60",
+        epic.archivedAt && "dim-60",
       )}
     >
       {/* The trigger draws no box, so the header stays a direct item of the band's grid. */}

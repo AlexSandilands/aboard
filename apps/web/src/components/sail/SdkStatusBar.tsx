@@ -56,7 +56,7 @@ function SnippetCard({
   actions?: ReactNode;
 }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-border/60 bg-card/40 shadow-xs/5">
+    <div className="overflow-hidden rounded-xl border border-border/60 bg-card-faint-40 shadow-xs/5">
       <div role="tablist" aria-label="Examples" className="flex items-center gap-0.5 border-b border-border/50 px-1.5">
         <LanguageBadge language={language} className="ms-1 me-1.5" />
         {snippets.map((s) => (
@@ -249,7 +249,7 @@ function FullReference({ language, snippets }: { language: CustomScriptLanguage;
                 return (
                   <div
                     key={rule.title}
-                    className="space-y-2 rounded-xl border border-border/60 bg-card/40 p-3 shadow-xs/5"
+                    className="space-y-2 rounded-xl border border-border/60 bg-card-faint-40 p-3 shadow-xs/5"
                   >
                     <div className="flex items-center gap-2">
                       <span className={cn("grid size-6 place-items-center rounded-md", look.className)}>

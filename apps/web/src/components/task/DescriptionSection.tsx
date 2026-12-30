@@ -152,7 +152,7 @@ function Prose({
         type="button"
         disabled={readOnly}
         onClick={() => onEdit(true)}
-        className="w-full cursor-text rounded-md text-left text-sm text-muted-foreground/70 outline-none hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-ring"
+        className="w-full cursor-text rounded-md text-left text-sm text-faint-70 outline-none hover:text-foreground/80 focus-visible:ring-2 focus-visible:ring-ring"
       >
         {placeholder}
       </button>

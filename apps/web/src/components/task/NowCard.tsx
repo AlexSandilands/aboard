@@ -318,7 +318,7 @@ function DismissedRow({ task }: { task: TaskDetail }) {
             <div key={flag.key} className="flex items-center gap-3 pb-2.5 ps-6">
               <div className="min-w-0 flex-1">
                 <p className="text-sm text-muted-foreground wrap-anywhere">{flag.message}</p>
-                <p className="text-xs text-muted-foreground/80">
+                <p className="text-xs text-faint-80">
                   {flag.dismissedBy} · {formatRelativeTimeLabel(flag.dismissedAt)}
                 </p>
               </div>
