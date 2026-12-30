@@ -29,7 +29,7 @@
       "--app-theme-placeholder": "oklch(0.479392 0.03 255)",
       "--app-theme-secondary-label": "oklch(0.479392 0.03 255)",
       "--app-theme-icon-muted": "oklch(0.505202 0.02 255)",
-      "--app-theme-error": "oklch(0.621299 0.23 27)",
+      "--app-theme-error": "oklch(0.595711 0.23 27)",
       "--app-theme-error-foreground": "oklch(0.514016 0.2 27)",
       "--app-theme-error-surface": "oklch(0.93 0.035483 27)",
       "--app-theme-warning": "oklch(0.606274 0.150213 55)",

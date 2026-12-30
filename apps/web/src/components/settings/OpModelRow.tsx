@@ -33,7 +33,7 @@ export function OpModelRow({ op, title, status }: { op: BoardOperationId; title:
             <span className="block">{line.text}</span>
           ) : (
             <span className="flex items-start gap-1.5">
-              <CircleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning/80" />
+              <CircleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning/80 light:text-warning" />
               {line.providerFor === undefined ? (
                 <span>{line.text}</span>
               ) : (

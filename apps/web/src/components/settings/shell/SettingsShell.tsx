@@ -67,7 +67,7 @@ function CountBadge({ count, className }: { count: number; className?: string })
     <span
       aria-label={`${count} open`}
       className={cn(
-        "rounded-full bg-info/15 px-1.5 text-[10px] leading-4 font-medium text-info-foreground tabular-nums",
+        "rounded-full bg-info/15 light:bg-info/10 px-1.5 text-[10px] leading-4 font-medium text-info-foreground tabular-nums",
         className,
       )}
     >

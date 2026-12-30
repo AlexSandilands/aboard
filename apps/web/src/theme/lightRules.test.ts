@@ -104,6 +104,8 @@ function shortfalls(colors: ThemeColors): string[] {
     check(`${role} on column`, rgb(colors[role]), laneOf(colors), minimum);
   }
   for (const [a, b, minimum] of PAIRS) check(`${a} on ${b}`, rgb(colors[a]), rgb(colors[b]), minimum);
+  check("white on error", rgb("#fff"), rgb(colors.error), 4.5);
+  check("black on warning", rgb("#000"), rgb(colors.warning), 4.5);
   for (const [name, of, minimum] of APART) check(name, ...of(colors), minimum);
   return low;
 }

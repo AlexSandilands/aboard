@@ -44,7 +44,11 @@
   --control-radius: 0.5rem;
   --sidebar-content-inset: 0.5rem;
   --sidebar-control-gap: 0.5rem;
-  --sidebar-icon-color: color-mix(in srgb, var(--contrast-sidebar-muted-foreground) 60%, var(--sidebar));
+  --sidebar-icon-color: color-mix(
+    in srgb,
+    var(--contrast-sidebar-muted-foreground) max(60%, var(--faint-floor)),
+    var(--sidebar)
+  );
   --sidebar-row-content-inset: 0.625rem;
   --command-shell-inset: 0.5rem;
   --command-content-inset: 1rem;
@@ -1070,7 +1074,7 @@ html:active-view-transition-type(sidebar-rail):active-view-transition-type(sideb
   --icon-muted: oklch(0.503981 0.02 264.105);
   --accent: oklch(0.915 0.040731 264.105);
   --accent-foreground: oklch(0.442576 0.09 264.105);
-  --error: oklch(0.621299 0.23 27);
+  --error: oklch(0.595711 0.23 27);
   --error-foreground: oklch(0.51386 0.2 27);
   --tool-error-icon: var(--error);
   --error-surface: oklch(0.93 0.035483 27);

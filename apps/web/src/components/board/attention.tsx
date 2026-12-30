@@ -4,7 +4,7 @@ import { cn } from "~/lib/utils";
 
 export const ATTENTION_TONE: Record<AttentionReason["severity"], string> = {
   warning: "text-warning-foreground",
-  error: "text-error",
+  error: "text-error light:text-error-foreground",
 };
 
 export function AttentionIcon({ severity, className }: { severity: AttentionReason["severity"]; className?: string }) {

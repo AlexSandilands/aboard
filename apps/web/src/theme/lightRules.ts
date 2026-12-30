@@ -49,6 +49,7 @@ const CONTRAST = {
   selectedText: 6,
   statusText: 4.8,
   statusMark: 3.1,
+  filledText: 4.5,
 } as const;
 
 /** How far a picked page may go: any whiter and a card no longer stands out from it. */
@@ -127,7 +128,9 @@ export function lightThemeColors({ hue: h, accent, action = accent, page: picked
   const selected: ThemeOklch = { L: 0.915, C: Math.min(0.045, accent.C), h: accent.h };
   const selectedRgb = themeOklchToRgb(selected);
 
-  const error = statusColors(grounds, STATUS.error);
+  // Its mark also fills badges and buttons with white text.
+  const errorFill = css(solveOn(THEME_WHITE_FOREGROUND, 0.23, STATUS.error[0], CONTRAST.filledText));
+  const error = { ...statusColors(grounds, STATUS.error), mark: errorFill };
   const warning = statusColors(grounds, STATUS.warning);
 
   return {
