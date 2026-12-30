@@ -18,11 +18,22 @@ const WORD = /[\p{L}\p{N}]/u;
 /** How far back emphasis around an address is looked for. */
 const EMPHASIS_REACH = 500;
 
-const WEB_ADDRESS =
-  /^https?:\/\/(?:[^\s/?#@]*@)?(?:\[[\da-f:.]+\]|[\p{L}\p{N}][^\s/?#:@[\]]*)(?::\d{1,5})?(?:[/?#]\S*)?$/iu;
+/** With a host written out, as the parser takes `https:///a` for the host `a`; and with no space, which it would escape. */
+const WITH_HOST = /^https?:\/\/[\p{L}\p{N}[]\S*$/iu;
+
+// Browsers and Node both have it, but this package is checked without the types of either.
+declare const URL: new (value: string) => unknown;
 
 /** Whether the whole value is one http(s) address with a host, which a browser on any device can be sent to. */
-export const isWebAddress = (value: string): boolean => WEB_ADDRESS.test(value);
+export function isWebAddress(value: string): boolean {
+  if (!WITH_HOST.test(value)) return false;
+  try {
+    return !!new URL(value);
+  } catch {
+    // A port or an IP address that can't be, say.
+    return false;
+  }
+}
 
 /** Where the address whose host starts at `from` ends: at a character no address has, or the bracket it stands in. */
 function addressEnd(text: string, from: number): number {

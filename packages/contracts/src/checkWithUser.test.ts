@@ -104,6 +104,8 @@ describe("when a task checks with the user", () => {
       "https:///a",
       "https://a b.example",
       "https://a:port/",
+      "https://preview.test:80800/a",
+      "https://192.168.1.300/",
       "ftp://a.example/",
     ])
       expect(link(url)).toBe(false);

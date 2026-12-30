@@ -348,7 +348,12 @@ describe("asking for the pick on a Mockup first task", () => {
 
   it("takes no file or broken address the agent linked for a mockup", () => {
     const { s, id, ask } = mockupTask();
-    for (const value of ["file:///tmp/mockup.html", "https://"]) {
+    for (const value of [
+      "file:///tmp/mockup.html",
+      "https://",
+      "https://preview.test:80800/a",
+      "https://192.168.1.300/",
+    ]) {
       s.links.add(id, { value, label: "Mockup" }, "claude-code");
       expect(() => ask("Pick a version")).toThrow(/no mockup/);
     }

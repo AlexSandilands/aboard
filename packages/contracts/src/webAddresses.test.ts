@@ -80,6 +80,8 @@ describe("splitWebAddresses", () => {
     "example.com/a",
     "https://",
     "https://.",
+    "https://preview.test:80800/a",
+    "https://192.168.1.300/",
     "",
   ])("leaves %j as text", (text) => {
     expect(splitWebAddresses(text)).toEqual(text ? [{ text, address: false }] : []);
