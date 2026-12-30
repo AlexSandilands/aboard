@@ -16,7 +16,12 @@ import { logInfo } from "../../integrations/util.ts";
 import type { FailureLimit } from "../../services/access/failureLimit.ts";
 import type { PasskeysService } from "../../services/access/passkeys.ts";
 import type { SignInConfig } from "../../signInConfig.ts";
-import { setSigningInCookie, takeSigningInCookie } from "../authCookies.ts";
+import {
+  setAddingPasskeyCookie,
+  setSigningInCookie,
+  takeAddingPasskeyCookie,
+  takeSigningInCookie,
+} from "../authCookies.ts";
 import { browserName } from "../browserName.ts";
 import { clientAddressOf } from "../caller.ts";
 import { CANT_MANAGE } from "../managePaths.ts";
@@ -240,9 +245,9 @@ export function registerPasskeyRoutes(
         );
       }
     }
-    // The challenge is kept like a sign-in's, so the answer has to come back to this browser.
+    // The challenge is kept like a sign-in's, in a cookie of its own, so the answer has to come back to this browser.
     const challenge = random();
-    await setSigningInCookie(c, signIn.cookieSecret, {
+    await setAddingPasskeyCookie(c, signIn.cookieSecret, {
       state: random(),
       codeVerifier: challenge,
       returnTo: safeReturnTo(returnTo, origin()),
@@ -253,7 +258,7 @@ export function registerPasskeyRoutes(
   app.post(PASSKEY_NEW_PATH, async (c) => {
     const address = clientAddressOf(c);
     if (failures.exceeded(address)) return tooMany(c);
-    const pending = await takeSigningInCookie(c, signIn.cookieSecret);
+    const pending = await takeAddingPasskeyCookie(c, signIn.cookieSecret);
     const form = await c.req.parseBody();
     const again = `<a class="button primary" href="${PASSKEY_NEW_PATH}">Start again</a>`;
     if (!pending) {

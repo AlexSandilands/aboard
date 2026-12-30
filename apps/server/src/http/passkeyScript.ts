@@ -94,19 +94,18 @@ export const PASSKEY_SCRIPT = String.raw`"use strict";
         if (!reply.ok) return say(body.error || "The server answered " + reply.status + ".");
         creationOptions = creation(body);
         button.disabled = false;
-        took();
       })
       .catch(() => say("Couldn't reach the server."));
   }
 
-  // This browser keeps one challenge at a time, for ten minutes. The page's own is used while it still counts, as a
+  // This browser keeps one challenge to sign in with at a time, for ten minutes. The page's own is used while it still counts, as a
   // request first can use up the click; after that, a click asks for a new one.
   const FRESH_MS = 5 * 60 * 1000;
   let signInOptions = signingIn ? JSON.parse(document.getElementById("passkey-options").textContent) : null;
   let askedAt = Date.now();
   let replaced = false;
-  const pages = window.BroadcastChannel ? new BroadcastChannel("passkey") : null;
-  /** Tells this browser's other passkey pages that the challenge is this page's now. */
+  const pages = signingIn && window.BroadcastChannel ? new BroadcastChannel("passkey") : null;
+  /** Tells this browser's other sign-in pages that the challenge is this page's now. */
   const took = () => pages && pages.postMessage("took");
   if (pages) {
     pages.onmessage = (event) => {
@@ -120,7 +119,7 @@ export const PASSKEY_SCRIPT = String.raw`"use strict";
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) replaced = true;
   });
-  if (signingIn && pages) pages.postMessage("opened");
+  if (pages) pages.postMessage("opened");
   /** The options a click signs in with, or null once it has said why there are none. */
   const freshOptions = async () => {
     const age = Date.now() - askedAt;

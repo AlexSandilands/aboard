@@ -17,7 +17,7 @@ export const PASSKEY_PATH = "/auth/passkey";
 export const PASSKEY_OPTIONS_PATH = "/auth/passkey/options";
 /** GET the page that adds a passkey, POST the new one: signed in, or with a setup link's code (ADR 0041). */
 export const PASSKEY_NEW_PATH = "/auth/passkey/new";
-/** POST: the options for a new passkey, as JSON, with a challenge kept in this browser's signing-in cookie. */
+/** POST: the options for a new passkey, as JSON, with a challenge kept in a cookie of this browser's. */
 export const PASSKEY_NEW_OPTIONS_PATH = "/auth/passkey/new/options";
 /** The one script the passkey pages run, this server's own. */
 export const PASSKEY_SCRIPT_PATH = "/auth/passkey.js";

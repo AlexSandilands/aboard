@@ -6,8 +6,8 @@ import { BRAND } from "@repo/contracts";
 import { z } from "zod";
 import type { SignInConfig } from "../signInConfig.ts";
 
-// The two cookies of a cloud server (ADR 0026). `__Host-` (hono's "host" prefix) keeps another site on the host's
-// domain from setting one here. Both are signed with the cookie secret, so a new secret makes every old cookie void.
+// The cookies of a cloud server (ADR 0026). `__Host-` (hono's "host" prefix) keeps another site on the host's
+// domain from setting one here. All are signed with the cookie secret, so a new secret makes every old cookie void.
 
 const OPTIONS = {
   httpOnly: true,
@@ -19,6 +19,11 @@ const OPTIONS = {
 
 const SESSION = `${BRAND.id}-session`;
 const SIGNING_IN = `${BRAND.id}-signing-in`;
+/**
+ * A new passkey's challenge. Not in the signing-in cookie, which opening the board in another tab sets again: the passkey
+ * would be made on the device, then refused here.
+ */
+const ADDING_PASSKEY = `${BRAND.id}-adding-passkey`;
 const CONNECTING = `${BRAND.id}-connecting`;
 /** How long the owner may take at the sign-in service. */
 const SIGNING_IN_SECONDS = 10 * 60;
@@ -76,11 +81,17 @@ const Stamped = SigningIn.extend({ at: z.number() });
 /** A sign-in on its way, and when it began. */
 export type StampedSigningIn = z.infer<typeof Stamped>;
 
-export const setSigningInCookie = (c: Context, secret: string, value: SigningIn) =>
-  setSignedCookie(c, SIGNING_IN, JSON.stringify({ ...value, at: Date.now() }), keyOf(secret, SIGNING_IN), {
+const setStamped = (c: Context, name: string, secret: string, value: SigningIn) =>
+  setSignedCookie(c, name, JSON.stringify({ ...value, at: Date.now() }), keyOf(secret, name), {
     ...OPTIONS,
     maxAge: SIGNING_IN_SECONDS,
   });
+
+export const setSigningInCookie = (c: Context, secret: string, value: SigningIn) =>
+  setStamped(c, SIGNING_IN, secret, value);
+
+export const setAddingPasskeyCookie = (c: Context, secret: string, value: SigningIn) =>
+  setStamped(c, ADDING_PASSKEY, secret, value);
 
 function parseSigningIn(value: string | false | undefined): StampedSigningIn | null {
   if (!value) return null;
@@ -94,11 +105,15 @@ function parseSigningIn(value: string | false | undefined): StampedSigningIn | n
 }
 
 /** Reads the cookie and clears it: it is good for one way back. */
-export async function takeSigningInCookie(c: Context, secret: string): Promise<StampedSigningIn | null> {
-  const value = await getSignedCookie(c, keyOf(secret, SIGNING_IN), SIGNING_IN, "host");
-  deleteCookie(c, SIGNING_IN, OPTIONS);
+async function takeStamped(c: Context, name: string, secret: string): Promise<StampedSigningIn | null> {
+  const value = await getSignedCookie(c, keyOf(secret, name), name, "host");
+  deleteCookie(c, name, OPTIONS);
   return parseSigningIn(value);
 }
+
+export const takeSigningInCookie = (c: Context, secret: string) => takeStamped(c, SIGNING_IN, secret);
+
+export const takeAddingPasskeyCookie = (c: Context, secret: string) => takeStamped(c, ADDING_PASSKEY, secret);
 
 /**
  * An app's request to connect (ADR 0035), while the owner signs in and decides. It is good for ten minutes, for this

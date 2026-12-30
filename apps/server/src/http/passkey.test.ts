@@ -212,6 +212,36 @@ describe("the first passkey, with a setup link", () => {
   });
 });
 
+describe("adding a passkey while the board is opened in another tab", () => {
+  it("still takes the new one, with a setup link after the old ones were lost", async () => {
+    const { h } = await withPasskey();
+    const browser = browserOf(h);
+    const code = h.services.passkeys.issueSetupCode();
+    const asked = await browser.request(PASSKEY_NEW_OPTIONS_PATH, { method: "POST", json: { code } });
+    const options = (await asked.json()) as PublicKeyCredentialCreationOptionsJSON;
+    // The other tab's sign-in page starts a challenge of its own just by opening.
+    await signInOptions(browser);
+    const response = softAuthenticator().create(options, ORIGIN);
+    const added = await browser.request(
+      PASSKEY_NEW_PATH,
+      form({ response: JSON.stringify(response), name: "New key", code }),
+    );
+    expect(added.status).toBe(302);
+    expect(h.services.passkeys.count()).toBe(2);
+    expect((await browser.request("/api/board")).status).toBe(200);
+  });
+
+  it("leaves the other tab's sign-in alone", async () => {
+    const { h, authenticator } = await withPasskey();
+    const browser = browserOf(h);
+    const options = await signInOptions(browser);
+    const code = h.services.passkeys.issueSetupCode();
+    await browser.request(PASSKEY_NEW_OPTIONS_PATH, { method: "POST", json: { code } });
+    const answer = authenticator.get(options, ORIGIN);
+    expect((await browser.request(PASSKEY_PATH, form({ response: JSON.stringify(answer) }))).status).toBe(302);
+  });
+});
+
 describe("signing in with a passkey", () => {
   it("says how to make a setup link while there is no passkey", async () => {
     const h = server();

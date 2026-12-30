@@ -134,12 +134,13 @@ the rest. Nothing names the owner by address, so `OWNER_EMAIL` isn't read.
 - **A page left open still signs in at the first click.** The cookie is good for ten minutes and there is one per browser,
   so another tab takes its place. The page's script uses its own options while they count, as a request between the click
   and the browser's prompt can use up the click. Once they are five minutes old, the page was out of sight, or another
-  passkey page opened or took the cookie (they tell each other over a `BroadcastChannel`), a click first gets new ones from
+  sign-in page opened or took the cookie (they tell each other over a `BroadcastChannel`), a click first gets new ones from
   `POST /auth/passkey/options`, with this page's way back.
 - **The first passkey: a setup link.** On the server's computer, `<id>-server sign-in setup` (in the image,
   `node /app/entrypoint.mjs sign-in setup`) writes a one-time code into `server.sqlite` and prints
   `<public address>/auth/passkey/new#code=…`. The code is after `#`, so no request carries it and no proxy logs it; the
-  page's script sends it with its request for the options. It works once, for 30 minutes, and a new one replaces it. A
+  page's script sends it with its request for the options, whose challenge is in a cookie of its own, so signing in or
+  opening the board in another tab leaves it alone. It works once, for 30 minutes, and a new one replaces it. A
   passkey that doesn't verify leaves it working; one that does uses it up and signs that browser in. Whoever has a shell
   on the server's computer is the owner, as with the [localhost guard](../decisions/0003-localhost-guard.md), so the same
   command is the way back in when every passkey is lost. While there is none, the server says so at every start, and the
