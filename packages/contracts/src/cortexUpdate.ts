@@ -80,6 +80,8 @@ export const CortexUpdateOutcome = z.object({
   cameBack: z.boolean(),
   /** With `cameBack`: the copy wasn't whole any more, so the data is as the new version left it. */
   dataLeft: z.boolean().optional(),
+  /** `failed` as the image is too old to start `to` (ADR 0060): its owner sets a new one, and pressing again is no use. */
+  needsImage: z.boolean().optional(),
 });
 export type CortexUpdateOutcome = z.infer<typeof CortexUpdateOutcome>;
 
@@ -97,8 +99,13 @@ export const CortexUpdate = z.object({
   release: CortexRelease.nullable(),
   /** With `service`, the command that installs `release`, with the settings the service was installed with. */
   installCommand: z.string().nullable(),
-  /** Whether it can update itself (Update now): a background service the install script installed. */
+  /** Whether it can update itself (Update now): a background service the install script installed, or the image with a volume. */
   updatesItself: z.boolean(),
+  /**
+   * In the image: its own version, which isn't the running one after an update by itself, and whether the data is on a volume,
+   * without which an update would be lost with the container. Null for a Cortex no image runs.
+   */
+  image: z.object({ version: z.string(), volume: z.boolean() }).nullable(),
   /** The update under way, or null. */
   progress: CortexUpdateProgress.nullable(),
   /** How the last one ended, while it still says something about the running version. */

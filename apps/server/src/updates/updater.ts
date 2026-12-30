@@ -10,9 +10,10 @@ import { AppError } from "../errors.ts";
 import { logInfo, messageOf, type Logger } from "../integrations/util.ts";
 import type { CortexUpdateHere } from "../server.ts";
 import type { DiskRoom } from "./copy.ts";
+import { NeedsNewImageError } from "./imageLevel.ts";
 
 // Cortex updating itself (ADR 0057), as far as Cortex does it: the download, holding back new work on this computer and
-// waiting for what runs there. The service does the rest once Cortex has stopped (service.ts). All of it is in memory, so a
+// waiting for what runs there. The service does the rest once Cortex has stopped (service.ts), or the image (image.ts). All of it is in memory, so a
 // restart of Cortex meanwhile ends the update with nothing held and nothing changed.
 
 /** How often a waiting update looks whether the work has ended. */
@@ -26,6 +27,8 @@ export interface CortexUpdater {
   /** How much runs on this computer or in Cortex itself, which a restart would cut off too. */
   work(): number;
   progress(): CortexUpdateProgress | null;
+  /** Whether it is about to restart Cortex, and what Cortex does by itself has to wait for that. */
+  holds(): boolean;
   /** How the last one ended; null for one that says nothing of the running version any more. */
   outcome(): CortexUpdateOutcome | null;
   /** Starts updating to `version`, which the caller knows is out. Throws CONFLICT, saying why, when it can't. */
@@ -111,8 +114,24 @@ export function createCortexUpdater(deps: {
     log.warn(`[update] ${version} → ${to} failed: ${why}`);
     letGo();
     const at = (deps.now?.() ?? new Date()).toISOString();
-    failedHere = { result: "failed", from: version, to, at, why, cameBack: false };
-    deps.tell(failedHere);
+    const needsImage = error instanceof NeedsNewImageError;
+    failedHere = {
+      result: "failed",
+      from: version,
+      to,
+      at,
+      why,
+      cameBack: false,
+      ...(needsImage ? { needsImage } : {}),
+    };
+    const told = deps.tell(failedHere);
+    if (!needsImage) return;
+    try {
+      // Still true after a restart, and only a download would tell again.
+      here!.keep({ ...failedHere, told });
+    } catch (failure) {
+      log.warn(`[update] couldn't write down that ${to} needs a new image: ${messageOf(failure)}`);
+    }
   };
 
   const requireRoom = (release: string | null) => {
@@ -163,6 +182,7 @@ export function createCortexUpdater(deps: {
         version: going.version,
         waitingFor: going.state === "waiting" ? deps.running() : [],
       },
+    holds: () => going !== null && going.state !== "downloading",
     outcome() {
       if (going) return null;
       if (failedHere) return failedHere;
@@ -175,7 +195,8 @@ export function createCortexUpdater(deps: {
       if (!here) {
         throw new AppError(
           "CONFLICT",
-          "This Cortex can't update itself: only one the install script installed as a background service can.",
+          "This Cortex can't update itself: only one the install script installed as a background service can, or the image " +
+            "with a volume.",
         );
       }
       if (going?.version === to) return;
@@ -200,7 +221,8 @@ export function createCortexUpdater(deps: {
     },
     start() {
       const kept = here?.outcome();
-      if (!kept || kept.told || kept.result !== "failed") return;
+      // One that another version than the old one follows, a newer image say, isn't news any more.
+      if (!kept || kept.told || kept.result !== "failed" || kept.from !== version) return;
       const { told: _told, ...outcome } = kept;
       if (!deps.tell(outcome)) return;
       try {

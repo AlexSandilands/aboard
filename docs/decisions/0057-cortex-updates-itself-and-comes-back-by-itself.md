@@ -18,8 +18,9 @@ has, the old version refuses them. So a version that turns out not to start can'
 ## Decision
 
 **Update now** is offered where Cortex can put a release in place and be started again: installed by the install script and
-run by its service. Railway gets a link to where it is done, everything else keeps its instructions. Only a device that may
-manage Cortex sees it, and no agent can use it.
+run by its service. Railway gets a link to where it is done, everything else keeps its instructions. (Since
+[0060](0060-the-image-starts-a-release-from-its-volume.md) a Cortex run from the image has the same button, on Railway and anywhere
+else.) Only a device that may manage Cortex sees it, and no agent can use it.
 
 ### The order
 
@@ -148,4 +149,4 @@ A server from before this lock is still noticed while it runs and answers, and n
 | Copy without asking what space there is              | A disk that fills up halfway also stops the boards that run                                                 |
 | Compare the databases with the copy to see who wrote | It says that something changed, not whether a server still has it, and the trial changes them too |
 | Run Node under the launcher's shell, to see its exit code | The service's process would be the shell, where `service status` and joining go by its being the server |
-| Keep a Railway token and redeploy from here          | A credential that can delete the server, kept to save one click                                             |
+| Keep a Railway token and redeploy from here          | A credential that can delete the server, kept to save one click. [0060](0060-the-image-starts-a-release-from-its-volume.md) updates without one |

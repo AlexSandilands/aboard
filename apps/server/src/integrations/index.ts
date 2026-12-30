@@ -631,7 +631,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
         namedWorkMachine(deps.services(), fleet, machineId, projectId, needsAgent),
       selfHeld: () => {
         const own = deps.server?.ownRunner?.();
-        const machine = own ? deps.services().fleet.byInstance(own) : null;
+        // In the cloud it has no computer to hold back: what it does itself waits for its own update alone.
+        if (!own) return deps.server?.updater?.()?.holds() ?? false;
+        const machine = deps.services().fleet.byInstance(own);
         return machine !== null && deps.services().fleet.heldForUpdate(machine.id);
       },
     });

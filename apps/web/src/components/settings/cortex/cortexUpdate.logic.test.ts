@@ -4,10 +4,12 @@ import { updateStatusView } from "~/components/desktop/desktopUpdate.logic";
 import {
   appUpdateOffer,
   cortexUpdateView,
+  imageNote,
   pageIsOld,
   updateOutcomeView,
   updateProgressView,
   updateSteps,
+  updateWay,
 } from "./cortexUpdate.logic";
 
 const NOW = Date.parse("2026-12-27T12:00:00Z");
@@ -27,6 +29,7 @@ const update = (over: Partial<CortexUpdate> = {}): CortexUpdate => ({
   progress: null,
   outcome: null,
   hostUrl: null,
+  image: null,
   ...over,
 });
 const view = (over: Partial<CortexUpdate>, { on = true, checking = false } = {}) => {
@@ -100,6 +103,63 @@ describe("updateSteps", () => {
     expect(steps({ runBy: "desktop" })).toEqual([]);
     expect(steps({ runBy: "source" })).toEqual([]);
     expect(steps({ release: null })).toEqual([]);
+  });
+});
+
+describe("a Cortex an image runs", () => {
+  const image = { version: "1.4.2", volume: true };
+  const tried = {
+    result: "failed" as const,
+    from: "1.4.2",
+    to: "1.5.0",
+    at: "2026-12-24T12:00:00Z",
+    why: "it needs a new image",
+    cameBack: false,
+    needsImage: true,
+  };
+
+  it("has the button wherever it runs, with the steps as the other way", () => {
+    for (const runBy of ["docker", "railway"] as const) {
+      expect(updateWay(update({ runBy, image, updatesItself: true }))).toEqual({
+        button: true,
+        steps: "other",
+        why: null,
+      });
+    }
+    expect(updateWay(update({ runBy: "service", updatesItself: true }))).toMatchObject({ button: true, steps: "none" });
+    expect(updateWay(update({ runBy: "service" }))).toEqual({ button: false, steps: "only", why: null });
+    expect(updateWay(update({ image, updatesItself: true, release: null }))).toBeNull();
+  });
+
+  it("has only the steps without a volume, and says why", () => {
+    const way = updateWay(update({ image: { ...image, volume: false } }));
+    expect(way).toMatchObject({ button: false, steps: "only", why: expect.stringContaining("isn't on a volume") });
+  });
+
+  it("has only the steps for a version that needs a new image, and the button for the one after it", () => {
+    const needs = update({ image, updatesItself: true, outcome: tried });
+    expect(updateWay(needs)).toEqual({ button: false, steps: "only", why: null });
+    expect(updateOutcomeView(needs, NOW)).toMatchObject({
+      tone: "warning",
+      title: "v1.5.0 needs a new image, so Cortex can't install it by itself. Nothing has changed.",
+    });
+    const later = { ...needs, release: release("1.6.0") };
+    expect(updateWay(later)?.button).toBe(true);
+    expect(updateOutcomeView(later, NOW)).toBeNull();
+  });
+
+  it("says when the image isn't the version that runs", () => {
+    expect(imageNote(update({ image }))).toBeNull();
+    expect(imageNote(update())).toBeNull();
+    expect(imageNote(update({ image, version: "1.5.0" }))).toContain("The image is still v1.4.2");
+  });
+
+  it("speaks of its container and your machines, not of a computer of its own", () => {
+    const at = (state: "waiting" | "restarting") =>
+      updateProgressView(update({ image, progress: { state, version: "1.5.0", waitingFor: [] } }), false)!.text;
+    expect(at("waiting")).toContain("Your machines go on");
+    expect(at("waiting")).not.toContain("computer");
+    expect(at("restarting")).toContain("start its container again");
   });
 });
 

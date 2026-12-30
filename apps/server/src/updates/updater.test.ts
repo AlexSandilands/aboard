@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CortexUpdateHere } from "../server.ts";
 import type { DiskRoom } from "./copy.ts";
 import type { KeptOutcome } from "./mark.ts";
+import { NeedsNewImageError } from "./imageLevel.ts";
 import { createCortexUpdater, noRoomText } from "./updater.ts";
 
 beforeEach(() => void vi.useFakeTimers());
@@ -43,8 +44,12 @@ function updater(kept: KeptOutcome | null = null) {
       if (!state.writable) throw new Error("ENOSPC");
       state.kept = { ...state.kept!, told: true };
     },
+    keep: (outcome: KeptOutcome) => {
+      if (!state.writable) throw new Error("ENOSPC");
+      state.kept = outcome;
+    },
     apply,
-  } as unknown as CortexUpdateHere;
+  } satisfies Partial<Record<keyof CortexUpdateHere, unknown>> as unknown as CortexUpdateHere;
   const made = createCortexUpdater({
     here,
     hold: (on) => state.held.push(on),
@@ -64,7 +69,10 @@ function updater(kept: KeptOutcome | null = null) {
     apply,
     updater: made,
     downloaded: () => (downloaded.resolve(), settle()),
-    failDownload: (why: string) => (downloaded.reject(new Error(why)), settle()),
+    failDownload: (why: string | Error) => (
+      downloaded.reject(typeof why === "string" ? new Error(why) : why),
+      settle()
+    ),
   };
 }
 const kept = (over: Partial<KeptOutcome>): KeptOutcome => ({
@@ -168,6 +176,50 @@ describe("Cortex's update, before it stops", () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(t.apply).not.toHaveBeenCalled();
     expect(t.updater.progress()).toBeNull();
+  });
+
+  it("remembers one that needs a newer image than Cortex runs in, also after a restart", async () => {
+    const t = updater();
+    t.updater.begin(NEW);
+    await t.failDownload(new NeedsNewImageError("Version 1.1.0 needs a new image"));
+    const outcome = { result: "failed", needsImage: true, cameBack: false, why: "Version 1.1.0 needs a new image" };
+    expect(t.updater.outcome()).toMatchObject(outcome);
+    expect(t.state.kept).toMatchObject({ ...outcome, told: true });
+    expect(t.apply).not.toHaveBeenCalled();
+
+    const restarted = updater(t.state.kept);
+    restarted.updater.start();
+    expect(restarted.updater.outcome()).toMatchObject(outcome);
+    expect(restarted.state.told).toEqual([]);
+
+    // Not written down, it is still said, and a bad download never is.
+    const full = updater();
+    full.state.writable = false;
+    full.updater.begin(NEW);
+    await full.failDownload(new NeedsNewImageError("Version 1.1.0 needs a new image"));
+    expect(full.updater.outcome()).toMatchObject(outcome);
+    full.state.writable = true;
+    full.updater.begin(NEW);
+    await full.failDownload("no network");
+    expect(full.state.kept).toBeNull();
+  });
+
+  it("holds back what Cortex does by itself from the wait on, until it is cancelled", async () => {
+    const t = updater();
+    t.state.running = ["#1 Ship it: Sail's merge-ready"];
+    expect(t.updater.holds()).toBe(false);
+    t.updater.begin(NEW);
+    expect(t.updater.holds()).toBe(false);
+    await t.downloaded();
+    expect(t.updater.holds()).toBe(true);
+    t.updater.cancel();
+    expect(t.updater.holds()).toBe(false);
+  });
+
+  it("says nothing of one that failed before the version that runs now", () => {
+    const t = updater(kept({ from: "0.9.0" }));
+    t.updater.start();
+    expect(t.state.told).toEqual([]);
   });
 
   it("goes on by itself when the service can't begin", async () => {

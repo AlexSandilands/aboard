@@ -4,6 +4,8 @@
   "type": "module",
   "exports": {
     "./bucket": "./src/bucketConfig.ts",
+    "./image-level": "./src/updates/imageLevel.ts",
+    "./image-update": "./src/updates/image.ts",
     "./on-disk": "./src/boards/onDisk.ts",
     "./run": "./src/run.ts",
     "./server-move-switch": "./src/serverMoves/staged.ts",

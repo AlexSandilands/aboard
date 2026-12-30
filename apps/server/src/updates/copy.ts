@@ -9,7 +9,7 @@ import {
   statfsSync,
   statSync,
 } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { BOARD_DB_FILE, BOARDS_FOLDER, SERVER_DB_FILE, boardDatabase, boardsOnDisk } from "../boards/onDisk.ts";
@@ -65,19 +65,28 @@ const fileAt = (path: string): string | null => {
   }
 };
 
+/** The data folders an update changes: Cortex's, and its own runner's, which a Cortex in the cloud hasn't got. */
+export interface DataHomes {
+  cortex: string;
+  runner: string | null;
+}
+
 /** Every database of the Cortex and the runner in these data folders, archived boards' too. One without a file is left out. */
-export function databasesOf(homes: { cortex: string; runner: string }): DataDatabase[] {
+export function databasesOf(homes: DataHomes): DataDatabase[] {
   const cortex = [
     join(homes.cortex, SERVER_DB_FILE),
     ...(boardsOnDisk(homes.cortex) ?? []).map((board) => boardDatabase(homes.cortex, board)),
   ].map((path) => ({ home: homes.cortex, path: relative(homes.cortex, path) }));
-  const folders = join(homes.runner, BOARDS_FOLDER);
+  return [...cortex, ...(homes.runner === null ? [] : storesOf(homes.runner))].filter(({ home, path }) =>
+    existsSync(join(home, path)),
+  );
+}
+
+/** A runner's stores, one for each of its boards and its first. */
+function storesOf(home: string): DataDatabase[] {
+  const folders = join(home, BOARDS_FOLDER);
   const stores = existsSync(folders) ? readdirSync(folders) : [];
-  const runner = [BOARD_DB_FILE, ...stores.map((id) => join(BOARDS_FOLDER, id, BOARD_DB_FILE))].map((path) => ({
-    home: homes.runner,
-    path,
-  }));
-  return [...cortex, ...runner].filter(({ home, path }) => existsSync(join(home, path)));
+  return [BOARD_DB_FILE, ...stores.map((id) => join(BOARDS_FOLDER, id, BOARD_DB_FILE))].map((path) => ({ home, path }));
 }
 
 const bytesOf = ({ home, path }: DataDatabase): number => sizeOf(join(home, path)) + sizeOf(join(home, `${path}-wal`));
@@ -222,6 +231,8 @@ export function restoreCopy(homes: readonly string[]): string[] {
       mkdirSync(dirname(live), { recursive: true });
       // What the new version wrote to them belongs to its database, and would be played into the old one.
       rmSync(`${live}-shm`, { force: true });
+      // And what Litestream kept of it, in the image with a bucket: without that, it sends the bucket a whole new copy.
+      rmSync(join(dirname(live), `.${basename(live)}-litestream`), { recursive: true, force: true });
       if (!wal) rmSync(`${live}-wal`, { force: true });
       else if (existsSync(`${copy}-wal`)) renameSync(`${copy}-wal`, `${live}-wal`);
       flush(dirname(live));

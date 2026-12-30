@@ -162,6 +162,7 @@ files under each app.
 - [0057 Cortex updates itself as a service, and comes back by itself when the new version doesn't start](decisions/0057-cortex-updates-itself-and-comes-back-by-itself.md)
 - [0058 One switch moves this computer between the app and the background service](decisions/0058-one-switch-moves-this-computer-between-the-app-and-the-service.md)
 - [0059 Tasks move to another board without their project, into one that board has](decisions/0059-tasks-move-to-another-board-without-their-project.md)
+- [0060 The image starts a newer release from its volume, so a hosted Cortex updates itself too](decisions/0060-the-image-starts-a-release-from-its-volume.md)
 
 ### Reference
 

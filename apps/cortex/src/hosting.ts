@@ -24,6 +24,11 @@ export type Env = Record<string, string | undefined>;
 /** Where the image keeps its data: the path to mount a volume at. */
 const DATA_DIR = "/data";
 
+/** What `statfs` calls the filesystems that are only in memory: tmpfs and ramfs. */
+const IN_MEMORY = new Set([0x01021994, 0x858458f6]);
+/** Whether a filesystem of this `statfs` type is empty again once the container has stopped, though it is a mount. */
+export const inMemory = (type: number): boolean => IN_MEMORY.has(type >>> 0);
+
 /** A variable's value, or undefined when it is unset or blank, as Compose and Railway leave one nobody filled in. */
 const read = (env: Env, name: string): string | undefined => env[name]?.trim() || undefined;
 

@@ -2,7 +2,7 @@ import { BOARDS_PATH, type BoardList, type ListedBoard } from "@repo/contracts";
 import type { BoardHost } from "../boards/host.ts";
 import type { Config } from "../config.ts";
 import type { IntegrationOverrides } from "../integrations/deps.ts";
-import { startServer, type RunningServer } from "../server.ts";
+import { startServer, type RunningServer, type ServiceParts } from "../server.ts";
 import { withoutProcesses } from "./harness.ts";
 import { ownFetch } from "./ownFetch.ts";
 import { removeFolder } from "./removeFolder.ts";
@@ -28,9 +28,11 @@ export interface BoardsServer {
 export async function boardsServer(
   given: Partial<Config> = {},
   overrides: IntegrationOverrides = {},
+  /** What starts it, when that can update it. */
+  parts?: ServiceParts,
 ): Promise<BoardsServer> {
   const config = serverConfig(given);
-  const server = await startServer(config, withoutProcesses(overrides));
+  const server = await startServer(config, withoutProcesses(overrides), parts);
   const request = (path: string, { json, ...init }: Init = {}) =>
     ownFetch(`${server.url}${path}`, {
       ...init,
@@ -57,7 +59,7 @@ export async function boardsServer(
       json<ListedBoard>(`${from}${BOARDS_PATH}`, { method: "POST", json: { name, color: 200 } }),
     async restart(next = overrides) {
       await self.stop();
-      return boardsServer(config, next);
+      return boardsServer(config, next, parts);
     },
     async stop() {
       running.delete(self);

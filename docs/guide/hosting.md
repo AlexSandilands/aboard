@@ -613,11 +613,19 @@ them in `unpushed-backups` in its data folder, and a notification says where.
 
 ### Bringing your boards back
 
-Start the server with the same variables and an **empty volume**. It finds no board there, takes all of them from the bucket
+Start the server with the same variables, an **empty volume** and an image that is **at least as new as the version you had**. After
+**Update now** that is newer than the image's tag in your Compose file or on Railway: the update was on the volume you lost. If you
+don't know the version, use the newest: `latest`, or if you ran a release candidate, the version of the newest one (`latest` never is one).
+
+The server finds no board there, takes all of them from the bucket
 and goes on copying to it. Archived boards come back archived. Pasted images follow in
 the background.
 
-You can move to another machine like this too. Stop the old server first, since two that write to one folder of a bucket
+If the log says that the data **was last used by a newer version**, the image is too old. Nothing is lost: set a newer tag and start it
+again on the same volume.
+
+You can move to another machine like this too, with the version that **Settings → Cortex → Updates** shows on the old one, or a newer
+one, as the image's tag. Stop the old server first, since two that write to one folder of a bucket
 spoil the backup.
 
 If the bucket can't be read, or the copy of one board in it, the server doesn't start, and its log says which board it is.
@@ -707,19 +715,32 @@ in Docker Compose. Railway does this by itself.
 The server brings the board up to date when a new version starts. It can't go back to an older version after that, so
 have a backup. **Update now** keeps a copy for the way back, but on the same disk and only until the next update.
 
-**Settings → Cortex → Updates** says when a new version is out, with a link to its release notes and the steps for how your
-Cortex runs. Only a device that can manage Cortex sees it. Cortex asks GitHub once a day, and **Check for new versions** there switches that off
+**Settings → Cortex → Updates** says when a new version is out, with a link to its release notes and an **Update now** button. The button
+is the same for a background service, Docker, Railway and any other host that runs the image with a volume. Only a device that can manage Cortex sees it. Cortex asks GitHub once a day, and **Check for new versions** there switches that off
 ([what it asks](configuration.md#network-and-ports)). Nothing is installed by itself.
 
-- **Background service:** press **Update now**. Cortex downloads the new version, waits for the runs on its computer to end,
-  copies all boards and restarts, which takes about a minute. If the new version doesn't start, or a board doesn't open in
-  it, the old version and the boards come back by themselves and the page says why. You can cancel until it restarts. T3 Code
-  threads and terminal sessions aren't waited for: they go on, but can't reach the board while it restarts.
+**Update now** downloads the new version, copies all boards and restarts Cortex, which takes about a minute. If the new version
+doesn't start, or a board doesn't open in it, the old version and the boards come back by themselves and the page says why. You can cancel
+until it restarts.
+
+- **Background service:** it waits for the runs on its computer to end first. T3 Code threads and terminal sessions aren't waited
+  for: they go on, but can't reach the board while it restarts.
   If Updates shows an install line instead of the button, run that line on the computer Cortex runs on. It restarts Cortex
   without waiting for the agents there, so let them finish first.
-- **Docker Compose:** `docker compose pull && docker compose up -d`.
+- **Docker, Railway and other hosts:** the new version goes onto the volume, and the image starts it from there. So the image's tag stays as
+  it is, and Updates shows both versions. Your host has to start the container again when it ends: keep `restart: unless-stopped` in
+  Docker Compose. Railway does it by itself. Without a volume, or with one in memory (`tmpfs`), there is no button.
+
+Now and then a version needs a new image, and Updates then says so. You can also change the image whenever you like, which brings the newest
+Node and system with it. The newer of the image and the volume runs, so after **Update now** an older tag changes nothing. But
+don't set a tag older than one you had set yourself: Cortex won't start on that version's data, and its log says to set
+the version you had or a newer one. The same goes for [an empty volume with a bucket](#bringing-your-boards-back).
+
+- **Docker Compose:** `docker compose pull && docker compose up -d`, after changing a tag that names a version.
 - **Railway:** **Redeploy** the service, or change the image's tag under **Settings → Source**. Updates links to the service.
   To have Railway do it by itself when a new image comes out, use **Configure Auto Updates** in the same place.
+
+An image from before the button came to hosted servers has to be changed this way once.
 
 To stay on one version, write it in place of `latest`, such as `:1.4.2`. To try a release candidate, write its version.
 Updates only offers release candidates while you run one, or in a desktop app that gets Insiders updates.

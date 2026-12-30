@@ -84,6 +84,11 @@ export interface Config {
   startedBy?: CortexStarter;
   /** Cortex's page at the host it runs on, where it is updated, when what started it says so: the image does on Railway. */
   hostPage?: string | null;
+  /**
+   * In the image: its version, what it offers a release it starts from its volume (`IMAGE_LEVEL`, ADR 0060), and whether
+   * there is a volume. Its entry point says so.
+   */
+  image?: { version: string; level: number; volume: boolean };
   /** With the background service: the variables it was installed with, which installing a new version has to keep. */
   serviceEnv?: Record<string, string>;
   /** A board's in a server's list: what is in front of everything it serves, such as `/b/k3f9x2ab` (ADR 0033). */
@@ -296,7 +301,7 @@ export function loadConfig(
     modelPricesPath: join(homeDir, "model-prices.json"),
     releaseUrl: env[brandEnv("RELEASE_URL")] || null,
     ...cloud,
-    ...(role === "cortex" ? { startedBy: loadStarter(env), hostPage: loadHostPage(env) } : {}),
+    ...(role === "cortex" ? { startedBy: loadStarter(env), hostPage: loadHostPage(env), ...loadImage(env) } : {}),
     ...(localRunner === undefined ? {} : { localRunner }),
     ...(role === "cortex" ? { oldBoardHome: oldBoardHomeOf(env) } : {}),
   };
@@ -307,6 +312,15 @@ function loadStarter(env: NodeJS.ProcessEnv): CortexStarter {
   const parsed = CortexStarter.safeParse(value);
   if (parsed.success) return parsed.data;
   throw new Error(`${brandEnv("RUN_BY")} must be ${CortexStarter.options.join(", ")}, not "${value}"`);
+}
+
+/** Set by the image's entry point, which starts whichever version is newer: this one may be older or newer than it. */
+function loadImage(env: NodeJS.ProcessEnv): Pick<Config, "image"> {
+  const version = env[brandEnv("IMAGE_VERSION")]?.trim();
+  if (!version) return {};
+  const level = Number(env[brandEnv("IMAGE_LEVEL")]?.trim() || Number.NaN);
+  if (!Number.isInteger(level)) throw new Error(`${brandEnv("IMAGE_LEVEL")} must be a number`);
+  return { image: { version, level, volume: env[brandEnv("IMAGE_VOLUME")] === "1" } };
 }
 
 /** An address the page links to, so anything but http(s) is a mistake to stop at. */

@@ -1,17 +1,28 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BRAND, DEFAULT_CORTEX_PORT, SERVER_NODE_FLAGS, brandEnv } from "@repo/contracts";
+import { BRAND, DEFAULT_CORTEX_PORT, SERVER_NODE_FLAGS, brandEnv, shellWord } from "@repo/contracts";
 import { loadBucket, type BucketConfig } from "@repo/server/bucket";
+import { IMAGE_LEVEL } from "@repo/server/image-level";
+import { createImageLauncher, imageUpdateUnderWay, type PickedServer } from "@repo/server/image-update";
 import { boardDatabase, BOARDS_FOLDER, SERVER_DB_FILE } from "@repo/server/on-disk";
 import { applySwitch } from "@repo/server/server-move-switch";
 import { runSignInCommand } from "@repo/server/sign-in";
-import { boardsForLitestream, boardsToRestore, replicateConfig, restoreConfig, serverEnv } from "./hosting.ts";
+import {
+  boardsForLitestream,
+  boardsToRestore,
+  inMemory,
+  replicateConfig,
+  restoreConfig,
+  serverEnv,
+} from "./hosting.ts";
+import { createTrials, type TrialCommand } from "./trials.ts";
 
 // What the image runs (Dockerfile, docs/features/cortex.md#the-image): brings back from the bucket the boards the
-// volume hasn't got, then becomes Litestream with the server under it, or the server alone without a bucket.
+// volume hasn't got, then becomes Litestream with the server under it, or the server alone without a bucket. The server is
+// the image's own, or a newer release on the volume (ADR 0060); while one of those is on trial it stays above them.
 //
 //   (nothing)           start the server
 //   health              whether it answers: the image's health check
@@ -20,9 +31,11 @@ import { boardsForLitestream, boardsToRestore, replicateConfig, restoreConfig, s
 //   sign-in devices     where the owner is signed in, and which can manage Cortex; sign-in allow <id> lets one
 
 const LITESTREAM = "/usr/local/bin/litestream";
-const SERVER = fileURLToPath(new URL("./cortex.mjs", import.meta.url));
+const OWN_SERVER = fileURLToPath(new URL("./cortex.mjs", import.meta.url));
 /** Outside the volume: it holds the bucket's keys. */
 const CONFIG_PATH = "/tmp/litestream.yml";
+/** How the owner runs this file by hand. */
+const PROGRAM = "node /app/entrypoint.mjs";
 /** The `node` user of the base image. */
 const USER = { uid: 1000, gid: 1000, home: "/home/node" };
 
@@ -39,7 +52,10 @@ function fail(message: string): never {
  */
 function dropRoot(dataDir: string): void {
   if (process.getuid?.() !== 0) return;
-  const { status } = spawnSync("chown", ["-R", `${USER.uid}:${USER.gid}`, dataDir], { stdio: "inherit" });
+  // Links in the volume themselves, never what they point at: that could be the image's, which stays root's.
+  const { status } = spawnSync("chown", ["-Rh", `${USER.uid}:${USER.gid}`, realpathSync(dataDir)], {
+    stdio: "inherit",
+  });
   if (status !== 0) fail(`can't make ${dataDir} writable for the server`);
   process.setgroups!([USER.gid]);
   process.setgid!(USER.gid);
@@ -47,8 +63,8 @@ function dropRoot(dataDir: string): void {
   process.env.HOME = USER.home;
 }
 
-/** Whether `dir` is on the container's own disk, which goes when the container does. */
-const isEphemeral = (dir: string): boolean => statSync(dir).dev === statSync("/").dev;
+/** Whether `dir` is on the container's own disk, which goes when the container does, or in memory, which goes as it stops. */
+const isEphemeral = (dir: string): boolean => statSync(dir).dev === statSync("/").dev || inMemory(statfsSync(dir).type);
 
 /** Becomes `file`, which then gets the host's signals itself and whose exit is the container's. */
 function become(file: string, args: string[], env: NodeJS.ProcessEnv): never {
@@ -57,6 +73,8 @@ function become(file: string, args: string[], env: NodeJS.ProcessEnv): never {
 }
 
 async function health(env: NodeJS.ProcessEnv): Promise<never> {
+  // A new version that is still on trial doesn't answer yet, and no host may end it for that. A trial ends by itself.
+  if (imageUpdateUnderWay(env[brandEnv("HOME")]!)) process.exit(0);
   const port = env[brandEnv("PORT")] ?? DEFAULT_CORTEX_PORT;
   const ok = await fetch(`http://127.0.0.1:${port}/api/health`).then(
     (res) => res.ok,
@@ -101,7 +119,38 @@ function restoreAll(bucket: BucketConfig, dataDir: string, env: NodeJS.ProcessEn
   }
 }
 
-function start(command: string | undefined, args: string[], given: NodeJS.ProcessEnv): never {
+/** Starts `server`, with Litestream above it when there is a bucket, whose databases the volume then has. */
+function commandFor(server: PickedServer, bucket: BucketConfig | null, env: NodeJS.ProcessEnv): TrialCommand {
+  const node = [...SERVER_NODE_FLAGS, server.path ?? OWN_SERVER];
+  if (!bucket) return { file: process.execPath, args: node, env };
+  return { file: LITESTREAM, args: ["replicate", "-exec", [process.execPath, ...node].map(shellWord).join(" ")], env };
+}
+
+/** Everything the server finds on the volume as it starts, but for an update of itself. */
+function prepareData(bucket: BucketConfig | null, dataDir: string, env: NodeJS.ProcessEnv, onTrial: boolean): void {
+  if (!bucket) return;
+  // A version on trial has all of it: the one before ran on it. And what its last try left of the list of boards may not
+  // read here, which would end every start before it is counted, so the way back would never come.
+  if (!onTrial) {
+    // A server move's copy goes in before Litestream opens the databases it replaces (ADR 0043): the server stopped for it.
+    const switched = applySwitch(dataDir);
+    if (switched) say(`switched to the copy of the server move ${switched}`);
+    restoreAll(bucket, dataDir, env);
+  }
+  // Litestream watches it from the start, so it has to be there.
+  mkdirSync(join(dataDir, BOARDS_FOLDER), { recursive: true });
+  configure(replicateConfig(bucket, dataDir));
+}
+
+const orFail = <T>(work: () => T): T => {
+  try {
+    return work();
+  } catch (error) {
+    fail(`the server wasn't started: ${(error as Error).message}.`);
+  }
+};
+
+async function start(command: string | undefined, args: string[], given: NodeJS.ProcessEnv): Promise<never> {
   const dataDir = given[brandEnv("HOME")]!;
   mkdirSync(dataDir, { recursive: true });
   dropRoot(dataDir);
@@ -111,7 +160,18 @@ function start(command: string | undefined, args: string[], given: NodeJS.Proces
   } catch (error) {
     fail((error as Error).message);
   }
-  const env = { ...given, HOME: process.env.HOME, LITESTREAM_CONFIG: CONFIG_PATH };
+  const ephemeral = isEphemeral(dataDir);
+  const env = {
+    ...given,
+    HOME: process.env.HOME,
+    LITESTREAM_CONFIG: CONFIG_PATH,
+    // A release on the volume runs in whatever role this says; the image's own has no choice (main.ts).
+    [brandEnv("ROLE")]: "cortex",
+    [brandEnv("IMAGE_VERSION")]: BRAND.version,
+    [brandEnv("IMAGE_LEVEL")]: String(IMAGE_LEVEL),
+    [brandEnv("IMAGE_VOLUME")]: ephemeral ? "0" : "1",
+  };
+  const launcher = createImageLauncher({ dataDir, level: IMAGE_LEVEL });
 
   if (command === "litestream") {
     if (!bucket) fail(`there is no backup bucket: ${brandEnv("BUCKET")} isn't set`);
@@ -123,16 +183,20 @@ function start(command: string | undefined, args: string[], given: NodeJS.Proces
   }
   if (command === "sign-in") {
     // As the server's user, after dropRoot: a database file root wrote beside it would be one the server can't open.
-    process.exit(runSignInCommand(args, { env, program: "node /app/entrypoint.mjs" }));
+    if (imageUpdateUnderWay(dataDir)) fail("an update is under way. Run this again once it is done");
+    // The one that runs on this data: an older one could damage it.
+    const { path } = orFail(launcher.choose);
+    if (path) become(process.execPath, [path, "sign-in", ...args], { ...env, [brandEnv("COMMAND")]: PROGRAM });
+    process.exit(runSignInCommand(args, { env, program: PROGRAM }));
   }
   if (command !== undefined)
     fail(
       `unknown command "${command}" (health, litestream <arguments>, sign-in setup, sign-in devices, sign-in allow <id>)`,
     );
 
-  if (isEphemeral(dataDir)) {
+  if (ephemeral) {
     console.warn(
-      `[${BRAND.id}] WARNING: no volume is mounted at ${dataDir}, so the board is lost with this container. Mount one there.`,
+      `[${BRAND.id}] WARNING: ${dataDir} isn't on a volume that outlasts this container, so the board is lost with it. Mount one there.`,
     );
   }
   if (!bucket) {
@@ -141,21 +205,26 @@ function start(command: string | undefined, args: string[], given: NodeJS.Proces
         `to GitHub, which Settings can connect. Set ${brandEnv("BUCKET")} ` +
         "and its keys to copy it to an S3 bucket (docs/guide/hosting.md).",
     );
-    become(process.execPath, [...SERVER_NODE_FLAGS, SERVER], env);
-  }
+  } else say(`backing up to the bucket ${bucket.name}`);
 
-  say(`backing up to the bucket ${bucket.name}`);
-  // A server move's copy goes in before Litestream opens the databases it replaces (ADR 0043): the server stopped for it.
-  const switched = applySwitch(dataDir);
-  if (switched) say(`switched to the copy of the server move ${switched}`);
-  restoreAll(bucket, dataDir, env);
-  // Litestream watches it from the start, so it has to be there.
-  mkdirSync(join(dataDir, BOARDS_FOLDER), { recursive: true });
-  configure(replicateConfig(bucket, dataDir));
-  become(LITESTREAM, ["replicate", "-exec", [process.execPath, ...SERVER_NODE_FLAGS, SERVER].join(" ")], env);
+  let trials: ReturnType<typeof createTrials> | null = null;
+  for (;;) {
+    // Before Litestream opens a database, which an update copies or puts back.
+    const update = await launcher.settle().catch((error: Error) => {
+      fail(`couldn't go on with the update yet, so the server wasn't started: ${error.message}`);
+    });
+    prepareData(bucket, dataDir, env, update === "try");
+    const server = orFail(launcher.pick);
+    if (server.path) say(`starting ${server.version} from the volume, the image is ${BRAND.version}`);
+    const run = commandFor(server, bucket, env);
+    if (update === "none") become(run.file, run.args, run.env);
+    trials ??= createTrials(launcher);
+    const end = await trials.run(run);
+    if (end !== "again") process.exit(end);
+  }
 }
 
 const [command, ...args] = process.argv.slice(2);
 const env = serverEnv(process.env);
 if (command === "health") await health(env);
-start(command, args, env);
+await start(command, args, env);

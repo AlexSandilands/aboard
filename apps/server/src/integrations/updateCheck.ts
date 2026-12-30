@@ -58,7 +58,7 @@ export interface UpdateCheck {
 export function createUpdateCheck(deps: {
   config: Pick<
     Config,
-    "role" | "homeDir" | "pollers" | "demo" | "startedBy" | "serviceEnv" | "releaseUrl" | "hostPage"
+    "role" | "homeDir" | "pollers" | "demo" | "startedBy" | "serviceEnv" | "releaseUrl" | "hostPage" | "image"
   >;
   /** Whether the user lets it ask (Settings → Cortex, Check for new versions). */
   wanted: () => boolean;
@@ -163,6 +163,7 @@ export function createUpdateCheck(deps: {
             ? runnerInstallCommand(release.version, { baseUrl: config.releaseUrl, env: config.serviceEnv })
             : null,
         hostUrl: runBy === "railway" ? (config.hostPage ?? null) : null,
+        image: config.image ? { version: config.image.version, volume: config.image.volume } : null,
       };
     },
     refresh,
