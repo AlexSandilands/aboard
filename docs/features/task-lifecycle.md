@@ -130,17 +130,18 @@ the task has started ([approval](cortex.md#approval)). It goes to Review once.
 
 #### The mockup in the task's links
 
-At the pick (`isAtPick`: the task is In Progress and its current step is that one), `services/attention.ts` puts every web page the
+At the pick (`isAtPick`: the task is In Progress, and that step is the current one, or was started or blocked while an earlier one was left open), `services/attention.ts` puts every web page the
 request names in the task's links as a mockup (`links.addMockups`), and refuses the request while the task has none.
 
 - A mockup is a plain URL link whose name has the word "mockup" (`isMockupLink`), so an agent can also link one itself with
   `link(value, label: "Mockup")`. There is no kind of its own to migrate or back up.
-- Later rounds add a new address as "Mockup 2" and so on. An address that is linked already isn't added again; with another name it
+- Later rounds add a new address as "Mockup 2" and so on, one more than the highest there. An address that is linked already isn't added again; with another name it
   becomes "Mockup: <name>".
 - Pull requests, issues, tickets, threads and links to a task on the board (`?task=`) are left out. Any other page the message names
-  counts, as the board can't tell a mockup from a page it refers to; the user can remove one.
+  counts, as the board can't tell a mockup from a page it refers to; the user can remove one. Those of one message share a time, so the
+  panel lists them in the message's order, below only those of a later request.
 - A request at an earlier step is about something else, and the board's own requests (`fromBoard`) ask for no pick, so neither
-  is held to it. A plan with no step for the pick isn't either: `pickStepHint` asks for the step.
+  is held to it; the result of an agent's says when it added nothing. A plan with no step for the pick isn't either: `pickStepHint` asks for the step.
 
 ### Entering Review
 

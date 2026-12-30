@@ -75,6 +75,7 @@ import {
   hasPickStep,
   isCheckChosen,
   MOCKUP_FIRST_WORK,
+  MOCKUP_LABEL,
   PICK_STEP,
   pickIsMade,
 } from "@repo/contracts";
@@ -674,7 +675,7 @@ function checkLine(task: TaskDetail, working: boolean): string | null {
               : "They then look at its PR and merge it"
           }`
         : working && task.status === "in_progress"
-          ? `mockup first. ${MOCKUP_FIRST_WORK} A subagent doesn't ask the user: it leaves the link in the step's note, stops and reports it to its orchestrator`
+          ? `mockup first. ${MOCKUP_FIRST_WORK} A subagent doesn't ask the user: it puts the mockup in the task's links itself (link with label: "${MOCKUP_LABEL}"), leaves the link in the step's note, stops and reports it to its orchestrator`
           : `mockup first. The user picks a version of a mockup, at the step "${PICK_STEP}", before it is built`,
   };
   return `Check with the user: ${text[checkChoice(task)]}`;

@@ -297,6 +297,31 @@ describe("asking for the pick on a Mockup first task", () => {
     ]);
   });
 
+  it("holds a request to the rule when the pick is blocked and an earlier step was left open", () => {
+    const { s, id, links, ask } = mockupTask("todo");
+    const [draw, pick] = s.tasks.detail(id).phases[0]!.steps;
+    s.plans.updateStep(draw!.id, { status: "in_progress" }, "claude-code");
+    s.plans.updateStep(pick!.id, { status: "blocked" }, "claude-code");
+    expect(s.tasks.summary(id).currentStep?.id).toBe(draw!.id);
+    expect(() => ask("Pick a version")).toThrow(/no mockup/);
+    ask("Pick a version: https://example.com/a");
+    expect(links()).toEqual([["Mockup", "https://example.com/a"]]);
+  });
+
+  it("gives the pages of one message one time, and no name twice after one is removed", () => {
+    const { s, id, links, ask } = mockupTask();
+    ask("Pick: https://example.com/a or https://example.com/b, or https://example.com/c");
+    const added = s.tasks.detail(id).links;
+    expect(new Set(added.map((l) => l.createdAt)).size).toBe(1);
+    s.links.remove(added[1]!.id, "user");
+    ask("New: https://example.com/d");
+    expect(links()).toEqual([
+      ["Mockup", "https://example.com/a"],
+      ["Mockup 3", "https://example.com/c"],
+      ["Mockup 4", "https://example.com/d"],
+    ]);
+  });
+
   it("takes a mockup the agent linked, and names one linked without saying so", () => {
     const { s, id, links, ask } = mockupTask();
     s.links.add(id, { value: "https://example.com/a", label: "Shop page" }, "claude-code");

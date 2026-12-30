@@ -162,6 +162,13 @@ export interface LinksModule {
 }
 
 /** Task links (PRs, tickets, T3 threads, URLs) and their poller snapshots. */
+/** The number in a mockup's name as `addMockups` gives it: 1 for "Mockup", 2 for "Mockup 2", 0 for any other link. */
+function mockupNumber(link: TaskLink): number {
+  const [word, number, ...rest] = (link.label ?? "").split(" ");
+  if (link.kind !== "url" || word !== MOCKUP_LABEL || rest.length > 0) return 0;
+  return number === undefined ? 1 : /^\d{1,6}$/.test(number) ? Number(number) : 0;
+}
+
 export function createLinksService(
   core: Core,
   deps: {
@@ -524,7 +531,7 @@ export function createLinksService(
           ref_json: refJson(classified, opts.window, opts.role),
           snapshot_json: null,
           synced_at: null,
-          created_at: core.stamp(),
+          created_at: opts.at ?? core.stamp(),
           auto: opts.auto ? 1 : 0,
         };
         repos.links.insert(row);
@@ -537,6 +544,8 @@ export function createLinksService(
     addMockups(taskId, text, actor) {
       core.write(() => {
         const { ticketSystems } = deps.settings.get();
+        // One time for them all, so that they stay in the order the message names them (the mockup usually comes first).
+        const at = core.stamp();
         for (const address of webAddressesIn(text)) {
           if (!URL.canParse(address)) continue;
           if (classifyLink(address, { ticketSystems })?.kind !== "url" || isBoardTaskUrl(address)) continue;
@@ -544,13 +553,13 @@ export function createLinksService(
           const page = new URL(address).href;
           const linked = links.find((l) => l.kind === "url" && URL.canParse(l.url) && new URL(l.url).href === page);
           if (linked && isMockupLink(linked)) continue;
-          const others = links.filter(isMockupLink).length;
+          const last = Math.max(0, ...links.map(mockupNumber));
           const label = linked?.label
             ? `${MOCKUP_LABEL}: ${linked.label}`
-            : others > 0
-              ? `${MOCKUP_LABEL} ${others + 1}`
+            : last > 0
+              ? `${MOCKUP_LABEL} ${last + 1}`
               : MOCKUP_LABEL;
-          service.add(taskId, { value: linked?.url ?? address, label }, actor);
+          service.add(taskId, { value: linked?.url ?? address, label }, actor, { at });
         }
       });
     },

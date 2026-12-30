@@ -6,6 +6,7 @@ import {
   isMockupLink,
   MOCKUP_LABEL,
   type AttentionReason,
+  type TaskDetail,
   type TaskSummary,
 } from "@repo/contracts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
@@ -46,6 +47,7 @@ export function createAttentionService(
   deps: {
     task: (id: string) => TaskRecord;
     summary: (id: string) => TaskSummary;
+    detail: (id: string) => TaskDetail;
     notifications: NotificationsService;
     links: Pick<LinksService, "addMockups">;
   },
@@ -173,7 +175,7 @@ export function createAttentionService(
         if (task.status === "done") {
           throw new AppError("VALIDATION", `${taskLabel(task)} is done; a finished task doesn't ask for attention`);
         }
-        if (!opts.fromBoard && isAtPick(deps.summary(taskId))) {
+        if (!opts.fromBoard && isAtPick(deps.detail(taskId))) {
           deps.links.addMockups(taskId, text, actor);
           if (!deps.summary(taskId).links.some(isMockupLink)) {
             throw new AppError(

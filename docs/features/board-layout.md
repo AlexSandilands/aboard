@@ -526,7 +526,7 @@ Sessions group of the Links section (#111, split out by #118). A task with none 
 
 #### The Links section
 
-Mockups (the newest first), then issues, tickets and other URLs, each kind in link order (`groupLinks`). The task's pull requests aren't here but in
+Mockups (the newest request's first), then issues, tickets and other URLs, each kind in link order (`groupLinks`). The task's pull requests aren't here but in
 [Now](#now), so they aren't counted either. Its header has **Copy link** and the list ends with **Add link**; pasting a
 T3 thread there still works, and the thread lands in Sessions, as a pull request does in Now.
 

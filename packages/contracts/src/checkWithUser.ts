@@ -108,12 +108,14 @@ export const MOCKUP_FIRST_SUBAGENT =
 
 /**
  * Whether a Mockup first task has come to the step for the pick, so that a request for the user's attention asks for it.
- * A request made at an earlier step is about something else (a login that is missing, say).
+ * The step is the current one, or was started or blocked while an agent left an earlier one open. A request made before
+ * that is about something else (a login that is missing, say).
  */
-export const isAtPick = (
-  task: Pick<TaskSummary, "status"> & Partial<Pick<TaskSummary, "mockupFirst" | "currentStep">>,
-): boolean =>
-  !!task.mockupFirst && task.status === "in_progress" && !!task.currentStep && isPickTitle(task.currentStep.title);
+export function isAtPick(task: Pick<TaskDetail, "status" | "mockupFirst" | "currentStep" | "phases">): boolean {
+  if (!task.mockupFirst || task.status !== "in_progress") return false;
+  const step = pickStep(task);
+  return !!step && (step.status === "in_progress" || step.status === "blocked" || task.currentStep?.id === step.id);
+}
 
 /** Whether a link is a mockup: a plain URL whose name says so ("Mockup 2", "Checkout mockup"). */
 export const isMockupLink = (link: Pick<TaskLink, "kind" | "label">): boolean =>
@@ -125,7 +127,11 @@ export const isMockupLink = (link: Pick<TaskLink, "kind" | "label">): boolean =>
  */
 export const waitsForPick = (
   task: Pick<TaskSummary, "status"> & Partial<Pick<TaskSummary, "mockupFirst" | "currentStep">>,
-): boolean => isAtPick(task) && task.currentStep?.status === "blocked";
+): boolean =>
+  !!task.mockupFirst &&
+  task.status === "in_progress" &&
+  task.currentStep?.status === "blocked" &&
+  isPickTitle(task.currentStep.title);
 
 /** How to plan a task by when it checks with the user, who is there and is written as "me"; null for the default. */
 export function checkPlanLine(task: CheckFields, depth: PlanDepth = "with_user"): string | null {

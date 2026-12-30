@@ -331,6 +331,7 @@ export function createServices(deps: ServiceDeps): Services {
   const attention = createAttentionService(core, {
     task: tasks.record,
     summary: (id) => tasks.service.summary(id),
+    detail: (id) => tasks.service.detail(id),
     notifications,
     links: links.service,
   });

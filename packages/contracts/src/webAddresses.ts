@@ -5,14 +5,16 @@ export interface TextPart {
 }
 
 // Only http and https: agents and other people write these texts. The characters that turn text around end an address, so
-// that what is shown is what opens.
-const ADDRESS = /\bhttps?:\/\/[^\s<>"`\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gi;
+// that what is shown is what opens. So do the quotes and dashes of prose (\u00ab \u00bb \u2013 \u2014 \u2018-\u201f), which a real address has escaped, and
+// a comma or semicolon with the next address right after it.
+const ADDRESS =
+  /\bhttps?:\/\/(?:(?![,;]https?:\/\/)[^\s<>"`\u00ab\u00bb\u2013\u2014\u2018-\u201f\u200e\u200f\u202a-\u202e\u2066-\u2069])+/gi;
 const HAS_HOST = /^https?:\/\/[\p{L}\p{N}[]/iu;
-const OPENS: Record<string, string> = { ")": "(", "]": "[" };
+const OPENS: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
 
 /** The address without what the sentence put after it: a full stop, or the bracket the address stands in. */
 function withoutTail(match: string): string {
-  const open: Record<string, number> = { "(": 0, "[": 0 };
+  const open: Record<string, number> = { "(": 0, "[": 0, "{": 0 };
   let end = match.length;
   for (let i = 0; i < match.length; i++) {
     const char = match[i]!;
@@ -24,7 +26,10 @@ function withoutTail(match: string): string {
       break;
     }
   }
-  return match.slice(0, end).replace(/[.,;:!?'"*_~\u2026]+$/, "");
+  // The escapes are the ellipsis and the full-width closing marks, from the ideographic full stop to the bracket.
+  return match
+    .slice(0, end)
+    .replace(/[.,;:!?'"*_~\u2026\u3001\u3002\u300d\u300f\u3011\uff01\uff09\uff0c\uff1a\uff1b\uff1f]+$/, "");
 }
 
 /** Splits plain text at the http and https addresses in it. Joined together, the parts are the text again. */

@@ -624,6 +624,32 @@ describe("merge_task_pr", () => {
     expect(after[1]!.steps).toMatchObject([{ id: build!.steps[0]!.id }, { id: build!.steps[1]!.id, notes: "Wide" }]);
   });
 
+  it("says what a request for the pick put in the task's links, or why it is refused", async () => {
+    const made = await call("create_task", {
+      title: "Draw it",
+      repository: "github.com/acme/proj",
+      phases: [{ title: "Mockup", steps: [{ title: "Draw" }, { title: PICK_STEP }] }],
+      checkWithUser: "mockup_first",
+    });
+    const task = /#\d+/.exec(made.text)![0];
+    await call("move_task", { task, status: "in_progress" });
+    const ask = (message: string) => call("request_attention", { task, message });
+    const page = "https://example.com/a";
+
+    expect((await ask("I can't sign in")).text).not.toContain("task's links");
+    expect((await ask(`Pick a version: ${page}`)).text).toContain("Nothing was added to the task's links");
+
+    await call("update_step", { task, step: "1.1", status: "done" });
+    await call("update_step", { task, step: "1.2", status: "blocked" });
+    const refused = await ask("Pick a version");
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('label: "Mockup"');
+    expect((await ask(`Pick a version: ${page}`)).text).toContain(`Mockups in the task's links: Mockup ${page}`);
+
+    await call("update_step", { task, step: "1.2", status: "done" });
+    expect((await ask(`Look at ${page}`)).text).not.toContain("task's links");
+  });
+
   it("asks for the step at which the user picks while a Mockup first task's plan has none", async () => {
     const repository = "github.com/acme/proj";
     const HINT = "Missing step for the user's pick:";

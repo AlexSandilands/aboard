@@ -511,6 +511,8 @@ export interface AddLinkOptions {
   ticketSystem?: string;
   /** The board adds this link by itself (a key in the title), so a rename may take it away again. */
   auto?: boolean;
+  /** When it counts as linked, for links that are added together. */
+  at?: string;
 }
 
 /** What only the board itself can ask of a task's creation, never an agent over MCP or REST. */
