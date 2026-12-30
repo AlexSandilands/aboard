@@ -613,11 +613,19 @@ them in `unpushed-backups` in its data folder, and a notification says where.
 
 ### Bringing your boards back
 
-Start the server with the same variables and an **empty volume**. It finds no board there, takes all of them from the bucket
+Start the server with the same variables, an **empty volume** and an image that is **at least as new as the version you had**. After
+**Update now** that is newer than the image's tag in your Compose file or on Railway: the update was on the volume you lost. If you
+don't know the version, use the newest: `latest`, or if you ran a release candidate, the version of the newest one (`latest` never is one).
+
+The server finds no board there, takes all of them from the bucket
 and goes on copying to it. Archived boards come back archived. Pasted images follow in
 the background.
 
-You can move to another machine like this too. Stop the old server first, since two that write to one folder of a bucket
+If the log says that the data **was last used by a newer version**, the image is too old. Nothing is lost: set a newer tag and start it
+again on the same volume.
+
+You can move to another machine like this too, with the version that **Settings → Cortex → Updates** shows on the old one, or a newer
+one, as the image's tag. Stop the old server first, since two that write to one folder of a bucket
 spoil the backup.
 
 If the bucket can't be read, or the copy of one board in it, the server doesn't start, and its log says which board it is.
@@ -721,12 +729,12 @@ until it restarts.
   without waiting for the agents there, so let them finish first.
 - **Docker, Railway and other hosts:** the new version goes onto the volume, and the image starts it from there. So the image's tag stays as
   it is, and Updates shows both versions. Your host has to start the container again when it ends: keep `restart: unless-stopped` in
-  Docker Compose. Railway does it by itself. Without a volume there is no button.
+  Docker Compose. Railway does it by itself. Without a volume, or with one in memory (`tmpfs`), there is no button.
 
 Now and then a version needs a new image, and Updates then says so. You can also change the image whenever you like, which brings the newest
 Node and system with it. The newer of the image and the volume runs, so after **Update now** an older tag changes nothing. But
 don't set a tag older than one you had set yourself: Cortex won't start on that version's data, and its log says to set
-the version you had or a newer one.
+the version you had or a newer one. The same goes for [an empty volume with a bucket](#bringing-your-boards-back).
 
 - **Docker Compose:** `docker compose pull && docker compose up -d`, after changing a tag that names a version.
 - **Railway:** **Redeploy** the service, or change the image's tag under **Settings → Source**. Updates links to the service.

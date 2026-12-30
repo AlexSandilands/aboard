@@ -60,7 +60,8 @@ const quiet = { warn() {} };
 function database(path: string, sql: string): void {
   mkdirSync(join(path, ".."), { recursive: true });
   const db = new DatabaseSync(path);
-  db.exec(sql);
+  // In one go and without waiting for the disk, which on Windows took most of the time of the tests that make hundreds.
+  db.exec(`PRAGMA synchronous = OFF; PRAGMA journal_mode = MEMORY; BEGIN; ${sql}; COMMIT`);
   db.close();
 }
 
@@ -94,7 +95,7 @@ function volume(releases: string[] = [NEW], current: string | null = null) {
   for (const path of paths) database(path, table);
   paths.push(join(dataDir, "server.sqlite"));
 
-  const deps = { dataDir, platform: "linux", arch: "x64", log: quiet, freeAt: () => Infinity };
+  const deps = { dataDir, log: quiet, freeAt: () => Infinity };
   return {
     dataDir,
     root,
@@ -103,7 +104,7 @@ function volume(releases: string[] = [NEW], current: string | null = null) {
     files: updateFiles(root),
     /** The entry point of an image of that version. */
     image: (version: string, level = 1) => createImageLauncher({ ...deps, version, level }),
-    server: (version: string, level = 1) => createImageUpdate({ ...deps, version, level })!,
+    server: (version: string, level = 1) => createImageUpdate({ ...deps, version, level }),
     current: () => {
       try {
         return basename(readlinkSync(join(root, "current")));
@@ -246,6 +247,22 @@ describe("an update of the image's Cortex", { timeout: 60_000 }, () => {
     expect(v.server(OLD).outcome()).toMatchObject({ result: "failed", why: "it broke", cameBack: true, told: false });
   });
 
+  it("is on trial from the switch until it is decided, and not as it asks for the next update", async () => {
+    const v = volume([NEW, "1.2.0"]);
+    v.server(OLD).ask(NEW, BOARDS);
+    const launcher = v.image(OLD);
+    expect(launcher.onTrial()).toBe(false);
+    expect(await launcher.settle()).toBe("try");
+    launcher.countStart();
+    expect(launcher.onTrial()).toBe(true);
+    v.server(NEW).succeeded();
+    expect(launcher.onTrial()).toBe(false);
+    // The entry point is still above it, and leaves with it, for the host to start the container again.
+    v.put("1.2.0");
+    v.server(NEW).ask("1.2.0", BOARDS);
+    expect([launcher.onTrial(), imageUpdateUnderWay(v.dataDir)]).toEqual([false, true]);
+  });
+
   it("counts the starts of one that says nothing", async () => {
     const v = volume();
     v.server(OLD).ask(NEW, BOARDS);
@@ -258,35 +275,39 @@ describe("an update of the image's Cortex", { timeout: 60_000 }, () => {
     expect(v.server(OLD).outcome()!.why).toBe("1.1.0 ended 3 times while it was starting");
   });
 
-  it("ends in one version with its own data, wherever it is stopped", async () => {
-    for (const works of [true, false]) {
-      for (const cut of ["before", "after"] as const) {
-        let stops = 0;
-        for (let at = 1, stopped = true; stopped; at++) {
-          const v = volume();
-          v.server(OLD).ask(NEW, BOARDS);
-          Object.assign(power, { left: at, cut });
-          stopped = await boot(v, works).then(
-            () => false,
-            (error: unknown) => {
-              if (!(error instanceof PowerCut)) throw error;
-              return true;
-            },
-          );
-          power.left = Infinity;
-          if (stopped) stops++;
-          // Cut short while it copied, it stays on the old one.
-          const version = await boot(v, works);
-          expect([at, cut, version, v.data()]).toEqual([at, cut, version, [version === NEW ? "new" : "old"]]);
-          expect(imageUpdateUnderWay(v.dataDir)).toBe(false);
-          expect(v.current()).toBe(version === NEW ? nameOf(NEW) : null);
-          expect(works ? [OLD, NEW] : [OLD]).toContain(version);
-          rmSync(v.dataDir, { recursive: true });
-        }
-        expect(stops).toBeGreaterThan(10);
+  it.each([
+    { works: true, cut: "before" },
+    { works: true, cut: "after" },
+    { works: false, cut: "before" },
+    { works: false, cut: "after" },
+  ] as const)(
+    "ends in one version with its own data, wherever it is stopped (it works: $works, $cut a write)",
+    async ({ works, cut }) => {
+      let stops = 0;
+      for (let at = 1, stopped = true; stopped; at++) {
+        const v = volume();
+        v.server(OLD).ask(NEW, BOARDS);
+        Object.assign(power, { left: at, cut });
+        stopped = await boot(v, works).then(
+          () => false,
+          (error: unknown) => {
+            if (!(error instanceof PowerCut)) throw error;
+            return true;
+          },
+        );
+        power.left = Infinity;
+        if (stopped) stops++;
+        // Cut short while it copied, it stays on the old one.
+        const version = await boot(v, works);
+        expect([at, version, v.data()]).toEqual([at, version, [version === NEW ? "new" : "old"]]);
+        expect(imageUpdateUnderWay(v.dataDir)).toBe(false);
+        expect(v.current()).toBe(version === NEW ? nameOf(NEW) : null);
+        expect(works ? [OLD, NEW] : [OLD]).toContain(version);
+        rmSync(v.dataDir, { recursive: true });
       }
-    }
-  });
+      expect(stops).toBeGreaterThan(10);
+    },
+  );
 
   it("comes back when a full disk keeps a try from being counted, as it would go on for ever", async () => {
     const v = volume();
@@ -313,8 +334,9 @@ describe("an update of the image's Cortex", { timeout: 60_000 }, () => {
     expect([v.current(), v.data()]).toEqual([null, ["old"]]);
   });
 
-  it("goes on going back from a full disk, wherever that was cut short, also once there is room again", async () => {
-    for (const cut of ["before", "after"] as const) {
+  it.each(["before", "after"] as const)(
+    "goes on going back from a full disk, wherever that was cut short, also once there is room again (%s a write)",
+    async (cut) => {
       let stops = 0;
       for (let at = 1, stopped = true; stopped; at++) {
         const v = volume();
@@ -331,12 +353,12 @@ describe("an update of the image's Cortex", { timeout: 60_000 }, () => {
           stops++;
         }
         Object.assign(power, { left: Infinity, full: false });
-        expect([at, cut, await boot(v, false), v.data(), v.current()]).toEqual([at, cut, OLD, ["old"], null]);
+        expect([at, await boot(v, false), v.data(), v.current()]).toEqual([at, OLD, ["old"], null]);
         rmSync(v.dataDir, { recursive: true });
       }
       expect(stops).toBeGreaterThan(5);
-    }
-  });
+    },
+  );
 
   it("changes nothing when the data can't be copied", async () => {
     const v = volume();
@@ -414,10 +436,8 @@ describe("an update of the image's Cortex", { timeout: 60_000 }, () => {
     const update = createImageUpdate({
       dataDir: v.dataDir,
       level: 1,
-      platform: "linux",
-      arch: "x64",
       freeAt: () => MB,
-    })!;
+    });
     const [short] = update.shortOfRoom(nameOf(NEW));
     expect(short).toMatchObject({ free: MB });
     expect(short!.needed).toBeGreaterThan(150 * MB);
@@ -426,11 +446,27 @@ describe("an update of the image's Cortex", { timeout: 60_000 }, () => {
     expect(update.shortOfRoom(nameOf(NEW))).toEqual([]);
   });
 
-  it("has none for a computer there is no release for", async () => {
-    const v = volume([]);
-    const deps = { dataDir: v.dataDir, level: 1, version: OLD, platform: "linux", arch: "riscv64" };
-    expect(createImageUpdate(deps)).toBeNull();
-    const launcher = createImageLauncher(deps);
-    expect([await launcher.settle(), launcher.pick()]).toEqual(["none", { version: OLD, path: null }]);
+  it("goes on, and back, when its volume moves to a computer of another kind", async () => {
+    const real = process.arch;
+    const on = (arch: string) => Object.defineProperty(process, "arch", { value: arch });
+    try {
+      for (const [from, to] of [
+        ["x64", "arm64"],
+        ["arm64", "x64"],
+      ] as const) {
+        on(from);
+        const v = volume([NEW, "1.2.0"], NEW);
+        on(to);
+        expect(v.image(OLD).pick().version).toBe(NEW);
+        v.server(NEW).ask("1.2.0", BOARDS);
+        expect(await v.image(OLD).settle()).toBe("try");
+        on(from);
+        expect(v.server("1.2.0").onTrial()).toBe(true);
+        expect(await boot(v, false)).toBe(NEW);
+        expect([v.current(), v.data()]).toEqual([nameOf(NEW), ["old"]]);
+      }
+    } finally {
+      on(real);
+    }
   });
 });

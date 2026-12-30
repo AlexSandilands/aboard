@@ -31,10 +31,9 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
   });
   const config = loadConfig(env, args);
   if (parentPort) refuseNewerData(config);
-  const update =
-    config.image?.volume && !config.localRunner
-      ? createImageUpdate({ dataDir: config.homeDir, level: config.image.level, env })
-      : null;
+  const update = config.image?.volume
+    ? createImageUpdate({ dataDir: config.homeDir, level: config.image.level, env })
+    : null;
   const parts = update ? imageParts(update, () => server) : undefined;
   let server: RunningServer;
   try {

@@ -1323,6 +1323,8 @@ starts it from there, on the image's Node.
 
 - **Where.** `<data dir>/install/`, laid out as a service's install: `releases/`, `current` and `update/`. With no `current`, the
   image's own server runs. A release is there without its own Node (`onImage` in `releaseInstall.ts`), which leaves some 25 MB of it.
+  What is left is the same for every computer, so the image takes the `linux-x64` one on arm64 too, and a volume can move between them.
+- **A volume** is a mount on a disk. One in memory (`tmpfs`, `ramfs`) is empty after the restart an update takes, so it counts as none.
 - **Which one runs** (`choose` and `pick`): the newer of the image's and the volume's. Setting a newer tag removes the release. A tag
   too old for the release that ran last stops the start and names the version to set. One too old for the data, with no release for it,
   stops it too, and can only say to set the version that used it or a newer one.
@@ -1333,11 +1335,15 @@ starts it from there, on the image's Node.
   in the service. A start that can't be counted, on a full disk say, isn't made: the way back comes at once, as it needs no room.
 - **`current` says which way it goes.** It points at the new version for as long as that may run. An update on trial whose `current`
   points elsewhere only goes back (`settle`), as some of the data may be the old version's already.
+- **Between tries nothing reads the data.** With a bucket an ordinary start reads the list of boards to bring back what the volume
+  hasn't got. One on trial doesn't: a list that the last try spoiled would end the start before it is counted, for ever.
+- **A runner inside it** (`brandEnv("LOCAL_RUNNER")=on`) is held and waited for as in the service, and isn't in the copy: it opens its folder
+  only once the trial has ended well, so there is nothing of it to put back.
 - **The way back and the bucket.** The copy goes in before Litestream starts, and what Litestream kept beside each database goes, so it
   sends a new whole copy. A restore from the bucket then has the old version's data.
 - **What a release needs.** `IMAGE_LEVEL` (`updates/imageLevel.ts`) is a number the image and each release carry. Raise it in the change that
   makes the server need something new of the image: a newer Node or Litestream, a variable the entry point sets, another place
-  for a database. A release above the image's number isn't switched to: the page says **needs a new image** and shows the steps.
+  for a database, or a list of boards that `boardsOnDisk` of the images before can't read. A release above the image's number isn't switched to: the page says **needs a new image** and shows the steps.
 - **Root.** The entry point starts as root and runs or loads nothing from the volume until it is `node`.
 - **By hand in the container**, `sign-in` runs the server that is on the volume when that is the newer one, and refuses during an update.
 

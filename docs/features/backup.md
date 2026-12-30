@@ -466,7 +466,7 @@ archived its copies. That is gone: a machine has no board of its own
 When Cortex [updates itself](cortex.md#cortex-updating-itself) it first copies every database: `server.sqlite`, each board,
 archived ones too, and this computer's runner's. It puts them back by itself when the new version doesn't start.
 
-In [the image](cortex.md#an-update-of-the-image) there is no runner, and the copy is `update-copy/` on the volume. A bucket, when there is one,
+In [the image](cortex.md#an-update-of-the-image) the copy is `update-copy/` on the volume, without a runner's databases. A bucket, when there is one,
 has the old version's data again after a way back.
 
 It isn't a backup. It is on the same disk, holds no pasted images, and the next update replaces it. It is there for one more
@@ -483,12 +483,13 @@ In the image, with Docker Compose, in the folder with `compose.yaml`:
 
    ```sh
    docker compose run --rm --entrypoint node cortex -e '
-     const { existsSync, readFileSync, renameSync, rmSync } = require("node:fs");
+     const { existsSync, mkdirSync, readFileSync, renameSync, rmSync } = require("node:fs");
      const { basename, dirname, join } = require("node:path");
      const remove = (path) => rmSync(path, { recursive: true, force: true });
      for (const { path, wal } of JSON.parse(readFileSync("/data/update-copy/copy.json", "utf8")).databases) {
        const [copy, live] = [join("/data/update-copy", path), join("/data", path)];
        if (!existsSync(copy)) continue;
+       mkdirSync(dirname(live), { recursive: true });
        remove(live + "-shm");
        remove(join(dirname(live), "." + basename(live) + "-litestream"));
        if (!wal) remove(live + "-wal");
@@ -499,7 +500,13 @@ In the image, with Docker Compose, in the folder with `compose.yaml`:
      remove("/data/install/current");'
    ```
 
+   A board you deleted since the update comes back too.
+
 4. Set the image's tag to the old version, then `docker compose up -d`. With a bucket, Litestream sends it a whole new copy.
+
+With [this computer's runner](cortex.md#this-computers-runner) switched on in the image, its folder isn't in the copy. If you put
+that folder on a volume (`brandEnv("RUNNER_HOME")`), move it away before step 4: an old version doesn't open what a newer one has
+changed, and the runner joins again with an empty folder. Choose its projects' folders again then.
 
 On Railway, go back to [a day's backup](../guide/hosting.md#going-back-to-an-earlier-time) from before the update, with the old version's tag.
 

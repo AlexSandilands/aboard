@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Has the cloud server's image update itself (docs/decisions/0060-the-image-starts-a-release-from-its-volume.md), to releases
 # made from this checkout: one that works, one that doesn't start and comes back with its data, one that needs a newer image, a
-# newer and an older image tag afterwards, a runner that follows, a stop at each stage, with a bucket and without, and a full disk.
+# newer and an older image tag afterwards, a runner that follows, a stop at each stage, with a bucket
+# and without, a full disk, a list of boards the image can't read any more, a runner inside Cortex, and no volume to update on.
 # cortex-image-test.sh runs it at its end. It needs Docker, and takes an image already built:
 #
 #   .github/scripts/cortex-image-update-test.sh <image>
@@ -16,10 +17,11 @@ trap 'cleanup; docker rmi -f "$run-image:old" "$run-image:newest" > /dev/null 2>
 
 id=$(node -p 'require("./package.json").name')
 is=$(node -p 'require("./package.json").version')
-case $(docker image inspect -f '{{.Architecture}}' "$image") in
-  arm64) platform=linux-arm64 ;;
-  *) platform=linux-x64 ;;
-esac
+# The image takes this one's release on every computer (RELEASE_FOR in apps/server/src/updates/image.ts), a runner its own.
+cortex_platform=linux-x64
+platforms=("$cortex_platform")
+[ "$(docker image inspect -f '{{.Architecture}}' "$image")" != arm64 ] || platforms+=(linux-arm64)
+platform=${platforms[-1]}
 
 # --- What it updates from and to ---
 
@@ -32,27 +34,35 @@ version_as() {
 step "Makes releases of this checkout, and images of three versions"
 {
   cat apps/cortex/Dockerfile
-  printf 'FROM build AS releases\nRUN pnpm --filter @repo/server bundle --tarballs %s\n' "$platform"
+  printf 'FROM build AS releases\nRUN pnpm --filter @repo/server bundle --tarballs %s\n' "${platforms[*]}"
   printf 'FROM scratch\nCOPY --from=releases /src/apps/server/release /\n'
 } > "$work/Dockerfile"
 cp apps/cortex/Dockerfile.dockerignore "$work/Dockerfile.dockerignore"
 docker buildx build --quiet -f "$work/Dockerfile" --output "type=local,dest=$work/built" . > /dev/null
 mkdir "$work/releases" "$work/unpacked"
-tar -xzf "$work/built/$id-server-$is-$platform.tar.gz" -C "$work/unpacked"
+for each in "${platforms[@]}"; do tar -xzf "$work/built/$id-server-$is-$each.tar.gz" -C "$work/unpacked"; done
 
 # release <version>: a folder to change it in, and publish <version>, which packs it
 release() {
-  folder=$work/unpacked/$id-server-$1-$platform
-  cp -a "$work/unpacked/$id-server-$is-$platform" "$folder"
+  folder=$work/unpacked/$id-server-$1-$cortex_platform
+  cp -a "$work/unpacked/$id-server-$is-$cortex_platform" "$folder"
   echo "$1" > "$folder/VERSION"
   version_as "$folder/lib" "$1"
   # Each brings the data up to date in a way no version before it knows.
   echo "CREATE TABLE made_by_the_update (v TEXT);" > "$folder/lib/migrations/900_test.sql"
 }
 publish() {
-  tar -czf "$work/releases/$id-server-$1-$platform.tar.gz" -C "$work/unpacked" "$id-server-$1-$platform"
+  local each name
+  for each in "${platforms[@]}"; do
+    name=$id-server-$1-$each
+    if [ "$each" != "$cortex_platform" ]; then
+      cp -a "$work/unpacked/$id-server-$1-$cortex_platform" "$work/unpacked/$name"
+      cp "$work/unpacked/$id-server-$is-$each/lib/node" "$work/unpacked/$name/lib/node"
+    fi
+    tar -czf "$work/releases/$name.tar.gz" -C "$work/unpacked" "$name"
+  done
 }
-old=9.1.0 good=9.2.0 broken=9.3.0 needy=9.4.0 newest=9.5.0
+old=9.1.0 good=9.2.0 broken=9.3.0 relisted=9.3.5 needy=9.4.0 newest=9.5.0
 
 release $good
 # With /data/hold it hangs once it has changed the data, until that is gone.
@@ -74,6 +84,20 @@ release $broken
 echo "UPDATE settings SET value_json = '\"changed on trial\"' WHERE key = 'image-test';" > "$folder/lib/migrations/901_test.sql"
 echo "CREATE TABLE this is not SQL;" > "$folder/lib/migrations/902_test.sql"
 publish $broken
+# Leaves the list of boards as no version before it can read it, and ends.
+release $relisted
+mv "$folder/lib/server.mjs" "$folder/lib/real.mjs"
+cat > "$folder/lib/server.mjs" << 'JS'
+import { DatabaseSync } from "node:sqlite";
+if (process.argv.length === 2) {
+  const db = new DatabaseSync("/data/server.sqlite", { timeout: 5000 });
+  db.exec("ALTER TABLE boards RENAME TO boards_as_the_update_has_them");
+  db.close();
+  process.exit(1);
+}
+await import("./real.mjs");
+JS
+publish $relisted
 release $needy
 echo 999 > "$folder/IMAGE_LEVEL"
 publish $needy
@@ -99,13 +123,15 @@ image=$run-image:old
 
 updates=("${inside[@]}" -v "$run-releases:/releases:ro" -e "${prefix}_RELEASE_URL=file:///releases")
 
-# offer <version>: what GitHub's list of releases would say. The server reads it as it starts.
+# listing <version>: what is kept of GitHub's list of releases when that is the newest
+listing() {
+  node -p 'JSON.stringify({ fetchedAt: new Date().toISOString(), releases: [{ version: process.argv[1], prerelease: false,
+    url: "https://example.com", publishedAt: "2026-01-01T00:00:00Z", complete: true }] })' "$1"
+}
+
+# offer <version>: has the next server on the volume find that one. It reads the list once.
 offer() {
-  docker run --rm -v "$volume:/data" --entrypoint node "$image" -e '
-    const [version] = process.argv.slice(1);
-    const release = { version, prerelease: false, url: "https://example.com", publishedAt: "2026-01-01T00:00:00Z", complete: true };
-    require("node:fs").writeFileSync("/data/cortex-releases.json",
-      JSON.stringify({ fetchedAt: new Date().toISOString(), releases: [release] }));' "$1"
+  docker run --rm -v "$volume:/data" --entrypoint sh "$image" -c 'printf %s "$1" > /data/cortex-releases.json' sh "$(listing "$1")"
 }
 
 # runs <version>: waits until that version answers
@@ -141,8 +167,10 @@ outcome() {
   fail "the update should have ended with $missing, not $found"
 }
 
+# on_volume <script>: with "${beside[@]}" mounted too
+beside=()
 on_volume() {
-  docker run --rm -v "$volume:/data" --entrypoint sh "$image" -c "$1"
+  docker run --rm -v "$volume:/data" "${beside[@]}" --entrypoint sh "$image" -c "$1"
 }
 
 stage() {
@@ -151,6 +179,23 @@ stage() {
 
 migrated() {
   grep -q made_by_the_update <<< "$(sql "SELECT name FROM sqlite_master WHERE name = 'made_by_the_update'" "$@")"
+}
+
+# machine: how the one machine is connected, and its version
+machine() {
+  api GET /api/fleet | node -p 'const [m] = JSON.parse(require("node:fs").readFileSync(0, "utf8")).machines; m ? [m.connection, m.version].join(" ") : "none"'
+}
+
+# followed <version> <container>: waits until the machine, whose runner is in that container, is connected on it
+followed() {
+  local found=
+  for _ in $(seq 120); do
+    found=$(machine)
+    [ "$found" = "connected $1" ] && return
+    sleep 0.5
+  done
+  docker logs "$2" 2>&1 | tail -20 >&2
+  fail "the runner should be connected on $1, and is: $found"
 }
 
 # ended: waits for the container to end by itself
@@ -187,20 +232,7 @@ on_a_volume() {
       rm current/lib/migrations/900_test.sql
       current/bin/$id-server connect http://127.0.0.1:4319 $code
       while :; do current/bin/$id-server --runner; sleep 1; done" > /dev/null
-  machine() {
-    api GET /api/fleet | node -p 'const [m] = JSON.parse(require("node:fs").readFileSync(0, "utf8")).machines; m ? [m.connection, m.version].join(" ") : "none"'
-  }
-  followed() {
-    local found=
-    for _ in $(seq 120); do
-      found=$(machine)
-      [ "$found" = "connected $1" ] && return
-      sleep 0.5
-    done
-    docker logs "$runner" 2>&1 | tail -20 >&2
-    fail "the runner should be connected on $1, and is: $found"
-  }
-  followed $old
+  followed $old "$runner"
 
   update_to $good
   runs $good
@@ -213,7 +245,7 @@ on_a_volume() {
   [ "$(docker exec "$server" sh -c 'stat -c %U /proc/1')" = node ] || fail "it runs as root"
   # The runner has the container's network, which is a new one since.
   docker restart -t 2 "$runner" > /dev/null
-  followed $good
+  followed $good "$runner"
   docker rm -f "$runner" > /dev/null
   echo "updated, and the runner followed"
 
@@ -389,19 +421,21 @@ stopped_halfway() {
   echo "stopped on trial, and done at the next start"
 }
 
-# The new version filled the volume, so its next start can't be counted.
+# The disk is full after the new version's first start, so its next one can't be counted. Only what is written down of the update
+# is on that disk, as Cortex takes no update with its data in memory, and a small disk of another kind needs root.
 full_disk() {
   server=$run-full
   local since
-  docker volume create --opt type=tmpfs --opt device=tmpfs --opt o=size=400m "$run-fulldata" > /dev/null
+  docker volume create --opt type=tmpfs --opt device=tmpfs --opt o=size=64k "$run-fullupdate" > /dev/null
+  beside=(-v "$run-fullupdate:/data/install/update")
   # What is on it is there for as long as a container has it.
-  docker run -d --name "$run-keeper" -v "$run-fulldata:/data" --entrypoint sleep "$image" 600 > /dev/null
-  asked_on fulldata
+  docker run -d --name "$run-keeper" "${beside[@]}" --entrypoint sleep "$image" 600 > /dev/null
+  asked_on fulldata "${beside[@]}"
   since=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
   docker start "$server" > /dev/null
   holding "$since"
   docker kill "$server" > /dev/null
-  if docker exec "$run-keeper" sh -c 'cat /dev/zero > /data/filler' 2> /dev/null; then fail "the volume isn't full"; fi
+  if docker exec "$run-keeper" sh -c 'cat /dev/zero > /data/install/update/filler' 2> /dev/null; then fail "the disk isn't full"; fi
   docker start "$server" > /dev/null
   runs $old
   logged "its start couldn't be written down"
@@ -409,24 +443,74 @@ full_disk() {
   echo "on a full disk: the old version, with its data"
 }
 
+# A new version's try left a list of boards the image can't read, which it does at each start with a bucket.
+list_changed() {
+  server=$run-list
+  local copied=("${updates[@]}" "${bucket[@]}" -e "${prefix}_BUCKET_PATH=relisted") other
+  new_volume listdata
+  offer $relisted
+  start "${copied[@]}" --restart always
+  runs $old
+  other=$(api POST /api/boards '{"name":"Work","color":200}' | field id)
+  write "work before the update" "$other"
+  update_to $relisted
+  outcome '"result":"failed"' '"cameBack":true' "$relisted ended 3 times while it was starting"
+  runs $old
+  holds "work before the update" "$other"
+  echo "a try that spoiled the list of boards: the old version, with its data"
+}
+
+# A runner inside Cortex, whose folder is no part of the copy: it opens it only once the new version is there to stay.
+own_runner() {
+  server=$run-own
+  new_volume owndata
+  offer $broken
+  local own=("${updates[@]}" -e "${prefix}_LOCAL_RUNNER=on" -e "${prefix}_RUNNER_HOME=/data/runner" --restart unless-stopped)
+  start "${own[@]}"
+  runs $old
+  followed $old "$server"
+  update_to $broken
+  outcome '"result":"failed"' '"cameBack":true'
+  runs $old
+  followed $old "$server"
+  offer $good
+  docker restart "$server" > /dev/null
+  runs $old
+  followed $old "$server"
+  update_to $good
+  outcome '"result":"done"'
+  runs $good
+  followed $good "$server"
+  echo "with a runner inside it, updated and came back, and the runner with it"
+}
+
+# without_a_volume <name> [docker arguments...]
 without_a_volume() {
-  server=$run-none
-  docker run -d --name "$server" --network "$run" "${settings[@]}" "${updates[@]}" "$image" > /dev/null
+  server=$run-$1
+  shift
+  docker run -d --name "$server" --network "$run" "${settings[@]}" "${updates[@]}" "$@" --entrypoint sh "$image" \
+    -c 'printf %s "$1" > /data/cortex-releases.json; exec node /app/entrypoint.mjs' sh "$(listing $good)" > /dev/null
   runs $old
   local state
   state=$(update_state)
   grep -qF '"updatesItself":false' <<< "$state" || fail "it can't update itself without a volume: $state"
   grep -qF '"volume":false' <<< "$state" || fail "it should say there is no volume: $state"
+  logged "isn't on a volume that outlasts this container"
+  grep -qF "\"version\":\"$good\"" <<< "$state" || fail "the page should still say that $good is out: $state"
+  state=$(update_to $good 2>&1) && fail "it took an update without a volume"
+  grep -qF "can't update itself" <<< "$state" || fail "the refusal should say why: $state"
   echo "no update is offered without a volume"
 }
 
-step "Updates itself, side by side: with a volume, with a bucket, stopped halfway with and without one, on a full disk, and without a volume"
-parts=("on_a_volume" "with_a_bucket" "stopped_halfway halfway" "stopped_halfway halfbucket bucketed" "full_disk" "without_a_volume")
+step "Updates itself, side by side: with a volume, with a bucket, stopped halfway with and without one, on a full disk, with a spoiled list of boards, with a runner inside, and without a volume"
+parts=("on_a_volume" "with_a_bucket" "stopped_halfway halfway" "stopped_halfway halfbucket bucketed" "full_disk" "list_changed" "own_runner" "without_a_volume none"
+  "without_a_volume memory intmpfs")
 pids=()
 for n in "${!parts[@]}"; do
   read -ra part <<< "${parts[$n]}"
   # The bucket's settings are several words each.
   [ "${part[2]:-}" = bucketed ] && part=("${part[@]:0:2}" "${bucket[@]}" -e "${prefix}_BUCKET_PATH=halfway")
+  [ "${part[2]:-}" = intmpfs ] && part=("${part[@]:0:2}" --tmpfs /data)
   (
     trap - EXIT
     "${part[@]}"

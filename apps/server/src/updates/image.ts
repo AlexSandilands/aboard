@@ -25,7 +25,7 @@ export const imageInstallRoot = (dataDir: string): string => join(dataDir, INSTA
 /** What a release takes, unpacked without its Node, and its download: some 75 MB, both there for a moment. */
 const RELEASE_BYTES = 150 * 1024 ** 2;
 
-interface ImageDeps extends Omit<ReleaseInstallDeps, "onImage"> {
+interface ImageDeps extends Omit<ReleaseInstallDeps, "onImage" | "platform" | "arch"> {
   dataDir: string;
   /** What this image offers a release (`IMAGE_LEVEL`). */
   level: number;
@@ -35,11 +35,17 @@ interface ImageDeps extends Omit<ReleaseInstallDeps, "onImage"> {
   freeAt?: (folder: string) => number;
 }
 
+/**
+ * The release the image takes, whatever computer it is on: all of them have the same bundle, and differ in the Node it leaves
+ * out. With one name, a volume that moves to a computer of another kind keeps its release and the way back.
+ */
+const RELEASE_FOR = { platform: "linux", arch: "x64" };
+
 /** The releases on the volume. Pointing at one that isn't there is pointing at the image's own server, which has no folder. */
-function imageInstall({ dataDir, level, ...deps }: ImageDeps): ReleaseInstall | null {
+function imageInstall({ dataDir, level, ...deps }: ImageDeps): ReleaseInstall {
   const root = imageInstallRoot(dataDir);
-  const install = releasesIn(root, { ...deps, onImage: { level } });
-  if (!install) return null;
+  // Never null: there is a release for that platform.
+  const install = releasesIn(root, { ...deps, ...RELEASE_FOR, onImage: { level } })!;
   const releases = join(root, "releases");
   return {
     ...install,
@@ -70,18 +76,14 @@ function currentRelease(root: string): string | null {
   }
 }
 
-function imageSteps(deps: ImageDeps): UpdateSteps | null {
-  const install = imageInstall(deps);
-  return (
-    install &&
-    createUpdateSteps({
-      ...deps,
-      install,
-      homes: () => ({ cortex: deps.dataDir, runner: null }),
-      releaseBytes: RELEASE_BYTES,
-    })
-  );
-}
+const imageSteps = (deps: ImageDeps): UpdateSteps =>
+  createUpdateSteps({
+    ...deps,
+    install: imageInstall(deps),
+    // Without a runner inside this Cortex: that opens its data only once the trial has ended well (server.ts).
+    homes: () => ({ cortex: deps.dataDir, runner: null }),
+    releaseBytes: RELEASE_BYTES,
+  });
 
 /** The running server's side. */
 export interface ImageUpdate extends OwnUpdate {
@@ -91,12 +93,10 @@ export interface ImageUpdate extends OwnUpdate {
   onTrial: () => boolean;
 }
 
-/** Null on a computer there is no release for. */
-export function createImageUpdate(deps: ImageDeps): ImageUpdate | null {
+export function createImageUpdate(deps: ImageDeps): ImageUpdate {
   // The room is asked of it, also before the first download.
   mkdirSync(imageInstallRoot(deps.dataDir), { recursive: true });
   const steps = imageSteps(deps);
-  if (!steps) return null;
   const running = steps.own.install.nameOf(deps.version ?? BRAND.version);
   return {
     ...steps.own,
@@ -136,7 +136,7 @@ export interface ImageLauncher {
    * version before is back then, and `settle` says so.
    */
   countStart: () => boolean;
-  /** Whether the new version hasn't decided yet that it works. */
+  /** Whether the new version hasn't decided yet that it works. No longer once it has, also when it asks for the next update. */
   onTrial: () => boolean;
   /** Why this start of the new version was ended. */
   didntStart: (why: string) => void;
@@ -154,18 +154,6 @@ export function createImageLauncher(deps: ImageDeps): ImageLauncher {
   const version = deps.version ?? BRAND.version;
   const root = imageInstallRoot(dataDir);
   const steps = imageSteps(deps);
-  if (!steps) {
-    const own = (): PickedServer => ({ version, path: null });
-    return {
-      settle: () => Promise.resolve("none"),
-      choose: own,
-      pick: own,
-      countStart: () => true,
-      onTrial: () => false,
-      didntStart: () => {},
-      dataInUse: () => false,
-    };
-  }
   const { files } = steps;
   const { install } = steps.own;
   const folderOf = (release: string) => join(root, "releases", release);
@@ -229,7 +217,7 @@ export function createImageLauncher(deps: ImageDeps): ImageLauncher {
       write();
       return true;
     } catch (error) {
-      steps!.comeBack({ ...mark, why: mark.why ?? `its start couldn't be written down: ${messageOf(error)}` });
+      steps.comeBack({ ...mark, why: mark.why ?? `its start couldn't be written down: ${messageOf(error)}` });
       return false;
     }
   }
@@ -323,7 +311,7 @@ export function createImageLauncher(deps: ImageDeps): ImageLauncher {
       if (!mark) throw new Error("No update is under way");
       return orComeBack(mark, () => files.countStart());
     },
-    onTrial: () => imageUpdateUnderWay(dataDir),
+    onTrial: () => files.onTrial(),
     didntStart: steps.own.didntStart,
     dataInUse: () => dataFolderInUse(dataDir),
   };

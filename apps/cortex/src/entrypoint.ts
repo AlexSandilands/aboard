@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,14 @@ import { createImageLauncher, imageUpdateUnderWay, type PickedServer } from "@re
 import { boardDatabase, BOARDS_FOLDER, SERVER_DB_FILE } from "@repo/server/on-disk";
 import { applySwitch } from "@repo/server/server-move-switch";
 import { runSignInCommand } from "@repo/server/sign-in";
-import { boardsForLitestream, boardsToRestore, replicateConfig, restoreConfig, serverEnv } from "./hosting.ts";
+import {
+  boardsForLitestream,
+  boardsToRestore,
+  inMemory,
+  replicateConfig,
+  restoreConfig,
+  serverEnv,
+} from "./hosting.ts";
 import { createTrials, type TrialCommand } from "./trials.ts";
 
 // What the image runs (Dockerfile, docs/features/cortex.md#the-image): brings back from the bucket the boards the
@@ -56,8 +63,8 @@ function dropRoot(dataDir: string): void {
   process.env.HOME = USER.home;
 }
 
-/** Whether `dir` is on the container's own disk, which goes when the container does. */
-const isEphemeral = (dir: string): boolean => statSync(dir).dev === statSync("/").dev;
+/** Whether `dir` is on the container's own disk, which goes when the container does, or in memory, which goes as it stops. */
+const isEphemeral = (dir: string): boolean => statSync(dir).dev === statSync("/").dev || inMemory(statfsSync(dir).type);
 
 /** Becomes `file`, which then gets the host's signals itself and whose exit is the container's. */
 function become(file: string, args: string[], env: NodeJS.ProcessEnv): never {
@@ -120,12 +127,16 @@ function commandFor(server: PickedServer, bucket: BucketConfig | null, env: Node
 }
 
 /** Everything the server finds on the volume as it starts, but for an update of itself. */
-function prepareData(bucket: BucketConfig | null, dataDir: string, env: NodeJS.ProcessEnv): void {
+function prepareData(bucket: BucketConfig | null, dataDir: string, env: NodeJS.ProcessEnv, onTrial: boolean): void {
   if (!bucket) return;
-  // A server move's copy goes in before Litestream opens the databases it replaces (ADR 0043): the server stopped for it.
-  const switched = applySwitch(dataDir);
-  if (switched) say(`switched to the copy of the server move ${switched}`);
-  restoreAll(bucket, dataDir, env);
+  // A version on trial has all of it: the one before ran on it. And what its last try left of the list of boards may not
+  // read here, which would end every start before it is counted, so the way back would never come.
+  if (!onTrial) {
+    // A server move's copy goes in before Litestream opens the databases it replaces (ADR 0043): the server stopped for it.
+    const switched = applySwitch(dataDir);
+    if (switched) say(`switched to the copy of the server move ${switched}`);
+    restoreAll(bucket, dataDir, env);
+  }
   // Litestream watches it from the start, so it has to be there.
   mkdirSync(join(dataDir, BOARDS_FOLDER), { recursive: true });
   configure(replicateConfig(bucket, dataDir));
@@ -172,7 +183,7 @@ async function start(command: string | undefined, args: string[], given: NodeJS.
   }
   if (command === "sign-in") {
     // As the server's user, after dropRoot: a database file root wrote beside it would be one the server can't open.
-    if (launcher.onTrial()) fail("an update is under way. Run this again once it is done");
+    if (imageUpdateUnderWay(dataDir)) fail("an update is under way. Run this again once it is done");
     // The one that runs on this data: an older one could damage it.
     const { path } = orFail(launcher.choose);
     if (path) become(process.execPath, [path, "sign-in", ...args], { ...env, [brandEnv("COMMAND")]: PROGRAM });
@@ -185,7 +196,7 @@ async function start(command: string | undefined, args: string[], given: NodeJS.
 
   if (ephemeral) {
     console.warn(
-      `[${BRAND.id}] WARNING: no volume is mounted at ${dataDir}, so the board is lost with this container. Mount one there.`,
+      `[${BRAND.id}] WARNING: ${dataDir} isn't on a volume that outlasts this container, so the board is lost with it. Mount one there.`,
     );
   }
   if (!bucket) {
@@ -202,7 +213,7 @@ async function start(command: string | undefined, args: string[], given: NodeJS.
     const update = await launcher.settle().catch((error: Error) => {
       fail(`couldn't go on with the update yet, so the server wasn't started: ${error.message}`);
     });
-    prepareData(bucket, dataDir, env);
+    prepareData(bucket, dataDir, env, update === "try");
     const server = orFail(launcher.pick);
     if (server.path) say(`starting ${server.version} from the volume, the image is ${BRAND.version}`);
     const run = commandFor(server, bucket, env);

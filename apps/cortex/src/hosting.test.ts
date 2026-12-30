@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   boardsForLitestream,
   boardsToRestore,
+  inMemory,
   replicateConfig,
   restoreConfig,
   serverEnv,
@@ -120,6 +121,15 @@ describe("Litestream's config", () => {
     const text = replicateConfig(bucket({ BUCKET_SECRET_ACCESS_KEY: "se$cret" }), "/data");
     expect(text).not.toContain("$");
     expect(text).toContain(String.raw`se\x24cret`);
+  });
+});
+
+describe("inMemory", () => {
+  it("tells a mount that is gone with the container from a volume on a disk", () => {
+    // tmpfs, and ramfs, whose number has the sign bit of 32 set.
+    expect([0x01021994, 0x858458f6, 0x858458f6 | 0].map(inMemory)).toEqual([true, true, true]);
+    // ext4, xfs, btrfs, overlayfs, NFS.
+    expect([0xef53, 0x58465342, 0x9123683e, 0x794c7630, 0x6969].some(inMemory)).toBe(false);
   });
 });
 

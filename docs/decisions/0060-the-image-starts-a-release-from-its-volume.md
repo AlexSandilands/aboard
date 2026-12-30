@@ -43,6 +43,9 @@ Cortex downloads, checks and waits as in 0057. The rest is the entry point's, as
 4. When it hasn't after three starts, or a start can't be counted because the disk is full, the entry point puts the copy back and
    starts the version before.
 
+A runner inside this Cortex isn't in the copy, as it is in the service's. It opens its databases only after step 3, and its folder needn't be
+on the volume, so a copy that went with a container would keep the boards from coming back.
+
 All of that is before Litestream opens a database. A database that was put back loses what Litestream kept beside it, so that it
 sends the bucket a whole new copy. The bucket then ends with the old version's data, and what the new one made of it in between
 stays in its history.
@@ -61,7 +64,8 @@ hand goes on.
 
 Node, Litestream and the entry point are always the image's. `IMAGE_LEVEL` (`updates/imageLevel.ts`) counts what they offer. The
 image knows its own, and each release has the one it was built with in a file. It goes up with a release that needs something
-the images before it don't have: a newer Node, another place for a database that Litestream is told of, a variable the entry point sets.
+the images before it don't have: a newer Node, another place for a database that Litestream is told of, a list of boards the entry
+point can't read any more, a variable it sets.
 
 A release with a higher number than the image's, or none, isn't switched to. The page says that this version needs a new image, and
 shows the steps. That is known only once the release is downloaded, as nothing else of a release says it.
@@ -79,7 +83,7 @@ ends the container for that, the update goes on, or back, as after any other sto
 
 ## What this doesn't cover
 
-- **A container without a volume.** The release would go with it, and so does the data. The page shows the steps, and why.
+- **A container without a volume, or with one in memory.** The release would go with it, and so does the data. The page shows the steps, and why.
 - **Automatic updates.** Only the button updates.
 - **The first image with this.** It has to be set by hand once.
 - **New versions of Node, Litestream and Alpine.** They come with a new image only, so setting a newer tag now and then is still
@@ -102,6 +106,7 @@ ends the container for that, the update goes on, or back, as after any other sto
 | Call an address the owner fills in (a deploy hook, Watchtower) | Railway has none that changes a tag, and Cortex couldn't say how it went or bring the old version back |
 | A tarball made for the image | One more file in each release, for what the existing one has already |
 | The release's own Node | It is built for glibc, and the image is Alpine |
+| The release for the computer's own kind | Without its Node they are all the same. By its name, a volume moved from x64 to arm64 would hold a release the image takes for none, and could lose |
 | Copy the data in the server, as it stops | Litestream still has the databases open, and a host that gives 30 seconds to stop would cut it short |
 | Always stay above the server | Some 40 MB for a process that does nothing outside an update |
 | Leave each try to the host | Some give up after a few, or wait longer each time, and none ends a version that hangs |

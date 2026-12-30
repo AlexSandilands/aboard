@@ -5,8 +5,8 @@ import { join } from "node:path";
 // (scripts/tarball.ts) reads it too.
 
 /**
- * What the image gives a server: its Node, its Litestream, what the entry point sets and does, and where that looks for the
- * databases. Raise it in the release that first needs something no image before it has; that release is then one its owner
+ * What the image gives a server: its Node, its Litestream, what the entry point sets and does, where that looks for the
+ * databases, and how it reads the list of boards (`boardsOnDisk`). Raise it in the release that first needs something no image before it has; that release is then one its owner
  * sets a new image for, instead of one the button installs.
  */
 export const IMAGE_LEVEL = 1;
