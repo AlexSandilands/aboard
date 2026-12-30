@@ -63,7 +63,7 @@ epics and the [list view](list-view.md) don't use it.
   narrower first, then chips go whole, the last before the filling space first and those at the right edge last. When
   that isn't enough, the project, the machine and the progress go whole too. Locked parts stay, but the importing and
   moved texts shorten to their mark, and a pull request may lose its number and keep its Merge or Fix (whose label then
-  says which PR it is of, when there are several). A new part that never leaves has to be narrow, or be a `text` with a
+  says which PR it is of, when there are several). A session badge that spins stays too (`keptParts`). A new part that never leaves has to be narrow, or be a `text` with a
   mark, so that all of them fit on the narrowest card. It is CSS alone (`lineBoxes`, and `.card-line`, `.card-run`,
   `.card-fold` and `.card-drop` in `index.css`), so no card is measured: a text starts at its narrowest and grows into the
   room there is, and what doesn't fit moves or wraps out of a cut-off box. A line with the pull requests is the exception
@@ -71,11 +71,11 @@ epics and the [list view](list-view.md) don't use it.
 
 What can be taken off is still in the card's [right-click menu](#the-card-menu): the hand-offs, the priority and archiving.
 
-#### The glow of a card an agent works on
+#### A card an agent works on
 
-A card glows while an agent works on its task: a border and a soft light inside its edge in `--primary`, breathing
-(`.agent-glow` in `index.css`), and its screen reader label says "agent working". There is one glow and no second colour,
-since a theme's `--primary` and `--warning` can be nearly the same.
+While an agent works on a task, an arc in `--primary` circles the session's icon on its badge (`IconWithStatus`, `.working-ring` in
+`index.css`), and the card's screen reader label says "agent working". The card itself doesn't change: an outline means only that it is
+selected or picked, so a card that needs the user has its warning icon and no outline either.
 
 - **What counts** (`isAgentWorking` in `agentWorking.logic.ts`, `useAgentWorking`): a T3 thread that is `working`, or `waiting` for its own
   subagents; a CLI session that is `busy`; a Sail run that has started. All of the task's links count, not only the one the card shows.
@@ -85,11 +85,12 @@ since a theme's `--primary` and `--warning` can be nearly the same.
   Each asking thread takes one session at most, one T3 Code runs (`inApp`) on the same machine with the same CLI
   (`hasSessionBeside`); any session left over counts.
 - A task's `hold` names a machine by the board's id, a link (`ref.machine`) by the machine's own `instanceId`. The two differ.
-- **Where:** full cards, the pinned priority lane's one-line cards, and an epic's header, for the epic's own sessions and, while it is folded, for
-  its tasks too (`useEpicWorking`). The [list view](list-view.md) says **Working** by the same test. The panel has only the [status marks](agent-sessions.md#on-the-card-and-in-the-panel).
-- **With "needs you":** the glow takes the place of the attention outline, and the warning icon stays.
-- It is drawn inside the edge, because cards use `content-visibility: auto`, which clips what is outside. Only its opacity
-  moves, and it pauses off screen; under reduced motion it stays, still ([style](../reference/style.md)).
+- **Where there is no icon to circle** a small comet spins (`WorkingMark`): beside the number of a one-line card in the pinned priority lane without Sail's badge (`needsCompactWorkingMark`), and of a
+  full card whose badge doesn't say it, since the user took the badge off, it is of another session, which waits for them, or there is only a Sail run
+  (`needsWorkingMark`); and at the end of an epic's header, for the epic's own sessions and, while it is folded, for
+  its tasks too (`useEpicWorking`). Sail's own [badge](#sail-on-the-board) spins too, but a full line leaves it off, which it never does to a session badge that spins. The [list view](list-view.md) says **Working** by the same test. The panel has only the [status marks](agent-sessions.md#on-the-card-and-in-the-panel).
+- The ring is no taller than the badge, as a card's line clips what is outside. Both marks only turn a layer that is painted once, and
+  pause off screen; under reduced motion they stay, still ([style](../reference/style.md)).
 
 `pnpm sandbox --seed working` has a card in each state, and `/__gallery` shows them with a Sail run.
 

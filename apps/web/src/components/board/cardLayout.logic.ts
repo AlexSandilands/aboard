@@ -317,8 +317,10 @@ const STEPS = 6;
  * Then chips go, a run of them at a time and its last ones first (`.card-run` in index.css): the last run before a
  * filling space, back to the first, and what that space holds at the right edge after all of those. Then texts go in the
  * same order, one that is always on keeps only its mark, and last of all the pull requests keep only Merge and Fix.
+ * A chip in `kept` never goes: it is in no run but its own.
  */
-export function lineBoxes(layout: CardLayout, items: readonly CardItem[]): LineBox[] {
+export function lineBoxes(layout: CardLayout, items: readonly CardItem[], kept: readonly CardPart[] = []): LineBox[] {
+  const isKept = (item: CardItem) => !isSpace(item) && kept.includes(item);
   const boxes: Array<{ kind: LineBox["kind"]; items: CardItem[]; right: boolean }> = [];
   let right = false;
   for (const item of items) {
@@ -326,7 +328,7 @@ export function lineBoxes(layout: CardLayout, items: readonly CardItem[]): LineB
     if (wide) right = true;
     const kind = wide ? "fill" : isSpace(item) ? "chip" : cardPart(item).kind;
     const last = boxes.at(-1);
-    if (kind === "chip" && last?.kind === "chip") last.items.push(item);
+    if (kind === "chip" && last?.kind === "chip" && !isKept(item) && !isKept(last.items[0]!)) last.items.push(item);
     else boxes.push({ kind, items: [item], right });
   }
   const texts = boxes.filter((b) => b.kind === "text");
@@ -334,7 +336,7 @@ export function lineBoxes(layout: CardLayout, items: readonly CardItem[]): LineB
     texts.filter((b) => b.items[0] === "prs"),
     texts.filter((b) => isLocked(b.items[0]!)),
     texts.filter((b) => b.items[0] !== "prs" && !isLocked(b.items[0]!)),
-    boxes.filter((b) => b.kind === "chip"),
+    boxes.filter((b) => b.kind === "chip" && !isKept(b.items[0]!)),
   ].flatMap((group) => [...group.filter((b) => b.right), ...group.filter((b) => !b.right)]);
   return boxes.map((box) => {
     const { kind, items: on } = box;

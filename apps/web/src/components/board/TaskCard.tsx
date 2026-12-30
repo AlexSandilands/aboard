@@ -37,6 +37,8 @@ import { pickOnClick } from "./pickPress";
 import { PICKED_CARD, PICKED_OPEN_CARD, PickMark } from "./PickBox";
 import { CardActivity, CardPrActions, CardPrs, chipClassName, linkHandlers, PrStatusChip } from "./CardLinks";
 import { activityLinks, prsWithAction } from "./cardLinks.logic";
+import { WorkingMark } from "~/components/sessions/SessionParts";
+import { useStatusLook } from "~/components/sessions/useStatusLook";
 import { canStartT3Thread, showHandoffActions } from "~/components/handoff/handoff.logic";
 import { DescriptionExcerpt } from "~/components/filter/DescriptionExcerpt";
 import { HandoffMenu } from "~/components/handoff/HandoffActions";
@@ -45,30 +47,18 @@ import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { ReviewBadge } from "~/components/review/ReviewBadge";
 import { useFollowupCodeBranch, usePrefetchTaskDetail, useTaskHasRun } from "~/state/queries";
 import type { DragData } from "./dnd.logic";
+import { keptParts, needsCompactWorkingMark, needsWorkingMark } from "./agentWorking.logic";
 import { useAgentWorking } from "./useAgentWorking";
 import { hasProgressLine, TaskProgressLine } from "./TaskProgress";
 
 export const cardSurfaceClassName = "relative w-full select-none rounded-xl border border-border/60 text-left";
-export const cardAttentionClassName = {
-  error: "ring-1 ring-error/40 light:border-error light:ring-error/45",
-  warning: "ring-1 ring-warning/40 light:border-warning light:ring-warning/45",
-} as const;
 
-/** While an agent works on the task: the glow (index.css), with the card's own border in its colour. */
-export const cardWorkingClassName = "agent-glow border-primary/60";
-
-/**
- * Card surface: settings-group card with sidebar-row selection; attention adds a tinted ring, which the glow of a task
- * an agent is working on takes the place of.
- */
-function taskCardClassName(task: TaskSummary, { selected, working }: { selected: boolean; working: boolean }) {
-  const attention = topAttention(task.attention);
+/** Card surface: settings-group card with sidebar-row selection. Only a selected or picked card has an outline. */
+function taskCardClassName(task: TaskSummary, selected: boolean) {
   return cn(
     cardSurfaceClassName,
     "cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
     selected ? "bg-sidebar-row-selected ring-1 ring-ring/40" : "bg-card-faint-40 hover:bg-accent/40",
-    !selected && !working && attention && cardAttentionClassName[attention.severity],
-    working && cardWorkingClassName,
     task.archivedAt && "dim-60",
   );
 }
@@ -115,9 +105,16 @@ function TaskCardLines({ task, archivable = false, showProject = false }: Omit<T
   const activity = activityLinks(task.links)[0];
   const archived = task.movedTo ? `Moved to ${task.movedTo.machine} #${task.movedTo.number}` : "Archived";
   const button = archivable && !task.archivedAt;
+  const badgeLook = useStatusLook(isOff(layout, "thread") ? null : activity);
+  const workingMark = needsWorkingMark(useAgentWorking([task]), badgeLook);
 
   const parts: CardPartNodes = {
-    number: <MachineNumber task={task} placement={placement} />,
+    number: (
+      <span className="flex items-center gap-1.5">
+        <MachineNumber task={task} placement={placement} />
+        {workingMark ? <WorkingMark /> : null}
+      </span>
+    ),
     ticket: ticketKey && (
       <Badge variant="outline" size="sm">
         {ticketKey}
@@ -179,6 +176,7 @@ function TaskCardLines({ task, archivable = false, showProject = false }: Omit<T
       layout={layout}
       title={task.title}
       parts={parts}
+      kept={keptParts(badgeLook)}
       note={<DescriptionExcerpt taskId={task.id} className="line-clamp-2 [overflow-wrap:anywhere]" />}
     />
   );
@@ -190,9 +188,11 @@ function CompactCardLine({ task, showProject = false }: Omit<TaskCardContentProp
   const attention = topAttention(task.attention);
   const blocked = blockedLabel(task);
   const pr = task.links.find((link) => link.kind === "pr");
+  const workingMark = needsCompactWorkingMark(useAgentWorking([task]), useTaskHasRun(task.id));
   return (
     <div className="flex h-7 min-w-0 items-center gap-1.5 px-2 text-xs">
       <MachineNumber task={task} placement={placement} />
+      {workingMark ? <WorkingMark /> : null}
       {project ? (
         <span title={project.title} className="flex shrink-0 items-center">
           <ProjectFavicon title={project.title} icon={project.icon} className="size-3.5" />
@@ -451,7 +451,7 @@ export const SortableTaskCard = memo(function SortableTaskCard({
         data-pickable
         data-project-id={task.projectId}
         className={cn(
-          taskCardClassName(task, { selected, working }),
+          taskCardClassName(task, selected),
           "group/card",
           // !important beats dnd-kit's inline transition, which slides cards aside while sorting.
           compact ? "[contain-intrinsic-size:auto_28px]" : "[contain-intrinsic-size:auto_84px]",
@@ -495,14 +495,13 @@ export function TaskCardOverlay({
   /** The card was lifted from the stuck priority lane, where it is one line. */
   compact?: boolean;
 }) {
-  const working = useAgentWorking([task]);
   // dnd-kit measures the overlay's first child to aim the drop, so the lift scale sits one level
   // deeper where it can't skew the landing spot.
   return (
     <div data-card-overlay>
       <div
         className={cn(
-          taskCardClassName(task, { selected: false, working }),
+          taskCardClassName(task, false),
           "scale-[1.03] cursor-grabbing bg-card shadow-xl transition-[scale,box-shadow] duration-200 ease-out motion-safe:animate-card-lift motion-reduce:transition-none",
           "in-[.is-dropping]:scale-100 in-[.is-dropping]:shadow-sm",
         )}

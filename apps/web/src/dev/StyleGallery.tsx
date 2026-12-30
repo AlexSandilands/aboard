@@ -17,7 +17,7 @@ import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { DEFAULT_CARD_LAYOUT } from "~/components/board/cardLayout.logic";
 import { EPIC_FRAME_CLASS, EPIC_HEADER_CLASS } from "~/components/board/epicStyle.logic";
 import { ExampleCard, type ExampleTask } from "~/components/settings/card/exampleCard";
-import { HarnessIcon, T3Icon } from "~/components/sessions/SessionParts";
+import { HarnessIcon, T3Icon, WorkingMark } from "~/components/sessions/SessionParts";
 import { STATUS_LOOK } from "~/components/sessions/statusLook.logic";
 import { MachinePicker } from "~/components/machines/MachinePicker";
 import { AppRouteModal, AppRouteModalClose } from "~/components/layout/AppRouteModal";
@@ -493,12 +493,12 @@ export function StyleGallery() {
             <div className={EPIC_FRAME_CLASS}>
               <div
                 className={cn(
-                  "flex h-8 items-center rounded-b-xl px-2 text-sm font-medium",
+                  "flex h-8 items-center justify-between rounded-b-xl px-2 text-sm font-medium",
                   EPIC_HEADER_CLASS,
-                  "agent-glow",
                 )}
               >
                 One-page checkout
+                <WorkingMark />
               </div>
             </div>
           </div>

@@ -7,7 +7,14 @@ import type {
   TaskSummary,
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { isAgentWorking, type OfflineMachine } from "./agentWorking.logic";
+import { STATUS_LOOK } from "~/components/sessions/statusLook.logic";
+import {
+  keptParts,
+  needsCompactWorkingMark,
+  isAgentWorking,
+  needsWorkingMark,
+  type OfflineMachine,
+} from "./agentWorking.logic";
 
 const base = { taskId: "t", label: null, syncedAt: null, createdAt: "", url: "" };
 
@@ -133,5 +140,45 @@ describe("isAgentWorking", () => {
     expect(
       working([session("busy", "engine-instance"), thread({ status: "working" }, "bridge-instance")], { offline }),
     ).toBe(true);
+  });
+});
+
+describe("needsWorkingMark", () => {
+  it("leaves it to a badge that spins", () => {
+    expect(needsWorkingMark(true, STATUS_LOOK.working)).toBe(false);
+  });
+
+  it("marks a card with no badge: it was taken off, or there is only a Sail run", () => {
+    expect(needsWorkingMark(true, null)).toBe(true);
+  });
+
+  it("marks a card whose badge is of another session, which waits for the user or is done", () => {
+    expect(needsWorkingMark(true, STATUS_LOOK.needsUser)).toBe(true);
+    expect(needsWorkingMark(true, STATUS_LOOK.done)).toBe(true);
+  });
+
+  it("marks nothing where no agent works", () => {
+    expect(needsWorkingMark(false, null)).toBe(false);
+    expect(needsWorkingMark(false, STATUS_LOOK.quiet)).toBe(false);
+  });
+});
+
+describe("keptParts", () => {
+  it("keeps a session badge that spins on its line, and no other", () => {
+    expect(keptParts(STATUS_LOOK.working)).toEqual(["thread"]);
+    expect(keptParts(STATUS_LOOK.needsUser)).toEqual([]);
+    expect(keptParts(null)).toEqual([]);
+  });
+});
+
+describe("needsCompactWorkingMark", () => {
+  it("marks a working card, unless Sail's badge is there to spin", () => {
+    expect(needsCompactWorkingMark(true, false)).toBe(true);
+    expect(needsCompactWorkingMark(true, true)).toBe(false);
+  });
+
+  it("marks nothing where no agent works", () => {
+    expect(needsCompactWorkingMark(false, false)).toBe(false);
+    expect(needsCompactWorkingMark(false, true)).toBe(false);
   });
 });

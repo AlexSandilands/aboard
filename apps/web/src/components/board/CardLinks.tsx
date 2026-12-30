@@ -22,7 +22,7 @@ import type { KeyboardEvent, ReactNode, SyntheticEvent } from "react";
 import { FixInMenuItems, usePrSlot } from "~/components/handoff/FixPrMenu";
 import { fixChipLabel } from "~/components/handoff/fixPr.logic";
 import { mergeButtonLabel, mergeChipLabel } from "~/components/merge/merge.logic";
-import { HarnessIcon, SessionMenuItems, StatusMark, T3Icon } from "~/components/sessions/SessionParts";
+import { HarnessIcon, IconWithStatus, SessionMenuItems, StatusMark, T3Icon } from "~/components/sessions/SessionParts";
 import { sessionTitle, type SessionLink } from "~/components/sessions/sessions.logic";
 import type { StatusLook } from "~/components/sessions/statusLook.logic";
 import { useSessionActions } from "~/components/sessions/useSessionActions";
@@ -319,8 +319,9 @@ export function ThreadButton({
           />
         }
       >
-        <T3Icon />
-        {status ? <StatusMark look={status} /> : null}
+        <IconWithStatus look={status}>
+          <T3Icon />
+        </IconWithStatus>
       </TooltipTrigger>
       <TooltipPopup>
         <span className="flex flex-col gap-0.5">
@@ -387,8 +388,9 @@ export function SessionChip({
             />
           }
         >
-          <HarnessIcon harness={link.ref.harness} />
-          <StatusMark look={status} />
+          <IconWithStatus look={status}>
+            <HarnessIcon harness={link.ref.harness} />
+          </IconWithStatus>
         </TooltipTrigger>
         <TooltipPopup>
           <span className="flex flex-col gap-0.5">

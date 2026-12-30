@@ -88,8 +88,8 @@ export const prsWithAction = (
     return cardPrAction(slot, showMerge) !== null;
   });
 
-/** Rem taken by a thread's or session's chip, and by the "+N" button, in an epic's header; both have fixed widths. A chip with
- * its spinner fills it. */
+/** Rem taken by a thread's or session's chip, and by the "+N" button, in an epic's header; both have fixed widths. An icon
+ * with its status dot fills it. */
 export const EPIC_CHIP_REM = 2.25;
 /** Rem between them. */
 export const EPIC_CHIP_GAP_REM = 0.25;

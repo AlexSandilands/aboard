@@ -20,12 +20,13 @@ import { automationTone, type CardAutomationState } from "~/components/board/car
 import { type CardLayout, type CardPart, isOff } from "~/components/board/cardLayout.logic";
 import { CardLines, type CardPartNodes } from "~/components/board/CardLines";
 import { CHECKS, chipClassName, PrGroup } from "~/components/board/CardLinks";
-import { cardAttentionClassName, cardSurfaceClassName, cardWorkingClassName } from "~/components/board/TaskCard";
+import { keptParts, needsWorkingMark } from "~/components/board/agentWorking.logic";
+import { cardSurfaceClassName } from "~/components/board/TaskCard";
 import { ProgressLine } from "~/components/board/TaskProgress";
 import { LabelChip } from "~/components/labels/LabelChip";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { machineTone } from "~/components/sessions/machineTone";
-import { HarnessIcon, StatusMark, T3Icon } from "~/components/sessions/SessionParts";
+import { HarnessIcon, IconWithStatus, T3Icon, WorkingMark } from "~/components/sessions/SessionParts";
 import { dueStateClassName } from "~/components/task/dueDate.logic";
 import { Badge } from "~/components/ui/badge";
 import { Spinner } from "~/components/ui/spinner";
@@ -226,8 +227,9 @@ const DRAW: Record<CardPart, (task: ExampleTask) => ReactNode> = {
   thread: ({ thread }) =>
     thread && (
       <span className={chipClassName}>
-        {thread.from === "t3" ? <T3Icon /> : <HarnessIcon harness={thread.from} />}
-        <StatusMark look={{ dotClass: thread.dot }} />
+        <IconWithStatus look={{ dotClass: thread.dot }}>
+          {thread.from === "t3" ? <T3Icon /> : <HarnessIcon harness={thread.from} />}
+        </IconWithStatus>
       </span>
     ),
   automation: ({ automation }) =>
@@ -396,17 +398,19 @@ export function ExampleCard({ task, layout }: { task: ExampleTask; layout: CardL
   for (const [part, draw] of Object.entries(DRAW) as Array<[CardPart, (typeof DRAW)[CardPart]]>)
     parts[part] = draw(task);
   const action = task.pr?.action === "merge" && !showMerge ? undefined : task.pr?.action;
+  const badge = isOff(layout, "thread") || !task.thread ? null : { dotClass: task.thread.dot };
+  if (needsWorkingMark(task.sail === true || task.thread?.dot === null, badge)) {
+    parts.number = (
+      <span className="flex items-center gap-1.5">
+        {parts.number}
+        <WorkingMark />
+      </span>
+    );
+  }
   if (isOff(layout, "prs")) parts.prs = action && <PrAction action={action} />;
-  const working = task.sail || task.thread?.dot === null;
   return (
-    <div
-      className={cn(
-        cardSurfaceClassName,
-        "group/card bg-card-faint-40",
-        working ? cardWorkingClassName : task.attention && cardAttentionClassName[task.attention],
-      )}
-    >
-      <CardLines layout={layout} title={task.title} parts={parts} />
+    <div className={cn(cardSurfaceClassName, "group/card bg-card-faint-40")}>
+      <CardLines layout={layout} title={task.title} parts={parts} kept={keptParts(badge)} />
     </div>
   );
 }

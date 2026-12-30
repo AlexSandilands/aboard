@@ -632,10 +632,10 @@ thread runs underneath is left off, since it would show twice, and so is one who
 Sessions section ([board-layout](board-layout.md#the-sessions-section)); a chip's tooltip shows the name.
 
 Threads and sessions share one set of marks and words, on cards, epic headers and in the panel (`STATUS_LOOK` in
-`sessions/statusLook.logic.ts`, drawn by `StatusMark`): a spinner while one is at work, amber while it waits for the user, and
+`sessions/statusLook.logic.ts`, drawn by `StatusMark`, and on a badge by `IconWithStatus`): while one is at work a spinner, which on a badge is an arc round the icon, amber while it waits for the user, and
 a grey dot with **Open** for a session only known to be running. A thread that holds for its own subagents says "Waiting on its own
-work". When the machine is offline the spinner becomes a grey dot, "Working when last seen" (`useStatusLook`). The card itself
-[glows](board-layout.md#the-glow-of-a-card-an-agent-works-on).
+work". When the machine is offline the spinner becomes a grey dot, "Working when last seen" (`useStatusLook`). What counts as at
+work for the whole card is in [board-layout](board-layout.md#a-card-an-agent-works-on).
 
 An agy session waiting for input or approval flags its card and is listed under Needs attention, like a T3 thread
 that waits (`sessionHealth` maps the two to `waiting`), and the inbox gets a `session_waiting` notification

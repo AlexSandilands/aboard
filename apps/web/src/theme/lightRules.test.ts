@@ -131,6 +131,8 @@ function shortfalls(colors: ThemeColors): string[] {
   }
   for (const surface of [...SURFACES.map((role) => rgb(colors[role])), laneOf(colors), ...picked]) {
     check("grey mark", mixThemeRgbColors(surface, rgb(colors.mutedForeground), MARK_FLOOR), surface, 3);
+    // The arc and the comet of an agent at work (.working-ring and .working-comet in index.css).
+    check("working mark", rgb(colors.messageAction), surface, 3);
   }
   // Filled buttons under the pointer (button.tsx, badge.tsx).
   for (const role of ["messageAction", "error"] as const) {

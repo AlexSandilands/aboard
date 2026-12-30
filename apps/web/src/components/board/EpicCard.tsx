@@ -2,6 +2,7 @@ import { taskLabel, describeEpicRollup, type TaskSummary } from "@repo/contracts
 import { ChevronRightIcon, GroupIcon } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { EpicBranchBadge } from "~/components/task/EpicDelivery";
+import { WorkingMark } from "~/components/sessions/SessionParts";
 import { resolutionLabel } from "~/components/task/resolution.logic";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -81,7 +82,6 @@ export const EpicCard = memo(function EpicCard({
           className={cn(
             "flex cursor-pointer flex-col gap-0.5 py-1 ps-1 pe-2",
             EPIC_HEADER_CLASS,
-            working && "agent-glow",
             !open && "rounded-b-xl",
           )}
           onMouseDown={(event) => {
@@ -139,6 +139,7 @@ export const EpicCard = memo(function EpicCard({
             ) : null}
             <EpicBranchBadge epic={epic} compact />
             <EpicActions epic={epic} />
+            {working ? <WorkingMark /> : null}
           </div>
         </div>
       </CardContextMenu>

@@ -5,13 +5,13 @@ export interface StatusLook {
   label: string;
   /** For the label. */
   colorClass: string;
-  /** The dot's colour, or null for the spinner of one with an agent at work in it (`StatusMark`). */
+  /** The dot's colour, or null for one with an agent at work in it, which spins (`IconWithStatus`, `StatusMark`). */
   dotClass: string | null;
 }
 
 type Look = Omit<StatusLook, "label">;
 
-/** One look per meaning, which threads and sessions share, in the theme's own colours as the card's glow is. */
+/** One look per meaning, which threads and sessions share, in the theme's own colours. */
 export const STATUS_LOOK = {
   working: { colorClass: "text-primary", dotClass: null },
   needsUser: { colorClass: "text-warning-foreground", dotClass: "bg-warning" },

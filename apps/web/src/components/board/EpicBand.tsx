@@ -14,6 +14,7 @@ import { useBoardContext } from "./BoardContext";
 import type { OverCell } from "./dnd.logic";
 import { EpicActions } from "./EpicActions";
 import { AgentWorkingText, useEpicWorking } from "./EpicWorking";
+import { WorkingMark } from "~/components/sessions/SessionParts";
 import { EpicRollupBar } from "./EpicRollupBar";
 import { opensFromHeader, type HeaderClickTarget } from "./epicHeader.logic";
 import {
@@ -136,7 +137,6 @@ export const EpicBand = memo(function EpicBand({
           className={cn(
             "col-span-full flex min-w-0 cursor-pointer ps-1 pe-2",
             EPIC_HEADER_CLASS,
-            working && "agent-glow",
             collapsed && "rounded-b-xl",
             narrow ? "flex-col gap-0.5 py-1" : "h-8 items-center gap-1.5",
           )}
@@ -166,6 +166,7 @@ export const EpicBand = memo(function EpicBand({
                 <EpicBranchBadge epic={epic} compact />
                 <EpicActions epic={epic} />
                 <SailEpicButton epic={epic} />
+                {working ? <WorkingMark /> : null}
               </div>
             </>
           ) : (
@@ -190,6 +191,7 @@ export const EpicBand = memo(function EpicBand({
               <EpicBranchBadge epic={epic} compact={compact} />
               <EpicActions epic={epic} />
               <SailEpicButton epic={epic} />
+              {working ? <WorkingMark /> : null}
             </>
           )}
         </header>
