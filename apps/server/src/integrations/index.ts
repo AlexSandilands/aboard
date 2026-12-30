@@ -1018,7 +1018,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       linker: carriedLinker,
       startCheck: async (runId) => {
         const reply = StartCheckReply.parse(await bridge.request("startCheck", { runId } satisfies StartCheckParams));
-        return reply.refusal === null ? null : { why: reply.refusal, liveAgent: reply.liveAgent === true };
+        return reply.refusal === null ? null : { why: reply.refusal, giveBack: reply.liveAgent === true };
       },
       // A task's work Cortex sent starts only under a grant it asks for over the connection open then (ADR 0048).
       leases: (job, signal) => startLeaseFor(leaseDeps, job, signal),

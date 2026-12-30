@@ -205,6 +205,35 @@ describe("a start on its way to a machine", () => {
       await going;
     }
     expect(agents).toHaveLength(0);
+    // Its entry into Planned is given back: approved again, it starts without leaving Planned.
+    asOwner(() => board.services.approvals.approve(made.id, board.services.tasks.summary(made.id).gate?.version ?? ""));
+    await board.integrations.sailSettled();
+    expect(agents).toHaveLength(1);
+  });
+
+  it("starts as it is now when it changed and was approved again while its start waited", async () => {
+    const { board, agents, sailTask, holdSettings } = await setup();
+    const made = await sailTask();
+    const settings = holdSettings();
+    const going = board.integrations.sailSettled();
+    try {
+      await vi.waitFor(() => expect(settings.state.waiting).toBe(true), SERVER_WAIT);
+      asRequester({ kind: "client", id: "non-owner", name: "agent" }, () =>
+        board.services.tasks.update(made.id, { title: "Build it another way" }, "agent"),
+      );
+      asOwner(() =>
+        board.services.approvals.approve(made.id, board.services.tasks.summary(made.id).gate?.version ?? ""),
+      );
+    } finally {
+      settings.open();
+      await going;
+    }
+    await board.integrations.sailSettled();
+    // The start that set out before the change ended, and a new one carries the task as it was approved.
+    const runs = board.services.sail.runsForTask(made.id, 10);
+    expect(runs.some((run) => run.summary.includes("changed since this start set out"))).toBe(true);
+    expect(agents).toHaveLength(1);
+    expect(agents[0]!.carriedTask?.title).toBe("Build it another way");
   });
 
   it("isn't sent once its owner turned Sail off and stopped the task", async () => {

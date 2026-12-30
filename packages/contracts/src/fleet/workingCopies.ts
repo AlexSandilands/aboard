@@ -359,7 +359,10 @@ export const StartCheckParams = z.object({ runId: z.string() });
 export type StartCheckParams = z.infer<typeof StartCheckParams>;
 export const StartCheckReply = z.object({
   refusal: z.string().nullable(),
-  /** Refused because an agent of the task's may still be at work: Start planned then gives its entry back. */
+  /**
+   * Start planned gives its entry back: the task itself can't be started just now. Named for the first such reason, an
+   * agent at work, and kept so: a machine on an earlier version carries it into its job's error (`MachineJobError`).
+   */
   liveAgent: z.boolean().optional(),
 });
 export type StartCheckReply = z.infer<typeof StartCheckReply>;

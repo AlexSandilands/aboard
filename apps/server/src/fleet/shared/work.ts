@@ -55,7 +55,7 @@ export function jobError(error: unknown): MachineJobError {
   return {
     message: messageOf(error),
     ...(error instanceof Error ? { name: error.name } : {}),
-    ...(error instanceof RunAbandonedError && error.liveAgent ? { liveAgent: true } : {}),
+    ...(error instanceof RunAbandonedError && error.giveBack ? { liveAgent: true } : {}),
   };
 }
 
@@ -66,7 +66,7 @@ export function reviveJobError(error: MachineJobError | undefined): Error {
   }
   // The run was stopped there on purpose (fleet.md#stopping-a-running-task): not a failure.
   if (error?.name === "RunAbandonedError") {
-    return new RunAbandonedError(error.message, { liveAgent: error.liveAgent === true });
+    return new RunAbandonedError(error.message, { giveBack: error.liveAgent === true });
   }
   // Waiting for the machine (another run busy in a project's plain folder): the task waits for a later pass.
   if (error?.name === "MachineWaitError") return new MachineWaitError(error.message);

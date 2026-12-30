@@ -358,7 +358,7 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       if (moved) return { refusal: moved } satisfies StartCheckReply;
       const refused = startRefusalOf(s, runId);
       return (
-        refused ? { refusal: refused.why, ...(refused.liveAgent ? { liveAgent: true } : {}) } : { refusal: null }
+        refused ? { refusal: refused.why, ...(refused.giveBack ? { liveAgent: true } : {}) } : { refusal: null }
       ) satisfies StartCheckReply;
     }
     if (method === "startGrant") {

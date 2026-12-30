@@ -106,11 +106,14 @@ function unattendedNote(task: TaskSummary, skill: ReviewSkillRef, text: string |
   return lines.join("\n");
 }
 
-/** Why a start of a task mustn't launch, and whether that is an agent of the task's that may still be at work. */
+/** Why a start of a task mustn't launch, and whether its entry into Planned is tried again. */
 export interface StartRefusal {
   why: string;
-  /** Start planned gives the entry back for this one only: it is tried again once that agent is done. */
-  liveAgent: boolean;
+  /**
+   * The task itself can't be started just now (`notStartable`, or an agent of its may still be at work): Start planned
+   * gives the entry back, and `check` leaves the task out until that has changed. False for a switch and an ended run.
+   */
+  giveBack: boolean;
 }
 
 /**
@@ -120,7 +123,7 @@ export interface StartRefusal {
  * where the run was recorded (not paused, in Preview or switched off since), as the engine's own check asks.
  */
 export function startRefusalOf(services: Services, runId: string): StartRefusal | null {
-  const no = (why: string): StartRefusal => ({ why, liveAgent: false });
+  const no = (why: string): StartRefusal => ({ why, giveBack: false });
   let run;
   try {
     run = services.sail.run(runId);
@@ -138,9 +141,9 @@ export function startRefusalOf(services: Services, runId: string): StartRefusal 
   const off = switchedOff(services, task);
   if (off) return no(off);
   const reason = notStartable(task);
-  if (reason) return no(reason);
+  if (reason) return { why: reason, giveBack: true };
   const live = liveAgent(services, task.id, run.id);
-  return live ? { why: live, liveAgent: true } : null;
+  return live ? { why: live, giveBack: true } : null;
 }
 
 /** Why Start planned may not start the task now by its switches: Sail paused, in Preview, or the automation off for it. */
@@ -229,7 +232,8 @@ const failed = (reason: string, patch: Partial<ActionResult> = {}): ActionResult
  * The agent moves the task to In Progress itself. A T3 Code that can't be reached is waited for (the runner holds the
  * run for up to ten minutes). A run that fails, or leaves the task in Planned past the grace
  * period, is flagged on the task and notified; it is never retried, because the dedupe key holds the task's
- * `statusChangedAt`: moving it out and back into Planned is the way to try again.
+ * `statusChangedAt`: moving it out and back into Planned is the way to try again. A start that ended because the task
+ * couldn't be started just then (`StartRefusal.giveBack`) gives its key back instead.
  */
 export const startPlanned = defineAutomation({
   key: SAIL_START_PLANNED,
@@ -321,8 +325,8 @@ export const startPlanned = defineAutomation({
   act: async (candidate, { services, runner, run, config, boardUrl }) => {
     const task = services.tasks.summary(candidate.taskId!);
     const reason = notStartable(task);
-    if (reason) return { status: "skipped", summary: `Skipped ${taskLabel(task)}: ${reason}` };
-    // Its key given back: this entry is tried again once that agent is done.
+    // Its key given back, here and below: this entry is tried again once what stopped it has changed.
+    if (reason) return { status: "skipped", release: true, summary: `Skipped ${taskLabel(task)}: ${reason}` };
     const live = liveAgent(services, task.id, run.id);
     if (live) return { status: "skipped", release: true, summary: `Skipped ${taskLabel(task)}: ${live}` };
 
@@ -351,10 +355,7 @@ export const startPlanned = defineAutomation({
         // launch's own setup, on a board that starts its own. A machine asks Cortex there instead (`startCheck`).
         beforeLaunch: async () => {
           const refused = startRefusalOf(services, run.id);
-          if (refused)
-            throw new RunAbandonedError(refused.why, {
-              liveAgent: refused.liveAgent,
-            });
+          if (refused) throw new RunAbandonedError(refused.why, { giveBack: refused.giveBack });
         },
         operation: "taskRun",
         shape: "taskRun",
@@ -371,15 +372,15 @@ export const startPlanned = defineAutomation({
       });
     } catch (error) {
       if (error instanceof RunAbandonedError) {
-        // Given back when it was an agent of the task's at work that stopped it, as the refusal said when it was made
-        // (the machine's, or this side's last check): this entry is tried once that agent is done. Any other reason
-        // (a stop, a move, a switch) ends the entry, whatever the task's links say by the time it is heard of here.
+        // Given back when the task itself couldn't be started, as the refusal said when it was made (the machine's, or
+        // this side's last check): this entry is tried once that has changed. Any other reason (a stop, a move to
+        // another machine, a switch) ends the entry, whatever the task says by the time it is heard of here.
         // A check here that said no ends the start at once, so the last refusal is the one that ended it.
         const refused = lastRefusal.at;
-        const forAgent = error.liveAgent || refused?.liveAgent === true;
+        const giveBack = error.giveBack || refused?.giveBack === true;
         return {
           status: "skipped",
-          ...(forAgent ? { release: true } : {}),
+          ...(giveBack ? { release: true } : {}),
           summary: `Skipped ${taskLabel(task)}: ${error.message}`,
         };
       }

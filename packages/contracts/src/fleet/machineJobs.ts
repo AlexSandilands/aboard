@@ -53,7 +53,10 @@ export const MachineJobError = z.object({
   name: z.string().optional(),
   head: z.string().optional(),
   moved: z.boolean().optional(),
-  /** A `RunAbandonedError` because an agent of the task's may still be at work (sail.md, Start planned tasks). */
+  /**
+   * A `RunAbandonedError` that gives Start planned's entry back (`giveBack`; sail.md, Start planned tasks). Named for
+   * the first reason that did, and kept so: machines on earlier versions carry it back under this name.
+   */
   liveAgent: z.boolean().optional(),
 });
 export type MachineJobError = z.infer<typeof MachineJobError>;

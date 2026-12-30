@@ -2156,7 +2156,8 @@ below) doesn't end it:
     for every Sail run that the automation is still on where it was recorded, not paused or put in Preview;
   - its task was approved when it set out and needs approval now;
   - its task's title, description, plan or project changed since it set out (`approvals.contentNow`), approved again
-    or not: what it carries is the task as it was, which nobody approved;
+    or not: what it carries is the task as it was, which nobody approved. After this and the one above, Start planned
+    starts the task afresh, as it is by then, once it is approved ([Sail](sail.md#automations));
   - the task was stopped since, here or by another process on the same database (`holds.stoppedFence`);
   - for a run sent to the task's holder, the task isn't held there under the same hold any more: taken back, pulled
     back, reassigned or handed over again (`holds.generation` and the fence count, which every hold placed or ended

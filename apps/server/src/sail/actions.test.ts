@@ -2176,7 +2176,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expect(warnings.join("\n")).toContain(`launch ${runCommandId(run.id)}, whose answer was lost`);
         // The run's own summary says so too, where the user sees the stopped run.
         expect(refused.message).toContain(`launch ${runCommandId(run.id)}, whose answer was lost`);
-        expect(refused.liveAgent).toBe(false);
+        expect(refused.giveBack).toBe(false);
       });
 
       it("names the lost launch's command however the run ends after it, not only on a refusal", async () => {

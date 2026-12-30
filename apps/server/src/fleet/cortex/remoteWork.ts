@@ -1134,9 +1134,12 @@ export function createRemoteWork(deps: {
       } catch {
         throw new RunAbandonedError("its task was deleted");
       }
-      if (approved && isUnapproved(current)) throw new RunAbandonedError(`${taskLabel(current)} needs approval again`);
+      // Both give Start planned's entry back: a later pass starts the task as it is then, once it is approved.
+      if (approved && isUnapproved(current)) {
+        throw new RunAbandonedError(`${taskLabel(current)} needs approval again`, { giveBack: true });
+      }
       if (services().approvals.contentNow(taskId) !== content) {
-        throw new RunAbandonedError(`${taskLabel(current)} changed since this start set out`);
+        throw new RunAbandonedError(`${taskLabel(current)} changed since this start set out`, { giveBack: true });
       }
       // Stopped since, by this process or another that shares the database.
       if (fence !== null && services().holds.stoppedFence(taskId) > fence) {

@@ -434,14 +434,15 @@ export class MachineWaitError extends Error {
 /** The runner stopped waiting because the request is no longer wanted (`stillWanted` said no). Not a failure. */
 export class RunAbandonedError extends Error {
   /**
-   * Whether it was abandoned because an agent of the task's may still be at work, as the refusal said when it was made:
-   * Start planned gives that entry back, and only that one (not by reading the rule again later).
+   * Whether Start planned gives the entry back, so a later pass tries it again: the task itself couldn't be started
+   * just then (it needs approval, say, or an agent of its may still be at work), as the refusal said when it was made
+   * and not by reading the rule again later.
    */
-  readonly liveAgent: boolean;
-  constructor(message: string, opts: { liveAgent?: boolean } = {}) {
+  readonly giveBack: boolean;
+  constructor(message: string, opts: { giveBack?: boolean } = {}) {
     super(message);
     this.name = "RunAbandonedError";
-    this.liveAgent = opts.liveAgent === true;
+    this.giveBack = opts.giveBack === true;
   }
 }
 
