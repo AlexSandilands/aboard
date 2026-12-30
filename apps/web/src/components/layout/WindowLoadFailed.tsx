@@ -5,11 +5,13 @@ import { LoadFailed } from "./LoadFailed";
 export function WindowLoadFailed({
   open,
   title,
+  retrying,
   onRetry,
   onClose,
 }: {
   open: boolean;
   title: string;
+  retrying: boolean;
   onRetry: () => void;
   onClose: () => void;
 }) {
@@ -20,7 +22,7 @@ export function WindowLoadFailed({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
-          <LoadFailed title="Couldn't load this window" onRetry={onRetry} />
+          <LoadFailed title="Couldn't load this window" retrying={retrying} onRetry={onRetry} />
         </DialogPanel>
       </DialogPopup>
     </Dialog>
