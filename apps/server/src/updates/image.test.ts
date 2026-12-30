@@ -226,13 +226,25 @@ describe("an update of the image's Cortex", { timeout: 60_000 }, () => {
     expect(v.server(NEW).outcome()).toMatchObject({ result: "done", from: OLD, to: NEW, told: true });
     expect(v.server(NEW).onTrial()).toBe(false);
     expect(await boot(v, true)).toBe(NEW);
-
-    // From a release to the next one: the one before stays, for the way back.
-    v.put("1.2.0");
-    v.server(NEW).ask("1.2.0", BOARDS);
-    expect(await boot(v, false)).toBe(NEW);
-    expect([v.current(), v.releases(), v.data()]).toEqual([nameOf(NEW), [nameOf(NEW)], ["new"]]);
   });
+
+  // Windows can't move a link to a folder over another one, as this switch does. The image is always Linux.
+  it.skipIf(process.platform === "win32")(
+    "goes from a release to the next one, and keeps the one before for the way back",
+    async () => {
+      const v = volume([NEW, "1.2.0"], NEW);
+      v.server(NEW).ask("1.2.0", BOARDS);
+      expect(await v.image(OLD).settle()).toBe("try");
+      expect([v.current(), v.releases()]).toEqual([nameOf("1.2.0"), [nameOf(NEW), nameOf("1.2.0")]]);
+      expect(await boot(v, false)).toBe(NEW);
+      expect([v.current(), v.releases(), v.data()]).toEqual([nameOf(NEW), [nameOf(NEW)], ["old"]]);
+
+      v.put("1.2.0");
+      v.server(NEW).ask("1.2.0", BOARDS);
+      expect(await boot(v, true)).toBe("1.2.0");
+      expect([v.current(), v.data()]).toEqual([nameOf("1.2.0"), ["new"]]);
+    },
+  );
 
   it("brings the image's own version and the data back after three tries, and says why", async () => {
     const v = volume();
@@ -455,15 +467,19 @@ describe("an update of the image's Cortex", { timeout: 60_000 }, () => {
         ["arm64", "x64"],
       ] as const) {
         on(from);
-        const v = volume([NEW, "1.2.0"], NEW);
+        const updated = volume();
+        updated.server(OLD).ask(NEW, BOARDS);
+        expect(await boot(updated, true)).toBe(NEW);
         on(to);
-        expect(v.image(OLD).pick().version).toBe(NEW);
-        v.server(NEW).ask("1.2.0", BOARDS);
+        expect(updated.image(OLD).pick().version).toBe(NEW);
+
+        const v = volume();
+        v.server(OLD).ask(NEW, BOARDS);
         expect(await v.image(OLD).settle()).toBe("try");
         on(from);
-        expect(v.server("1.2.0").onTrial()).toBe(true);
-        expect(await boot(v, false)).toBe(NEW);
-        expect([v.current(), v.data()]).toEqual([nameOf(NEW), ["old"]]);
+        expect(v.server(NEW).onTrial()).toBe(true);
+        expect(await boot(v, false)).toBe(OLD);
+        expect([v.current(), v.data()]).toEqual([null, ["old"]]);
       }
     } finally {
       on(real);
