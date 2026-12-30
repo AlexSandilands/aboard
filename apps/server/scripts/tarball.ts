@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { BRAND, brandEnv } from "../../../packages/contracts/src/brand.ts";
 import { SERVER_NODE_FLAGS } from "../../../packages/contracts/src/fleet/machineService.ts";
 import {
@@ -23,6 +24,8 @@ import {
 } from "../../../packages/contracts/src/fleet/runnerInstall.ts";
 import { IMAGE_LEVEL, IMAGE_LEVEL_FILE } from "../src/updates/imageLevel.ts";
 import { RESTART_EXIT_CODE, TRIAL_FILE, TRIAL_START, TRIAL_STARTS } from "../src/updates/trial.ts";
+
+const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
 /** The licences of the packages in the bundle, which esbuild puts beside it. */
 const LEGAL_FILE = "server.mjs.LEGAL.txt";
@@ -200,6 +203,8 @@ export async function buildServerTarballs(options: {
       cpSync(join(unpacked, nodeDir, "LICENSE"), join(root, "lib", "NODE-LICENSE"));
       chmodSync(join(root, "lib", "node"), 0o755);
       writeFileSync(join(root, "bin", LAUNCHER_NAME), launcherScript(), { mode: 0o755 });
+      // Every download carries the license and the third-party notices, as the desktop app's do.
+      for (const file of ["LICENSE", "NOTICE"]) cpSync(join(REPO_ROOT, file), join(root, file));
       writeFileSync(join(root, "VERSION"), `${version}\n`);
       // For a Cortex the image runs, which starts this release on its own Node (ADR 0060).
       writeFileSync(join(root, IMAGE_LEVEL_FILE), `${IMAGE_LEVEL}\n`);

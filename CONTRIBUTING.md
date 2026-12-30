@@ -75,6 +75,12 @@ Ubuntu and Windows for every PR. Commits and PR titles follow Conventional Commi
 `main` only takes squash-merged PRs whose checks pass; no review is required. The rules and how to change
 them: [docs/features/github-setup.md](docs/features/github-setup.md).
 
+## Contributions and the license
+
+Aboard is under [AGPL-3.0](LICENSE), and the text in `skills/` under [MIT](skills/LICENSE). Before code from anyone else
+is merged, its author has to agree, in the pull request, that it may also be offered under other licenses. That keeps a
+separate paid license possible.
+
 ## Releasing
 
 Publish a release on GitHub with a semver tag (`v1.4.2`) and generated notes; CI builds the installers,

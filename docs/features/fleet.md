@@ -59,6 +59,7 @@ and `darwin-arm64`, with `SHA256SUMS-server.txt`. Each carries its own Node runt
   lib/migrations/
   lib/web/             the built web app, for the service's Cortex
   lib/NODE-LICENSE
+  LICENSE, NOTICE      the project's license and the third-party notices
   VERSION
 ```
 
