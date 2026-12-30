@@ -655,7 +655,12 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(color).toBe(300);
     expect(new Set([fresh.machine.id, spare.id, old.machine.id].map((id) => listOf.color(id))).size).toBe(3);
 
+    const readAt = new Date(Date.now() - 60_000).toISOString();
+    const said = { ok: false as const, readAt, error: "as the old install said" };
+    other.services.fleet.storeReport(old.machine.id, { providers: said });
     main.integrations.fleet.replace(old.machine.id, { id: fresh.machine.id, instanceId }, "user");
+    // What the old install said of its agent CLIs goes with it, on every board.
+    expect(other.services.fleet.report(old.machine.id)).toEqual({});
     // The place keeps the colour it had, on every board.
     expect(machinesOn(main).find((m) => m.id === old.machine.id)?.color).toBe(300);
     expect(machinesOn(other).find((m) => m.id === old.machine.id)?.color).toBe(300);

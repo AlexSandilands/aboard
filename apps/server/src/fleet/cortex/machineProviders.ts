@@ -79,7 +79,7 @@ export function createMachineProviders(deps: {
   const fleet = () => deps.services().fleet;
   /** Reads under way, by machine and what they ask: pages opening together share one. */
   const inFlight = new Map<string, Promise<MachineProviderAnswer>>();
-  /** When each machine was last read because it connected. */
+  /** When each install was last read because it connected (`machine|install`: a replace keeps the machine's id). */
   const readOnConnect = new Map<string, number>();
   /**
    * Machines whose last read failed. They are asked again rather than served from what is kept, so a page refetched
@@ -245,11 +245,7 @@ export function createMachineProviders(deps: {
   };
 
   const machinesFor = (machineId: string | undefined): MachineRecord[] =>
-    machineId
-      ? [fleet().get(machineId)]
-      : fleet()
-          .list()
-          .filter((m) => m.replacedAt === null);
+    machineId ? [fleet().get(machineId)] : fleet().list();
 
   const read: MachineProvidersIntegration["read"] = async ({ machineId, parts, refresh = false }) => {
     const asked = ProviderReportPart.options.filter((p) => parts.includes(p));
@@ -273,9 +269,10 @@ export function createMachineProviders(deps: {
     read,
 
     connected(machineId) {
-      const last = readOnConnect.get(machineId);
+      const install = `${machineId}|${fleet().get(machineId).instanceId}`;
+      const last = readOnConnect.get(install);
       if (last !== undefined && now() - last < ON_CONNECT_EVERY_MS) return;
-      readOnConnect.set(machineId, now());
+      readOnConnect.set(install, now());
       // Not its limits: they start each CLI, so they wait until Stats asks.
       void read({ machineId, parts: PARTS_ON_CONNECT }).catch((error: unknown) => {
         log.warn(`[fleet] couldn't read the agents of a machine that connected: ${messageOf(error)}`);
@@ -338,7 +335,7 @@ export function createMachineProviders(deps: {
     async askSettings({ machineId, ...question }) {
       const connected = fleet()
         .list()
-        .filter((m) => m.replacedAt === null && m.disconnectedAt === null);
+        .filter((m) => m.disconnectedAt === null);
       const machine = machineId
         ? fleet().get(machineId)
         : (connected.find((m) => !fleet().heldForUpdate(m.id)) ?? connected[0]);

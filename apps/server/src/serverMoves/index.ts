@@ -87,9 +87,7 @@ export function createServerMoves(
     ...(deps.fetch ? { fetch: deps.fetch } : {}),
     ownMachine: () => {
       const instanceId = deps.ownRunner();
-      const machine = instanceId
-        ? host.store.machines.all().find((m) => m.instanceId === instanceId && m.replacedAt === null)
-        : undefined;
+      const machine = instanceId ? host.store.machines.byInstance(instanceId) : null;
       return machine ? { id: machine.id, name: machine.name } : null;
     },
     get stopsAfterMove() {
