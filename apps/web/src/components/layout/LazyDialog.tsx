@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import type { Loadable } from "~/lib/loadable.logic";
+import { lazyDialogStart, retryScript, scriptSettled, showsFailure, wantsScript } from "./lazyDialog.logic";
 import { LoadFailed } from "./LoadFailed";
 
 /**
@@ -23,25 +24,25 @@ export function LazyDialog<Script>({
   failedTitle: string;
   children: (script: Script) => ReactNode;
 }) {
-  const [script, setScript] = useState(() => page.script);
-  const [state, setState] = useState<"loading" | "failed" | "retrying">("loading");
-  const settle = useEffectEvent(() => {
-    setScript(() => page.script);
-    setState("failed");
-  });
-  const wanted = open && !script && state !== "failed";
+  const [state, setState] = useState(() => lazyDialogStart(page.script));
+  const settle = useEffectEvent(() => setState(scriptSettled(page.script)));
+  const wanted = wantsScript(state, open);
   useEffect(() => {
     if (wanted) void Promise.resolve(page.load()).then(settle);
   }, [wanted, page]);
-  if (script) return children(script);
+  if (state.script) return children(state.script);
   return (
-    <Dialog open={open && state !== "loading"} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={showsFailure(state, open)} onOpenChange={(next) => !next && onClose()}>
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
-          <LoadFailed title={failedTitle} retrying={state === "retrying"} onRetry={() => setState("retrying")} />
+          <LoadFailed
+            title={failedTitle}
+            retrying={state.status === "retrying"}
+            onRetry={() => setState(retryScript)}
+          />
         </DialogPanel>
       </DialogPopup>
     </Dialog>
