@@ -14,7 +14,7 @@ export function EditorTitle({ children }: { children: ReactNode }) {
 export function EditorPanel({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
-      className={cn("space-y-4 rounded-xl border border-border/60 bg-card/40 p-4 shadow-xs/5", className)}
+      className={cn("space-y-4 rounded-xl border border-border/60 bg-card-faint-40 p-4 shadow-xs/5", className)}
       {...props}
     />
   );

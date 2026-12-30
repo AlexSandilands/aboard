@@ -9,7 +9,7 @@ export function CardGroup({ className, ...props }: ComponentPropsWithoutRef<"div
     <div
       {...props}
       className={cn(
-        "relative overflow-visible rounded-xl border border-border/60 bg-card/40 text-foreground shadow-xs/5 [&>*+*]:border-t [&>*+*]:border-border/50 [&>[data-slot=settings-row]]:rounded-none",
+        "relative overflow-visible rounded-xl border border-border/60 bg-card-faint-40 text-foreground shadow-xs/5 [&>*+*]:border-t [&>*+*]:border-border/50 [&>[data-slot=settings-row]]:rounded-none",
         className,
       )}
     />

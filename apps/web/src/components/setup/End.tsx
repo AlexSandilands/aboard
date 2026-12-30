@@ -60,7 +60,7 @@ export function End() {
           <ul className="space-y-2 text-sm text-muted-foreground">
             {words.next.map((line) => (
               <li key={line} className="flex gap-2.5">
-                <ArrowRightIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground/60" />
+                <ArrowRightIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-faint-60" />
                 <span>{line}</span>
               </li>
             ))}

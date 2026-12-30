@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { themeColorToHex } from "./color";
+import { parseThemeColor, themeColorToHex } from "./color";
 import { getThemeColorsForAppearance } from "./palettes";
 import { THEME_FILE_VERSION } from "./themeFile";
 import {
@@ -464,8 +464,31 @@ describe("VS Code theme import", () => {
     expect(github.appearance).toBe("light");
     expect(getThemeColorsForAppearance(github, "dark")).not.toBeNull();
     expect(asHex(getThemeColorsForAppearance(github, "dark")!.canvas)).toBe("#101014");
-    expect(asHex(github.colors.canvas)).toBe("#fdfdfd");
+    expect(parseThemeColor(github.colors.canvas)!.color.L).toBeCloseTo(0.955, 3);
     expect(getThemeColorsForAppearance(themes[2]!, "light")).toBeNull();
+  });
+
+  it("brings a light theme into line with the board's, keeping its hue, accent and button", () => {
+    const { colors } = parseVsCodeThemeFile({
+      name: "Solarized Light",
+      type: "light",
+      colors: {
+        "editor.background": "#fdf6e3",
+        "sideBar.background": "#eee8d5",
+        "editorWidget.background": "#ffffff",
+        focusBorder: "#268bd2",
+        "button.background": "#859900",
+        "terminal.background": "#fdf6e3",
+      },
+    });
+    const { L, C, h } = parseThemeColor(colors.canvas)!.color;
+    expect(L).toBeCloseTo(0.955, 3);
+    expect(C).toBeGreaterThan(0.02);
+    expect(Math.round(h / 10)).toBe(9);
+    expect(asHex(colors.accent)).toBe("#268bd2");
+    expect(parseThemeColor(colors.messageAction)!.color.h).toBeCloseTo(parseThemeColor("#859900")!.color.h, 0);
+    expect(contrastRatio(colors.surface, colors.canvas)).toBeGreaterThan(1.09);
+    expect(asHex(colors.terminalBackground)).toBe("#fdf6e3");
   });
 
   it("does not guess when a family is ambiguous", () => {
@@ -494,6 +517,23 @@ describe("VS Code theme import", () => {
     expect(spread(theme.colors.surface)).toBeLessThanOrEqual(8);
     expect(spread(theme.colors.text)).toBeLessThanOrEqual(12);
     expect(asHex(theme.colors.accent)).toBe("#69b1ff");
+  });
+
+  it("gives a light theme of greys the neutral hue, not the red that a grey's hue of 0 means", () => {
+    const theme = parseVsCodeThemeFile({
+      name: "Mono",
+      type: "light",
+      colors: {
+        "editor.background": "#ffffff",
+        "editor.foreground": "#333333",
+        "sideBar.background": "#f3f3f3",
+        "button.background": "#666666",
+        focusBorder: "#666666",
+      },
+    });
+    for (const role of ["canvas", "sidebar", "surface", "text"] as const) {
+      expect([role, Math.round(parseThemeColor(theme.colors[role])!.color.h)]).toEqual([role, 264]);
+    }
   });
 
   it("tells same-named variants apart by their file names", () => {

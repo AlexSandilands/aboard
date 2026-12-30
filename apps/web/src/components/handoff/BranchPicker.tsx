@@ -131,7 +131,7 @@ export function BranchPicker({
 
 function GroupLabel({ children, count }: { children: ReactNode; count?: number }) {
   return (
-    <div className="flex justify-between px-2 pt-1.5 pb-1 text-[.6875rem] font-medium tracking-wide text-muted-foreground/70 uppercase">
+    <div className="flex justify-between px-2 pt-1.5 pb-1 text-[.6875rem] font-medium tracking-wide text-faint-70 uppercase">
       <span>{children}</span>
       {count !== undefined ? <span>{count}</span> : null}
     </div>
@@ -158,11 +158,11 @@ function Row({
       onClick={onClick}
       className={cn(
         "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent disabled:cursor-not-allowed disabled:opacity-45 aria-current:bg-accent/60",
-        row.inactive && "opacity-60",
+        row.inactive && "dim-60 light:text-muted-foreground",
       )}
     >
       <span className="truncate">{row.name}</span>
-      {row.badge ? <span className="text-xs text-muted-foreground/70">{row.badge}</span> : <span />}
+      {row.badge ? <span className="text-xs text-faint-70">{row.badge}</span> : <span />}
       {children}
     </button>
   );

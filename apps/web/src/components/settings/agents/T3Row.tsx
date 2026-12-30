@@ -103,7 +103,12 @@ export function T3Row({
       {said ? (
         <p
           role="status"
-          className={cn("mt-2 max-w-xl text-xs break-words", connect.error ? "text-destructive" : "text-warning")}
+          className={cn(
+            "mt-2 max-w-xl text-xs break-words",
+            connect.error
+              ? "text-destructive light:text-destructive-foreground"
+              : "text-warning light:text-warning-foreground",
+          )}
         >
           {asSentence(said)}
         </p>

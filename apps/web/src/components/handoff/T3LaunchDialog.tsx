@@ -163,7 +163,7 @@ function TaskLaunch({
       </DialogHeader>
       <div className="px-6 pb-6">
         {fix.isError ? (
-          <div className="flex flex-col gap-3 rounded-xl border border-border bg-card/40 p-4 text-sm">
+          <div className="flex flex-col gap-3 rounded-xl border border-border bg-card-faint-40 p-4 text-sm">
             <p className="flex items-start gap-2">
               <AlertCircleIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
               <span>{fix.error.message}</span>
@@ -609,7 +609,7 @@ function FixBranchNote({ branch, startsFrom }: { branch: string; startsFrom: str
       <span className="font-medium text-foreground">Works on the PR's branch {branch}</span>
       {onBranch ? " · the worktree starts from it." : null}
       {onBranch ? null : (
-        <span className="block text-warning">
+        <span className="block text-warning light:text-warning-foreground">
           The worktree doesn't start from it: pick origin/{branch} as the branch, or the agent has to fetch it first.
         </span>
       )}
@@ -645,7 +645,11 @@ function SuggestionNote({
       </span>
       {suggestion.reason ? ` · ${suggestion.reason}` : null}
       {status ? (
-        <span className={cn("block", !planning && suggestion.unavailable && "text-warning")}>{status}</span>
+        <span
+          className={cn("block", !planning && suggestion.unavailable && "text-warning light:text-warning-foreground")}
+        >
+          {status}
+        </span>
       ) : null}
     </p>
   );

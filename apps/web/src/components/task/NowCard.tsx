@@ -332,7 +332,7 @@ function DismissedRow({ task }: { task: TaskDetail }) {
                 <p className="text-sm text-muted-foreground wrap-anywhere">
                   <LinkedText>{flag.message}</LinkedText>
                 </p>
-                <p className="text-xs text-muted-foreground/80">
+                <p className="text-xs text-faint-80">
                   {flag.dismissedBy} · {formatRelativeTimeLabel(flag.dismissedAt)}
                 </p>
               </div>

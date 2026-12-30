@@ -1,6 +1,7 @@
 // Adapted from T3 Code (apps/web/src/components/settings/ThemeEditorPanel.tsx, ThemeColorPicker.tsx), MIT — see
 // NOTICE. The theme editor's colour families and the pure parts of seeding, merging and saving a draft.
-import { getStandardThemeColors, isThemeColor } from "~/theme/color";
+import { getStandardThemeColors } from "~/theme/builtInThemes";
+import { isThemeColor } from "~/theme/color";
 import { createVividThemeColors } from "~/theme/derive";
 import {
   getThemeColorsForAppearance,

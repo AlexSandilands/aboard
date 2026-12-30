@@ -231,7 +231,7 @@ function AddStepRow({
       {rows}
       <div className="flex items-center gap-1.5 py-0.5 ps-5 pe-1">
         <span className="flex w-6 shrink-0 justify-center">
-          <PlusIcon className="size-3.5 text-muted-foreground/70" />
+          <PlusIcon className="size-3.5 text-faint-70" />
         </span>
         <Input
           autoFocus

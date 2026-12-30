@@ -62,10 +62,10 @@ export const T3_UNDETECTED: T3IntegrationStatus = {
 
 // PR state colours from T3 (pullRequest/pullRequestIcons.tsx).
 export const PR_STATE: Record<"open" | "draft" | "closed" | "merged", { label: string; tone: string }> = {
-  open: { label: "Open", tone: "text-emerald-600 dark:text-emerald-300/90" },
-  draft: { label: "Draft", tone: "text-zinc-500 dark:text-zinc-400/80" },
-  closed: { label: "Closed", tone: "text-red-600 dark:text-red-300/90" },
-  merged: { label: "Merged", tone: "text-violet-600 dark:text-violet-300/90" },
+  open: { label: "Open", tone: "text-success-foreground dark:text-emerald-300/90" },
+  draft: { label: "Draft", tone: "text-muted-foreground dark:text-zinc-400/80" },
+  closed: { label: "Closed", tone: "text-error-foreground dark:text-red-300/90" },
+  merged: { label: "Merged", tone: "text-important-foreground dark:text-violet-300/90" },
 };
 
 export const LINK_KIND_ICON: Record<TaskLink["kind"], FC<{ className?: string }>> = {

@@ -976,7 +976,7 @@ function AdvancedSection({
       <Collapsible
         open={open}
         onOpenChange={setOpen}
-        className="rounded-xl border border-border/60 bg-card/40 shadow-xs/5"
+        className="rounded-xl border border-border/60 bg-card-faint-40 shadow-xs/5"
       >
         <CollapsibleTrigger className="flex w-full cursor-pointer items-center gap-2 px-3 py-3 text-left outline-none hover:bg-muted/25 focus-visible:ring-2 focus-visible:ring-ring rounded-xl sm:px-4">
           <ChevronRightIcon

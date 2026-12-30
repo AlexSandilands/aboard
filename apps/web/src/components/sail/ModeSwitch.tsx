@@ -35,7 +35,8 @@ export function ModeSwitch({
         const turnsOn = mode.value === "on" || mode.value === "preview";
         return (
           // On is the one state that does something, so it wears the app's blue (as the "Auto-merge on" badge does);
-          // Preview, which only records, the amber of the Preview badge.
+          // Preview, which only records, the amber of the Preview badge. In light the tint lies on the card's colour, as the
+          // switch's own track is too dark under it for the text.
           <Toggle
             key={mode.value}
             value={mode.value}
@@ -43,9 +44,9 @@ export function ModeSwitch({
             title={turnsOn && blocked ? blocked : undefined}
             className={cn(
               mode.value === "on" &&
-                "data-pressed:bg-info/16 data-pressed:text-info-foreground dark:data-pressed:bg-info/24",
+                "data-pressed:bg-info/16 data-pressed:text-info-foreground light:data-pressed:bg-[color-mix(in_srgb,var(--info)_16%,var(--card))] dark:data-pressed:bg-info/24",
               mode.value === "preview" &&
-                "data-pressed:bg-warning/16 data-pressed:text-warning-foreground dark:data-pressed:bg-warning/24",
+                "data-pressed:bg-warning/16 data-pressed:text-warning-foreground light:data-pressed:bg-[color-mix(in_srgb,var(--warning)_16%,var(--card))] dark:data-pressed:bg-warning/24",
             )}
           >
             {mode.label}

@@ -225,7 +225,7 @@ export function RestoreDialog({
                   return (
                     <li key={task.taskId}>
                       <label
-                        className={`flex items-center gap-3 px-3 py-2.5 ${heldBack ? "opacity-70" : "cursor-pointer"}`}
+                        className={`flex items-center gap-3 px-3 py-2.5 ${heldBack ? "dim-70" : "cursor-pointer"}`}
                       >
                         <input
                           type="checkbox"

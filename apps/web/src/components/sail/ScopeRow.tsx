@@ -18,7 +18,7 @@ export function ScopeCard({ children, className }: { children: ReactNode; classN
   return (
     <div
       className={cn(
-        "flex flex-col divide-y divide-border/50 rounded-lg border border-border/60 bg-card/40 px-2.5",
+        "flex flex-col divide-y divide-border/50 rounded-lg border border-border/60 bg-card-faint-40 px-2.5",
         className,
       )}
     >

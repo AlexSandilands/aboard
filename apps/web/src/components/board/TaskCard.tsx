@@ -58,8 +58,8 @@ function taskCardClassName(task: TaskSummary, selected: boolean) {
   return cn(
     cardSurfaceClassName,
     "cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-    selected ? "bg-sidebar-row-selected ring-1 ring-ring/40" : "bg-card/40 hover:bg-accent/40",
-    task.archivedAt && "opacity-60",
+    selected ? "bg-sidebar-row-selected ring-1 ring-ring/40" : "bg-card-faint-40 hover:bg-accent/40",
+    task.archivedAt && "dim-60",
   );
 }
 

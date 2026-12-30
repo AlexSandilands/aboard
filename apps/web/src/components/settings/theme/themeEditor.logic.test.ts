@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { getStandardThemeColors } from "~/theme/color";
-import { BUILT_IN_THEMES, getThemeModes, THEME_COLOR_ROLES } from "~/theme/palettes";
+import { getStandardThemeColors } from "~/theme/builtInThemes";
+import { BUILT_IN_THEMES } from "~/theme/builtInThemes";
+import { getThemeModes, THEME_COLOR_ROLES } from "~/theme/palettes";
 import { parseThemeFile } from "~/theme/themeFile";
 import { collectionVariantLabels, groupCustomThemes } from "./themeCards.logic";
 import {

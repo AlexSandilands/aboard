@@ -69,7 +69,7 @@ export const EpicCard = memo(function EpicCard({
         EPIC_FRAME_CLASS,
         EPIC_ACCENT_BAR && EPIC_ACCENT_CLASS,
         selected && "border-primary/50 ring-1 ring-primary/30",
-        epic.archivedAt && "opacity-60",
+        epic.archivedAt && "dim-60",
       )}
     >
       <CardContextMenu task={epic}>
@@ -154,7 +154,7 @@ export const EpicCard = memo(function EpicCard({
                 className={cn(
                   "flex w-full min-w-0 items-baseline gap-1.5 rounded-md px-2 py-1 text-start text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   task.id === selectedTaskId ? "bg-sidebar-row-selected" : "hover:bg-accent/40",
-                  task.archivedAt && "opacity-60",
+                  task.archivedAt && "dim-60",
                 )}
                 aria-current={task.id === selectedTaskId || undefined}
                 onMouseDown={(event) => {

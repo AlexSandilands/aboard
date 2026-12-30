@@ -131,7 +131,7 @@ function StartTasksRow({ waiting, onPick }: { waiting: number; onPick: (() => vo
             Needs approval
           </span>
         </span>
-        <span className="mt-1 block text-sm text-secondary-label/90">{waitingTitle(waiting)}</span>
+        <span className="mt-1 block text-sm text-label-faint-90">{waitingTitle(waiting)}</span>
       </button>
     </li>
   );
@@ -198,15 +198,15 @@ const AttentionRow = memo(function AttentionRow({
             <span
               className={cn(
                 "truncate text-sm group-focus-visible/sidebar-row:text-foreground group-has-focus-visible/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
-                selected ? "text-foreground" : "text-secondary-label/90",
+                selected ? "text-foreground" : "text-label-faint-90",
               )}
             >
-              <span className="font-mono text-muted-foreground/70">{taskLabel(task)}</span> {task.title}
+              <span className="font-mono text-faint-70">{taskLabel(task)}</span> {task.title}
             </span>
           </div>
           {detail !== null ? (
             <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
-              <span className="min-w-0 flex-1 truncate text-muted-foreground/60">{detail}</span>
+              <span className="min-w-0 flex-1 truncate text-faint-60">{detail}</span>
             </div>
           ) : null}
         </div>
@@ -273,14 +273,14 @@ const ThreadAttentionRow = memo(function ThreadAttentionRow({
             <span
               className={cn(
                 "truncate text-sm group-focus-visible/sidebar-row:text-foreground group-has-focus-visible/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
-                selected ? "text-foreground" : "text-secondary-label/90",
+                selected ? "text-foreground" : "text-label-faint-90",
               )}
             >
               {item.title}
             </span>
           </div>
           <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
-            <span className="flex min-w-0 flex-1 gap-1.5 overflow-hidden font-mono text-muted-foreground/70">
+            <span className="flex min-w-0 flex-1 gap-1.5 overflow-hidden font-mono text-faint-70">
               {tasks.map((task) => (
                 <button
                   key={task.id}

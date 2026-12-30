@@ -232,7 +232,7 @@ function Steps({ update, why }: { update: CortexUpdate; why: string | null }) {
   return (
     <div className="mt-3 max-w-2xl space-y-2.5 text-xs leading-normal text-muted-foreground">
       {why ? <p>{why}</p> : null}
-      <ol aria-label="How to update" className="list-decimal space-y-2.5 ps-4 marker:text-muted-foreground/70">
+      <ol aria-label="How to update" className="list-decimal space-y-2.5 ps-4 marker:text-faint-70">
         <li>
           <BackupFirst />
         </li>

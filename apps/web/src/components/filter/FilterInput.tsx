@@ -174,7 +174,7 @@ export function FilterInput({
               : "Type words, or a filter such as label:bug"
         }
         className={cn(
-          "min-w-4 max-w-full flex-auto bg-transparent outline-none field-sizing-content placeholder:text-muted-foreground/80",
+          "min-w-4 max-w-full flex-auto bg-transparent outline-none field-sizing-content placeholder:text-faint-80",
           // 16 px at least: Safari zooms the page into a smaller field.
           large ? "h-8 text-[max(1rem,16px)]" : "h-5.5 text-sm",
         )}

@@ -7,7 +7,7 @@ const TITLEBAR_HEIGHT = 40;
 const TITLEBAR_COLOR = "#01000000";
 const SYMBOL_COLOR = { light: "#1f2937", dark: "#f8fafc" };
 /** The web app's default `--background` per appearance, until the page reports its theme's own. */
-const BACKGROUND_COLOR = { light: "#fcfcfc", dark: "#0a0a0a" };
+const BACKGROUND_COLOR = { light: "#edf0f6", dark: "#0a0a0a" };
 
 type TitleBarOptions = Pick<BrowserWindowConstructorOptions, "titleBarStyle" | "titleBarOverlay" | "backgroundColor">;
 
