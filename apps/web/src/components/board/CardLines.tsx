@@ -41,11 +41,14 @@ export function CardLines({
   layout,
   title,
   parts,
+  kept,
   note,
 }: {
   layout: CardLayout;
   title: string;
   parts: CardPartNodes;
+  /** Chips a full line may not leave off now. They have to be narrow. */
+  kept?: readonly CardPart[];
   /** Under the title, whatever the layout. */
   note?: ReactNode;
 }) {
@@ -55,7 +58,7 @@ export function CardLines({
       <div key={line.key} aria-hidden className="h-2" />
     ) : (
       <div key={line.key} data-area={line.area} className={cn("card-line text-xs", line.area === "top" && "min-h-5")}>
-        {lineBoxes(layout, line.items).map(({ kind, items, grow, shrink }) => {
+        {lineBoxes(layout, line.items, kept).map(({ kind, items, grow, shrink }) => {
           const [first] = items;
           const flex = { flexGrow: grow, flexShrink: shrink };
           if (kind === "fill") return <span key={first} className="ms-[calc(var(--card-gap)*-1)] flex-1" />;

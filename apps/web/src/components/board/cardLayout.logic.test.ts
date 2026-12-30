@@ -255,6 +255,22 @@ describe("lineBoxes", () => {
     );
   });
 
+  it("never leaves off a kept chip, wherever a crowded line has it", () => {
+    const layout = placeItem(standard, "thread", { area: "top", line: 0, before: null });
+    const crowded: CardItem[] = ["number", "ticket", "review", "sail", "due", "space-1", "time", "star", "thread"];
+    expect(goes(layout, ...crowded)).toEqual(["ticket", "time"]);
+    expect(lineBoxes(layout, crowded).at(-1)!.items).toEqual(["time", "star", "thread"]);
+    const boxes = lineBoxes(layout, crowded, ["thread"]);
+    expect(boxes.at(-1)).toEqual({ kind: "chip", items: ["thread"], grow: 0, shrink: 0 });
+    expect(boxes.at(-2)!.items).toEqual(["time", "star"]);
+    // Between other chips, neither side takes it into its run.
+    expect(lineBoxes(layout, ["ticket", "thread", "due"], ["thread"]).map((b) => [b.items[0], b.shrink > 0])).toEqual([
+      ["ticket", true],
+      ["thread", false],
+      ["due", true],
+    ]);
+  });
+
   it("gives the labels their room before the current step beside them, and a filling space what is left", () => {
     const [labels, progress, fill, chips] = lineBoxes(standard, ["labels", "progress", "space-1", "time"]);
     expect(labels!.grow / progress!.grow).toBeGreaterThanOrEqual(1e5);

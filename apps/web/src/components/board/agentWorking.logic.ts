@@ -7,6 +7,8 @@ import {
   type TaskSummary,
   type ThreadLink,
 } from "@repo/contracts";
+import type { StatusLook } from "~/components/sessions/statusLook.logic";
+import type { CardPart } from "./cardLayout.logic";
 
 /**
  * Whether the link is a thread or session with an agent at work in it. A thread that waits holds for its own subagents
@@ -32,7 +34,7 @@ const isAskingThread = (link: TaskLink): link is ThreadLink =>
 export type OfflineMachine = Pick<Machine, "id" | "instanceId">;
 
 /**
- * Whether an agent is working on the task, which makes its card glow: in any of its threads and sessions, not only the
+ * Whether an agent is working on the task, which its card then shows: in any of its threads and sessions, not only the
  * one the card shows, or in a Sail run that has started. What a machine that is offline last said is out of date, so it
  * doesn't count. Nor does the session of a thread that asks the user something: the thread is in the middle of a turn
  * then, so its session still says "busy". Nothing says which session is whose, so each asking thread takes one it may
@@ -52,6 +54,21 @@ export function isAgentWorking(
   const sessions = working.filter((link): link is SessionLink => link.kind === "agent_session");
   return hasSessionBeside(sessions, task.links.filter(isAskingThread));
 }
+
+/**
+ * Whether a card that is worked on needs a mark of its own beside its number, as its session badge doesn't spin: the user
+ * took the badge off, it is of another session, or there is only a Sail run. Sail's badge doesn't count, since a full line
+ * leaves it off. It never does that to a session badge that spins (`keptParts`).
+ */
+export const needsWorkingMark = (working: boolean, badge: Pick<StatusLook, "dotClass"> | null): boolean =>
+  working && badge?.dotClass !== null;
+
+/** The parts a full line may not leave off: a session badge that spins, as it is all that says an agent works there. */
+export const keptParts = (badge: Pick<StatusLook, "dotClass"> | null): CardPart[] =>
+  badge?.dotClass === null ? ["thread"] : [];
+
+/** The same for a one-line card. It has no session badge, but Sail's, which spins, always fits there. */
+export const needsCompactWorkingMark = (working: boolean, sailBadge: boolean): boolean => working && !sailBadge;
 
 /** Whether the thread or session runs on the machine. For an epic's, which no machine holds, that is all there is to go by. */
 export const isLinkOn = (link: TaskLink, machine: Pick<Machine, "instanceId">): boolean =>
