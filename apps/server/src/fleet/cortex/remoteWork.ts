@@ -1119,30 +1119,10 @@ export function createRemoteWork(deps: {
     const content = taskId ? s.approvals.contentNow(taskId) : null;
     const generation = taskId && held ? s.holds.generation(taskId) : null;
     let fence = taskId ? s.holds.fence(taskId) : null;
-    const check = () => {
-      if (request.signal?.aborted) {
-        const reason: unknown = request.signal.reason;
-        throw reason instanceof RunAbandonedError
-          ? reason
-          : new RunAbandonedError(`it was stopped: ${messageOf(reason)}`);
-      }
-      if (request.stillWanted && !request.stillWanted()) throw new RunAbandonedError("it is no longer wanted");
-      if (!taskId) return;
-      let current: ReturnType<Services["tasks"]["summary"]>;
-      try {
-        current = services().tasks.summary(taskId);
-      } catch {
-        throw new RunAbandonedError("its task was deleted");
-      }
-      // Both give Start planned's entry back: a later pass starts the task as it is then, once it is approved.
-      if (approved && isUnapproved(current)) {
-        throw new RunAbandonedError(`${taskLabel(current)} needs approval again`, { giveBack: true });
-      }
-      if (services().approvals.contentNow(taskId) !== content) {
-        throw new RunAbandonedError(`${taskLabel(current)} changed since this start set out`, { giveBack: true });
-      }
+    /** Throws once the task was stopped, or isn't held where it was when this set out. */
+    const stillPlaced = (id: string, current: ReturnType<Services["tasks"]["summary"]>) => {
       // Stopped since, by this process or another that shares the database.
-      if (fence !== null && services().holds.stoppedFence(taskId) > fence) {
+      if (fence !== null && services().holds.stoppedFence(id) > fence) {
         throw new RunAbandonedError(`${taskLabel(current)} was stopped`);
       }
       // A stop must be able to count past this start; at the board's last count it couldn't, so nothing goes.
@@ -1150,13 +1130,38 @@ export function createRemoteWork(deps: {
         throw new RunAbandonedError(`${taskLabel(current)} has no fence counts left; restore it from a backup`);
       }
       if (generation === null) return;
-      const hold = services().holds.get(taskId);
+      const hold = services().holds.get(id);
       if (
         hold?.machineId !== machine.id ||
-        services().holds.generation(taskId) !== generation ||
-        services().holds.fence(taskId) !== fence
+        services().holds.generation(id) !== generation ||
+        services().holds.fence(id) !== fence
       ) {
         throw new RunAbandonedError(`${taskLabel(current)} isn't held by ${machine.name} any more`);
+      }
+    };
+    const check = () => {
+      if (request.signal?.aborted) {
+        const reason: unknown = request.signal.reason;
+        throw reason instanceof RunAbandonedError
+          ? reason
+          : new RunAbandonedError(`it was stopped: ${messageOf(reason)}`);
+      }
+      let current: ReturnType<Services["tasks"]["summary"]> | null = null;
+      try {
+        if (taskId) current = services().tasks.summary(taskId);
+      } catch {
+        throw new RunAbandonedError("its task was deleted");
+      }
+      // A stop or a move first: either ends Start planned's entry, where the refusals below may give it back.
+      if (taskId && current) stillPlaced(taskId, current);
+      if (request.stillWanted && !request.stillWanted()) throw new RunAbandonedError("it is no longer wanted");
+      if (!taskId || !current) return;
+      // Both give Start planned's entry back: a later pass starts the task as it is then, once it is approved.
+      if (approved && isUnapproved(current)) {
+        throw new RunAbandonedError(`${taskLabel(current)} needs approval again`, { giveBack: true });
+      }
+      if (services().approvals.contentNow(taskId) !== content) {
+        throw new RunAbandonedError(`${taskLabel(current)} changed since this start set out`, { giveBack: true });
       }
     };
     return {

@@ -236,6 +236,34 @@ describe("a start on its way to a machine", () => {
     expect(agents[0]!.carriedTask?.title).toBe("Build it another way");
   });
 
+  it.each([
+    { name: "its plan changed", change: { planContext: "Another way" }, restore: null },
+    { name: "Sail was turned off for it", change: { sail: false }, restore: { sail: true } },
+  ])("isn't tried again for the same entry once it was reassigned, though $name too", async ({ change, restore }) => {
+    const { board, agents, sailTask, holdSettings, addRunner, setUpOn } = await setup();
+    const elsewhere: RunnerRequest[] = [];
+    const other = await addRunner("laptop", { integrations: overridesFor(elsewhere) });
+    await setUpOn(other);
+    const made = await sailTask();
+    const settings = holdSettings();
+    const going = board.integrations.sailSettled();
+    try {
+      await vi.waitFor(() => expect(settings.state.waiting).toBe(true), SERVER_WAIT);
+      await asOwner(() => board.integrations.fleetSync.reassign(made.id, other.machine.id, "user"));
+      asOwner(() => board.services.tasks.update(made.id, change, "user"));
+    } finally {
+      settings.open();
+      await going;
+    }
+    if (restore) asOwner(() => board.services.tasks.update(made.id, restore, "user"));
+    asOwner(() => board.services.approvals.approve(made.id, board.services.tasks.summary(made.id).gate?.version ?? ""));
+    await board.integrations.sailSettled();
+    expect(board.services.sail.runsForTask(made.id, 10)).toMatchObject([
+      { status: "skipped", summary: expect.stringContaining("isn't held by engine any more") },
+    ]);
+    expect([agents.length, elsewhere.length]).toEqual([0, 0]);
+  });
+
   it("isn't sent once its owner turned Sail off and stopped the task", async () => {
     const { board, agents, sailTask, holdSettings, stopWhileHeld } = await setup();
     const made = await sailTask();

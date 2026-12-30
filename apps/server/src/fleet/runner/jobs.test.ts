@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MachineWaitError, RunAbandonedError, WorktreeHeadError } from "../../sail/types.ts";
+import { lostLaunch, MachineWaitError, RunAbandonedError, WorktreeHeadError } from "../../sail/types.ts";
 import { createMachineJobs, type JobHandler } from "./jobs.ts";
 import { jobError, reviveJobError } from "../shared/work.ts";
 
@@ -137,6 +137,12 @@ describe("a runner's jobs", () => {
     expect(reviveJobError(refused)).toMatchObject({ message: "it needs approval", giveBack: true });
     const { liveAgent: _unsent, ...older } = refused;
     expect(reviveJobError(older)).toMatchObject({ message: "it needs approval", giveBack: false });
+    // One from before `mayHaveLaunched` still says `liveAgent` when a launch's answer was lost: its words tell.
+    const lost = `it needs approval (${lostLaunch("sail-run-1")})`;
+    expect(reviveJobError({ name: "RunAbandonedError", message: lost, liveAgent: true })).toMatchObject({
+      mayHaveLaunched: true,
+    });
+    expect(reviveJobError(refused)).toMatchObject({ mayHaveLaunched: false });
     expect(jobError(new RunAbandonedError("it was stopped"))).not.toHaveProperty("liveAgent");
     expect(reviveJobError(jobError("plain"))).toMatchObject({ message: "plain" });
     expect(reviveJobError(undefined).message).toBe("The machine's job failed");

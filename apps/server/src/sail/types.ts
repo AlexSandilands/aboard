@@ -431,6 +431,12 @@ export class MachineWaitError extends Error {
   }
 }
 
+/** What a run's error says when a launch's answer was lost, by the command its thread can be found by. */
+export const lostLaunch = (commandId: string): string =>
+  `a T3 Code thread may have started from launch ${commandId}, whose answer was lost`;
+/** `lostLaunch` in a message: all a machine from before `mayHaveLaunched` says of it, so the wording stays. */
+export const SAYS_LOST_LAUNCH = /a T3 Code thread may have started from launch \S+, whose answer was lost/;
+
 /** The runner stopped waiting because the request is no longer wanted (`stillWanted` said no). Not a failure. */
 export class RunAbandonedError extends Error {
   /**

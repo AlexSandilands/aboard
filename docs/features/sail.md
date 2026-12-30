@@ -1715,7 +1715,8 @@ the cap. Off until switched on. The headline automation: it starts an agent on a
   (approved again meanwhile, say; the [dispatch fence](fleet.md#the-dispatch-fence)). The check leaves the task out
   while the reason holds, so the next pass after it is gone starts it, and none before. The entry is spent for any other
   reason: a stop, a move to another machine, or Start planned paused, off or in Preview; and once a T3 launch's answer
-  was lost (`mayHaveLaunched`), since a thread nothing links may be at work. A machine carries it back as
+  was lost (`mayHaveLaunched`; `SAYS_LOST_LAUNCH` reads it from the words of a machine on an earlier version), since a
+  thread nothing links may be at work. A machine carries it back as
   `liveAgent` in the reply and the job's error, the name from when an agent at work was the only such reason, so
   machines on earlier versions do too. A headless refusal removes the worktree and branch it made, which the run never recorded. On a machine the
   [start lease](fleet.md#the-start-lease) is asked before this and checked again, without asking, after it, so neither

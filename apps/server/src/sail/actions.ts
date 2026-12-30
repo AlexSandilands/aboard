@@ -86,6 +86,7 @@ import {
 } from "./runnerOptions.ts";
 import {
   MachineWaitError,
+  lostLaunch,
   RunAbandonedError,
   WorktreeHeadError,
   type Runner,
@@ -665,7 +666,7 @@ export function createSailRunner(deps: {
       // gone for good), a thread T3 Code started from it is linked to nothing: the run's own summary names the command
       // it can be found by (ADR 0048: the one window a lease can't close).
       if (answerLost && !launched) {
-        const lost = `a T3 Code thread may have started from launch ${runCommandId(request.run.id)}, whose answer was lost`;
+        const lost = lostLaunch(runCommandId(request.run.id));
         log.warn(`[sail] ${taskLabel(task)}: ${lost}, and the run ended: ${messageOf(error)}`);
         if (error instanceof Error) error.message = `${error.message} (${lost})`;
         if (error instanceof RunAbandonedError) error.mayHaveLaunched = true;

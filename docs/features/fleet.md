@@ -2149,7 +2149,8 @@ below) doesn't end it:
   retry: before it, after sending the settings, and last as the request is written (`beforeWrite`, through
   `fleet.request` down to the connection), after the machine's own check, which reads its descriptor again every 30
   seconds and can take a while. A stop also ends the wait between tries at once. It ends as stopped
-  (`RunAbandonedError`, a skipped run) once:
+  (`RunAbandonedError`, a skipped run) once one of these holds, a stop, a deletion or a lost hold being asked first, since
+  those spend Start planned's entry where the others may give it back:
   - the task was [stopped](#stopping-a-running-task): Cortex's own stopper wraps the sending, so Stop finds a start
     still on its way and ends it there, beside asking the holder;
   - the run isn't wanted any more: what the automation asks (`stillWanted`, Start planned's task still startable), and
