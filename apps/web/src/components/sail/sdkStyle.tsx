@@ -33,7 +33,10 @@ export function toneOf(value: SdkValue): ChipTone | null {
 const LANGUAGE_BADGE: Record<CustomScriptLanguage, { short: string; className: string }> = {
   node: { short: "JS", className: "bg-warning/15 text-warning-foreground ring-warning/30" },
   python: { short: "PY", className: "bg-info/15 text-info-foreground ring-info/30" },
-  powershell: { short: "PS", className: "bg-primary/15 text-primary ring-primary/30" },
+  powershell: {
+    short: "PS",
+    className: "bg-primary/15 text-primary ring-primary/30 light:bg-accent light:text-accent-foreground",
+  },
   sh: { short: "SH", className: "bg-success/15 text-success-foreground ring-success/30" },
 };
 

@@ -19,7 +19,7 @@ import { AutomationIcon } from "~/components/board/CardAutomation";
 import { automationTone, type CardAutomationState } from "~/components/board/cardAutomation.logic";
 import { type CardLayout, type CardPart, isOff } from "~/components/board/cardLayout.logic";
 import { CardLines, type CardPartNodes } from "~/components/board/CardLines";
-import { chipClassName, PrGroup } from "~/components/board/CardLinks";
+import { CHECKS, chipClassName, PrGroup } from "~/components/board/CardLinks";
 import { cardAttentionClassName, cardSurfaceClassName, cardWorkingClassName } from "~/components/board/TaskCard";
 import { ProgressLine } from "~/components/board/TaskProgress";
 import { LabelChip } from "~/components/labels/LabelChip";
@@ -269,7 +269,7 @@ const EVERYTHING: ExampleTask = {
   waits: "Waiting for Engine",
   steps: ["done", "done", "done", "in_progress", "todo", "todo"],
   currentStep: "Merge the two baskets on sign-in",
-  pr: { number: 341, dot: "bg-emerald-500", action: "merge" },
+  pr: { number: 341, dot: CHECKS.passing.dot, action: "merge" },
   thread: { from: "t3", dot: null },
   automation: { starts: true, merges: true },
   handoff: true,
@@ -292,7 +292,7 @@ export const BUSY_TASK: ExampleTask = {
   labels: ["checkout", "ui", "backend"],
   steps: ["done", "done", "done", "in_progress", "todo", "todo"],
   currentStep: "Merge the two baskets on sign-in",
-  pr: { number: 341, dot: "bg-emerald-500", action: "merge" },
+  pr: { number: 341, dot: CHECKS.passing.dot, action: "merge" },
   thread: { from: "t3", dot: null },
   automation: { starts: true, merges: true },
   handoff: true,
@@ -331,7 +331,7 @@ export const EXAMPLE_BOARD: ReadonlyArray<{
           sail: true,
           blocked: true,
           due: { label: "Today", state: "today" },
-          pr: { number: 341, dot: "bg-red-500", action: "fix" },
+          pr: { number: 341, dot: CHECKS.failing.dot, action: "fix" },
         },
       },
       {
@@ -368,7 +368,7 @@ export const EXAMPLE_BOARD: ReadonlyArray<{
           screenshots: 3,
           labels: ["ui", "settings"],
           steps: ["done", "done", "done", "done", "done"],
-          pr: { number: 338, dot: "bg-emerald-500", action: "merge" },
+          pr: { number: 338, dot: CHECKS.passing.dot, action: "merge" },
           thread: { from: "t3", dot: "bg-success" },
           automation: { starts: false, merges: true },
           handoff: true,

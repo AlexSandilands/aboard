@@ -6,6 +6,7 @@ import { DEFAULT_BACKGROUND } from "./applyTheme";
 import { BUILT_IN_THEMES, getStandardThemeColors } from "./builtInThemes";
 import {
   mixThemeRgbColors,
+  parseThemeColor,
   parseThemeRgbColor,
   THEME_BLACK_FOREGROUND,
   themeColorToHex,
@@ -157,6 +158,34 @@ describe("a theme made of two colours", () => {
     expect(moved).toEqual([]);
   });
 
+  // The editor derives from the page it last made, so picks come one at a time on top of each other.
+  it.each([
+    ["#ffffff", "#16a34a"],
+    ["#fdf6e3", "#16a34a"],
+    ["#ffffff", "#808080"],
+    ["#dbeafe", "#dc2626"],
+  ])("looks the same whichever of %s and %s was picked first", (page, accent) => {
+    const start = getStandardThemeColors("light");
+    const pageFirst = createVividThemeColors(
+      "light",
+      createVividThemeColors("light", page, start.accent).canvas,
+      accent,
+    );
+    const accentFirst = createVividThemeColors(
+      "light",
+      page,
+      createVividThemeColors("light", start.canvas, accent).accent,
+    );
+    expect(themeColorToHex(pageFirst.sidebar)).toBe(themeColorToHex(accentFirst.sidebar));
+    expect(themeColorToHex(pageFirst.canvas)).toBe(themeColorToHex(accentFirst.canvas));
+  });
+
+  it("takes the accent's hue when only an accent is picked", () => {
+    const { canvas, sidebar } = createVividThemeColors("light", getStandardThemeColors("light").canvas, "#16a34a");
+    const accent = parseThemeColor("#16a34a")!.color.h;
+    for (const surface of [canvas, sidebar]) expect(parseThemeColor(surface)!.color.h).toBeCloseTo(accent, 0);
+  });
+
   it("is left alone when its colours were set one by one, or its page is dark", () => {
     const { managed: _managed, ...byHand } = managed;
     expect(remakeManagedLight(byHand)).toBe(byHand);
@@ -225,6 +254,15 @@ describe("the components", () => {
   it("fade quiet text and cards with the faint-* utilities only", () => {
     const faded = /(?<![\w-])(?:text-(?:sidebar-)?muted-foreground|text-secondary-label|bg-card)\/\d+/g;
     const found = files.flatMap(([file, text]) => [...text.matchAll(faded)].map((m) => `${file}: ${m[0]}`));
+    expect(found).toEqual([]);
+  });
+
+  // Status text fades the same way, so a faded one needs its whole colour set for light in the same class list.
+  it("fade status text in dark only", () => {
+    const faded = /(?<!dark:\S*)text-(?:error|warning|success|info|destructive|important)(?:-foreground)?\/\d+([^"]*)/g;
+    const found = files.flatMap(([file, text]) =>
+      [...text.matchAll(faded)].filter((m) => !/ light:\S*text-/.test(m[1]!)).map((m) => `${file}: ${m[0]}`),
+    );
     expect(found).toEqual([]);
   });
 

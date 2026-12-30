@@ -58,6 +58,16 @@ const PAGE_RANGE = { minL: 0.93, maxL: 0.955, maxC: 0.03 } as const;
 /** Below this a colour has no hue of its own worth following. */
 const MIN_CHROMA = 0.0015;
 
+/** Below this an accent is a grey, and a theme with nothing else to follow takes the T3 Code theme's cool hue. */
+const MIN_ACCENT_CHROMA = 0.02;
+const NEUTRAL_HUE = 264;
+
+/**
+ * A page needs more tint than this to count as a picked colour. The rules give every page a little, and the editor
+ * derives from its own last page, so that tint must not hold back the accent's hue.
+ */
+const PICKED_PAGE_CHROMA = SURFACES.page.C + 0.002;
+
 /** Hue and chroma of the status colours, the same in every light theme. */
 const STATUS = {
   error: [27, 0.2],
@@ -221,9 +231,18 @@ export function isLightPage(appearance: ThemeAppearance, page: ThemeRgbColor): b
   return appearance === "light" && themeRelativeLuminance(page) >= DARK_LUMINANCE;
 }
 
-/** The palette for a background and accent someone picked, the background moved into the range a page can have. */
+/** The palette for a background, accent and action colour an imported theme brings, the background moved into range. */
 export function lightThemeColorsFrom(page: ThemeOklch, accent: ThemeOklch, action = accent): ThemeColors {
   return lightThemeColors({ hue: page.C > MIN_CHROMA ? page.h : accent.h, accent, action, page });
+}
+
+/**
+ * The palette of a theme made of two colours (`managed`). It depends only on what was picked, not the order: a page
+ * clearly tinted gives the hue, else the accent does.
+ */
+export function managedLightColors(page: ThemeOklch, accent: ThemeOklch): ThemeColors {
+  const accentHue = accent.C >= MIN_ACCENT_CHROMA ? accent.h : NEUTRAL_HUE;
+  return lightThemeColors({ hue: page.C > PICKED_PAGE_CHROMA ? page.h : accentHue, accent, page });
 }
 
 /** A palette made without the rules, brought into line: it keeps its hue, its accent and its action colour. */
@@ -257,6 +276,6 @@ export function remakeManagedLight(theme: ThemeDefinition): ThemeDefinition {
   return mapLightColors(theme, (colors) => {
     const page = oklchOf(colors.canvas);
     const accent = oklchOf(colors.accent);
-    return page && accent && isLightPage("light", themeOklchToRgb(page)) ? lightThemeColorsFrom(page, accent) : colors;
+    return page && accent && isLightPage("light", themeOklchToRgb(page)) ? managedLightColors(page, accent) : colors;
   });
 }

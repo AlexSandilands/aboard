@@ -47,10 +47,10 @@ const PR_STATE: Record<PrSnapshot["state"], { label: string; tone: string; Icon:
   merged: { label: "Merged", tone: "text-important-foreground dark:text-violet-300/90", Icon: GitMergeIcon },
 };
 
-const CHECKS: Record<Exclude<PrSnapshot["checks"], "none">, { label: string; dot: string }> = {
-  failing: { label: "Checks failing", dot: "bg-red-500" },
-  pending: { label: "Checks pending", dot: "bg-amber-500" },
-  passing: { label: "Checks passing", dot: "bg-emerald-500" },
+export const CHECKS: Record<Exclude<PrSnapshot["checks"], "none">, { label: string; dot: string }> = {
+  failing: { label: "Checks failing", dot: "bg-error dark:bg-red-500" },
+  pending: { label: "Checks pending", dot: "bg-warning dark:bg-amber-500" },
+  passing: { label: "Checks passing", dot: "bg-success dark:bg-emerald-500" },
 };
 
 export const chipClassName =

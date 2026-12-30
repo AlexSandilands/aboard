@@ -177,7 +177,8 @@ function NavButton({ entry, current, onClick }: { entry: NavEntry; current: bool
       // Reversed, so the icons stay at the right edge as the list opens to their left.
       className={cn(
         "relative flex h-7 w-full cursor-pointer flex-row-reverse items-center gap-2.5 rounded-md px-1.5 text-xs whitespace-nowrap text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-        current && "bg-primary/12 text-primary hover:bg-primary/16 hover:text-primary",
+        current &&
+          "bg-primary/12 text-primary hover:bg-primary/16 hover:text-primary light:bg-accent light:text-accent-foreground",
       )}
     >
       <Icon aria-hidden className={cn("size-3.75 shrink-0", dimmed && "opacity-50")} />

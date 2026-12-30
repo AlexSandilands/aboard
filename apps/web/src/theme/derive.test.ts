@@ -38,7 +38,7 @@ describe("createVividThemeColors", () => {
     for (const value of Object.values(colors)) expect(value).toMatch(/^oklch\(/);
     // A light page is kept inside the range the rules allow (lightRules.ts); any other is taken as picked.
     const ruled = appearance === "light" && canvas === "#f4f9f2";
-    expect(asHex(colors.canvas)).toBe(ruled ? "#edf2eb" : canvas);
+    expect(asHex(colors.canvas)).toBe(ruled ? "#ebf2ed" : canvas);
     expect(asHex(colors.accent)).toBe(accent);
     expect(asHex(colors.update)).toBe(ruled ? "#037e43" : accent);
 

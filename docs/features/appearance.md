@@ -71,11 +71,12 @@ from the page and the page from the sidebar, and all text can be read. [The styl
 has the values, and the recipe for a new light theme.
 
 - **Where they apply.** `applyLightRules` takes a finished palette and keeps its hue (the sidebar's, or the accent's
-  when the sidebar is grey), accent and action colour: T3 Code's themes and the T3 Code theme. `lightThemeColorsFrom`
-  starts from a picked background and accent: the editor's simple mode, themes it saved (`managed`, made again each
-  time they are read) and VS Code imports. The picked background keeps its hue and tint, but its lightness is held to
-  0.93 to 0.955, since on a whiter page the cards disappear.
-- **Where they don't.** Colours set one by one in advanced mode, T3 Code theme files, and themes imported before the
+  when the sidebar is grey), accent and action colour: T3 Code's themes and the T3 Code theme. `managedLightColors`
+  starts from a picked background and accent: the editor's simple mode and themes it saved (`managed`, made again each
+  time they are read). `lightThemeColorsFrom` does the same for VS Code imports. The picked background keeps its hue and tint, but its lightness is held to
+  0.93 to 0.955, since on a whiter page the cards disappear. In simple mode a background with hardly any tint takes the
+  accent's hue (`managedLightColors`), so the order of the two picks doesn't matter.
+- **Where they don't.** Colours set one by one in advanced mode, T3 Code theme files not marked `managed`, and themes imported before the
   rules keep exactly what they hold. A light theme given a dark background is derived T3 Code's way.
 - **In CSS.** The T3 Code theme's light tokens in `index.css` are the rules' output written out, as are success, info
   and important, which no theme sets. `--lane` (a board column) and `--lane-band` (an epic's band) are mixed from the

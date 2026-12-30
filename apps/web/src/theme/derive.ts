@@ -23,7 +23,7 @@ import {
   type ThemeOklch,
   type ThemeRgbColor,
 } from "./color";
-import { isLightPage, lightThemeColorsFrom } from "./lightRules";
+import { isLightPage, managedLightColors } from "./lightRules";
 import type { ThemeAppearance, ThemeColorRole, ThemeColors } from "./palettes";
 import { getDefaultThemeColors } from "./themeFile";
 
@@ -80,7 +80,7 @@ export function createVividThemeColors(
   const accentRgb = parseThemeRgbColor(accentValue, FALLBACK_ACCENT);
   const canvas = themeRgbToOklch(canvasRgb);
   const accent = themeRgbToOklch(accentRgb);
-  if (isLightPage(appearance, canvasRgb)) return lightThemeColorsFrom(canvas, accent);
+  if (isLightPage(appearance, canvasRgb)) return managedLightColors(canvas, accent);
   // The canvas decides, not the appearance asked for: a light canvas in a "dark" theme still needs dark text.
   const dark = themeRelativeLuminance(canvasRgb) < DARK_LUMINANCE;
   const hue = accent.C < 0.02 ? canvas.h : accent.h;

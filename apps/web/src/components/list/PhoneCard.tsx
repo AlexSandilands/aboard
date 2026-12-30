@@ -80,7 +80,8 @@ export const PhoneCard = memo(function PhoneCard({ task, showProject, showStatus
         className={cn(
           "relative flex cursor-pointer flex-col gap-1 rounded-[14px] border border-border/60 bg-card-faint-40 px-3.5 pt-2.5 pb-3 select-none active:bg-accent/40",
           "[contain-intrinsic-size:auto_100px] [content-visibility:auto]",
-          severity && (severity === "error" ? "border-error/50" : "border-warning/50"),
+          severity === "error" && "border-error/50 light:border-error",
+          severity === "warning" && "border-warning/50 light:border-warning",
           task.archivedAt && "opacity-60",
           picked && PICKED_CARD,
         )}
