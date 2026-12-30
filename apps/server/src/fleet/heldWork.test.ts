@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -13,11 +13,13 @@ import type { RunHeadless } from "../integrations/agents/headlessReview.ts";
 
 type HeadlessRequest = Parameters<RunHeadless>[0];
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
+import { removeFolder } from "../test/removeFolder.ts";
 import { asOwner } from "../test/signIn.ts";
+import { PROCESS_TEST_TIMEOUT, PROCESS_WAIT, SERVER_WAIT } from "../test/timeouts.ts";
 
-const stops: Array<() => void> = [];
-afterEach(() => {
-  for (const stop of stops.splice(0)) stop();
+const stops: Array<() => void | Promise<void>> = [];
+afterEach(async () => {
+  for (const stop of stops.splice(0)) await stop();
 });
 
 async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}) {
@@ -45,7 +47,8 @@ async function setup(options: Parameters<typeof createBoardAndRunner>[0] = {}) {
   return { ...pair, project, task };
 }
 
-describe("review rounds of a Cortex task on a machine", () => {
+// The machine runs git in the worktree before and after each review.
+describe("review rounds of a Cortex task on a machine", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("are nudged in the machine's thread, then reviewed by the machine's reviewer in the task's worktree there", async () => {
     const asked: HeadlessRequest[] = [];
     /** What the reviewer could open of the images it was told of, while it ran. */
@@ -82,7 +85,7 @@ describe("review rounds of a Cortex task on a machine", () => {
     await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
     // Its session ran in a worktree on the machine, which Cortex has the link of and the machine no copy.
     const worktree = mkdtempSync(join(tmpdir(), "cortex-review-"));
-    stops.push(() => rmSync(worktree, { recursive: true, force: true }));
+    stops.push(() => removeFolder(worktree));
     const engine = { id: runner.instanceId, name: "engine" };
     const session = {
       harness: "claude-code" as const,
@@ -138,7 +141,7 @@ describe("review rounds of a Cortex task on a machine", () => {
   });
 });
 
-describe("a board review sent to a machine again", () => {
+describe("a board review sent to a machine again", { timeout: PROCESS_TEST_TIMEOUT }, () => {
   it("joins the review the machine is running for that round, which runs once", async () => {
     let calls = 0;
     let finish!: () => void;
@@ -162,7 +165,7 @@ describe("a board review sent to a machine again", () => {
     const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it", plan }));
     await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
     const worktree = mkdtempSync(join(tmpdir(), "cortex-review-"));
-    stops.push(() => rmSync(worktree, { recursive: true, force: true }));
+    stops.push(() => removeFolder(worktree));
     const sessionId = "6f1c7f2e-2d8f-4f0b-9a57-0c7f0e5b1d2a";
     const engine = { id: runner.instanceId, name: "engine" };
     board.services.links.add(
@@ -174,10 +177,11 @@ describe("a board review sent to a machine again", () => {
     const job = { provider: "claude-code" as const, model: null, effort: null, prompt: "Review it" };
     const held = board.services.tasks.summary(task.id);
     const first = review(machine.id, held, job, { id: "round-1", images: [] });
-    await vi.waitFor(() => expect(calls).toBe(1));
+    await vi.waitFor(() => expect(calls).toBe(1), PROCESS_WAIT);
+    const started = vi.spyOn(runner.integrations.runnerHost.work, "start");
     // Cortex restarted and sends the same round again: the machine is still running it.
     const second = review(machine.id, held, job, { id: "round-1", images: [] });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await vi.waitFor(() => expect(started).toHaveBeenCalled(), SERVER_WAIT);
     finish();
     expect(await second).toMatchObject({ summary: "Clean" });
     expect(calls).toBe(1);
@@ -207,7 +211,7 @@ describe("a board review sent to a machine again", () => {
     const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it", plan }));
     await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
     const worktree = mkdtempSync(join(tmpdir(), "cortex-review-"));
-    stops.push(() => rmSync(worktree, { recursive: true, force: true }));
+    stops.push(() => removeFolder(worktree));
     const engine = { id: runner.instanceId, name: "engine" };
     board.services.links.add(
       task.id,
@@ -242,7 +246,7 @@ describe("a board review sent to a machine again", () => {
         const state = await work.read(request.id, 0, 0);
         expect(state.state).toBe("done");
         return state;
-      });
+      }, PROCESS_WAIT);
     work.start(request);
     expect((await ended()).result).toMatchObject({ summary: "Review 1" });
     work.start(request);
