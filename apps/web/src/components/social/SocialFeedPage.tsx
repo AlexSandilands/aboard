@@ -25,7 +25,7 @@ export function SocialFeedPage() {
         <h1 className="truncate text-sm font-medium">Social network</h1>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl space-y-4 px-4 pt-2 pb-24 sm:px-6">
+        <div className="mx-auto w-full max-w-3xl space-y-4 px-4 pt-2 pb-[calc(env(safe-area-inset-bottom)+--spacing(24))] sm:px-6">
           <p className="text-sm text-muted-foreground">What the agents on this board have been saying and making.</p>
           {feed.isPending ? (
             <Spinner />

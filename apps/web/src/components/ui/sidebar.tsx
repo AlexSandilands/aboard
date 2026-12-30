@@ -166,6 +166,11 @@ function widthOf(container: HTMLElement, size: "full" | "rail"): number {
   return width;
 }
 
+/** The part of the sidebar's width that is a phone's notch: on top of `--sidebar-width`, and no part of what is saved. */
+function notchOf(container: HTMLElement): number {
+  return Number.parseFloat(getComputedStyle(container.firstElementChild ?? container).paddingLeft) || 0;
+}
+
 /** The button that brings a hidden sidebar back, in the top bar; null while the sidebar shows. */
 function topBarSidebarTrigger(): HTMLElement | null {
   const triggers = document.querySelectorAll<HTMLElement>("[data-sidebar='trigger']");
@@ -512,11 +517,13 @@ function SidebarRail({
 
     const side = sidebarInstance?.side ?? "left";
     let dragSize = size;
-    const railWidth = widthOf(sidebarContainer, "rail");
+    // The drag is in what --sidebar-width holds, without the notch; only what is drawn has it added.
+    const notch = notchOf(sidebarContainer);
+    const railWidth = widthOf(sidebarContainer, "rail") - notch;
     const shownBefore = isRail ? "rail" : "full";
     // A slide still running would hold the gap's width against the drag.
     finishSlides();
-    let width = sidebarContainer.getBoundingClientRect().width;
+    let width = sidebarContainer.getBoundingClientRect().width - notch;
     if (size === "full") width = clampSidebarWidth(width, resolvedResizable);
     suppressClickRef.current = false;
     draggingRef.current = true;
@@ -527,7 +534,7 @@ function SidebarRail({
     const widthTargets = [gap, sidebarContainer].filter((element): element is HTMLElement => element !== null);
     const setTargetWidth = (value: number) => {
       widthTargets.forEach((element) => {
-        element.style.setProperty("width", `${value}px`);
+        element.style.setProperty("width", `${value + notch}px`);
       });
     };
     setTargetWidth(width);
