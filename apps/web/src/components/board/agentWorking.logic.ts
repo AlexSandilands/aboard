@@ -7,6 +7,7 @@ import {
   type TaskSummary,
   type ThreadLink,
 } from "@repo/contracts";
+import type { StatusLook } from "~/components/sessions/statusLook.logic";
 
 /**
  * Whether the link is a thread or session with an agent at work in it. A thread that waits holds for its own subagents
@@ -52,6 +53,14 @@ export function isAgentWorking(
   const sessions = working.filter((link): link is SessionLink => link.kind === "agent_session");
   return hasSessionBeside(sessions, task.links.filter(isAskingThread));
 }
+
+/**
+ * Whether a card that is worked on needs a mark of its own beside its number, as its session badge doesn't spin: the user
+ * took the badge off, it is of another session, or there is only a Sail run. Sail's badge doesn't count, since a full line
+ * leaves it off.
+ */
+export const needsWorkingMark = (working: boolean, badge: Pick<StatusLook, "dotClass"> | null): boolean =>
+  working && badge?.dotClass !== null;
 
 /** Whether the thread or session runs on the machine. For an epic's, which no machine holds, that is all there is to go by. */
 export const isLinkOn = (link: TaskLink, machine: Pick<Machine, "instanceId">): boolean =>

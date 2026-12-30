@@ -2538,6 +2538,13 @@ const working: Scenario = (s) => {
   const inside = epic("Epic with a task at work: fold it");
   thread(task("At work inside the epic", "in_progress", inside), "working");
   task("Not started", "planned", inside);
+  // One column wide, with the narrow header, and a finished one, which is a card.
+  const narrow = epic("One column wide, with its own session at work");
+  task("Still to start", "planned", narrow);
+  session(narrow, "busy");
+  const finished = epic("Finished, with a session still at work");
+  task("Done already", "done", finished);
+  session(finished, "busy");
   const awayEpic = epic("Epic at work when its machine went offline");
   task("Nothing on this one either", "planned", awayEpic);
   session(awayEpic, "busy", "claude-code", onEngine);

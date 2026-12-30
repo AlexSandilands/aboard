@@ -86,9 +86,9 @@ selected or picked, so a card that needs the user has its warning icon and no ou
   (`hasSessionBeside`); any session left over counts.
 - A task's `hold` names a machine by the board's id, a link (`ref.machine`) by the machine's own `instanceId`. The two differ.
 - **Where there is no icon to circle** a small comet spins (`WorkingMark`): beside the number of a one-line card in the pinned priority lane, and of a
-  full card whose badge doesn't say it, since the user took the badge off or it is of another session, which waits for them
-  (`useNeedsWorkingMark`); and at the end of an epic's header, for the epic's own sessions and, while it is folded, for
-  its tasks too (`useEpicWorking`). A Sail run has the spinner of its own [badge](#sail-on-the-board). The [list view](list-view.md) says **Working** by the same test. The panel has only the [status marks](agent-sessions.md#on-the-card-and-in-the-panel).
+  full card whose badge doesn't say it, since the user took the badge off, it is of another session, which waits for them, or there is only a Sail run
+  (`needsWorkingMark`); and at the end of an epic's header, for the epic's own sessions and, while it is folded, for
+  its tasks too (`useEpicWorking`). Sail's own [badge](#sail-on-the-board) spins too, but a full line leaves it off. The [list view](list-view.md) says **Working** by the same test. The panel has only the [status marks](agent-sessions.md#on-the-card-and-in-the-panel).
 - The ring is no taller than the badge, as a card's line clips what is outside. Both marks only turn a layer that is painted once, and
   pause off screen; under reduced motion they stay, still ([style](../reference/style.md)).
 

@@ -36,7 +36,7 @@ import { CardLines, type CardPartNodes } from "./CardLines";
 import { pickOnClick } from "./pickPress";
 import { PICKED_CARD, PICKED_OPEN_CARD, PickMark } from "./PickBox";
 import { CardActivity, CardPrActions, CardPrs, chipClassName, linkHandlers, PrStatusChip } from "./CardLinks";
-import { activityLinks, prsWithAction, type ActivityLink } from "./cardLinks.logic";
+import { activityLinks, prsWithAction } from "./cardLinks.logic";
 import { WorkingMark } from "~/components/sessions/SessionParts";
 import { useStatusLook } from "~/components/sessions/useStatusLook";
 import { canStartT3Thread, showHandoffActions } from "~/components/handoff/handoff.logic";
@@ -47,6 +47,7 @@ import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { ReviewBadge } from "~/components/review/ReviewBadge";
 import { useFollowupCodeBranch, usePrefetchTaskDetail, useTaskHasRun } from "~/state/queries";
 import type { DragData } from "./dnd.logic";
+import { needsWorkingMark } from "./agentWorking.logic";
 import { useAgentWorking } from "./useAgentWorking";
 import { hasProgressLine, TaskProgressLine } from "./TaskProgress";
 
@@ -85,16 +86,6 @@ function useCardPlace(task: TaskSummary, showProject: boolean) {
   return { project, named: showProject ? project : undefined, placement };
 }
 
-/**
- * Whether an agent works on the task and nothing else on the card says so: the user took the badge off, or it is of
- * another session, which waits for them.
- */
-function useNeedsWorkingMark(task: TaskSummary, badge: ActivityLink | undefined, sailShows: boolean): boolean {
-  const working = useAgentWorking([task]);
-  const badgeWorks = useStatusLook(badge)?.dotClass === null;
-  return working && !badgeWorks && !sailShows;
-}
-
 /** Each part of the card, on the line the user's layout puts it (cardLayout.logic). */
 function TaskCardLines({ task, archivable = false, showProject = false }: Omit<TaskCardContentProps, "compact">) {
   const { t3, settings } = useBoardContext();
@@ -114,11 +105,8 @@ function TaskCardLines({ task, archivable = false, showProject = false }: Omit<T
   const activity = activityLinks(task.links)[0];
   const archived = task.movedTo ? `Moved to ${task.movedTo.machine} #${task.movedTo.number}` : "Archived";
   const button = archivable && !task.archivedAt;
-  const workingMark = useNeedsWorkingMark(
-    task,
-    isOff(layout, "thread") ? undefined : activity,
-    sail && !isOff(layout, "sail"),
-  );
+  const badgeLook = useStatusLook(isOff(layout, "thread") ? null : activity);
+  const workingMark = needsWorkingMark(useAgentWorking([task]), badgeLook);
 
   const parts: CardPartNodes = {
     number: (
@@ -199,7 +187,9 @@ function CompactCardLine({ task, showProject = false }: Omit<TaskCardContentProp
   const attention = topAttention(task.attention);
   const blocked = blockedLabel(task);
   const pr = task.links.find((link) => link.kind === "pr");
-  const workingMark = useNeedsWorkingMark(task, undefined, useTaskHasRun(task.id));
+  // The line has no session badge, but Sail's, which spins, always fits.
+  const sail = useTaskHasRun(task.id);
+  const workingMark = useAgentWorking([task]) && !sail;
   return (
     <div className="flex h-7 min-w-0 items-center gap-1.5 px-2 text-xs">
       <MachineNumber task={task} placement={placement} />

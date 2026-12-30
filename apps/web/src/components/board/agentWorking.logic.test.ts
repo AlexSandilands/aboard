@@ -7,7 +7,8 @@ import type {
   TaskSummary,
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { isAgentWorking, type OfflineMachine } from "./agentWorking.logic";
+import { STATUS_LOOK } from "~/components/sessions/statusLook.logic";
+import { isAgentWorking, needsWorkingMark, type OfflineMachine } from "./agentWorking.logic";
 
 const base = { taskId: "t", label: null, syncedAt: null, createdAt: "", url: "" };
 
@@ -133,5 +134,25 @@ describe("isAgentWorking", () => {
     expect(
       working([session("busy", "engine-instance"), thread({ status: "working" }, "bridge-instance")], { offline }),
     ).toBe(true);
+  });
+});
+
+describe("needsWorkingMark", () => {
+  it("leaves it to a badge that spins", () => {
+    expect(needsWorkingMark(true, STATUS_LOOK.working)).toBe(false);
+  });
+
+  it("marks a card with no badge: it was taken off, or there is only a Sail run", () => {
+    expect(needsWorkingMark(true, null)).toBe(true);
+  });
+
+  it("marks a card whose badge is of another session, which waits for the user or is done", () => {
+    expect(needsWorkingMark(true, STATUS_LOOK.needsUser)).toBe(true);
+    expect(needsWorkingMark(true, STATUS_LOOK.done)).toBe(true);
+  });
+
+  it("marks nothing where no agent works", () => {
+    expect(needsWorkingMark(false, null)).toBe(false);
+    expect(needsWorkingMark(false, STATUS_LOOK.quiet)).toBe(false);
   });
 });

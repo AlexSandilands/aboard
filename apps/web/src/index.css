@@ -339,7 +339,7 @@
   }
 }
 
-/* An agent at work, on a card and an epic's header (WorkingRing and WorkingMark in components/sessions/SessionParts.tsx):
+/* An agent at work, on a card and an epic's header (IconWithStatus and WorkingMark in components/sessions/SessionParts.tsx):
    an arc that circles the session's own icon and, where there is no icon to circle, a small comet. They run for as long
    as the agent works, so each only turns a layer that is painted once. They stand still under prefers-reduced-motion. */
 .working-ring {
