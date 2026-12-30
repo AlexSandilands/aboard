@@ -162,12 +162,6 @@ export function createFleetRepo(sql: Sql) {
       sql.insert("fleet", { ...rowOf(machine) });
     },
     update(machine: MachineRecord): void {
-      // What another install said of its agent CLIs isn't this one's: replaced, on this board or another of the server's.
-      sql.run(
-        "DELETE FROM machine_reports WHERE machine_id = (SELECT id FROM fleet WHERE id = ? AND instance_id <> ?)",
-        machine.id,
-        machine.instanceId,
-      );
       sql.update("fleet", { ...rowOf(machine) });
     },
     /** The Sail limits set for the machine; null while it goes by the board's (or for one a later version shaped). */
@@ -182,11 +176,16 @@ export function createFleetRepo(sql: Sql) {
         id,
       );
     },
-    /** What the machine last said of each part of its providers report, as stored (machine_reports). */
+    /**
+     * What the machine last said of each part of its providers report, as stored (machine_reports). What was kept before
+     * a new install took its place is the old one's and is left out. Filtered here, so servers that replaced machines
+     * before this need no cleanup.
+     */
     reports(id: string): Array<{ part: string; json: string }> {
       return sql
         .all<{ part: string; report_json: string }>(
-          "SELECT part, report_json FROM machine_reports WHERE machine_id = ?",
+          `SELECT r.part, r.report_json FROM machine_reports r JOIN fleet f ON f.id = r.machine_id
+           WHERE r.machine_id = ? AND (f.replaced_at IS NULL OR r.read_at >= f.replaced_at)`,
           id,
         )
         .map((r) => ({ part: r.part, json: r.report_json }));

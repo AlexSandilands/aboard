@@ -843,8 +843,8 @@ revoked, and its runs end as Cortex last knew them, those of tasks whose agents 
 its agent CLIs, their models and plan limits, the settings Ask,
 [board access](mcp.md#board-access) and [server moves](server-moves.md), which count it and tell it the new address.
 `replacedAt` only says when the new install took the place; nothing may leave a machine out for it.
-What the old install said of its agent CLIs is dropped, on every board, and the new one is read and sent the board's
-skills as it connects.
+What a board kept of the old install's agent CLIs no longer counts, on any board, and the new one is read and sent the
+board's skills as it connects.
 
 **Its tasks stay with it** (`holds.comeBackReplaced`): no copy was lost, as there was none. A task that had started gets
 Sail off and an attention request saying that work never pushed is gone and that it goes on from what was last pushed,

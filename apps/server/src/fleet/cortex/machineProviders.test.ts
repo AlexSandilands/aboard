@@ -273,10 +273,28 @@ describe("a machine that a new install took the place of", () => {
     board.integrations.machineProviders.connected(machine.id);
     await vi.waitFor(() => expect(read()).toEqual(["models", "providers", "userMcp"]));
     await made.replaceMachine({ integrations: HAS_CLAUDE });
-    // What the old install said went with it.
+    // What the old install said no longer counts.
     expect(read()).toEqual([]);
     board.integrations.machineProviders.connected(machine.id);
     await vi.waitFor(() => expect(read()).toEqual(["models", "providers", "userMcp"]));
+  });
+
+  it("shows nothing kept of the old install, and what the new one says", async () => {
+    const made = await pair();
+    const { board, machine, clock } = made;
+    const limits = (readAt: string) => ({
+      limits: { ok: true as const, value: { providers: [], refreshAfter: null }, readAt },
+    });
+    // Stays stored, as on a server that replaced the machine before it left such reports out.
+    board.services.fleet.storeReport(machine.id, limits(yesterday()));
+    await made.replaceMachine();
+    board.services.disconnects.disconnected(machine.id);
+    const read = async () =>
+      (await board.integrations.machineProviders.read({ parts: ["limits"] })).machines[0]!.report;
+    expect(await read()).toEqual({});
+    const readAt = clock.now.toISOString();
+    board.services.fleet.storeReport(machine.id, limits(readAt));
+    expect(await read()).toEqual(limits(readAt));
   });
 
   it("answers the settings Ask", async () => {

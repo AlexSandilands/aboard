@@ -655,7 +655,8 @@ describe("a machine of a server with several boards", { timeout: 30_000 }, () =>
     expect(color).toBe(300);
     expect(new Set([fresh.machine.id, spare.id, old.machine.id].map((id) => listOf.color(id))).size).toBe(3);
 
-    const said = { ok: false as const, readAt: new Date().toISOString(), error: "as the old install said" };
+    const readAt = new Date(Date.now() - 60_000).toISOString();
+    const said = { ok: false as const, readAt, error: "as the old install said" };
     other.services.fleet.storeReport(old.machine.id, { providers: said });
     main.integrations.fleet.replace(old.machine.id, { id: fresh.machine.id, instanceId }, "user");
     // What the old install said of its agent CLIs goes with it, on every board.
