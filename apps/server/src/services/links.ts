@@ -3,11 +3,13 @@ import {
   agentSessionUrl,
   isMockupLink,
   isOfRepository,
+  isT3ThreadId,
   isWaitingSession,
   linkMachineOf,
   MOCKUP_LABEL,
   classifyLink,
   rejectedValueText,
+  splitPagePath,
   nextPrChanges,
   t3DesktopThreadUrl,
   taskLabel,
@@ -25,6 +27,7 @@ import {
   type TicketRef,
   type TicketSystem,
 } from "@repo/contracts";
+import { z } from "zod";
 import { parseJson } from "../db/database.ts";
 import { toLink, type LinkRow } from "../db/repos/links.ts";
 import type { TaskRecord } from "../db/repos/tasks.ts";
@@ -85,8 +88,30 @@ const refJson = (c: ClassifiedLink, window?: string | null, role?: "followup", t
 const movedMachine = (stored: LinkMachine | undefined, now: LinkMachine | undefined): LinkMachine | null =>
   now && (now.id !== stored?.id || now.name !== stored.name) ? now : null;
 
-/** A link to a task on a board (`?task=`), which a message about the task may well have. */
-const isBoardTaskUrl = (url: string): boolean => new URL(url).searchParams.has("task");
+/**
+ * A link to a task on a board (`?task=`), which a message about the task may well have: one at this board's own address, or
+ * a board's page that names a task by its uuid, as another board's. Any other page may have a `task` of its own.
+ */
+function isBoardTaskUrl(url: URL, boardUrl: string | null): boolean {
+  const task = url.searchParams.get("task");
+  if (!task) return false;
+  if (boardUrl && URL.canParse(boardUrl) && new URL(boardUrl).origin === url.origin) return true;
+  return splitPagePath(url.pathname).path === "/" && z.uuid().safeParse(task).success;
+}
+
+/** A thread's page in T3 Code, `/<environment>/<thread>`, whichever machine's T3 Code it is. */
+function isT3ThreadPage(url: URL): boolean {
+  const [environment, thread, ...rest] = url.pathname.split("/").filter(Boolean).map(decoded);
+  return rest.length === 0 && z.uuid().safeParse(environment).success && !!thread && isT3ThreadId(thread);
+}
+
+const decoded = (segment: string): string => {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+};
 
 /** A thread snapshot's title; null for none. Stored JSON isn't checked, and a title is no reason to lose a status. */
 const titleIn = (snapshot: unknown): string | null => {
@@ -179,6 +204,8 @@ export function createLinksService(
     settings: SettingsService;
     notifications: NotificationsService;
     polls: (host: string) => boolean;
+    /** Where the user opens this board, by which its own links are known. */
+    boardUrl?: (() => string) | undefined;
   },
 ): LinksModule {
   const { repos } = core;
@@ -531,7 +558,7 @@ export function createLinksService(
           ref_json: refJson(classified, opts.window, opts.role),
           snapshot_json: null,
           synced_at: null,
-          created_at: opts.at ?? core.stamp(),
+          created_at: core.stamp(),
           auto: opts.auto ? 1 : 0,
         };
         repos.links.insert(row);
@@ -542,25 +569,41 @@ export function createLinksService(
     },
 
     addMockups(taskId, text, actor) {
-      core.write(() => {
-        const { ticketSystems } = deps.settings.get();
-        // One time for them all, so that they stay in the order the message names them (the mockup usually comes first).
-        const at = core.stamp();
+      core.write((fx) => {
+        const opts = { ticketSystems: deps.settings.get().ticketSystems, t3: core.t3Status() };
+        const pages = new Map<string, string>();
         for (const address of webAddressesIn(text)) {
-          if (!URL.canParse(address)) continue;
-          if (classifyLink(address, { ticketSystems })?.kind !== "url" || isBoardTaskUrl(address)) continue;
-          const links = repos.links.forTasks([taskId]).map(toLink);
-          const page = new URL(address).href;
-          const linked = links.find((l) => l.kind === "url" && URL.canParse(l.url) && new URL(l.url).href === page);
-          if (linked && isMockupLink(linked)) continue;
-          const last = Math.max(0, ...links.map(mockupNumber));
-          const label = linked?.label
-            ? `${MOCKUP_LABEL}: ${linked.label}`
-            : last > 0
-              ? `${MOCKUP_LABEL} ${last + 1}`
-              : MOCKUP_LABEL;
-          service.add(taskId, { value: linked?.url ?? address, label }, actor, { at });
+          if (!URL.canParse(address) || classifyLink(address, opts)?.kind !== "url") continue;
+          const url = new URL(address);
+          if (isBoardTaskUrl(url, deps.boardUrl?.() ?? null) || isT3ThreadPage(url)) continue;
+          if (!pages.has(url.href)) pages.set(url.href, address);
         }
+        if (pages.size === 0) return;
+        const mockups = () => repos.links.forTasks([taskId]).map(toLink);
+        // The panel lists the newest first, so the pages of this request are dated after every other mockup, one linked
+        // before included, and the first it names (usually the mockup itself) last of all.
+        const newest = Math.max(
+          ...mockups()
+            .filter(isMockupLink)
+            .map((link) => Date.parse(link.createdAt)),
+        );
+        let at = Math.max(core.now().getTime(), newest + pages.size);
+        for (const [page, address] of pages) {
+          const links = mockups();
+          const linked = links.find((l) => l.kind === "url" && URL.canParse(l.url) && new URL(l.url).href === page);
+          let id = linked?.id;
+          if (!linked || !isMockupLink(linked)) {
+            const last = Math.max(0, ...links.map(mockupNumber));
+            const label = linked?.label
+              ? `${MOCKUP_LABEL}: ${linked.label}`
+              : last > 0
+                ? `${MOCKUP_LABEL} ${last + 1}`
+                : MOCKUP_LABEL;
+            id = service.add(taskId, { value: linked?.url ?? address, label }, actor).id;
+          }
+          repos.links.setCreatedAt(id!, new Date(at--).toISOString());
+        }
+        fx.task(taskId);
       });
     },
 

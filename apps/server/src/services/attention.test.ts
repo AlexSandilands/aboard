@@ -7,7 +7,8 @@ import {
   type TaskDetail,
   type TaskSummary,
 } from "@repo/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { boardUrlOf } from "../config.ts";
 import { createTestHarness } from "../test/harness.ts";
 
 function setup() {
@@ -257,7 +258,11 @@ describe("asking for the pick on a Mockup first task", () => {
     });
     base.s.tasks.update(id, checkFlags("mockup_first"), "user");
     base.s.tasks.move(id, { status: "in_progress" }, "claude-code");
-    const links = () => base.s.tasks.detail(id).links.map((l) => [l.label, l.url]);
+    const links = () =>
+      base.s.tasks
+        .detail(id)
+        .links.map((l) => [l.label, l.url])
+        .toSorted((a, b) => a[1]!.localeCompare(b[1]!));
     const ask = (message: string) => base.s.attention.request(id, message, "claude-code");
     return { ...base, id, links, ask };
   };
@@ -266,11 +271,9 @@ describe("asking for the pick on a Mockup first task", () => {
     const { s, id, links, ask, created } = mockupTask();
     expect(() => ask("Pick a version")).toThrow(/no mockup is in its links/);
     // Pages that are something else don't count.
-    expect(() =>
-      ask(
-        "Pick: https://github.com/acme/alpha/pull/3 https://github.com/acme/alpha/issues/4 https://board.dev/?task=2",
-      ),
-    ).toThrow(/link\(value/);
+    expect(() => ask("Pick: https://github.com/acme/alpha/pull/3 https://github.com/acme/alpha/issues/4")).toThrow(
+      /link\(value/,
+    );
     expect(links()).toEqual([]);
     expect(s.tasks.summary(id).attentionRequest).toBeNull();
     expect(created()).toHaveLength(0);
@@ -319,12 +322,63 @@ describe("asking for the pick on a Mockup first task", () => {
     expect(links()).toEqual([["Mockup", "https://example.com/a"]]);
   });
 
-  it("gives the pages of one message one time, and no name twice after one is removed", () => {
-    const { s, id, links, ask } = mockupTask();
+  it("leaves out links to a board and to T3 threads, but not a page with a task of its own", () => {
+    const { ask, links, config } = mockupTask();
+    const uuid = "3f0c2b8e-7a41-4d5e-9c1b-52d8e6f7a901";
+    for (const page of [
+      `${boardUrlOf(config)}/?task=2`,
+      `${boardUrlOf(config)}/b/my-work/?task=E7`,
+      `https://other-board.dev/?task=${uuid}`,
+      `https://other-board.dev/b/my-work/?task=${uuid}`,
+      `http://engine:3773/${uuid}/${uuid}`,
+      `http://engine:3773/${uuid}/thread%3Aproject%3A${uuid}`,
+    ]) {
+      expect(() => ask(`Pick: ${page}`)).toThrow(/no mockup/);
+    }
+    ask(`Pick: https://preview.example.com/demo?task=605 or https://preview.example.com/?task=605`);
+    expect(links()).toHaveLength(2);
+  });
+
+  it("leaves out a thread of the T3 Code found here, whatever its environment is called", () => {
+    const status = { detected: true, origin: "http://127.0.0.1:3773", environmentId: "env-1", label: null };
+    const { ask, integrations } = mockupTask();
+    vi.spyOn(integrations, "t3Status").mockReturnValue({ ...status, liveStatus: "ok", error: null });
+    expect(() => ask("Pick: http://127.0.0.1:3773/env-1/thread-1")).toThrow(/no mockup/);
+  });
+
+  it("takes no file or broken address the agent linked for a mockup", () => {
+    const { s, id, ask } = mockupTask();
+    for (const value of ["file:///tmp/mockup.html", "https://"]) {
+      s.links.add(id, { value, label: "Mockup" }, "claude-code");
+      expect(() => ask("Pick a version")).toThrow(/no mockup/);
+    }
+    s.links.add(id, { value: "https://example.com/a", label: "Mockup" }, "claude-code");
+    expect(ask("Pick a version").attentionRequest).not.toBeNull();
+  });
+
+  it("puts the last request's pages first, in its order, also ones linked before", () => {
+    const { s, id, ask } = mockupTask();
+    const page = (name: string) => `https://example.com/${name}`;
+    const shown = () =>
+      s.tasks
+        .detail(id)
+        .links.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+        .map((l) => l.url.slice(page("").length));
+    ask(`Pick: ${page("a")}`);
+    ask(`Pick: ${page("b")}`);
+    expect(shown()).toEqual(["b", "a"]);
+    ask(`Changed: ${page("a")}`);
+    expect(shown()).toEqual(["a", "b"]);
+    ask(`Changed: ${page("b")}, with notes: ${page("notes")}`);
+    expect(shown()).toEqual(["b", "notes", "a"]);
+    ask(`New: ${page("c")} (before: ${page("a")})`);
+    expect(shown()).toEqual(["c", "a", "b", "notes"]);
+  });
+
+  it("gives no name twice after one is removed", () => {
+    const { s, links, ask, id } = mockupTask();
     ask("Pick: https://example.com/a or https://example.com/b, or https://example.com/c");
-    const added = s.tasks.detail(id).links;
-    expect(new Set(added.map((l) => l.createdAt)).size).toBe(1);
-    s.links.remove(added[1]!.id, "user");
+    s.links.remove(s.tasks.detail(id).links.find((l) => l.label === "Mockup 2")!.id, "user");
     ask("New: https://example.com/d");
     expect(links()).toEqual([
       ["Mockup", "https://example.com/a"],

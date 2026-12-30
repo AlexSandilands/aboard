@@ -137,9 +137,12 @@ request names in the task's links as a mockup (`links.addMockups`), and refuses 
   `link(value, label: "Mockup")`. There is no kind of its own to migrate or back up.
 - Later rounds add a new address as "Mockup 2" and so on, one more than the highest there. An address that is linked already isn't added again; with another name it
   becomes "Mockup: <name>".
-- Pull requests, issues, tickets, threads and links to a task on the board (`?task=`) are left out. Any other page the message names
-  counts, as the board can't tell a mockup from a page it refers to; the user can remove one. Those of one message share a time, so the
-  panel lists them in the message's order, below only those of a later request.
+- Pull requests, issues, tickets, T3 Code threads and links to a task on a board (`?task=` at this board's address, or with a
+  uuid on another's page) are left out. Any other page the message names counts, as the board can't tell a mockup from a page it
+  refers to; the user can remove one.
+- The panel lists the last request's pages first, in the order it names them, a page linked before included: `addMockups` sets
+  their `created_at` anew.
+- Only an http or https address counts, however it was linked: the user can't open a file on the agent's machine.
 - A request at an earlier step is about something else, and the board's own requests (`fromBoard`) ask for no pick, so neither
   is held to it; the result of an agent's says when it added nothing. A plan with no step for the pick isn't either: `pickStepHint` asks for the step.
 

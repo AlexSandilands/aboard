@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { EventBus } from "./bus.ts";
 import type { BoardScope } from "./boards/types.ts";
-import { configWith, isOwnComputer, type Config } from "./config.ts";
+import { boardUrlOf, configWith, isOwnComputer, type Config } from "./config.ts";
 import { openDatabase, type Db } from "./db/database.ts";
 import { createRepos } from "./db/repos/index.ts";
 import { instanceIdOf } from "./instance.ts";
@@ -158,6 +158,7 @@ function wire(
     bus,
     ...(runner ? { othersOnMachine: (at: Date) => othersOnMachine(runner, at) } : {}),
     t3Status: () => integrations.t3Status(),
+    boardUrl: () => boardUrlOf(config),
     attachmentsDir,
     instanceId,
     cookieSecret: config.signIn?.cookieSecret ?? null,

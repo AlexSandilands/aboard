@@ -204,6 +204,9 @@ export function createLinksRepo(sql: Sql) {
     setAuto(id: string, auto: boolean): void {
       sql.run("UPDATE task_links SET auto = ? WHERE id = ?", auto ? 1 : 0, id);
     },
+    setCreatedAt(id: string, createdAt: string): void {
+      sql.run("UPDATE task_links SET created_at = ? WHERE id = ?", createdAt, id);
+    },
     setLabel(id: string, label: string | null): void {
       sql.run("UPDATE task_links SET label = ? WHERE id = ?", label, id);
     },

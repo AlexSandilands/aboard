@@ -95,6 +95,8 @@ export interface ServiceDeps {
   bus: EventBus;
   /** Current T3 integration status, embedded in board snapshots. */
   t3Status: () => T3IntegrationStatus;
+  /** Where the user opens this board (`boardUrlOf`). */
+  boardUrl?: () => string;
   /** Whether an unfinished PR on a host keeps a Review task from Done. Defaults to github.com only. */
   prHostHoldsTasks?: (host: string) => boolean;
   /** The built-in Sail catalogue; tests swap in their own. Custom automations are added to it. */
@@ -319,6 +321,7 @@ export function createServices(deps: ServiceDeps): Services {
     settings,
     notifications,
     polls: deps.prHostHoldsTasks ?? ((host) => host === "github.com"),
+    boardUrl: deps.boardUrl,
   });
   const skills = createSkillsService(core);
   reviews = createReviewsService(core, {

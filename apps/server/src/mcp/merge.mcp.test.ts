@@ -649,6 +649,15 @@ describe("merge_task_pr", () => {
     await call("update_step", { task, step: "1.2", status: "done" });
     expect((await ask(`Look at ${page}`)).text).not.toContain("task's links");
 
+    // A second pick is asked for like the first, and only then is there something to build.
+    expect((await call("get_task", { task })).text).toContain("The pick is made");
+    await call("add_steps", { task, phase: "1", steps: [{ title: PICK_STEP }] });
+    const again = (await call("get_task", { task })).text;
+    expect(again).toContain(MOCKUP_FIRST_WORK);
+    expect(again).not.toContain("The pick is made");
+    await call("update_step", { task, step: "1.3", status: "done" });
+    expect((await call("get_task", { task })).text).toContain("The pick is made");
+
     const phases = [{ title: "Mockup", steps: [{ title: "Draw" }] }];
     await call("set_plan", { task, phases, allowDeletes: true });
     expect((await ask(`Pick a version: ${page}`)).text).toContain("add that step with add_steps");

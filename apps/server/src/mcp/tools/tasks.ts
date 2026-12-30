@@ -83,7 +83,8 @@ import {
  */
 function mockupsLine(task: TaskDetail, message: string): string {
   if (isAtPick(task)) {
-    const mockups = task.links.filter(isMockupLink);
+    // The newest first, as the panel lists them.
+    const mockups = task.links.filter(isMockupLink).toReversed();
     return `\nMockups in the task's links: ${mockups.map((link) => `${link.label} ${link.url}`).join(", ")}`;
   }
   if (!task.mockupFirst || task.status !== "in_progress" || pickIsMade(task)) return "";

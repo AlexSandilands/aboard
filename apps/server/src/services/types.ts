@@ -511,8 +511,6 @@ export interface AddLinkOptions {
   ticketSystem?: string;
   /** The board adds this link by itself (a key in the title), so a rename may take it away again. */
   auto?: boolean;
-  /** When it counts as linked, for links that are added together. */
-  at?: string;
 }
 
 /** What only the board itself can ask of a task's creation, never an agent over MCP or REST. */
@@ -549,7 +547,7 @@ export interface LinksService {
   add(taskId: string, input: LinkInput, actor: string, opts?: AddLinkOptions): TaskLink;
   /**
    * Puts the web pages `text` names in the task's links as its mockups. One linked already isn't added again, only named
-   * as a mockup when it isn't. Pull requests, issues, tickets, threads and links to a task of the board are no mockups.
+   * as a mockup when it isn't, and dated anew: the pages of the last request are the newest, the first it names ahead. Pull requests, issues, tickets, threads and links to a task of the board are no mockups.
    */
   addMockups(taskId: string, text: string, actor: string): void;
   remove(linkId: string, actor: string): void;

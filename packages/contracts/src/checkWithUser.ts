@@ -2,6 +2,7 @@ import { z } from "zod";
 import { taskTarget, type TargetFields } from "./delivery.ts";
 import type { PlanDepth } from "./planDepth.ts";
 import type { TaskDetail, TaskLink, TaskSummary } from "./schemas.ts";
+import { isWebAddress } from "./webAddresses.ts";
 
 // When a task checks with the user ("Check with me" on the board, docs/features/task-lifecycle.md#check-with-me). It is
 // stored as two flags: `autoMerge`, which is all that anything that merges reads, and `mockupFirst`, which only tells
@@ -62,17 +63,17 @@ export const PICK_STEP = "The user picks a version";
 const isPickTitle = (title: string): boolean =>
   title.trim().replace(/\.$/, "").toLowerCase() === PICK_STEP.toLowerCase();
 
-/** The step at which the user picks. */
-const pickStep = (task: Pick<TaskDetail, "phases">) =>
-  task.phases.flatMap((phase) => phase.steps).find((step) => isPickTitle(step.title));
+/** The steps at which the user picks: a plan can have a second one, after the first pick is made. */
+const pickSteps = (task: Pick<TaskDetail, "phases">) =>
+  task.phases.flatMap((phase) => phase.steps).filter((step) => isPickTitle(step.title));
 
 /** Whether a Mockup first task's plan has the step at which its agent stops for the user's pick. */
-export const hasPickStep = (task: Pick<TaskDetail, "phases">): boolean => pickStep(task) !== undefined;
+export const hasPickStep = (task: Pick<TaskDetail, "phases">): boolean => pickSteps(task).length > 0;
 
-/** Whether the user has picked, as the plan says it: that step is finished. */
+/** Whether the user has picked, as the plan says it: every such step is finished. */
 export function pickIsMade(task: Pick<TaskDetail, "phases">): boolean {
-  const status = pickStep(task)?.status;
-  return status === "done" || status === "skipped";
+  const steps = pickSteps(task);
+  return steps.length > 0 && steps.every((step) => step.status === "done" || step.status === "skipped");
 }
 
 /** The name of a mockup's link, by which the board knows it (`isMockupLink`). */
@@ -113,19 +114,17 @@ export const MOCKUP_FIRST_SUBAGENT =
  */
 export function isAtPick(task: Pick<TaskDetail, "status" | "mockupFirst" | "currentStep" | "phases">): boolean {
   if (!task.mockupFirst || task.status !== "in_progress") return false;
-  // Any of them: a plan can have a second pick, after the first is made.
-  return task.phases
-    .flatMap((phase) => phase.steps)
-    .some(
-      (step) =>
-        isPickTitle(step.title) &&
-        (step.status === "in_progress" || step.status === "blocked" || task.currentStep?.id === step.id),
-    );
+  return pickSteps(task).some(
+    (step) => step.status === "in_progress" || step.status === "blocked" || task.currentStep?.id === step.id,
+  );
 }
 
-/** Whether a link is a mockup: a plain URL whose name says so ("Mockup 2", "Checkout mockup"). */
-export const isMockupLink = (link: Pick<TaskLink, "kind" | "label">): boolean =>
-  link.kind === "url" && /\bmock-?ups?\b/i.test(link.label ?? "");
+/**
+ * Whether a link is a mockup: a page on the web whose name says so ("Mockup 2", "Checkout mockup"). A file on the agent's
+ * machine is none, as the user can't open it.
+ */
+export const isMockupLink = (link: Pick<TaskLink, "kind" | "label" | "url">): boolean =>
+  link.kind === "url" && isWebAddress(link.url) && /\bmock-?ups?\b/i.test(link.label ?? "");
 
 /**
  * Whether a Mockup first task is stopped at the step for the user's pick, which only they can end: nothing is stalled, and

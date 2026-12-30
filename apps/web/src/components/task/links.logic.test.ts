@@ -169,9 +169,6 @@ describe("groupLinks", () => {
     const first = mockup("m1", "Mockup", "2026-01-01T00:00:00Z");
     const second = mockup("m2", "Mockup 2", "2026-01-02T00:00:00Z");
     expect(ids(groupLinks([url("u"), first, issue("i"), second, pr("p")]).links)).toEqual(["p", "m2", "m1", "i", "u"]);
-    // Those of one request have one time, and keep the order its message named them in.
-    const third = mockup("m3", "Mockup 3", "2026-01-02T00:00:00Z");
-    expect(ids(groupLinks([first, second, third]).links)).toEqual(["m2", "m3", "m1"]);
   });
 
   it("keeps threads and sessions out of the Links group", () => {

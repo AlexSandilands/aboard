@@ -9,6 +9,15 @@ describe("splitWebAddresses", () => {
     ["(at https://example.com/a).", "https://example.com/a"],
     ["[Mockup](https://example.com/a) is ready", "https://example.com/a"],
     ["**https://example.com/a**", "https://example.com/a"],
+    ["**Mockup: https://example.com/a**.", "https://example.com/a"],
+    ["_https://example.com/a_", "https://example.com/a"],
+    ["~~https://example.com/a.~~", "https://example.com/a"],
+    ["***https://example.com/a***", "https://example.com/a"],
+    ["https://example.com/?share=abc_", "https://example.com/?share=abc_"],
+    ["Pick: https://example.com/?share=abc_~.", "https://example.com/?share=abc_~"],
+    ["_Pick_ snake_case https://example.com/?share=abc_", "https://example.com/?share=abc_"],
+    ["**Pick:** https://example.com/a*", "https://example.com/a*"],
+    ["_https://example.com/?share=abc__", "https://example.com/?share=abc_"],
     ["<https://example.com/a>", "https://example.com/a"],
     ["https://example.com/Foo_(bar)", "https://example.com/Foo_(bar)"],
     ["(https://example.com/Foo_(bar))", "https://example.com/Foo_(bar)"],
@@ -32,6 +41,20 @@ describe("splitWebAddresses", () => {
       "https://a.example/1",
       "https://b.example/2",
     ]);
+  });
+
+  it.each([
+    "[A](https://a.example/1)/[B](https://b.example/2)",
+    "[A](https://a.example/1),[B](https://b.example/2)",
+    "(https://a.example/1)(https://b.example/2)",
+    "{https://a.example/1}|[https://b.example/2]",
+  ])("finds both addresses in %j", (text) => {
+    expect(webAddressesIn(text)).toEqual(["https://a.example/1", "https://b.example/2"]);
+    expect(
+      splitWebAddresses(text)
+        .map((p) => p.text)
+        .join(""),
+    ).toBe(text);
   });
 
   it("keeps the text around several addresses", () => {
