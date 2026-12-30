@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, SERVER_CHECKSUMS, SERVER_LAUNCHER_NAME, brandEnv, serverReleaseName } from "@repo/contracts";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../../errors.ts";
 import type * as durableFile from "../../durableFile.ts";
 import { createSelfUpdater, type SelfUpdater } from "./selfUpdate.ts";
@@ -21,6 +21,8 @@ import { createSelfUpdater, type SelfUpdater } from "./selfUpdate.ts";
 const flushed = vi.hoisted(() => ({ whole: [] as string[], currentThen: [] as string[] }));
 // Test files share one module graph, where another may have loaded these with the real one.
 vi.hoisted(() => vi.resetModules());
+// Nor may a later file get what was loaded here, which holds the mock below.
+afterAll(() => vi.resetModules());
 vi.mock("../../durableFile.ts", async (original) => {
   const real = await original<typeof durableFile>();
   return {

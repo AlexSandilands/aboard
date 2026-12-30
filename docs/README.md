@@ -100,6 +100,7 @@ files under each app.
 - [Stats](features/stats.md): weekly trends of work, reviews, PRs and Sail, and the API that serves them
 - [Token usage](features/token-usage.md): tokens and API-equivalent cost per session, thread and run, in the panel and the stats
 - [Plan limits](features/plan-limits.md): each provider's 5-hour and weekly quota, read from its own CLI
+- [The public page](features/website.md): the page at the product's domain that gives Claude's connector its icon, its build and its Cloudflare hosting
 
 ### Decisions
 

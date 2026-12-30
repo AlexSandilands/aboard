@@ -17,6 +17,7 @@
     "build": "pnpm --filter @repo/web build",
     "start": "pnpm build && pnpm --filter @repo/server start",
     "desktop": "concurrently -k -n server,web,desktop -c blue,magenta,green \"pnpm --filter @repo/server dev\" \"pnpm --filter @repo/web dev\" \"pnpm --filter @repo/desktop dev\"",
+    "site:build": "node scripts/build-site.ts",
     "sandbox": "pnpm --filter @repo/server sandbox",
     "sandbox:measure": "pnpm --filter @repo/server sandbox:measure",
     "backup": "pnpm --filter @repo/server backup",
@@ -42,6 +43,7 @@
   "devDependencies": {
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.2.4",
+    "@resvg/resvg-js": "^2.6.2",
     "@types/node": "^24.19.4",
     "concurrently": "^10.0.7",
     "knip": "^6.49.0",
@@ -58,5 +60,6 @@
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "pnpm@11.10.0"
+  "packageManager": "pnpm@11.10.0",
+  "siteUrl": "https://aboardcortex.dev"
 }
