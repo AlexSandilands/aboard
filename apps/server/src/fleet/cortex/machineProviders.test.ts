@@ -266,6 +266,19 @@ describe("a machine that a new install took the place of", () => {
     expect((await providers.providerLimits()).providers.map((p) => p.provider)).toEqual(["claude-code"]);
   });
 
+  it("is read as it connects, though the old install was read just before", async () => {
+    const made = await pair();
+    const { board, machine } = made;
+    const read = () => Object.keys(board.services.fleet.report(machine.id)).sort();
+    board.integrations.machineProviders.connected(machine.id);
+    await vi.waitFor(() => expect(read()).toEqual(["models", "providers", "userMcp"]));
+    await made.replaceMachine({ integrations: HAS_CLAUDE });
+    // What the old install said went with it.
+    expect(read()).toEqual([]);
+    board.integrations.machineProviders.connected(machine.id);
+    await vi.waitFor(() => expect(read()).toEqual(["models", "providers", "userMcp"]));
+  });
+
   it("answers the settings Ask", async () => {
     const made = await pair();
     await made.replaceMachine();

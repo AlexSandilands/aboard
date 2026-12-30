@@ -135,6 +135,25 @@ describe("board access", () => {
     expect(setup.agents).toBe("done");
   });
 
+  it("goes by nothing the old install said once a new one takes its place", async () => {
+    const t = await pair(["codex"]);
+    t.on("codex");
+    await t.settle();
+    expect(t.stateOf("codex").state).toBe("connected");
+    const next = fakeMachine([]);
+    await t.replaceMachine({ userHome: next.home, integrations: next.integrations });
+    const taskless = vi.spyOn(t.board.integrations.remoteWork, "taskless");
+
+    // Before the new install is read.
+    t.access.connected(t.machine.id);
+    await t.access.idle();
+    expect(t.stateOf("codex").state).toBe("absent");
+    expect(taskless).not.toHaveBeenCalled();
+    const owner = await signInBrowser(t.board);
+    const setup = (await (await owner.request(SETUP_PATH)).json()) as SetupStatus;
+    expect(setup.agents).toBe("unknown");
+  });
+
   it.each(["claude-code", "codex", "antigravity"] as const)(
     "connects %s when it is switched on, and takes it out when it is switched off",
     async (provider) => {

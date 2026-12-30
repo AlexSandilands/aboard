@@ -162,6 +162,12 @@ export function createFleetRepo(sql: Sql) {
       sql.insert("fleet", { ...rowOf(machine) });
     },
     update(machine: MachineRecord): void {
+      // What another install said of its agent CLIs isn't this one's: replaced, on this board or another of the server's.
+      sql.run(
+        "DELETE FROM machine_reports WHERE machine_id = (SELECT id FROM fleet WHERE id = ? AND instance_id <> ?)",
+        machine.id,
+        machine.instanceId,
+      );
       sql.update("fleet", { ...rowOf(machine) });
     },
     /** The Sail limits set for the machine; null while it goes by the board's (or for one a later version shaped). */
