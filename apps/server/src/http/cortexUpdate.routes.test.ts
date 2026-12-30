@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../config.ts";
 import { DEMO_CORTEX_UPDATES } from "../dev/cortexUpdateDemo.ts";
 import { boardsServer, stopServers, type BoardsServer } from "../test/boards.ts";
+import type { CortexUpdateHere } from "../server.ts";
 import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 import { signInBrowser } from "../test/signIn.ts";
 import { createTestHarness } from "../test/harness.ts";
@@ -24,11 +25,12 @@ const newer = {
 };
 
 /** A Cortex on this computer that may ask, with a GitHub of the test's. */
-async function cortex(config: Partial<Config> = {}, list: object[] = [newer]) {
+async function cortex(config: Partial<Config> = {}, list: object[] = [newer], update?: CortexUpdateHere) {
   const updateFetch = vi.fn<() => Promise<Response>>(() => Promise.resolve(Response.json(list)));
   const s = await boardsServer(
     { signIn: LOCAL_SIGN_IN, startedBy: "docker", ...config },
     { updateFetch, appVersion: "1.5.0" },
+    update && { runner: () => null, update },
   );
   return { s, updateFetch };
 }
@@ -86,6 +88,27 @@ describe("GET /api/cortex-update", () => {
     expect(await read(s)).toMatchObject({ updatesItself: false, progress: null, outcome: null });
     const res = await s.request(CORTEX_UPDATE_PATH, { method: "POST", json: { version: "1.6.0" } });
     expect([res.status, await res.text()]).toEqual([409, expect.stringContaining("can't update itself")]);
+  });
+
+  it("updates a Cortex in the image that has a volume, to a version that is offered", async () => {
+    const apply = vi.fn<(version: string) => Promise<void>>(() => Promise.resolve());
+    const updateHere = {
+      install: { nameOf: (version: string) => version, fetch: () => Promise.resolve() },
+      shortOfRoom: () => [],
+      outcome: () => null,
+      told: () => {},
+      keep: () => {},
+      apply,
+    } as unknown as CortexUpdateHere;
+    const image = { version: "1.4.0", level: 1, volume: true };
+    const { s } = await cortex({ pollers: true, image }, [newer], updateHere);
+    await set(s, true);
+    expect(await read(s)).toMatchObject({ updatesItself: true, image: { version: "1.4.0", volume: true } });
+    const press = (version: string) => s.request(CORTEX_UPDATE_PATH, { method: "POST", json: { version } });
+    expect((await press("1.5.5")).status).toBe(409);
+    expect((await press("1.6.0")).status).toBe(200);
+    await vi.waitFor(() => expect(apply).toHaveBeenCalledExactlyOnceWith("1.6.0"));
+    expect((await read(s)).progress).toMatchObject({ state: "restarting", waitingFor: [] });
   });
 
   it("shows each example in the sandbox, which never asks", async () => {

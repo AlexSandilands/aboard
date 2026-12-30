@@ -2,9 +2,11 @@ import { BRAND, brandEnv } from "@repo/contracts";
 import { boardUrlOf, listeningOn, loadConfig, serviceConfigs } from "./config.ts";
 import { refuseNewerData } from "./dataFolder.ts";
 import { releaseInstall } from "./releaseInstall.ts";
+import { messageOf } from "./integrations/util.ts";
 import { installLogStamp } from "./logging.ts";
-import { startServer } from "./server.ts";
+import { startServer, type RunningServer, type ServiceParts } from "./server.ts";
 import { createSupervisor } from "./osService/supervisor.ts";
+import { createImageUpdate, type ImageUpdate } from "./updates/image.ts";
 import { createServiceUpdate } from "./updates/service.ts";
 import { RESTART_EXIT_CODE } from "./updates/trial.ts";
 
@@ -29,7 +31,21 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
   });
   const config = loadConfig(env, args);
   if (parentPort) refuseNewerData(config);
-  let server = await startServer(config);
+  const update =
+    config.image?.volume && !config.localRunner
+      ? createImageUpdate({ dataDir: config.homeDir, level: config.image.level, env })
+      : null;
+  const parts = update ? imageParts(update, () => server) : undefined;
+  let server: RunningServer;
+  try {
+    server = await startServer(config, undefined, parts);
+  } catch (error) {
+    if (!update?.onTrial()) throw error;
+    // Its entry point starts it again, or puts the version before back (ADR 0060).
+    update.didntStart(messageOf(error));
+    console.error(`[${BRAND.id}] this new version didn't start:`, error);
+    process.exit(1);
+  }
   console.log(
     `[${BRAND.id}] listening on ${listeningOn(config, server.port)} in the ${config.role} role  (data: ${config.homeDir})`,
   );
@@ -69,7 +85,7 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
             process.exit(RESTART_EXIT_CODE);
           }
           // On the port it had: the old Cortex finds it there.
-          server = await startServer({ ...config, port });
+          server = await startServer({ ...config, port }, undefined, parts);
           server.onRestart(() => void shutdown(RESTART_EXIT_CODE));
           onServerMove();
           console.log(`[${BRAND.id}] started again on the server move's copy, on ${listeningOn(config, server.port)}`);
@@ -94,6 +110,40 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
   });
   // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Electron MessagePortMain, not window.postMessage
   parentPort?.postMessage({ type: "ready", url: server.url });
+}
+
+/** How long a Cortex about to be updated may take to close. */
+const CLOSE_MS = 60_000;
+
+/** What a Cortex in the image does about its own update; the entry point does the rest, between two servers (ADR 0060). */
+function imageParts(update: ImageUpdate, server: () => RunningServer): ServiceParts {
+  return {
+    runner: () => null,
+    onTrial: update.onTrial,
+    opened: (boards) => {
+      if (update.onTrial()) update.checkBoards(boards.all());
+    },
+    started: () => {
+      if (update.onTrial()) update.succeeded();
+    },
+    update: {
+      ...update,
+      // oxlint-disable-next-line typescript/require-await -- asking may throw, which its caller waits for as a rejection
+      async apply(version) {
+        update.ask(version, server().boards!.all());
+        // The host starts the container again after a failure, and the entry point goes on from what was asked. What can't be
+        // closed ends with the process.
+        const restart = () => process.exit(RESTART_EXIT_CODE);
+        setTimeout(restart, CLOSE_MS);
+        server()
+          .close()
+          .then(restart, (error: unknown) => {
+            console.error(`[${BRAND.id}] couldn't close all of it before the update:`, error);
+            restart();
+          });
+      },
+    },
+  };
 }
 
 /**

@@ -6,16 +6,16 @@ import { readJson, removeDurably, writeDurably } from "../durableFile.ts";
 import { messageOf } from "../integrations/util.ts";
 import { TRIAL_FILE, TRIAL_START } from "./trial.ts";
 
-// What an update of Cortex writes down in its install's folder, `<root>/update/` (ADR 0057): how far it is, for whichever
+// What an update of Cortex writes down in its install's folder, `<root>/update/` (ADRs 0057, 0060): how far it is, for whichever
 // version starts next; the same in plain lines for the launcher, which runs before Node; and how it ended. Each is read
 // by another version than wrote it, so they are only ever added to.
 
 const UpdateMark = z.object({
   /**
-   * `copying`: the data is being copied, and nothing has changed. `trying`: the new version is on trial. `back`: it didn't
-   * work out, and the old release puts the copy back.
+   * `asked`: the next start copies the data (the image's only, ADR 0060). `copying`: the data is being copied, and nothing
+   * has changed. `trying`: the new version is on trial. `back`: it didn't work out, and the old release puts the copy back.
    */
-  stage: z.enum(["copying", "trying", "back"]),
+  stage: z.enum(["asked", "copying", "trying", "back"]),
   /** The versions, and the names of their folders in `releases/`. */
   from: z.string(),
   to: z.string(),
@@ -42,6 +42,8 @@ export interface UpdateFiles {
   beginTrial(mark: UpdateMark): void;
   /** How often the new release was started. */
   starts(): number;
+  /** Counts a start: the image's entry point does, where the service has the launcher. */
+  countStart(): void;
   onTrial(): boolean;
   /** Ends the update: the launcher's file first, as it would go on counting. */
   clear(): void;
@@ -67,6 +69,7 @@ export function updateFiles(root: string): UpdateFiles {
         return 0;
       }
     },
+    countStart: () => writeDurably(trialPath, `${readFileSync(trialPath, "utf8")}${TRIAL_START}\n`),
     onTrial: () => existsSync(trialPath),
     clear() {
       removeDurably(trialPath);
@@ -91,6 +94,7 @@ export function updateLine(root: string): string | null {
     const mark = files.mark();
     if (mark) {
       const { stage, from, to, why } = mark;
+      if (stage === "asked") return `${from} → ${to}, about to copy the data`;
       if (stage === "copying") return `${from} → ${to}, copying the data`;
       if (stage === "trying") return `${from} → ${to}, starting the new version (${files.starts()} so far)`;
       return `${from} → ${to} didn't work, going back${why ? `: ${why}` : ""}`;

@@ -466,9 +466,14 @@ archived its copies. That is gone: a machine has no board of its own
 When Cortex [updates itself](cortex.md#cortex-updating-itself) it first copies every database: `server.sqlite`, each board,
 archived ones too, and this computer's runner's. It puts them back by itself when the new version doesn't start.
 
+In [the image](cortex.md#an-update-of-the-image) there is no runner, and the copy is `update-copy/` on the volume. A bucket, when there is one,
+has the old version's data again after a way back.
+
 It isn't a backup. It is on the same disk, holds no pasted images, and the next update replaces it. It is there for one more
 case: a new version that starts, and turns out to be broken in a way only the owner sees. Going back then is done by hand, and
-**loses everything since the update**:
+**loses everything since the update**. In a container, stop it, put
+each database of the copy back in its place on the volume, or [an earlier one from the bucket](../guide/hosting.md#going-back-to-an-earlier-time), remove
+`install/current`, and start the image at the old version's tag. For a background service:
 
 1. Find the four places this is about, as none of them has to be the usual one:
 

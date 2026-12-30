@@ -44,6 +44,22 @@ describe("loadConfig", () => {
     expect(() => page("javascript:alert(1)")).toThrow("HOST_PAGE must be an http or https address");
   });
 
+  it("reads what the image's entry point says of the image, and nothing elsewhere", () => {
+    const image = (version: string, level: string, volume: string) =>
+      loadConfig(
+        env({
+          ...LOCAL,
+          [brandEnv("IMAGE_VERSION")]: version,
+          [brandEnv("IMAGE_LEVEL")]: level,
+          [brandEnv("IMAGE_VOLUME")]: volume,
+        }),
+      ).image;
+    expect(image("1.4.2", "1", "1")).toEqual({ version: "1.4.2", level: 1, volume: true });
+    expect(image("1.4.2", "3", "0")).toEqual({ version: "1.4.2", level: 3, volume: false });
+    expect(image("", "1", "1")).toBeUndefined();
+    expect(() => image("1.4.2", "", "1")).toThrow("IMAGE_LEVEL must be a number");
+  });
+
   it("is a Cortex that serves its web app by default, and asks how its owner signs in", () => {
     const config = loadConfig(env(LOCAL));
     expect(config.role).toBe("cortex");

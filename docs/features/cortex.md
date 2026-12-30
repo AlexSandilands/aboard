@@ -513,6 +513,8 @@ docker buildx build -f apps/cortex/Dockerfile -t cortex .
 The second line runs it the way a host does, with throwaway volumes and an S3 server beside it: starting without a bucket,
 taking over root's volume, copying to the bucket, coming back on an empty volume with a pasted image, going back to an
 earlier time, several boards and a bucket from before there were several, and backing up two boards over SSH to a git server that stands in for GitHub.
+At its end it runs `cortex-image-update-test.sh`, which can be run alone in the same way: it makes releases and images of this checkout
+under other versions, and [updates](#cortex-updating-itself) from one to the next, with a volume, a bucket, a connected runner, and a kill at every stage.
 `.github/workflows/cortex-image.yml` does both on a PR that touches the image.
 
 The container starts `src/entrypoint.ts`, which
@@ -523,14 +525,15 @@ The container starts `src/entrypoint.ts`, which
 2. takes over the volume, which hosts mount as root's, and runs as `node` from then on;
 3. with a bucket set, writes Litestream's config outside the volume and [brings back](#several-boards) every board the
    volume hasn't got. A bucket that can't be read, or half its variables, stops the start;
-4. becomes `litestream replicate` with the server as its child, or the server itself without a bucket, after a
+4. picks the server: its own, or a newer release that an [update](#cortex-updating-itself) put on the volume;
+5. becomes `litestream replicate` with the server as its child, or the server itself without a bucket, after a
    warning. It also warns when nothing is mounted at the data dir.
 
-It becomes them with `execve`, so nothing stands between the host and the process: the host's stop signal goes to
+It becomes them with `execve` (only a new version [on trial](#an-update-of-the-image) has the entry point above it), so nothing stands between the host and the process: the host's stop signal goes to
 Litestream, which passes it on, waits for the server to close its database and sends the last changes. That takes a moment,
 which Railway only gives when asked (`drainingSeconds`).
 
-`node /app/entrypoint.mjs health` is the image's health check. Railway asks `/api/health` itself, which needs no
+`node /app/entrypoint.mjs health` is the image's health check. It says healthy while an update is under way. Railway asks `/api/health` itself, which needs no
 credential. `litestream <arguments>` as the container's command runs Litestream with the bucket's config, written to a temp
 file of its own so the server's Litestream keeps its config. A list of boards it can't read doesn't stop it, as that is
 what it is there to restore: the config then has the list and the first board, and it says so.
@@ -1224,9 +1227,9 @@ A cloud host's clock is usually UTC, so a board here has a time zone of its own 
 
 ### New versions
 
-Cortex says on its own page of Settings when a newer version of it is out. Where it runs as a background service it can
-[update itself](#cortex-updating-itself) at the press of a button; elsewhere it gives the steps. It never installs one
-unasked.
+Cortex says on its own page of Settings when a newer version of it is out. Where it runs as a background service, or from
+the image with a volume, it can [update itself](#cortex-updating-itself) at the press of a button; elsewhere it gives the steps.
+It never installs one unasked.
 
 - **One check for the whole server** (`integrations/updateCheck.ts`, made in `boards/host.ts`): five minutes after the
   start, then once a day. GitHub's list of releases is kept, trimmed, in `cortex-releases.json` in the data dir, so a restart
@@ -1245,14 +1248,16 @@ unasked.
   at a device that can manage Cortex.
 - **Beside the steps** the page says to make a backup first, that there is no way back to an older version, and that connected
   machines [follow by themselves](fleet.md#updates).
+- **The image's version** (`image` in the answer) isn't always the one that runs, since an update runs from the volume. The page shows
+  both when they differ, and the steps to change the image stay there, closed, under **Update the image instead**.
 
 Whatever starts the server says how it is run, in `brandEnv("RUN_BY")` (`config.startedBy`):
 
 | How it is run | Who says so | What the page shows |
 | --- | --- | --- |
 | `service` | The background service, in its own config | **Update now**, when the install script put it there. Else (a package, say) the new version's `install-runner.sh` line, with the variables the service was installed with (`osService/keptEnv.ts`), which restarts Cortex |
-| `docker` | The image | `docker compose pull && docker compose up -d`, after changing a tag that names a version |
-| `railway` | The image, on Railway | Redeploy, or change the image's tag, with a link to the service (`brandEnv("HOST_PAGE")`, which `hosting.ts` makes from the ids Railway gives), and where to turn on Railway's own automatic updates. No Railway token is kept |
+| `docker` | The image | **Update now**, with a volume that has room. The steps otherwise, or beside it: `docker compose pull && docker compose up -d`, after changing a tag that names a version |
+| `railway` | The image, on Railway | The same **Update now**. Its steps: redeploy, or change the image's tag, with a link to the service (`brandEnv("HOST_PAGE")`, which `hosting.ts` makes from the ids Railway gives), and where to turn on Railway's own automatic updates. No Railway token is kept |
 | `desktop` | The desktop app | The app's own check and button in the app on that computer, with the release notes and the backup reminder once there is an update to install; "Updates with the desktop app" in a browser |
 | `source` | Nobody: the version is `0.0.0` | No section |
 | `other` | Nobody | The release page |
@@ -1269,18 +1274,19 @@ release, restart, and decide. If the new version doesn't start, or a board that 
 release and the copy come back by themselves.
 
 **Who can.** `updatesItself` in the answer: a Cortex the service runs, from the folder the install script made (`installRoot` in
-`releaseInstall.ts`). `POST /api/cortex-update {"version": "1.4.2"}` starts it, only for a version that is offered now, and
+`releaseInstall.ts`), and one the image runs with a volume at its data dir ([below](#an-update-of-the-image)). `POST /api/cortex-update {"version": "1.4.2"}` starts it, only for a version that is offered now, and
 `DELETE` cancels it until Cortex stops. Both need a device that can manage Cortex, and agents have no way in. It is refused,
 saying why, without the disk space, while the server moves or boards are brought in, or while another update runs. A runner in
 a process of its own on this computer's runner folder ends it before Cortex stops, naming its address if it answers.
 
 **The two halves.** Cortex does the download and the wait (`updates/updater.ts`), in memory only, so a restart then ends the
 update with nothing changed. The [service](fleet.md#the-service) does the rest (`updates/service.ts`, called by
-`osService/supervisor.ts`), as Cortex is stopped by then. What it writes down is in the install's folder:
+`osService/supervisor.ts`), as Cortex is stopped by then. In the image, its entry point does (`updates/image.ts`). The steps are the
+same code for both (`updates/steps.ts`). What it writes down is in the install's folder:
 
 | In `<install>/update/` | What it is |
 | --- | --- |
-| `mark.json` | How far the update is (`copying`, `trying`, `back`), the two releases, the data folders, the boards that have to open, and why it goes back |
+| `mark.json` | How far the update is (`asked`, in the image only, then `copying`, `trying`, `back`), the two releases, the data folders, the boards that have to open, and why it goes back |
 | `trial` | The same in plain lines for the launcher, which adds one at each start of the new release |
 | `outcome.json` | How the last one ended, for the page, the notification and `service status` |
 
@@ -1308,6 +1314,31 @@ one that takes up a folder with a copy in it leaves `update-copy/taken-up.json`,
 desktop app, opened while the service restarted), the update ends there and the copy stays where it is. If only the runner's was,
 Cortex goes back and leaves that folder as it is, its copy in it, and `why` on the page says so. A runner folder that a newer version
 has changed isn't opened by the old Cortex: the machine's page says why its runner didn't start.
+
+#### An update of the image
+
+[ADR 0060](../decisions/0060-the-image-starts-a-release-from-its-volume.md) has what runs when, and why no key of the host is needed.
+The container can't replace its image, so Cortex downloads the headless server's release onto the volume and the image's entry point
+starts it from there, on the image's Node.
+
+- **Where.** `<data dir>/install/`, laid out as a service's install: `releases/`, `current` and `update/`. With no `current`, the
+  image's own server runs. A release is there without its own Node (`onImage` in `releaseInstall.ts`), which leaves some 25 MB of it.
+- **Which one runs** (`choose` and `pick`): the newer of the image's and the volume's. Setting a newer tag removes the release. A tag
+  that is too old for the data, or for the release that ran on it, stops the start and names the version to set.
+- **The restart.** Cortex writes `asked` and ends with code 75, or Litestream above it with 1. Both are failures, so Compose's `unless-stopped`,
+  `always` and `on-failure` and Railway's restarts start the container again. Where nothing does, the next start by hand goes on.
+- **On trial** the entry point stays above Litestream or the server (`apps/cortex/src/trials.ts`), ends a version that hasn't decided
+  after 15 minutes, and starts the next try itself. Three starts, then the way back, as in the service.
+- **The way back and the bucket.** The copy goes in before Litestream starts, and what Litestream kept beside each database goes, so it
+  sends a new whole copy. A restore from the bucket then has the old version's data.
+- **What a release needs.** `IMAGE_LEVEL` (`updates/imageLevel.ts`) is a number the image and each release carry. Raise it in the change that
+  makes the server need something new of the image: a newer Node or Litestream, a variable the entry point sets, another place
+  for a database. A release above the image's number isn't switched to: the page says **needs a new image** and shows the steps.
+- **Root.** The entry point starts as root and runs or loads nothing from the volume until it is `node`.
+- **By hand in the container**, `sign-in` runs the server that is on the volume when that is the newer one, and refuses during an update.
+
+The entry point tells the server about itself in `brandEnv("IMAGE_VERSION")`, `IMAGE_LEVEL` and `IMAGE_VOLUME` (`config.image`). An
+entry point and a release of different versions read each other's `mark.json` and `trial`, so those are only added to.
 
 ### After a restart
 
@@ -1544,15 +1575,17 @@ notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 | `apps/web/src/components/handoff/cloudRunner.logic.ts`                                      | What the menus say is missing                                                          |
 | `apps/cortex/Dockerfile`, `scripts/bundle.ts`                                               | The image and what is bundled into it                                                  |
 | `apps/cortex/src/entrypoint.ts`, `hosting.ts`                                               | What the image runs, and what it makes of the host's environment                       |
+| `apps/cortex/src/trials.ts`                                                                 | The entry point above a new version on trial: its time limit and its next tries        |
 | `.railway/railway.ts`                                                                       | The project on Railway                                                                 |
 | `apps/server/src/integrations/updateCheck.ts`, `http/routes/cortexUpdate.ts`                | The daily check for a new version, and its route                                       |
 | `packages/contracts/src/cortexUpdate.ts`, `releases.ts`                                     | How a Cortex is run, how far its update is, and reading GitHub's releases              |
 | `apps/server/src/updates/updater.ts`                                                        | Cortex's half of its update: the download, the hold, the wait, cancelling              |
-| `apps/server/src/updates/service.ts`, `mark.ts`, `trial.ts`                                 | The service's half: the copy, the switch, deciding, going back, and what is written down |
+| `apps/server/src/updates/steps.ts`, `mark.ts`, `trial.ts`                                   | The other half, for the service and the image: the copy, the switch, going back, and what is written down |
+| `apps/server/src/updates/service.ts`, `image.ts`, `imageLevel.ts`                           | What only the service does, what only the image does, and what a release needs of the image |
 | `apps/server/src/updates/copy.ts`                                                           | The copy of all data, the space it needs, and putting it back                          |
 | `apps/web/src/components/settings/cortex/CortexUpdateSection.tsx`, `cortexUpdate.logic.ts`  | Updates on the Cortex page: Update now, its progress, and the steps for each host      |
 | `scripts/cortex-image.ts`                                                                   | The image's name and the tags a release gives it                                       |
-| `.github/scripts/cortex-image-test.sh`                                                      | Runs the image with a volume and a bucket                                              |
+| `.github/scripts/cortex-image-test.sh`                                                      | Runs the image with a volume and a bucket; `cortex-image-update-test.sh` updates it, `cortex-image-lib.sh` is shared |
 | `apps/server/src/run.ts`                                                                    | `runServer`: what every entrypoint runs                                                |
 | `apps/server/src/config.ts`                                                                 | The role's port, data dir and `cloudHomes`; `loadLocalRunner`, `localRunnerConfig`     |
 | `packages/contracts/src/fleet/machineService.ts`                                                  | `localCortexEnv`: this computer's Cortex, with `local` sign-in and its runner          |

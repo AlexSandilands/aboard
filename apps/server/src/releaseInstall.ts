@@ -19,6 +19,7 @@ import {
   SERVER_LAUNCHER_NAME,
   brandEnv,
   isReleaseVersion,
+  SERVER_NODE_FLAGS,
   serverPlatformOf,
   serverReleaseBaseUrl,
   serverReleaseName,
@@ -26,10 +27,11 @@ import {
 } from "@repo/contracts";
 import { flush, flushFolder } from "./durableFile.ts";
 import { logInfo, type Logger } from "./integrations/util.ts";
+import { NeedsNewImageError, runsOn } from "./updates/imageLevel.ts";
 
 // The folder the install script puts releases in, `<root>/releases/<release>`, and `<root>/current`, which points at the
 // one the service starts. A runner's update (fleet/runner/selfUpdate.ts), Cortex's (updates/) and the desktop app's switch
-// (osService/keepConnected.ts) all put a release in place through it.
+// (osService/keepConnected.ts) all put a release in place through it. The image does too, on its volume (updates/image.ts).
 
 export interface ReleaseInstallDeps {
   env?: NodeJS.ProcessEnv;
@@ -39,6 +41,11 @@ export interface ReleaseInstallDeps {
   /** How long a new release may take to say its version. */
   probeMs?: number;
   log?: Logger;
+  /**
+   * In the image (ADR 0060): a release runs on the image's Node, as its own is for another C library, so that is left out;
+   * and `fetch` refuses one that needs more than an image of this level has.
+   */
+  onImage?: { level: number };
 }
 
 export interface ReleaseInstall {
@@ -50,7 +57,8 @@ export interface ReleaseInstall {
    * Puts `version` in its folder, unless it is there already: downloaded, checked against its checksum, unpacked, and run
    * once with `--version`. It is on the disk by then, so a power cut can't leave `current` at half a release. Nothing
    * points at it yet. One that doesn't answer in time is removed, for the next try to download it afresh. `signal` ends
-   * it, with whatever it runs; one asked for meanwhile begins once the one before has ended.
+   * it, with whatever it runs; one asked for meanwhile begins once the one before has ended. Rejects with a
+   * `NeedsNewImageError` for one this image can't start.
    */
   fetch(version: string, signal?: AbortSignal): Promise<void>;
   /** Points `current` at a release that is in its folder. */
@@ -194,7 +202,8 @@ export function releasesIn(root: string, deps: ReleaseInstallDeps = {}): Release
       mkdirSync(tmp, { recursive: true });
       try {
         writeFileSync(join(tmp, `${name}.tar.gz`), tarball);
-        await execFile("tar", ["-xzf", join(tmp, `${name}.tar.gz`), "-C", tmp], signal);
+        const without = deps.onImage ? ["--exclude", `${name}/lib/node`] : [];
+        await execFile("tar", ["-xzf", join(tmp, `${name}.tar.gz`), "-C", tmp, ...without], signal);
         rmSync(dest, { recursive: true, force: true });
         renameSync(join(tmp, name), dest);
         logInfo(log, "update", `${name} downloaded, checked against its checksum and unpacked`);
@@ -204,7 +213,13 @@ export function releasesIn(root: string, deps: ReleaseInstallDeps = {}): Release
     }
     // Run once before anything points at it: a release that can't start here is found now, not by the service.
     try {
-      const reported = (await execFile(launcher, ["--version"], signal, deps.probeMs ?? PROBE_MS)).trim();
+      if (deps.onImage && !runsOn(deps.onImage.level, dest)) {
+        throw new NeedsNewImageError(`Version ${version} needs a new image: this one hasn't got all it uses`);
+      }
+      const [exe, args] = deps.onImage
+        ? [process.execPath, [...SERVER_NODE_FLAGS, join(dest, "lib", "server.mjs")]]
+        : [launcher, []];
+      const reported = (await execFile(exe, [...args, "--version"], signal, deps.probeMs ?? PROBE_MS)).trim();
       if (reported !== version) throw new Error(`The release says it is version ${reported || "?"}, not ${version}`);
     } catch (error) {
       // Cancelled, it says nothing of the release.

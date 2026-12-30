@@ -31,7 +31,7 @@ import { createLoadMeter } from "./fleet/runner/load.ts";
 import { freeSlotsOnMachine } from "./fleet/runner/share.ts";
 import { createRunnerStores } from "./fleet/runner/stores.ts";
 import { noteTakenUp } from "./updates/copy.ts";
-import type { ServiceUpdate } from "./updates/service.ts";
+import type { OwnUpdate } from "./updates/steps.ts";
 
 export interface RunningServer {
   /** The bound port (differs from `config.port` when that was 0). */
@@ -59,7 +59,10 @@ export interface RunningServer {
   localRunner: LocalRunner | null;
 }
 
-/** A machine's background service (osService/supervisor.ts) as its servers see it; its runner is null while off. */
+/**
+ * A machine's background service (osService/supervisor.ts) as its servers see it; its runner is null while off. The image
+ * gives its Cortex the parts of it that an update takes (run.ts).
+ */
 export interface ServiceParts {
   runner: () => RunningServer | null;
   /** The config the service starts this computer's Cortex with: a server move to this machine starts it so first. */
@@ -79,8 +82,8 @@ export interface ServiceParts {
   started?: () => void | Promise<void>;
 }
 
-/** What a Cortex needs of the service it runs in to update itself. */
-export interface CortexUpdateHere extends Pick<ServiceUpdate, "install" | "shortOfRoom" | "outcome" | "told"> {
+/** What a Cortex needs of the service or the image it runs in to update itself. */
+export interface CortexUpdateHere extends Pick<OwnUpdate, "install" | "shortOfRoom" | "outcome" | "told" | "keep"> {
   /**
    * Stops this Cortex, copies the data and starts `version`. Rejects when it can't even begin, with Cortex still running;
    * what goes wrong later is the outcome's to say, at Cortex's next start.

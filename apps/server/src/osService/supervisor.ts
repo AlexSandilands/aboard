@@ -92,6 +92,7 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
       shortOfRoom: update.shortOfRoom,
       outcome: update.outcome,
       told: update.told,
+      keep: update.keep,
       apply: (version) => enqueueUpdate(update, version),
     },
     opened: (boards) => {

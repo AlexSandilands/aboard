@@ -13,8 +13,21 @@ import { useStartCortexUpdate } from "~/state/cortexUpdate";
 import { asSentence } from "../fleet/fleet.logic";
 import { Callout } from "../fleet/parts";
 
-/** What Update now does, before it does it (ADR 0057); and why it can't, when it can't. */
-export function UpdateNowDialog({ from, to, onClose }: { from: string; to: string; onClose: () => void }) {
+/**
+ * What Update now does, before it does it (ADRs 0057, 0060); and why it can't, when it can't. `hosted`: Cortex has no computer
+ * of the owner's, so all agents are on other machines and go on.
+ */
+export function UpdateNowDialog({
+  from,
+  to,
+  hosted,
+  onClose,
+}: {
+  from: string;
+  to: string;
+  hosted: boolean;
+  onClose: () => void;
+}) {
   const start = useStartCortexUpdate();
   const offline = useOffline();
   return (
@@ -27,17 +40,24 @@ export function UpdateNowDialog({ from, to, onClose }: { from: string; to: strin
         <DialogPanel className="flex flex-col gap-4 text-sm">
           <ol className="list-decimal space-y-2 ps-4 marker:text-muted-foreground">
             <li>
-              Cortex downloads the new version and waits for the runs on its computer to end. No new ones start there
-              meanwhile. You can cancel until then.
+              {hosted
+                ? "Cortex downloads the new version and waits until it has finished what it does itself, such as merging a pull request. You can cancel until then."
+                : "Cortex downloads the new version and waits for the runs on its computer to end. No new ones start there meanwhile. You can cancel until then."}
             </li>
-            <li>It copies all boards and restarts. They are away for about a minute, for your other machines too.</li>
+            <li>
+              {hosted
+                ? "It copies all boards and restarts. They are away for about a minute. Runs on your machines go on."
+                : "It copies all boards and restarts. They are away for about a minute, for your other machines too."}
+            </li>
             <li>
               If v{to} doesn’t start, or a board doesn’t open in it, v{from} and the copy come back by themselves.
             </li>
           </ol>
           <p className="text-xs text-muted-foreground">
-            T3 Code threads and terminal sessions aren’t waited for. They go on, but can’t reach the board while it
-            restarts. Connected machines update by themselves afterwards.
+            {hosted
+              ? "Agents can’t reach the board while it restarts. "
+              : "T3 Code threads and terminal sessions aren’t waited for. They go on, but can’t reach the board while it restarts. "}
+            Connected machines update by themselves afterwards.
           </p>
           {start.error ? (
             <Callout tone="error">

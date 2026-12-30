@@ -4,6 +4,7 @@ import {
   type CortexRelease,
   type CortexRunBy,
   type CortexUpdate,
+  type CortexUpdateOutcome,
   releaseNotesUrl,
   runnerInstallCommand,
 } from "@repo/contracts";
@@ -29,7 +30,17 @@ export const DEMO_CORTEX_UPDATES = [
   "service-failed",
   "service-came-back",
   "docker",
+  "docker-no-volume",
+  "docker-no-space",
+  "docker-needs-image",
+  "docker-downloading",
+  "docker-waiting",
+  "docker-restarting",
+  "docker-done",
+  "docker-failed",
+  "docker-came-back",
   "railway",
+  "railway-needs-image",
   "desktop",
   "other",
   "docker-prerelease",
@@ -44,10 +55,10 @@ export type DemoUpdate = CortexUpdate & { refusal?: string };
 /** What the sandbox does for Update now, which has nothing to update: it waits, for ever, for two runs. */
 export function startDemoUpdate(update: DemoUpdate, version: string): DemoUpdate {
   if (update.refusal) throw new AppError("CONFLICT", update.refusal);
-  const waitingFor = [
-    "#12 Dark mode for the settings page: Sail's Start planned tasks",
-    "#31 Speed up search: a review",
-  ];
+  // One in the cloud has no computer: only what it does itself is waited for.
+  const waitingFor = update.image
+    ? ["#12 Dark mode for the settings page: Sail's merge-ready", "#31 Speed up search: Sail's merge-ready"]
+    : ["#12 Dark mode for the settings page: Sail's Start planned tasks", "#31 Speed up search: a review"];
   return { ...update, outcome: null, progress: { state: "waiting", version, waitingFor } };
 }
 
@@ -59,23 +70,43 @@ export function demoCortexUpdate(example: DemoCortexUpdate, now: number): DemoUp
     url: BRAND_REPOSITORY ? releaseNotesUrl(BRAND_REPOSITORY, version) : "https://example.com/releases",
     publishedAt: ago(50),
   });
+  const hosted = (runBy: CortexRunBy) => runBy === "docker" || runBy === "railway";
   const on = (runBy: CortexRunBy, over: Partial<DemoUpdate> = {}): DemoUpdate => ({
     version: VERSION,
     runBy,
+    image: hosted(runBy) ? { version: over.version ?? VERSION, volume: true } : null,
     checkedAt: ago(3),
     release: release(NEWER),
     installCommand: null,
-    updatesItself: false,
+    updatesItself: hosted(runBy),
     progress: null,
     outcome: null,
     hostUrl: runBy === "railway" ? "https://railway.com/project/example/service/example" : null,
     ...over,
   });
   const command = runnerInstallCommand(NEWER, { env: { [brandEnv("CORTEX_BIND")]: "private" } });
-  const itself = (over: Partial<DemoUpdate> = {}) =>
-    on("service", { installCommand: command, updatesItself: true, ...over });
-  const failed = (why: string, cameBack: boolean) =>
-    itself({ outcome: { result: "failed", from: VERSION, to: NEWER, at: ago(0.1), why, cameBack } });
+  /** One that updates itself: the background service, or a Cortex in the cloud. */
+  const itself = (runBy: "service" | "docker" | "railway", over: Partial<DemoUpdate> = {}) =>
+    on(runBy, { installCommand: runBy === "service" ? command : null, updatesItself: true, ...over });
+  const going = (runBy: "service" | "docker", state: "downloading" | "restarting") =>
+    itself(runBy, { progress: { state, version: NEWER, waitingFor: [] } });
+  const done = (runBy: "service" | "docker") =>
+    itself(runBy, {
+      version: NEWER,
+      release: null,
+      installCommand: null,
+      // The update is on the volume: the image is still the one it was.
+      ...(runBy === "docker" ? { image: { version: VERSION, volume: true } } : {}),
+      outcome: { result: "done", from: VERSION, to: NEWER, at: ago(0.1), why: null, cameBack: false },
+    });
+  const failed = (runBy: "service" | "docker" | "railway", why: string, over: Partial<CortexUpdateOutcome> = {}) =>
+    itself(runBy, {
+      outcome: { result: "failed", from: VERSION, to: NEWER, at: ago(0.1), why, cameBack: false, ...over },
+    });
+  const noSpace = (folder: string) => noRoomText([{ folder, needed: 3.1 * 1024 ** 3, free: 1.2 * 1024 ** 3 }]);
+  const BAD_DOWNLOAD = "The download doesn't match its checksum";
+  const BAD_BOARD = 'the board "Work" doesn\'t open: no such column: tasks.due_at';
+  const NEEDS_IMAGE = `Version ${NEWER} needs a new image: this one hasn't got all it uses`;
   switch (example) {
     case "up-to-date":
       return on("docker", { release: null });
@@ -84,26 +115,41 @@ export function demoCortexUpdate(example: DemoCortexUpdate, now: number): DemoUp
     case "service":
       return on("service", { installCommand: command });
     case "service-updates-itself":
-      return itself();
+      return itself("service");
     case "service-no-space":
-      return itself({ refusal: noRoomText([{ folder: "/home/you", needed: 3.1 * 1024 ** 3, free: 1.2 * 1024 ** 3 }]) });
+      return itself("service", { refusal: noSpace("/home/you") });
+    case "docker-no-space":
+      return itself("docker", { refusal: noSpace("/data/install") });
     case "service-downloading":
-      return itself({ progress: { state: "downloading", version: NEWER, waitingFor: [] } });
+      return going("service", "downloading");
+    case "docker-downloading":
+      return going("docker", "downloading");
     case "service-waiting":
-      return startDemoUpdate(itself(), NEWER);
+      return startDemoUpdate(itself("service"), NEWER);
+    case "docker-waiting":
+      return startDemoUpdate(itself("docker"), NEWER);
     case "service-restarting":
-      return itself({ progress: { state: "restarting", version: NEWER, waitingFor: [] } });
+      return going("service", "restarting");
+    case "docker-restarting":
+      return going("docker", "restarting");
     case "service-done":
-      return itself({
-        version: NEWER,
-        release: null,
-        installCommand: null,
-        outcome: { result: "done", from: VERSION, to: NEWER, at: ago(0.1), why: null, cameBack: false },
-      });
+      return done("service");
+    case "docker-done":
+      return done("docker");
     case "service-failed":
-      return failed("The download doesn't match its checksum", false);
+      return failed("service", BAD_DOWNLOAD);
+    case "docker-failed":
+      return failed("docker", BAD_DOWNLOAD);
     case "service-came-back":
-      return failed('the board "Work" doesn\'t open: no such column: tasks.due_at', true);
+      return failed("service", BAD_BOARD, { cameBack: true });
+    case "docker-came-back":
+      return failed("docker", BAD_BOARD, { cameBack: true });
+    case "docker-needs-image":
+      return failed("docker", NEEDS_IMAGE, { needsImage: true });
+    case "railway-needs-image":
+      return failed("railway", NEEDS_IMAGE, { needsImage: true });
+    case "docker-no-volume":
+      return on("docker", { updatesItself: false, image: { version: VERSION, volume: false } });
     case "desktop":
       return on("desktop", { release: null, checkedAt: null });
     case "docker-prerelease":

@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { BRAND, SERVER_CHECKSUMS, SERVER_LAUNCHER_NAME, brandEnv, serverReleaseName } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installedVersion, releaseInstall, releasesIn } from "./releaseInstall.ts";
+import { IMAGE_LEVEL_FILE, NeedsNewImageError } from "./updates/imageLevel.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -93,6 +94,44 @@ describe.skipIf(process.platform === "win32")("putting a release in place", () =
     first.pointAt(first.nameOf(NEW));
     expect(await installedVersion(root)).toBe(NEW);
     expect(releasesIn(root, { env, platform: "linux", arch: "riscv64" })).toBeNull();
+  });
+
+  it("leaves a release's own Node out in the image, runs it on this one, and refuses one that needs a newer image", async () => {
+    const { dir } = installed("exit 1");
+    const published = join(dir, "image");
+    /** The release, whose launcher and Node can't run here. */
+    const publish = (level: string | null) => {
+      rmSync(published, { recursive: true, force: true });
+      const folder = join(published, nameOf(NEW));
+      mkdirSync(join(folder, "bin"), { recursive: true });
+      mkdirSync(join(folder, "lib"));
+      writeFileSync(join(folder, "bin", SERVER_LAUNCHER_NAME), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      writeFileSync(join(folder, "lib", "node"), "for another C library");
+      writeFileSync(join(folder, "lib", "server.mjs"), `if (process.argv[2] === "--version") console.log("${NEW}");`);
+      if (level !== null) writeFileSync(join(folder, IMAGE_LEVEL_FILE), level);
+      const tarball = join(published, `${nameOf(NEW)}.tar.gz`);
+      spawnSync("tar", ["-czf", tarball, "-C", published, nameOf(NEW)]);
+      const sum = createHash("sha256").update(readFileSync(tarball)).digest("hex");
+      writeFileSync(join(published, SERVER_CHECKSUMS), `${sum}  ${nameOf(NEW)}.tar.gz\n`);
+    };
+    const root = join(dir, "volume");
+    const at = (...path: string[]) => join(root, "releases", nameOf(NEW), ...path);
+    const install = releasesIn(root, {
+      env: { [brandEnv("RELEASE_URL")]: pathToFileURL(published).href },
+      platform: "linux",
+      arch: "x64",
+      log: { warn() {} },
+      onImage: { level: 2 },
+    })!;
+    // One from before there were levels too: nobody knows what it needs.
+    for (const level of ["3\n", null, "new"]) {
+      publish(level);
+      await expect(install.fetch(NEW)).rejects.toThrow(NeedsNewImageError);
+      expect(existsSync(at())).toBe(false);
+    }
+    publish("2\n");
+    await install.fetch(NEW);
+    expect([existsSync(at("lib", "server.mjs")), existsSync(at("lib", "node"))]).toEqual([true, false]);
   });
 
   it("doesn't take one that can't say its version for none", async () => {

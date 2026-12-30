@@ -21,6 +21,7 @@ import {
   serverReleaseName,
   type ServerPlatform,
 } from "../../../packages/contracts/src/fleet/runnerInstall.ts";
+import { IMAGE_LEVEL, IMAGE_LEVEL_FILE } from "../src/updates/imageLevel.ts";
 import { RESTART_EXIT_CODE, TRIAL_FILE, TRIAL_START, TRIAL_STARTS } from "../src/updates/trial.ts";
 
 /** The licences of the packages in the bundle, which esbuild puts beside it. */
@@ -200,6 +201,8 @@ export async function buildServerTarballs(options: {
       chmodSync(join(root, "lib", "node"), 0o755);
       writeFileSync(join(root, "bin", LAUNCHER_NAME), launcherScript(), { mode: 0o755 });
       writeFileSync(join(root, "VERSION"), `${version}\n`);
+      // For a Cortex the image runs, which starts this release on its own Node (ADR 0060).
+      writeFileSync(join(root, IMAGE_LEVEL_FILE), `${IMAGE_LEVEL}\n`);
 
       const tarball = join(outDir, `${name}.tar.gz`);
       run("tar", ["-czf", tarball, "-C", work, name]);

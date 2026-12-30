@@ -1,6 +1,6 @@
 // Cortex's version, whether a newer one is out, and how to install it on the kind of host it runs on.
 import { type AppSettings, BRAND, type CortexUpdate, isPrereleaseVersion } from "@repo/contracts";
-import { DownloadIcon, ExternalLinkIcon, RotateCwIcon } from "lucide-react";
+import { ChevronRightIcon, DownloadIcon, ExternalLinkIcon, RotateCwIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { updateStatusView } from "~/components/desktop/desktopUpdate.logic";
 import { UpdateButton, UpdateStatus } from "~/components/desktop/DesktopAppSection";
@@ -8,6 +8,7 @@ import { useDesktopUpdate } from "~/components/desktop/useDesktopUpdate";
 import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import { useNow } from "~/hooks/useNow";
@@ -22,11 +23,14 @@ import { UpdateNowDialog } from "./UpdateNowDialog";
 import {
   appUpdateOffer,
   cortexUpdateView,
+  imageNote,
+  isHosted,
   pageIsOld,
   type UpdateProgressView,
   updateOutcomeView,
   updateProgressView,
   updateSteps,
+  updateWay,
 } from "./cortexUpdate.logic";
 
 const checksOf = (settings: AppSettings) => settings.checkForUpdates;
@@ -48,7 +52,8 @@ export function CortexUpdateSection({ here }: { here: boolean }) {
   const { release } = on ? update : { release: null };
   const progress = updateProgressView(update, cortexIsAway(query));
   const outcome = updateOutcomeView(update, now);
-  const itself = update.updatesItself ? release : null;
+  const way = on ? updateWay(update) : null;
+  const itself = way?.button ? release : null;
   return (
     <div id="server.updates" className="scroll-mt-4">
       <DetailSection title="Updates">
@@ -65,7 +70,7 @@ export function CortexUpdateSection({ here }: { here: boolean }) {
               ) : null}
             </>
           }
-          description={byApp ? "Updates with the app." : undefined}
+          description={byApp ? "Updates with the app." : (imageNote(update) ?? undefined)}
           status={
             <UpdateStatus
               view={
@@ -131,13 +136,32 @@ export function CortexUpdateSection({ here }: { here: boolean }) {
                 </div>
               ) : null}
               {pageIsOld(update, BRAND.version) ? <ReloadPage /> : null}
-              {release && !update.updatesItself ? <Steps update={update} /> : null}
-              {update.runBy === "railway" ? <RailwayUpdates /> : null}
+              {progress ? null : way?.steps === "only" ? (
+                <Steps update={update} why={way.why} />
+              ) : way?.steps === "other" ? (
+                <Collapsible className="mt-3 flex min-w-0 flex-col text-xs">
+                  <CollapsibleTrigger className="group flex items-center gap-1 self-start rounded-sm text-muted-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+                    <ChevronRightIcon
+                      aria-hidden
+                      className="size-3.5 transition-transform group-data-panel-open:rotate-90 motion-reduce:transition-none"
+                    />
+                    Update the image instead
+                  </CollapsibleTrigger>
+                  <CollapsiblePanel>
+                    <Steps update={update} why={null} />
+                  </CollapsiblePanel>
+                </Collapsible>
+              ) : null}
             </>
           )}
         </SettingsRow>
         {asking && itself ? (
-          <UpdateNowDialog from={update.version} to={itself.version} onClose={() => setAsking(false)} />
+          <UpdateNowDialog
+            from={update.version}
+            to={itself.version}
+            hosted={isHosted(update)}
+            onClose={() => setAsking(false)}
+          />
         ) : null}
         {update.runBy === "desktop" ? null : (
           <EditingControls className="block">
@@ -204,9 +228,10 @@ const ReloadPage = () => (
   </div>
 );
 
-function Steps({ update }: { update: CortexUpdate }) {
+function Steps({ update, why }: { update: CortexUpdate; why: string | null }) {
   return (
     <div className="mt-3 max-w-2xl space-y-2.5 text-xs leading-normal text-muted-foreground">
+      {why ? <p>{why}</p> : null}
       <ol aria-label="How to update" className="list-decimal space-y-2.5 ps-4 marker:text-muted-foreground/70">
         <li>
           <BackupFirst />
@@ -234,6 +259,7 @@ function Steps({ update }: { update: CortexUpdate }) {
         ))}
       </ol>
       <MachinesFollow />
+      {update.runBy === "railway" ? <RailwayUpdates /> : null}
     </div>
   );
 }
@@ -247,7 +273,7 @@ const BackupFirst = () => (
 
 /** Railway's own, which it does without asking Cortex: https://docs.railway.com/deployments/image-auto-updates. */
 const RailwayUpdates = () => (
-  <p className="mt-3 max-w-2xl text-xs leading-normal text-muted-foreground">
+  <p>
     Railway can also do it by itself: under the service&apos;s Settings → Source, press Configure Auto Updates, and
     choose which updates to take and when. It doesn&apos;t wait for anything, so keep{" "}
     <SettingsLink to="board.data.backup">backups</SettingsLink> on.

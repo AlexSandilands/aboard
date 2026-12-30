@@ -77,6 +77,7 @@ describe("the check for new versions", () => {
       },
       installCommand: null,
       hostUrl: null,
+      image: null,
     });
     await vi.advanceTimersByTimeAsync(23 * HOUR);
     expect(s.calls).toHaveLength(1);
@@ -180,6 +181,14 @@ describe("the check for new versions", () => {
     await check.refresh();
     expect(s.calls).toHaveLength(1);
     expect(check.state()).toMatchObject({ checkedAt: null, release: null });
+  });
+
+  it("says which version the image is, whichever runs, and whether it has a volume", () => {
+    const image = { version: "1.4.0", level: 1, volume: true };
+    expect(setup({ image }).make().state()).toMatchObject({
+      version: "1.5.0",
+      image: { version: "1.4.0", volume: true },
+    });
   });
 
   it("gives the service the command that installs the version and keeps its settings", async () => {

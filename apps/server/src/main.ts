@@ -44,7 +44,9 @@ if (args[0] === "service") {
   code = await runSetupCommand(args.slice(1));
 } else if (args[0] === "sign-in") {
   const { runSignInCommand } = await import("./cli/signIn.ts");
-  code = runSignInCommand(args.slice(1));
+  // The image's entry point runs this one on the data, and says how it was called itself.
+  const program = process.env[brandEnv("COMMAND")];
+  code = runSignInCommand(args.slice(1), program ? { program } : {});
 } else if (args[0] === "old-boards") {
   const { runOldBoardsCommand } = await import("./oldBoards/cli.ts");
   code = await runOldBoardsCommand(args.slice(1));
