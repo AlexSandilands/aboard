@@ -32,6 +32,14 @@ import {
   runOnLocked,
   movedAwayMessage,
   type MovedAwayNow,
+  SAIL_REVIEW_PRS,
+  notSignedOff,
+  requestsMade,
+  signOffKey,
+  signedOffOn,
+  type SailRun,
+  type SignOff,
+  type SignOffRequest,
 } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
 import { nowIso } from "../db/database.ts";
@@ -51,13 +59,15 @@ import type { ImportsModule } from "./imports.ts";
 import type { LabelsModule } from "./labels.ts";
 import { classifyLinkInput, type LinksModule } from "./links.ts";
 import { assertTargetBranch, assertTargetName, projectsOfRepository, targetFieldsOf, taskOnBranch } from "./targets.ts";
-import { endQuietNotice } from "./notifications.ts";
+import { endQuietNotice, type NotificationsService } from "./notifications.ts";
 import { inPieces } from "../pieces.ts";
 import type { RelationsModule } from "./relations.ts";
 import type { CloseInput, ProjectsService, ReviewsService, SettingsService, TaskQuery, TasksService } from "./types.ts";
 
 const DETAIL_EVENT_LIMIT = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** As far back as a task's reviews are read, as Review PRs reads them. */
+const REVIEW_RUNS_READ = 500;
 /** Who the scheduled purge acts as in the logs of tasks that pointed at a purged one. */
 const PURGE_ACTOR = "trash";
 const EPIC_SAIL_MESSAGE = "An epic isn't started by Sail; flag its tasks instead";
@@ -192,6 +202,10 @@ export function createTasksService(
     attachments: AttachmentsService;
     /** Why Merge ready PRs isn't merging the task, for its detail; optional as `usage` is. */
     whyNotMerging?: (task: TaskSummary) => NotMerging | null;
+    /** What reviewers ask the user to settle on its open pull requests (sail/signOffs.ts). */
+    awaitsSignOff?: (task: TaskSummary) => SignOffRequest[];
+    /** To mark read what told the user of a request they have signed off since. */
+    notifications?: Pick<NotificationsService, "resolve">;
     /** Tokens of the task's sessions for its detail; optional so tests that build tasks alone needn't. */
     usage?: Pick<UsageService, "taskUsage">;
     /**
@@ -539,6 +553,58 @@ export function createTasksService(
     if (to) fx.log(to.id, actor, "child_added", { task: taskNumberValue(task), title: task.title });
   };
 
+  /** Every request the reviews of the task's unfinished pull requests have made, by pull request. */
+  const askedOn = (id: string): Array<{ linkId: string; requests: string[] }> => {
+    const runs = repos.sailRuns.forTask(id, REVIEW_RUNS_READ);
+    return assembleOne(id).summary.links.flatMap((link) => {
+      if (link.kind !== "pr" || link.snapshot?.state === "merged" || link.snapshot?.state === "closed") return [];
+      const requests = requestsMade(runs, link.id);
+      return requests.length ? [{ linkId: link.id, requests }] : [];
+    });
+  };
+
+  /** Whether `asks` has this request, on the same pull request. */
+  const hasRequest = (asks: readonly SignOffRequest[], { linkId, request }: SignOffRequest): boolean =>
+    asks.some((a) => a.linkId === linkId && signOffKey(a.request) === signOffKey(request));
+
+  /** The task's sign-offs with those the user gives now, inside their write: of the requests in `only`, or of all made. */
+  const signedOffBy = (
+    task: TaskRecord,
+    only: readonly SignOffRequest[] | null,
+    actor: string,
+    fx: Effects,
+  ): SignOff[] => {
+    const at = nowIso();
+    const given = askedOn(task.id).flatMap(({ linkId, requests }) =>
+      notSignedOff(requests, signedOffOn(task.signOffs, linkId))
+        .filter((request) => only === null || hasRequest(only, { linkId, request }))
+        .map((request) => ({ linkId, request, by: actor, at })),
+    );
+    if (given.length) fx.log(task.id, actor, "signed_off", { requests: given.map((s) => s.request) });
+    return [...task.signOffs, ...given];
+  };
+
+  /**
+   * After a sign-off: a Review PRs flag that only said it waited for the user has its answer. One for anything else (a
+   * give-up, a failed run) stands, and so does one while a request does.
+   */
+  const answered = (id: string): void => {
+    // By what still waits, as the panel shows it: an earlier review may have asked what the newest no longer does.
+    if (deps.awaitsSignOff?.(service.summary(id)).length) return;
+    const standing = repos.sailRuns.forTask(id, REVIEW_RUNS_READ).filter((r) => r.needsAttention && !r.dismissedAt);
+    const asks = (run: SailRun) =>
+      run.automation === SAIL_REVIEW_PRS &&
+      run.status === "succeeded" &&
+      (run.output?.handoff === "needs_person" || run.output?.handoff === "fix");
+    if (standing.length === 0 || !standing.every(asks)) return;
+    core.write((fx) => {
+      repos.sailRuns.dismissFlagged(id, nowIso());
+      fx.sail();
+      fx.task(id);
+    });
+    deps.notifications?.resolve({ taskId: id, kind: "sail_failed" });
+  };
+
   const service: TasksService = {
     summaries(query: TaskQuery = {}): TaskSummary[] {
       const records = query.includeArchived ? repos.tasks.list(query) : listTasks(repos, query);
@@ -564,6 +630,7 @@ export function createTasksService(
     detail(id): TaskDetail {
       const { record: task, summary, phases, reviews } = assembleOne(id);
       const notMerging = deps.whyNotMerging?.(summary);
+      const awaitsSignOff = deps.awaitsSignOff?.(summary) ?? [];
       return {
         ...summary,
         description: task.description,
@@ -580,6 +647,7 @@ export function createTasksService(
         reviews,
         usage: deps.usage?.taskUsage(id) ?? null,
         ...(notMerging ? { notMerging } : {}),
+        ...(awaitsSignOff.length ? { awaitsSignOff } : {}),
       };
     },
 
@@ -679,6 +747,7 @@ export function createTasksService(
           sail: manual ? null : (input.sail ?? null),
           autoMerge: manual ? null : (input.autoMerge ?? null),
           mockupFirst: input.mockupFirst ?? false,
+          signOffs: [],
           priority: input.priority ?? false,
           manual,
           dueDate: null,
@@ -967,6 +1036,14 @@ export function createTasksService(
           if (!input.archived) next.position = endOfLane(next);
           fx.log(id, actor, input.archived ? "archived" : "unarchived");
         }
+        if (opts.byUser || opts.usersWord) {
+          if (input.autoMerge) next.signOffs = signedOffBy(current, null, actor, fx);
+          // The user looks at the pull request themselves again, so an agent's Never later lets nothing through unseen.
+          else if (current.autoMerge && !next.autoMerge && current.signOffs.length) {
+            next.signOffs = [];
+            fx.log(id, actor, "sign_off_withdrawn", { requests: current.signOffs.map((s) => s.request) });
+          }
+        }
         repos.tasks.update(withSuggestedModel(next, input.suggestedModel, actor, fx));
         // An epic takes its children along, since they must share its project.
         if (movedProject && current.kind === "epic") {
@@ -1025,6 +1102,29 @@ export function createTasksService(
       });
       // The owner turning Sail on approves what they saw (ADR 0046): on again too, for a task an agent flagged.
       if (input.sail === true) deps.approvals().ownerFlagged(id, "sail", input.approving);
+      if (input.autoMerge && (opts.byUser || opts.usersWord)) answered(id);
+      return service.detail(id);
+    },
+
+    signOff(id, requests, actor) {
+      core.write((fx) => {
+        const current = record(id);
+        const made = askedOn(id).flatMap(({ linkId, requests: asked }) =>
+          asked.map((request) => ({ linkId, request })),
+        );
+        if (!requests.every((wanted) => hasRequest(made, wanted))) {
+          throw new AppError(
+            "CONFLICT",
+            `The reviews of ${taskLabel(current)}'s pull request changed, so nothing was signed off. Look at what they ask now.`,
+          );
+        }
+        const signOffs = signedOffBy(current, requests, actor, fx);
+        // Said again (a second tab, a double click): it stays as first recorded.
+        if (signOffs.length === current.signOffs.length) return;
+        repos.tasks.update({ ...current, signOffs, updatedAt: nowIso() });
+        fx.task(id);
+      });
+      answered(id);
       return service.detail(id);
     },
 

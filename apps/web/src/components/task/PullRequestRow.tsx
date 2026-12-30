@@ -33,6 +33,8 @@ import { PR_STATE, RemoveItem } from "./LinksSection";
 import { NowRow } from "./NowRow";
 import { StuckHandOverButton } from "./RunOn";
 import { NotMergingText } from "./SailFlags";
+import { SignOffLine } from "./SignOff";
+import { otherBlocker, signOffAsks } from "./signOff.logic";
 
 export type PrLink = Extract<TaskLink, { kind: "pr" }>;
 
@@ -67,10 +69,10 @@ export function PullRequestRow({ task, link, onRemove }: { task: TaskDetail; lin
   const flags = prFlags(task.attention, link.id);
   const live = isLive(link);
   const prs = task.links.filter((l): l is PrLink => l.kind === "pr");
+  const notMerging = otherBlocker(task);
   const blocker =
-    task.notMerging && notMergingLinkId(task.notMerging, task.attention, prs.filter(isLive)) === link.id
-      ? task.notMerging
-      : null;
+    notMerging && notMergingLinkId(notMerging, task.attention, prs.filter(isLive)) === link.id ? notMerging : null;
+  const ask = signOffAsks(task).find((a) => a.linkId === link.id);
   const optional = snapshot?.optionalChecks?.failing
     ? ` (${snapshot.optionalChecks.failing} optional failing)`
     : snapshot?.optionalChecks?.pending
@@ -213,6 +215,7 @@ export function PullRequestRow({ task, link, onRemove }: { task: TaskDetail; lin
         </>
       }
     >
+      {ask ? <SignOffLine taskId={task.id} ask={ask} /> : null}
       {blocker ? (
         <WarningLine>
           <NotMergingText notMerging={blocker} />

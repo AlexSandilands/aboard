@@ -52,6 +52,7 @@ import type {
   UpdateSettingsInput,
   UpdateTaskInput,
   TaskRef,
+  SignOffRequest,
 } from "@repo/contracts";
 import type { ImportRecord } from "../db/repos/imports.ts";
 import type { ReviewRecord } from "../db/repos/reviews.ts";
@@ -361,8 +362,22 @@ export interface TasksService {
   /**
    * `byUser`: the owner at a browser asks. Only they change where a started task's work goes, so every other caller
    * leaves it out. A `targetBranch` has been asked of the git host by the caller (Integrations.checkTargetBranch).
+   * `usersWord`: `input` says what the user told the caller to set, as the connector does. `autoMerge: true` from either
+   * signs off every request PR reviewers have made so far, and changing it from true takes their sign-offs back; from
+   * anybody else it only sets the flag.
    */
-  update(id: string, input: UpdateTaskInput, actor: string, opts?: { byUser?: boolean }): TaskDetail;
+  update(
+    id: string,
+    input: UpdateTaskInput,
+    actor: string,
+    opts?: { byUser?: boolean; usersWord?: boolean },
+  ): TaskDetail;
+  /**
+   * The user signs off what PR reviewers asked a person to settle: `requests`, as they were shown, each on its own pull request, and no other,
+   * since a review may have asked for more meanwhile. The caller has checked that it is the user. Throws CONFLICT when no
+   * review of the task's open pull requests asks for one of them.
+   */
+  signOff(id: string, requests: readonly SignOffRequest[], actor: string): TaskDetail;
   /**
    * Sets an epic's delivery. `integration` needs the branch, which the caller has already created on origin, or, for
    * one the epic takes as it is (`adopted`), found there (see Integrations.setEpicDelivery). Going back to `main`, or to

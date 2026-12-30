@@ -429,8 +429,8 @@ below are `autoMergeVerdict`, which both share.
 
 - **The flag.** `tasks.auto_merge`: null and 0 refuse, 1 allows. It is [Check with me](task-lifecycle.md#check-with-me) at
   **Never**. Set in the REST task update (`autoMerge`) or by an agent with `create_task` / `add_to_backlog` / `update_task` (`checkWithUser: "never"`),
-  only once the user has said so. The server can't tell an agent from the user, so an agent could set it unasked; it is
-  trusted like the Sail flag, and the gate below limits the harm ([ADR 0008](../decisions/0008-autopilot-engine.md)). Epics can't have it. The task detail says it on its `Check with the user:` line, and the task panel's Sail section sets it (**Check with me**).
+  only once the user has said so. An agent could set it unasked; it is
+  trusted like the Sail flag, signs nothing off that a reviewer asked the user ([sign-off](sail.md#sign-off)), and the gate below limits the harm ([ADR 0008](../decisions/0008-autopilot-engine.md)). Epics can't have it. The task detail says it on its `Check with the user:` line, and the task panel's Sail section sets it (**Check with me**).
 - **The Merge button needs no flag.** `POST /api/links/:id/merge` (the PR row's Merge, `integrations.mergePr`) is a
   person's click on that PR, so it doesn't ask for the flag, or for the target: the flag is the user's leave for agents and Sail to merge
   without one. The guard lets only the owner at a browser send it (`OWNERS_WRITES`, a page of the server with `local`
@@ -446,7 +446,7 @@ below are `autoMergeVerdict`, which both share.
   task with no PR, or more than one, not merged or closed, a PR from a fork, a PR into another branch than the task's target, a PR whose base is gone or is another open task's own branch, and whenever `notMergeable`
   ([Sail's gate](../guide/sail.md#merge-ready-prs)) gives a reason: a task the user hasn't approved ([Cortex](cortex.md#approval)), a PR of another repository than the project's, or a project with none (`inOtherRepository`), not in Review, PR not open or a draft,
   local review going or blocking/major findings open, a Review PRs or Fix PRs run going, Review PRs (when on) not
-  clean at the head (every reviewer it expects there, named when one is pending or stopped; [several reviewers](sail.md#several-reviewers)), changes requested, checks not passing (or none reported yet: the reason says when that counts as passing, 10 minutes after the head was first seen, or 1 in [a repository with no CI](#a-repository-with-no-ci)), not cleanly mergeable, GitHub saying it is blocked (a required check not reported yet) unless only a review is missing. Also when
+  clean at the head (every reviewer it expects there, named when one is pending or stopped; [several reviewers](sail.md#several-reviewers)) or waiting for [the user's sign-off](sail.md#sign-off), changes requested, checks not passing (or none reported yet: the reason says when that counts as passing, 10 minutes after the head was first seen, or 1 in [a repository with no CI](#a-repository-with-no-ci)), not cleanly mergeable, GitHub saying it is blocked (a required check not reported yet) unless only a review is missing. Also when
   an approving review is still required (with the unresolved threads that may be why, `approvalBlockReason`), the account can't merge, or the repo doesn't allow the method asked for.
 - **Busy.** The tool, not Sail's Into main (which runs as its own Sail run), also refuses while anything else is at
   work on the task (`mergeBusy`): "Didn't merge #N's pull request: An agent is at work on #N on engine (a Claude Code

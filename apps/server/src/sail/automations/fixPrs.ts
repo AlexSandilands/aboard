@@ -28,6 +28,7 @@ import {
   isUnapproved,
   notStartedSummary,
   prAutomationsApply,
+  pointsToFix,
   prProblems,
   prReviewOutput,
   isListedBot,
@@ -685,7 +686,7 @@ export function fixPrompt({
         }
         for (const review of trigger.reviews ?? [trigger.review]) {
           // Points only the user can settle are left out: the prompt tells the agent to leave them alone.
-          const toFix = review.actionable - (review.needsPerson?.length ?? 0);
+          const toFix = pointsToFix(review);
           const read =
             review.reviewId !== null
               ? `\`${hints.review(review.reviewId)}\` (its summary) and \`${hints.reviewComments(review.reviewId)}\` (its inline comments)`
