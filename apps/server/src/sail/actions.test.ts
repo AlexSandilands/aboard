@@ -50,6 +50,7 @@ import { createSailRunner, headlessRun, runCommandId } from "./actions.ts";
 import { folderKey } from "./worktrees.ts";
 import { RUNNER_DEFAULTS, readRunnerOptions } from "./runnerOptions.ts";
 import { MachineWaitError, RunAbandonedError, WorktreeHeadError, type RunnerRequest, type RunPatch } from "./types.ts";
+import { jobError } from "../fleet/shared/work.ts";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
 const ALL_PROVIDERS: ProviderSetting[] = [
@@ -2166,7 +2167,7 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
           throw t3Unavailable("T3 Code unreachable: the connection closed");
         };
         let leased = 0;
-        const refused = new RunAbandonedError("moved to laptop");
+        const refused = new RunAbandonedError("it needs approval", { giveBack: true });
         const stillAllowed = async () => {
           if (++leased > 2) throw refused;
         };
@@ -2176,7 +2177,9 @@ describe("Sail runner", { timeout: PROCESS_TEST_TIMEOUT }, () => {
         expect(warnings.join("\n")).toContain(`launch ${runCommandId(run.id)}, whose answer was lost`);
         // The run's own summary says so too, where the user sees the stopped run.
         expect(refused.message).toContain(`launch ${runCommandId(run.id)}, whose answer was lost`);
-        expect(refused.giveBack).toBe(false);
+        // A thread nothing links may be at work, so the entry isn't given back, here or by way of a machine's job.
+        expect(refused.mayHaveLaunched).toBe(true);
+        expect(jobError(refused)).not.toHaveProperty("liveAgent");
       });
 
       it("names the lost launch's command however the run ends after it, not only on a refusal", async () => {

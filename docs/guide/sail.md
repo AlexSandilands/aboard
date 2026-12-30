@@ -395,8 +395,9 @@ the thread or session named. To let it start once you've checked the old work is
 
 It tries a task once each time it enters Planned. If the run fails, or the task is still in Planned when the
 grace period ends, the card goes under **Needs attention** with "Sail couldn't start this task" and you get
-a notification; nothing retries. Move the task out of Planned and back in to try again. Try it first in
-**Preview** to see which tasks it would start.
+a notification; nothing retries. Move the task out of Planned and back in to try again. A start skipped because the task
+needed approval, was blocked or had its Sail flag turned off doesn't use up the try: Sail starts the task once that is
+put right. Try it first in **Preview** to see which tasks it would start.
 
 ## Merge ready PRs
 

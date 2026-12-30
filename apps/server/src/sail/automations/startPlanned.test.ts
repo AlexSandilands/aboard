@@ -1422,6 +1422,26 @@ describe("start planned tasks: an abandoned start's entry (sail.md, Start planne
     },
   );
 
+  it("isn't given back when the launch's answer was lost: a thread nothing links may be at work", async () => {
+    const { s, task, pass, runs, requests, behaviour, turnOn } = setup();
+    const made = task("Build");
+    const lost = new RunAbandonedError("it needs approval", { giveBack: true });
+    lost.mayHaveLaunched = true;
+    behaviour.refuse = (id) => {
+      asOwner(() => s.tasks.update(id, { sail: false }, "user"));
+      // The start hears of it by its own check as well.
+      expect(requests[0]!.stillWanted?.()).toBe(false);
+      return lost;
+    };
+    turnOn();
+    await pass();
+    expect(runs()).toMatchObject([{ taskId: made.id, status: "skipped" }]);
+    delete behaviour.refuse;
+    asOwner(() => s.tasks.update(made.id, { sail: true }, "user"));
+    await pass();
+    expect(requests).toHaveLength(1);
+  });
+
   it("is judged as the refusal was made: one from a machine that says nothing of it stays spent", async () => {
     const { task, pass, runs, requests, behaviour, turnOn } = setup();
     // A machine too old to say the entry is given back.

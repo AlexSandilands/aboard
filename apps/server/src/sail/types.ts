@@ -439,6 +439,11 @@ export class RunAbandonedError extends Error {
    * and not by reading the rule again later.
    */
   readonly giveBack: boolean;
+  /**
+   * Set when a launch's answer was lost before the run was abandoned: its agent may be at work in a thread nothing
+   * links, which `liveAgent` can't see, so the entry isn't given back whatever the refusal said.
+   */
+  mayHaveLaunched = false;
   constructor(message: string, opts: { giveBack?: boolean } = {}) {
     super(message);
     this.name = "RunAbandonedError";

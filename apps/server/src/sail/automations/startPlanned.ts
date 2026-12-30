@@ -374,10 +374,11 @@ export const startPlanned = defineAutomation({
       if (error instanceof RunAbandonedError) {
         // Given back when the task itself couldn't be started, as the refusal said when it was made (the machine's, or
         // this side's last check): this entry is tried once that has changed. Any other reason (a stop, a move to
-        // another machine, a switch) ends the entry, whatever the task says by the time it is heard of here.
+        // another machine, a switch) ends the entry, whatever the task says by the time it is heard of here. So does a
+        // launch whose answer was lost: a second start could be a second agent.
         // A check here that said no ends the start at once, so the last refusal is the one that ended it.
         const refused = lastRefusal.at;
-        const giveBack = error.giveBack || refused?.giveBack === true;
+        const giveBack = !error.mayHaveLaunched && (error.giveBack || refused?.giveBack === true);
         return {
           status: "skipped",
           ...(giveBack ? { release: true } : {}),

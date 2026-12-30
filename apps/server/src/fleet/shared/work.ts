@@ -55,7 +55,7 @@ export function jobError(error: unknown): MachineJobError {
   return {
     message: messageOf(error),
     ...(error instanceof Error ? { name: error.name } : {}),
-    ...(error instanceof RunAbandonedError && error.giveBack ? { liveAgent: true } : {}),
+    ...(error instanceof RunAbandonedError && error.giveBack && !error.mayHaveLaunched ? { liveAgent: true } : {}),
   };
 }
 

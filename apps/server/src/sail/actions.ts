@@ -668,6 +668,7 @@ export function createSailRunner(deps: {
         const lost = `a T3 Code thread may have started from launch ${runCommandId(request.run.id)}, whose answer was lost`;
         log.warn(`[sail] ${taskLabel(task)}: ${lost}, and the run ended: ${messageOf(error)}`);
         if (error instanceof Error) error.message = `${error.message} (${lost})`;
+        if (error instanceof RunAbandonedError) error.mayHaveLaunched = true;
       }
       throw error;
     });
