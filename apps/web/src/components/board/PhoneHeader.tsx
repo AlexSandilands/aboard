@@ -40,7 +40,7 @@ export const PhoneHeader = memo(function PhoneHeader({
   return (
     <PhoneFilter inList={inList}>
       {(filterButton) => (
-        <header className="drag-region flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-0.5 ps-[calc(env(safe-area-inset-left)+--spacing(1.5))] pe-[calc(env(safe-area-inset-right)+--spacing(1.5))]">
+        <header className="drag-region flex h-[var(--workspace-topbar-height)] shrink-0 items-center gap-0.5 px-1.5">
           <SidebarTrigger data-vt-left variant="ghost-muted" size="icon" aria-label="Toggle sidebar" />
           <h1 data-vt-left className="flex min-w-0 flex-1">
             <ProjectButton scopedProjects={scopedProjects} />

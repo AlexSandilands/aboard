@@ -1149,6 +1149,10 @@ then opens all the same and says so, with Try again and its close button, as the
 also opens, with a spinner, when a load takes over a second. Don't use the router's `lazyRouteComponent` for these: it
 reloads the page when a script is missing, which drops text not yet saved.
 
+Two dialogs load when they first open, through `LazyDialog` (`components/layout/`), which says so in their place when the
+script can't be loaded: **Start these tasks?**, which is in `IDLE_CHUNKS`, and the desktop app's release notes, which a
+browser never opens.
+
 The build fails when the first download (its script, what that imports, and the styles) passes `FIRST_DOWNLOAD_KB`.
 
 ### Persistence
@@ -1165,7 +1169,7 @@ They live in zustand stores in `apps/web/src/state/ui.ts`, persisted in localSto
   (the priority lane and the Sail countdown, which are on for everyone).
 - `list-view` holds the list view: whether it is shown, its folded sections and the row height ([list-view.md](list-view.md#choosing-the-view)).
 - `sidebar` holds [the sidebar's size](#the-sidebars-sizes) and the one a hidden sidebar comes back at; its full width is
-  `sidebar-width`.
+  `sidebar-width`, which stays as chosen while a narrow window draws it narrower to leave the page 480 px.
 - `card-layout` holds [what a task card shows](#what-a-task-card-shows), one layout for every board. The standard card is saved as
   `null`, so a later version's standard card reaches whoever hasn't changed theirs. It is read through
   `normalizeCardLayout`, which drops ids it doesn't know and repeats, and puts back any part that is missing.

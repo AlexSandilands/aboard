@@ -281,6 +281,22 @@ or the one it is set to run on. Only you can start one, and starting it approves
   that machine, or over SSH, to open the session.
 - Opening the session again from the task leaves one that is still running alone, and resumes one that ended.
 
+### On your phone
+
+Install the board and it opens from your home screen, full screen and with no browser bar. Open its address in the
+phone's browser and sign in first, then:
+
+- **Android** (Chrome): open the **⋮** menu and choose **Add to home screen**, then **Install**. Chrome may also offer it by
+  itself.
+- **iPhone or iPad** (Safari): tap **Share**, then **Add to Home Screen**. The app keeps its own sign-in, so it may ask you
+  to sign in once more.
+
+One install covers every board on the server: switch between them inside the app. The address has to be https, which every
+way of hosting above gives you. Chrome and Edge on a computer can install it too.
+
+A new version of Cortex needs no new install: the app has it the next time it starts. If it was open during the update, close it
+and open it again. It keeps nothing for offline use, so it needs a connection to start.
+
 ### In the desktop app
 
 Once the server is up, point the desktop app at it. The app shows one Cortex, and this computer runs its tasks

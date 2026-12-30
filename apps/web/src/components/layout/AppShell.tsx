@@ -1,6 +1,6 @@
 import { type BoardSnapshot, type KeybindingCommand, storageKey, type TaskDetail } from "@repo/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useEffectEvent, useRef } from "react";
 import { CommandPalette } from "~/components/command/CommandPalette";
 import {
   useCloseTask,
@@ -37,6 +37,7 @@ import { useJumpToOpenTask } from "~/components/task/useJumpToOpenTask";
 import { closeAppWindow } from "./AppRouteModal";
 import { isAppModalPath } from "./appModal.logic";
 import { ArchivedBanner } from "~/components/boards/ArchivedBanner";
+import { sidebarMayBe } from "~/hooks/resizeWidth.logic";
 import { OfflineBanner } from "./OfflineBanner";
 import { IS_MAC, isEditableTarget, isInsidePopup, isRecordingShortcut } from "./keyboard";
 import { resolveCommand, runsImmediately } from "./keyboard.logic";
@@ -44,8 +45,19 @@ import { PendingRunOn } from "~/components/task/RunOnSetUp";
 import { useResolvedKeybindings } from "./useKeybindings";
 
 const SIDEBAR_WIDTH_STORAGE_KEY = storageKey("sidebar-width");
-/** The main area keeps at least this much room when the sidebar is dragged wider. */
+const SIDEBAR_MIN_WIDTH = 208;
+/** The main area keeps at least this much room when the sidebar is dragged wider, or the window is made narrower. */
 const MAIN_CONTENT_MIN_WIDTH = 480;
+/** The widest the sidebar is drawn in this window. The width that was chosen stays, for a wider one. */
+const SIDEBAR_ROOM = {
+  "--sidebar-max": `max(${SIDEBAR_MIN_WIDTH}px, 100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - ${MAIN_CONTENT_MIN_WIDTH}px)`,
+} as CSSProperties;
+
+/** What the main area keeps clear at its right for a phone on its side (`[data-slot="sidebar-inset"]` in index.css). */
+function mainEndInset(wrapper: HTMLElement): number {
+  const main = wrapper.querySelector("[data-slot='sidebar-inset']");
+  return main ? Number.parseFloat(getComputedStyle(main).paddingRight) || 0 : 0;
+}
 
 const saveSidebarSizing = (sizing: SidebarSizing) => useSidebarSizing.setState(sizing);
 
@@ -73,7 +85,13 @@ export function AppShell({
   const sizing = useSidebarSizing();
 
   return (
-    <SidebarProvider className="h-dvh! min-h-0!" hasRail sizing={sizing} onSizingChange={saveSidebarSizing}>
+    <SidebarProvider
+      className="h-dvh! min-h-0! pt-[env(safe-area-inset-top)]"
+      style={SIDEBAR_ROOM}
+      hasRail
+      sizing={sizing}
+      onSizingChange={saveSidebarSizing}
+    >
       <Sidebar
         side="left"
         collapsible="offcanvas"
@@ -82,11 +100,18 @@ export function AppShell({
         aria-label="Projects"
         inert={background}
         resizable={{
-          minWidth: 208,
+          minWidth: SIDEBAR_MIN_WIDTH,
           maxWidth: 480,
           storageKey: SIDEBAR_WIDTH_STORAGE_KEY,
-          shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
-            nextWidth <= currentWidth || wrapper.clientWidth - nextWidth >= MAIN_CONTENT_MIN_WIDTH,
+          shouldAcceptWidth: ({ currentWidth, nextWidth, notch, wrapper }) =>
+            sidebarMayBe({
+              current: currentWidth,
+              next: nextWidth,
+              window: wrapper.clientWidth,
+              notch,
+              endInset: mainEndInset(wrapper),
+              min: MAIN_CONTENT_MIN_WIDTH,
+            }),
         }}
       >
         <AppSidebar />

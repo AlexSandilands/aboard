@@ -58,10 +58,10 @@
   --glass-opacity: 80%;
   --glass-saturation: 1.14;
   --workspace-topbar-height: 52px;
-  /* Horizontal gutter shared by page headers and content columns. */
+  /* Horizontal gutter shared by page headers and content columns. The shell has already kept them clear of a notch. */
   --workspace-gutter: 0.75rem;
-  --workspace-gutter-start: calc(env(safe-area-inset-left) + var(--workspace-gutter));
-  --workspace-gutter-end: calc(env(safe-area-inset-right) + var(--workspace-gutter));
+  --workspace-gutter-start: var(--workspace-gutter);
+  --workspace-gutter-end: var(--workspace-gutter);
 
   @variant sm {
     --workspace-gutter: 1.25rem;
@@ -74,6 +74,15 @@
     --glass-blur: 16px;
     --glass-saturation: 1.08;
   }
+}
+
+/* A phone on its side has its notch at one side of the page and rounded corners at the other. The page keeps clear of both
+   here, once, for everything in it; a sidebar that shows has the left one to itself (components/ui/sidebar.tsx). */
+[data-slot="sidebar-inset"] {
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+[data-slot="sidebar"]:not([data-collapsible="offcanvas"]) ~ [data-slot="sidebar-inset"] {
+  padding-left: 0;
 }
 
 /* Desktop title bar: top bars shrink to the overlay's height, and the header at the right edge
@@ -501,6 +510,12 @@
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--background) !important;
   }
+}
+
+/* Fills the screen but for a phone's notch, rounded corners and home bar, for a layer that floats over the page. All four
+   insets are 0 anywhere else. */
+@utility inset-safe {
+  inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
 @utility dialog-glass {

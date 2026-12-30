@@ -122,7 +122,13 @@ export function TaskPage({
             </div>
           ) : (
             <ScrollArea scrollFade viewportRef={mainRef}>
-              <div className={cn("flex min-w-0 flex-col gap-6 px-3 pt-4 pb-10", inWindow && "sm:px-6 sm:pt-6")}>
+              <div
+                className={cn(
+                  "flex min-w-0 flex-col gap-6 px-3 pt-4 pb-10",
+                  // The window keeps clear of a phone's home bar itself.
+                  inWindow ? "sm:px-6 sm:pt-6" : "pb-[calc(env(safe-area-inset-bottom)+--spacing(10))]",
+                )}
+              >
                 {top}
                 {show(blocks)}
                 <HiddenNote />

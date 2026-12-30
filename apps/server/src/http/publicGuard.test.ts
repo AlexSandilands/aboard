@@ -1,4 +1,5 @@
 import {
+  INSTALL_FILES,
   ACTOR_HEADER,
   APP_SIGN_IN_PATH,
   DEVICES_PATH,
@@ -192,6 +193,19 @@ describe("a cloud server's guard", () => {
       "POST /oauth/register",
       "POST /oauth/token",
     ]);
+  });
+
+  it("opens the files a browser installs the app from to anybody, to read, and says nothing of boards by them", async () => {
+    const h = createTestHarness({ role: "cortex" });
+    const status = async (path: string, method = "GET") =>
+      (await h.app.request(path, { method, headers: { host: "127.0.0.1:4317" } })).status;
+    expect(INSTALL_FILES).toContain("/app.webmanifest");
+    // Past the guard: the harness has no web app to serve them from.
+    for (const path of INSTALL_FILES) expect([path, await status(path)]).toEqual([path, 404]);
+    for (const path of INSTALL_FILES) expect([path, await status(path, "POST")]).toEqual([path, 401]);
+    for (const path of ["/icons/other.png", "/icons/", "/b/some-board/app.webmanifest", "/logo.png"]) {
+      expect([path, await status(path)]).toEqual([path, 401]);
+    }
   });
 
   it("refuses a path nothing answers too, rather than saying what is there", async () => {

@@ -46,6 +46,8 @@ export function startSlide(input: {
   duration: number;
   /** Keep the end state until the caller removes the element (a closing panel). */
   fill?: boolean;
+  /** Lay `mover` out at `width` all along: for one that is as wide as `room` at rest. */
+  holdWidth?: boolean;
 }): { slide: Animation } {
   const running = slidesOn(input.mover, input.room);
   const moving = running.some((animation) => animation.playState === "running");
@@ -65,7 +67,9 @@ export function startSlide(input: {
   slide.addEventListener("finish", () => {
     input.mover.style.willChange = "";
   });
-  startTogether([slide, room], moving);
+  const minWidth = `${input.width}px`;
+  const held = input.holdWidth ? [input.mover.animate([{ minWidth }, { minWidth }], timing)] : [];
+  startTogether([slide, room, ...held], moving);
   return { slide };
 }
 

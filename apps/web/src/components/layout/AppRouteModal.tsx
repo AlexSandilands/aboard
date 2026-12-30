@@ -140,7 +140,7 @@ export function AppWindowViewport({
   return (
     <DialogPrimitive.Viewport
       // In the desktop shell the window starts below the title bar overlay, clear of the native controls.
-      className="fixed inset-0 z-50 flex items-center justify-center sm:p-6 sm:wco:pt-[max(var(--workspace-topbar-height),1.5rem)] lg:p-10 lg:wco:pt-[max(var(--workspace-topbar-height),2.5rem)]"
+      className="fixed inset-0 z-50 flex sm:inset-safe items-center justify-center sm:p-6 sm:wco:pt-[max(var(--workspace-topbar-height),1.5rem)] lg:p-10 lg:wco:pt-[max(var(--workspace-topbar-height),2.5rem)]"
       onPointerDown={(event) => {
         pressed.current = event.target === event.currentTarget;
       }}
@@ -156,7 +156,7 @@ export function AppWindowViewport({
 
 /** A window's size, corners and surface, for the popup in an `AppWindowViewport`. */
 export const APP_WINDOW_FRAME_CLASS =
-  "relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background text-foreground outline-none [-webkit-app-region:no-drag] sm:max-h-[60rem] sm:max-w-[80rem] sm:rounded-2xl sm:border";
+  "relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background max-sm:pt-[env(safe-area-inset-top)] max-sm:pb-[env(safe-area-inset-bottom)] text-foreground outline-none [-webkit-app-region:no-drag] sm:max-h-[60rem] sm:max-w-[80rem] sm:rounded-2xl sm:border";
 
 /**
  * The window appears and goes in place unless Panel animations is on: `data-panel-animations` on <html> already
