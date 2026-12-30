@@ -226,6 +226,8 @@ number from before the move is answered with where the task is now and its uuid.
    tasks are ready, merge one at a time so the rest don't conflict. Where the user has switched on Sail's
    **Merge ready PRs**, Sail merges them by itself once they pass that same check (those that go into the default
    branch only with **Into main** on too), so you needn't call it. \`get_task\` says **Not merging yet** and why while Sail isn't merging one's open PR.
+   When it says **Waiting for the user's sign-off**, a PR reviewer asked something only the user can settle. Your \`never\` doesn't
+   sign it off: tell them what is asked and that **Sign off** is on the task on the board. Fix the reviewer's other points yourself.
 
    When a Sail run on a task failed or was cut short (a review or a start a board restart interrupted),
    \`retry_sail_run(task)\` hands it back to Sail, which acts again on its next pass if there is still

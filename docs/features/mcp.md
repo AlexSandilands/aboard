@@ -165,6 +165,8 @@ return says which model to start the reviewer on.
 `add_to_backlog`, `create_task` and `update_task` take `checkWithUser: "never" | "before_merge" | "mockup_first"`
 ([Check with me](task-lifecycle.md#check-with-me)). `never` lets `merge_task_pr` merge the task's PR into the default branch.
 Agents set it only when the user says so; the server can't enforce that ([why](../decisions/0008-autopilot-engine.md)).
+From the connector, `never` also [signs off](sail.md#sign-off) what PR reviewers asked the user to settle; from any other caller
+it doesn't, and `get_task` goes on saying "Waiting for the user's sign-off" with what for.
 They also still take `autoMerge: "default" | "on" | "off"`, which skills installed before `checkWithUser` name; a call that
 passes both and contradicts itself is refused (`checkValue` in `mcp/shared.ts`).
 `get_task` and the mutation results show a "Check with the user:" line (`checkLine`). For a Mockup first task it says what

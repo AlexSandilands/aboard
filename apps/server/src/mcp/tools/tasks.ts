@@ -37,6 +37,7 @@ import {
   autoMergeField,
   checkValue,
   checkWithUserField,
+  isConnector,
   sailField,
   sailValue,
   reviewModelField,
@@ -714,6 +715,9 @@ export const registerTaskTools: ToolRegistrar = (server, tc) => {
             ...(args.removeBlockedBy?.length ? { removeBlockedBy: args.removeBlockedBy } : {}),
           },
           actor(args.actor),
+          // Only the app the user talks to passes on their word. Any other caller may be the agent whose work a reviewer
+          // asked the user about, so what it sets signs nothing off (sail.md#sign-off).
+          { usersWord: isConnector() },
         );
         // After the move to another project, whose folder the machine must have. Only saved: a task goes to its machine
         // when it starts, or when the user picks it in the panel.

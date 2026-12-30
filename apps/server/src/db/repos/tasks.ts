@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   MovedFrom,
   MovedTo,
+  SignOff,
   TaskApproval,
   TaskOrigin,
   TaskPrReviewers,
@@ -66,6 +67,8 @@ export interface TaskRecord {
   autoMerge: boolean | null;
   /** Its agent shows a mockup and waits for the user's pick first. Never on with `autoMerge`. */
   mockupFirst: boolean;
+  /** What the user signed off of what PR reviewers asked a person to settle; empty for nothing. */
+  signOffs: SignOff[];
   /** Shows in the priority lane above every project. */
   priority: boolean;
   /** A task for people to track, which agents and Sail leave alone. */
@@ -155,6 +158,7 @@ interface TaskRow {
   sail: number | null;
   auto_merge: number | null;
   mockup_first: number;
+  sign_offs_json: string | null;
   priority: number;
   manual: number;
   due_date: string | null;
@@ -206,6 +210,8 @@ const toRecord = (r: TaskRow): TaskRecord => ({
   sail: r.sail === null ? null : r.sail !== 0,
   autoMerge: r.auto_merge === null ? null : r.auto_merge !== 0,
   mockupFirst: r.mockup_first !== 0,
+  // One that can't be read is none: the merge waits for the user again.
+  signOffs: stored(z.array(SignOff), r.sign_offs_json) ?? [],
   priority: r.priority !== 0,
   manual: r.manual !== 0,
   dueDate: r.due_date,
@@ -259,6 +265,7 @@ const toRow = (t: TaskRecord): TaskRow => ({
   sail: t.sail === null ? null : t.sail ? 1 : 0,
   auto_merge: t.autoMerge === null ? null : t.autoMerge ? 1 : 0,
   mockup_first: t.mockupFirst ? 1 : 0,
+  sign_offs_json: t.signOffs.length ? JSON.stringify(t.signOffs) : null,
   priority: t.priority ? 1 : 0,
   manual: t.manual ? 1 : 0,
   due_date: t.dueDate,

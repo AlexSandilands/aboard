@@ -194,6 +194,11 @@ describe("seed scenarios", () => {
       "Backport the rounding fix": undefined,
       "Sign outgoing webhooks": expect.stringContaining("release/3.9"),
       "Name the build in the footer": expect.stringContaining("Into main is off"),
+      "Reword the cookie banner": "a reviewer asks for the user's sign-off: sign off the new wording",
+      "Let customers close their account": expect.stringMatching(
+        /^Review PRs found 2 point.*, and a reviewer asks for/,
+      ),
+      "Shorten the welcome email": undefined,
     });
     const target = (title: string) => {
       const { branch, source } = taskTarget(details.find((t) => t.title === title)!);
@@ -218,9 +223,11 @@ describe("seed scenarios", () => {
     );
     expect([...byTitle.keys()].toSorted()).toEqual([
       "Add a size guide to product pages",
+      "Ask for a phone number at sign-up",
       "Cache the product images",
       "Look up a gift card's balance",
       "Remember the last used address",
+      "Rename the account page",
       "Retry failed card payments",
       "Sort orders by total",
     ]);

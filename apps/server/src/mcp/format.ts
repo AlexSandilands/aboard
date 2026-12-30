@@ -16,6 +16,10 @@ import {
   SELF_LINK_FAILED,
   SELF_LINK_T3_REFUSED,
   selfLinkCall,
+  requestText,
+  besidesSignOff,
+  signOffAsksByPr,
+  type SignOffAsk,
   selfLinkUnless,
   selfLinkLookups,
   selfLinkReminder,
@@ -89,6 +93,7 @@ const modelChoiceText = (choice: ModelChoice): string =>
       : "profile" in choice
         ? choice.profile
         : `${choice.provider}:${choice.model}`;
+import { currentRequester } from "../services/requester.ts";
 import { redact } from "../integrations/agents/claudeTranscript.ts";
 import type { SessionTranscript } from "../integrations/agents/sessionTranscript.ts";
 
@@ -404,6 +409,13 @@ export function eventText(event: LogbookEntry): string {
         passed_on: `with their yes, passed on by ${passedOnBy(str("agent"), str("machine"))}`,
       } as Partial<Record<ApprovalHow, string>>;
       what = `the user approved it ${by[how] ?? "by starting a thread on the board"}`;
+      break;
+    }
+    case "signed_off":
+    case "sign_off_withdrawn": {
+      const requests = Array.isArray(p.requests) ? p.requests.filter((r): r is string => typeof r === "string") : [];
+      const did = event.type === "signed_off" ? "signed off" : "took back their sign-off on";
+      what = `the user ${did} what a reviewer asked: ${requests.map(requestText).join("; ")}`;
       break;
     }
     case "approval_cancelled":
@@ -1052,6 +1064,15 @@ export const WHOSE_CHOICE: Record<"task" | "epic" | "project", string> = {
   project: "its project's default",
 };
 
+/** What PR reviewers asked the user to settle. An agent can't sign it off, so the line says who can and where. */
+const signOffLine = ({ pr, requests }: SignOffAsk): string => {
+  const how =
+    currentRequester()?.kind === "connector"
+      ? "the user gives it with Sign off on the task on the board, or by telling you yes to checkWithUser: never, which also lets the PR merge without them"
+      : "only the user can give it, with Sign off on the task on the board, so leave these to them";
+  return `Waiting for the user's sign-off${pr ? ` on PR ${pr}` : ""}: ${requests.map(requestText).join("; ")} (PR reviewers asked; ${how})`;
+};
+
 /** Why Sail isn't merging the task. A switch is the user's, and holds back only Sail, not merge_task_pr. */
 function notMergingLine({ reason, setting, orElse }: NotMerging, epicBranch: boolean): string {
   if (orElse) {
@@ -1179,7 +1200,11 @@ export function renderTaskDetail(
   const check = checkLine(task, opts.working ?? false);
   if (check) lines.push(check);
   // An epic's task may have one with no flag: it merges into the epic's branch without.
-  if (task.notMerging) lines.push(notMergingLine(task.notMerging, taskTarget(task).source === "epic"));
+  lines.push(...signOffAsksByPr(task.awaitsSignOff ?? [], task.links).map(signOffLine));
+  const reason =
+    task.notMerging && task.awaitsSignOff?.length ? besidesSignOff(task.notMerging.reason) : task.notMerging?.reason;
+  if (task.notMerging && reason)
+    lines.push(notMergingLine({ ...task.notMerging, reason }, taskTarget(task).source === "epic"));
   // Nothing of Sail's is left to wait for on a finished task, and it leaves a manual one alone.
   if (task.status !== "done" && !task.archivedAt && !task.manual) lines.push(...(opts.sailPauses ?? []));
   if (task.priority) lines.push("Priority: yes (shown in the priority lane)");

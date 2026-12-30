@@ -23,6 +23,7 @@ import { AppError, needsRunner } from "../errors.ts";
 import { createRepos } from "../db/repos/index.ts";
 import { AUTOMATIONS } from "../sail/automations/index.ts";
 import { whyNotMerging } from "../sail/automations/whyNotMerging.ts";
+import { awaitsSignOff } from "../sail/signOffs.ts";
 import { createCheckRuns, customAutomation } from "../sail/custom.ts";
 import { runsFromCloud } from "../sail/placement.ts";
 import type { Automation } from "../sail/types.ts";
@@ -309,6 +310,8 @@ export function createServices(deps: ServiceDeps): Services {
     attachments,
     usage,
     whyNotMerging: (task) => whyNotMerging(all!, task, Date.now()),
+    awaitsSignOff: (task) => awaitsSignOff(all!, task),
+    notifications,
     approvals: () => approvals,
   });
   relations = createRelations(core, { resolveId: (ref) => tasks.service.resolveId(ref), record: tasks.record });

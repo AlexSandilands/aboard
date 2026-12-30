@@ -22,6 +22,8 @@ import { gateNotice } from "~/components/sail/gate.logic";
 import { PartHeading, QUIET_CONTROL, SettingRow, valueInk, WarningLine } from "~/components/shared/OneRow";
 import { CHECK_WITH_ME, CHECK_WITH_ME_INFO, CheckWithMeSelect } from "./CheckWithMe";
 import { PrReviewersControl } from "./PrReviewersControl";
+import { SignOffLine } from "./SignOff";
+import { otherBlocker, signOffAsks } from "./signOff.logic";
 import { TaskOperationPicker } from "./TaskOperationPicker";
 
 /** Where each switch that keeps a task from merging by itself is changed. */
@@ -69,6 +71,8 @@ export function SailFlags({ task }: { task: TaskDetail }) {
   const open = choice ?? own > 0;
   const notice = gateNotice(task);
   // That it is approved is in the section's header; here is only what approving it still leaves to do.
+  const asks = signOffAsks(task);
+  const blocker = otherBlocker(task);
   const approval = notice && !notice.needed ? notice.go : null;
   return (
     <>
@@ -89,10 +93,17 @@ export function SailFlags({ task }: { task: TaskDetail }) {
         info={CHECK_WITH_ME_INFO}
         detail={CHECK_CHOICES[checkChoice(task)].hint}
         below={
-          task.notMerging ? (
-            <WarningLine>
-              <NotMergingText notMerging={task.notMerging} />
-            </WarningLine>
+          blocker || asks.length > 0 ? (
+            <span className="flex flex-col gap-1.5">
+              {asks.map((ask) => (
+                <SignOffLine key={ask.linkId} taskId={task.id} ask={ask} named />
+              ))}
+              {blocker ? (
+                <WarningLine>
+                  <NotMergingText notMerging={blocker} />
+                </WarningLine>
+              ) : null}
+            </span>
           ) : null
         }
       >
