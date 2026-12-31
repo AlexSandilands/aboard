@@ -330,6 +330,9 @@ The window is frameless with Windows' native controls painted over the page (`ti
 - Top bars carry `.drag-region`; buttons and inputs inside them opt out of dragging. Popups portalled out of a
   top bar miss that rule, and drag hit-testing ignores z-index, so a popup overlapping a bar must opt out itself
   with `[-webkit-app-region:no-drag]` (the menu and popover primitives do).
+- A press on a drag region goes to the window manager and never reaches the page, so it can't close anything. The board's
+  bar is therefore none while its filter field is open (`BoardHeader`): a press beside the field closes it, and the bar
+  drags the window again after that. Browser checks can't show this; it takes real pointer input on the shell.
 - The Settings and Stats windows (`AppRouteModal`) are not drag regions. Their viewport starts below the title bar
   overlay, so the window's close button stays clear of the native controls, and full screen (below `sm`) their
   header pads past them instead.
