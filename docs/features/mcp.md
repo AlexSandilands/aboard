@@ -383,7 +383,8 @@ ignored), then `agent`. The User-Agent step exists because a stateless server do
 ### Results
 
 Results are plain text, with no `structuredContent`: Claude Code shows `structuredContent` instead of the
-text when both are present.
+text when both are present. The one exception to plain text is `get_task_image`: a text block with the image's name,
+then an `image` block. Code that wraps or rewrites results must pass blocks that aren't text through unchanged.
 
 - Most mutating tools return a headline plus the full task render without the Logbook: status,
   labels, progress, current step, description, plan context, the plan with step ids

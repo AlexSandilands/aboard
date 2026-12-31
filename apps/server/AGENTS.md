@@ -99,7 +99,7 @@ not lose, `dataFolder.ts` for the lock a server has on its data folder, `release
 - Print a task's number with `taskLabel`, never `#${task.number}`: a task a machine numbered while the board couldn't
   be reached keeps a prefixed number like `#E7`
   ([numbering](../../docs/features/task-lifecycle.md#numbering)).
-- MCP results are plain text. Tool descriptions are written for agents; read
+- MCP results are plain text, never `structuredContent`; only `get_task_image` adds an image block after its text. Tool descriptions are written for agents; read
   [docs/features/mcp.md](../../docs/features/mcp.md) before adding or changing a tool, and update
   `skills/aboard/` when the workflow changes (then `pnpm skill:embed`, which the installed copies sync from).
 - `dev` runs through `tsx watch`, because some code uses syntax Node's type stripping can't run (parameter properties);
