@@ -94,6 +94,7 @@ describe("machine descriptor", () => {
         "folderRemotes",
         "t3Catalog",
         "targetBranch",
+        "logs",
         "checkouts",
         "t3Projects",
       ],
