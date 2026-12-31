@@ -991,6 +991,7 @@ export function useBoardEvents() {
       if (connectedOnce) return;
       connection.send("shown");
       if (downSince === null) return;
+      downSince = Date.now();
       stopGrace();
       lost();
     };
