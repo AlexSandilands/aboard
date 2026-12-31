@@ -21,7 +21,7 @@ started inside it on port 4318. Agents on this computer use the runner's address
 **On Windows**, there's no background service, so Cortex runs while the app is open, in the tray. For work that runs
 overnight, put Cortex on a machine that is always on: one in the cloud, or another computer of yours.
 
-**On Linux**, Cortex or this computer's connection to it also stops when you quit the app. Once you are set up, you can
+**On a Mac or Linux**, Cortex or this computer's connection to it also stops when you quit the app. Once you are set up, you can
 [keep this computer connected](#keep-this-computer-connected) in Settings.
 
 Pick one and click **Continue**. The picture beside the choices shows what each one sets up.
@@ -33,6 +33,30 @@ empty board Cortex started with makes way for them, so the app opens on your old
 an empty board and leave the old folder as it is. **Somewhere else** has **Export the old boards
 to a file…**, which writes them to a file for a Cortex there. This version doesn't run the old board server any more,
 so agents that used it need the new address.
+
+### On a Mac
+
+The app is for Macs with Apple silicon. Open `Aboard-<version>-mac-arm64.dmg` and drag Aboard to Applications. Don't
+run it from the disk image: **Start at login** wouldn't find it later.
+
+> [!IMPORTANT]
+> macOS doesn't open a copy you downloaded with a browser until you allow it, because the app has no Apple developer
+> certificate. It says that Aboard was **not opened** and that Apple could not verify it is free of malware.
+
+1. Click **Done**, not **Move to Trash**.
+2. Open **System Settings → Privacy & Security** and scroll down to **Security**.
+3. Click **Open Anyway** beside Aboard, then confirm with your password.
+
+You do this once for each version you download. To check a download first, compare
+`shasum -a 256 <file>` with `SHA256SUMS-macos.txt` on the release page.
+
+- **New versions**: the app tells you when one is out and links to it. It can't replace itself without a certificate, so
+  download the new one, quit Aboard and drag it to Applications over the old one. Your boards and settings stay.
+- **The menu bar**: closing the window leaves Aboard running, with its icon in the menu bar. **Quit** there stops it.
+- **Notifications and Terminal**: macOS asks once whether Aboard may show notifications, and once whether it may open
+  sessions in Terminal, the first time you do that. It may ask again after an update.
+- **Your sign-in** to a server elsewhere is kept in a file only your user can read, not in the keychain: without a
+  certificate, macOS would ask for your password after every update.
 
 ### The setup guide
 
@@ -49,7 +73,7 @@ its × removes it for good. To run the guide again, or to change who starts your
 
 ### Keep this computer connected
 
-On Linux, a background service can take over from the app, so that this computer goes on working when you quit it: tasks start and
+On a Mac or Linux, a background service can take over from the app, so that this computer goes on working when you quit it: tasks start and
 go on here, and if Cortex runs on this computer, your boards stay available to every device that uses them.
 
 Open **Settings → Cortex** in the app, pick this computer, and turn on **Keep this computer connected when the app is closed**. The
@@ -58,7 +82,9 @@ app asks once, downloads the server and hands over to it.
 - **It stays the same machine**, with its name, folders and tasks.
 - **Running tasks finish first.** The page says how many it waits for, and nothing new starts here meanwhile. **Cancel** leaves
   things as they are. It also waits while boards are being brought in, and can't be switched while the server moves.
-- **After you log out**, it goes on if your system allows that. If not, the page says it stays connected until you log out, with
+- **After you log out** of a Mac, it stops, and starts again when you log in. macOS may say that a background item was added:
+  that is this service.
+- **After you log out** of Linux, it goes on if your system allows that. If not, the page says it stays connected until you log out, with
   one command to run to change that. The app never asks for your password.
 - **Turning it off** brings back the app's own. The background service stays installed, switched off. To remove it, run
   `aboard-server service uninstall` in a terminal.
@@ -72,9 +98,9 @@ The switch isn't there on Windows, or in an app you built yourself.
 ### Choosing again
 
 **Change…** beside the address under **Settings › Cortex** shows the first run again, and so does **Where the server
-runs…** in the tray menu. So does **Choose where the server runs** when the app can't reach your Cortex or you cancelled signing in; **Back** leaves things as they are. Choosing another
+runs…** in the tray menu (on a Mac, the menu of its icon in the menu bar). So does **Choose where the server runs** when the app can't reach your Cortex or you cancelled signing in; **Back** leaves things as they are. Choosing another
 place stops the server the app started, signs out of the Cortex you leave, and this computer stops running its tasks.
-Your boards stay on the Cortex they are on. On Linux, a background service you installed switches over with you.
+Your boards stay on the Cortex they are on. On a Mac or Linux, a background service you installed switches over with you.
 If this computer already runs tasks for another server, **This computer** asks before it stops doing so, as a
 computer runs tasks for one Cortex; remove it from that server's machines afterwards.
 

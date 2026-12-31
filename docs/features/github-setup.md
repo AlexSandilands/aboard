@@ -108,7 +108,7 @@ commitlint checks every commit in the PR, not only its title.
   saying when it can go. That command can leave a package's older majors as they were: move those with an override,
   install, then remove it and install again, and the lockfile keeps the version. `pnpm audit` says what is left.
   An override of a packaging tool needs the packages built once on Linux and Windows, which CI doesn't do.
-- The `pacman` and `aur` jobs in `release.yml` run in the `release` environment, which holds the signing secrets
+- The `pacman` and `aur` jobs in `release.yml`, and `package` on macOS, run in the `release` environment, which holds the signing secrets
   and only deploys from `main` and `v*` tags. A workflow on a PR branch can't read them.
 
 ### Applying and changing the settings

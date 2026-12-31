@@ -1,6 +1,6 @@
 # Desktop app
 
-An Electron shell for Windows and Linux. It runs this computer's server in the background and keeps it in the tray, so
+An Electron shell for Windows, Macs with Apple silicon and Linux. It runs this computer's server in the background and keeps it in the tray (a Mac's menu bar), so
 the board and the MCP endpoint are up without a terminal: this computer's [Cortex](cortex.md), or only its runner when
 Cortex is elsewhere. The main process only manages the window, the tray
 and the server's lifecycle; the board itself is the same web app and server as in the browser.
@@ -60,9 +60,9 @@ versions before Cortex was the only server, reads as no choice, so the first run
   **Export the old boards to a file…**, a link in the Somewhere else card, is for a Cortex there: it
   asks where to save, runs `old-boards export` from the bundle (`runBundleCommand`), which reads the folder and changes
   nothing, and shows the file on a page of its own with **Show the file**. The app never runs the old board server.
-- **Windows** has no background service, so the first run says this computer's server runs while the app is open. On Linux the owner can
+- **Windows** has no background service, so the first run says this computer's server runs while the app is open. On Linux and a Mac the owner can
   have it [go on without the app](#when-the-app-is-closed), in Settings.
-- **The background service.** Where it is installed (Linux), the choice is handed to it rather than run beside it, as
+- **The background service.** Where it is installed (Linux, macOS), the choice is handed to it rather than run beside it, as
   two servers on the runner's home would leave Cortex without a runner (`serviceHandover`): This computer runs
   `service cortex on`, and Somewhere else, when the service runs this computer's Cortex, `service cortex off` and
   `service runner on`. The app then attaches to the service's server. A server that [moved here](#switching-from-a-page) is
@@ -146,7 +146,7 @@ On start (`apps/desktop/src/server.ts`, `connectServer`) the shell probes the se
 | An older version's board server (`role` `board`, or none)                                                                                                                                 | Fails: the port is in use by an older version of the product's server                                                                                              |
 | Something else, our server in the other role included                                                                                                                                     | Fails: the port is used by another application                                                                                                                     |
 | Nothing, in dev (`brandEnv("DEV_URL")` set)                                                                                                                                               | Fails: no Cortex answers, and the app only attaches in development; start it with `pnpm desktop` or `pnpm sandbox --desktop`                                       |
-| Nothing, with the machine's [background service](fleet.md#the-service) running that part (Linux: `cortex`, or the runner on its own, as a unit from before the service held both runs it) | Starts the service if it is stopped, waits for its server and attaches. If it doesn't answer, the app says so and how to switch it off, and starts none of its own |
+| Nothing, with the machine's [background service](fleet.md#the-service) running that part (Linux and macOS: `cortex`, or the runner on its own, as a unit from before the service held both runs it) | Starts the service if it is stopped, waits for its server and attaches. If it doesn't answer, the app says so and how to switch it off, and starts none of its own |
 | Nothing                                                                                                                                                                                   | Spawns the server                                                                                                                                                  |
 
 Spawning forks the bundled server (`apps/server/dist/server.mjs`, from `pnpm --filter @repo/server bundle`)
@@ -222,6 +222,11 @@ elsewhere ([Where the server runs](#where-the-server-runs)).
   On Linux they travel over dbusmenu: KDE shows them, but a GNOME AppIndicator extension may not, and the
   items work without them. On Linux the set follows the board's light/dark choice too, since that sets
   `themeSource`, so it can differ from the panel's.
+- **On a Mac** the icon is a template image (`trayTemplate*.png`, and `trayUnreadTemplate*.png` with a dot cut free of the
+  glyph): macOS colours it for its menu bar, and the menu's icons too, so there is no **Tray icon** submenu and
+  `app tray` refuses. A click only opens the menu, and the Dock icon opens the window. Electron passes no arguments to a
+  Mac's login item, so the app stays hidden when macOS says the item opened it (`wasOpenedAtLogin`). The tick of Start at login is read back
+  after a click, as macOS may refuse it. Texts of the app and the page that name the tray say "menu bar" there.
 - **Tray icon** is a radio submenu: Colour (the default, the app icon), White and Black (the "A" and card bar
   as one solid glyph, `apps/desktop/assets/a-card-mono.svg`, recoloured at build time), so the icon can match
   a panel that draws monochrome icons, like KDE's. There is no "Auto": a shell can't tell what the panel
@@ -316,17 +321,20 @@ through `window.desktopBridge`, to show an OS notification (`notify`) and to sho
 unread count (`setBadge`); clicks come back through `onNotificationClick`. The main process checks the
 sender's origin and validates both payloads (`parseDesktopNotification`, `parseDesktopBadge`) before acting.
 On Windows the taskbar count is an overlay image the page draws; elsewhere it is `app.setBadgeCount`. The tray
-icon swaps to a red-dot variant of the chosen style while anything is unread. What produces notifications and when they pop up is
+icon swaps to a red-dot variant of the chosen style while anything is unread (on a Mac, to the one with a dot). What produces notifications and when they pop up is
 in [notifications](notifications.md).
 
 ### Title bar
 
-The window is frameless with Windows' native controls painted over the page (`titleBarOverlay`, 40px,
-`titleBar.ts`).
+The window is frameless with the native controls painted over the page (`titleBarOverlay`, 40px,
+`titleBar.ts`): at the end of the top bar on Windows and Linux, and on a Mac the traffic lights, at its start.
 
 - The web app detects it with `navigator.windowControlsOverlay` and sets a `.wco` class on `<html>`
   (`apps/web/src/lib/windowControlsOverlay.ts`). CSS uses it to size the top bars and keep content clear of
   the controls (`--workspace-native-controls-inset`).
+- With the controls at the window's start, as on a Mac, `<html>` also gets `.wco-start`, and the inset is for what stands
+  at the start: the sidebar's name and button, or the top bar when the sidebar is hidden or a sheet. The sidebar shrunk to
+  icons is as wide as the lights there, with its button below them. A Mac's full screen has no lights, so neither class is set.
 - Top bars carry `.drag-region`; buttons and inputs inside them opt out of dragging. Popups portalled out of a
   top bar miss that rule, and drag hit-testing ignores z-index, so a popup overlapping a bar must opt out itself
   with `[-webkit-app-region:no-drag]` (the menu and popover primitives do).
@@ -449,7 +457,7 @@ one of the machine's settings, which are the board's: the app answers it, also w
 
 - **The same machine.** The app and the service run on the same folders, ports and settings, and the machine's id, credential,
   folders and tasks are in there. Nothing joins or is copied, and the machine is listed once.
-- **Where it is offered** (`keepConnectedDeps.offered` in `main.ts`): Linux with systemd, in a packaged release for a
+- **Where it is offered** (`keepConnectedDeps.offered` in `main.ts`): Linux with systemd and a Mac, in a packaged release for a
   processor that has a server release. Anywhere else the page has no section.
 - **On is what the service does.** There is no setting: it is on when the installed service runs the part the app would
   (`serviceRuns`), whoever installed it.
@@ -479,7 +487,8 @@ the stage (`DesktopKeepConnected.change`):
 - **The app's own server refuses newer data** too (`refuseNewerData`), for an app opened after the service was removed by hand.
 - **Logging out.** systemd ends a user's services when they log out unless linger is on. The service turns it on where that needs
   no password (`loginctl --no-ask-password`, so the system shows no dialog of its own). Else the switch works, and the page says it stays connected until you log out, with the command to run
-  (`lingerCommand`).
+  (`lingerCommand`). On a Mac the service always stops at logout and starts at the next login: the page and the dialog say so
+  (`untilLogout`), and there is no command.
 - **Switched off outside the app**, with `<id>-server service … off` say: the app, attached to it, looks every 5 seconds
   (`createServiceWatch`) and starts its own server once the service's no longer answers.
 
@@ -547,9 +556,10 @@ one never asks for new versions: its page in Settings shows the app's check inst
 
 - **Modes** (`updateMode` in `shell.logic.ts`). The Windows installer and the AppImage **self-update** with
   electron-updater (`NsisUpdater` / `AppImageUpdater`, built explicitly: electron-updater's own pick would use the
-  pkexec-based .deb/.rpm/pacman updaters). The .deb, .rpm, tarball and the Arch packages are **notice-only**: the
-  shell reads the latest release's `latest-linux.yml` (where `resources/app-update.yml` points, `noticeFeedUrl`), compares its version with `BRAND.version` and says a newer
-  one is out, with "update with pacman -Syu" for the Arch packages (running from `/opt/<id>/` with pacman installed and no `resources/package-type`, or the Insiders package's `pacman-insiders` one) and "download it from the release page" for the rest. Nothing writes over a package manager's files.
+  pkexec-based .deb/.rpm/pacman updaters). The .deb, .rpm, tarball, the Arch packages and the Mac app are **notice-only**: the
+  shell reads the latest release's `latest-linux.yml`, on a Mac `latest-mac.yml` (`noticeFeedFile`; where `resources/app-update.yml` points, `noticeFeedUrl`), compares its version with `BRAND.version` and says a newer
+  one is out, with "update with pacman -Syu" for the Arch packages (running from `/opt/<id>/` with pacman installed and no `resources/package-type`, or the Insiders package's `pacman-insiders` one) and "download it from the release page" for the rest. Nothing writes over a package manager's files, and macOS lets only an app
+  signed with a certificate replace itself.
   Updates are **disabled** in dev builds, the sandbox shell and builds from source (the committed version, `0.0.0`, or
   anything that isn't `MAJOR.MINOR.PATCH` or `MAJOR.MINOR.PATCH-rc.N`), and nothing touches the network then.
   Versions compare as semver (`isNewerVersion`): `1.5.0-rc.2` after `-rc.1`, `1.5.0` after both.
@@ -598,7 +608,7 @@ differs from the above.
   (`parseGitHubReleases(…, true)[0]`, drafts never). A self-updating install points electron-updater at that
   release's folder as a `generic` feed (`setFeedURL`, `releaseDownloadUrl`, `useMultipleRangeRequest: false` as the
   GitHub provider sets), and back at `app-update.yml`'s GitHub feed once Insiders is turned off (`Updater.pointEngine`).
-  A notice-only install reads that release's `latest-linux.yml` instead of the latest one's. A test build with its own
+  A notice-only install reads that release's `latest-linux.yml` (`latest-mac.yml`) instead of the latest one's. A test build with its own
   `generic` feed (`appUpdateRepo` null) is left on it.
 - **Switching.** `setInsiders` saves the pref and checks again. Turning it off drops a pre-release that is on offer,
   downloading or downloaded (`reduceUpdate`), so it never installs, and the reducer ignores a pre-release found or
@@ -667,15 +677,29 @@ version last seen. The same dialog opens any time from Settings → General → 
 ### Building and packaging
 
 - `scripts/build.ts`: esbuild bundles `src/main.ts` (ESM) and `src/preload.ts` (CJS, since the preload is
-  sandboxed), and rasterises the favicon into window and tray icons, the mono logo into the white and black ones, and the menu icons.
+  sandboxed), and rasterises the favicon into window and tray icons, the mono logo into the white and black ones and a Mac's template images, and the menu icons. The Mac app's own icon
+  (`icon-mac.png`) has the margins macOS wants.
 - `scripts/launch.ts`: builds, then runs Electron. `--dev` points the window at Vite (5317).
 - `scripts/package.ts`: electron-builder, into `apps/desktop/release/`, for the OS it runs on: the NSIS
-  installer on Windows; AppImage, .deb, .rpm (needs rpmbuild) and a tarball on Linux. Name targets to build
+  installer on Windows; AppImage, .deb, .rpm (needs rpmbuild) and a tarball on Linux; a .dmg and a .zip for Apple silicon
+  on a Mac. Name targets to build
   only those: `pnpm desktop:package tar.gz`. App id, product name, executable and file names all come from
   `BRAND`. The server bundle and the web dist ship as extra resources, and the license and `NOTICE` sit beside
-  the executable. On Linux the window's app id is `<id>.desktop`, so docks match it to the menu entry. Electron
+  the executable (on a Mac in `Resources`, as a signed app may have no other files there). On Linux the window's app id is `<id>.desktop`, so docks match it to the menu entry. Electron
   fuses turn off run-as-node, `NODE_OPTIONS` and inspect flags. Releases run it in CI
   ([releases.md](releases.md)).
+- **Signing on a Mac.** Apple silicon runs nothing unsigned, so without a certificate the app is signed ad hoc, after the fuses are
+  set. macOS then holds a copy downloaded with a browser until the user allows it
+  ([install](../guide/install.md#on-a-mac)); one built here, or fetched with `curl`, opens at once. With a certificate in the
+  environment it is signed and notarized instead ([releases](releases.md#signing-the-mac-app)).
+- **Cookies on a Mac** are encrypted (the `enableCookieEncryption` fuse) only in a build signed with a certificate. The key is
+  in the keychain, which knows an ad-hoc app by its exact build: after each update macOS asked for the user's password, and until
+  it was given no request of the app went out, so it said it couldn't reach the server. Without it the cookies, the sign-in to
+  Cortex among them, are in a file only the user can read, like the runner's credential. A build that encrypts takes
+  over the ones from before.
+- **Trying the packaged app** beside a real one: build it from a copy of the repo with another `name` and `displayName` in the
+  root `package.json`, other default ports in `packages/contracts/src/desktop.ts` and a throwaway `HOME`. The data folders, the profile and the
+  service's label all follow the name. With another `HOME`, a build that encrypts cookies finds no keychain and waits for one.
 
 `pnpm desktop` runs `pnpm dev` (this computer's Cortex on 4319 with its runner inside, and Vite on 5317) and the shell
 together; the shell waits for both to answer, then attaches.

@@ -244,8 +244,9 @@ and `setup` read the ones the shell doesn't have from the installed service file
 `install`, on Linux: writes the unit, `systemctl --user daemon-reload`, `enable`, `restart` (so a reinstall
 runs the new command), then turns on linger with `loginctl enable-linger <user>` if it is off. Without linger
 systemd stops a user's services when their last session ends; when the user may not turn it on, install says so
-and prints the `sudo` command. On macOS it boots out any loaded agent and bootstraps the new one into
-`gui/<uid>`. Either way it then waits up to 20 seconds for each part that is switched on to answer on its data dir's
+and prints the `sudo` command. On macOS it boots out any loaded agent, waits until it is gone (`bootout` returns before), enables the label and
+bootstraps the new one into `gui/<uid>`. launchd kills an agent 5 seconds after asking it to stop unless the plist says otherwise
+(`ExitTimeOut`), so ours asks for 25, for a clean close of the database. Either way it then waits up to 20 seconds for each part that is switched on to answer on its data dir's
 `server.json` and prints its URL, or says where the log is: `journalctl --user -u <id>-runner.service` on Linux,
 `<data dir>/logs/runner.log` on macOS.
 
@@ -277,7 +278,7 @@ from its own bundle with its folders in the environment. The last line it prints
 | `can-on <part>`, `can-off`    | Says why it can't be switched, or nothing                                                                                                          |
 | `fetch <version>`             | Puts that [release](#the-release) in place, checked against its SHA-256, and links the user's command to it. One that is there and newer stays     |
 | `on <part> <launcher>`        | `service install` with that part, run by the release's own launcher and with the login shell's `PATH`. Puts the unit and switches back if it doesn't answer |
-| `off`                         | Switches both parts off and disables the unit, which stays installed, and returns once no server has the folders. Goes on as it was if that fails  |
+| `off`                         | Switches both parts off and disables the unit (on a Mac `launchctl disable`, then `bootout`: launchd loads whatever is in the folder at each login), which stays installed, and returns once no server has the folders. Goes on as it was if that fails  |
 | `resume <part>`               | Starts the installed service again, when the app's own server didn't start after `off`                                                             |
 
 It refuses a service that is installed for other folders, as that is another machine, and to switch off one whose runner listens on

@@ -1,6 +1,6 @@
 # 0058 One switch moves this computer between the app and the background service
 
-Status: Accepted (#540)
+Status: Accepted (#540); amended for Macs by board task #620 (below)
 
 Builds on [0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md), under which this computer's server is a
 Cortex with its runner inside it or a runner alone, and on
@@ -104,3 +104,12 @@ switch that can't work. There is no app for the Mac.
 | Join the service as a second machine                | The computer would be listed twice, with its folders and tasks on the one that is off                                |
 | Stop what runs, or offer to                         | A switch about closing the app shouldn't cost anybody a run                                                          |
 | Hold new work in Cortex                             | Cortex may be another computer's, where this app may change nothing                                                  |
+
+## Amendment: Macs (board task #620)
+
+There is an app for Macs with Apple silicon now, and the switch is offered there too, with the same decisions. The service is
+the launchd agent of [the service](../features/fleet.md#the-service). What differs:
+
+- **Off disables the agent** as well as unloading it, as launchd loads every agent in the folder at each login.
+- **It always stops at logout** and starts at the next login. A service that runs with nobody logged in would be a daemon of
+  root's, outside the user's keychain, so the page says how it is instead of offering a command.
