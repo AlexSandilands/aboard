@@ -46,7 +46,8 @@ describe("the work an update of Cortex waits for", () => {
       run(customAutomationKey("mine"), { task: true }),
     ];
     expect(on(machine.id)).toHaveLength(3);
-    expect(on(machine.id)[0]).toContain("Ship it: Sail's");
+    // In no set order: runs made in different milliseconds are listed the other way round.
+    expect(on(machine.id)).toContainEqual(expect.stringContaining("Ship it: Sail's"));
     expect(on(ELSEWHERE.id)).toEqual([]);
     for (const end of ends) end();
     expect(on(machine.id)).toEqual([]);

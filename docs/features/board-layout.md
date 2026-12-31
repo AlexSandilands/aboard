@@ -365,7 +365,7 @@ A task's details are one scrolling page, in the docked panel and in [the task wi
 1. The title and the actions.
 2. **Now**: what needs you, then where the task is. An epic's tasks come after it.
 3. **Description** and **Plan**, each a card of its own.
-4. Everything else as folded rows, in three groups: **Work** (Local review, Screenshots, Sessions, Links, Relations),
+4. Everything else as folded rows, in three groups: **Work** (Reviews, Screenshots, Sessions, Links, Relations),
    **Settings** (Properties, Sail) and **History** (Usage, Logbook).
 
 How its rows look is in the [style guide](../reference/style.md#6-the-task-panel). Mockups of the alternatives are
@@ -400,7 +400,7 @@ A folded section says how it stands on the right edge (`summarizeSection`):
 | --- | --- |
 | Description | Its first line, or the plan context's |
 | Plan | The step bar with done/total and the current step |
-| Local review | The open findings or how the latest round went, else "Not reviewed yet · Auto-review on"; then "Reviewer deep" when the task sets one |
+| Reviews | "Waiting for you" for a sign-off, else the kind of the newest round, or of the one its flag is about, and how it went ("Pull request · Clean", "Local · 2 open"; a local finding that has to be fixed comes before a clean round), else "Not reviewed yet · Auto-review on"; then "Reviewer deep" when the task sets one |
 | Screenshots, Links | How many |
 | Sessions | The card's chips: T3 thread buttons and harness-icon buttons with a status dot and their menu, one per open row (sessions folded into a thread stay in its menu), 4 then `+N` |
 | Relations | "blocked by #12 · blocks #14", "Unblocked" once every blocker is Done |
@@ -413,15 +413,17 @@ Sessions and Plan pass a rich `summary` (`SectionSummaries.tsx`) with controls t
 open the section.
 
 **The attention icon.** A folded section that holds one of the task's flags says so in the flag's colour, with an
-`AttentionIcon`; the message is its title's tooltip. `SECTION_ATTENTION` in `sections.logic.ts` is the one rule for which
-flags belong where: Sail takes `sail`; Sessions `session_needs_input` and `session_failed`; Plan `blocked_step`; Local review
-`review_stalled`, `review_stuck`, `review_failed` and `review_unattended`. The pull request's, `import_failed` and
-`agent_request` belong to none, as [Now](#now) has them. `sectionAttention` picks the one to show, an error before a
-warning. A flag never opens a section by itself.
+`AttentionIcon`; the message is its title's tooltip. `sectionAttention` in `sections.logic.ts` is the one rule for which
+flag a section shows. Most belong to one section (`SECTION_ATTENTION`): Sail takes `sail`; Sessions
+`session_needs_input` and `session_failed`; Plan `blocked_step`; Reviews `review_stalled`, `review_stuck`,
+`review_failed` and `review_unattended`. The pull request's, `import_failed` and `agent_request` belong to none, as
+[Now](#now) has them. Sail's flag follows the run behind it: when that is a review of a pull request it goes to Reviews,
+unless Reviews is hidden in Customize sections, when it stays on Sail (`useSectionRuns`). Of several flags a section
+shows one, an error before a warning. A flag never opens a section by itself.
 
 An open section keeps its title in view while it is read (sticky, tinted). A section this task has no use for is left out,
 whatever the layout says (`sectionApplies`): Screenshots with [none to show](attachments.md#the-screenshots-section),
-an epic's Plan and Local review, Local review on a closed task or one for a person that was never reviewed, Sail on an epic
+an epic's Plan, Reviews on an epic, a closed task or one for a person that was never reviewed, Sail on an epic
 or a task for a person that it never ran on. So is Plan while Now offers to write one.
 
 **Customize sections** (`SectionsMenu`, `SectionsList`), in the panel's top bar, lays the page out. The cards and whole
@@ -483,17 +485,18 @@ starts open when the task sets its own. In it are **PR reviewers** (`PrReviewers
 reviewers](sail.md#several-reviewers)) and **Start task**, **Fix PR** and **Automations**, the task's own model and place
 for each run Sail starts on it (`TaskOperationPicker`, [per-task models](sail.md#per-task-models)).
 
-Then the task's runs, newest first, under **Runs** (`RunList`, #61): the automation, what it did and how long ago, with
+Then the task's runs, newest first, under **Runs** (`RunList`, #61), but for the reviews of its pull requests, which are in
+[Reviews](local-review.md#in-the-panel) unless that section is hidden (`splitRuns`): the automation, what it did and how long ago, with
 the state as its icon. A row opens for its status, runner, cost, session, thread and output. A run that can be tried again has
 **Retry** as an icon. Only the latest 3 show (`RUN_LIST_CAP`), with **Show N older** / **Show fewer** below; that
 choice isn't saved. Folding the heading is one choice for every task (`runsFolded` in the task-panel prefs), and then it
 says how many are folded away. Runs that need you show either way, in their place: queued and running ones, and the one
-behind the task's flag (`dismissableRun`). `visibleRuns` in `sail.logic.ts` decides what shows. The flag itself is dismissed in Now.
+behind the task's flag (`dismissableRun`). When that run is a review, the flag is on Reviews instead (`sectionAttention`) and its row in Now has **Show review**. `visibleRuns` in `sail.logic.ts` decides what shows. The flag itself is dismissed in Now.
 
 An epic has no switches (no plan to start, no PR, no priority), and neither does a task for a person, so their panels
-show the section only once Sail has run on them, with the runs alone.
+show the section only once Sail has made a run on them other than a review, with the runs alone.
 
-Auto-review and the reviewer model are in [Local review](local-review.md#in-the-panel).
+Auto-review and the reviewer model are in [Reviews](local-review.md#in-the-panel).
 
 #### The due date
 
@@ -1154,8 +1157,8 @@ then opens all the same and says so, with Try again and its close button, as the
 also opens, with a spinner, when a load takes over a second. Don't use the router's `lazyRouteComponent` for these: it
 reloads the page when a script is missing, which drops text not yet saved.
 
-Four dialogs load when they first open, through `LazyDialog` (`components/layout/`), which says so in their place when the
-script can't be loaded: **Plan tasks**, **Start these tasks?** and the yes to a [command](cli.md#the-yes), which are in `IDLE_CHUNKS`, and the desktop app's release
+Six dialogs load when they first open, through `LazyDialog` (`components/layout/`), which says so in their place when the
+script can't be loaded: **Plan tasks**, **Start these tasks?**, the two that start a task (in T3 Code, or as a session) and the yes to a [command](cli.md#the-yes), which are in `IDLE_CHUNKS`, and the desktop app's release
 notes, which a browser never opens.
 
 The build fails when the first download (its script, what that imports, and the styles) passes `FIRST_DOWNLOAD_KB`.

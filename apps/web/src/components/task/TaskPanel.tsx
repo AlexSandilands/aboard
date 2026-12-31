@@ -21,7 +21,7 @@ import { cn } from "~/lib/utils";
 import { boardTransitionRunning } from "~/lib/boardMotion";
 import { slideDuration, slideOffset, slidesOn, startSlide } from "~/lib/slide";
 import { useReadOnly } from "~/state/connection";
-import { useBoardProjects, useSailRuns, useTaskDetail } from "~/state/queries";
+import { useBoardProjects, useTaskDetail } from "~/state/queries";
 import { AttachmentSourceProvider } from "~/components/attachments/AttachmentSource";
 import { useTaskView } from "~/state/taskView";
 import { usePanel } from "~/state/ui";
@@ -43,6 +43,7 @@ import { TaskPage } from "./TaskPage";
 import { ClosePanelButton, PANEL_TOP_BAR_CLASS, TaskPanelHeader, WINDOW_TOP_BAR_CLASS } from "./TaskPanelHeader";
 import { TaskSectionNavSkeleton } from "./TaskSectionNav";
 import { usePlanActions } from "./usePlanActions";
+import { useSectionRuns } from "./useSectionRuns";
 import { SECTION_IDS, sectionApplies, type SectionId, type TaskPanelLayout } from "./sections.logic";
 
 const MIN_WIDTH = 380;
@@ -351,8 +352,8 @@ function TaskPanelBody({
   const actions = usePlanActions(task.id);
   const rootRef = useRef<HTMLDivElement>(null);
   const wide = useWiderThan(rootRef, TWO_COLUMNS_FROM, layout === "window");
-  const hasSailRuns = (useSailRuns({ taskId: task.id }).data?.length ?? 0) > 0;
-  const exclude = SECTION_IDS.filter((id) => !sectionApplies(id, task, { hasSailRuns }));
+  const runs = useSectionRuns(task);
+  const exclude = SECTION_IDS.filter((id) => !sectionApplies(id, task, runs));
   const render = (id: SectionId) => {
     switch (id) {
       case "description":
@@ -360,7 +361,7 @@ function TaskPanelBody({
       case "plan":
         return <PlanTimeline task={task} actions={actions} onOpenEditor={onOpenEditor} />;
       case "review":
-        return <ReviewSection task={task} />;
+        return <ReviewSection key={task.id} task={task} />;
       case "screenshots":
         return <ScreenshotsSection task={task} />;
       case "sessions":

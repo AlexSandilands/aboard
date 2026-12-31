@@ -619,8 +619,8 @@ export interface PrReviewsAtHead {
   combined: CombinedPrReview | null;
 }
 
-/** "review@123" for one review, "review@123,456" for several: the key Fix PRs' review trigger dedupes on. */
-const combinedKey = (reviews: readonly PrReviewRunOutput[]): string =>
+/** "review@123" for one review, "review@123,456" for several: the key Fix PRs' review trigger and the hand-off dedupe on. */
+export const combinedKey = (reviews: ReadonlyArray<Pick<PrReviewRunOutput, "reviewId" | "round">>): string =>
   `review@${reviews
     .map((r) => (r.reviewId !== null ? String(r.reviewId) : `r${r.round}`))
     .sort((a, b) => a.localeCompare(b))
