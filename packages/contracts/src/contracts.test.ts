@@ -32,6 +32,7 @@ import {
   normalizeWorkspaceKey,
   parseImportSource,
   parsePlanMarkdown,
+  planToMarkdown,
   PROJECT_ICON_IMAGE_MAX_LENGTH,
   ProjectIcon,
   T3ThreadSnapshot,
@@ -39,7 +40,7 @@ import {
   TaskStatusInput,
   TICKET_SYSTEM_PRESETS,
   type PlanPhase,
-  type StepStatus,
+  StepStatus,
 } from "./index.ts";
 
 const jira = { ...TICKET_SYSTEM_PRESETS[0]!.system, linkTemplate: "https://jira.example.com/browse/{key}" };
@@ -509,6 +510,18 @@ Some context here.
 
   it("returns null when there are no steps", () => {
     expect(parsePlanMarkdown("just prose")).toBeNull();
+  });
+
+  it("reads back what planToMarkdown writes, with every status and notes of any shape", () => {
+    const notes = "Why:\n\n- one\n  - deeper\n\n```sh\n# not a phase\n- not a step\n```\n\n## Nor this";
+    const plan = [
+      { title: "1. Build", steps: StepStatus.options.map((status) => ({ title: `[a] ${status}`, status, notes })) },
+      { title: "Ship", steps: [{ title: "Tag it", status: "todo" as const, notes: null }] },
+    ];
+    expect(parsePlanMarkdown(planToMarkdown(plan))).toEqual({
+      phases: [plan[0], { title: "Ship", steps: [{ title: "Tag it", status: "todo" }] }],
+    });
+    expect(planToMarkdown([])).toBe("");
   });
 });
 

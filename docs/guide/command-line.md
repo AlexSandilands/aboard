@@ -69,7 +69,7 @@ A few to start with:
 | `aboard tasks list --status review` | Your tasks. Narrow them by project, label, epic or words |
 | `aboard tasks add "Fix the login page"` | Adds a task to Backlog, in the project of the folder you are in. `--project` names another |
 | `aboard tasks show 42` | One task with its plan, links and notes |
-| `aboard plan set 42 --file plan.md` | Gives it a plan from a Markdown file |
+| `aboard plan set 42 --file plan.md` | Gives it a plan from a Markdown file. `aboard plan show 42 --markdown` prints one to start from |
 | `aboard tasks move 42 planned` | Moves it to another column |
 | `aboard tasks start 42` | Starts an agent on it, on its machine |
 | `aboard tasks message 42 "Use the new API"` | Tells the agent working on it something |

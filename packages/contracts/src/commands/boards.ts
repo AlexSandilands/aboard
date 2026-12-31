@@ -14,7 +14,9 @@ export const BOARD_COMMANDS = [
       title: "The boards of this server",
       description: () =>
         "The user's boards on this server, archived ones too, each with its id, the one you are on, and where one that " +
-        "moved to another server went. Pass a board's name or id as `board` to any other tool.",
+        "moved to another server went. Each board has its own projects and task numbers. You need it only when a result " +
+        "asks you to pass board, or the user names a board: pass its name or id as `board` to the tools that take it. " +
+        "Only the user renames, archives or deletes a board.",
       agents: true,
       apps: true,
       only: "severalBoards",

@@ -93,8 +93,15 @@ export const PLAN_COMMANDS = [
     name: "plan show",
     group: "plans",
     summary: "Show a task's plan: its steps, their status and notes",
-    keywords: ["steps", "progress"],
-    input: { task: taskField },
+    keywords: ["steps", "progress", "markdown"],
+    examples: [{ run: "plan show 42 --markdown", does: "Its steps as `plan set` takes them, to change in a file" }],
+    input: {
+      task: taskField,
+      markdown: z
+        .boolean()
+        .optional()
+        .describe("Only the phases and steps, as the Markdown `plan set` reads, with their status and notes."),
+    },
     positionals: ["task"],
     flags: { task: { about: typedTask } },
     board: "task",
@@ -184,8 +191,13 @@ export const PLAN_COMMANDS = [
       move: { value: "step and where" },
       rename: { value: "number=title" },
       status: { short: "s", value: "step=status" },
-      steps: { value: "json", file: "file", about: "Changes to steps as JSON, as the `update_plan` tool takes them." },
-      phases: { value: "json", about: "New titles for phases as JSON." },
+      steps: {
+        value: "json",
+        file: "file",
+        about:
+          'Changes to steps as a JSON list. Each has `step`, its number, and what changes: `status`, `title`, `notes` (in place of its notes), `appendNotes` or `move`, with `phase`, `before` or `after`: `[{"step": "2.3", "notes": "Careful"}]`.',
+      },
+      phases: { value: "json", about: 'New titles for phases as a JSON list: `[{"phase": "2", "title": "Build"}]`.' },
       actor: { hidden: true },
     },
     changes: true,

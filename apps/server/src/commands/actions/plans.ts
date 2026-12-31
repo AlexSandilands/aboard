@@ -1,7 +1,7 @@
 import { AppError } from "../../errors.ts";
 import { batchedCompletionHint } from "../../mcp/format.ts";
 import { planFromArgs } from "../../mcp/shared.ts";
-import type { CommandArgs, PlanPhase } from "@repo/contracts";
+import { planToMarkdown, type CommandArgs, type PlanPhase } from "@repo/contracts";
 import { lines } from "../text.ts";
 import { action } from "../types.ts";
 import { brief, changedText } from "./brief.ts";
@@ -11,7 +11,7 @@ const SHOWN_DELETED = 15;
 
 const MARKS = { todo: "[ ]", in_progress: "[~]", done: "[x]", blocked: "[!]", skipped: "[-]" } as const;
 
-/** A plan as `plan show` prints it, which `plan set` reads back: notes are indented under their step. */
+/** A plan to look at: each step by the number the other commands take. `planToMarkdown` is the one to change and set again. */
 const planText = (phases: readonly PlanPhase[]): string =>
   phases
     .map((phase, p) =>
@@ -55,20 +55,22 @@ function changesOf({ steps = [], phases = [], move = [], rename = [], status = [
 
 export const planActions = [
   action("plan show", {
-    run: ({ task }, on) => {
+    run: ({ task, markdown = false }, on) => {
       const { services } = on;
       const { id, planContext, phases, currentStep } = services.tasks.detail(services.tasks.resolveId(task));
-      return { task: brief(on, id), context: planContext, phases, current: currentStep?.index ?? null };
+      return { task: brief(on, id), context: planContext, phases, current: currentStep?.index ?? null, markdown };
     },
-    text: ({ task, context, phases, current }) =>
-      lines(
+    text: ({ task, context, phases, current, markdown }) => {
+      if (markdown) return planToMarkdown(phases);
+      return lines(
         `${task.number} ${task.title}`,
         phases.length === 0
           ? "It has no plan yet."
           : `${task.progress.done} of ${task.progress.total} steps done${current ? `, now on ${current}` : ""}`,
         context && `\n${context}`,
         phases.length > 0 && `\n${planText(phases)}`,
-      ),
+      );
+    },
   }),
 
   action("plan set", {
@@ -150,7 +152,14 @@ export const planActions = [
       const who = actor(args.actor);
       let phaseId: string;
       if (args.newPhase) {
-        if (args.phase) throw new AppError("VALIDATION", "Pass either phase or newPhase, not both.");
+        if (args.phase) {
+          throw new AppError(
+            "VALIDATION",
+            on.over === "cli"
+              ? "Give either --phase or --new-phase, not both"
+              : "Pass either phase or newPhase, not both.",
+          );
+        }
         phaseId = services.plans.addPhase(id, args.newPhase, who).id;
       } else {
         const { phases } = services.tasks.detail(id);

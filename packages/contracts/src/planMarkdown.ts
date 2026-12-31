@@ -1,4 +1,4 @@
-import type { PlanInput, StepStatus } from "./schemas.ts";
+import type { PlanInput, PlanPhase, StepStatus } from "./schemas.ts";
 
 const HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
 const LIST_ITEM = /^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[( |x|X|~|-|!)\]\s+)?(.+)$/;
@@ -11,6 +11,37 @@ const CHECK_STATUS: Record<string, StepStatus> = {
   "-": "skipped",
   "!": "blocked",
 };
+
+const MARKS: Record<StepStatus, string> = { todo: " ", done: "x", in_progress: "~", skipped: "-", blocked: "!" };
+
+const oneLine = (title: string): string => title.trim().replace(/\s*\n\s*/g, " ");
+
+/**
+ * Phases and steps as `parsePlanMarkdown` reads them back, status and notes included. Without the plan's context: its
+ * own headings and lists would be read as phases and steps.
+ */
+export function planToMarkdown(
+  phases: ReadonlyArray<Pick<PlanPhase, "title"> & { steps: readonly StepText[] }>,
+): string {
+  return phases
+    .map(({ title, steps }) =>
+      [
+        `## ${oneLine(title)}`,
+        "",
+        ...steps.flatMap((step) => [
+          `- [${MARKS[step.status]}] ${oneLine(step.title)}`,
+          ...(step.notes?.trim()
+            ? step.notes
+                .trim()
+                .split("\n")
+                .map((line) => `  ${line}`.trimEnd())
+            : []),
+        ]),
+      ].join("\n"),
+    )
+    .join("\n\n");
+}
+type StepText = Pick<PlanPhase["steps"][number], "title" | "status" | "notes">;
 
 /**
  * Parses a markdown plan into phases and steps.

@@ -148,8 +148,7 @@ const updateInput = {
   actor: actorField,
 };
 
-/** What a task is made or changed with, as the CLI takes it. */
-/** Of `tasks add`, `create` and `edit` alike. */
+/** What a task is made or changed with, as the CLI takes it: of `tasks add`, `create` and `edit` alike. */
 const taskFlags = {
   description: { short: "d", value: "text", file: "description-file", about: "What and why, in Markdown." },
   epic: { value: "task", about: "The epic it belongs to." },

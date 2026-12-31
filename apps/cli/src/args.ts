@@ -88,7 +88,7 @@ export function argsOf(command: Command): readonly Arg[] {
       value: own?.value ?? flag,
       choices: json.enum ?? json.items?.enum ?? null,
       about: own?.about ?? json.description ?? json.items?.description ?? "",
-      required: schema.required?.includes(key) ?? false,
+      required: own?.needed ?? schema.required?.includes(key) ?? false,
       positional,
       files: own?.files ?? false,
       nullable,

@@ -153,13 +153,21 @@ export function chooseBoard(
   /**
    * `onMachine`: from a machine's agent, naming the project `onMachine`, as the machine read it. `takesBoard`: false when
    * the agent's tools have no `board`, so no refusal asks for it. `writes`: for a command, which is no tool by its name.
+   * `nameless`: a write that names nothing is the default board's too.
    */
   {
     strict = false,
     onMachine,
     takesBoard = true,
     writes = !READ_TOOLS.has(name),
-  }: { strict?: boolean; onMachine?: ProjectRef; takesBoard?: boolean; writes?: boolean } = {},
+    nameless = onMachine !== undefined && NAMELESS_TOOLS.has(name),
+  }: {
+    strict?: boolean;
+    onMachine?: ProjectRef;
+    takesBoard?: boolean;
+    writes?: boolean;
+    nameless?: boolean;
+  } = {},
 ): BoardChoice {
   const passBoard = (ask: string): string => (takesBoard ? ask : NAME_ONE);
   const readable = boards.readable();
@@ -340,7 +348,7 @@ export function chooseBoard(
   if (!writes || taskRefs(args).length > 0 || readable.filter((b) => !b.archived).length + failed.length === 1) {
     return byDefault();
   }
-  if (onMachine && NAMELESS_TOOLS.has(name)) return byDefault();
+  if (nameless) return byDefault();
   return refuse(
     "VALIDATION",
     "Nothing in this call says which board it is for.",

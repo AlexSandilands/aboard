@@ -78,8 +78,9 @@ A task says which board it is on: `get_task` has a **Board** line ([Results](#re
 
 Every tool is made from a command on [the list](cli.md#the-list), by `registerCommandTools` (`mcp/commandTools.ts`). Its name,
 description, arguments and who is offered it are on the command, in `packages/contracts/src/commands/`, and the command's
-own action answers, with the text it prints in a terminal. So a new tool is a new command. Two kinds have none and are named
-in `commands.test.ts`: [the run tools](#run-tools), which are bound to one run, and the hidden social network's.
+own action answers, with the text it prints in a terminal. So a new tool is a new command. Two kinds have none:
+[the run tools](#run-tools), which are bound to one run and on their own server, and the hidden social network's, which
+`connector.mcp.test.ts` names as the only ones on this server without a command.
 
 | File in `contracts/src/commands/` | Tools |
 | --- | --- |

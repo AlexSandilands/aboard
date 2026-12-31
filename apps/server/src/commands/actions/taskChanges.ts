@@ -354,11 +354,25 @@ export const taskChangingActions = [
       const { services, actor } = on;
       const id = services.tasks.resolveId(args.task);
       if (args.clear) {
-        if (args.message) throw new AppError("VALIDATION", "Pass either message or clear: true, not both.");
+        if (args.message) {
+          throw new AppError(
+            "VALIDATION",
+            on.over === "cli"
+              ? "Give either a text or `--clear`, not both"
+              : "Pass either message or clear: true, not both.",
+          );
+        }
         const { cleared } = services.attention.clear(id, actor(args.actor));
         return { task: brief(on, id), message: null, cleared };
       }
-      if (!args.message) throw new AppError("VALIDATION", "Pass a message saying what the user should look at.");
+      if (!args.message) {
+        throw new AppError(
+          "VALIDATION",
+          on.over === "cli"
+            ? "Say what to look at, in quotes, or take the flag off with `--clear`"
+            : "Pass a message saying what the user should look at.",
+        );
+      }
       services.attention.request(id, args.message, actor(args.actor));
       return { task: brief(on, id), message: args.message, cleared: false };
     },

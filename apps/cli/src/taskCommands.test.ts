@@ -1,9 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_HARNESSES, brandEnv, COMMAND_TOOLS, COMMANDS } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardsServer, stopServers } from "../../server/src/test/boards.ts";
 import { LOCAL_SIGN_IN } from "../../server/src/test/serverConfig.ts";
+import type { TaskLaunched } from "../../server/src/integrations/agents/taskLaunch.ts";
+import { asOwner } from "../../server/src/test/signIn.ts";
 import { DISK_TEST_TIMEOUT } from "../../server/src/test/timeouts.ts";
 import { removeHomes, testCli } from "./testCli.ts";
 
@@ -19,7 +22,7 @@ const BOARD_GROUPS = new Set(["look", "tasks", "plans", "reviews", "automations"
 
 const setup = async (agent: boolean) => {
   const s = await boardsServer({ signIn: LOCAL_SIGN_IN });
-  const { services } = s.host.contexts()[0]!;
+  const { services, integrations } = s.host.contexts()[0]!;
   services.projects.create({ title: "App", repository: "github.com/acme/app" });
   const t = testCli({ gitOrigin: async () => "git@github.com:acme/app.git" });
   const { token } = services.devices.add({ kind: "cli", name: "laptop" });
@@ -38,11 +41,21 @@ const setup = async (agent: boolean) => {
       action: { kind: "script", language: "node", body: "console.log('done')" },
     }),
   );
-  return { s, services, t };
+  return { s, services, integrations, t };
 };
 
-/** What is typed, and what it exits with: for the owner, and for an agent where that differs. */
-const WALK: ReadonlyArray<readonly [words: readonly string[], exit?: number, agents?: number]> = [
+const engine = (services: Awaited<ReturnType<typeof setup>>["services"]) =>
+  services.fleet.add({
+    instanceId: randomUUID(),
+    name: "engine",
+    routes: [{ kind: "socket", deviceId: "device-engine" }],
+  });
+
+/** How one ends that isn't done: what it exits with, and what it says then. */
+type Ends = readonly [exit: number, says: string];
+
+/** What is typed, and how it ends when it isn't simply done: for the owner, and for an agent where that differs. */
+const WALK: ReadonlyArray<readonly [words: readonly string[], ends?: Ends | null, agents?: Ends | null]> = [
   [["overview"]],
   [["projects", "list"]],
   [["projects", "add", "github.com/acme/other", "--name", "Other"]],
@@ -72,33 +85,92 @@ const WALK: ReadonlyArray<readonly [words: readonly string[], exit?: number, age
   [["plan", "set", "1", "--plan", "## Do\n- [ ] One\n- [ ] Two"]],
   [["plan", "show", "1"]],
   [["plan", "add", "1", "Three", "Four"]],
+  [
+    ["plan", "add", "1", "Five", "--phase", "1", "--new-phase", "Later"],
+    [1, "either --phase or --new-phase"],
+  ],
+  [
+    ["tasks", "prompt"],
+    [1, "--plan"],
+  ],
   [["plan", "edit", "1", "--steps", '[{"step":"1.2","notes":"Careful"}]']],
   [["tasks", "move", "1", "in_progress"]],
   [["step", "1", "1.1", "done"]],
   [["tasks", "note", "1", "Half way"]],
   [["tasks", "attention", "1", "Look at this"]],
   [["tasks", "attention", "1", "--clear"]],
+  [
+    ["tasks", "attention", "1"],
+    [1, "take the flag off with `--clear`"],
+  ],
+  [
+    ["tasks", "attention", "1", "Look", "--clear"],
+    [1, "not both"],
+  ],
+  [
+    ["links", "add", "1"],
+    [2, "needs <link>"],
+  ],
   [["links", "add", "1", "https://github.com/acme/app/pull/7", "--label", "The change"]],
   [["links", "remove", "1", "https://github.com/acme/app/pull/7"]],
   [["epics", "create", "Checkout", "--task", "2"]],
   [["epics", "list"]],
   [["epics", "show", "3"]],
-  [["review", "start", "1"], 1],
-  [["review", "submit", "1", "--file", "found.json", "--summary", "One thing"], 1],
-  [["review", "resolve", "1", "R1.1", "fixed", "--note", "Summed once"], 1],
+  [
+    ["review", "start", "1"],
+    [1, "Local review needs a runner"],
+  ],
+  [["tasks", "move", "1", "review"]],
+  [["review", "start", "1"]],
+  [["review", "submit", "1", "--file", "found.json", "--summary", "One thing"]],
+  [["review", "resolve", "1", "R1.1", "fixed", "--note", "Summed once"]],
   [["tasks", "prompt", "2"]],
   [["tasks", "logbook", "7d"]],
-  [["tasks", "stop", "2"], 0, 3],
-  [["tasks", "approve", "2"], 3],
-  [["tasks", "retry", "1"], 1],
-  [["tasks", "message", "1", "Hello"], 1],
-  [["tasks", "start", "2"], 1],
-  [["tasks", "merge", "1"], 1],
-  [["tasks", "image", "1", "nothing"], 1],
-  [["sessions", "show", "1"], 1],
+  [["tasks", "stop", "2"], null, [3, "Stop the agents working on #2?"]],
+  [
+    ["tasks", "approve"],
+    [2, "needs <task>"],
+  ],
+  [
+    ["tasks", "approve", "2", "3"],
+    [1, "#3 doesn't wait for approval. Name only the ones that do: #2"],
+  ],
+  [
+    ["tasks", "approve", "2"],
+    [3, "Approve #2?"],
+  ],
+  [
+    ["tasks", "retry", "1"],
+    [1, "no failed or skipped Sail run to retry"],
+  ],
+  [
+    ["tasks", "start", "2"],
+    [1, "approve"],
+    [1, "Let agents start threads"],
+  ],
+  [
+    ["tasks", "message", "1", "Hello"],
+    [1, "`tasks start` starts one"],
+    [1, "Let agents start threads"],
+  ],
+  [
+    ["tasks", "merge", "1"],
+    [1, "no open pull request linked"],
+  ],
+  [
+    ["tasks", "image", "1", "nothing"],
+    [1, "has no image nothing"],
+  ],
+  [
+    ["sessions", "show", "1"],
+    [1, "no Claude Code session is linked"],
+  ],
   [["automations", "show"]],
   [["automations", "draft", "--file", "auto.json", "--project", "App"]],
-  [["automations", "approve", "Tidy"], 3],
+  [
+    ["automations", "approve", "Tidy"],
+    [3, "Tidy"],
+  ],
   [["suggestions", "list"]],
   [["suggestions", "show", "skill:aboard-review"]],
   [["tasks", "close", "1", "wont_do"]],
@@ -113,17 +185,26 @@ describe("the commands for tasks", { timeout: DISK_TEST_TIMEOUT }, () => {
     const run = async (...words: string[]) => {
       const done = await t.type(...words, "--no-wait");
       const typed = words.join(" ");
-      // A prompt and a skill are for an agent that has the tools.
-      const said = /^(?:tasks prompt|suggestions show)/.test(typed) ? "" : `${done.out}\n${done.said}`;
+      // A prompt, a skill and a reviewer's brief are for an agent that has the tools.
+      const said = /^(?:tasks prompt|suggestions show|review start)/.test(typed) ? "" : `${done.out}\n${done.said}`;
       expect({ typed, named: TOOL.exec(said)?.[0] }).toEqual({ typed, named: undefined });
       return done;
     };
-    for (const [words, exit = 0, agents = exit] of WALK) {
+    for (const [words, ends = null, agents = ends] of WALK) {
+      if (words.join(" ") === "tasks move 1 review") {
+        // Only a task on a machine is reviewed there.
+        const { id, gate } = services.tasks.summaries({}).find((task) => task.number === 1)!;
+        asOwner(() => {
+          services.approvals.approveAll([{ task: id, version: gate!.version! }]);
+          services.holds.place(id, engine(services).id, "user");
+        });
+      }
       const done = await run(...words);
-      expect({ words, exit: done.exit, said: done.said }).toEqual({
+      const [exit, says] = (who === "an agent" ? agents : ends) ?? [0, ""];
+      expect({ words, exit: done.exit, said: `${done.out}\n${done.said}` }).toEqual({
         words,
-        exit: who === "an agent" ? agents : exit,
-        said: expect.any(String),
+        exit,
+        said: expect.stringContaining(says),
       });
     }
     const { prompt } = JSON.parse((await run("suggestions", "show", "skill:aboard-review", "--json")).out);
@@ -142,6 +223,54 @@ describe("the commands for tasks", { timeout: DISK_TEST_TIMEOUT }, () => {
       ["Three", "todo"],
       ["Four", "todo"],
     ]);
+  });
+
+  it("start a task and message its agent from the owner's terminal, which needs no leave", async () => {
+    const { services, integrations, t } = await setup(false);
+    // Stands in for a machine's T3 Code. That a real one is reached: start_task_thread's tests.
+    const machine = engine(services);
+    const thread = { environmentId: "env-engine", threadId: "thread:1" };
+    vi.spyOn(integrations, "launchWhere").mockReturnValue(machine);
+    vi.spyOn(integrations, "launchTask").mockImplementation(async (id): Promise<TaskLaunched> => {
+      const link = services.links.add(id, { t3Thread: thread }, "user");
+      const workspace = { mode: "new_worktree", baseRef: "main", startFromOrigin: true } as const;
+      const modelSelection = { instanceId: "claude", model: "claude-opus-5-6", options: [] };
+      return {
+        via: "t3",
+        launch: { link, workspace, modelSelection, runtimeMode: "full-access", suggestionUnavailable: null },
+      };
+    });
+    const sent = vi.spyOn(integrations, "messageT3Thread").mockResolvedValue(undefined);
+    const plan = { phases: [{ title: "Build", steps: [{ title: "Write it" }] }] };
+    const projectId = services.projects.list()[0]!.id;
+    asOwner(() => services.tasks.create({ projectId, title: "Ship it", plan }));
+
+    expect(await t.type("tasks", "start", "1")).toMatchObject({ exit: 0, out: expect.stringContaining("Started #1") });
+    const told = await t.type("tasks", "message", "1", "Use the old dialog");
+    expect(told).toMatchObject({ exit: 0, out: expect.stringContaining("Sent to #1's thread") });
+    // As typed: it is the user's own word.
+    expect(sent).toHaveBeenCalledWith(expect.objectContaining({ kind: "t3_thread" }), "Use the old dialog");
+  });
+
+  it("print a plan as the Markdown they take", async () => {
+    const { services, t } = await setup(false);
+    writeFileSync(
+      join(t.home, "plan.md"),
+      "## Build\n\n- [x] Write it\n  Twice:\n\n  - so\n- [~] Test it\n\n## Ship\n\n- [ ] Tag it\n",
+    );
+    await t.type("tasks", "create", "Ship it", "--file", "plan.md");
+    await t.type("tasks", "edit", "1", "--context", "## Why\n\n- [ ] Not a step");
+    const plan = () => {
+      const { planContext, phases } = services.tasks.detail(services.tasks.summaries({})[0]!.id);
+      return { planContext, phases: phases.map((p) => [p.title, p.steps.map((s) => [s.title, s.status, s.notes])]) };
+    };
+    const before = plan();
+    expect(before.phases).toHaveLength(2);
+    expect(before.planContext).toContain("Not a step");
+    const shown = await t.type("plan", "show", "1", "--markdown");
+    writeFileSync(join(t.home, "again.md"), shown.out);
+    expect((await t.type("plan", "set", "1", "--file", "again.md", "--allow-deletes")).exit).toBe(0);
+    expect(plan()).toEqual(before);
   });
 
   it("are all in that walk", () => {

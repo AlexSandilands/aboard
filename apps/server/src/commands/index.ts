@@ -20,7 +20,7 @@ import type { CommandRunRecord } from "../db/repos/commandRuns.ts";
 import type { ServerStore } from "../boards/store.ts";
 import { AppError, notFound } from "../errors.ts";
 import { messageOf, type Logger } from "../integrations/util.ts";
-import { chooseBoard, findBoard } from "../mcp/boardRouting.ts";
+import { chooseBoard, findBoard, NAMELESS_TOOLS } from "../mcp/boardRouting.ts";
 import type { PassedOnCall } from "../mcp/shared.ts";
 import { asRequester } from "../services/requester.ts";
 import { actionOf } from "./actions/index.ts";
@@ -189,6 +189,23 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
     if (next) expiry = setTimeout(expire, Date.parse(next.expiresAt!) - now().getTime() + 50).unref();
   }
 
+  /** The board of the projects an automation is for, named as people do. Null when none are named, or no board has them. */
+  const boardOfProjects = (projects: unknown): ReadableBoard | null => {
+    if (!Array.isArray(projects) || projects.length === 0) return null;
+    const having = boards
+      .readable()
+      .filter(
+        ({ archived, ctx }) => !archived && projects.every((p) => projectsNamed(ctx.services, String(p)).length > 0),
+      );
+    if (having.length > 1) {
+      throw new AppError(
+        "CONFLICT",
+        `${having.map((b) => b.name).join(" and ")} each have ${projects.join(", ")}. Name the board with --board`,
+      );
+    }
+    return having[0] ?? null;
+  };
+
   const boardOf = (command: Command, input: RunCommandInput, args: Record<string, unknown>): ReadableBoard => {
     if (command.board === "none") {
       if (input.board !== undefined) {
@@ -198,11 +215,15 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       if (!any) throw new AppError("CONFLICT", "No board here can be opened");
       return any;
     }
-    const choice = chooseBoard(
-      boards,
-      { name: command.name, args: { ...args, ...(input.board === undefined ? {} : { board: input.board }) } },
-      { writes: command.changes },
-    );
+    const theirs = input.board === undefined ? boardOfProjects(args.projects) : null;
+    const choice = theirs
+      ? { board: theirs }
+      : chooseBoard(
+          boards,
+          { name: command.name, args: { ...args, ...(input.board === undefined ? {} : { board: input.board }) } },
+          // A draft or a suggestion that names no board is the default one's, where what it is about is read from.
+          { writes: command.changes, nameless: command.mcp !== null && NAMELESS_TOOLS.has(command.mcp.name) },
+        );
     if ("refused" in choice) throw refusedBoard(choice.refused);
     const refused = command.changes ? (choice.board.ctx.server?.readOnly() ?? null) : null;
     if (refused) throw new AppError("CONFLICT", refused);

@@ -67,6 +67,8 @@ export interface CommandFlag {
   value?: string;
   /** What help says of it, where the argument's description is written for an agent. */
   about?: string;
+  /** The CLI can't do without it, though the tool can, which takes others that are hidden here. */
+  needed?: true;
   /** Not taken by the CLI: only an MCP client says it. */
   hidden?: true;
   /** Paths of image files on this computer, which the CLI reads and sends along. */

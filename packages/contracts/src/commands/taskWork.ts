@@ -321,7 +321,7 @@ export const TASK_WORK_COMMANDS = [
     },
     positionals: ["tasks"],
     flags: {
-      tasks: { value: "task", about: "The tasks, by their numbers." },
+      tasks: { value: "task", needed: true, about: "The tasks, by their numbers." },
       task: { hidden: true },
       version: { hidden: true },
     },

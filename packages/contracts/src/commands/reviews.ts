@@ -107,7 +107,11 @@ export const REVIEW_COMMANDS = [
     positionals: ["task", "value"],
     flags: {
       task: { about: typedTask },
-      value: { value: "link", about: "A pull request's address, a ticket's key or address, or any other address." },
+      value: {
+        value: "link",
+        needed: true,
+        about: "A pull request's address, a ticket's key or address, or any other address.",
+      },
       label: { value: "text", about: "What the board calls it." },
       t3Thread: { hidden: true },
       agentSession: { hidden: true },

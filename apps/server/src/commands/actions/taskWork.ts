@@ -88,9 +88,12 @@ function assertLet(on: CommandOn, then: string): void {
   throw new AppError("VALIDATION", on.over === "cli" ? NOT_LET : `${NOT_LET}. ${then}`);
 }
 
-/** On Cortex: refuses a caller who may not reach a thread on that machine (M3). Tell the user, don't go around it. */
-function assertMayDirect({ ctx, fromRun }: CommandOn, machine: { id: string; name: string } | null): void {
-  if (ctx.config.role !== "cortex") return;
+/**
+ * On Cortex: refuses an agent that may not reach a thread on that machine (M3). Tell the user, don't go around it. The
+ * owner's own terminal has a key like any program's, so it is told apart by there being no agent in it.
+ */
+function assertMayDirect({ ctx, fromRun, caller }: CommandOn, machine: { id: string; name: string } | null): void {
+  if (ctx.config.role !== "cortex" || !caller.agent) return;
   const why = threadCallerRefusal(fromRun, machine);
   if (why) throw new AppError("NEEDS_APPROVAL", `${why}. Tell the user, and don't start or message it another way.`);
 }
@@ -391,7 +394,7 @@ export const taskWorkActions = [
         }
         const which = args.automation ? `${args.automation} ` : "";
         const notice = runs.some((r) => isNotice(r) && canRetryRun(r, all))
-          ? " Fix PRs gave up on its PR: pass freshBudget: true to give it a fresh budget, if what is left is worth it."
+          ? ` Fix PRs gave up on its PR: ${on.over === "cli" ? "add `--fresh-budget`" : "pass freshBudget: true"} to give it a fresh budget, if what is left is worth it.`
           : "";
         throw new AppError(
           "NOT_FOUND",
@@ -491,12 +494,12 @@ export const taskWorkActions = [
       const named = (tasks ?? []).map((one) => services.tasks.resolveId(typeof one === "string" ? one : one.task));
       if (named.length === 0) throw new AppError("VALIDATION", "Say which tasks, by their numbers");
       const all = [...new Set(named)].map((id) => services.tasks.summary(id));
-      const waiting = all.filter((t) => t.gate?.version);
-      if (waiting.length === 0) {
-        const [only, ...others] = all;
+      const [waiting, others] = [all.filter((t) => t.gate?.version), all.filter((t) => !t.gate?.version)];
+      if (others.length > 0) {
+        const none = `${others.map(taskLabel).join(", ")} ${others.length === 1 ? "doesn't" : "don't"} wait for approval`;
         throw new AppError(
           "CONFLICT",
-          others.length > 0 ? "None of them waits for approval" : `${taskLabel(only!)} doesn't wait for approval`,
+          waiting.length > 0 ? `${none}. Name only the ones that do: ${waiting.map(taskLabel).join(", ")}` : none,
         );
       }
       return { yeses: waiting.map((t) => ({ task: t.id, version: t.gate!.version! })) };

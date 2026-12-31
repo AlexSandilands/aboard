@@ -36,7 +36,10 @@ export const linkActions = [
     run: async (args, on): Promise<Linked> => {
       const { services, ctx, actor, passedOn } = on;
       if ([args.value, args.t3Thread, args.agentSession].filter(Boolean).length !== 1) {
-        throw new AppError("VALIDATION", "Pass exactly one of value, t3Thread or agentSession.");
+        throw new AppError(
+          "VALIDATION",
+          on.over === "cli" ? "Say what to link" : "Pass exactly one of value, t3Thread or agentSession.",
+        );
       }
       const agentSession = args.agentSession ? AgentSessionRef.safeParse(args.agentSession) : null;
       if (agentSession && !agentSession.success) {

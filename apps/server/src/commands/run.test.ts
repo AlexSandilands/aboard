@@ -206,6 +206,46 @@ describe("a command from a computer's command line", () => {
     expect(await listed(cli, "history", { agent: "codex" })).toEqual([]);
   });
 
+  it("saves an automation on the board that has its projects, and one that names nothing on the default board", async () => {
+    const s = await start();
+    const home = await s.add("Home");
+    const on = (id: string) => s.host.contexts().find((ctx) => ctx.server?.boardId === id)!.services;
+    const main = s.host.defaultId();
+    on(main).projects.create({ title: "App", repository: "github.com/acme/app" });
+    on(home.id).projects.create({ title: "Shop", repository: "github.com/acme/shop" });
+    const agent = as(s, keyOf(s, "agent", "client").token);
+    const draft = async (name: string, projects?: string[], board?: string) => {
+      const automation = {
+        name,
+        trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 24 } },
+        action: { kind: "script", language: "node", body: "console.log('done')" },
+      };
+      const { body } = await agent(COMMANDS_PATH, {
+        command: "automations draft",
+        args: { automation, ...(projects ? { projects } : {}) },
+        ...(board ? { board } : {}),
+      });
+      return body.run?.error ?? body.error?.message ?? body.run?.board?.id;
+    };
+    expect(await draft("One", ["Shop"])).toBe(home.id);
+    expect(await draft("Two", ["github.com/acme/app"])).toBe(main);
+    expect(await draft("Three")).toBe(main);
+    expect(await draft("Four", ["Shop", "App"])).toContain("No project");
+    on(main).projects.create({ title: "Shop", repository: "github.com/acme/other" });
+    expect(await draft("Five", ["Shop"])).toContain("Name the board with --board");
+    expect(await draft("Five", ["Shop"], "Home")).toBe(home.id);
+
+    const target = "skill:aboard-review";
+    const shown = await agent(COMMANDS_PATH, { command: "suggestions show", args: { target } });
+    const { prompt } = shown.body.result!.data as { prompt: { text: string; hash: string } };
+    const args = { target, baseHash: prompt.hash, proposed: `${prompt.text}\nBe brief.\n`, rationale: "It rambles" };
+    const written = await agent(COMMANDS_PATH, { command: "suggestions write", args });
+    expect(written.body.run).toMatchObject({ state: "done", board: { id: main } });
+    // Anything else that names no board is asked for it still.
+    const project = { command: "projects add", args: { title: "New" } };
+    expect((await agent(COMMANDS_PATH, project)).body.error?.message).toContain("which board it is for");
+  });
+
   it("refuses at once to archive the only board that runs", async () => {
     const s = await start();
     const { body } = await as(s, keyOf(s, "agent", "client").token)(COMMANDS_PATH, {

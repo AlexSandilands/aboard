@@ -61,6 +61,12 @@ They follow the same rules as the tools, as the same action answers. What differ
 - **Which project.** `--project` takes a name, a repository's address or an id. Where a new task, epic or project names none, it is the
   repository of the folder you are in: the command line reads the folder's git remote and sends its address, never a login in it.
   With several boards, a project two of them have is refused until `--board` says which.
+- **Which board**, when there are several, is found as for [a tool](mcp.md#several-boards): by the task or the project. An
+  automation goes to the board that has the projects in `--project`. An automation or a suggestion that names neither goes to
+  the default board, where `automations show` and `suggestions show` read (`boardOf` in `commands/index.ts`).
+- **A plan to change in a file** is `plan show 42 --markdown`, which `plan set` reads back, statuses and notes included
+  (`planToMarkdown` beside `parsePlanMarkdown`). It leaves out the plan's context, whose own headings would be read as phases;
+  `plan set` keeps the one there is.
 - **Long text and JSON** can come from a file or, with `-`, from the standard input: `plan set 42 --file plan.md`,
   `tasks note 42 -`. Each command's help names its flag.
 - **Images.** `step … --image <path>` sends screenshots along. `tasks image` saves one in the folder you are in, or where `--output`

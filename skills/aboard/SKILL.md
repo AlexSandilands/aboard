@@ -77,8 +77,8 @@ before you finish. If `get_task` has a `Branch:` line, go on on the branch it na
 The user can keep several boards on one server, such as one for work and one for personal things; its instructions name
 them when you connect. You still have one connection, and each call goes to the board that has the task, folder,
 repository or project it names, so keep passing `workspacePath` (or `repository`); a git worktree counts as its
-repository. One that names none reads the default board, and is refused if it would change something; through a
-machine's runner, an automation or a suggestion that names none goes to the default board instead. Each board numbers its own tasks: a `#12`
+repository. One that names none reads the default board, and is refused if it would change something, but an automation or a
+suggestion that names none goes to the default board. A command goes by the same rules, and takes `--board <name>`. Each board numbers its own tasks: a `#12`
 that two boards have is refused, with the boards listed, unless you also pass the folder, the task's uuid or `board` (a
 name or id). Two boards can have a project for the same folder or repository: a call that names only that is refused too,
 so pass `board` with it, or the project's `projectId` (from `list_projects` with that `board`) instead of the folder. When the user or your first message names the board, pass `board` on every call. Results end with
@@ -243,7 +243,7 @@ number from before the move is answered with where the task is now and its uuid.
    them in later. It runs on one of their machines. To change one of their custom automations, add `--replaces <its id or name>`
    with the whole new version: the change waits beside it until they apply it from a before/after diff, and it keeps
    its id, switches and run history. `aboard automations show` reads them. A refused draft lists every problem with where
-   it is; fix them all and run it again. Before you write one, use the `aboard-automations` skill if it is installed: it covers
+   it is; fix them all and run it again. Where `aboard` isn't installed, nothing saves it: give the user the file and say so. Before you write one, use the `aboard-automations` skill if it is installed: it covers
    the triggers, actions, inputs, tool slots and script contract, and how to test a script and hand it over.
 
    One the user switched off goes back on only in Settings → Automations, where they pick its projects: no yes does it.
@@ -465,7 +465,8 @@ bug, a prompt that keeps sending agents the wrong way), suggest a change instead
 The user reads the diff in Settings and accepts or rejects it; nothing changes until then. A `CONFLICT` means the
 text changed since you read it: read it again and rework your change. A newer suggestion for the same target
 replaces your open one. Never edit those skills or prompts yourself (an installed copy is overwritten by the board's
-anyway), and never ask the user to accept a change unseen.
+anyway), and never ask the user to accept a change unseen. Where `aboard` isn't installed, tell the user what you would
+change and why instead.
 
 ## Local review
 

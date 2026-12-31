@@ -186,10 +186,15 @@ export const taskReadingActions = [
   }),
 
   action("tasks prompt", {
-    run: (args, { services, ctx }): Prompt => {
+    run: (args, { services, ctx, over }): Prompt => {
       const passedOn = (prompt: string) => withBoardNote(prompt, ctx.server?.ref() ?? null);
       if (args.tasks) {
-        if (args.task) throw new AppError("VALIDATION", "Pass task or tasks, not both");
+        if (args.task) {
+          throw new AppError(
+            "VALIDATION",
+            over === "cli" ? "Name the tasks to plan with --plan alone" : "Pass task or tasks, not both",
+          );
+        }
         if ((args.mode && args.mode !== "plan") || args.subagent) {
           throw new AppError("VALIDATION", "Several tasks get only a planning prompt: mode plan, not for a subagent");
         }
@@ -211,7 +216,14 @@ export const taskReadingActions = [
           model: null,
         };
       }
-      if (!args.task) throw new AppError("VALIDATION", "Pass task, or tasks to plan several at once");
+      if (!args.task) {
+        throw new AppError(
+          "VALIDATION",
+          over === "cli"
+            ? "Say which task, or name several to plan with --plan"
+            : "Pass task, or tasks to plan several at once",
+        );
+      }
       const task = services.tasks.summary(services.tasks.resolveId(args.task));
       const subagent = args.subagent ?? false;
       // A subagent only ever gets a work prompt; its orchestrator plans the task first.
