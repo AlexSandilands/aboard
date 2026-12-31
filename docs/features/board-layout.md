@@ -1155,8 +1155,8 @@ then opens all the same and says so, with Try again and its close button, as the
 also opens, with a spinner, when a load takes over a second. Don't use the router's `lazyRouteComponent` for these: it
 reloads the page when a script is missing, which drops text not yet saved.
 
-Three dialogs load when they first open, through `LazyDialog` (`components/layout/`), which says so in their place when the
-script can't be loaded: **Plan tasks** and **Start these tasks?**, which are in `IDLE_CHUNKS`, and the desktop app's release
+Five dialogs load when they first open, through `LazyDialog` (`components/layout/`), which says so in their place when the
+script can't be loaded: **Plan tasks**, **Start these tasks?** and the two that start a task (in T3 Code, or as a session), which are in `IDLE_CHUNKS`, and the desktop app's release
 notes, which a browser never opens.
 
 The build fails when the first download (its script, what that imports, and the styles) passes `FIRST_DOWNLOAD_KB`.
