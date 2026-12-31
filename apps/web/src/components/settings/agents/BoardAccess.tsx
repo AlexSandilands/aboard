@@ -3,7 +3,8 @@
 import { CLOUD_MCP_NAME, type ProviderId, PROVIDERS } from "@repo/contracts";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
-import { machineAnchor, useConnectBoard } from "~/state/fleet";
+import { machineAnchor, useConnectBoard, useQuietProvider } from "~/state/fleet";
+import { useCanManage } from "~/state/queries";
 import { CommandSnippet, SettingsLink, SettingsNote, SettingsRow, StatusDot } from "../shell/settingsLayout";
 import { useOpenSettings } from "../shell/settingsNavigation";
 import { MachineRows } from "./MachineRows";
@@ -109,15 +110,36 @@ function Connect({ id, standing, needsUpdate }: { id: ProviderId; standing: Stan
   const busy = connect.isPending || access?.state === "connecting";
   const blocked = cantAsk(standing, () => needsUpdate);
   return (
+    <>
+      {access?.attention === "board" ? <Remind standing={standing} /> : null}
+      <Button
+        size="sm"
+        variant="outline"
+        aria-label={`Connect ${PROVIDERS[id].label} on ${machine.name} to the board`}
+        disabled={busy || blocked !== null}
+        title={blocked ?? undefined}
+        onClick={() => connect.mutate({ machineId: machine.id, provider: id })}
+      >
+        {busy ? "Connecting…" : "Connect"}
+      </Button>
+    </>
+  );
+}
+
+/** Stops the dots for what is wrong with a provider on a machine, or brings them back. Only where the dots show. */
+export function Remind({ standing: { machine, access } }: { standing: Standing }) {
+  const quiet = useQuietProvider();
+  if (useCanManage() !== true || !access?.attention) return null;
+  const words = access.quiet ? "Remind me again" : "Don't remind me";
+  return (
     <Button
       size="sm"
-      variant="outline"
-      aria-label={`Connect ${PROVIDERS[id].label} on ${machine.name} to the board`}
-      disabled={busy || blocked !== null}
-      title={blocked ?? undefined}
-      onClick={() => connect.mutate({ machineId: machine.id, provider: id })}
+      variant="ghost-muted"
+      aria-label={`${words} about ${PROVIDERS[access.provider].label} on ${machine.name}`}
+      busy={quiet.isPending}
+      onClick={() => quiet.mutate({ machineId: machine.id, provider: access.provider, quiet: !access.quiet })}
     >
-      {busy ? "Connecting…" : "Connect"}
+      {words}
     </Button>
   );
 }

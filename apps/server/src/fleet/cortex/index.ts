@@ -17,6 +17,7 @@ import {
   MachineFolderRemotes,
   type MachineFolderRemotesRequest,
   MachineStatus,
+  type MachineT3Status,
   MachineUpdateState,
   compareReleaseVersions,
   runnerInstallCommand,
@@ -115,6 +116,8 @@ export interface FleetIntegration {
   machine(id: string): Machine | null;
   /** Whether the machine is connected and works for this board. What to ask of one, over `list` and `machine`. */
   isConnected(id: string): boolean;
+  /** The machine's own T3 Code as it last said, without making the machine; null while that isn't known. */
+  t3Of(id: string): MachineT3Status | null;
   /** Takes over a WebSocket a machine opened with the credential of `device`, which the guard has checked. */
   acceptConnection(device: ConnectingDevice, socket: WebSocket): void;
   /** Throws the sentence to refuse a machine with that connects with a credential that isn't for it. */
@@ -855,6 +858,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       const record = fleet().find(id);
       return record !== null && connectionOf(record) === "connected";
     },
+
+    t3Of: (id) => live.get(id)?.status?.t3 ?? null,
 
     acceptConnection(device, socket) {
       deps.connections.accept(device, socket).catch((error: unknown) => {

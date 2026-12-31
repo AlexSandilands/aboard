@@ -45,6 +45,8 @@ interface ListedMachine extends Pick<Machine, "id" | "name" | "note" | "agentsAt
   online: boolean;
   /** Why it can't take work now; null when it can. */
   wait: string | null;
+  /** Why T3 Code threads can't start there, though other work can; null when they can or nobody uses them. */
+  threadsBlocked: string | null;
   isDefault: boolean;
   /** It only takes tasks it was picked for. */
   onlyPicked: boolean;
@@ -69,6 +71,9 @@ function machineText(machine: ListedMachine, over: CommandOn["over"]): string {
   return (
     `- ${machine.name}${marks}: ${machine.online ? "online" : "offline"}, ` +
     `${machine.wait === null ? "ready" : `not ready: ${machine.wait}`}; ${work}` +
+    (machine.wait === null && machine.threadsBlocked
+      ? `. T3 Code threads can't start there: ${machine.threadsBlocked}`
+      : "") +
     (machine.note ? `. Note: ${machine.note}` : "")
   );
 }
@@ -181,6 +186,7 @@ export const lookActions = [
         agentsAtWork: machine.agentsAtWork,
         online: machine.connection === "connected",
         wait: waitOf(ctx, machine.id, project),
+        threadsBlocked: ctx.integrations.boardAccess.threadsBlocked(machine.id)?.why ?? null,
         isDefault: project?.runOn === machine.id,
         onlyPicked: machine.takesWork === "picked",
         holds: services.holds.forMachine(machine.id).map(({ taskId }) => services.tasks.summary(taskId)),

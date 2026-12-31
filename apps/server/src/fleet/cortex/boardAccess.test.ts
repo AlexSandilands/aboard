@@ -113,7 +113,9 @@ async function pair(installed = ["claude", "codex", "agy"]) {
       .list()
       .find((m) => m.machineId === machineId)!
       .providers.find((p) => p.provider === provider)!;
-  return { ...made, engine, access, tick, read, on, settle, stateOf };
+  /** The machine as one that was there before Cortex connected what joins. */
+  const forget = () => made.board.db.exec("DELETE FROM settings WHERE key = 'boardAccessJoined'");
+  return { ...made, forget, engine, access, tick, read, on, settle, stateOf };
 }
 
 const names = (entries: McpEntry[]) => entries.map((e) => e.name);
@@ -222,6 +224,7 @@ describe("board access", () => {
     const t = await pair();
     // As the update finds it: on, and never switched on since.
     t.on("codex");
+    t.forget();
     t.board.db.exec("DELETE FROM settings WHERE key = 'boardAccessAuto'");
     await t.settle();
     expect(t.stateOf("codex").state).toBe("not-connected");
@@ -302,6 +305,171 @@ describe("board access", () => {
     await t.access.idle();
     expect(names(shuttle.entries("codex"))).toEqual(["cortex"]);
     expect(t.stateOf("claude-code", machine.id).state).toBe("absent");
+  });
+
+  /** `providers` on since before Cortex connected them by itself, as the update finds them. */
+  const wereOn = async (t: Awaited<ReturnType<typeof pair>>, ...providers: ProviderId[]) => {
+    t.forget();
+    t.on(...providers);
+    t.board.db.exec("DELETE FROM settings WHERE key = 'boardAccessAuto'");
+    await t.settle();
+  };
+  const joinShuttle = async (t: Awaited<ReturnType<typeof pair>>, shuttle: ReturnType<typeof fakeMachine>) => {
+    const { machine } = await t.addRunner("shuttle", { userHome: shuttle.home, integrations: shuttle.integrations });
+    const arrive = async () => {
+      await t.read();
+      t.access.connected(machine.id);
+      await t.access.idle();
+    };
+    return { machine, arrive };
+  };
+
+  it("connects every provider that was on already where a machine joins, a CLI installed later too, and no other", async () => {
+    const t = await pair();
+    await wereOn(t, "claude-code", "codex");
+    const shuttle = fakeMachine(["claude", "agy"]);
+    const { machine, arrive } = await joinShuttle(t, shuttle);
+    await arrive();
+    expect(names(shuttle.entries("claude-code"))).toEqual(["cortex"]);
+    expect(shuttle.entries("antigravity")).toEqual([]);
+    shuttle.install("codex");
+    t.tick(1);
+    await arrive();
+    expect(names(shuttle.entries("codex"))).toEqual(["cortex"]);
+    // The one that was there stays as it is.
+    expect(t.engine.state.ran).toEqual([]);
+    // Taken out by hand: only Connect puts it back.
+    shuttle.write("codex", []);
+    t.tick(60);
+    await arrive();
+    expect(t.stateOf("codex", machine.id)).toMatchObject({ state: "not-connected", attention: "board" });
+  });
+
+  it("connects a new install that takes an old machine's place as one that joins", async () => {
+    const t = await pair();
+    await wereOn(t, "codex");
+    const next = fakeMachine(["codex"]);
+    await t.replaceMachine({ userHome: next.home, integrations: next.integrations });
+    await t.read();
+    await t.settle();
+    expect(names(next.entries("codex"))).toEqual(["cortex"]);
+  });
+
+  it("connects a machine that joins while Cortex waits to update once it is let go", async () => {
+    const t = await pair();
+    await wereOn(t, "codex");
+    const held = vi.spyOn(t.board.services.fleet, "heldForUpdate").mockReturnValue(true);
+    const shuttle = fakeMachine(["codex"]);
+    const { arrive } = await joinShuttle(t, shuttle);
+    await arrive();
+    expect(shuttle.state.ran).toEqual([]);
+    held.mockReturnValue(false);
+    await arrive();
+    expect(names(shuttle.entries("codex"))).toEqual(["cortex"]);
+  });
+
+  it("keeps the entry the user already has on a machine that joins", async () => {
+    const t = await pair();
+    await wereOn(t, "codex");
+    const shuttle = fakeMachine(["codex"]);
+    const { machine, arrive } = await joinShuttle(t, shuttle);
+    await t.read();
+    const mine = { name: "mine", url: t.stateOf("codex", machine.id).command!.split(" ").at(-1)! };
+    shuttle.write("codex", [mine]);
+    await arrive();
+    expect(shuttle.entries("codex")).toEqual([mine]);
+    expect(t.stateOf("codex", machine.id)).toMatchObject({ state: "connected", name: "mine", attention: null });
+  });
+
+  it("tries again what failed as a machine joined", async () => {
+    const t = await pair();
+    await wereOn(t, "codex");
+    const shuttle = fakeMachine(["codex"]);
+    shuttle.state.fail = "disk full";
+    const { machine, arrive } = await joinShuttle(t, shuttle);
+    await arrive();
+    expect(t.stateOf("codex", machine.id)).toMatchObject({ state: "failed", attention: "board" });
+    shuttle.state.fail = null;
+    t.tick(31);
+    await arrive();
+    expect(t.stateOf("codex", machine.id)).toMatchObject({ state: "connected", attention: null });
+  });
+
+  it("wants attention for a provider that is on, there and not right, until it is", async () => {
+    const t = await pair(["codex", "claude"]);
+    expect(t.stateOf("codex").attention).toBeNull();
+    await wereOn(t, "codex", "antigravity");
+    expect(t.stateOf("codex")).toMatchObject({ attention: "board", quiet: false });
+    // Not installed, and switched off.
+    expect(t.stateOf("antigravity").attention).toBeNull();
+    expect(t.stateOf("claude-code")).toMatchObject({ state: "not-connected", attention: null });
+    // A path set for it that leads nowhere.
+    t.board.services.fleet.setCliPath(t.machine.id, "antigravity", "/opt/agy");
+    expect(t.stateOf("antigravity").attention).toBe("cli");
+    // Signed out comes before the board.
+    const machines = t.board.services.fleet.list();
+    const logins = [{ name: "codex" as const, state: "logged-out" as const, detail: null }];
+    const signedOut = vi
+      .spyOn(t.board.services.fleet, "list")
+      .mockImplementation(() => machines.map((m) => ({ ...m, logins })));
+    expect(t.stateOf("codex").attention).toBe("login");
+    signedOut.mockRestore();
+    await t.link(false);
+    expect(t.stateOf("codex").attention).toBeNull();
+    await t.link(true);
+    expect(t.stateOf("codex").attention).toBe("board");
+    await t.access.connect(t.machine.id, "codex");
+    expect(t.stateOf("codex").attention).toBeNull();
+  });
+
+  it("wants no attention on a machine that hasn't answered yet", async () => {
+    const t = await pair();
+    await wereOn(t, "codex");
+    vi.spyOn(t.board.services.fleet, "report").mockReturnValue({});
+    expect(t.stateOf("codex")).toMatchObject({ state: "absent", attention: null });
+  });
+
+  it("is quiet where the user said so, for that machine and provider, until Connect", async () => {
+    const t = await pair();
+    await wereOn(t, "codex", "claude-code");
+    const owner = await signInBrowser(t.board);
+    const quiet = (id: string, on: boolean) =>
+      owner.request(`/api/fleet/${t.machine.id}/providers/${id}/board`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ quiet: on }),
+      });
+    t.board.events.length = 0;
+    expect(await (await quiet("codex", true)).json()).toEqual(t.access.list()[0]);
+    expect(t.board.events).toContainEqual({ type: "fleet.changed" });
+    expect(t.stateOf("codex")).toMatchObject({ attention: "board", quiet: true });
+    expect(t.stateOf("claude-code").quiet).toBe(false);
+    await quiet("codex", false);
+    expect(t.stateOf("codex").quiet).toBe(false);
+    await quiet("codex", true);
+    await t.access.connect(t.machine.id, "codex");
+    expect(t.stateOf("codex")).toMatchObject({ attention: null, quiet: false });
+    expect((await quiet("t3-code", true)).status).toBe(400);
+  });
+
+  it("says why T3 Code threads can't start on a machine, while T3 Code is on", async () => {
+    const t = await pair(["codex"]);
+    await wereOn(t, "codex", "t3-code");
+    const t3 = vi.spyOn(t.board.integrations.fleet, "t3Of").mockReturnValue({ state: "connected", detail: null });
+    const blocked = () => t.access.threadsBlocked(t.machine.id);
+    expect(blocked()).toEqual({ why: "its agents aren't connected to the board", fix: "providers" });
+    expect(t.access.list()[0]!.threadsBlocked).toEqual(blocked());
+    t3.mockReturnValue({ state: "read-only", detail: null });
+    expect(blocked()).toEqual({ why: expect.stringContaining("can only read"), fix: "t3" });
+    t3.mockReturnValue(null);
+    expect(blocked()).toBeNull();
+    t3.mockReturnValue({ state: "connected", detail: null });
+    t.on("codex");
+    expect(blocked()).toBeNull();
+    t.on("codex", "t3-code");
+    await t.access.connect(t.machine.id, "codex");
+    await t.read();
+    expect(blocked()).toBeNull();
   });
 
   it("keeps what the command said when it fails, and tries again once it connects a while later", async () => {

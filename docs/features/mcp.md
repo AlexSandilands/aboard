@@ -266,7 +266,8 @@ machine the user named, and never picks one.
 - `list_machines` lists each machine with online or offline, ready or why not, how many agents are at work there
   ([however they run](fleet.md#the-cortex-page); unknown while it is offline), the board's tasks it holds, the user's note, and, given a
   project, its default machine or list, and which ones only take tasks the user picks them for. Ready is the board's own check ([Waiting for a machine](fleet.md#waiting-for-a-machine))
-  and says nothing of free slots.
+  and says nothing of free slots. A ready machine where T3 Code threads can't start says that too, with the reason
+  (`threadsBlocked`, [Board access](#board-access)), unless T3 Code is switched off as a provider.
 - `add_to_backlog`, `create_task`, `update_task`, `set_plan` and `get_task` say when a task that hasn't
   started has no machine and no default (which takes no machine connected, or several, as [the only one](fleet.md#choosing-a-machine-on-cortex)
   needs no choosing): ask the user, with the connected machines named, and whether the board should
@@ -676,8 +677,20 @@ one too old to say has no path shown.
   board's settings first, and isn't asked unless it is known to have the CLI paths set for it (`clisCurrent`).
 - **By hand:** the page shows the same command, under a name the machine said is free (`freeName` in its report). An older
   machine doesn't say, so the page tells the user to pick another name if `cortex` is taken.
-- **At the update** that brought this, providers already on are left alone and show Connect (`boardAccessAuto` lists the
-  ones switched on since).
+- **A machine that joins** is connected for every provider that is on, whenever it was switched on: `FleetService.add`
+  records the install in `boardAccessJoined`. One set up again in place of its old self counts too. The rules above hold
+  there as well: the user's own entry stays, and one taken out by hand stays out until Connect.
+- **At the update** that brought this, providers already on are left alone on the machines that were there, and show Connect
+  (`boardAccessAuto` lists the ones switched on since).
+- **What needs the user** (`attention` on each provider of `GET /api/fleet/board-access`, `attentionOf`): on a machine that is
+  online and has said what it has, a provider that is on and whose CLI doesn't work (`cli`), isn't signed in (`login`), or has
+  no board access or failed to get it (`board`). Never a machine that is away, nor a CLI that isn't installed. It is
+  worked out from what Cortex holds already, as every open window asks. The Providers page and
+  [Settings' dots](setup-guide.md#what-reminds-of-it) both go by it, so they can't disagree. **Don't remind me** on the
+  machine's row silences one provider on one machine (`PATCH` on the same path, `boardAccessQuiet`): the row still says what is
+  wrong. **Remind me again** or Connect ends that.
+- **T3 Code threads** need one agent there with board access (`threadsBlocked` in the same answer): without one, or with a
+  problem in the machine's T3 Code, [the machine says so](fleet.md#t3-code-threads-from-sail) wherever it is called ready.
 - **T3 Code** has no entry of its own: a thread uses the access of the agent it runs.
 - An older machine says it needs an update.
 

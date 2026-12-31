@@ -504,6 +504,15 @@ describe("MCP on a cloud server", () => {
       const { text } = await call("list_machines", {});
       expect(text).toMatch(/- bridge: offline[^\n]*; what runs there is unknown; holds #1 Ship it \(Backlog\)/);
       expect(text).toMatch(/- engine: online[^\n]*; 2 running; holds no task/);
+      expect(text).not.toContain("T3 Code threads");
+      // Ready for work, though not for a T3 Code thread.
+      vi.spyOn(fleet, "waitFor").mockReturnValue(null);
+      vi.spyOn(h.integrations.boardAccess, "threadsBlocked").mockImplementation((id) =>
+        id === engine.id ? { why: "its agents aren't connected to the board", fix: "providers" } : null,
+      );
+      expect((await call("list_machines", {})).text).toMatch(
+        /- engine: online, ready; 2 running; holds no task\. T3 Code threads can't start there: its agents aren't connected to the board/,
+      );
     });
   });
 

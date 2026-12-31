@@ -68,6 +68,8 @@ const OTHERS: Readonly<Record<string, SettingOwner>> = {
   timeZoneChangedAt: "server",
   githubBots: "server",
   boardAccess: "server",
+  boardAccessJoined: "server",
+  boardAccessQuiet: "server",
 };
 
 export const SETTING_OWNERS: Readonly<Record<string, SettingOwner>> = { ...USERS, ...OTHERS };

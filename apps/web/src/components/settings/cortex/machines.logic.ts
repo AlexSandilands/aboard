@@ -15,6 +15,7 @@ import {
   type ProviderId,
   type ReadinessRow,
   type TakesWork,
+  type ThreadsBlocked,
   t3Trouble,
 } from "@repo/contracts";
 import { fixFor } from "../fleet/fixes.logic";
@@ -192,6 +193,23 @@ export const isStuck = (
   hasProjects: boolean,
 ): boolean => noFolders(machine, hasProjects) || noProviderWorks(machine, providersInUse);
 
+/**
+ * Why T3 Code threads can't start on a machine that takes work, as the server says it. Null where the checks have a
+ * problem for its T3 Code already, which they do while something there would use it.
+ */
+export function threadsLine(
+  blocked: ThreadsBlocked | null | undefined,
+  problems: readonly MachineProblem[],
+): { title: string; line: string; fix: ThreadsBlocked["fix"] } | null {
+  if (!blocked || (blocked.fix === "t3" && problems.some((p) => p.id === "t3"))) return null;
+  const why = asSentence(blocked.why);
+  return {
+    title: "T3 Code threads can't start here",
+    line: `${why.charAt(0).toUpperCase()}${why.slice(1)}`,
+    fix: blocked.fix,
+  };
+}
+
 /** What the user can do about a problem, right there. */
 export type ProblemFix =
   /** The board has the machine run it. */
@@ -341,11 +359,13 @@ export function statusSummary(
     hasProjects: boolean;
     /** Whether any provider is switched on. */
     providersOn: boolean;
+    /** Whether T3 Code threads can't start there. */
+    threadsBlocked: boolean;
     /** How many of its projects' own checks fail there. */
     failingChecks: number;
   },
 ): StatusSummary {
-  const { version, lastSeen, providersInUse, hasProjects, providersOn, failingChecks } = context;
+  const { version, lastSeen, providersInUse, hasProjects, providersOn, threadsBlocked, failingChecks } = context;
   switch (machine.connection) {
     case "unreachable":
       if (isRestarting(machine)) return updating(version);
@@ -410,7 +430,9 @@ export function statusSummary(
     line:
       failingChecks > 0
         ? `${plural(failingChecks, "project check")} ${failingChecks === 1 ? "fails" : "fail"} here: see Projects, below.`
-        : "Everything it needs is set up.",
+        : threadsBlocked
+          ? "Work can run here, but not in a T3 Code thread."
+          : "Everything it needs is set up.",
     action: "checks",
   };
 }

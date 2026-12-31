@@ -1,9 +1,9 @@
-import type { AppSettings, SetupGuide, SetupStatus } from "@repo/contracts";
+import type { AppSettings, MachineBoardAccess, SetupGuide, SetupStatus } from "@repo/contracts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { opensItself, suggestsSetup } from "./setup.logic";
-import { useNotSetUpPages, useSetup } from "./useSetupGuide";
+import { useNotSetUpPages, useProviderTrouble, useSetup } from "./useSetupGuide";
 
 // The worker's files share their modules: one loaded before would keep the real module, or that file's mock of it.
 vi.hoisted(() => vi.resetModules());
@@ -12,7 +12,9 @@ const state = vi.hoisted(() => ({
   archived: false,
   guide: undefined as SetupGuide | undefined,
   status: undefined as SetupStatus | undefined,
+  access: undefined as MachineBoardAccess[] | undefined,
 }));
+vi.mock("~/state/fleet", () => ({ useBoardAccess: (on: boolean) => ({ data: on ? state.access : undefined }) }));
 vi.mock("~/state/setup", () => ({ useSetupStatus: () => (state.manages ? state.status : undefined) }));
 vi.mock("~/state/connection", () => ({
   useConnection: (select: (s: object) => unknown) => select({ archived: state.archived }),
@@ -40,6 +42,17 @@ function shown() {
   };
   renderToStaticMarkup(createElement(Probe));
   return result;
+}
+
+/** What the dots say is wrong with an agent. */
+function trouble() {
+  let result: string | null = null;
+  const Probe = () => {
+    result = useProviderTrouble();
+    return null;
+  };
+  renderToStaticMarkup(createElement(Probe));
+  return result as string | null;
 }
 
 const NOTHING = { row: false, dots: [], button: false, opens: false };
@@ -89,5 +102,34 @@ describe("what shows of the setup guide", () => {
       button: false,
       opens: false,
     });
+  });
+});
+
+describe("the dot for an agent that needs something", () => {
+  beforeEach(() => {
+    state.manages = true;
+    state.archived = false;
+    state.guide = { path: null, quiet: {}, buttonDismissed: true, opened: true };
+    state.status = { agents: "done", github: "done", projects: "done", sail: "done", backup: "done" };
+    const codex = { provider: "codex", attention: "board", quiet: false };
+    state.access = [{ machineName: "bluesun", providers: [codex] } as unknown as MachineBoardAccess];
+  });
+
+  it("names it, once the server has said how things are", () => {
+    expect(trouble()).toBe("Codex on bluesun has no board access");
+    state.access = undefined;
+    expect(trouble()).toBeNull();
+  });
+
+  it("is only on a device that can manage Cortex", () => {
+    state.manages = false;
+    expect(trouble()).toBeNull();
+  });
+
+  it("stays away where the user silenced that no agent is connected", () => {
+    state.status = { ...state.status!, agents: "missing" };
+    expect(trouble()).not.toBeNull();
+    state.guide = { ...state.guide!, quiet: { agents: true } };
+    expect(trouble()).toBeNull();
   });
 });

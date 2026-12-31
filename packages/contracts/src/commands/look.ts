@@ -88,6 +88,8 @@ export const LOOK_COMMANDS = [
       description: () =>
         "List the machines connected to the board: whether each is online and ready to start tasks, and if not, why " +
         "(offline, needs an update, the project isn't set up there, no agent signed in), with the user's note on it. " +
+        "One that is ready may still say that T3 Code threads can't start there, and why: its work then runs without " +
+        "one. " +
         "Pass workspacePath, repository or projectId to check them for that project and see its default machine. Use " +
         "it to answer the user about their machines, or to ask them where a task should run; the choice is theirs, " +
         "so never pick a machine from this list yourself. Ready says nothing of how busy a machine is: it starts " +

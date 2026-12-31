@@ -16,7 +16,7 @@ import {
   MenuRadioItem,
   MenuTrigger,
 } from "~/components/ui/menu";
-import { useNotSetUpPages } from "~/components/setup/useSetupGuide";
+import { usePageMarks } from "~/components/setup/useSetupGuide";
 import { SidebarContent, SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "~/components/ui/sidebar";
 import { afterScroll } from "~/hooks/useScrollSpy";
 import { flashElement } from "~/lib/flashElement";
@@ -41,7 +41,7 @@ import {
 } from "./settingsNav.logic";
 import { useLeaveWindow, useOpenSettings } from "./settingsNavigation";
 import { useSettingsSetup } from "./useSettingsSetup";
-import { type WaitingCounts, waitingCounts } from "./waiting.logic";
+import { marksLabel, type WaitingCounts, waitingCounts } from "./waiting.logic";
 
 /** `/settings/<page>[/<editor>…]` → the page, and whether an editor sub-page is open. */
 function useSettingsLocation(): { page: SettingsPageId | null; inEditor: boolean } {
@@ -113,7 +113,7 @@ function SettingsRail() {
   const expanded = useSettingsNav((s) => s.searchOpen);
   const setExpanded = useSettingsNav((s) => s.setSearchOpen);
   const waiting = useWaitingCounts();
-  const notSetUp = useNotSetUpPages();
+  const pageMarks = usePageMarks();
   // The list is taller than a short window: keep the page being shown in view, also once the pages that wait on what
   // is set up have joined the list.
   const listRef = useRef<HTMLElement>(null);
@@ -164,9 +164,8 @@ function SettingsRail() {
                   const Icon = SETTINGS_PAGE_ICONS[page.id];
                   const here = page.id === current;
                   const count = waiting[page.id] ?? 0;
-                  const marks = [count > 0 ? `${count} open` : null, notSetUp.has(page.id) ? "not set up yet" : null]
-                    .filter(Boolean)
-                    .join(", ");
+                  const mark = pageMarks.get(page.id);
+                  const marks = [count > 0 ? `${count} open` : null, mark].filter(Boolean).join(", ");
                   return (
                     <SidebarMenuItem key={page.id} data-page={page.id}>
                       <SidebarMenuButton
@@ -189,10 +188,10 @@ function SettingsRail() {
                             className="absolute top-1 right-1 size-1.5 md:hidden"
                           />
                         ) : null}
-                        {notSetUp.has(page.id) ? (
+                        {mark ? (
                           <StatusDot
                             tone="warning"
-                            label="Not set up yet"
+                            label={mark}
                             className={cn(
                               count === 0 && "ms-auto",
                               !expanded && "max-md:absolute max-md:right-1 max-md:size-1.5",
@@ -220,10 +219,10 @@ function PhonePagePicker({ page }: { page: SettingsPageId }) {
   const openSettings = useOpenSettings();
   const setSearchOpen = useSettingsNav((s) => s.setSearchOpen);
   const label = settingsPage(page).label;
-  const notSetUp = useNotSetUpPages();
+  const pageMarks = usePageMarks();
   const waiting = useWaitingCounts();
   const waits = Object.keys(waiting).length > 0 ? "Some pages are waiting on you" : null;
-  const unready = notSetUp.size > 0 ? "Some pages aren't set up yet" : null;
+  const unready = marksLabel(pageMarks);
   // The button's own name stands for everything in it, so it says what the dots do.
   const name = [`Page: ${label}`, waits, unready].filter(Boolean).join(". ");
   return (
@@ -243,13 +242,14 @@ function PhonePagePicker({ page }: { page: SettingsPageId }) {
                 <MenuGroupLabel>{group.label}</MenuGroupLabel>
                 {group.pages.map((entry) => {
                   const count = waiting[entry.id] ?? 0;
+                  const mark = pageMarks.get(entry.id);
                   return (
                     <MenuRadioItem key={entry.id} value={entry.id} closeOnClick>
-                      {count > 0 || notSetUp.has(entry.id) ? (
+                      {count > 0 || mark ? (
                         <span className="flex items-center gap-2">
                           {entry.label}
                           {count > 0 ? <CountBadge count={count} /> : null}
-                          {notSetUp.has(entry.id) ? <StatusDot tone="warning" label="Not set up yet" /> : null}
+                          {mark ? <StatusDot tone="warning" label={mark} /> : null}
                         </span>
                       ) : (
                         entry.label

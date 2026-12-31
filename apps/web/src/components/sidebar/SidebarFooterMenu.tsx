@@ -8,7 +8,7 @@ import { useManageAsks } from "~/state/queries";
 import { StatusDot } from "~/components/settings/shell/settingsLayout";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { type SettingsMark, settingsMark } from "~/components/settings/shell/waiting.logic";
-import { useNotSetUpPages } from "~/components/setup/useSetupGuide";
+import { useNotSetUpPages, useProviderTrouble } from "~/components/setup/useSetupGuide";
 import { useInSocial, useLeaveSocial } from "~/components/social/useSocialNavigation";
 import { useOpenStats } from "~/components/stats/useOpenStats";
 import { SignOutItem } from "./SignOutItem";
@@ -51,6 +51,7 @@ export function SidebarFooterMenu() {
   const openSettings = useOpenSettings();
   const openStats = useOpenStats();
   const notSetUp = useNotSetUpPages().size > 0;
+  const trouble = useProviderTrouble();
   const asks = useManageAsks().length;
   const { isMobile, rail, setOpenMobile } = useSidebar();
   const leaveSocial = useLeaveSocial();
@@ -82,7 +83,7 @@ export function SidebarFooterMenu() {
         <SidebarUtilityItem
           icon={<SettingsIcon />}
           label="Settings"
-          mark={settingsMark({ asks, notSetUp })}
+          mark={settingsMark({ asks, notSetUp, trouble })}
           onClick={() => openSettings()}
         />
         <SidebarUtilityItem icon={<BarChart3Icon />} label="Stats" onClick={() => void openStats()} />

@@ -33,6 +33,8 @@ const at = (name: string, state: ProviderBoardAccess["state"] | null, over: Part
     error: state === "failed" ? "no" : null,
     command: null,
     nameUnchecked: false,
+    attention: null,
+    quiet: false,
   },
   ...over,
 });

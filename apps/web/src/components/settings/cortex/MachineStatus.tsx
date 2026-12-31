@@ -8,6 +8,7 @@ import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useReadOnly } from "~/state/connection";
 import {
+  useBoardAccess,
   useCheckMachine,
   useCheckMachineReadiness,
   useDismissMachineFix,
@@ -21,6 +22,7 @@ import {
 import { useHasRepositories, useSettingsSelect } from "~/state/queries";
 import { DetailSection } from "../agents/SplitCard";
 import { fixFor, fixStatus } from "../fleet/fixes.logic";
+import { t3Line } from "../fleet/fleet.logic";
 import { mayReplace, ReplaceMachineCallout } from "../fleet/ReplaceMachine";
 import { countFailingChecks } from "../projects/projectChecklist.logic";
 import { useOpenSettings } from "../shell/settingsNavigation";
@@ -34,6 +36,7 @@ import {
   reinstalledOf,
   standing,
   statusSummary,
+  threadsLine,
   updateRow,
 } from "./machines.logic";
 import { anyProviderOn } from "./useCortex";
@@ -55,6 +58,7 @@ export function MachineStatus({
 }) {
   const [open, setOpen] = useState(false);
   const readOnly = useReadOnly();
+  const openSettings = useOpenSettings();
   const reach = useCheckMachine();
   const check = useCheckMachineReadiness();
   const checkProjects = useRunMachineProjectChecks();
@@ -70,17 +74,23 @@ export function MachineStatus({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- once per opening, not on every mutation state change
   }, [connected, machine.id]);
 
+  const access = useBoardAccess().data?.find((a) => a.machineId === machine.id);
   const view = machineReadiness(machine, providersInUse);
   const problems = machineProblems(machine, view, hasProjects);
+  const threads = connected ? threadsLine(access?.threadsBlocked, problems) : null;
   const { title, line, action } = statusSummary(machine, problems, {
     version: BRAND.version,
     lastSeen: machine.lastSeenAt ? formatRelativeTimeLabel(machine.lastSeenAt) : null,
     providersInUse,
     hasProjects,
     providersOn,
+    threadsBlocked: threads !== null,
     failingChecks,
   });
   const { state } = standing(machine, problems);
+  // The first agent there that lacks the board, at its board access.
+  const lacking = access?.providers.find((p) => p.attention === "board")?.provider;
+  const accessTarget = lacking ? (`agents.providers.${lacking}.mcp` as const) : "providers";
   const passed = passedChecks(view);
   const busy = action === "none" && (title.endsWith("…") || state === "connecting");
   const version = updateRow(machine, BRAND.version, problems);
@@ -183,6 +193,23 @@ export function MachineStatus({
       {problems.map((problem) => (
         <Problem key={problem.id} problem={problem} machine={machine} fixes={fixes} onConnectT3={onConnectT3} />
       ))}
+      {threads ? (
+        <SettingsRow
+          title={<Wrong>{threads.title}</Wrong>}
+          description={threads.line}
+          control={
+            threads.fix === "providers" ? (
+              <Button size="sm" variant="outline" onClick={() => openSettings(accessTarget)}>
+                Connect its agents
+              </Button>
+            ) : t3Line(machine).connect ? (
+              <Button size="sm" variant="outline" disabled={readOnly} onClick={onConnectT3}>
+                Connect…
+              </Button>
+            ) : null
+          }
+        />
+      ) : null}
       <Reinstalled machine={machine} />
       {action === "checks" && open && passed.length > 0 ? (
         <ul className="m-0 grid list-none gap-x-8 gap-y-2 px-3 py-3 @min-[36rem]/detail:grid-cols-2 sm:px-4">

@@ -296,6 +296,28 @@ export function machineT3Unavailable(machineName: string, t3: MachineT3Status | 
 }
 
 /**
+ * Why this machine's T3 Code can't take a run, in the words of "Ran headless on engine: …" and
+ * "T3 Code threads can't start there: …"; null when it can.
+ */
+export function t3StateBlocker(status: MachineT3Status): string | null {
+  switch (status.state) {
+    case "connected":
+      return null;
+    case "read-only":
+      return "its T3 Code connection can only read, so it can't start threads";
+    case "not-connected":
+      return "its T3 Code isn't connected";
+    case "not-running": {
+      const trouble = t3Trouble(status);
+      if (trouble) return `T3 Code is running there but ${trouble.says}`;
+      return status.detail ? `T3 Code isn't answering there (${status.detail})` : "T3 Code isn't running there";
+    }
+    case "error":
+      return `its T3 Code refused the connection${status.detail ? ` (${status.detail})` : ""}`;
+  }
+}
+
+/**
  * Takes new work, a machine's setting. `yes`: anything. `picked`: only what the user picks it for, by naming it or
  * putting it on an "Only these" list, so Any machine leaves it out (ADR 0054). `no`: nothing new; it finishes what it
  * holds.
