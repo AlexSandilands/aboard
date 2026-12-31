@@ -1,6 +1,6 @@
 // The setup guide's Agents step, with the parts of Settings › Providers: every agent app the board works with, found on a
 // machine or not, and what connecting the ticked ones writes. T3 Code, which runs agents, is optional.
-import { type AppSettings, type ProviderId, type ProviderSetting, PROVIDERS } from "@repo/contracts";
+import { type AppSettings, type ProviderId, type ProviderSetting, PROVIDERS, t3NotAnswering } from "@repo/contracts";
 import { CheckIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NotConnected, StatusText } from "~/components/settings/agents/BoardAccess";
@@ -259,7 +259,7 @@ function T3Part({ standings, on, onUse }: { standings: Standings; on: boolean; o
         }
         primary={false}
         other={
-          machine.t3?.state === "not-running" ? (
+          machine.t3?.state === "not-running" && !t3NotAnswering(machine.t3) ? (
             <GetIt id="t3-code" machines={standings.machines} />
           ) : ready && on ? (
             <CheckIcon aria-hidden className="size-4 text-success" />

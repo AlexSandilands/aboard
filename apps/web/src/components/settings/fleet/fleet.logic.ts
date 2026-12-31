@@ -10,6 +10,7 @@ import {
   type MachineProjectT3,
   type MachineProjectView,
   type MachineT3State,
+  t3NotAnswering,
 } from "@repo/contracts";
 
 export type BadgeTone = "success" | "warning" | "error" | "info";
@@ -71,6 +72,9 @@ export const T3_BADGES: Record<MachineT3State, { tone: BadgeTone; label: string 
   error: { tone: "error", label: "Connection refused" },
 };
 
+/** The same for one that runs but doesn't answer, which is a `not-running` with a detail (`t3NotAnswering`). */
+const T3_SILENT_BADGE: { tone: BadgeTone; label: string } = { tone: "warning", label: "Not answering" };
+
 export interface T3Line {
   badge: { tone: BadgeTone; label: string } | null;
   text: string;
@@ -116,7 +120,8 @@ export function t3Line(machine: Machine): T3Line {
       connect: false,
     };
   }
-  const badge = T3_BADGES[machine.t3.state];
+  const silent = t3NotAnswering(machine.t3);
+  const badge = silent ? T3_SILENT_BADGE : T3_BADGES[machine.t3.state];
   if (shared) return { badge, text: shared, connect: false };
   const detail = machine.t3.detail ? asSentence(machine.t3.detail) : null;
   // T3 Code there is often only the desktop app's SSH environment, so point at that, not at an app on the machine.
@@ -125,7 +130,9 @@ export function t3Line(machine: Machine): T3Line {
     connected: `Threads of the tasks ${name} holds start in its own T3 Code.`,
     "read-only": `${detail ?? "This connection can only read threads."} Pair a link that allows “Operate tasks”.`,
     "not-connected": `${name} has no connection to its T3 Code yet. Create a pairing link ${where}, and paste it here.`,
-    "not-running": `Start it on ${name} to connect it.`,
+    "not-running": silent
+      ? `T3 Code is running on ${name} but isn't answering. Restart it there if this stays.`
+      : `Start it on ${name} to connect it.`,
     // T3 Code's own sentence already says to pair again.
     error: `${detail ?? "T3 Code refused the connection."} Make one ${where}.`,
   };

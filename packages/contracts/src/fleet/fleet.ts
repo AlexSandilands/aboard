@@ -235,7 +235,7 @@ export type MachineUpdateState = z.infer<typeof MachineUpdateState>;
 /**
  * The machine's own T3 Code, as its runner sees it. `connected`: a token that works and allows starting threads (or
  * isn't known not to). `read-only`: a token that works but can't start threads. `not-connected`: no token.
- * `not-running`: T3 Code isn't found on the machine. `error`: T3 Code refuses the token, with its sentence in `detail`.
+ * `not-running`: T3 Code isn't found on the machine, or doesn't answer, with what was seen in `detail`. `error`: T3 Code refuses the token, with its sentence in `detail`.
  */
 export const MachineT3State = z.enum(["connected", "read-only", "not-connected", "not-running", "error"]);
 export type MachineT3State = z.infer<typeof MachineT3State>;
@@ -246,6 +246,16 @@ export const MachineT3Status = z.object({
   detail: z.string().nullable(),
 });
 export type MachineT3Status = z.infer<typeof MachineT3Status>;
+
+/**
+ * What is said of a T3 Code that was reached and didn't answer in time. In a machine's status it is the `detail` of
+ * `not-running`, not a state of its own: a Cortex from before it reads the status all the same.
+ */
+export const T3_NOT_ANSWERING = "T3 Code is running but isn't answering";
+
+/** Whether a machine's T3 Code is running and doesn't answer, as opposed to not running. */
+export const t3NotAnswering = (t3: MachineT3Status | null | undefined): boolean =>
+  t3?.state === "not-running" && t3.detail === T3_NOT_ANSWERING;
 
 /**
  * Why a machine's T3 Code can't start a thread now, as a sentence; null when it can (connected), or when that isn't
@@ -261,7 +271,9 @@ export function machineT3Unavailable(machineName: string, t3: MachineT3Status | 
     case "not-connected":
       return `${machineName}'s T3 Code isn't connected: connect it under ${settings}`;
     case "not-running":
-      return `T3 Code isn't running on ${machineName}`;
+      return t3NotAnswering(t3)
+        ? `T3 Code on ${machineName} is running but isn't answering`
+        : `T3 Code isn't running on ${machineName}`;
     case "error":
       return `${machineName}'s T3 Code refused its connection: connect it again under ${settings}`;
     case undefined:

@@ -15,6 +15,7 @@ import {
   type ProviderId,
   type ReadinessRow,
   type TakesWork,
+  t3NotAnswering,
 } from "@repo/contracts";
 import { fixFor } from "../fleet/fixes.logic";
 import { asSentence, listWords, plural, t3Line } from "../fleet/fleet.logic";
@@ -116,6 +117,11 @@ function rowProblem(row: ReadinessRow, machine: Machine): MachineProblem {
       const line = "New threads can't start here.";
       switch (machine.t3?.state) {
         case "not-running":
+          if (t3NotAnswering(machine.t3))
+            return problem(
+              { title: `${name} isn't answering`, short: `${name} not answering` },
+              `${line} It is running there; restart it if this stays.`,
+            );
           return problem({ title: `${name} isn't running`, short: `${name} not running` }, `${line} Start it there.`);
         case "read-only":
           return problem({ title: `${name} can only read threads`, short: `${name} is read-only` }, line);

@@ -9,11 +9,13 @@ import {
   type ProjectIconCandidate,
   type ProjectIconsResult,
 } from "@repo/contracts";
-import { browseDirectory } from "../../fs.ts";
+import { AppError } from "../../errors.ts";
+import { browseDirectory, browsedFolder } from "../../fs.ts";
 import { findIconCandidatesCached, resolveIconFile } from "../../projectIcons.ts";
 import { defaultRunGit, stoppableGit, type RunGit } from "../../integrations/backup/backup.ts";
 import { defineOperation, type MachineOperation } from "./operations.ts";
-import { checkoutRepository } from "./projectFolders.ts";
+import { checkoutRepository, shortenHome } from "./projectFolders.ts";
+import { didntOpen, folderOpens, macAsksAbout, type FolderOpens } from "./folderReads.ts";
 import { insideRepository, withRepositories } from "./folderRepositories.ts";
 
 // The machine's side of the board's folder and icon pickers (docs/features/fleet.md#projects-on-a-machine): Cortex has
@@ -54,20 +56,30 @@ export async function iconCandidatesWithBytes(
   return found;
 }
 
-export function folderOperations(deps: { runGit: RunGit; platform?: NodeJS.Platform }): MachineOperation[] {
+export function folderOperations(deps: {
+  runGit: RunGit;
+  platform?: NodeJS.Platform;
+  /** Whether a folder opens in time; the runner's own unless a test sets it. */
+  opens?: FolderOpens;
+}): MachineOperation[] {
+  const platform = deps.platform ?? process.platform;
   return [
     defineOperation({
       spec: FS_BROWSE_OPERATION,
       // `cwd` is the home folder of the user the runner runs as: where an empty path and `~` start.
       run: async ({ args, cwd, signal }): Promise<FsBrowseResult> => {
-        const listing = browseDirectory(args.path, deps.platform ?? process.platform, cwd);
+        const folder = browsedFolder(args.path, platform, cwd);
+        if (folder !== null && !(await (deps.opens ?? folderOpens)(folder))) {
+          throw new AppError("VALIDATION", didntOpen(shortenHome(folder, cwd), platform));
+        }
+        const listing = browseDirectory(args.path, platform, cwd);
         // A folder git can't read is still one to pick.
         const repository = await checkoutRepository(listing.path, stoppableGit(deps.runGit, signal)).catch(() => null);
         return {
           ...listing,
           repository,
           git: insideRepository(listing.path),
-          entries: await withRepositories(listing, signal),
+          entries: await withRepositories(listing, signal, (path) => macAsksAbout(path, cwd, platform)),
         };
       },
     }),

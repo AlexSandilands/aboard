@@ -1,10 +1,20 @@
 import { existsSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { originAddressOf, repositoryUrl, type MachineCheckoutCheck } from "@repo/contracts";
 import type { RunGit } from "../../integrations/backup/backup.ts";
 import { canonicalPath } from "../../sail/worktrees.ts";
 import { configuredOrigin, remoteIdentity } from "../shared/repositoryOf.ts";
+import {
+  createTurns,
+  didntOpen,
+  folderOpens,
+  macAsksAbout,
+  NO_ANSWER,
+  readFolder,
+  type FolderOpens,
+  type ReadDir,
+} from "./folderReads.ts";
 
 // The folders a runner checks before one becomes a project's checkout there (ADR 0019,
 // docs/features/fleet.md#projects-on-a-machine): what the user typed, a clone's destination, and the clones
@@ -17,6 +27,9 @@ export interface FolderRules {
   forbidden: readonly string[];
   runGit: RunGit;
   machineName: () => string;
+  /** Whether a chosen folder opens in time; the runner's own unless a test sets it. */
+  opens?: FolderOpens;
+  platform?: NodeJS.Platform;
 }
 
 /** `~` and `~/…` as the home folder; anything else as it is. */
@@ -121,6 +134,9 @@ export async function checkCheckout(
     return { check: refused("Type the folder's full path, starting with / or ~"), folder: null };
   }
   const shown = shortenHome(typed, rules.home);
+  if (!(await (rules.opens ?? folderOpens)(typed))) {
+    return { check: refused(didntOpen(shown, rules.platform)), folder: null };
+  }
   let folder: string;
   try {
     folder = realPath(typed);
@@ -198,13 +214,22 @@ export async function checkCheckout(
  * Where a clone may go: an absolute folder (after `~`) that doesn't exist yet or is empty, outside the runner's own.
  * The folder is what to clone into when it can.
  */
-export function checkCloneTarget(input: string, rules: FolderRules): { error: string | null; folder: string } {
+export async function checkCloneTarget(
+  input: string,
+  rules: FolderRules,
+): Promise<{ error: string | null; folder: string }> {
   const typed = expandHome(input, rules.home);
   if (!isAbsolute(typed)) return { error: "Type the folder's full path, starting with / or ~", folder: typed };
   const folder = realOrNearest(resolve(typed));
   const shown = shortenHome(folder, rules.home);
   const own = forbiddenReason(folder, rules);
   if (own) return { error: own, folder };
+  // The folder itself, or the one it will be made in.
+  let opened = folder;
+  while (!existsSync(opened) && dirname(opened) !== opened) opened = dirname(opened);
+  if (!(await (rules.opens ?? folderOpens)(opened))) {
+    return { error: didntOpen(shortenHome(opened, rules.home), rules.platform), folder };
+  }
   if (existsSync(folder)) {
     if (!statSync(folder).isDirectory()) return { error: `${shown} is a file`, folder };
     if (readdirSync(folder).length > 0) return { error: `${shown} isn't empty; choose a new folder`, folder };
@@ -280,14 +305,19 @@ export async function checkoutRepository(folder: string, runGit: RunGit): Promis
   return gitDir === null ? null : originAddressOf(await configuredOrigin(folder, runGit, gitDir));
 }
 
+/** One for the whole runner: searches for several projects share it, so a folder that never answers holds only one. */
+const inTurn = createTurns();
+
 /**
  * Main checkouts of `remote` under the home folder, nearest first, `~`-relative: a breadth-first walk that skips
- * hidden folders and symlinks, stops descending at a repository, and gives up at the limits.
+ * hidden folders, symlinks and the folders macOS asks about, stops descending at a repository, and gives up at the limits,
+ * with what it found, also when a folder doesn't answer.
  */
 export async function suggestCheckouts(
   remote: string,
   rules: Pick<FolderRules, "home" | "forbidden">,
   limits: ScanLimits = SCAN_LIMITS,
+  { platform = process.platform, readDir = readFolder }: { platform?: NodeJS.Platform; readDir?: ReadDir } = {},
 ): Promise<string[]> {
   const found: string[] = [];
   const own = rules.forbidden.map((dir) => realOrNearest(dir));
@@ -299,17 +329,19 @@ export async function suggestCheckouts(
     for (const dir of queue) {
       if (found.length >= limits.results || seen >= limits.folders || Date.now() > deadline) return found;
       seen++;
-      let entries: Dirent[];
+      let entries: Dirent[] | typeof NO_ANSWER;
       try {
-        entries = await readdir(dir, { withFileTypes: true });
+        entries = await inTurn(() => readDir(dir), deadline);
       } catch {
         continue;
       }
+      if (entries === NO_ANSWER) return found;
       const git = entries.find((e) => e.name === ".git");
       if (git) {
         // A `.git` file is a linked worktree or a submodule: never a main checkout, and nothing to look in.
         if (git.isDirectory() && dir !== rules.home) {
-          const url = await originOf(join(dir, ".git"));
+          const url = await inTurn(() => originOf(join(dir, ".git")), deadline);
+          if (url === NO_ANSWER) return found;
           if (url && remoteIdentity(url) === remote) found.push(shortenHome(dir, rules.home));
         }
         if (dir !== rules.home) continue;
@@ -317,7 +349,7 @@ export async function suggestCheckouts(
       for (const entry of entries) {
         if (!entry.isDirectory() || entry.name.startsWith(".") || SKIPPED.has(entry.name)) continue;
         const child = join(dir, entry.name);
-        if (own.some((o) => within(child, o))) continue;
+        if (macAsksAbout(child, rules.home, platform) || own.some((o) => within(child, o))) continue;
         next.push(child);
       }
     }

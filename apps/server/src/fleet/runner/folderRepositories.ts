@@ -56,6 +56,8 @@ async function readEntry(folder: string): Promise<{ git: boolean; repository: st
   return { git: true, repository: originAddressOf(originIn(text)) };
 }
 
+const CLOSED = Promise.resolve({ git: false, repository: null });
+
 /** Whether a folder is in a repository, by its own `.git` or that of a folder above it. */
 export function insideRepository(folder: string): boolean {
   for (let at = folder; ; at = dirname(at)) {
@@ -64,17 +66,23 @@ export function insideRepository(folder: string): boolean {
   }
 }
 
-/** The folders of a listing, each with whether it is a git repository and what its `origin` names. */
+/**
+ * The folders of a listing, each with whether it is a git repository and what its `origin` names. One `leaveClosed`
+ * names isn't looked in: listing the home folder mustn't make macOS ask about the folders in it.
+ */
 export async function withRepositories(
   listing: Pick<FsBrowseResult, "path" | "entries">,
   signal?: AbortSignal,
+  leaveClosed: (path: string) => boolean = () => false,
 ): Promise<FsBrowseResult["entries"]> {
   const inside = insideRepository(listing.path);
   const read: FsBrowseResult["entries"] = [];
   for (let i = 0; i < listing.entries.length; i += AT_ONCE) {
     signal?.throwIfAborted();
     const some = listing.entries.slice(i, i + AT_ONCE);
-    const found = await Promise.all(some.map((entry) => readEntry(entry.fullPath)));
+    const found = await Promise.all(
+      some.map((entry) => (leaveClosed(entry.fullPath) ? CLOSED : readEntry(entry.fullPath))),
+    );
     read.push(...some.map((entry, n) => ({ ...entry, ...found[n]!, git: inside || found[n]!.git })));
   }
   return read;

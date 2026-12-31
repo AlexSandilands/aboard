@@ -26,6 +26,7 @@ import {
   type ProvidersStatus,
   type TaskLink,
   type TaskSummary,
+  t3NotAnswering,
 } from "@repo/contracts";
 import { z } from "zod";
 import { effectiveRunner, needsHeadless, readRunnerOptions, withNote } from "../../sail/runnerOptions.ts";
@@ -77,6 +78,7 @@ export function t3StateBlocker(status: MachineT3Status): string | null {
     case "not-connected":
       return "its T3 Code isn't connected";
     case "not-running":
+      if (t3NotAnswering(status)) return "T3 Code is running there but isn't answering";
       return status.detail ? `T3 Code isn't answering there (${status.detail})` : "T3 Code isn't running there";
     case "error":
       return `its T3 Code refused the connection${status.detail ? ` (${status.detail})` : ""}`;

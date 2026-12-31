@@ -118,7 +118,7 @@ export const SESSION_BRANCH_PREFIX = `${BRAND.id}/`;
 
 /** What `/fleet/status` says of a T3 Code, from its integration's status and what the stored token allows. */
 export function machineT3Status(status: T3IntegrationStatus, tokenSet: boolean, access: T3Access): MachineT3Status {
-  if (!status.detected) return { state: "not-running", detail: null };
+  if (!status.detected) return { state: "not-running", detail: status.error };
   if (!tokenSet) return { state: "not-connected", detail: null };
   if (status.liveStatus === "error") {
     // Only a refused token needs a new pairing link; T3 Code not answering (restarting, say) is said as it is.

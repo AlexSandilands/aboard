@@ -5,6 +5,7 @@ import {
   type ClassifiedLink,
   type IssueSnapshot,
   type PrSnapshot,
+  T3_NOT_ANSWERING,
   type T3IntegrationStatus,
   type T3ThreadSnapshot,
   type T3ThreadStatus,
@@ -65,8 +66,10 @@ export const ISSUE_STATE: Record<IssueSnapshot["state"], { label: string; tone: 
 };
 
 /** Why the "Add link" input isn't recognised: a T3 thread id needs a running T3 to know which environment it is in. */
-export function unrecognisedLinkHint(value: string, t3: Pick<T3IntegrationStatus, "detected">): string {
+export function unrecognisedLinkHint(value: string, t3: Pick<T3IntegrationStatus, "detected" | "error">): string {
   if (isT3ThreadId(value) && !t3.detected) {
+    if (t3.error === T3_NOT_ANSWERING)
+      return `${T3_NOT_ANSWERING}, so this thread ID can't be placed. Try again, or paste the t3code:// link.`;
     return "T3 Code isn't running, so this thread ID can't be placed. Start it, or paste the t3code:// link.";
   }
   return "Not recognised. Paste a full URL, a ticket key of a system set up in Settings, or a T3 thread ID.";

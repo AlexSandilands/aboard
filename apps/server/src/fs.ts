@@ -40,6 +40,19 @@ function isDirectory(dir: string, entry: Dirent): boolean {
   }
 }
 
+const listsDrives = (raw: string, platform: NodeJS.Platform): boolean =>
+  platform === "win32" && (raw === "/" || raw === "\\");
+
+/** The folder `browseDirectory` reads for `rawPath`; null for the list of drives. */
+export function browsedFolder(
+  rawPath: string | undefined,
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir(),
+): string | null {
+  const trimmed = (rawPath ?? "").trim();
+  return listsDrives(trimmed, platform) ? null : expandPath(trimmed, home);
+}
+
 /**
  * Lists the sub-directories of `rawPath` for the folder picker (the `fs.browse` operation, which a machine runs for
  * Cortex): hidden (dot) directories are skipped, `~` and a relative path start from `home`, and on Windows "/" lists
@@ -50,10 +63,8 @@ export function browseDirectory(
   platform: NodeJS.Platform = process.platform,
   home: string = homedir(),
 ): FsBrowseResult {
-  const trimmed = (rawPath ?? "").trim();
-  if (platform === "win32" && (trimmed === "/" || trimmed === "\\")) return listDrives();
-
-  const path = expandPath(trimmed, home);
+  const path = browsedFolder(rawPath, platform, home);
+  if (path === null) return listDrives();
   let stats;
   try {
     stats = statSync(path);

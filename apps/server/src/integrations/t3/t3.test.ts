@@ -14,7 +14,7 @@ import type {
   TaskLink,
   TaskSummary,
 } from "@repo/contracts";
-import { BRAND, CLOUD_MCP_NAME, normalizeWorkspaceKey, onBoardServer } from "@repo/contracts";
+import { BRAND, CLOUD_MCP_NAME, normalizeWorkspaceKey, onBoardServer, T3_NOT_ANSWERING } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventBus } from "../../bus.ts";
 import type { TakenBoardName } from "../agents/userMcp.ts";
@@ -209,6 +209,10 @@ describe("parseT3Icon", () => {
   });
 });
 
+/** A request given up by its own `AbortSignal.timeout`, as fetch rejects then. */
+const timesOut = (_url: string): Promise<never> =>
+  Promise.reject(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+
 describe("discoverT3", () => {
   it("reads server-runtime.json and the environment descriptor", async () => {
     const home = makeT3Home();
@@ -222,6 +226,7 @@ describe("discoverT3", () => {
       origin: ORIGIN,
       environmentId: ENV_ID,
       label: "MY-PC",
+      silent: false,
     });
     expect(urls).toEqual([`${ORIGIN}/.well-known/t3/environment`]);
   });
@@ -233,6 +238,15 @@ describe("discoverT3", () => {
     expect((await discoverT3(makeT3Home({ runtime: false }), fail)).detected).toBe(false);
     expect((await discoverT3(makeT3Home(), fail)).detected).toBe(false);
     expect((await discoverT3(makeT3Home(), async () => json({}, 404))).detected).toBe(false);
+    expect((await discoverT3(makeT3Home(), fail)).silent).toBe(false);
+    expect((await discoverT3(makeT3Home({ runtime: false }), timesOut)).silent).toBe(false);
+  });
+
+  it("tells a T3 Code that doesn't answer in time from one that isn't running", async () => {
+    expect(await discoverT3(makeT3Home(), timesOut)).toMatchObject({ detected: false, silent: true });
+    // The headers came, but not the rest.
+    const halfway: FetchFn = async () => Object.defineProperty(json({}), "json", { value: timesOut });
+    expect(await discoverT3(makeT3Home(), halfway)).toMatchObject({ detected: false, silent: true });
   });
 });
 
@@ -623,6 +637,22 @@ describe("T3 connect", () => {
       fetch: t3Fetch(),
     });
     await expect(t3.connect(LINK)).rejects.toThrow("T3 Code is not running");
+  });
+
+  it("says a T3 Code that doesn't answer is running, when connecting, in its status and for its shell", async () => {
+    const { services } = fakeServices({ token: "tok" });
+    const make = (fetch: FetchFn) =>
+      createT3Integration({ t3Home: makeT3Home(), bus: new EventBus(), services: () => services, fetch });
+    const silent = make(timesOut);
+    await expect(silent.connect(LINK)).rejects.toThrow(T3_NOT_ANSWERING);
+    expect(silent.status()).toMatchObject({ detected: false, liveStatus: "off", error: T3_NOT_ANSWERING });
+    expect(silent.status()).not.toHaveProperty("silent");
+    const error = await silent.modelCatalog().catch((e: unknown) => e);
+    expect(error).toMatchObject({ message: T3_NOT_ANSWERING });
+    expect(isT3Unavailable(error)).toBe(true);
+    const working = t3Fetch();
+    const shellSilent = make((url, init) => (url.includes("/shell") ? timesOut(url) : working(url, init)));
+    expect(await shellSilent.test()).toMatchObject({ detected: true, liveStatus: "error", error: T3_NOT_ANSWERING });
   });
 
   it("connects a read-only link but warns that starting threads needs Operate tasks", async () => {

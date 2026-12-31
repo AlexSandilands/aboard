@@ -16,6 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { RunGit } from "../../integrations/backup/backup.ts";
 import { testEnv } from "../../test/gitEnv.ts";
 import { cloneProgress, cloneProjectOperation, type OperationContext } from "./operations.ts";
+import { readFolder } from "./folderReads.ts";
 import {
   checkCheckout,
   checkCloneTarget,
@@ -24,6 +25,7 @@ import {
   expandHome,
   isFullPath,
   projectFolderRefusal,
+  SCAN_LIMITS,
   shortenHome,
   suggestCheckouts,
   type FolderRules,
@@ -242,15 +244,42 @@ describe("checking a folder for a project's checkout", () => {
   });
 });
 
+describe("a chosen folder that doesn't open", () => {
+  const stuck = (platform: NodeJS.Platform): FolderRules => ({
+    ...rules,
+    platform,
+    opens: (folder) => Promise.resolve(folder !== join(home, "Projects")),
+    runGit: () => Promise.reject(new Error("git was asked")),
+  });
+
+  it("is refused with what to do, before anything else reads it", async () => {
+    const asked =
+      "didn't open. macOS may be asking for permission on that Mac's screen: answer it there, then try again";
+    expect(await checkCheckout("~/Projects", REMOTE, stuck("darwin"))).toEqual({
+      check: { ok: false, path: null, branch: null, error: `~/Projects ${asked}` },
+      folder: null,
+    });
+    // A clone's new folder is made in it.
+    expect((await checkCloneTarget("~/Projects/new/app", stuck("darwin"))).error).toBe(`~/Projects ${asked}`);
+    expect((await checkCheckout("~/Projects", REMOTE, stuck("linux"))).check.error).toBe(
+      "~/Projects didn't open in time; check the drive it is on, then try again",
+    );
+  });
+});
+
 describe("where a clone may go", () => {
-  it("takes a new or empty folder, and refuses one with files, a file, or the runner's own", () => {
+  it("takes a new or empty folder, and refuses one with files, a file, or the runner's own", async () => {
     mkdirSync(join(home, "empty"));
-    expect(checkCloneTarget("~/new/app", rules)).toEqual({ error: null, folder: join(home, "new", "app") });
-    expect(checkCloneTarget("~/empty", rules).error).toBeNull();
-    expect(checkCloneTarget("~/Projects/app", rules).error).toBe("~/Projects/app isn't empty; choose a new folder");
-    expect(checkCloneTarget("~/Projects/app/README.md", rules).error).toBe("~/Projects/app/README.md is a file");
-    expect(checkCloneTarget("~/.runner/repos/x", rules).error).toMatch(/runner's own/);
-    expect(checkCloneTarget("relative", rules).error).toMatch(/full path/);
+    expect(await checkCloneTarget("~/new/app", rules)).toEqual({ error: null, folder: join(home, "new", "app") });
+    expect((await checkCloneTarget("~/empty", rules)).error).toBeNull();
+    expect((await checkCloneTarget("~/Projects/app", rules)).error).toBe(
+      "~/Projects/app isn't empty; choose a new folder",
+    );
+    expect((await checkCloneTarget("~/Projects/app/README.md", rules)).error).toBe(
+      "~/Projects/app/README.md is a file",
+    );
+    expect((await checkCloneTarget("~/.runner/repos/x", rules)).error).toMatch(/runner's own/);
+    expect((await checkCloneTarget("relative", rules)).error).toMatch(/full path/);
   });
 });
 
@@ -267,6 +296,87 @@ describe("suggesting folders", () => {
     // ~/Projects/app is two folders down; a walk of one level finds nothing.
     expect(await suggestCheckouts(REMOTE, rules, { depth: 1, folders: 4_000, ms: 2_000, results: 8 })).toEqual([]);
     expect(await suggestCheckouts(REMOTE, rules, { depth: 4, folders: 2, ms: 2_000, results: 8 })).toEqual([]);
+  });
+});
+
+describe("suggesting folders beside one that doesn't answer", () => {
+  let stuckHome: string;
+  let release: () => void;
+  let waiting: number;
+  beforeAll(() => {
+    stuckHome = realpathSync.native(mkdtempSync(join(tmpdir(), "stuck-")));
+    repo(join(stuckHome, "app"), "https://github.com/acme/app.git");
+    // Read after `app` and before `z/app`, being a level up from it.
+    mkdirSync(join(stuckHome, "drive"));
+    repo(join(stuckHome, "z", "app"), "https://github.com/acme/app.git");
+  });
+  afterAll(() => rmSync(stuckHome, { recursive: true, force: true }));
+
+  const search = (ms: number) =>
+    suggestCheckouts(
+      REMOTE,
+      { home: stuckHome, forbidden: [] },
+      { ...SCAN_LIMITS, ms },
+      {
+        readDir: async (dir) => {
+          // By name, whatever order the disk lists them in.
+          if (dir !== join(stuckHome, "drive"))
+            return (await readFolder(dir)).sort((a, b) => a.name.localeCompare(b.name));
+          waiting++;
+          return new Promise((done) => (release = () => done([])));
+        },
+      },
+    );
+
+  it("answers at the limit with what it found, and only one search waits for that folder", async () => {
+    waiting = 0;
+    const started = Date.now();
+    const answers = await Promise.all([search(200), search(200), search(200), search(200)]);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(answers[0]).toEqual(["~/app"]);
+    await search(50);
+    expect(waiting).toBe(1);
+    // Once it answers, the next search reads on.
+    release();
+    const later = search(2_000);
+    await expect.poll(() => waiting).toBe(2);
+    release();
+    expect((await later).sort()).toEqual(["~/app", "~/z/app"]);
+  });
+});
+
+describe("suggesting folders on a Mac", () => {
+  const PERSONAL = ["Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures", "Public"];
+  let mac: string;
+  beforeAll(() => {
+    mac = realpathSync.native(mkdtempSync(join(tmpdir(), "mac-")));
+    for (const name of PERSONAL) repo(join(mac, name, "app"), "https://github.com/acme/app.git");
+    repo(join(mac, "Projects", "Music"), "https://github.com/acme/app.git");
+  });
+  afterAll(() => rmSync(mac, { recursive: true, force: true }));
+
+  /** The folders a search on `platform` opened, and what it found. */
+  const search = async (platform: NodeJS.Platform) => {
+    const opened: string[] = [];
+    const found = await suggestCheckouts(REMOTE, { home: mac, forbidden: [] }, SCAN_LIMITS, {
+      platform,
+      readDir: (dir) => {
+        opened.push(shortenHome(dir, mac));
+        return readFolder(dir);
+      },
+    });
+    return { opened, found: found.sort() };
+  };
+
+  it("never opens the home folder's own folders macOS asks about, and still searches others of the same name", async () => {
+    const { opened, found } = await search("darwin");
+    expect(opened.sort()).toEqual(["~", "~/Projects", "~/Projects/Music"]);
+    expect(found).toEqual(["~/Projects/Music"]);
+  });
+
+  it.each(["linux", "win32"] as const)("searches them on %s, where nothing asks", async (platform) => {
+    const { found } = await search(platform);
+    expect(found).toEqual(expect.arrayContaining(["~/Desktop/app", "~/Documents/app", "~/Projects/Music"]));
   });
 });
 

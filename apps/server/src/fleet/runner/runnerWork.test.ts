@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { SailRun, MachineT3Status, ProvidersStatus, TaskLink } from "@repo/contracts";
+import {
+  type SailRun,
+  type MachineT3Status,
+  type ProvidersStatus,
+  T3_NOT_ANSWERING,
+  type TaskLink,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import type { RunnerRequest, RunnerResult, RunPatch } from "../../sail/types.ts";
 import { createTestHarness } from "../../test/harness.ts";
@@ -222,6 +228,9 @@ describe("t3StateBlocker", () => {
     );
     expect(t3StateBlocker({ state: "not-connected", detail: null })).toBe("its T3 Code isn't connected");
     expect(t3StateBlocker({ state: "not-running", detail: null })).toBe("T3 Code isn't running there");
+    expect(t3StateBlocker({ state: "not-running", detail: T3_NOT_ANSWERING })).toBe(
+      "T3 Code is running there but isn't answering",
+    );
     expect(t3StateBlocker({ state: "not-running", detail: "fetch failed" })).toBe(
       "T3 Code isn't answering there (fetch failed)",
     );

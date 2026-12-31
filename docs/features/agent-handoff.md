@@ -259,8 +259,8 @@ doesn't, the dialog says so and offers to copy the prompt instead.
 **Right after a restart.** The board looks for T3 when it starts and then every minute, and the first look can
 catch T3 mid-start. So anything that acts on T3 (launch options, a launch, the model catalog, posting into a
 thread) that finds it not detected looks again first (`ensureDetected` in `integrations/t3/t3.ts`), and a launch whose
-shell request gets no answer looks again once in case T3 moved. Only then does it fail, with "T3 Code is not running"
-or the shell's error, tagged `details.t3 = "unreachable"` (`isT3Unavailable`) so a caller can tell a T3 that isn't
+shell request gets no answer looks again once in case T3 moved. Only then does it fail, with "T3 Code is not running",
+"T3 Code is running but isn't answering" when the look timed out, or the shell's error, tagged `details.t3 = "unreachable"` (`isT3Unavailable`) so a caller can tell a T3 that isn't
 there yet from one that refused. Sail waits on those ([Runners](sail.md#runners)). Settings → Providers does the same: **Re-check** runs a full T3 check, and the open page follows the minute timer by patching
 the cached detection on `integrations.changed` ([Providers and detection](agent-sessions.md#providers-and-detection)).
 
