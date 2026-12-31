@@ -159,13 +159,13 @@ which serve always sets there; only on that socket is serve's login header belie
 - **Kinds of credential:** a `browser`'s is the signed-in owner's cookie. A `client`, an agent's, opens the API, `/mcp`
   and `/events`, but not what only the owner's browser writes. A `connector`, a connected app's key among them, opens
   `/mcp` alone. A `runner`'s opens the machine paths alone: `/fleet/*`, with `GET /fleet/connect` where a machine opens
-  its connection, and `/api/session`, which says whose credential it is
+  its connection, `/api/session`, which says whose credential it is, and [the files](features/cli.md#files) its agents' commands send and get
   ([ADR 0027](decisions/0027-runners-connect-outward.md), [Fleet](features/fleet.md#a-machine-that-connects-by-itself)).
   A `cli`'s, the key of a computer's command line, opens the commands and `/api/session` alone
   ([ADR 0061](decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md), [the command line](features/cli.md#signing-in)).
   A machine without one swaps a short code for it at `/fleet/join`
   ([ADR 0031](decisions/0031-a-machine-joins-with-a-short-code.md), [Fleet](features/fleet.md#joining-with-a-code)).
-- **Commands** (`POST /api/commands`) are open to every credential but a machine's and a connected app's. What each caller may run is decided there,
+- **Commands** (`POST /api/commands`) are open to every credential but a machine's and a connected app's; a machine's opens [their files](features/cli.md#files) alone. What each caller may run is decided there,
   per command, and some wait for the owner's yes on the board ([rights](features/cli.md#rights)).
 - **Which of the owner's devices manage Cortex:** the machines, devices, boards, backups and Sail's automations take a
   browser with that permission, asked at each request (`http/managePaths.ts`,

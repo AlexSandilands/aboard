@@ -241,7 +241,7 @@ Each credential belongs to one device and is revoked by itself. The server keeps
 | `browser`   | A browser the owner signed in with                                                     | The cookie                                                | The board, and the server's own settings and devices where it [can manage Cortex](#who-can-manage-cortex)                                                                                                                                       |
 | `client`    | An app or an agent                                                                     | `Authorization: Bearer`                                   | The board: REST, `/events` and `/mcp`, but not [what a start is made of](#what-only-the-owner-changes)                                                                   |
 | `connector` | The assistant the owner talks to, an app [connected by signing in](#connecting-an-app) | `Authorization: Bearer`: an access key that renews itself | `/mcp` alone, with [its own tools](#what-the-app-is-offered): `approve_task`, which passes on the owner's spoken yes ([Approval](#approval)), and `stop_task` among them |
-| `runner`    | A machine                                                                              | `Authorization: Bearer`                                   | `GET /fleet/connect`, where [the machine connects](#machines), and nothing else of the board                                                                             |
+| `runner`    | A machine                                                                              | `Authorization: Bearer`                                   | `GET /fleet/connect`, where [the machine connects](#machines), the [files](cli.md#files) of its agents' commands, and nothing else of the board                                                                             |
 | `cli`       | The command line on one of the owner's computers                                       | `Authorization: Bearer`                                   | [The commands](cli.md#signing-in) and whose key it is, and nothing else. It counts as the owner there, and never can manage Cortex. It ends 90 days after its last use |
 
 | Route                               | What it does                                                                                                                      |
@@ -493,7 +493,7 @@ computer's user can.
    [a machine trades a code for one](#machines). Everything else does, a path that doesn't exist included. A page goes to
    sign in; a program gets a 401, which on `/mcp` names the resource's metadata.
 6. A `connector` opens `/mcp` and nothing else, however it was made; a connected app's key, only at the address it was
-   issued for. A `runner` opens `/fleet/*` and `/api/session` only, and a `cli` the commands and `/api/session`.
+   issued for. A `runner` opens `/fleet/*`, `/api/session` and the [files of commands](cli.md#files) only, and a `cli` the commands and `/api/session`.
 
 A 401 means there is no valid credential, a 403 that this one, or this caller, may not.
 

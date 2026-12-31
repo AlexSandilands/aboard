@@ -439,8 +439,8 @@ hovering a card draws green lines to the tasks it unblocks and red lines to its 
 
 ## When no tool does it
 
-The MCP tools leave out most of what is about the board's server rather than its tasks: backups, the boards themselves,
-pausing Sail, the server's version, update and log, and every setting. They also leave out what is seldom needed: custom automations, suggested
+The MCP tools leave out most of what is about the board's server rather than its tasks: backups, the boards themselves (moving a project or
+tasks to another one too), machines, devices and keys, pausing Sail, the server's version, update and log, and every setting. They also leave out what is seldom needed: custom automations, suggested
 changes, and how a task's Claude Code session went (\`${BRAND.id} sessions show 42\`). The command line, \`${BRAND.id}\`, has all of it
 where it is installed (\`command -v ${BRAND.id}\`). Run it in your shell:
 

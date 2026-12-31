@@ -59,6 +59,11 @@ once a second one has joined. A single board doesn't move between servers any mo
    only there. A board archived before the move, which the move didn't archive, doesn't count. Once the server moved
    again from the copy, only the later move deletes it (`deleteOld` in `serverMoves/hosting.ts`).
 
+### From a terminal
+
+`cortex move preview`, `start`, `finish` and `rollback` ([the command line](cli.md#machines-devices-and-the-server)) go through the same `sender`. Trying again, cancelling, the
+passkey link and a move that needs a sign-in secret are on the board only.
+
 ### Refusals
 
 For every board at once (`moveRefusals` in `serverMoves/checks.ts`): anything running (agent sessions, Sail runs,

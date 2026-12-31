@@ -294,6 +294,8 @@ every board, deleted ones too:
 | `POST …/connect` (`publicKey`, `evenIf`) | Checks again, uses that key from now on and runs the first backup                                                                  |
 | `DELETE …/repository`      | Stops backing up, and forgets the keys and the clone, but for backups GitHub doesn't have. The repository keeps its own                          |
 
+From a terminal it is `backup key`, then `backup connect` ([the command line](cli.md#machines-devices-and-the-server)), with the words of the window (`backupWords.ts` in contracts).
+
 - **The check** is a `git push --dry-run` to a branch that doesn't exist (`githubKeys.ts`). GitHub refuses a read-only key
   before it looks at what is pushed, so nothing is written. GitHub doesn't tell a missing key from a wrong address, and the
   window says so.

@@ -212,6 +212,8 @@ Board task: #410. Owner only:
   touch another's. Where the browser can't store it, the window says to copy what is needed first, and has no **Open**,
   which loads another page.
 
+From a terminal it is `boards export` and `boards import` ([files of commands](cli.md#files)), which put the file in the same place and read it with the same code.
+
 The file is one header line of JSON (`BoardFileHeader`: format `boards`, version, id, where it came from, the computer
 and its runners, the machines and worktrees, and each board's name, pieces, counts and whether Sail is on for it; files
 from before the last two were written have neither, so show their size and count as on), then each board's dump, its

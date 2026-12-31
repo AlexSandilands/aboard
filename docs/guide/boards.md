@@ -135,6 +135,7 @@ A single board doesn't move between servers. Instead:
   before anything is uploaded. If Sail is on, on either side, it pauses there on every board until you resume it. The board
   here keeps running: archive or delete it once you use the copy. Each project's folder is chosen again there. Anyone with
   the file can read the board's tasks.
+- In a terminal, `aboard boards export` and `aboard boards import` do the same ([the command line](command-line.md#save-a-board-to-a-file)).
 - To copy every board in one file, use **Download everything** in **Settings → Backups**.
 - To move everything, every board with your devices and machines, [move the server](hosting.md#moving-your-server).
 

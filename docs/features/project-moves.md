@@ -81,6 +81,11 @@ What differs from a project's move:
 | Texts           | "#12 moved to the board …", without "with its project" (`alone`)                                                           |
 | Logbook         | `project_moved` with `alone` on the task, and `link_dropped` on both sides of each link, the epic's too                    |
 
+### From a terminal
+
+`boards move preview` and `boards move` ([the command line](cli.md#machines-devices-and-the-server)) do both, with the previews' own words
+(`moves/moveWords.ts` in contracts). `--into` stands for the dialogs' choice of a project there.
+
 ### What moves, and what stays
 
 The table in the ADR lists it, except that [ADR 0050](../decisions/0050-the-boards-of-a-server-share-one-set-of-settings.md)
