@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   COMMAND_FILES_PATH,
   commandAnswerPath,
@@ -8,20 +5,18 @@ import {
   commandFilePath,
   commandRunPath,
   COMMANDS_PATH,
-  DEVICES_PATH,
-  type AddDeviceResult,
   type BoardUpload,
   type CommandReply,
   type CommandRight,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../config.ts";
-import { startServer, type RunningServer } from "../server.ts";
+import type { RunningServer } from "../server.ts";
 import { CAPABILITIES } from "../http/routes/fleetApi.ts";
 import { installLogStamp } from "../logging.ts";
-import { withoutProcesses } from "../test/harness.ts";
+import { cleanups, cli, connected, endMachines, pair, start } from "../test/joinedMachine.ts";
 import { ownFetch } from "../test/ownFetch.ts";
-import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
+import { LOCAL_SIGN_IN } from "../test/serverConfig.ts";
 import { createConnectionFile } from "./runner/connectionFile.ts";
 
 // An agent's command line on a joined machine (ADR 0061): its runner passes the command on, and Cortex runs it.
@@ -29,63 +24,7 @@ import { createConnectionFile } from "./runner/connectionFile.ts";
 type Args = Record<string, unknown>;
 const skill = (name: string, says: string) => `---\nname: ${name}\ndescription: Looks\n---\n\n${says}\n`;
 
-const cleanups: Array<() => Promise<void> | void> = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup();
-});
-
-async function start(config: Partial<Config>): Promise<RunningServer> {
-  const homeDir = config.homeDir ?? mkdtempSync(join(tmpdir(), "commands-"));
-  const server = await startServer(
-    serverConfig({ ...config, homeDir }),
-    withoutProcesses({
-      log: { warn: () => {}, info: () => {} },
-      runnerHost: { outward: { fileCheckMs: 50, retryDelay: () => 100 } },
-    }),
-  );
-  cleanups.push(async () => {
-    await server.close();
-    rmSync(homeDir, { recursive: true, force: true });
-  });
-  return server;
-}
-
-/** Sends as a command line does, to the runner here: no key, and nothing of a browser's. */
-async function cli(runner: RunningServer, path: string, json?: unknown, headers: Record<string, string> = {}) {
-  const res = await ownFetch(`${runner.url}${path}`, {
-    ...(json === undefined ? {} : { method: "POST", body: JSON.stringify(json) }),
-    headers: { ...(json === undefined ? {} : { "content-type": "application/json" }), ...headers },
-  });
-  return {
-    status: res.status,
-    body: (await res.json()) as CommandReply & { error?: { code: string; message: string } },
-  };
-}
-
-async function pair() {
-  const cortex = await start({ signIn: LOCAL_SIGN_IN });
-  const runner = await start({ role: "runner" });
-  const own = (path: string, json: unknown) =>
-    ownFetch(`${cortex.url}${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: cortex.url },
-      body: JSON.stringify(json),
-    });
-  const added = (await (await own(DEVICES_PATH, { kind: "runner", name: "engine" })).json()) as AddDeviceResult;
-  const link = () =>
-    createConnectionFile((runner.ctx.config as Config).homeDir).write({
-      url: cortex.url,
-      token: added.token,
-      board: { instanceId: cortex.ctx.instanceId, name: "board" },
-    });
-  return { cortex, runner, own, link };
-}
-
-const connected = (runner: RunningServer) =>
-  vi.waitFor(async () => expect((await cli(runner, COMMANDS_PATH, { command: "status" })).status).toBe(200), {
-    timeout: 10_000,
-    interval: 25,
-  });
+afterEach(endMachines);
 
 describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () => {
   it("runs on Cortex under an agent's rights, and what waits runs once the owner says yes", async () => {
