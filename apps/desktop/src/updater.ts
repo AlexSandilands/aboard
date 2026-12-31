@@ -11,6 +11,7 @@ import {
   describeUpdateError,
   feedVersion,
   latestFeedUrl,
+  noticeFeedFile,
   reduceUpdate,
   releaseDownloadUrl,
   type UpdateEvent,
@@ -35,6 +36,8 @@ export interface UpdaterOptions {
    * included. Null for a test build's own feed, which Insiders then leaves alone.
    */
   feedRepo?: GitHubRepository | null;
+  /** Whose feed a notice-only install reads; this computer's unless a test says otherwise. */
+  platform?: NodeJS.Platform;
   /** GitHub's list of the repo's releases (`fetchGitHubReleases`), for Insiders to pick the newest from. */
   listReleases?: (repo: GitHubRepository) => Promise<unknown>;
   /** Electron's `net.fetch`, so the notice-only check goes through the system proxy like the rest of the app. */
@@ -246,17 +249,17 @@ export class Updater {
   }
 
   /**
-   * A notice-only install reads the latest release's Linux feed (with Insiders on, the newest release's, pre-releases
+   * A notice-only install reads the latest release's feed for its platform (with Insiders on, the newest release's, pre-releases
    * included) and compares versions; it downloads nothing else.
    */
   private async checkFeed(): Promise<void> {
     this.apply({ type: "checking" });
     try {
-      const repo = this.options.feedRepo;
+      const { feedRepo: repo, platform = process.platform } = this.options;
       const feed =
         this.current.insiders && repo
-          ? `${releaseDownloadUrl(repo, await this.newestRelease(repo))}/latest-linux.yml`
-          : (this.options.noticeFeed ?? latestFeedUrl(this.options.repo!));
+          ? `${releaseDownloadUrl(repo, await this.newestRelease(repo))}/${noticeFeedFile(platform)}`
+          : (this.options.noticeFeed ?? latestFeedUrl(this.options.repo!, platform));
       const response = await this.options.fetch(feed, {
         signal: AbortSignal.timeout(FEED_TIMEOUT_MS),
       });

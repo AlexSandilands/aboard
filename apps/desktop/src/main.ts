@@ -363,7 +363,7 @@ const updater = new Updater({
     insidersChoice(via, installedPackageType, prefs.insiders),
   ),
   repo: BRAND_REPOSITORY,
-  noticeFeed: updates.mode === "notice-only" ? noticeFeedUrl(appUpdateConfig()) : null,
+  noticeFeed: updates.mode === "notice-only" ? noticeFeedUrl(appUpdateConfig(), process.platform) : null,
   feedRepo: appUpdateRepo(appUpdateConfig(), BRAND_REPOSITORY),
   // The newest few are enough to find the newest release.
   listReleases: (repo) => fetchGitHubReleases(repo, netFetch, 30),

@@ -31,7 +31,8 @@ describe("updateMode", () => {
     expect(updateMode({ ...env, platform: "linux", appImage: "/home/me/Aboard.AppImage" }).mode).toBe("self-update");
   });
 
-  it("only gives notice on other Linux installs", () => {
+  it("only gives notice on other Linux installs and on a Mac", () => {
+    expect(updateMode({ ...env, platform: "darwin" })).toEqual({ mode: "notice-only", reason: null });
     expect(updateMode({ ...env, platform: "linux" }).mode).toBe("notice-only");
     expect(updateMode({ ...env, platform: "linux", appImage: "" }).mode).toBe("notice-only");
   });
@@ -41,7 +42,7 @@ describe("updateMode", () => {
     expect(updateMode({ ...env, packaged: false, sandbox: true })).toEqual({ mode: "disabled", reason: "the sandbox" });
     expect(updateMode({ ...env, version: "0.0.0" })).toEqual({ mode: "disabled", reason: "builds from source" });
     expect(updateMode({ ...env, version: "1.5.0-rc.1" }).mode).toBe("self-update");
-    expect(updateMode({ ...env, platform: "darwin" })).toEqual({ mode: "disabled", reason: "this platform" });
+    expect(updateMode({ ...env, platform: "freebsd" })).toEqual({ mode: "disabled", reason: "this platform" });
   });
 });
 
@@ -191,7 +192,9 @@ describe("feed and release URLs", () => {
   });
 
   it("points at the feed and a release's files", () => {
-    expect(latestFeedUrl(repo)).toBe("https://github.com/acme/board/releases/latest/download/latest-linux.yml");
+    const latest = "https://github.com/acme/board/releases/latest/download";
+    expect(latestFeedUrl(repo, "linux")).toBe(`${latest}/latest-linux.yml`);
+    expect(latestFeedUrl(repo, "darwin")).toBe(`${latest}/latest-mac.yml`);
     expect(releaseDownloadUrl(repo, "1.5.0-rc.1")).toBe("https://github.com/acme/board/releases/download/v1.5.0-rc.1");
   });
 });
@@ -230,19 +233,20 @@ describe("updateMenuItem and updateNotification", () => {
 
 describe("noticeFeedUrl", () => {
   it("follows app-update.yml's provider", () => {
-    expect(noticeFeedUrl("owner: acme\nrepo: board\nprovider: github\nreleaseType: release\n")).toBe(
-      "https://github.com/acme/board/releases/latest/download/latest-linux.yml",
-    );
-    expect(noticeFeedUrl("provider: generic\nurl: http://127.0.0.1:47123/\n")).toBe(
-      "http://127.0.0.1:47123/latest-linux.yml",
-    );
+    const github = "owner: acme\nrepo: board\nprovider: github\nreleaseType: release\n";
+    const latest = "https://github.com/acme/board/releases/latest/download";
+    expect(noticeFeedUrl(github, "linux")).toBe(`${latest}/latest-linux.yml`);
+    expect(noticeFeedUrl(github, "darwin")).toBe(`${latest}/latest-mac.yml`);
+    const local = "provider: generic\nurl: http://127.0.0.1:47123/\n";
+    expect(noticeFeedUrl(local, "linux")).toBe("http://127.0.0.1:47123/latest-linux.yml");
+    expect(noticeFeedUrl(local, "darwin")).toBe("http://127.0.0.1:47123/latest-mac.yml");
   });
 
   it("is null without a usable file", () => {
-    expect(noticeFeedUrl(null)).toBeNull();
-    expect(noticeFeedUrl("provider: github\n")).toBeNull();
-    expect(noticeFeedUrl("provider: generic\nurl: file:///etc\n")).toBeNull();
-    expect(noticeFeedUrl("provider: s3\nbucket: x\n")).toBeNull();
+    expect(noticeFeedUrl(null, "linux")).toBeNull();
+    expect(noticeFeedUrl("provider: github\n", "linux")).toBeNull();
+    expect(noticeFeedUrl("provider: generic\nurl: file:///etc\n", "linux")).toBeNull();
+    expect(noticeFeedUrl("provider: s3\nbucket: x\n", "linux")).toBeNull();
   });
 });
 

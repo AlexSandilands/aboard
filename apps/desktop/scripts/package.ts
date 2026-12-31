@@ -1,7 +1,7 @@
 /**
  * Packages the desktop app with electron-builder into `release/`, for the platform it runs on: the NSIS installer on
- * Windows; AppImage, .deb, .rpm and a tarball on Linux (the Arch packages repackage the tarball). Config lives here
- * rather than in a static file so the product name and id come from BRAND. Expects the web build, server bundle and
+ * Windows; AppImage, .deb, .rpm and a tarball on Linux (the Arch packages repackage the tarball); a .dmg and a .zip for
+ * Apple silicon on a Mac. Config lives here rather than in a static file so the product name and id come from BRAND. Expects the web build, server bundle and
  * main bundle to exist: run via `pnpm desktop:package`.
  */
 import { existsSync } from "node:fs";
@@ -19,9 +19,10 @@ if (missing.length > 0) throw new Error(`Missing build output: ${missing.join(",
  * What each host builds, unless the command line names targets (`pnpm desktop:package tar.gz`). The .rpm needs
  * rpmbuild installed: the `rpm` package on Debian and Ubuntu.
  */
-const TARGETS: Partial<Record<NodeJS.Platform, { platform: Platform; targets: string[] }>> = {
-  win32: { platform: Platform.WINDOWS, targets: ["nsis"] },
-  linux: { platform: Platform.LINUX, targets: ["AppImage", "deb", "rpm", "tar.gz"] },
+const TARGETS: Partial<Record<NodeJS.Platform, { platform: Platform; arch: Arch; targets: string[] }>> = {
+  win32: { platform: Platform.WINDOWS, arch: Arch.x64, targets: ["nsis"] },
+  linux: { platform: Platform.LINUX, arch: Arch.x64, targets: ["AppImage", "deb", "rpm", "tar.gz"] },
+  darwin: { platform: Platform.MAC, arch: Arch.arm64, targets: ["dmg", "zip"] },
 };
 const host = TARGETS[process.platform];
 if (!host) throw new Error(`No package targets for ${process.platform}.`);
@@ -34,9 +35,25 @@ if (!BRAND_REPOSITORY)
  */
 const testFeed = process.env[brandEnv("UPDATE_FEED_URL")];
 
+/**
+ * The Mac app is signed with the certificate in `CSC_LINK` and notarized with the `APPLE_*` variables, as electron-builder
+ * reads them itself. Without a certificate it is signed ad hoc, for no one in particular: Apple silicon runs nothing
+ * unsigned. An unset release secret arrives as an empty variable, which electron-builder would take for a certificate.
+ */
+for (const name of ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_ID", "APPLE_APP_SPECIFIC_PASSWORD", "APPLE_TEAM_ID"]) {
+  if (process.env[name]?.trim() === "") delete process.env[name];
+}
+const macSigning = process.env.CSC_LINK ? {} : { identity: "-", hardenedRuntime: false, notarize: false };
+
+/** Every install carries the license and the third-party notices. */
+const licenses = [
+  { from: "../../LICENSE", to: "LICENSE" },
+  { from: "../../NOTICE", to: "NOTICE" },
+];
+
 await build({
   projectDir: root,
-  targets: host.platform.createTarget(requested.length > 0 ? requested : host.targets, Arch.x64),
+  targets: host.platform.createTarget(requested.length > 0 ? requested : host.targets, host.arch),
   publish: "never",
   config: {
     // Where the packaged app looks for updates: electron-builder writes `app-update.yml` into resources and the
@@ -62,16 +79,26 @@ await build({
     directories: { output: "release" },
     // Main is fully bundled and the server runs from resources, so the asar needs no node_modules.
     files: ["dist/**", "package.json", "!node_modules/**"],
-    // Beside the executable, so every install carries the license and the third-party notices.
-    extraFiles: [
-      { from: "../../LICENSE", to: "LICENSE" },
-      { from: "../../NOTICE", to: "NOTICE" },
-    ],
+    // Beside the executable, except on a Mac, where a signed app may have no files of its own there.
+    extraFiles: process.platform === "darwin" ? [] : licenses,
     extraResources: [
       { from: "../server/dist", to: "server" },
       { from: "../web/dist", to: "web" },
+      ...(process.platform === "darwin" ? licenses : []),
     ],
     win: { icon: "dist/icons/icon.png" },
+    mac: {
+      icon: "dist/icons/icon-mac.png",
+      category: "public.app-category.developer-tools",
+      // Names the .app too, which is what Finder and the Dock show.
+      executableName: BRAND.name,
+      artifactName: `${BRAND.name}-\${version}-mac-\${arch}.\${ext}`,
+      entitlements: "assets/entitlements.mac.plist",
+      entitlementsInherit: "assets/entitlements.mac.plist",
+      // What macOS shows as it asks the user whether the app may open a session in Terminal; without it, it refuses.
+      extendInfo: { NSAppleEventsUsageDescription: "Agents' sessions open in Terminal." },
+      ...macSigning,
+    },
     linux: {
       icon: "dist/icons/icon.png",
       category: "Development",

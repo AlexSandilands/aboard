@@ -60,6 +60,8 @@ const MENU_THEMES = { light: "#27272a", dark: "#e4e4e7" };
 const MENU_ICON_SIZE = 16;
 /** Window/taskbar, and the installer (electron-builder converts it to .ico). */
 const APP_ICON_SIZE = 256;
+/** The Mac app's, which electron-builder converts to .icns. */
+const MAC_ICON_SIZE = 1024;
 
 rmSync(`${root}dist`, { recursive: true, force: true });
 await build({
@@ -93,8 +95,13 @@ const rasterise = (source: string, size: number) =>
 const unreadDot = (ring: string) =>
   `<circle cx="23.5" cy="8.5" r="5.5" fill="#ef4444" stroke="${ring}" stroke-width="2"/></svg>`;
 
+/** The icon as macOS draws its own: 824 of 1024 px wide, with the room around it that the Dock counts on. */
+const macIcon = (source: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">${source.replace("<svg ", '<svg x="100" y="100" width="824" height="824" ')}</svg>`;
+
 mkdirSync(`${root}dist/icons`);
 writeFileSync(`${root}dist/icons/icon.png`, rasterise(svg, APP_ICON_SIZE));
+writeFileSync(`${root}dist/icons/icon-mac.png`, rasterise(macIcon(svg), MAC_ICON_SIZE));
 for (const { prefix, glyph, ring } of TRAY_STYLES) {
   // The colour icon's viewBox is 0 0 32 32, so its dot sits further out than the mono icons' (viewBox 2 2 28 28).
   const base = glyph ? mono.replaceAll("currentColor", glyph) : svg;
