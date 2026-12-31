@@ -1,9 +1,11 @@
+import { createHash } from "node:crypto";
 import {
   ANY_MACHINE,
   checkCommand,
   machineListOf,
   machineListText,
   ModelChoice,
+  runnableChecks,
   type CommandArgs,
   type Project,
   type ProjectCheck,
@@ -57,13 +59,22 @@ function shown({ services }: CommandOn, key: Key, value: unknown): string {
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 type SetAsked = CommandArgs<"projects set"> & { patch: Values; was: Values };
+type DeleteAsked = CommandArgs<"projects delete"> & { was: { title: string; tasks: string } };
+
+const change = (on: CommandOn, key: Key, before: unknown, after: unknown) => ({
+  label: NAMES[key],
+  before: shown(on, key, before),
+  after: shown(on, key, after),
+});
 
 const changesOf = (on: CommandOn, { patch, was }: SetAsked) =>
-  (Object.keys(patch) as Key[]).map((key) => ({
-    label: NAMES[key],
-    before: shown(on, key, was[key]),
-    after: shown(on, key, patch[key]),
-  }));
+  (Object.keys(patch) as Key[]).map((key) => change(on, key, was[key], patch[key]));
+
+/** What a yes to deleting a project is for: each task that goes with it. */
+const contents = ({ services }: CommandOn, { id, title }: Project): DeleteAsked["was"] => ({
+  title,
+  tasks: createHash("sha256").update(services.projects.allTaskIds(id).toSorted().join()).digest("base64url"),
+});
 
 /** The checks one on a line, so that a change in them shows. */
 const listText = (enabled: boolean, checks: ReadonlyArray<Omit<ProjectCheck, "id">>): string =>
@@ -153,6 +164,8 @@ export const projectActions = [
         ...(args.archive === undefined ? {} : { archived: args.archive }),
       };
       if (Object.keys(given).length === 0) throw new AppError("VALIDATION", "Say what to change");
+      // With no machine of its own it runs on the only one there is, which is no change where it does already.
+      if (given.runOn !== undefined) given.runOn = services.projects.runOnWith(project.id, given);
       const patch = Object.fromEntries(
         Object.entries(given).filter(([key, value]) => !same(value, valueOf(project, key as Key))),
       ) as Values;
@@ -186,12 +199,30 @@ export const projectActions = [
       if (moved) {
         throw new AppError("CONFLICT", `${project.title} was changed since this was asked. Look again, and ask again`);
       }
-      const did = changesOf(on, args);
       const { note = null, ...updated } = await ctx.integrations.updateProject(project.id, args.patch);
+      // What is saved can be less than what was asked, such as a branch the new repository hasn't, or more.
+      const did = (Object.keys(NAMES) as Key[])
+        .map((key) => ({ key, before: valueOf(project, key), after: valueOf(updated, key) }))
+        .filter(({ before, after }) => !same(before, after))
+        .map(({ key, before, after }) => change(on, key, before, after));
       return { project: updated, changes: did, note };
     },
+    did: ({ changes: did, note }) => {
+      const { facts, texts } = changes(did);
+      return {
+        facts: [
+          ...(did.length === 0 ? [{ label: "Changed", value: "nothing" }] : facts),
+          ...(note ? [{ label: "Note", value: note }] : []),
+        ],
+        ...(texts ? { texts } : {}),
+      };
+    },
     text: ({ project, changes: did, note }) =>
-      lines(`Changed ${project.title}:`, ...did.map((c) => `  ${c.label}: ${c.before} → ${c.after}`), note),
+      lines(
+        did.length === 0 ? `${project.title} is as it was.` : `Changed ${project.title}:`,
+        ...did.map((c) => `  ${c.label}: ${c.before} → ${c.after}`),
+        note,
+      ),
   }),
 
   action("projects order", {
@@ -223,20 +254,34 @@ export const projectActions = [
   }),
 
   action("projects delete", {
-    prepare: (args, { services }) => ({ projectId: projectNamed(services, args.projectId).id }),
+    prepare: (args, on): DeleteAsked => {
+      const project = projectNamed(on.services, args.projectId);
+      return { projectId: project.id, was: contents(on, project) };
+    },
     ask: ({ projectId }, { services }) => {
       const { title } = services.projects.get(projectId);
       const tasks = services.tasks.summaries({ projectId, includeArchived: true });
       const open = tasks.filter((t) => t.status !== "done" && !t.archivedAt).length;
+      const trashed = services.projects.allTaskIds(projectId).length - tasks.length;
       return {
         title: `Delete the project ${title} for good?`,
         body: "Its tasks go with it: their plans, links, notes and images. Archiving it instead keeps them.",
-        facts: [{ label: "Tasks", value: `${tasks.length}, ${open} of them open` }],
+        facts: [
+          {
+            label: "Tasks",
+            value: `${tasks.length}, ${open} of them open${trashed > 0 ? `, and ${trashed} in the trash` : ""}`,
+          },
+        ],
         yes: "Delete project",
       };
     },
-    run: ({ projectId }, { services }) => {
-      const { id, title } = services.projects.get(projectId);
+    run: ({ projectId, was }, on) => {
+      const { services } = on;
+      const project = services.projects.get(projectId);
+      const { id, title } = project;
+      if (!same(contents(on, project), was)) {
+        throw new AppError("CONFLICT", `${title} or its tasks changed since this was asked. Look again, and ask again`);
+      }
       services.projects.delete(id);
       return { deleted: { id, title } };
     },
@@ -271,13 +316,22 @@ export const projectActions = [
   action("projects checks run", {
     run: ({ projectId }, { services, ctx }) => {
       const { id } = projectNamed(services, projectId);
-      ctx.integrations.projectChecks.runNow(id);
-      return ctx.integrations.projectChecks.view(id);
+      const started = ctx.integrations.projectChecks.runNow(id);
+      return { ...ctx.integrations.projectChecks.view(id), started };
     },
-    text: (view, on) =>
-      view.machines.length === 0
-        ? checksText(view, on)
-        : `Checking on ${view.machines.map((m) => m.name).join(", ")}. ${toType(on, `projects checks show ${view.projectId}`)} says how it went.`,
+    text: ({ started, ...view }, on) => {
+      const running = started.filter((m) => m.why === null);
+      return lines(
+        running.length > 0
+          ? `Checking on ${running.map((m) => m.name).join(", ")}. ${toType(on, `projects checks show ${view.projectId}`)} says how it went.`
+          : "No check was started.",
+        ...started.filter((m) => m.why !== null).map((m) => `Not on ${m.name}: ${m.why}.`),
+        started.length === 0 &&
+          (runnableChecks(view.checklist).length > 0
+            ? "The project isn't set up on any machine."
+            : checksText({ ...view, machines: [] }, on)),
+      );
+    },
   }),
 
   action("projects checks set", {

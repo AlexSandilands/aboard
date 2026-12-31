@@ -290,7 +290,7 @@ export const AUTOMATION_COMMANDS = [
     group: "automations",
     summary: "Add an automation from a shared file, in Preview",
     details:
-      "What it does is shown with the question, its scripts and its skill in full. In Preview it only records what it would do: `sail set` switches it on.",
+      "What it does is shown with the question, its scripts and its skill in full. In Preview it only records what it would do, but a check script runs for real there too. `automations approve` switches it on where it is in Preview.",
     keywords: ["file", "json", "share", "add"],
     examples: [{ run: "automations import --file triage.json --project Aboard", does: "Add it for one project" }],
     input: {

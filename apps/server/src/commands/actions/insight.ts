@@ -2,7 +2,6 @@ import {
   AGENT_HARNESSES,
   AgentHarness,
   cacheReadShare,
-  type InboxNotification,
   normalizeLabel,
   type NotificationKind,
   type StatsBreakdown,
@@ -21,11 +20,14 @@ import { action, type CommandOn } from "../types.ts";
 
 const DEFAULT_WEEKS = 12;
 const NOTIFICATIONS_SHOWN = 20;
-/** Enough to find those that are unread among. */
-const NOTIFICATIONS_READ = 500;
+/** Enough to tell the start of one's id from the start of several. */
+const MATCHES_READ = 20;
 
 /** What tells the owner of something an agent did in their name: an agent doesn't put it out of their sight. */
 const OWNERS_TO_READ: readonly NotificationKind[] = ["yes_passed_on"];
+
+/** The series of the kinds of tokens there are, which make up all of them (docs/features/stats.md#series). */
+const TOKENS = ["tokens.input", "tokens.output", "tokens.cache_read", "tokens.cache_write"];
 
 const count = (n: number): string =>
   n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : String(Math.round(n));
@@ -98,12 +100,11 @@ const rowText = (row: TaskUsageRow): string[] => [
 export const insightActions = [
   action("notifications list", {
     run: ({ unread, kind, limit }, { services }) => {
-      const most = limit ?? NOTIFICATIONS_SHOWN;
-      const list = services.notifications.list({
+      return services.notifications.list({
         ...(kind === undefined ? {} : { kind }),
-        limit: unread ? NOTIFICATIONS_READ : most,
+        ...(unread ? { unread } : {}),
+        limit: limit ?? NOTIFICATIONS_SHOWN,
       });
-      return { ...list, items: list.items.filter((n) => !unread || n.readAt === null).slice(0, most) };
     },
     text: ({ items, unread }, on) =>
       lines(
@@ -126,30 +127,27 @@ export const insightActions = [
       const { notifications } = services;
       const kept = caller?.agent ? OWNERS_TO_READ : [];
       const taskId = task === undefined ? null : services.tasks.resolveId(task);
-      const left = (some: readonly InboxNotification[]): number =>
-        some.filter((n) => n.readAt === null && kept.includes(n.kind)).length;
       if (all || taskId !== null) {
-        const those = kept.flatMap((kind) => notifications.list({ kind, limit: NOTIFICATIONS_READ }).items);
         return {
           read: taskId === null ? notifications.markAllRead(kept) : notifications.markTaskRead(taskId, kept),
-          left: left(those.filter((n) => taskId === null || n.taskId === taskId)),
+          left: notifications.unreadOf(kept, taskId),
         };
       }
-      const known = notifications.list({ limit: NOTIFICATIONS_READ }).items;
       // All of them found before any is marked.
       const found = ids!.map((typed) => {
-        const matches = known.filter((n) => n.id.startsWith(typed.toLowerCase()));
+        const matches = notifications.list({ idStart: typed.toLowerCase(), limit: MATCHES_READ }).items;
         if (matches.length === 1) return matches[0]!;
         throw new AppError(
           matches.length === 0 ? "NOT_FOUND" : "CONFLICT",
           matches.length === 0
             ? `There is no notification ${typed}`
-            : `${matches.length} notifications start with ${typed}. Give more of its id`,
+            : `${matches.length < MATCHES_READ ? matches.length : "Many"} notifications start with ${typed}. Give more of its id`,
         );
       });
-      const open = found.filter((n) => n.readAt === null && !kept.includes(n.kind));
+      const unread = [...new Map(found.map((n) => [n.id, n])).values()].filter((n) => n.readAt === null);
+      const open = unread.filter((n) => !kept.includes(n.kind));
       for (const { id } of open) notifications.markRead(id);
-      return { read: open.length, left: left(found) };
+      return { read: open.length, left: unread.length - open.length };
     },
     text: ({ read, left }) =>
       lines(
@@ -210,11 +208,13 @@ export const insightActions = [
     },
     text: ({ task, usage, period: over }) => {
       if (over) {
-        const total = (key: string): string => {
-          const series = over.series[key];
-          return series
-            ? `${amount(series.unit, series.total)} (${amount(series.unit, series.previousTotal)} in as long before)`
-            : "none";
+        const total = (...keys: string[]): string => {
+          const all = keys.flatMap((key) => over.series[key] ?? []);
+          const sum = (of: "total" | "previousTotal"): string => {
+            const known = all.flatMap((series) => series[of] ?? []);
+            return amount(all[0]!.unit, known.length === 0 ? null : known.reduce((a, b) => a + b, 0));
+          };
+          return all.length > 0 ? `${sum("total")} (${sum("previousTotal")} in as long before)` : "none";
         };
         const by = (title: string, key: string, name: (key: string) => string = (k) => k) => {
           const breakdown = over.breakdowns[key];
@@ -223,7 +223,7 @@ export const insightActions = [
         return lines(
           `${period(over)}:`,
           facts([
-            ["  Tokens", total("tokens")],
+            ["  Tokens", total(...TOKENS)],
             ["  At API prices", total("cost_usd.estimated")],
           ]),
           by("By model", "cost_by_model"),

@@ -310,6 +310,10 @@ export interface ProjectsService {
   reorder(ids: string[]): void;
   /** Hard delete, cascading to tasks. */
   delete(id: string): void;
+  /** The ids of every task `delete` would take with it: archived ones too, and those in the trash. */
+  allTaskIds(id: string): string[];
+  /** Where the project would run once `patch` is made: with none chosen that can be the only machine there is. */
+  runOnWith(id: string, patch: Pick<UpdateProjectInput, "runOn" | "repository">): string | null;
 }
 
 export interface TaskQuery {

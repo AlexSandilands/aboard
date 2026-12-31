@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   type BoardSkill,
   type CommandArgs,
@@ -54,7 +55,15 @@ function syncText(sync: MachineSkillSync): string {
 
 type AddAsked = CommandArgs<"skills add"> & { name: string };
 type EditAsked = CommandArgs<"skills edit"> & { was: Pick<BoardSkill, "on" | "updatedAt"> };
+type RemoveAsked = CommandArgs<"skills remove"> & { was: Pick<BoardSkill, "on" | "updatedAt"> & { text: string } };
 type SyncAsked = CommandArgs<"skills sync"> & { machines: Array<{ id: string; name: string }> };
+
+/** What a yes to its removal is for: another skill can have its name by then. */
+const asIs = ({ on, updatedAt, body }: BoardSkill): RemoveAsked["was"] => ({
+  on,
+  updatedAt,
+  text: createHash("sha256").update(body).digest("base64url"),
+});
 
 export const skillActions = [
   action("skills list", {
@@ -168,15 +177,16 @@ export const skillActions = [
 
   action("skills remove", {
     shared: () => true,
-    prepare: (args, { services }) => {
-      const { name, source } = services.skills.get(args.skill);
+    prepare: (args, { services }): RemoveAsked => {
+      const skill = services.skills.get(args.skill);
+      const { name, source } = skill;
       if (source === "builtin") {
         throw new AppError(
           "VALIDATION",
           `${name} comes with the app. \`skills edit ${name} off\` takes it off every machine`,
         );
       }
-      return { skill: name };
+      return { skill: name, was: asIs(skill) };
     },
     ask: ({ skill }, on) => ({
       title: `Delete the skill ${skill} for good?`,
@@ -184,7 +194,11 @@ export const skillActions = [
       facts: usedFact(on, skill),
       yes: "Delete skill",
     }),
-    run: ({ skill }, { services }) => {
+    run: ({ skill, was }, { services }) => {
+      const now = asIs(services.skills.get(skill));
+      if (now.on !== was.on || now.updatedAt !== was.updatedAt || now.text !== was.text) {
+        throw new AppError("CONFLICT", `${skill} was changed since this was asked. Look again, and ask again`);
+      }
       services.skills.remove(skill);
       return { removed: skill };
     },

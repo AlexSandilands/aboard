@@ -134,12 +134,22 @@ describe("the board running a project's checks", () => {
   it("doesn't run them on a machine that isn't connected, or where the folder isn't ready", async () => {
     const { machine, checkout, sent, checks } = setup();
     machine.connection = "unreachable";
-    checks.runNow("p");
+    expect(checks.runNow("p")).toEqual([{ machineId: "m", name: "engine", why: "it isn't connected" }]);
     machine.connection = "connected";
     checkout.state = "missing";
     checks.runOn("m");
+    expect(checks.runNow("p")).toEqual([]);
     await checks.idle();
     expect(sent).toEqual([]);
+  });
+
+  it("says where a run started, and starts none for a list that has nothing to run", async () => {
+    const { project, sent, checks } = setup();
+    expect(checks.runNow("p")).toEqual([{ machineId: "m", name: "engine", why: null }]);
+    await checks.idle();
+    project.checklist = { ...project.checklist!, checks: [check("a", false)] };
+    expect(checks.runNow("p")).toEqual([]);
+    expect(sent).toHaveLength(1);
   });
 
   it("runs again with the checklist as it is now when it is saved while a run is going", async () => {

@@ -75,6 +75,46 @@ describe("projects set", () => {
     expect(services.projects.list().map((p) => p.title)).toEqual(["Site", "General"]);
   });
 
+  it("tells what was saved, where that isn't all that was asked", async () => {
+    const { server, services, own, onMachine, machineId, app } = await start();
+    const { integrations } = server.host.contexts()[0]!;
+    const update = integrations.updateProject.bind(integrations);
+    // As the board does when the new repository hasn't the branch (integrations/index.ts).
+    vi.spyOn(integrations, "updateProject").mockImplementation(async (id, input) => {
+      const { targetBranch: _missing, ...rest } = input;
+      return { ...(await update(id, rest)), note: "github.com/acme/shop has no branch develop." };
+    });
+    services.devices.setPassesOnYes(machineId, true);
+    const did = await onMachine(
+      "projects set",
+      { projectId: "App", newRepository: "github.com/acme/shop", targetBranch: "develop" },
+      { saidYes: true },
+    );
+    expect(did.error).toBeNull();
+    expect(services.projects.get(app.id)).toMatchObject({ repository: "github.com/acme/shop" });
+    const [told] = services.notifications.list({ kind: "yes_passed_on" }).items;
+    const kept = await own("history", { id: did.run!.id });
+    for (const text of [did.text, told!.body, kept.text]) {
+      expect(text).toMatch(/Repository: +github\.com\/acme\/App → github\.com\/acme\/shop/i);
+      expect(text).toContain("has no branch develop");
+      expect(text).not.toContain("Target branch");
+    }
+  });
+
+  it("calls no change what leaves a project on the only machine there is", async () => {
+    const { services, own, machineId, app } = await start();
+    const engine = services.fleet.add({
+      instanceId: "11111111-1111-4111-8111-111111111111",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: machineId }],
+    });
+    services.projects.update(app.id, { runOn: engine.id });
+    const cleared = await own("projects set", { projectId: "App", machine: null });
+    expect(cleared.error).toBe("App is set that way already");
+    const named = await own("projects set", { projectId: "App", machine: null, name: "Shop" });
+    expect((named.data as { changes: unknown[] }).changes).toEqual([{ label: "Name", before: "App", after: "Shop" }]);
+  });
+
   it("refuses what names nothing to change, or no model, skill or machine", async () => {
     const { own } = await start();
     const refusal = async (args: Record<string, unknown>) =>
@@ -94,7 +134,16 @@ describe("the other project commands", () => {
     expect((await own("projects order", { projects: ["Site"] })).text).toMatch(/Site, .*App|Site, App/);
     const asked = await own("projects delete", { projectId: "App" });
     expect(asked.run?.question?.facts).toEqual([{ label: "Tasks", value: "1, 1 of them open" }]);
-    expect((await answer(asked)).text).toBe("Deleted App and its tasks.");
+    // The yes is for these tasks and this name, and says so of those in the trash too.
+    services.tasks.delete([services.tasks.create({ projectId: app.id, title: "Old" }).id], {}, "user");
+    expect((await answer(asked)).error).toContain("App or its tasks changed since this was asked");
+    const named = await own("projects delete", { projectId: "App" });
+    expect(named.run?.question?.facts[0]!.value).toBe("1, 1 of them open, and 1 in the trash");
+    services.projects.update(app.id, { title: "Till" });
+    expect((await answer(named)).error).toContain("Till or its tasks changed");
+    services.projects.update(app.id, { title: "App" });
+    expect(services.tasks.summaries({ projectId: app.id })).toHaveLength(1);
+    expect((await answer(await own("projects delete", { projectId: "App" }))).text).toBe("Deleted App and its tasks.");
     expect(services.projects.list().map((p) => p.title)).toEqual(["Site", "General"]);
   });
 
@@ -134,6 +183,19 @@ describe("the other project commands", () => {
     expect((await agent("projects checks run", { projectId: "App" })).state).toBe("done");
     expect((await own("projects checks set", { projectId: "App", switch: "off" })).text).toContain("are off");
     expect((await own("projects checks set", { projectId: "App", accept: ["nope"] })).error).toContain("no check nope");
+  });
+
+  it("says on which machines the checks run now, and why not on the others", async () => {
+    const { server, own } = await start();
+    const { projectChecks } = server.host.contexts()[0]!.integrations;
+    const text = async () => (await own("projects checks run", { projectId: "App" })).text;
+    expect(await text()).toBe("No check was started.\nApp has no checks.");
+    const machine = (name: string, why: string | null) => ({ machineId: name, name, why });
+    const runNow = vi.spyOn(projectChecks, "runNow");
+    runNow.mockReturnValue([machine("engine", null), machine("shuttle", "it isn't connected")]);
+    expect(await text()).toMatch(/^Checking on engine\. .*\nNot on shuttle: it isn't connected\.$/);
+    runNow.mockReturnValue([machine("shuttle", "it isn't connected")]);
+    expect(await text()).toBe("No check was started.\nNot on shuttle: it isn't connected.");
   });
 
   it("tells the owner what the checks were when an agent changes them on a yes it passes on", async () => {

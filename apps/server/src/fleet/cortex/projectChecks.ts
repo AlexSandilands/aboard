@@ -6,6 +6,7 @@ import {
   listedChecklist,
   runnableChecks,
   sameCheck,
+  type Machine,
   type MachineProjectChecks,
   type ObservedCheck,
   type Project,
@@ -36,8 +37,11 @@ export interface ProjectChecks {
   forMachine(machineId: string, projectId: string): MachineProjectChecks | null;
   /** Has an agent read the repository again on a machine with its checkout (Propose). Throws when none can. */
   generate(projectId: string): void;
-  /** Runs the project's checks now on each machine it is set up on, or only on `machineId`. */
-  runNow(projectId: string, machineId?: string): void;
+  /**
+   * Runs the project's checks now on each machine it is set up on, or only on `machineId`. Says for each whether they
+   * run there: `why` not, or null. None when it has no checks to run.
+   */
+  runNow(projectId: string, machineId?: string): Array<{ machineId: string; name: string; why: string | null }>;
   /** Runs every project's checks now on one machine (its card's Check now). */
   runOn(machineId: string): void;
   /**
@@ -117,9 +121,16 @@ export function createProjectChecks(deps: {
   const setUpOn = (project: Project) =>
     deps.fleet.list().machines.filter((m) => !deps.fleet.clonesProjects(m.id) && hasFolderOn(m.id, project));
 
+  /** Why a run can't reach the machine now; null when it can. */
+  const outOfReach = (m: Pick<Machine, "id" | "connection">): string | null =>
+    m.connection !== "connected"
+      ? "it isn't connected"
+      : deps.fleet.can(m.id, "tasklessJobs") === false
+        ? "its runner is too old to run them: update it"
+        : null;
+
   /** Of those, the ones a run can reach now. */
-  const reachable = (project: Project) =>
-    setUpOn(project).filter((m) => m.connection === "connected" && deps.fleet.can(m.id, "tasklessJobs") !== false);
+  const reachable = (project: Project) => setUpOn(project).filter((m) => outOfReach(m) === null);
 
   /** One that starts nothing until its server has restarted: a run nobody asked for waits, rather than fail there. */
   const held = (machineId: string) => deps.services().fleet.heldForUpdate(machineId);
@@ -271,9 +282,14 @@ export function createProjectChecks(deps: {
 
     runNow(projectId, machineId) {
       const project = deps.services().projects.get(projectId);
-      for (const machine of reachable(project)) {
-        if (!machineId || machine.id === machineId) void run(machine.id, project);
-      }
+      if (runnableChecks(project.checklist).length === 0) return [];
+      return setUpOn(project)
+        .filter((m) => !machineId || m.id === machineId)
+        .map((m) => {
+          const why = outOfReach(m);
+          if (why === null) void run(m.id, project);
+          return { machineId: m.id, name: m.name, why };
+        });
     },
 
     runOn(machineId) {

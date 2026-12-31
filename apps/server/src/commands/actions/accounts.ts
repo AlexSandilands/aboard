@@ -32,6 +32,20 @@ const standing = ({ state, error, lastSeenAt }: MachineProviders): string | null
       ? `offline${lastSeenAt ? `, last seen ${ago(lastSeenAt)}` : ""}`
       : (error ?? "it didn't answer");
 
+/** Whether agents of a program get to the board: that it is in its config says nothing of whether it can. */
+function mcpText(mcp: NonNullable<ProviderStatus["mcp"]>): string {
+  const says = !mcp.registered
+    ? mcp.switchedOff
+      ? "the board is switched off in it"
+      : "doesn't have the board"
+    : mcp.connected === null
+      ? "has the board, connection not checked"
+      : mcp.connected
+        ? "reaches the board"
+        : "has the board, but can't connect";
+  return mcp.detail && mcp.connected !== true ? `${says} (${mcp.detail.replace(/\.$/, "")})` : says;
+}
+
 function programText({ id, cli, mcp, models }: ProviderStatus, on: CommandOn): string[] {
   const setting = on.services.settings.get().providers.find((p) => p.id === id);
   const wrong = cli?.error ?? models?.error ?? null;
@@ -39,7 +53,7 @@ function programText({ id, cli, mcp, models }: ProviderStatus, on: CommandOn): s
     `  ${PROVIDERS[id].label}`,
     setting ? (setting.enabled ? "on" : "off") : "not added",
     cli?.found ? (cli.version ?? "installed") : "not installed",
-    lines(mcp && cli?.found && (mcp.registered ? "reaches the board" : "doesn't reach the board")),
+    mcp && cli?.found ? mcpText(mcp) : "",
     wrong ?? "",
   ];
 }
@@ -73,6 +87,9 @@ const machinesWith = async (on: CommandOn, projectId: string, machine: string | 
     machines.map(async ({ id, name }) => ({ machine: { id, name }, ...(await machineProjects.t3(id, projectId)) })),
   );
 };
+
+/** The yes is to the app connected then, not to one connected since. */
+type DisconnectAsked = { connection: string | null };
 
 export const accountActions = [
   action("providers list", { run: ({ machine }, on) => read(on, machine, false), text: programsText }),
@@ -123,23 +140,31 @@ export const accountActions = [
   }),
 
   action("github disconnect", {
-    prepare: (args, { ctx }) => {
+    prepare: (_args, { ctx }): DisconnectAsked => {
       const { githubApp } = ctx.integrations;
       if (!githubApp || githubApp.connected() === "none") {
         throw new AppError("CONFLICT", "No GitHub App is connected");
       }
-      return args;
+      return { connection: githubApp.connection() };
     },
-    ask: () => ({
+    ask: (_args, { ctx }) => ({
       title: "Disconnect Cortex's GitHub App?",
       body: "Every board loses it: pull requests aren't followed, reviewed or merged by it any more. You connect it again in Settings.",
-      facts: [],
+      facts: [
+        { label: "App", value: ctx.integrations.githubApp?.botLogin()?.replace("[bot]", "") ?? "it can't be read" },
+      ],
       yes: "Disconnect GitHub",
     }),
-    run: (_args, { ctx }) => {
+    run: ({ connection }, { ctx }) => {
       const { githubApp } = ctx.integrations;
       if (!githubApp || githubApp.connected() === "none") {
         throw new AppError("CONFLICT", "No GitHub App is connected");
+      }
+      if (githubApp.connection() !== connection) {
+        throw new AppError(
+          "CONFLICT",
+          "Another GitHub App was connected since this was asked. Look again, and ask again",
+        );
       }
       githubApp.disconnect();
       return { disconnected: true };

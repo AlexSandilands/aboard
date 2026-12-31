@@ -1,4 +1,4 @@
-import { T3_NOT_ANSWERING } from "@repo/contracts";
+import { type ProviderStatus, T3_NOT_ANSWERING } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stopServers } from "../test/boards.ts";
 import { commandLine } from "../test/commandLine.ts";
@@ -73,9 +73,52 @@ describe("models", () => {
   });
 });
 
+describe("models by id and by name", () => {
+  const profile = (id: string, name: string, model: string) => ({
+    id,
+    name,
+    labels: [],
+    description: null,
+    t3: null,
+    cli: { codex: model },
+  });
+
+  it("goes by the exact id first, and refuses a name that several have", async () => {
+    const { services, own } = await commandLine();
+    services.settings.update({
+      modelProfiles: [
+        profile("fast-one", "Quick", "gpt-a"),
+        profile("fast_one", "Quick", "gpt-b"),
+        profile("other", "fast_one", "gpt-c"),
+      ],
+    });
+    const set = async (args: Record<string, unknown>) => own("models set", args);
+    const runs = () => services.settings.get().operationModels.prReview;
+    await set({ name: "pr-review", model: "fast_one" });
+    expect(runs()).toEqual({ profile: "fast_one" });
+    // Another model of the same name is another choice, and the two can be told apart.
+    const other = await set({ name: "pr-review", model: "profile:fast-one" });
+    expect(other.error).toBeNull();
+    expect(other.text).toMatch(/\[fast_one\] → .*\[fast-one\]/);
+    expect(runs()).toEqual({ profile: "fast-one" });
+    expect((await set({ name: "pr-review", model: "Quick" })).error).toContain("profile:fast-one, profile:fast_one");
+    expect((await set({ name: "Quick", model: "codex:gpt-d" })).error).toContain("2 models are called Quick");
+    expect((await set({ name: "pr-review", model: "profile:deep" })).error).not.toBeNull();
+    expect((await set({ name: "fast_one", model: "codex:gpt-d" })).error).toBeNull();
+    expect(services.settings.get().modelProfiles.map((p) => p.cli?.codex)).toEqual(["gpt-a", "gpt-d", "gpt-c"]);
+  });
+});
+
 describe("providers, GitHub and T3 Code", () => {
   it("shows each machine's programs, and asks again only on a rescan", async () => {
     const { own, integrations } = await start();
+    const mcp: NonNullable<ProviderStatus["mcp"]> = {
+      registered: true,
+      connected: true,
+      scope: null,
+      name: null,
+      detail: null,
+    };
     const read = vi.spyOn(integrations.machineProviders, "read").mockResolvedValue({
       machines: [
         {
@@ -95,7 +138,7 @@ describe("providers, GitHub and T3 Code", () => {
                   {
                     id: "codex",
                     cli: { found: true, path: "/bin/codex", version: "0.173.0", error: null },
-                    mcp: { registered: true, connected: null, scope: null, name: null, detail: null },
+                    mcp,
                     t3: null,
                     models: null,
                   },
@@ -110,6 +153,15 @@ describe("providers, GitHub and T3 Code", () => {
     expect(read.mock.calls[0]![0]).toMatchObject({ refresh: false });
     expect((await own("providers rescan", { machine: "engine" })).state).toBe("done");
     expect(read.mock.calls[1]![0]).toMatchObject({ refresh: true });
+    // That the board is in its config isn't that it gets there.
+    const says = async (now: Partial<typeof mcp>) => {
+      Object.assign(mcp, { detail: null, ...now });
+      return (await own("providers list")).text;
+    };
+    const failed = await says({ connected: false, detail: "Connection refused." });
+    expect(failed).toContain("has the board, but can't connect (Connection refused)");
+    expect(await says({ connected: null })).toContain("has the board, connection not checked");
+    for (const text of [failed, await says({ registered: false })]) expect(text).not.toContain("reaches the board");
     expect((await own("t3 status")).text).toContain("it hasn't said");
     expect((await own("providers list", { machine: "mars" })).error).toContain('No connected machine is called "mars"');
   });
@@ -159,6 +211,20 @@ describe("providers, GitHub and T3 Code", () => {
     expect(disconnect).not.toHaveBeenCalled();
     expect((await answer(asked)).state).toBe("done");
     expect(disconnect).toHaveBeenCalledOnce();
+  });
+
+  it("disconnects no other GitHub App than the one the yes was for", async () => {
+    const { own, answer, integrations } = await start();
+    const app = integrations.githubApp!;
+    vi.spyOn(app, "connected").mockReturnValue("ok");
+    vi.spyOn(app, "botLogin").mockReturnValue("acme-board[bot]");
+    const connection = vi.spyOn(app, "connection").mockReturnValue("1:then");
+    const disconnect = vi.spyOn(app, "disconnect").mockReturnValue(undefined);
+    const asked = await own("github disconnect");
+    expect(asked.run?.question?.facts).toEqual([{ label: "App", value: "acme-board" }]);
+    connection.mockReturnValue("2:since");
+    expect((await answer(asked)).error).toContain("Another GitHub App was connected since this was asked");
+    expect(disconnect).not.toHaveBeenCalled();
   });
 
   it("adds a project to T3 Code where it isn't, and says where it couldn't", async () => {

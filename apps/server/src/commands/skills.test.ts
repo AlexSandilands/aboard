@@ -34,6 +34,19 @@ describe("skills", () => {
     expect(services.skills.find("look")).toBeNull();
   });
 
+  it("deletes no other skill than the one the yes was for", async () => {
+    const { services, own, answer } = await commandLine();
+    services.skills.add({ body: file("look", "One.") });
+    const edited = await own("skills remove", { skill: "look" });
+    services.skills.update("look", file("look", "Two."));
+    expect((await answer(edited)).error).toContain("look was changed since this was asked");
+    const replaced = await own("skills remove", { skill: "look" });
+    services.skills.remove("look");
+    services.skills.add({ body: file("look", "Another.") });
+    expect((await answer(replaced)).error).toContain("look was changed since this was asked");
+    expect(services.skills.get("look").body).toContain("Another.");
+  });
+
   it("refuses a yes to a text that was changed since, and a change to the app's own", async () => {
     const { services, own, agent, answer } = await commandLine();
     const mine = services.skills.add({ body: file("look", "One.") });

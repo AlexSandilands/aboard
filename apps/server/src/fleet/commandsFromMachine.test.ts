@@ -247,7 +247,8 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     const long = await set("ticket-systems", tickets("New one"));
     expect(long).toMatchObject({ state: "done", error: null });
     expect(passedOn()[0]!.body).toMatch(/ticket-systems: .*Old one.* → .*New one/);
-    expect(passedOn()[0]!.body).toContain(`history ${long.id}`);
+    // Within what the bell shows of it on a phone.
+    expect(passedOn()[0]!.body.indexOf(`history ${long.id}`)).toBeLessThan(110);
     const kept = await cli(runner, COMMANDS_PATH, { command: "history", args: { id: long.id }, agent: "claude-code" });
     expect(kept.body.result?.text).toMatch(/ticket-systems, before:[^]*Old one[^]*ticket-systems, after:[^]*New one/);
 

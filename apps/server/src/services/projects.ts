@@ -1190,6 +1190,17 @@ export function createProjectsService(
       });
     },
 
+    allTaskIds: (id) => repos.tasks.idsForProject(get(id).id),
+
+    runOnWith(id, { runOn, repository }) {
+      const project = get(id);
+      return runOnOf({
+        ...project,
+        ...(runOn === undefined ? {} : { runOn }),
+        ...(repository === undefined ? {} : { repository, onMachine: null }),
+      });
+    },
+
     delete(id) {
       const deleted = core.write((fx) => {
         get(id);

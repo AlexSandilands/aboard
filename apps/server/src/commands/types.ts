@@ -27,7 +27,7 @@ export interface CommandOn extends ToolContext {
   files: PassedOnCall["files"] | null;
 }
 
-export interface CommandAction<N extends CommandName, D, S extends CommandArgs<N> = CommandArgs<N>> {
+export interface CommandAction<N extends CommandName, D, S extends object = CommandArgs<N>> {
   /**
    * Checks the arguments and settles what they name (a board's name into its id), so that what the owner says yes to is
    * what runs, whatever is renamed meanwhile. What else the yes is for goes with them, kept as JSON while it waits.
@@ -45,6 +45,11 @@ export interface CommandAction<N extends CommandName, D, S extends CommandArgs<N
   /** What the owner is asked. Every command that can wait for a yes has one. */
   ask?(args: S, on: CommandOn): CommandQuestion | Promise<CommandQuestion>;
   run(args: S, on: CommandOn): D | Promise<D>;
+  /**
+   * What it did in the end, where that can be other than what was asked: the record and the owner's notice say this in
+   * place of the question's facts and texts.
+   */
+  did?(data: D, on: CommandOn): Pick<CommandQuestion, "facts" | "texts">;
   text(data: D, on: CommandOn): string;
   /** The tool's answer where a text isn't all of it: an image, or a failure that did something all the same. */
   toolResult?(data: D, on: CommandOn): CallToolResult | null;
@@ -54,7 +59,7 @@ export interface CommandAction<N extends CommandName, D, S extends CommandArgs<N
 export type AnyAction = CommandAction<CommandName, unknown>;
 
 /** Types an action by the command it is of. */
-export const action = <N extends CommandName, D, S extends CommandArgs<N> = CommandArgs<N>>(
+export const action = <N extends CommandName, D, S extends object = CommandArgs<N>>(
   name: N,
   it: CommandAction<N, D, S>,
 ): [N, AnyAction] => [name, it as unknown as AnyAction];

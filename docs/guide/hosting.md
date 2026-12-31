@@ -560,8 +560,8 @@ connects to the board again, so start a new one if the agent says it can't.
 - It works for settings too: "switch auto-review on" is done at once, through [the command line](command-line.md#agents). What
   can't be undone, runs a program or decides what every agent does, such as deleting a project or changing a skill, still waits for your click.
 - You get a notification each time, with the tasks or the setting, the agent and the machine. The task's Logbook says it too.
-- To take back a setting, set it as it was: the notification has both values. A long one is cut there, and
-  `aboard history <id>`, with the id it names, shows it in full.
+- To take back a setting, set it as it was: `aboard history <id>`, which the notification starts with, shows
+  what it was in full. The notification has both values too, a long one cut.
 - To take back a task, go by where it is. The notification says it too, and for several tasks it opens a list of them all:
   - **Not started:** turn **Sail** off for it.
   - **In Progress or Review:** turn **Sail** off, move it back to **Backlog**, then stop any thread or session still at work on it.

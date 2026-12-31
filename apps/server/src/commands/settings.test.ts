@@ -170,6 +170,39 @@ describe("settings set", () => {
     expect((await answer(again)).error).toContain("was changed since this was asked");
   });
 
+  it("shows all that a change to one name in a setting does to it, and does no more than that", async () => {
+    const { services, own, answer } = await commandLine();
+    services.settings.update({ terminal: { kind: "custom", command: "foot -e", appendCommand: true } as never });
+    const before = services.settings.get().terminal;
+    const kind = await own("settings set", { setting: "terminal.kind", value: "auto" });
+    const terminal = { kind: "auto" };
+    expect(kind.run?.question).toMatchObject({
+      title: "Change the setting terminal?",
+      facts: [{ label: "terminal", value: `${JSON.stringify(before)} → ${JSON.stringify(terminal)}` }],
+    });
+    expect((await answer(kind)).data).toEqual({ name: "terminal", before, after: terminal });
+
+    // A tier loses the effort with its model.
+    const { deep } = services.settings.get().modelTiers;
+    services.settings.update({
+      modelTiers: { deep: { ...deep, cli: { codex: "gpt-6" }, cliEffort: { codex: "high" } } },
+    });
+    const cleared = await own("settings set", { setting: "model-tiers.deep.cli.codex", value: "none" });
+    expect(cleared).toMatchObject({ error: null, data: { name: "model-tiers.deep" } });
+    expect(services.settings.get().modelTiers.deep).not.toHaveProperty("cliEffort");
+  });
+
+  it("refuses a yes when what the change would undo beside it is another by then", async () => {
+    const { services, own, answer } = await commandLine();
+    const custom = (command: string) =>
+      services.settings.update({ terminal: { kind: "custom", command, appendCommand: true } as never });
+    custom("foot -e");
+    const asked = await own("settings set", { setting: "terminal.kind", value: "auto" });
+    custom("kitty -e");
+    expect((await answer(asked)).error).toContain("terminal was changed since this was asked");
+    expect(services.settings.get().terminal).toMatchObject({ kind: "custom" });
+  });
+
   it("has the weightier ones wait for a yes on the board, the owner's own too", async () => {
     const { services, own, answer } = await commandLine();
     const asked = await own("settings set", { setting: "agent-t3-threads", value: "on" });

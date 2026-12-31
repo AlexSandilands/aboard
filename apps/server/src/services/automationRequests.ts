@@ -50,6 +50,11 @@ export interface AutomationRequestsService {
    * isn't what it would do now, VALIDATION while something it needs is missing.
    */
   approve(id: string, version: string): CustomAutomation;
+  /**
+   * Names what the automation runs as it is now and on which machines, in one project or in every one of this board, as
+   * `version` does for what waits: a yes to switch it on, given to one version, is for no other.
+   */
+  runsAs(id: string, projectId?: string | null): string;
   /** Takes a proposed change away, and an automation nobody said yes to with it. */
   dismiss(id: string): void;
   /** Marks read what this board told the owner of requests answered since, on another board of the server. */
@@ -309,6 +314,16 @@ export function createAutomationRequestsService(
     },
 
     get: (id) => requestOf(customAutomations.get(id)),
+
+    runsAs(id, projectId = null) {
+      const custom = customAutomations.get(id);
+      const definition = definitionOf(custom);
+      const where = repos.projects.list().filter((p) => projectId === null || p.id === projectId);
+      const machines = where.map((p) => [p.id, machineIn({ ...custom, proposal: null }, definition, p)?.id ?? null]);
+      return createHash("sha256")
+        .update(JSON.stringify([definition, custom.machineId ?? null, custom.offBecause ?? null, machines]))
+        .digest("base64url");
+    },
 
     approve(id, version) {
       const by = currentRequester();

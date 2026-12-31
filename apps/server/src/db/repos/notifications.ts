@@ -52,18 +52,31 @@ export function createNotificationsRepo(sql: Sql) {
   return {
     /**
      * Newest first (rowid breaks ties within a millisecond). `since` leaves out rows old enough to be pruned;
-     * `readSince` leaves out ones read before it (unread ones stay until `since`).
+     * `readSince` leaves out ones read before it (unread ones stay until `since`). `idStart`: only those whose id
+     * starts with it.
      */
-    list(opts: { since: string; readSince: string; kind?: NotificationKind; limit: number }): InboxNotification[] {
+    list(opts: {
+      since: string;
+      readSince: string;
+      kind?: NotificationKind;
+      unread?: boolean;
+      idStart?: string;
+      limit: number;
+    }): InboxNotification[] {
+      const idStart = opts.idStart ?? "";
       return sql
         .all<NotificationRow>(
           `SELECT * FROM notifications
-           WHERE created_at >= ? AND (read_at IS NULL OR read_at >= ?) AND (? IS NULL OR kind = ?) AND ${liveTask("task_id")}
+           WHERE created_at >= ? AND (read_at IS NULL OR read_at >= ?) AND (? IS NULL OR kind = ?)
+           AND (? = 0 OR read_at IS NULL) AND substr(id, 1, length(?)) = ? AND ${liveTask("task_id")}
            ORDER BY created_at DESC, rowid DESC LIMIT ?`,
           opts.since,
           opts.readSince,
           opts.kind ?? null,
           opts.kind ?? null,
+          opts.unread ? 1 : 0,
+          idStart,
+          idStart,
           opts.limit,
         )
         .map(toNotification);
@@ -126,6 +139,19 @@ export function createNotificationsRepo(sql: Sql) {
           jsonList(kinds),
         )
         .map(toNotification);
+    },
+    /** How many of these kinds are unread, of one task or of all. */
+    unreadOf(kinds: readonly NotificationKind[], since: string, taskId: string | null): number {
+      return (
+        sql.get<{ n: number }>(
+          `SELECT COUNT(*) AS n FROM notifications WHERE read_at IS NULL AND created_at >= ? AND (? IS NULL OR task_id = ?)
+           AND kind IN (SELECT value FROM json_each(?)) AND ${liveTask("task_id")}`,
+          since,
+          taskId,
+          taskId,
+          jsonList(kinds),
+        )?.n ?? 0
+      );
     },
     unread(since: string): number {
       return (

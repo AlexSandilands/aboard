@@ -16,6 +16,7 @@ import type { Services } from "../../services/types.ts";
 import { automationNamed, placeNamed, placeText, type SailPlace } from "../automationNames.ts";
 import { lines, toType } from "../text.ts";
 import { action, type CommandOn } from "../types.ts";
+import { runsOnYours } from "./automations.ts";
 import { changes, setting, shownValue, skillNamed, typedValue } from "../values.ts";
 
 // Sail's switches and settings (docs/features/sail.md#switches-and-scopes), as the board's settings page changes them.
@@ -100,7 +101,18 @@ type SetAsked = CommandArgs<"sail set"> & {
   /** The settings that change, by key. */
   keys: string[];
   was: Pick<SailScopeEntry, "mode" | "config">;
+  /** What one of the user's own runs, and where, as the yes is for that alone. Null when nothing starts by it. */
+  runs: string | null;
 };
+
+/** `AutomationRequestsService.runsAs` for one of the user's own in this place; null for a built-in. */
+const runsAs = (services: Services, key: string, { id, projectId }: SailPlace): string | null => {
+  const custom = customAutomationId(key);
+  return custom === null ? null : services.automationRequests.runsAs(custom, projectId ?? id);
+};
+
+/** Whether it only stops an automation: nothing can start by it. */
+const onlyOff = ({ mode, keys }: Pick<SetAsked, "mode" | "keys">): boolean => mode === "off" && keys.length === 0;
 
 /** What the change is, a setting on each line: the value a place falls back on is said too, as that is what counts. */
 function changed({ services }: CommandOn, { place, key, mode, config, keys, was }: SetAsked) {
@@ -177,42 +189,55 @@ export const sailSetActions = [
             : `${automation.blocked}. ${toType(on, `automations show ${automation.key}`)} says what it waits for`,
         );
       }
+      const changing = keys.filter((key) => !same(config[key], own[key]));
       return {
         ...args,
         automation: automation.title,
         place,
         key: automation.key,
         config,
-        keys: keys.filter((key) => !same(config[key], own[key])),
+        keys: changing,
         was: { mode, config: own },
+        runs: onlyOff({ mode: args.mode, keys: changing }) ? null : runsAs(services, automation.key, place),
       };
     },
     // One of the user's own can run a script on their machine, which is never started by anybody's word but theirs on
     // the board. Switching it off is no such thing.
-    right: ({ key, mode, keys }) =>
-      customAutomationId(key) !== null && (mode !== "off" || keys.length > 0) ? "alwaysAsks" : "agentAsks",
+    right: (args) => (customAutomationId(args.key) !== null && !onlyOff(args) ? "alwaysAsks" : "agentAsks"),
     ask: (args, on) => {
       const { place, mode, was } = args;
       const where = placeText(on.services, place);
       const title = automationNamed(on.services, args.key).title;
+      const id = customAutomationId(args.key);
+      const custom = id === null ? null : on.services.customAutomations.get(id);
+      const checks = custom?.action.kind === "agent" && Boolean(custom.action.check);
       const switches = mode !== undefined && mode !== was.mode;
       const verb = !switches
         ? `Change the settings of “${title}” ${where}?`
         : mode === "inherit"
           ? `Have “${title}” follow what is set above it ${where}?`
           : `Switch “${title}” ${mode === "preview" ? "to Preview" : mode} ${where}?`;
+      const asks = changes(changed(on, args));
       return {
         title: verb,
         body: [
           place.kind === "board"
             ? "It is for every board. A project or epic with a switch of its own keeps that."
             : null,
-          customAutomationId(args.key) === null ? null : "It is one of your own, and may run a script on your machine.",
-          switches && mode === "preview" ? "In Preview it only records what it would do." : null,
+          custom && !onlyOff(args) ? `It is one of your own. ${runsOnYours(custom)}` : null,
+          switches && mode === "preview"
+            ? `In Preview it only records what it would do${checks ? ", but its check script runs for real there too" : ""}.`
+            : null,
         ]
           .filter(Boolean)
           .join(" "),
-        ...changes(changed(on, args)),
+        ...asks,
+        facts: [
+          ...asks.facts,
+          ...(custom?.offBecause && !onlyOff(args)
+            ? [{ label: "An update changed what it runs with", value: custom.offBecause }]
+            : []),
+        ],
         yes: !switches
           ? "Change it"
           : mode === "off"
@@ -226,7 +251,11 @@ export const sailSetActions = [
       const { place, key, mode, config, was } = args;
       const { sail } = on.services;
       const now = entryOf(on.services, place, key);
-      if (now.mode !== was.mode || !same(now.config, was.config)) {
+      if (
+        now.mode !== was.mode ||
+        !same(now.config, was.config) ||
+        (args.runs !== null && runsAs(on.services, key, place) !== args.runs)
+      ) {
         throw new AppError(
           "CONFLICT",
           `${args.automation} was changed since this was asked. Look again, and ask again`,

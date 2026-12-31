@@ -90,6 +90,10 @@ export const runsText = (definition: Pick<CustomDefinition, "action">): string =
     : "It starts an agent on the user's machine.";
 };
 
+/** The same, said to the one whose machine it is. */
+export const runsOnYours = (definition: Pick<CustomDefinition, "action">): string =>
+  runsText(definition).replace("the user's machine, as them", "your machine, as you").replace("the user's", "your");
+
 const pageOf = ({ ctx }: CommandOn, id: string): string => `${boardUrl(ctx)}${automationRequestPath(id)}`;
 
 /** How the one who reads it can have the yes to it given. */
@@ -265,7 +269,7 @@ export const automationActions = [
       const change = request.kind === "change";
       return {
         title: change ? `Take the change to “${name}”?` : `Switch on “${name}”?`,
-        body: `${runsText(request.next).replace("the user's machine, as them", "your machine, as you").replace("the user's machine", "your machine")} Read all of it first: ${pageOf(on, automation)}`,
+        body: `${runsOnYours(request.next)} Read all of it first: ${pageOf(on, automation)}`,
         facts: [
           { label: "When", value: describeCustomTrigger(request.next.trigger) },
           {

@@ -169,7 +169,7 @@ export const SAIL_COMMANDS = [
     input: {
       automation: automationName.describe("The automation, by its title or key. `automations list` has them."),
       mode: SailMode.optional().describe(
-        "`preview` only records what it would do, and `inherit` follows the project or the board. Its switch stays as it is unless set.",
+        "`preview` only records what it would do, though the check script of one of your own runs for real there too, and `inherit` follows the project or the board. Its switch stays as it is unless set.",
       ),
       projectId: projectRefField.optional(),
       epic: z.string().min(1).optional().describe("Only for this epic's tasks, by its number."),

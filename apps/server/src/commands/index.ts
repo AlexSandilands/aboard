@@ -180,7 +180,11 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
   const end = (
     record: CommandRunRecord,
     state: CommandRunState,
-    { error = null, result = null }: { error?: string | null; result?: CommandResult | null } = {},
+    {
+      error = null,
+      result = null,
+      question = null,
+    }: Partial<Pick<CommandRunRecord, "error" | "result" | "question">> = {},
   ): void => {
     if (closed) return;
     const at = now().toISOString();
@@ -190,7 +194,7 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
       setTimeout(() => long.delete(record.id), COMMAND_ASK_MS).unref();
     }
     store.write(() => {
-      runs.ended(record.id, { state, at, error, result: kept });
+      runs.ended(record.id, { state, at, error, result: kept, question });
       runs.prune({
         resultsBefore: new Date(now().getTime() - KEEP_RESULT_MS).toISOString(),
         before: new Date(now().getTime() - KEEP_RUNS_MS).toISOString(),
@@ -323,17 +327,18 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
   const tellOfYes = ({ id, by, question }: CommandRunRecord, { services }: CommandOn): void => {
     if (!question) return;
     const facts = question.facts.map(({ label, value }) => `${label}: ${value}`);
-    // Too long to be read here in full, so what it was is told in short, and where the whole of it is.
+    // Too long to be read here in full: the record has the whole of it.
     const texts = (question.texts ?? []).map(
-      ({ label, before, after }) =>
-        `${label}: ${inShort(before, MAX_TOLD)} → ${inShort(after, MAX_TOLD)} (in full: ${BRAND.id} history ${id})`,
+      ({ label, before, after }) => `${label}: ${inShort(before, MAX_TOLD)} → ${inShort(after, MAX_TOLD)}`,
     );
+    const did = [...facts, ...texts];
+    // The bell shows four short lines on a phone, so what to do about it, and where all of it is, comes before what it was.
+    const undo = `If you didn't say so, change it back${did.length > 0 ? `: \`${BRAND.id} history ${id}\` has what it was` : ""}.`;
     services.notifications.notify({
       kind: "yes_passed_on",
       taskId: null,
       title: `Done with your yes: ${question.yes}`,
-      // The bell cuts a long body short, so what to do about it comes first.
-      body: `Passed on by ${by.name}. If you didn't say so, change it back. ${question.title} ${[...facts, ...texts].join(". ")}`.trim(),
+      body: `Passed on by ${by.name}. ${undo} ${question.title} ${did.join(". ")}`.trim(),
       dedupeKey: `yes_passed_on:${id}`,
     });
   };
@@ -351,8 +356,12 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
         const data = await action.run(args, on);
         return { data, text: action.text(data, on) };
       });
-      if (record.passedOn) tellOfYes(record, on);
-      end(record, "done", { result });
+      const question =
+        record.question && action.did
+          ? { ...record.question, texts: undefined, ...action.did(result.data, on) }
+          : record.question;
+      if (record.passedOn) tellOfYes({ ...record, question }, on);
+      end(record, "done", { result, question });
     } catch (error) {
       if (!(error instanceof AppError)) log.warn(`[commands] ${record.command} failed: ${failureOf(error)}`);
       end(record, "failed", { error: failureOf(error) });

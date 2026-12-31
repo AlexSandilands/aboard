@@ -44,6 +44,8 @@ the MCP tools (`registerCommandTools`). Each command that Cortex runs has one ac
   `cortexBackup/restore.ts`), and is looked at again right before the change. What is certain to be refused after a yes is refused here, such as
   archiving the only board that runs.
 
+- `did` says what was done in the end, where that can be other than what was asked: the record and the owner's notice have it in place of
+  the question's facts. `projects set` compares the project before and after, as a branch the new repository hasn't isn't set.
 - `toolResult` answers a tool with more than text: a task's image.
 
 Tests hold the list together: each Cortex command has an action, each that can wait has a question, and each MCP tool has a
@@ -103,7 +105,11 @@ They follow the same rules as the tools, as the same action answers. What differ
 - **`sail set`** is the switch and the settings of one automation, for every project, one project or one epic, as the
   [scopes](sail.md#switches-and-scopes) have them. The owner's own automations can run a script on their machine, so switching one on, or changing its
   settings, always waits. That is the one way back on from a terminal for one the owner switched off: `automations approve` refuses it.
-- **`automations import`** adds one in Preview, and `automations export` leaves out projects and chosen tools.
+  The yes is for what the automation runs then and on which machine (`automationRequests.runsAs`): once either is another, it
+  fails. The question says that a check script runs for real, in Preview too.
+- **`automations import`** adds one in Preview, and says to switch it on with `automations approve`, which does so where it is in
+  Preview: `sail set` with no project would switch it on in all of them.
+  `automations export` leaves out projects and chosen tools.
 - **`t3 add`** adds a board project to the T3 Code of each machine it is set up on. The other way round, T3 Code's projects onto the
   board, needs folders, which Cortex can't read.
 - **Not here:** connecting GitHub or T3 Code, as that takes a sign-in or a token, which a command line would keep in a shell's history.
@@ -119,7 +125,8 @@ there, and until it has one a change always waits.
   [can manage Cortex](cortex.md#who-can-manage-cortex): `time-zone`, `machine-name`, `check-for-updates`, `setup-guide`.
 - **The question and the result show the value before and after.** What is asked is about both: a yes to a setting that was changed
   since fails, and says to ask again. The value after is what the settings themselves would come to (`services.settings.preview`), and what
-  they would refuse is refused before anybody is asked.
+  they would refuse is refused before anybody is asked. Where changing one name in a setting changes what is beside it too, as
+  `terminal.kind auto` drops the terminal's command, the question is about the first name that has all of it: `terminal`.
 - **What a change leaves out of a setting stays**, for those the board merges a change into: `operation-models`, `model-tiers`,
   `handoff-menus`, `notifications` and `setup-guide`. A dotted name sends only that one thing, so that a switch nobody set goes on
   following its default. Any other setting is replaced whole.
@@ -128,7 +135,8 @@ there, and until it has one a change always waits.
   what can be cleared, and a list comes as JSON or from a file.
 - **The T3 token** is never taken or shown, only whether there is one.
 - **A machine's settings aren't settings of the board.** `settings set` doesn't know the one that lets its agents pass on a yes.
-- **`models set`** changes `operation-models` and `model-tiers` by the name of the work or the tier.
+- **`models set`** changes `operation-models` and `model-tiers` by the name of the work or the tier. An exact id counts first, then a name; one that
+  several models have is refused, with their ids.
 
 ### The one way in
 
@@ -166,7 +174,8 @@ click opens the question: what happens, what it is about, the command as it was 
 
 - **What was asked is what runs.** The arguments are kept as `prepare` settled them, and the yes runs those. A restore
   runs from the commit, the repository and onto the board it was asked for. When one of those is another by then, or Cortex's
-  settings would go back when the question didn't say so, it fails and says to ask again.
+  settings would go back when the question didn't say so, it fails and says to ask again. So does deleting a project, a skill or an automation,
+  or disconnecting GitHub, when that is another by then, or the project has other tasks.
 - **It names everything it is for**: each board and each task, however many. Only the record cuts lists short.
 - **It lasts an hour**, then ends as expired. Who asked can take it back with `requests cancel`, or Ctrl-C while it waits.
 - **The key must still be good.** A yes to a computer that was signed out since runs nothing.
@@ -188,8 +197,8 @@ record names who passed the yes on.
 - **It counts from that machine only.** Cortex reads the switch at each call, by the credential the call came with. From an agent with a key of its
   own, or where the switch is off, the command waits as it would without, and the terminal says why.
 - **The switch itself** is changed on the board only, by the owner.
-- **The owner is notified each time** (`yes_passed_on`), with the value before and after. A long one is cut there, and `history <id>` has
-  both in full, to change it back. An agent's `notifications read` leaves these unread.
+- **The owner is notified each time** (`yes_passed_on`). The bell cuts a notice short, so it starts with who passed it on and the
+  `history <id>` that has the values before and after in full, to change it back. The values follow, a long one cut. An agent's `notifications read` leaves these unread.
 
 Pages read the waiting ones at `devices.changed`, the same event as a device's ask.
 

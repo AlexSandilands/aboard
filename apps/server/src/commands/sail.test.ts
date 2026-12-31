@@ -1,5 +1,5 @@
-import { AUTOMATION_BUNDLE_FORMAT } from "@repo/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { AUTOMATION_BUNDLE_FORMAT, type CommandName, customAutomationKey, resolvedModeLabel } from "@repo/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Services } from "../services/types.ts";
 import { stopServers } from "../test/boards.ts";
 import { commandLine } from "../test/commandLine.ts";
@@ -160,6 +160,72 @@ describe("sail set", () => {
     // Switching it off is no such thing.
     expect((await own("sail set", { automation: "Nightly", mode: "off" })).state).toBe("done");
   });
+
+  it("refuses a yes to one of the user's own whose script or machine is another by then", async () => {
+    const { services, own, answer, machineId } = await commandLine();
+    const project = services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    await answer(await own("automations import", { automation: script(), projects: ["App"] }));
+    const [custom] = services.customAutomations.list();
+    const { name, trigger, filters, action } = custom!;
+    const mode = () =>
+      resolvedModeLabel(
+        services.sail.scope("project", project.id).find((e) => e.automation === customAutomationKey(custom!.id))!,
+      ).toLowerCase();
+    const turnOn = async () => own("sail set", { automation: "Nightly", mode: "on", projectId: "App" });
+
+    const asked = await turnOn();
+    expect(asked.run?.question?.body).toContain("It runs a script on your machine, as you.");
+    services.customAutomations.update(custom!.id, {
+      name,
+      trigger,
+      filters,
+      action: { ...action, body: "print('another')\n" } as typeof action,
+    });
+    expect((await answer(asked)).error).toContain("was changed since this was asked");
+    expect(mode()).toBe("preview");
+
+    const elsewhere = await turnOn();
+    const engine = services.fleet.add({
+      instanceId: "11111111-1111-4111-8111-111111111111",
+      name: "engine",
+      routes: [{ kind: "socket", deviceId: machineId }],
+    });
+    services.projects.update(project.id, { runOn: engine.id });
+    expect((await answer(elsewhere)).error).toContain("was changed since this was asked");
+
+    // Asked again, the yes is for what it is now.
+    expect((await answer(await turnOn())).state).toBe("done");
+    expect(mode()).toBe("on");
+  });
+
+  it("says that a check script runs for real in Preview, and why an update switched one off", async () => {
+    const { services, own, answer } = await commandLine();
+    const checked = {
+      ...script("Triage"),
+      action: { kind: "agent", prompt: "Look", check: { language: "python", body: "print(1)\n" } },
+    };
+    const added = await answer(await own("automations import", { automation: checked }));
+    expect(added.error).toBeNull();
+    await own("sail set", { automation: "Triage", mode: "off" });
+    const preview = await own("sail set", { automation: "Triage", mode: "preview" });
+    expect(preview.run?.question?.body).toContain("its check script runs for real there too");
+    const built = await answer(await own("automations import", { automation: script() }));
+    expect(built.error).toBeNull();
+    await own("sail set", { automation: "Nightly", mode: "off" });
+    const plain = await own("sail set", { automation: "Nightly", mode: "preview" });
+    expect(plain.run?.question?.body).toMatch(/In Preview it only records what it would do\.$/);
+
+    const get = services.customAutomations.get.bind(services.customAutomations);
+    vi.spyOn(services.customAutomations, "get").mockImplementation((id) => ({
+      ...get(id),
+      offBecause: "Its variables have other names",
+    }));
+    const updated = await own("sail set", { automation: "Nightly", mode: "on" });
+    expect(updated.run?.question?.facts).toContainEqual({
+      label: "An update changed what it runs with",
+      value: "Its variables have other names",
+    });
+  });
 });
 
 describe("automations as files", () => {
@@ -182,6 +248,33 @@ describe("automations as files", () => {
     expect(services.customAutomations.list()).toEqual([]);
   });
 
+  it("says how to switch one on where it was added for, and nowhere else", async () => {
+    const { services, own, answer } = await commandLine();
+    const [app, other] = ["App", "Other"].map((title) =>
+      services.projects.create({ title, repository: `github.com/acme/${title}` }),
+    );
+    const added = await answer(await own("automations import", { automation: script(), projects: ["App"] }));
+    const key = customAutomationKey(services.customAutomations.list()[0]!.id);
+    const mode = (id: string) =>
+      resolvedModeLabel(services.sail.scope("project", id).find((e) => e.automation === key)!).toLowerCase();
+    expect([mode(app!.id), mode(other!.id)]).toEqual(["preview", "off"]);
+    expect(added.text).not.toContain("sail set");
+    const [, command, ref] = /`(automations approve) (\S+)` switches it on/.exec(added.text)!;
+    expect((await answer(await own(command as CommandName, { automation: ref }))).error).toBeNull();
+    expect([mode(app!.id), mode(other!.id)]).toEqual(["on", "off"]);
+  });
+
+  it("refuses to delete one that was changed since the yes was asked for", async () => {
+    const { services, own, answer } = await commandLine();
+    await answer(await own("automations import", { automation: script() }));
+    const asked = await own("automations delete", { automation: "Nightly" });
+    const [custom] = services.customAutomations.list();
+    const { trigger, filters, action } = custom!;
+    services.customAutomations.update(custom!.id, { name: "Weekly", trigger, filters, action });
+    expect((await answer(asked)).error).toContain("“Weekly” was changed since this was asked");
+    expect(services.customAutomations.list()).toHaveLength(1);
+  });
+
   it("refuses a file that is none, and an input it hasn't", async () => {
     const { own } = await commandLine();
     expect((await own("automations import", { automation: { name: "x" } })).error).toContain("isn't a");
@@ -191,10 +284,18 @@ describe("automations as files", () => {
   });
 
   it("lists every automation, and the settings of one", async () => {
-    const { own } = await commandLine();
+    const { services, own } = await commandLine();
     expect((await own("automations list")).text).toMatch(/Review PRs +off +review_prs/);
     const one = await own("automations list", { automation: "Review PRs" });
     expect(one.text).toMatch(/rounds +\d+ +default +Rounds per PR: a number from 1 to 10 \(rounds\)/);
+    expect(one.text).toContain("`sail set review_prs --set name=value`");
+    // For one project or epic, what it says to type is for the same one.
+    const project = services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const epic = services.tasks.createEpic({ projectId: project.id, title: "Checkout" }, [], "user");
+    const of = async (args: Record<string, unknown>) =>
+      (await own("automations list", { automation: REVIEW, ...args })).text;
+    expect(await of({ projectId: "App" })).toContain(`sail set review_prs --project ${project.id} --set`);
+    expect(await of({ epic: `#${epic.number}` })).toContain(`sail set review_prs --epic ${epic.number} --set`);
   });
 });
 

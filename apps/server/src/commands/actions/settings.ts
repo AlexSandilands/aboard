@@ -105,16 +105,49 @@ function patchFor(settings: AppSettings, { name, path }: Place, value: unknown):
   return taken === undefined ? null : parsed.data;
 }
 
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** Where `before` and `after` differ, as deep as both can be followed. */
+function differing(before: unknown, after: unknown, path: readonly string[] = []): string[][] {
+  if (same(before, after)) return [];
+  const [a, b] = [before ?? {}, after ?? {}];
+  if (!isRecord(a) || !isRecord(b)) return [[...path]];
+  const inside = [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap((key) =>
+    differing(at(a, [key]), at(b, [key]), [...path, key]),
+  );
+  return inside.length > 0 ? inside : [[...path]];
+}
+
+/**
+ * What a change does to its setting, from what is typed up to the first name that has all of it: a rule of the setting
+ * can change what is beside the typed name too, such as a command that goes when its kind does. Null when the setting
+ * doesn't take it.
+ */
+function effectOf(services: Services, place: Place, typed: unknown): (Effect & { patch: UpdateSettingsInput }) | null {
+  const settings = services.settings.get();
+  const patch = patchFor(settings, place, typed);
+  if (!patch) return null;
+  const before = settings[place.name];
+  const after = services.settings.preview(patch)[place.name];
+  const path = differing(before, after).reduce<string[]>((shared, changed) => {
+    const parts = shared.findIndex((key, i) => key !== changed[i]);
+    return parts < 0 ? shared : shared.slice(0, parts);
+  }, place.path);
+  return { patch, shown: { name: place.name, path }, was: at(before, path) ?? null, to: at(after, path) ?? null };
+}
+
 const whoMay = (name: SettingName): string =>
   !settingChanges(name) ? "read only" : settingRight(name) === "agentAsks" ? "an agent asks" : "always asks";
 
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/** All a change does, as it is stored: `shown` is what has the whole of it, which can be more than the place typed. */
+interface Effect {
+  shown: Place;
+  was: unknown;
+  to: unknown;
+}
 
-/** `typed` is what was asked for, and `to` what the setting is once that is done, which can be more of it. */
-type Asked = CommandArgs<"settings set"> & { place: Place; typed: unknown; to: unknown; was: unknown };
-
-/** What the setting is now, and what it is to be, as it is stored: one a change left as it was isn't a change. */
-const changeOf = ({ place, to, was }: Asked) => ({ label: typedPlace(place), before: was ?? null, after: to });
+/** `typed` is what was asked for at `place`. */
+type Asked = CommandArgs<"settings set"> & Effect & { place: Place; typed: unknown };
 
 function takes(on: CommandOn, place: Place): string {
   const { name, path } = place;
@@ -192,10 +225,9 @@ export const settingsActions = [
       const typed = isSkill
         ? skillNamed(on, args.value)
         : typedValue({ safeParse: (value) => ({ success: patchFor(settings, place, value) !== null }) }, args.value);
-      const patch = typed === undefined ? null : patchFor(settings, place, typed);
-      if (!patch) throw new AppError("VALIDATION", takes(on, place));
-      const was = at(settings[place.name], place.path) ?? null;
-      const to = at(services.settings.preview(patch)[place.name], place.path) ?? null;
+      const effect = typed === undefined ? null : effectOf(services, place, typed);
+      if (!effect) throw new AppError("VALIDATION", takes(on, place));
+      const { shown, was, to } = effect;
       if (same(was, to)) {
         throw new AppError(
           "CONFLICT",
@@ -206,28 +238,29 @@ export const settingsActions = [
           ),
         );
       }
-      return { ...args, place, typed, to, was };
+      return { ...args, place, typed, shown, was, to };
     },
     right: ({ place }) => settingRight(place.name),
     ask: (args) => ({
-      title: `Change the setting ${typedPlace(args.place)}?`,
+      title: `Change the setting ${typedPlace(args.shown)}?`,
       body: `${SETTINGS[args.place.name]?.about ?? "Nothing is written down about this one"}.`,
-      ...changes([changeOf(args)]),
+      ...changes([{ label: typedPlace(args.shown), before: args.was, after: args.to }]),
       yes: "Change setting",
     }),
     run: (args, { services, ctx }) => {
-      const { place, typed, was } = args;
-      const settings = services.settings.get();
-      if (!same(at(settings[place.name], place.path), was)) {
+      const { place, typed, shown, was, to } = args;
+      // Worked out again from the settings as they are now: a yes to one thing in a setting leaves the rest of it alone,
+      // and is for no other change than the one that was shown.
+      const effect = effectOf(services, place, typed);
+      if (!effect || !same([effect.shown, effect.was, effect.to], [shown, was, to])) {
         throw new AppError(
           "CONFLICT",
-          `${typedPlace(place)} was changed since this was asked. Look again, and ask again`,
+          `${typedPlace(shown)} was changed since this was asked. Look again, and ask again`,
         );
       }
-      // Made again from the settings as they are now: a yes to one thing in a setting leaves the rest of it alone.
-      const now = services.settings.update(patchFor(settings, place, typed)!);
+      const now = services.settings.update(effect.patch);
       if (place.name === "checkForUpdates" && now.checkForUpdates) void ctx.server?.updates()?.refresh();
-      return { name: typedPlace(place), before: was, after: at(now[place.name], place.path) ?? null };
+      return { name: typedPlace(shown), before: was, after: at(now[shown.name], shown.path) ?? null };
     },
     text: ({ name, before, after }) => `${name}: ${inShort(before, 2000)} → ${inShort(after, 2000)}`,
   }),

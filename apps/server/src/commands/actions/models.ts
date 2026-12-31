@@ -34,8 +34,27 @@ const plain = (name: string): string => name.toLowerCase().replaceAll(/[-_ ]/g, 
 type Subject = { op: OperationName } | { profile: string };
 
 const profileOf = (settings: AppSettings, id: string) => runProfiles(settings).find((p) => p.id === id);
-const profileNamed = (settings: AppSettings, name: string) =>
-  runProfiles(settings).find((p) => plain(p.id) === plain(name) || plain(p.name) === plain(name));
+
+/** A tier or an own model by its id, else by its name; `tier:` or `profile:` before it says which of them it is. */
+function profileNamed(settings: AppSettings, typed: string) {
+  const [, kind, name = ""] = /^(?:(tier|profile):)?(.*)$/s.exec(typed)!;
+  const all = runProfiles(settings).filter((p) => !kind || (p.tier !== null) === (kind === "tier"));
+  const exact = all.find((p) => p.id === name);
+  if (exact) return exact;
+  for (const by of ["id", "name"] as const) {
+    const found = all.filter((p) => plain(p[by]) === plain(name));
+    if (found.length > 1) {
+      const ids = found.map((p) => (p.tier ? `tier:${p.id}` : `profile:${p.id}`)).join(", ");
+      throw new AppError("CONFLICT", `${found.length} models are called ${name}. Give the id of one: ${ids}`);
+    }
+    if (found[0]) return found[0];
+  }
+  return undefined;
+}
+
+/** Its id beside its name, where another has the same name. */
+const idIfShared = (settings: AppSettings, { id, name }: { id: string; name: string }): string =>
+  runProfiles(settings).some((p) => p.id !== id && plain(p.name) === plain(name)) ? ` [${id}]` : "";
 
 /** A provider by its key or its name: `claude-code`, `Claude Code`. */
 function providerNamed(name: string): AgentHarness {
@@ -71,7 +90,7 @@ function effortOf(typed: string | undefined): CliEffort | undefined {
 
 /** What a kind of work is to run on, as it is typed. */
 function choiceOf(settings: AppSettings, typed: string, effort: CliEffort | undefined): ModelChoice {
-  const named = profileNamed(settings, typed.replace(/^(?:tier|profile):/, ""));
+  const named = profileNamed(settings, typed);
   const known: ModelChoice | null =
     typed === INHERIT ? INHERIT : named ? (named.tier ? { tier: named.tier } : { profile: named.id }) : null;
   if (known) {
@@ -104,7 +123,8 @@ function choiceText(settings: AppSettings, op: OperationName, choice: ModelChoic
   if ("provider" in choice) return describeChoice({ profile: null, explicit: choice })!;
   const id = "tier" in choice ? choice.tier : choice.profile;
   const profile = profileOf(settings, id);
-  return (profile && describeChoice({ profile, explicit: null })) ?? `${id}, a model that is gone`;
+  const text = profile && describeChoice({ profile, explicit: null });
+  return text ? `${text}${idIfShared(settings, profile)}` : `${id}, a model that is gone`;
 }
 
 /** What a tier or an own model stands for. */
@@ -182,8 +202,11 @@ const current = (settings: AppSettings, subject: Subject): Asked["was"] => {
 };
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-const nameOf = (settings: AppSettings, subject: Subject): string =>
-  "op" in subject ? OPERATIONS[subject.op].label : (profileOf(settings, subject.profile)?.name ?? subject.profile);
+const nameOf = (settings: AppSettings, subject: Subject): string => {
+  if ("op" in subject) return OPERATIONS[subject.op].label;
+  const profile = profileOf(settings, subject.profile);
+  return profile ? `${profile.name}${idIfShared(settings, profile)}` : subject.profile;
+};
 
 const textOf = (settings: AppSettings, subject: Subject, value: Asked["was"]): string =>
   "op" in subject
@@ -250,7 +273,7 @@ export const modelActions = [
       const op = BoardOperationId.options.find(
         (id) => plain(id) === plain(args.name) || plain(OPERATIONS[id].label) === plain(args.name),
       );
-      const profile = op ? undefined : profileNamed(settings, args.name.replace(/^(?:tier|profile):/, ""));
+      const profile = op ? undefined : profileNamed(settings, args.name);
       if (!op && !profile) {
         throw new AppError(
           "NOT_FOUND",
@@ -266,16 +289,17 @@ export const modelActions = [
       }
       const subject: Subject = op ? { op } : { profile: profile!.id };
       const was = current(settings, subject);
-      const to = op
+      const wanted = op
         ? model === null || model === "default"
           ? null
           : choiceOf(settings, model!, effortOf(effort))
         : settingWith(was as ModelTierSetting, args);
-      if (textOf(settings, subject, was) === textOf(settings, subject, to)) {
+      // As it would be stored. What the settings would refuse, such as an effort the provider doesn't have, is said now
+      // and not after a yes.
+      const to = current(services.settings.preview(patchFor(settings, subject, wanted)), subject);
+      if (same(was, to)) {
         throw new AppError("CONFLICT", `${nameOf(settings, subject)} is ${textOf(settings, subject, was)} already`);
       }
-      // What the settings would refuse, such as an effort the provider doesn't have, is said now and not after a yes.
-      services.settings.preview(patchFor(settings, subject, to));
       return { ...args, subject, was, to };
     },
     ask: (args, on) => ({

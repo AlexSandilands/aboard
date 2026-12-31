@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   AUTOMATION_GROUPS,
   automationBundle,
@@ -9,8 +10,10 @@ import {
   describeCustomTrigger,
   parseAutomationBundle,
   resolvedModeLabel,
+  taskLabel,
   type AutomationBundle,
   type CommandArgs,
+  type CustomAutomation,
   type SailAutomation,
   type SailScopeEntry,
 } from "@repo/contracts";
@@ -21,7 +24,7 @@ import { projectNamed } from "../projects.ts";
 import { columns, lines, toType } from "../text.ts";
 import { action } from "../types.ts";
 import { inShort } from "../values.ts";
-import { customOf, definitionParts, runsText } from "./automations.ts";
+import { customOf, definitionParts, runsOnYours } from "./automations.ts";
 import { entryOf, fieldTakes } from "./sailSet.ts";
 
 // Every automation with its switches, and the user's own as files (docs/features/sail.md#sharing-automations).
@@ -30,6 +33,21 @@ interface ListedAutomation {
   automation: SailAutomation;
   entry: SailScopeEntry;
 }
+
+/** The place as a command line names it, so that what it is told to type next is for the same one. */
+const placeFlag = (services: Services, place: SailPlace): string =>
+  place.kind === "board"
+    ? ""
+    : place.kind === "project"
+      ? ` --project ${place.id}`
+      : // Without its #, which starts a comment in a shell.
+        ` --epic ${taskLabel(services.tasks.summary(place.id)).replace("#", "")}`;
+
+/** All of an automation that is lost when it is deleted, apart from its switches. */
+const madeOf = ({ name, trigger, filters, action: does, machineId, proposal, updatedAt }: CustomAutomation): string =>
+  createHash("sha256")
+    .update(JSON.stringify([name, trigger, filters, does, machineId ?? null, proposal ?? null, updatedAt]))
+    .digest("base64url");
 
 const listed = (services: Services, place: SailPlace): ListedAutomation[] => {
   const entries = services.sail.scope(place.kind, place.id, place.projectId);
@@ -61,6 +79,9 @@ function settingsText({ automation, entry }: ListedAutomation, place: SailPlace)
 /** What the yes to a file is for: the file as it was read, and the projects by their ids. */
 type ImportAsked = CommandArgs<"automations import"> & { projectIds: string[] };
 
+/** The yes to a delete is for the automation as it was then. */
+type DeleteAsked = CommandArgs<"automations delete"> & { was: string };
+
 function bundleOf(file: unknown): AutomationBundle {
   const parsed = parseAutomationBundle(file);
   if (!parsed.ok) throw new AppError("VALIDATION", parsed.error);
@@ -91,7 +112,8 @@ export const automationFileActions = [
           automation.blocked && `It can't be switched on now: ${automation.blocked}`,
           "",
           settingsText(it!, place),
-          !automation.alwaysOn && `\n${toType(on, `sail set ${automation.key} --set name=value`)} changes one.`,
+          !automation.alwaysOn &&
+            `\n${toType(on, `sail set ${automation.key}${placeFlag(on.services, place)} --set name=value`)} changes one.`,
         );
       }
       return AUTOMATION_GROUPS.flatMap(({ value, label }) => {
@@ -142,9 +164,7 @@ export const automationFileActions = [
       return {
         title: `Add the automation “${bundle.name}” from a file?`,
         body: [
-          runsText(definition)
-            .replace("the user's machine, as them", "your machine, as you")
-            .replace("the user's", "your"),
+          runsOnYours(definition),
           "It starts in Preview, where it only records what it would do. A check script runs for real there too.",
           bundle.skill && `Its skill “${bundle.skill.name}” goes to every machine, for every agent there.`,
           "Read all of it first.",
@@ -184,13 +204,17 @@ export const automationFileActions = [
       lines(
         `Added “${automation.name}”, in Preview.`,
         skill && `Its skill is kept as ${skill.name}.`,
-        `${toType(on, `sail runs --automation ${key}`)} shows what it would do, and ${toType(on, `sail set ${key} on`)} switches it on.`,
+        // Not `sail set`, which would switch it on in every project, whichever it was added for.
+        `${toType(on, `sail runs --automation ${key}`)} shows what it would do, and ${toType(on, `automations approve ${key}`)} switches it on where it is in Preview.`,
       ),
   }),
 
   action("automations delete", {
     shared: () => true,
-    prepare: (args, on) => ({ ...args, automation: customOf(on, args.automation).id }),
+    prepare: (args, on): DeleteAsked => {
+      const custom = customOf(on, args.automation);
+      return { ...args, automation: custom.id, was: madeOf(custom) };
+    },
     ask: ({ automation }, on) => {
       const custom = customOf(on, automation);
       return {
@@ -200,8 +224,12 @@ export const automationFileActions = [
         yes: "Delete automation",
       };
     },
-    run: ({ automation }, on) => {
-      const { id, name } = customOf(on, automation);
+    run: ({ automation, was }, on) => {
+      const custom = customOf(on, automation);
+      const { id, name } = custom;
+      if (madeOf(custom) !== was) {
+        throw new AppError("CONFLICT", `“${name}” was changed since this was asked. Look again, and ask again`);
+      }
       on.services.customAutomations.delete(id);
       return { deleted: { id, name } };
     },

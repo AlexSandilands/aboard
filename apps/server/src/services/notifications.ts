@@ -57,7 +57,9 @@ export interface NotificationsService {
   /** Gives a notification another dedupe key: it stays as it is, read or not, and stands for something else. */
   rekey(from: string, to: string): void;
   /** Newest first, with the unread count across all of them (not just this page). */
-  list(opts?: { kind?: NotificationKind; limit?: number }): NotificationList;
+  list(opts?: { kind?: NotificationKind; unread?: boolean; idStart?: string; limit?: number }): NotificationList;
+  /** How many of these kinds the inbox has unread, about one task or in all. */
+  unreadOf(kinds: readonly NotificationKind[], taskId?: string | null): number;
   markRead(id: string): InboxNotification;
   /** Those of the `but` kinds stay unread. */
   markAllRead(but?: readonly NotificationKind[]): number;
@@ -92,6 +94,8 @@ export function createNotificationsService(
         since: cutoff(now),
         readSince: daysAgo(now, READ_VISIBLE_DAYS),
         ...(opts.kind ? { kind: opts.kind } : {}),
+        ...(opts.unread ? { unread: true } : {}),
+        ...(opts.idStart ? { idStart: opts.idStart } : {}),
         limit: opts.limit ?? LIST_LIMIT,
       }),
       unread: unreadNotifications(repos, now),
@@ -126,6 +130,7 @@ export function createNotificationsService(
     },
 
     list,
+    unreadOf: (kinds, taskId = null) => repos.notifications.unreadOf(kinds, cutoff(core.now()), taskId),
 
     has: (dedupeKey) => repos.notifications.hasKey(dedupeKey),
     openKey: (prefix) => repos.notifications.openKey(prefix),
