@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { CONNECTION_PATH } from "@repo/contracts";
 import { WebSocket } from "ws";
+import { pauseProcesses } from "./pauseProcesses.ts";
 
 const EVERY_MS = 1_000;
 
@@ -301,14 +302,10 @@ const closeWindows = windows > 0 ? await openWindows(sandbox.url, windows) : nul
 const stopAgents = values.busy ? await startAgents(call) : null;
 /** When each machine was seen connected again after `--reconnect`, in seconds from when they went on. */
 let backAfter: Promise<string> | null = null;
-const signalAll = (signal: NodeJS.Signals) => {
-  for (const { pid } of sandbox.machines) process.kill(pid, signal);
-};
+let letGoOn: (() => void) | null = null;
 if (values.reconnect) {
-  signalAll("SIGSTOP");
+  letGoOn = pauseProcesses(sandbox.machines.map((m) => m.pid));
   console.log(`[measure] ${sandbox.machines.length} machines stopped for ${STOPPED_MS / 1000} s`);
-  // Whatever ends this meanwhile: a stopped process would ignore the sandbox's own stop.
-  process.once("exit", () => signalAll("SIGCONT"));
   await sleep(STOPPED_MS);
 }
 await inspector.evaluate(START);
@@ -317,8 +314,8 @@ if (values.profile) {
   await inspector.call("Profiler.enable");
   await inspector.call("Profiler.start");
 }
-if (values.reconnect) {
-  signalAll("SIGCONT");
+if (letGoOn) {
+  letGoOn();
   const wentOn = performance.now();
   backAfter = (async () => {
     // Asked of the runners, not of Cortex, whose own answers would be part of what is measured.
