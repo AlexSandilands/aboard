@@ -46,6 +46,8 @@ export interface FleetService {
   /** Null for one the board doesn't have. */
   find(id: string): MachineRecord | null;
   byInstance(instanceId: string): MachineRecord | null;
+  /** The machine that connects with this credential, or null. Its `lastSeenAt` may be old. */
+  byDevice(deviceId: string): MachineRecord | null;
   /**
    * Records a machine the board has just paired with. The prefix is the one asked for, or one suggested from the
    * name. Throws CONFLICT when the machine is already connected or the prefix is another machine's.
@@ -175,6 +177,10 @@ export function shareMachineChanges(
   });
 }
 
+/** The credentials a machine's routes name. */
+export const socketDevices = (routes: readonly MachineRoute[]): string[] =>
+  routes.flatMap((route) => (route.kind === "socket" ? [route.deviceId] : []));
+
 const parseStored = (json: string): unknown => {
   try {
     return JSON.parse(json);
@@ -204,6 +210,18 @@ export function createFleetService(
     if (isDeepStrictEqual(before, next)) core.repos.changes.quietly(store);
     else store();
     return seen;
+  };
+  /** Each machine by its credentials, for as long as nothing of the machines but when they were heard from changes. */
+  let devices: { of: readonly MachineRecord[]; byId: ReadonlyMap<string, MachineRecord> } | null = null;
+  const byDevice = (deviceId: string): MachineRecord | null => {
+    const machines = repo.allButSeen();
+    if (devices?.of === machines) return devices.byId.get(deviceId) ?? null;
+    const byId = new Map<string, MachineRecord>();
+    for (const machine of machines) {
+      for (const id of socketDevices(machine.routes)) if (!byId.has(id)) byId.set(id, machine);
+    }
+    devices = { of: machines, byId };
+    return byId.get(deviceId) ?? null;
   };
   const prefixes = (exceptId?: string) =>
     repo
@@ -249,6 +267,7 @@ export function createFleetService(
     get,
     find: (id) => repo.get(id),
     byInstance: (instanceId) => repo.byInstance(instanceId),
+    byDevice,
 
     add({ instanceId, name, prefix, routes }) {
       const added = core.write(() => {

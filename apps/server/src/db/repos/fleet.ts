@@ -131,7 +131,7 @@ const rowOf = (m: MachineRecord): MachineRow => ({
 });
 
 /** Typed access to the machines a board is connected to. */
-export function createFleetRepo(sql: Sql, changes: Pick<Changes, "everyRow">) {
+export function createFleetRepo(sql: Sql, changes: Changes) {
   const custom = createSailCustomRepo(sql);
   /** Each machine's JSON as last parsed: a row is written twice a minute for when it was last heard from alone. */
   const parsed = new Map<
@@ -170,6 +170,14 @@ export function createFleetRepo(sql: Sql, changes: Pick<Changes, "everyRow">) {
     kept = { stamp, list, byId };
     return list;
   };
+  /** The same, but for when each was last heard from: that alone is written quietly, so the stamp of changes stands. */
+  let known: { stamp: string; list: readonly MachineRecord[] } | null = null;
+  const allButSeen = (): readonly MachineRecord[] => {
+    const stamp = changes();
+    if (stamp === null) return all();
+    if (known?.stamp !== stamp) known = { stamp, list: all() };
+    return known.list;
+  };
 
   /** Puts `to` in the place of `from` in the lists of machines a column holds, and returns the rows it changed. */
   const giveInLists = (table: string, column: string, from: string, to: string): number[] =>
@@ -187,6 +195,12 @@ export function createFleetRepo(sql: Sql, changes: Pick<Changes, "everyRow">) {
   return {
     /** The records are shared between callers, so never change one: spread it. */
     all: (): MachineRecord[] => [...all()],
+    /**
+     * The machines with a `lastSeenAt` that may be old, for what goes by anything else of them: the same list, not to be
+     * changed, however many of them check in, which each does twice a minute. Compare it to know whether what was worked
+     * out from it still holds.
+     */
+    allButSeen,
     get(id: string): MachineRecord | null {
       const now = current();
       if (now) return now.byId.get(id) ?? null;

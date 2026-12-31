@@ -46,6 +46,7 @@ import {
   type WaitMachine,
 } from "@repo/contracts";
 import type { EventBus } from "../../bus.ts";
+import { socketDevices } from "../../services/machines/fleet.ts";
 import type { MachineRecord } from "../../db/repos/fleet.ts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
@@ -333,9 +334,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     ((live.get(fresh.id)?.status?.runsInFlight ?? 0) > 0
       ? `${fresh.name} has a run going. Wait until it has finished.`
       : null);
-  type Candidate = ReturnType<Services["replacements"]["candidates"]>;
-  const replacesOf = (record: MachineRecord, candidate: Candidate): Machine["replaces"] => {
-    const old = candidate(record);
+  const replacesOf = (record: MachineRecord): Machine["replaces"] => {
+    const old = deps.services().replacements.candidate(record);
     return old && { id: old.id, name: old.name, refusal: replaceRefusal(old, record) };
   };
 
@@ -404,11 +404,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     } satisfies WaitMachine;
   };
 
-  const compose = (
-    record: MachineRecord,
-    agents: AllAgents = allAgents(),
-    candidate: Candidate = deps.services().replacements.candidates(),
-  ): Machine => {
+  const compose = (record: MachineRecord, agents: AllAgents = allAgents()): Machine => {
     const entry = live.get(record.id);
     const trust = deps.services().machineTrust.of(record);
     const state: LinkState = entry?.link.state() ?? {
@@ -447,7 +443,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       timeZone: record.timeZone,
       lastSeenAt: record.lastSeenAt,
       createdAt: record.createdAt,
-      replaces: replacesOf(record, candidate),
+      replaces: replacesOf(record),
       shareSessions: fleet().sharesSessions(record.id),
       // The machine's own switch, as it last reported it: only its owner sets it, so nothing here writes it.
       machineSharesSessions: entry?.status?.sharesSessions ?? null,
@@ -711,8 +707,6 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     return machine;
   }
 
-  const socketDevices = (routes: readonly MachineRoute[]): string[] =>
-    routes.flatMap((r) => (r.kind === "socket" ? [r.deviceId] : []));
   const activeDevice = (id: string): boolean => deps.services().devices.active(id);
 
   function admit(device: ConnectingDevice, descriptor: MachineDescriptor): void {
@@ -720,9 +714,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
     if (madeFor !== null && madeFor !== descriptor.instanceId) {
       throw new Error("This credential was made for another machine. Join with a new code from the board.");
     }
-    const owner = fleet()
-      .list()
-      .find((m) => socketDevices(m.routes).includes(device.id));
+    const owner = fleet().byDevice(device.id);
     if (owner && owner.instanceId !== descriptor.instanceId) {
       throw new Error(`This credential is ${owner.name}'s. Make one for this machine on the board.`);
     }
@@ -831,9 +823,7 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   }
 
   function heartbeat(deviceId: string, load: MachineLoad | null = null): void {
-    const machine = fleet()
-      .list()
-      .find((m) => socketDevices(m.routes).includes(deviceId));
+    const machine = fleet().byDevice(deviceId);
     if (!machine) return;
     if (load) readings.set(machine.id, { reading: ownReading(machine, load), at: clock() });
     fleet().seen(machine.id);
@@ -843,11 +833,10 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   return {
     list() {
       const agents = allAgents();
-      const candidate = deps.services().replacements.candidates();
       return {
         machines: fleet()
           .list()
-          .map((machine) => compose(machine, agents, candidate)),
+          .map((machine) => compose(machine, agents)),
         version: BRAND.version,
         installCommand: runnerInstallCommand(BRAND.version, { baseUrl: deps.releaseUrl }),
         releaseUrl: deps.releaseUrl,

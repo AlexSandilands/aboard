@@ -24,9 +24,9 @@ export interface ReplacementsService {
   /**
    * The machine `fresh` looks like a new install of, by its name: "engine 2" was given its number because the board
    * had an "engine". Only a hint, for the user to confirm. One that can be replaced now goes before one that can't.
-   * Read from the machines once for however many are asked about.
+   * Worked out from the machines once until one of them changes, being heard from aside: `lastSeenAt` may be old.
    */
-  candidates(): (fresh: MachineRecord) => MachineRecord | null;
+  candidate(fresh: MachineRecord): MachineRecord | null;
   /** Why `fresh` can't take the place of `old` now, as a sentence that says what to do; null when it can. */
   refusal(old: MachineRecord, fresh: MachineRecord): string | null;
   /**
@@ -100,6 +100,27 @@ export function createReplacementsService(
     }
   };
 
+  /**
+   * By the name without its number, and by the whole name: "engine 2" is one of the "engine"s, and what "engine 2 3" may
+   * be a new install of.
+   */
+  let alike: { of: readonly MachineRecord[]; byName: ReadonlyMap<string, MachineRecord[]> } | null = null;
+  const machinesByName = (): ReadonlyMap<string, MachineRecord[]> => {
+    const machines = repos.fleet.allButSeen();
+    if (alike?.of === machines) return alike.byName;
+    const byName = new Map<string, MachineRecord[]>();
+    for (const machine of machines) {
+      const base = unnumbered(machine.name);
+      for (const name of base === null ? [machine.name.toLowerCase()] : [machine.name.toLowerCase(), base]) {
+        const others = byName.get(name);
+        if (others) others.push(machine);
+        else byName.set(name, [machine]);
+      }
+    }
+    alike = { of: machines, byName };
+    return byName;
+  };
+
   return {
     refusal,
 
@@ -117,24 +138,12 @@ export function createReplacementsService(
       });
     },
 
-    candidates() {
-      // By the name without its number, and by the whole name: "engine 2" is one of the "engine"s, and what "engine 2 3"
-      // may be a new install of.
-      const byName = new Map<string, MachineRecord[]>();
-      for (const machine of repos.fleet.all()) {
-        const base = unnumbered(machine.name);
-        for (const name of base === null ? [machine.name.toLowerCase()] : [machine.name.toLowerCase(), base]) {
-          const alike = byName.get(name);
-          if (alike) alike.push(machine);
-          else byName.set(name, [machine]);
-        }
-      }
-      return (fresh) => {
-        const base = unnumbered(fresh.name);
-        const before = (machine: MachineRecord) => machine.id !== fresh.id && machine.createdAt <= fresh.createdAt;
-        const alike = (base !== null && byName.get(base)) || [];
-        return alike.find((machine) => machine.disconnectedAt && before(machine)) ?? alike.find(before) ?? null;
-      };
+    candidate(fresh) {
+      const base = unnumbered(fresh.name);
+      if (base === null) return null;
+      const before = (machine: MachineRecord) => machine.id !== fresh.id && machine.createdAt <= fresh.createdAt;
+      const others = machinesByName().get(base) ?? [];
+      return others.find((machine) => machine.disconnectedAt && before(machine)) ?? others.find(before) ?? null;
     },
 
     replace(oldId, { id: freshId, instanceId }, actor) {

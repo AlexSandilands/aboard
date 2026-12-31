@@ -187,8 +187,10 @@ export function createActivityReports(deps: {
 
   return {
     connected(machineId) {
+      // First: this is asked at each check of a machine, and nearly always it has been read.
+      if (seen.has(machineId)) return;
       const machine = deps.fleet.machine(machineId);
-      if (!machine || !readable(machine) || seen.has(machineId)) return;
+      if (!machine || !readable(machine)) return;
       seen.add(machineId);
       void read(machineId, projectsOn(machineId));
     },
