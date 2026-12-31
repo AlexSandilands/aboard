@@ -70,7 +70,11 @@ describe("the window", () => {
   });
 
   it("weighs what waits for a yes whoever asks", () => {
-    expect(isWeighty({ command: "boards delete" })).toBe(true);
-    expect(isWeighty({ command: "boards archive" })).toBe(false);
+    expect(isWeighty(ask({ command: "boards delete", question: null }))).toBe(true);
+    expect(isWeighty(ask({ command: "boards archive" }))).toBe(false);
+    // One setting is weightier than another.
+    const { question } = ask();
+    expect(isWeighty(ask({ command: "settings set" }))).toBe(false);
+    expect(isWeighty(ask({ command: "settings set", question: { ...question!, always: true } }))).toBe(true);
   });
 });

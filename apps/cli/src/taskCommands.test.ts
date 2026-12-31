@@ -10,7 +10,7 @@ import { asOwner } from "../../server/src/test/signIn.ts";
 import { DISK_TEST_TIMEOUT } from "../../server/src/test/timeouts.ts";
 import { removeHomes, testCli } from "./testCli.ts";
 
-// The commands for a board's tasks, plans, epics, reviews, automations and suggestions, one after another as somebody
+// The commands for a board's tasks, plans, epics, reviews, automations, skills, Sail and settings, one after another as somebody
 // would type them, against a whole Cortex.
 
 afterEach(async () => {
@@ -18,7 +18,7 @@ afterEach(async () => {
   removeHomes();
 });
 
-const BOARD_GROUPS = new Set(["look", "tasks", "plans", "reviews", "automations"]);
+const BOARD_GROUPS = new Set(["look", "tasks", "plans", "reviews", "automations", "sail", "settings", "insight"]);
 
 const setup = async (agent: boolean) => {
   const s = await boardsServer({ signIn: LOCAL_SIGN_IN });
@@ -41,6 +41,7 @@ const setup = async (agent: boolean) => {
       action: { kind: "script", language: "node", body: "console.log('done')" },
     }),
   );
+  writeFileSync(join(t.home, "SKILL.md"), "---\nname: look\ndescription: Looks\n---\n\nLook twice.\n");
   writeFileSync(
     join(t.home, "bundle.json"),
     JSON.stringify({
@@ -222,6 +223,78 @@ const WALK: ReadonlyArray<readonly [words: readonly string[], ends?: Ends | null
     ["projects", "delete", "Other"],
     [3, "Delete the project Other for good?"],
   ],
+  [["sail", "status"]],
+  [["sail", "runs"]],
+  [
+    ["sail", "retry", "1a2b3c4d"],
+    [1, "1a2b3c4d"],
+  ],
+  [
+    ["sail", "dismiss", "1a2b3c4d"],
+    [1, "1a2b3c4d"],
+  ],
+  [["sail", "set", "Review PRs", "preview", "--project", "App"], null, [3, "Review PRs"]],
+  [["sail", "limits", "3"], null, [3, "3"]],
+  [["sail", "pause"]],
+  [["sail", "resume"], null, [3, "Sail"]],
+  [["settings", "list"]],
+  [["settings", "get", "notifications"]],
+  [["settings", "set", "auto-review", "on"], null, [3, "auto-review: off → on"]],
+  // Passed on by an agent with a key of its own, which no machine's switch covers.
+  [["settings", "set", "review-max-rounds", "2", "--said-yes"], null, [3, "doesn't count here"]],
+  [
+    ["settings", "set", "agent-t3-threads", "on", "--said-yes"],
+    [3, "This one always takes a yes on the board"],
+  ],
+  [["models", "list", "--available"]],
+  [["models", "set", "pr-review", "deep"], null, [3, "PR review: the default, Standard tier → Deep tier"]],
+  [["providers", "list"]],
+  [["providers", "rescan"]],
+  [["github", "status"]],
+  [
+    ["github", "disconnect"],
+    [1, "No GitHub App is connected"],
+  ],
+  [["t3", "status", "App"]],
+  [
+    ["t3", "add", "App"],
+    [1, "engine"],
+  ],
+  [["notifications", "list", "--unread"]],
+  [["notifications", "read", "--all"]],
+  [["stats", "--weeks", "4", "--project", "App"]],
+  [["usage"]],
+  [["usage", "1"]],
+  [["limits"]],
+  [["labels", "list"]],
+  [["labels", "colour", "bug", "0"]],
+  [["label", "color", "bug", "none"]],
+  [["skills", "list"]],
+  [["skills", "show", "aboard-review"]],
+  [
+    ["skills", "add", "--file", "SKILL.md"],
+    [3, "look: 6 lines, shown with the question"],
+  ],
+  [
+    ["skills", "edit", "aboard-review", "off"],
+    [3, "Switch the skill aboard-review off?"],
+  ],
+  [
+    ["skills", "remove", "aboard-review"],
+    [1, "comes with the app"],
+  ],
+  [
+    ["skills", "sync"],
+    [1, "engine"],
+  ],
+  [
+    ["suggestions", "accept", "look"],
+    [1, "No open suggestion"],
+  ],
+  [
+    ["suggestions", "reject", "look"],
+    [1, "No open suggestion"],
+  ],
 ];
 
 describe("the commands for tasks", { timeout: DISK_TEST_TIMEOUT }, () => {
@@ -234,7 +307,9 @@ describe("the commands for tasks", { timeout: DISK_TEST_TIMEOUT }, () => {
       const done = await t.type(...words, "--no-wait");
       const typed = words.join(" ");
       // A prompt, a skill and a reviewer's brief are for an agent that has the tools.
-      const said = /^(?:tasks prompt|suggestions show|review start)/.test(typed) ? "" : `${done.out}\n${done.said}`;
+      const said = /^(?:tasks prompt|suggestions show|skills show|review start)/.test(typed)
+        ? ""
+        : `${done.out}\n${done.said}`;
       expect({ typed, named: TOOL.exec(said)?.[0] }).toEqual({ typed, named: undefined });
       return done;
     };
@@ -254,6 +329,8 @@ describe("the commands for tasks", { timeout: DISK_TEST_TIMEOUT }, () => {
         exit,
         said: expect.stringContaining(says),
       });
+      // Only so many may wait at once.
+      if (exit === 3) await run("requests", "cancel", /Request (\w+)\./.exec(done.said)![1]!);
     }
     const { prompt } = JSON.parse((await run("suggestions", "show", "skill:aboard-review", "--json")).out);
     writeFileSync(join(t.home, "better.md"), `${prompt.text}\nBe brief.\n`);

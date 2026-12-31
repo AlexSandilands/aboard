@@ -1,6 +1,7 @@
 # 0056 An agent on a machine may pass on the owner's yes, where the owner switched it on
 
-Status: Accepted. Decided with the owner on 2026-12-28 (Alex), who accepted the risk below (#545)
+Status: Accepted. Decided with the owner on 2026-12-28 (Alex), who accepted the risk below (#545). Amended on 2026-12-31 for
+changes of settings (#613)
 
 Changes three decisions:
 
@@ -50,13 +51,33 @@ that exists already.
 - **Runs Sail starts without a thread aren't offered the tool.** Their connection to the board is one we write, so it is marked
   (`?run=1`). This keeps the tool away from an agent nobody talks to; it isn't a guard.
 
+### Amended: a change of a setting
+
+An agent's change of a setting waits for a click on the board ([0061](0061-one-list-of-commands-and-a-yes-on-the-board.md)).
+The owner said they don't want to click for what they just told the agent to do. So the same switch covers it (2026-12-31):
+
+- **The agent passes the yes on with `--said-yes`**, for the command the owner said yes to. Where the switch is off, the command
+  waits on the board as it would have, and the agent is told so.
+- **Only for changes of settings**: `settings set`, `models set`, `sail set`, `projects set`, `projects order` and
+  `projects checks set`. Each says so in the list of commands (`spokenYes`), and a test holds the list to these. No other command
+  that waits takes it, resuming Sail and rejecting a suggestion included.
+- **Never for what always waits for a yes on the board**, by what is changed and not only by the command: a setting that runs a
+  program, starts agents, loses tasks or takes a device that can manage Cortex (`settingRights.ts`); switching on
+  one of the owner's own automations; skills, automations and anything deleted for good. A setting nobody gave a right is among them.
+- **The switch itself is no setting of the board**, so no command changes it. It stays with the owner, in a signed-in browser that
+  can manage Cortex. If it ever gets a command, that one always waits for the click.
+- **There is no version to tie the yes to.** Instead the change is made from the value there was when it was asked, and the
+  notification says what it was before and what it is now, so it can be changed back. It comes once for each change, and no switch
+  turns it off. `history` says who passed the yes on.
+
 ## What this can't prove
 
 - **That the owner said yes.** Cortex has the agent's word, and an agent can be misled by what it reads.
 - **That the owner was there.** A T3 Code thread or a terminal session that Sail started looks the same to Cortex as the owner's own
   chat on that machine, so with the switch on, both can use the tool. The switch's hint says so. The owner chose this over
   allowing it only on machines that take no new work.
-- **That the mark on a run is honest.** An agent with a shell can call the machine's endpoint without it.
+- **That the mark on a run is honest.** An agent with a shell can call the machine's endpoint without it. A command has no such
+  mark at all: a run of Sail's with a shell can type `--said-yes` where the switch is on.
 
 So the switch is a decision about everything that runs on that machine. What limits the harm: it is off until switched on, the
 version ties each yes to a text, and the notification tells the owner at once, with how to stop each task where it is

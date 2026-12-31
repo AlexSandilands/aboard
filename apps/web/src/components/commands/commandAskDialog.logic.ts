@@ -30,8 +30,8 @@ export function askFacts(ask: CommandRun, now: Date): AskFact[] {
 }
 
 /** Whether a yes is to something that waits for one whoever asks: it can't be taken back, or replaces what is there. */
-export const isWeighty = (ask: Pick<CommandRun, "command">): boolean =>
-  commandNamed(ask.command)?.right === "alwaysAsks";
+export const isWeighty = (ask: Pick<CommandRun, "command" | "question">): boolean =>
+  ask.question?.always ?? commandNamed(ask.command)?.right === "alwaysAsks";
 
 /** Under the question: who it is that waits for the answer. */
 export const askNote = ({ by }: Pick<CommandRun, "by">): string =>

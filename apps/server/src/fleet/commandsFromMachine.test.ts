@@ -199,6 +199,65 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     expect(waits()).toBeNull();
   });
 
+  it("changes a setting on a yes its agent passes on, only where the owner lets it, and never the weightier ones", async () => {
+    const { cortex, runner, link } = await pair();
+    link();
+    await connected(runner);
+    const { services } = cortex.ctx;
+    const set = async (setting: string, value: string, saidYes = true) =>
+      (
+        await cli(runner, COMMANDS_PATH, {
+          command: "settings set",
+          args: { setting, value },
+          agent: "claude-code",
+          saidYes,
+        })
+      ).body.run!;
+    const passedOn = () => services.notifications.list({ kind: "yes_passed_on" }).items;
+
+    // Off, as every machine starts: the agent's word changes nothing.
+    expect((await set("auto-review", "on")).state).toBe("waiting");
+    expect(services.settings.get().autoReview).toBe(false);
+
+    const [machine] = services.fleet.list();
+    const allowed = await ownFetch(`${cortex.url}/api/fleet/${machine!.id}/pass-on-yes`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", origin: cortex.url },
+      body: JSON.stringify({ passesOnYes: true }),
+    });
+    expect(allowed.status).toBe(200);
+    const done = await set("auto-review", "on");
+    expect(done).toMatchObject({
+      state: "done",
+      answeredBy: expect.stringMatching(/^you, passed on by claude-code on /),
+    });
+    expect(services.settings.get().autoReview).toBe(true);
+    expect(passedOn()).toMatchObject([{ body: expect.stringContaining("auto-review: off → on") }]);
+
+    // Without the word it waits, as it does for what always takes a yes on the board.
+    expect((await set("review-max-rounds", "2", false)).state).toBe("waiting");
+    expect(await set("agent-t3-threads", "on")).toMatchObject({ state: "waiting", question: { always: true } });
+    expect(services.settings.get().agentT3Threads).toBe(false);
+    const resumed = await cli(runner, COMMANDS_PATH, { command: "sail pause", agent: "claude-code" });
+    expect(resumed.body.run?.state).toBe("done");
+    const resume = { command: "sail resume", agent: "claude-code", saidYes: true };
+    expect((await cli(runner, COMMANDS_PATH, resume)).body.run?.state).toBe("waiting");
+
+    // The setting that decides it is no setting a command changes, and an agent can't reach it otherwise.
+    for (const name of ["passes-on-yes", "passesOnYes", "pass-on-yes"]) {
+      const refused = await cli(runner, COMMANDS_PATH, {
+        command: "settings set",
+        args: { setting: name, value: "on" },
+        agent: "claude-code",
+        saidYes: true,
+      });
+      expect(refused.body.error?.message).toContain("There is no setting");
+    }
+    services.devices.setPassesOnYes(services.devices.list().find((d) => d.kind === "runner")!.id, false);
+    expect((await set("auto-review", "off")).state).toBe("waiting");
+    expect(passedOn()).toHaveLength(1);
+  });
+
   it("says that Cortex is away as it restarts, and follows a command on once it is back", async () => {
     const { cortex, runner, link } = await pair();
     link();
