@@ -122,7 +122,7 @@ function computer(
     updating: () => false,
     newer: () => false,
     inUse: () => false,
-    loginPath: async () => "/usr/bin:/home/u/.local/bin",
+    userPath: async () => "/usr/bin:/home/u/.local/bin",
     ...options.deps,
   };
   return { now, commands, fetched, run: (...args: string[]) => keepConnected(args, deps) };

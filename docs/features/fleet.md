@@ -277,7 +277,7 @@ from its own bundle with its folders in the environment. The last line it prints
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `can-on <part>`, `can-off`    | Says why it can't be switched, or nothing                                                                                                          |
 | `fetch <version>`             | Puts that [release](#the-release) in place, checked against its SHA-256, and links the user's command to it. One that is there and newer stays     |
-| `on <part> <launcher>`        | `service install` with that part, run by the release's own launcher and with the login shell's `PATH`. Puts the unit and switches back if it doesn't answer |
+| `on <part> <launcher>`        | `service install` with that part, run by the release's own launcher and with the `PATH` the user's terminal has. Puts the unit and switches back if it doesn't answer |
 | `off`                         | Switches both parts off and disables the unit (on a Mac `launchctl disable`, then `bootout`: launchd loads whatever is in the folder at each login), which stays installed, and returns once no server has the folders. Goes on as it was if that fails  |
 | `resume <part>`               | Starts the installed service again, when the app's own server didn't start after `off`                                                             |
 

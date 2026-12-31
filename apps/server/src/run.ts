@@ -4,7 +4,7 @@ import { refuseNewerData } from "./dataFolder.ts";
 import { linkCommandLine } from "./osService/commandLine.ts";
 import { releaseInstall } from "./releaseInstall.ts";
 import { messageOf } from "./integrations/util.ts";
-import { takeLoginPath } from "./fleet/runner/readiness.ts";
+import { takeUserPath } from "./fleet/runner/readiness.ts";
 import { installLogStamp } from "./logging.ts";
 import { startServer, type RunningServer, type ServiceParts } from "./server.ts";
 import { createSupervisor } from "./osService/supervisor.ts";
@@ -35,7 +35,7 @@ export async function runServer(env: NodeJS.ProcessEnv, args: readonly string[] 
   if (parentPort) {
     refuseNewerData(config);
     // This process's own: whatever it starts, and looks for, goes by that one.
-    await takeLoginPath(process.env);
+    await takeUserPath(process.env);
   }
   const update = config.image?.volume
     ? createImageUpdate({ dataDir: config.homeDir, level: config.image.level, env })

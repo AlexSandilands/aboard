@@ -1,5 +1,10 @@
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { LAUNCHD_LABEL, SERVER_LAUNCHER_NAME, ServiceSwitches } from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { takeUserPath, userPath } from "../fleet/runner/readiness.ts";
 import { fakeLaunchd } from "../test/fakeLaunchd.ts";
 import { RESTART_EXIT_CODE } from "../updates/trial.ts";
 import { runServiceCommand, serviceRunning, type ServiceDeps } from "./cli.ts";
@@ -66,7 +71,7 @@ function mac(
     updating: () => false,
     newer: () => false,
     inUse: () => trouble.inUse(),
-    loginPath: async () => "/usr/bin:/opt/homebrew/bin",
+    userPath: async () => "/usr/bin:/opt/homebrew/bin",
     ...options.deps,
   });
   return {
@@ -222,5 +227,43 @@ describe("an agent that ends by itself", () => {
     expect([launchd.loaded(), launchd.running()]).toEqual([true, false]);
     expect(await run("resume", "runner")).toEqual({ ok: true });
     expect(launchd.running()).toBe(true);
+  });
+});
+
+// A Mac's shell is zsh, but not every computer that runs the tests has it; bash has a file only it reads at login too.
+const STARTUP_FILES = [
+  ["/bin/zsh", ".zprofile"],
+  ["/bin/zsh", ".zshrc"],
+  ["/bin/bash", ".bash_profile"],
+] as const;
+
+describe.skipIf(process.platform === "win32")("the PATH, whichever of the app and the service runs the servers", () => {
+  it.each(STARTUP_FILES.filter(([shell]) => existsSync(shell)))("has what %s puts on it in %s", async (shell, file) => {
+    const home = mkdtempSync(join(tmpdir(), "terminal-path-"));
+    try {
+      const tools = join(home, "tools");
+      const cli = "agent-of-the-terminal";
+      mkdirSync(tools);
+      writeFileSync(join(home, file), `echo hello\nexport PATH="${tools}:$PATH"\n`);
+      writeFileSync(join(tools, cli), "#!/bin/sh\necho found\n");
+      chmodSync(join(tools, cli), 0o755);
+      const find = (path: string) =>
+        execFileSync(cli, { env: { HOME: home, PATH: path }, encoding: "utf8", stdio: "pipe" });
+      const opened = { HOME: home, PATH: "/usr/bin:/bin:/usr/sbin:/sbin" };
+      expect(() => find(opened.PATH)).toThrow("ENOENT");
+
+      // Switched on: the service's.
+      const { run, plist } = mac({ deps: { userPath: () => userPath({ env: opened, shell }) } });
+      expect(await run("on", "cortex", LAUNCHER)).toEqual({ ok: true });
+      const written = /<key>PATH<\/key>\s*<string>([^<]*)<\/string>/.exec(plist() ?? "")?.[1];
+      expect(find(written ?? "")).toBe("found\n");
+
+      // Switched off: that of the server the app starts.
+      const env: NodeJS.ProcessEnv = { ...opened };
+      await takeUserPath(env, { platform: "darwin", shell });
+      expect(find(env.PATH ?? "")).toBe("found\n");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });

@@ -462,8 +462,9 @@ one of the machine's settings, which are the board's: the app answers it, also w
 - **The same machine.** The app and the service run on the same folders, ports and settings, and the machine's id, credential,
   folders and tasks are in there. Nothing joins or is copied, and the machine is listed once.
 - **The same programs.** An app opened from Finder or at login has only macOS's own folders on its PATH. A server it starts on a Mac
-  therefore takes the login shell's first (`takeLoginPath`), as the service does when it is installed, so it finds the same
-  agent CLIs and `gh`.
+  therefore takes that of the user's terminal first (`takeUserPath`), and switching on writes the same one into the service
+  (`userPath`). It is what an interactive login shell has, as for the [install script](fleet.md#installing-a-runner), so `.zprofile` and
+  `.zshrc` count. Both find the same agent CLIs and `gh`.
 - **Where it is offered** (`keepConnectedDeps.offered` in `main.ts`): Linux with systemd and a Mac, in a packaged release for a
   processor that has a server release. Anywhere else the page has no section.
 - **On is what the service does.** There is no setting: it is on when the installed service runs the part the app would

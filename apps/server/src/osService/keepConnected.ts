@@ -16,7 +16,7 @@ import {
 } from "@repo/contracts";
 import { defaultHomeDir, serviceRunnerHome } from "../config.ts";
 import { dataFolderInUse, dataIsNewer } from "../dataFolder.ts";
-import { createLoginPath } from "../fleet/runner/readiness.ts";
+import { userPath } from "../fleet/runner/readiness.ts";
 import { messageOf } from "../integrations/util.ts";
 import { installedVersion, releasesIn, type ReleaseInstall } from "../releaseInstall.ts";
 import { updateFiles } from "../updates/mark.ts";
@@ -58,7 +58,7 @@ export interface KeepConnectedDeps {
   /** Whether a server has a folder now. */
   inUse: (homeDir: string) => boolean;
   /** The PATH a terminal of the user's has, where the runner finds git, gh and the agent CLIs. */
-  loginPath: () => Promise<string>;
+  userPath: () => Promise<string>;
   /** Aborted when the app takes a download back. */
   signal?: AbortSignal;
 }
@@ -176,7 +176,7 @@ async function switchOn(deps: KeepConnectedDeps, part: ServicePart, launcher: st
     ...deps.service,
     // The release's own launcher: the app's program is Electron, at a path that is there only while the app runs.
     serverCommand: [launcher],
-    env: { ...deps.service.env, PATH: await deps.loginPath() },
+    env: { ...deps.service.env, PATH: await deps.userPath() },
     // For linger: a desktop would show a password dialog of the system's, and the page has the command instead.
     run: (command, args) => deps.service.run(command, command === "loginctl" ? ["--no-ask-password", ...args] : args),
     out: (line) => lines.push(line),
@@ -345,7 +345,7 @@ export function defaultDeps(given: NodeJS.ProcessEnv, signal?: AbortSignal): Kee
     },
     newer: (homeDir) => dataIsNewer({ homeDir, dbPath: join(homeDir, "data.sqlite") }),
     inUse: dataFolderInUse,
-    loginPath: createLoginPath({ env: bare }),
+    userPath: () => userPath({ env: bare }),
     ...(signal ? { signal } : {}),
   };
 }

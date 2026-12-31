@@ -150,37 +150,58 @@ function userShell(env: NodeJS.ProcessEnv): string {
 const loginShellRunner =
   (shell: string, base: NodeJS.ProcessEnv): ReadinessProbes["run"] =>
   (script, timeoutMs) =>
-    new Promise((resolve) => {
-      // Its own process group, so a timeout ends the `sh -lc` (and anything a startup file started) with the shell.
-      const child = spawn(shell, ["-c", remoteSh(script)], {
-        stdio: ["ignore", "pipe", "pipe"],
-        env: { ...loginShellEnvironment(base), SHELL: shell },
-        windowsHide: true,
-        detached: true,
-      });
-      let stdout = "";
-      let stderr = "";
-      let settled = false;
-      const done = (code: number | null, err = stderr) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve({ code, stdout, stderr: err });
-      };
-      const timer = setTimeout(() => {
-        try {
-          if (child.pid) process.kill(-child.pid, "SIGKILL");
-        } catch {
-          child.kill("SIGKILL");
-        }
-        // A grandchild may still hold the pipes open: the answer doesn't wait for them.
-        done(null);
-      }, timeoutMs);
-      child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
-      child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
-      child.once("error", (error) => done(null, error.message));
-      child.once("close", (code) => done(code));
+    runShell(shell, ["-c", remoteSh(script)], loginShellEnvironment(base), timeoutMs);
+
+/**
+ * Runs the user's shell, for as long as it may take. With `until`, only until its output matches that: something a startup
+ * file left running may hold the pipes open long after.
+ */
+const runShell = (
+  shell: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  timeoutMs: number,
+  until?: RegExp,
+): Promise<ProbeResult> =>
+  new Promise((resolve) => {
+    // Its own process group, so a timeout ends the `sh -lc` (and anything a startup file started) with the shell.
+    const child = spawn(shell, args, {
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...env, SHELL: shell },
+      windowsHide: true,
+      detached: true,
     });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const done = (code: number | null, err = stderr) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      // Nor does this process, to exit, for what still holds them.
+      child.stdout.destroy();
+      child.stderr.destroy();
+      resolve({ code, stdout, stderr: err });
+    };
+    const timer = setTimeout(() => {
+      try {
+        if (child.pid) process.kill(-child.pid, "SIGKILL");
+      } catch {
+        child.kill("SIGKILL");
+      }
+      // A grandchild may still hold the pipes open: the answer doesn't wait for them.
+      done(null);
+    }, timeoutMs);
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString("utf8");
+      if (!until?.test(stdout)) return;
+      child.kill("SIGKILL");
+      done(0);
+    });
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
+    child.once("error", (error) => done(null, error.message));
+    child.once("close", (code) => done(code));
+  });
 
 const item = (
   id: string,
@@ -366,16 +387,44 @@ export function createLoginPath(options: LoginPathOptions = {}): () => Promise<s
   };
 }
 
+/** What the line with the PATH starts with, among whatever the user's startup files print. */
+const PATH_LINE = /^__PATH__(.*)\n/m;
+
+export interface UserPathOptions extends LoginPathOptions {
+  /** The user's shell; their account's unless set. */
+  shell?: string;
+  timeoutMs?: number;
+}
+
 /**
- * Gives a server the desktop app started on a Mac the PATH a terminal of the user's has, before it looks for anything on
- * it. An app opened from Finder or at login has only macOS's own folders there, without the user's agent CLIs and gh; the
- * background service has the login PATH written into it when it is installed. What the app had itself comes last.
+ * The PATH the user's own terminal has, for a server that is to find their agent CLIs: that of an interactive login shell,
+ * as the install script asks for it (runnerInstall.ts), since on a Mac those CLIs are often put on it in `.zprofile` or
+ * `.zshrc`. `createLoginPath`'s folders follow, and are all there is when that shell doesn't answer.
  */
-export async function takeLoginPath(
-  env: NodeJS.ProcessEnv,
-  options: Pick<LoginPathOptions, "run" | "platform"> = {},
-): Promise<void> {
+export async function userPath(options: UserPathOptions = {}): Promise<string> {
+  const env = options.env ?? process.env;
+  const login = createLoginPath(options)();
+  if ((options.platform ?? process.platform) === "win32") return login;
+  // Beside each other, so that together they take no longer than one may.
+  const interactive = runShell(
+    options.shell ?? userShell(env),
+    ["-lic", `printf '\\n__PATH__%s\\n' "$PATH"`],
+    env,
+    options.timeoutMs ?? CHECK_TIMEOUT_MS,
+    PATH_LINE,
+  );
+  return joinPaths(PATH_LINE.exec((await interactive).stdout)?.[1] ?? "", await login);
+}
+
+const joinPaths = (...paths: string[]): string =>
+  [...new Set(paths.flatMap((path) => path.trim().split(":")))].filter(Boolean).join(":");
+
+/**
+ * Gives a server the desktop app started on a Mac the user's PATH, before it looks for anything on it. An app opened from
+ * Finder or at login has only macOS's own folders there, without the user's agent CLIs and gh; the background service has
+ * the user's written into it when it is installed. What the app had itself comes last.
+ */
+export async function takeUserPath(env: NodeJS.ProcessEnv, options: UserPathOptions = {}): Promise<void> {
   if ((options.platform ?? process.platform) !== "darwin") return;
-  const login = await createLoginPath({ ...options, env })();
-  env.PATH = [...new Set([...login.split(":"), ...(env.PATH ?? "").split(":")])].filter(Boolean).join(":");
+  env.PATH = joinPaths(await userPath({ ...options, env }), env.PATH ?? "");
 }

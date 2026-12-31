@@ -12,7 +12,7 @@ import {
   newReadinessChecks,
   parseSudoCheck,
   SUDO_CHECK_SCRIPT,
-  takeLoginPath,
+  takeUserPath,
 } from "./readiness.ts";
 
 // What a machine is ready for (docs/features/fleet.md#ready-for): the runner's own check of tmux and the CLIs in use.
@@ -356,6 +356,8 @@ describe.skipIf(process.platform === "win32")("whether the runner's user can bec
 // background service, which has the login PATH.
 describe("the PATH of a server the desktop app starts on a Mac", () => {
   const GUI_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
+  // Not a shell of this computer, which would add its own folders: one that isn't there says nothing.
+  const shell = "/no/such/shell";
 
   it.skipIf(process.platform === "win32")("finds an agent CLI that only a login shell has on its PATH", async () => {
     const home = mkdtempSync(join(tmpdir(), "login-path-"));
@@ -369,8 +371,42 @@ describe("the PATH of a server the desktop app starts on a Mac", () => {
       const env: NodeJS.ProcessEnv = { HOME: home, PATH: GUI_PATH };
       const start = () => execFileSync(cli, { env, encoding: "utf8", stdio: "pipe" });
       expect(start).toThrow("ENOENT");
-      await takeLoginPath(env, { platform: "darwin" });
+      await takeUserPath(env, { platform: "darwin" });
       expect(start()).toBe("found\n");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("doesn't wait for a shell that hangs", async () => {
+    const home = mkdtempSync(join(tmpdir(), "hung-shell-"));
+    try {
+      const hung = join(home, "hung");
+      writeFileSync(hung, "#!/bin/sh\nsleep 60\n");
+      chmodSync(hung, 0o755);
+      const env: NodeJS.ProcessEnv = { HOME: home, PATH: GUI_PATH };
+      const run = () => Promise.resolve({ code: 0, stdout: "path=/of/the/login\n", stderr: "" });
+      const from = performance.now();
+      await takeUserPath(env, { platform: "darwin", shell: hung, run, timeoutMs: 300 });
+      expect(performance.now() - from).toBeLessThan(10_000);
+      expect(env.PATH).toBe(`/of/the/login:${GUI_PATH}`);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("doesn't wait for what a startup file left running", async () => {
+    const home = mkdtempSync(join(tmpdir(), "busy-shell-"));
+    try {
+      const busy = join(home, "busy");
+      writeFileSync(busy, '#!/bin/sh\nsleep 20 &\nPATH=/of/the/terminal\neval "$2"\n');
+      chmodSync(busy, 0o755);
+      const env: NodeJS.ProcessEnv = { HOME: home, PATH: GUI_PATH };
+      const run = () => Promise.resolve({ code: 0, stdout: "path=/of/the/login\n", stderr: "" });
+      const from = performance.now();
+      await takeUserPath(env, { platform: "darwin", shell: busy, run });
+      expect(performance.now() - from).toBeLessThan(10_000);
+      expect(env.PATH).toBe(`/of/the/terminal:/of/the/login:${GUI_PATH}`);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
@@ -379,14 +415,15 @@ describe("the PATH of a server the desktop app starts on a Mac", () => {
   it("keeps the app's own folders last, each once", async () => {
     const env: NodeJS.ProcessEnv = { HOME: "/Users/me", PATH: `${GUI_PATH}:/only/the/app` };
     const run = () => Promise.resolve({ code: 0, stdout: "path=/opt/homebrew/bin:/usr/bin:/bin\n", stderr: "" });
-    await takeLoginPath(env, { platform: "darwin", run });
+    await takeUserPath(env, { platform: "darwin", shell, run });
     expect(env.PATH).toBe("/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:/only/the/app");
   });
 
   it("falls back to the folders installers use when the shell doesn't say", async () => {
     const env: NodeJS.ProcessEnv = { HOME: "/Users/me", PATH: GUI_PATH };
-    await takeLoginPath(env, {
+    await takeUserPath(env, {
       platform: "darwin",
+      shell,
       run: () => Promise.resolve({ code: null, stdout: "", stderr: "" }),
     });
     const folders = env.PATH!.split(":");
@@ -395,7 +432,7 @@ describe("the PATH of a server the desktop app starts on a Mac", () => {
 
   it.each(["linux", "win32"] as const)("leaves it alone on %s", async (platform) => {
     const env: NodeJS.ProcessEnv = { HOME: "/home/me", PATH: "/usr/bin" };
-    await takeLoginPath(env, { platform, run: () => Promise.reject(new Error("not asked")) });
+    await takeUserPath(env, { platform, run: () => Promise.reject(new Error("not asked")) });
     expect(env.PATH).toBe("/usr/bin");
   });
 });
