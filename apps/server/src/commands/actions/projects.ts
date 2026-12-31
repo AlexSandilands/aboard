@@ -200,12 +200,21 @@ export const projectActions = [
       if (new Set(projects).size < projects.length) throw new AppError("VALIDATION", "Name each project once");
       return { projects };
     },
-    ask: ({ projects }, { services }) => ({
-      title: "Put the projects in another order?",
-      body: "These come first, and the others follow as they were.",
-      facts: projects.map((id, i) => ({ label: String(i + 1), value: services.projects.get(id).title })),
-      yes: "Change order",
-    }),
+    ask: ({ projects }, { services }) => {
+      // An archived one is told of only when it is named.
+      const all = services.projects
+        .list({ includeArchived: true })
+        .filter((p) => !p.archivedAt || projects.includes(p.id));
+      const first = projects.map((id) => services.projects.get(id));
+      const rest = all.filter((p) => !projects.includes(p.id));
+      const titles = (some: readonly Project[]): string => some.map((p) => p.title).join(", ");
+      return {
+        title: "Put the projects in another order?",
+        body: `${titles(first)} ${first.length === 1 ? "comes" : "come"} first, and the others follow as they were.`,
+        ...changes([{ label: "Order", before: titles(all), after: titles([...first, ...rest]) }]),
+        yes: "Change order",
+      };
+    },
     run: ({ projects }, { services }) => {
       services.projects.reorder(projects);
       return { projects: services.projects.list().map(({ id, title }) => ({ id, title })) };

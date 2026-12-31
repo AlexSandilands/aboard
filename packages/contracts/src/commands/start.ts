@@ -116,10 +116,12 @@ export const START_COMMANDS = [
     keywords: ["record", "audit", "log", "who"],
     examples: [
       { run: "history", does: "The last 20" },
-      { run: "history abcd2345", does: "One in full, with what it changed before and after" },
+      { run: "history abcd2345", does: "One in full, with the before and after its yes was asked for" },
     ],
     input: {
-      id: requestId.optional().describe("One command, by its id: all that was asked, with the texts it was about."),
+      id: requestId
+        .optional()
+        .describe("One command, by its id. One that took a yes has all that was asked, before and after."),
       limit: z.number().int().min(1).max(200).optional().describe("How many (default 20)."),
       command: z.string().max(60).optional().describe('Only commands that start with this, such as "backup".'),
       state: CommandRunState.optional().describe("Only those that ended this way."),

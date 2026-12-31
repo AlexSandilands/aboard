@@ -151,6 +151,19 @@ describe("the other project commands", () => {
     expect((await own("history")).text).not.toContain("or later");
   });
 
+  it("tells the owner what the order was when an agent changes it on a yes it passes on", async () => {
+    const { services, onMachine, machineId } = await start();
+    const before = services.projects.list().map((p) => p.title);
+    const last = before.at(-1)!;
+    services.devices.setPassesOnYes(machineId, true);
+    const did = await onMachine("projects order", { projects: [last] }, { saidYes: true });
+    expect(did).toMatchObject({ state: "done", error: null });
+    const after = [last, ...before.slice(0, -1)];
+    expect(services.projects.list().map((p) => p.title)).toEqual(after);
+    const [told] = services.notifications.list({ kind: "yes_passed_on" }).items;
+    expect(told!.body).toContain(`Order: ${before.join(", ")} → ${after.join(", ")}`);
+  });
+
   it("refuses a check that would run something", async () => {
     const { own } = await start();
     const checks = [{ label: "Tests", program: "make", args: ["test"] }];

@@ -279,12 +279,12 @@ export interface ProjectsService {
    * it from T3 Code's own folder match, and a runner stores what it matched (fleet/runner/t3Projects.ts).
    */
   setT3Project(id: string, t3ProjectId: string | null): Project;
-  /**
-   * The user's edit of the project's checklist (docs/features/fleet.md#a-projects-checklist). Not part of
-   * `update`, so nothing an agent can call writes it: only the board's own REST route does.
-   */
   /** The address `update` would store for `repository`. Refuses what it would refuse: no address, or another project's. */
   repositoryFor(id: string, repository: string): string;
+  /**
+   * The user's edit of the project's checklist (docs/features/fleet.md#a-projects-checklist). Not part of `update`, which
+   * agents' tools call: only the board's own REST route and `projects checks set` do, and that takes the user's yes from an agent.
+   */
   setChecklist(id: string, input: SetProjectChecklistInput): Project;
   /**
    * Adds what the agent proposed as drafts (proposeChecks), with where it came from: the stack it read, the machine

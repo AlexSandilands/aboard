@@ -197,7 +197,7 @@ Pages read the waiting ones at `devices.changed`, the same event as a device's a
 
 Every command that changes something and came in here is a row in `command_runs`, in the
 [server's database](../architecture.md#the-servers-database): the command, its arguments with long texts and lists cut (`… and 3 more`) and no login in a URL, the board, who ran it, who
-answered, and how it ended. `history` reads it, and `history <id>` shows one with the texts its question was about, before and after. Rows are kept for a year, 5000 at most. Reading commands aren't kept, and
+answered, and how it ended. `history` reads it, and `history <id>` shows one with the texts its question was about, before and after; one that ran without a yes, such as the owner's own, had no question. Rows are kept for a year, 5000 at most. Reading commands aren't kept, and
 neither are MCP tools' calls, which are in the board's Logbook ([why](../decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md#the-record)).
 
 ### Signing in
