@@ -34,7 +34,9 @@ version_as() {
 step "Makes releases of this checkout, and images of three versions"
 {
   cat apps/cortex/Dockerfile
-  printf 'FROM build AS releases\nRUN pnpm --filter @repo/server bundle --tarballs %s\n' "${platforms[*]}"
+  # A release has the command line in it too, which the image doesn't.
+  printf 'FROM build AS releases\nRUN pnpm install --frozen-lockfile --ignore-scripts --filter "@repo/cli..."\n'
+  printf 'RUN pnpm --filter @repo/server bundle --tarballs %s\n' "${platforms[*]}"
   printf 'FROM scratch\nCOPY --from=releases /src/apps/server/release /\n'
 } > "$work/Dockerfile"
 cp apps/cortex/Dockerfile.dockerignore "$work/Dockerfile.dockerignore"

@@ -6,7 +6,8 @@ name: Cortex image
 
 on:
   pull_request:
-    paths: &paths
+    paths: &paths # The releases the update test updates to have the command line in them.
+      - apps/cli/**
       - apps/cortex/**
       - apps/server/package.json
       # bundle.ts and tarball.ts make the releases the update test updates to.
