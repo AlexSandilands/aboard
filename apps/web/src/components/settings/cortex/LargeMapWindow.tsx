@@ -104,7 +104,7 @@ export function LargeMapWindow({
               "transition-opacity duration-150 data-starting-style:opacity-0 [html:not([data-panel-animations=true])_&]:transition-none",
             )}
           >
-            <header className="flex shrink-0 flex-wrap items-center gap-x-4 border-b ps-4 pe-2 max-sm:wco:pe-(--workspace-native-controls-inset)">
+            <header className="flex shrink-0 flex-wrap items-center gap-x-4 border-b ps-4 pe-2 max-sm:wco:pe-(--workspace-native-controls-inset) max-sm:wco-start:ps-(--workspace-native-controls-lead)">
               <h2 className="flex h-12 items-center text-sm font-medium max-sm:flex-1">Cortex</h2>
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 not-empty:py-1.5 max-sm:order-last max-sm:basis-full max-sm:not-empty:pt-0">
                 {tools}

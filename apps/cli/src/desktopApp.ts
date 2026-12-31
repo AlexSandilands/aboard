@@ -140,13 +140,14 @@ export async function appStatus(cli: Cli): Promise<{ data: unknown; text: string
     return { data: { running: false }, text: `${error.message}.` };
   }
   const { boards, notShown, update } = status;
+  const mac = cli.platform === "darwin";
   const text = [
-    `${BRAND.name} v${status.version} runs, ${status.windowOpen ? "with its window open" : "in the tray"}.`,
+    `${BRAND.name} v${status.version} runs, ${status.windowOpen ? "with its window open" : `in the ${mac ? "menu bar" : "tray"}`}.`,
     "",
     ...columns([
       ["Server", status.server ?? "none yet"],
       ["Board", boards.find((b) => b.shown)?.name ?? "none on screen"],
-      ["Tray icon", status.trayIcon],
+      [mac ? "Menu bar icon" : "Tray icon", status.trayIcon],
       ["Release notes", status.releaseNotes ? "shown after an update" : "not shown"],
       ["Insiders", update.insiders ? "on" : "off"],
       ["Updates", updateText(update)],

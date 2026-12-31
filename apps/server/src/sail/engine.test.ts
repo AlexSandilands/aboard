@@ -12,6 +12,7 @@ import { z } from "zod";
 import { createRepos } from "../db/repos/index.ts";
 import { AppError } from "../errors.ts";
 import { SAIL_ENGINE_KEY } from "../services/sailKeys.ts";
+import { nextMillisecond } from "../test/clock.ts";
 import { createTestHarness } from "../test/harness.ts";
 import { createSailEngine, RATE_LIMIT_FALLBACK_MS, type SailEngine } from "./engine.ts";
 import {
@@ -928,6 +929,8 @@ describe("failures and attention", () => {
       dryRun: false,
     })!;
     s.sail.start(again.id);
+    // Later means a later stamp than the failure's.
+    nextMillisecond();
     s.sail.finish(again.id, {});
     expect(kinds()).not.toContain("sail");
   });

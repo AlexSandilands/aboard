@@ -40,9 +40,13 @@ const repo = { owner: "acme", repo: "board" };
 const selfUpdate = initialUpdateState({ mode: "self-update", reason: null }, "1.4.2", true, null);
 const noticeOnly = initialUpdateState({ mode: "notice-only", reason: null }, "1.4.2", true, "download");
 
-function make(initial: DesktopUpdateState, fetch: typeof globalThis.fetch = vi.fn<typeof globalThis.fetch>()) {
+function make(
+  initial: DesktopUpdateState,
+  fetch: typeof globalThis.fetch = vi.fn<typeof globalThis.fetch>(),
+  platform: NodeJS.Platform = "linux",
+) {
   const changes: DesktopUpdateState[] = [];
-  const updater = new Updater({ initial, repo, fetch, onChange: (s) => changes.push(s), noticeFeed: null });
+  const updater = new Updater({ initial, repo, fetch, onChange: (s) => changes.push(s), noticeFeed: null, platform });
   return { updater, changes };
 }
 
@@ -64,8 +68,18 @@ function makeInsiders(
   initial: DesktopUpdateState,
   listReleases: (r: typeof repo) => Promise<unknown>,
   fetch: typeof globalThis.fetch = vi.fn<typeof globalThis.fetch>(),
+  platform: NodeJS.Platform = "linux",
 ) {
-  return new Updater({ initial, repo, feedRepo: repo, listReleases, fetch, onChange: () => {}, noticeFeed: null });
+  return new Updater({
+    initial,
+    repo,
+    feedRepo: repo,
+    listReleases,
+    fetch,
+    onChange: () => {},
+    noticeFeed: null,
+    platform,
+  });
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -330,6 +344,21 @@ describe("Updater, notice-only", () => {
       expect.anything(),
     );
     expect(updater.state).toMatchObject({ status: "available", version: "1.5.0" });
+  });
+
+  it("reads a Mac's own feed, which is there once the Mac's files are, and links to the version", async () => {
+    const fetch = feed("version: 1.5.0\n");
+    const { updater } = make(noticeOnly, fetch, "darwin");
+    updater.check();
+    await settle();
+    const releases = "https://github.com/acme/board/releases";
+    expect(fetch).toHaveBeenCalledWith(`${releases}/latest/download/latest-mac.yml`, expect.anything());
+    expect(updater.state).toMatchObject({ status: "available", version: "1.5.0" });
+    expect(updater.releaseNotesUrl()).toBe(`${releases}/tag/v1.5.0`);
+    const insiders = feed("version: 1.5.0-rc.1\n");
+    makeInsiders({ ...noticeOnly, insiders: true }, listed("v1.5.0-rc.1", "v1.4.2"), insiders, "darwin").check();
+    await settle();
+    expect(insiders).toHaveBeenCalledWith(`${releases}/download/v1.5.0-rc.1/latest-mac.yml`, expect.anything());
   });
 
   it("is up to date when the feed has the running version", async () => {

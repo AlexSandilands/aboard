@@ -4,6 +4,12 @@ import { BoardId } from "./boards.ts";
 import { brandEnv } from "./brand.ts";
 import { LabelHue } from "./labels.ts";
 
+/**
+ * The `<meta>` with which the web app's HTML says at which ends of the window it makes room for native controls. Over a page
+ * without `start` in it, from before a Mac's app, the desktop shell keeps a strip free for the traffic lights itself.
+ */
+export const WINDOW_CONTROLS_META = "window-controls";
+
 /** The web app's theme choice; the desktop shell styles the native window controls to match. */
 export type DesktopTheme = "light" | "dark" | "system";
 
@@ -417,7 +423,7 @@ export interface DesktopBridge {
    * names the address, and then replaces the page: only a refusal or a failure reaches it.
    */
   followMovedServer?(address: string): Promise<DesktopFollowResult>;
-  /** Null where the app can't offer it: not on Linux, or a build from source. */
+  /** Null where the app can't offer it: on Windows, or in a build from source. */
   getKeepConnected?(): Promise<DesktopKeepConnected | null>;
   /**
    * Starts switching it, and returns; `getKeepConnected` says how it goes. The app asks the user first, in a dialog of

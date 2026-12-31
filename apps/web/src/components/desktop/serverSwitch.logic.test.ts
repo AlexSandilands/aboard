@@ -36,7 +36,9 @@ describe("where the pages offer to switch the app to", () => {
     const own = "http://127.0.0.1:4319";
     expect(followAddress({ serverMovedTo: own }, gone(own), all)).toBeNull();
     // By the tray: a device that may not manage the server has no Change… in Settings.
-    expect(backHereHint(gone(own), all)).toMatch(/Where the server runs… in the tray menu, then This computer/);
+    expect(backHereHint(gone(own), all)).toMatch(
+      /Where the server runs… in the tray menu \(the menu bar on a Mac\), then This computer/,
+    );
     expect(backHereHint(gone(own), all)).not.toMatch(/Settings|Change…/);
     // Not in a browser, nor for any other move.
     expect(backHereHint(gone(own), null)).toBeNull();

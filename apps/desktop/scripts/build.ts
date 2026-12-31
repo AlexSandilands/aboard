@@ -24,6 +24,11 @@ const TRAY_STYLES = [
   { prefix: "tray-black", glyph: "#000000", ring: "#ffffff" },
 ];
 /**
+ * The Mac's menu bar icon: macOS colours it, and reads only how opaque each pixel is. Its unread dot can't be red, so it
+ * is cut free of the glyph instead. Electron takes a file whose name ends in Template for one.
+ */
+const MENU_BAR_UNREAD = `<defs><mask id="dot" maskUnits="userSpaceOnUse" x="2" y="2" width="28" height="28"><rect x="2" y="2" width="28" height="28" fill="#fff"/><circle cx="24.5" cy="8" r="6.8" fill="#000"/></mask></defs><g mask="url(#dot)">$1</g><circle cx="24.5" cy="8" r="4.7" fill="#000"/></svg>`;
+/**
  * Tray menu icons: Lucide's 24px outlines (ISC licence), inlined so there is no icon package to bundle. Names are
  * what `menuIcon` in `src/icon.ts` takes.
  */
@@ -55,6 +60,8 @@ const MENU_THEMES = { light: "#27272a", dark: "#e4e4e7" };
 const MENU_ICON_SIZE = 16;
 /** Window/taskbar, and the installer (electron-builder converts it to .ico). */
 const APP_ICON_SIZE = 256;
+/** The Mac app's, which electron-builder converts to .icns. */
+const MAC_ICON_SIZE = 1024;
 
 rmSync(`${root}dist`, { recursive: true, force: true });
 await build({
@@ -88,8 +95,13 @@ const rasterise = (source: string, size: number) =>
 const unreadDot = (ring: string) =>
   `<circle cx="23.5" cy="8.5" r="5.5" fill="#ef4444" stroke="${ring}" stroke-width="2"/></svg>`;
 
+/** The icon as macOS draws its own: 824 of 1024 px wide, with the room around it that the Dock counts on. */
+const macIcon = (source: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">${source.replace("<svg ", '<svg x="100" y="100" width="824" height="824" ')}</svg>`;
+
 mkdirSync(`${root}dist/icons`);
 writeFileSync(`${root}dist/icons/icon.png`, rasterise(svg, APP_ICON_SIZE));
+writeFileSync(`${root}dist/icons/icon-mac.png`, rasterise(macIcon(svg), MAC_ICON_SIZE));
 for (const { prefix, glyph, ring } of TRAY_STYLES) {
   // The colour icon's viewBox is 0 0 32 32, so its dot sits further out than the mono icons' (viewBox 2 2 28 28).
   const base = glyph ? mono.replaceAll("currentColor", glyph) : svg;
@@ -99,6 +111,13 @@ for (const { prefix, glyph, ring } of TRAY_STYLES) {
     writeFileSync(`${root}dist/icons/${prefix}${suffix}.png`, rasterise(base, size));
     writeFileSync(`${root}dist/icons/${prefix}-unread${suffix}.png`, rasterise(unread, size));
   }
+}
+
+const template = mono.replaceAll("currentColor", "#000");
+const unreadTemplate = template.replace(/(?<=<svg[^>]*>)(.*)<\/svg>/s, MENU_BAR_UNREAD);
+for (const [suffix, size] of Object.entries(TRAY_SIZES)) {
+  writeFileSync(`${root}dist/icons/trayTemplate${suffix}.png`, rasterise(template, size));
+  writeFileSync(`${root}dist/icons/trayUnreadTemplate${suffix}.png`, rasterise(unreadTemplate, size));
 }
 
 for (const [theme, color] of Object.entries(MENU_THEMES)) {

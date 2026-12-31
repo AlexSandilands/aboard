@@ -1,7 +1,7 @@
 import type { BrowserWindow, BrowserWindowConstructorOptions } from "electron";
 
-// Frameless window with native controls painted over the page (T3 Code's setup). The web app
-// detects the overlay through navigator.windowControlsOverlay and keeps its top bars clear of it.
+// Frameless window with native controls painted over the page (T3 Code's setup): on a Mac the traffic lights, at the
+// start of it. The web app detects the overlay through navigator.windowControlsOverlay and keeps its top bars clear of it.
 const TITLEBAR_HEIGHT = 40;
 // Fully transparent #00000000 renders incorrectly on Linux.
 const TITLEBAR_COLOR = "#01000000";
@@ -15,9 +15,10 @@ type TitleBarOptions = Pick<BrowserWindowConstructorOptions, "titleBarStyle" | "
 export function titleBarOptions(dark: boolean, background: string | null = null): TitleBarOptions {
   const scheme = dark ? "dark" : "light";
   const backgroundColor = background ?? BACKGROUND_COLOR[scheme];
-  // macOS keeps the native frame until it's a supported target: the sidebar wordmark sits where
-  // the traffic lights would go.
-  if (process.platform === "darwin") return { backgroundColor };
+  // The traffic lights have colours of their own; the height is what they are centred in.
+  if (process.platform === "darwin") {
+    return { backgroundColor, titleBarStyle: "hidden", titleBarOverlay: { height: TITLEBAR_HEIGHT } };
+  }
   return {
     backgroundColor,
     titleBarStyle: "hidden",
@@ -30,5 +31,6 @@ export function syncTitleBar(window: BrowserWindow, dark: boolean, background: s
   if (window.isDestroyed()) return;
   const { backgroundColor, titleBarOverlay } = titleBarOptions(dark, background);
   if (backgroundColor) window.setBackgroundColor(backgroundColor);
-  if (typeof titleBarOverlay === "object") window.setTitleBarOverlay(titleBarOverlay);
+  // A Mac's window has no such method, and nothing to recolour.
+  if (typeof titleBarOverlay === "object" && process.platform !== "darwin") window.setTitleBarOverlay(titleBarOverlay);
 }

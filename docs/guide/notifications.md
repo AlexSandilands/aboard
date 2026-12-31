@@ -53,7 +53,7 @@ the task is Done or archived; and one that tasks wait for your yes, when none wa
 
 In the desktop app, a pop-up appears when you're not looking at the board; clicking it brings the window
 forward and opens the task. The taskbar button shows the unread count (a red circle, `9+` past nine), and the
-tray icon gets a red dot while anything is unread.
+tray icon gets a red dot while anything is unread. On a Mac the count is on the Dock icon, and the menu bar icon gets a dot.
 
 In a browser, allow them first: switch on **Settings → General → Notifications → Pop-ups in this browser** and say yes when the
 browser asks. If the browser blocks them, the row says how to allow them. Pop-ups then come from one tab, and only while you're not looking at the board. The tab's icon shows the count too.

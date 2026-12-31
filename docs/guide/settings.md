@@ -277,8 +277,9 @@ off is still in the card's [right-click menu](using-the-board.md#the-card-menu) 
   every hour, downloads a new version in the background, and tells you once it's ready: a notification, a **Restart
   to update** pill in the title bar, and the same item in the tray menu. Nothing installs until you click it. The
   restart takes a few seconds; agents reconnect by themselves.
-- **The .deb, .rpm, tarball and Arch packages** are only told: Settings and the tray say "vX available" with a link
-  to the release notes. Update them the way you installed them (`pacman -Syu` for the Arch repo, your AUR helper for the AUR package).
+- **The Mac app and the .deb, .rpm, tarball and Arch packages** are only told: Settings and the tray (on a Mac, the menu
+  bar) say "vX available" with a link to the release. On a Mac, download it there and [allow it](install.md#on-a-mac)
+  again. Update the packages the way you installed them (`pacman -Syu` for the Arch repo, your AUR helper for the AUR package).
 - **Check for updates automatically** (here or in the tray) stops the hourly check. **Check now** still works.
 - The first release with updates can't update an older install: install it by hand once.
 - **Get Insiders updates** also takes pre-releases (like `1.5.0-rc.1`), so you can try a version before everyone

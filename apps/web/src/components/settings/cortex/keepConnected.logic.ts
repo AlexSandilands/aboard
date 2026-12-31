@@ -62,15 +62,21 @@ function progressOf({ change, cortexHere }: DesktopKeepConnected): KeepConnected
   }
 }
 
-export function keepConnectedView(state: DesktopKeepConnected): KeepConnectedView {
+/** On a Mac the service is one of the user's desktop session. The page shows this in the app only, so on that computer. */
+const WHILE_LOGGED_IN = "It runs while you are logged in to this Mac, and starts again at your next login.";
+
+export function keepConnectedView(state: DesktopKeepConnected, onMac = false): KeepConnectedView {
   const { on, cortexHere, change, refusal, failed, lingerCommand } = state;
   return {
     // As it was asked for, at once.
     checked: change ? change.to : on,
     disabled: change !== null || refusal !== null,
-    description: cortexHere
-      ? "This computer runs Cortex. A background service keeps all of it running, so your boards stay available to every device that uses them and tasks go on."
-      : "A background service keeps it connected to Cortex, so tasks start and go on here without the app.",
+    description: [
+      cortexHere
+        ? "This computer runs Cortex. A background service keeps all of it running, so your boards stay available to every device that uses them and tasks go on."
+        : "A background service keeps it connected to Cortex, so tasks start and go on here without the app.",
+      ...(onMac ? [WHILE_LOGGED_IN] : []),
+    ].join(" "),
     progress: progressOf(state),
     refusal,
     failed: failed && {

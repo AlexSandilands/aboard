@@ -46,6 +46,7 @@ export function keepConnectedDemo(
     part: () => (has("elsewhere") ? "runner" : "cortex"),
     serviceOn: () => on,
     unavailable: () => null,
+    untilLogout: process.platform === "darwin",
     lingerCommand: () => (has("until-logout") ? "sudo loginctl enable-linger you" : null),
     version: "1.0.0",
     ask: (question) => (has("asks") ? ask(question) : Promise.resolve(true)),

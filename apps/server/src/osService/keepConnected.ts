@@ -7,7 +7,6 @@ import {
   KEEP_CONNECTED_COMMAND,
   SERVER_LAUNCHER_NAME,
   SERVICE_FLAG,
-  SYSTEMD_UNIT,
   ServicePart,
   brandEnv,
   compareReleaseVersions,
@@ -17,16 +16,19 @@ import {
 } from "@repo/contracts";
 import { defaultHomeDir, serviceRunnerHome } from "../config.ts";
 import { dataFolderInUse, dataIsNewer } from "../dataFolder.ts";
-import { createLoginPath } from "../fleet/runner/readiness.ts";
+import { userPath } from "../fleet/runner/readiness.ts";
 import { messageOf } from "../integrations/util.ts";
 import { installedVersion, releasesIn, type ReleaseInstall } from "../releaseInstall.ts";
 import { updateFiles } from "../updates/mark.ts";
 import {
   cantInstall,
   defaultDeps as serviceDeps,
+  putBackFile,
   runServiceCommand,
   servicePath,
   serviceRunning,
+  turnOff,
+  turnOn,
   type ServiceDeps,
 } from "./cli.ts";
 import { ofInstalledService, withServiceSettings } from "./installedService.ts";
@@ -56,7 +58,7 @@ export interface KeepConnectedDeps {
   /** Whether a server has a folder now. */
   inUse: (homeDir: string) => boolean;
   /** The PATH a terminal of the user's has, where the runner finds git, gh and the agent CLIs. */
-  loginPath: () => Promise<string>;
+  userPath: () => Promise<string>;
   /** Aborted when the app takes a download back. */
   signal?: AbortSignal;
 }
@@ -89,7 +91,6 @@ function otherFolder({ app, installed }: KeepConnectedDeps, withCortex: boolean)
 /** Why the service can't take over from the app, or null. */
 function whyNotOn(deps: KeepConnectedDeps, part: ServicePart): string | null {
   const { service, app, installed } = deps;
-  if (service.platform !== "linux") return "Only Linux has a background service that the app can switch on.";
   const cant = cantInstall(service);
   if (cant) return cant;
   if (!deps.releases) return `There is no ${BRAND.name} server release for this computer's processor.`;
@@ -175,7 +176,7 @@ async function switchOn(deps: KeepConnectedDeps, part: ServicePart, launcher: st
     ...deps.service,
     // The release's own launcher: the app's program is Electron, at a path that is there only while the app runs.
     serverCommand: [launcher],
-    env: { ...deps.service.env, PATH: await deps.loginPath() },
+    env: { ...deps.service.env, PATH: await deps.userPath() },
     // For linger: a desktop would show a password dialog of the system's, and the page has the command instead.
     run: (command, args) => deps.service.run(command, command === "loginctl" ? ["--no-ask-password", ...args] : args),
     out: (line) => lines.push(line),
@@ -188,15 +189,11 @@ async function switchOn(deps: KeepConnectedDeps, part: ServicePart, launcher: st
     // Of all it says, what went wrong: that it doesn't answer, or its last word.
     throw new Refusal(lines.find((line) => line.includes("isn't answering")) ?? lines.at(-1) ?? "It didn't start.");
   } catch (error) {
-    const systemctl = (...args: string[]) => service.run("systemctl", ["--user", ...args]);
-    systemctl("disable", "--now", SYSTEMD_UNIT);
+    await putBackFile(service, before.unit);
     service.setSwitches(before.switches);
-    if (before.unit === null) service.removeFile(path);
-    else service.writeFile(path, before.unit);
-    systemctl("daemon-reload");
     // With what it had switched on, which wasn't this.
     if (before.ran && before.unit !== null) {
-      const again = notAgain(systemctl("enable", "--now", SYSTEMD_UNIT));
+      const again = notAgain(service, await turnOn(service));
       throw again ? new Refusal(andThen(messageOf(error), again), { cause: error }) : error;
     }
     if (!(await gone(deps))) {
@@ -208,12 +205,17 @@ async function switchOn(deps: KeepConnectedDeps, part: ServicePart, launcher: st
   }
 }
 
-/** Two reasons as sentences after each other: the first may be systemd's, without a full stop. */
+/** Two reasons as sentences after each other: the first may be the system's, without a full stop. */
 const andThen = (why: string, more: string): string => (more ? `${why.replace(/[.\s]+$/, "")}. ${more}` : why);
 
 /** What to add when the service that was there didn't start again; nothing when it did. */
-const notAgain = ({ status, stderr }: { status: number | null; stderr: string }): string =>
-  status === 0 ? "" : `The background service didn't start again either: ${stderr.trim() || "systemd didn't say why"}`;
+const notAgain = (service: ServiceDeps, { status, stderr }: { status: number | null; stderr: string }): string =>
+  status === 0
+    ? ""
+    : `The background service didn't start again either: ${stderr.trim() || `${manager(service)} didn't say why`}`;
+
+/** What runs the service, for a sentence. */
+const manager = ({ platform }: ServiceDeps): string => (platform === "darwin" ? "launchd" : "systemd");
 
 /** Waits until the service has ended and no server has the app's folders. */
 async function gone(deps: KeepConnectedDeps): Promise<boolean> {
@@ -233,28 +235,28 @@ async function switchOff(deps: KeepConnectedDeps): Promise<void> {
   const before = service.switches();
   // First, so that nothing takes it for one that is on: the app looks at them, and so does a login meanwhile.
   service.setSwitches({ runner: false, cortex: false, now: ["runner", "cortex"] });
-  const { status, stderr } = service.run("systemctl", ["--user", "disable", "--now", SYSTEMD_UNIT]);
+  const { status, stderr } = turnOff(service);
   const failed =
     status !== 0
-      ? `systemd couldn't stop it${stderr.trim() ? `: ${stderr.trim()}` : ""}`
+      ? `${manager(service)} couldn't stop it${stderr.trim() ? `: ${stderr.trim()}` : ""}`
       : !(await gone(deps))
         ? "The background service was stopped, but something still uses its data"
         : // It may have begun to update itself since.
           whyNotOff(deps);
   if (!failed) return;
   service.setSwitches(before);
-  throw new Refusal(andThen(failed, notAgain(service.run("systemctl", ["--user", "enable", "--now", SYSTEMD_UNIT]))));
+  throw new Refusal(andThen(failed, notAgain(service, await turnOn(service))));
 }
 
 /** Switches the installed service on again, for an app whose own server didn't start after `off`. */
-function resume({ service }: KeepConnectedDeps, part: ServicePart): void {
+async function resume({ service }: KeepConnectedDeps, part: ServicePart): Promise<void> {
   const before = service.switches();
   service.setSwitches({ runner: true, cortex: part === "cortex", now: [] });
-  const { status, stderr } = service.run("systemctl", ["--user", "enable", "--now", SYSTEMD_UNIT]);
+  const { status, stderr } = await turnOn(service);
   if (status === 0) return;
   // Off, as it is: the app then tries its own server once more, rather than one that isn't there.
   service.setSwitches(before);
-  throw new Refusal(`systemd couldn't start it${stderr.trim() ? `: ${stderr.trim()}` : ""}`);
+  throw new Refusal(`${manager(service)} couldn't start it${stderr.trim() ? `: ${stderr.trim()}` : ""}`);
 }
 
 const USAGE = `Usage: ${SERVER_LAUNCHER_NAME} ${KEEP_CONNECTED_COMMAND} can-on runner|cortex | can-off | fetch <version> | on runner|cortex <launcher> | off | resume runner|cortex`;
@@ -271,7 +273,7 @@ export async function keepConnected(args: readonly string[], deps: KeepConnected
     }
     if (command === "on" && part && second) await switchOn(deps, part, second);
     else if (command === "off") await switchOff(deps);
-    else if (command === "resume" && part) resume(deps, part);
+    else if (command === "resume" && part) await resume(deps, part);
     else return { ok: false, why: USAGE };
     return { ok: true };
   } catch (error) {
@@ -343,7 +345,7 @@ export function defaultDeps(given: NodeJS.ProcessEnv, signal?: AbortSignal): Kee
     },
     newer: (homeDir) => dataIsNewer({ homeDir, dbPath: join(homeDir, "data.sqlite") }),
     inUse: dataFolderInUse,
-    loginPath: createLoginPath({ env: bare }),
+    userPath: () => userPath({ env: bare }),
     ...(signal ? { signal } : {}),
   };
 }

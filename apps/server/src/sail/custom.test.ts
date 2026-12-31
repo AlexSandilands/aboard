@@ -233,6 +233,7 @@ describe("custom automations: triggers", () => {
     const { s, task, define, pass, shellRuns, shell } = await setup();
     const before = task("Already in review");
     s.tasks.move(before.id, { status: "review" }, "agent");
+    await tick();
     define({ name: "Ping", trigger: { kind: "status_change", to: "review" }, action: shell() });
     const t = task("Moves");
     s.tasks.move(t.id, { status: "review" }, "agent");

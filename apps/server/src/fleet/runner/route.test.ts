@@ -143,9 +143,10 @@ describe("an agent's call at a machine's one address", () => {
   it("still finds the store of a folder while a project's drive doesn't answer", async () => {
     const looks = createFolderLooks({ files: silentFolders("/mnt/nas").files, turn: createTurns() });
     const nas = store(null, [], [{ id: "p-1", workspaceRoot: "/mnt/nas/app" }]);
-    const local = store("side1234", [], [{ id: "p-2", workspaceRoot: "/home/me/code/other" }]);
+    // Not in /home, which is a link on a Mac: only one of the two is looked up before the drive takes all the time.
+    const local = store("side1234", [], [{ id: "p-2", workspaceRoot: "/srv/code/other" }]);
     const to = (path: string) => routeAmongStores(names({ paths: [path] }), [nas, local], looks);
-    expect(await to("/home/me/code/other/src")).toEqual({ to: "store", boardId: "side1234" });
+    expect(await to("/srv/code/other/src")).toEqual({ to: "store", boardId: "side1234" });
     // Known by its path as written while it never answered.
     expect(await to("/mnt/nas/app/src")).toEqual({ to: "store", boardId: null });
   });

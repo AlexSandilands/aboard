@@ -154,9 +154,12 @@ export function AppWindowViewport({
   );
 }
 
-/** A window's size, corners and surface, for the popup in an `AppWindowViewport`. */
+/**
+ * A window's size, corners and surface, for the popup in an `AppWindowViewport`. From `sm` up it starts below the desktop
+ * shell's native controls, so nothing in it has to make room for them.
+ */
 export const APP_WINDOW_FRAME_CLASS =
-  "relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background max-sm:pt-[env(safe-area-inset-top)] max-sm:pb-[env(safe-area-inset-bottom)] text-foreground outline-none [-webkit-app-region:no-drag] sm:max-h-[60rem] sm:max-w-[80rem] sm:rounded-2xl sm:border";
+  "relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background max-sm:pt-[env(safe-area-inset-top)] max-sm:pb-[env(safe-area-inset-bottom)] text-foreground outline-none [-webkit-app-region:no-drag] sm:[--workspace-native-controls-inset:0px] sm:[--workspace-native-controls-lead:0px] sm:max-h-[60rem] sm:max-w-[80rem] sm:rounded-2xl sm:border";
 
 /**
  * The window appears and goes in place unless Panel animations is on: `data-panel-animations` on <html> already
@@ -168,7 +171,7 @@ const NO_MOTION = "[html:not([data-panel-animations=true])_&]:transition-none";
  * A window's header row. Full screen in the desktop shell (below `sm`), it pads past the native window controls.
  */
 export const APP_WINDOW_HEADER_CLASS =
-  "flex h-12 shrink-0 items-center gap-2 border-b ps-5 pe-2 max-sm:ps-4 max-sm:wco:pe-(--workspace-native-controls-inset)";
+  "flex h-12 shrink-0 items-center gap-2 border-b ps-5 pe-2 max-sm:ps-4 max-sm:wco:pe-(--workspace-native-controls-inset) max-sm:wco-start:ps-(--workspace-native-controls-lead)";
 
 /** The window's close button, for the end of its header. */
 export function AppRouteModalClose({ className }: { className?: string }) {

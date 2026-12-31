@@ -51,6 +51,11 @@ describe("keepConnectedView", () => {
     expect(keepConnectedView(state()).description).not.toContain("every device");
   });
 
+  it("says that it ends with the user's session on a Mac", () => {
+    expect(keepConnectedView(state(), true).description).toContain("while you are logged in to this Mac");
+    expect(keepConnectedView(state()).description).not.toContain("logged in");
+  });
+
   it("says why it can't be switched, and what went wrong", () => {
     expect(keepConnectedView(state({ refusal: "No." }))).toMatchObject({ disabled: true, refusal: "No." });
     const failed = { to: false, why: "It hung", stopped: false };

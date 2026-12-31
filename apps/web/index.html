@@ -10,6 +10,9 @@
     <link rel="apple-touch-icon" href="%APPLE_ICON_PATH%" />
     <meta name="apple-mobile-web-app-title" content="%BRAND_NAME%" />
     <title>%BRAND_NAME%</title>
+    <!-- Its bars keep clear of native window controls at either end, so the desktop app adds no strip of its own
+      (WINDOW_CONTROLS_META, apps/desktop/src/titleBarStrip.ts). -->
+    <meta name="window-controls" content="start end" />
     <!-- The server fills in which board this page is of, by its id (apps/server/src/http/webApp.ts); Vite does the same. -->
     <meta name="board" content="" />
     <script>

@@ -170,7 +170,7 @@ These control the desktop app on the same computer, while it runs:
 | `aboard app show work` | Shows the board called work |
 | `aboard app theme tide --system` | Uses the theme Tide, light or dark as your system is. `--light` and `--dark` keep it on one. `app theme` lists the themes |
 | `aboard app look --contrast 120` | Changes the contrast, glass, motion, fonts, or what a task card shows. `app look` lists each setting and what it takes |
-| `aboard app tray white` | Picks the tray icon: `colour`, `white` or `black` |
+| `aboard app tray white` | Picks the tray icon: `colour`, `white` or `black`. Not on a Mac, where the menu bar colours it |
 | `aboard app release-notes off` | Whether it shows release notes after an update |
 | `aboard app insiders on` | Whether it takes pre-releases |
 | `aboard app update` | Looks for a new version. When one is ready, the app asks you in its window before it installs it. `--auto on` lets it look by itself |

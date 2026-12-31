@@ -7,6 +7,10 @@ import { DESKTOP_SETUPS, type DesktopSetup } from "./localServer.logic.ts";
 export const TRAY_ICON_STYLES = ["colour", "white", "black"] as const;
 export type TrayIconStyle = (typeof TRAY_ICON_STYLES)[number];
 
+/** The styles there are to choose from. None on a Mac, where macOS colours the icons in the menu bar. */
+export const trayIconStyles = (platform: NodeJS.Platform): readonly TrayIconStyle[] =>
+  platform === "darwin" ? [] : TRAY_ICON_STYLES;
+
 /** What the shell itself remembers: preferences about the shell, not the board, so they aren't in the web settings. */
 export interface DesktopPrefs {
   trayIcon: TrayIconStyle;

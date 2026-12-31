@@ -34,7 +34,7 @@ export const PANEL_TOP_BAR_CLASS =
  * `sm`), it pads past the native window controls.
  */
 export const WINDOW_TOP_BAR_CLASS =
-  "flex h-12 shrink-0 items-center gap-2 border-b border-border ps-4 pe-2 max-sm:wco:pe-(--workspace-native-controls-inset)";
+  "flex h-12 shrink-0 items-center gap-2 border-b border-border ps-4 pe-2 max-sm:wco:pe-(--workspace-native-controls-inset) max-sm:wco-start:ps-(--workspace-native-controls-lead)";
 
 /** An icon button in the top bar with a tooltip naming it and, when it has one, its key. */
 function TopBarButton({

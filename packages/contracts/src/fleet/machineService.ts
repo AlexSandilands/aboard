@@ -8,6 +8,9 @@ import { BRAND, BRAND_REPOSITORY, brandEnv } from "../brand.ts";
 /** The systemd user unit's name. */
 export const SYSTEMD_UNIT = `${BRAND.id}-runner.service`;
 
+/** The label of the launchd agent on a Mac, which is also its plist's name in `~/Library/LaunchAgents`. */
+export const LAUNCHD_LABEL = `${BRAND.id}.runner`;
+
 /**
  * What the service's command ends with. A service file from before it held more than the runner ends with `--runner`,
  * which runs the runner alone.

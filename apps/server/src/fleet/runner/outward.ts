@@ -198,6 +198,8 @@ export function createOutward(deps: OutwardDeps): Outward {
   let beatNow = () => {};
   /** When a call last started a try in a long outage. */
   let lateTryAt = -Infinity;
+  /** Whether that try has failed. The times alone don't say: a refused one can fail in the millisecond it began. */
+  let lateTryFailed = false;
 
   /** Lets go of the held calls, or of those `which` names. */
   const letGo = (ready: boolean, which: (call: Held) => boolean = () => true) => {
@@ -226,6 +228,7 @@ export function createOutward(deps: OutwardDeps): Outward {
     // The tries made for held calls come close together, and must not make the ones after them rarer.
     const forCalls = held.size > 0;
     failed = { at: Date.now(), refused };
+    lateTryFailed = true;
     letGo(false, (call) => refused || call.late);
     if (!forCalls || failures === 0) failures += 1;
     error = messageOf(cause);
@@ -550,10 +553,13 @@ export function createOutward(deps: OutwardDeps): Outward {
       // Connected to a server that takes no asks, or turned down by it: waiting changes neither.
       if (live?.ws.readyState === WebSocket.OPEN || failed?.refused) return Promise.resolve(false);
       const late = downSince !== null && now - downSince.getTime() >= hold.outageMs;
-      if (late && now - lateTryAt >= hold.lateEveryMs) lateTryAt = now;
+      if (late && now - lateTryAt >= hold.lateEveryMs) {
+        lateTryAt = now;
+        lateTryFailed = false;
+      }
       const end = Math.min(until, late ? lateTryAt + hold.lateMs : (downSince?.getTime() ?? now) + hold.outageMs);
       // A call in this outage has just tried.
-      if (end <= now || (late && failed !== null && failed.at > lateTryAt)) return Promise.resolve(false);
+      if (end <= now || (late && failed !== null && lateTryFailed)) return Promise.resolve(false);
       return new Promise<boolean>((resolve) => {
         const call: Held = {
           late,

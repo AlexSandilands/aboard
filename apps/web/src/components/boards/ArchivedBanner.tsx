@@ -3,9 +3,11 @@ import { useState } from "react";
 import { FollowMovedServerButton } from "~/components/desktop/FollowMovedServerButton";
 import { backHereHint, followAddress } from "~/components/desktop/serverSwitch.logic";
 import { useServerChoice } from "~/components/desktop/useServerSwitch";
+import { BANNER_ROOM } from "~/components/layout/OfflineBanner";
 import { ConfirmDialog } from "~/components/task/ConfirmDialog";
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
+import { cn } from "~/lib/utils";
 import { useBoards, useRestoreBoard } from "~/state/boards";
 import { useConnection, useOffline } from "~/state/connection";
 import { movedHref, movedLine, movedRestoreWarning } from "./boards.logic";
@@ -50,7 +52,10 @@ export function ArchivedBanner() {
   return (
     <div
       role="status"
-      className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border bg-muted px-3 py-2 text-sm sm:px-4"
+      className={cn(
+        "flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border bg-muted py-2 text-sm",
+        BANNER_ROOM,
+      )}
     >
       <ArchiveIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       {moved ? (

@@ -115,19 +115,20 @@ A backup taken by an older version restores into a newer one. See
 
 ## Desktop app
 
-The desktop app, for Windows and Linux, starts Cortex for you and keeps it running in the tray. Get it from the
+The desktop app, for Windows, Macs with Apple silicon and Linux, starts Cortex for you and keeps it running in the tray. Get it from the
 [releases](https://github.com/AlexSandilands/aboard/releases) or, on Arch, the board's pacman repo (see the
 [README](../../README.md#install)).
 
 - Closing the window hides it to the tray; agents can still reach MCP. **Quit** from the tray stops the server the
-  app started. On Linux you can have it [go on without the app](install.md#keep-this-computer-connected).
+  app started. On a Mac or Linux you can have it [go on without the app](install.md#keep-this-computer-connected).
 - The tray menu has **Copy MCP URL** (this computer's runner's `/mcp`, which agents here register), **Where the server runs…** (also
   **Change…** under **Settings › Cortex**), **Start at login** (starts hidden in the tray) and **Restart server**.
 - If Cortex is already running on its port, the app uses it instead of starting a second one.
 - Links to PRs, tickets and T3 Code threads open in your browser or T3 Code, not inside the app.
-- Server logs are in `%APPDATA%\Aboard\logs\server.log` on Windows and `~/.config/Aboard/logs/server.log` on
-  Linux. `window.log` beside it says when the window crashed or stopped responding.
+- Server logs are in `%APPDATA%\Aboard\logs\server.log` on Windows, `~/Library/Logs/Aboard/server.log` on a Mac and
+  `~/.config/Aboard/logs/server.log` on Linux. `window.log` beside it says when the window crashed or stopped responding.
 - On Linux the tray icon needs a desktop with a system tray: KDE Plasma has one, GNOME needs the
   AppIndicator extension. **Start at login** adds the app to `~/.config/autostart`.
 
-The installer isn't code-signed yet, so Windows SmartScreen warns the first time you run it.
+The installer isn't code-signed yet, so Windows SmartScreen warns the first time you run it. A Mac has you
+[allow the app](install.md#on-a-mac) first.

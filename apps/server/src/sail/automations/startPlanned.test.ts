@@ -13,6 +13,7 @@ import {
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRepos } from "../../db/repos/index.ts";
+import { nextMillisecond } from "../../test/clock.ts";
 import { createTestHarness } from "../../test/harness.ts";
 import type { WorkMachine } from "../../fleet/cortex/workWait.ts";
 import { createSailEngine, type SailEngine } from "../engine.ts";
@@ -36,16 +37,6 @@ afterEach(() => {
   for (const engine of engines.splice(0)) engine.stop();
   vi.useRealTimers();
 });
-
-/**
- * Moves the clock on, real or fake, so what is read next is read after the last run ended: a thread read in the very
- * millisecond a run ended counts as from before its end (liveAgentLinks), which a fast pass would otherwise hit.
- */
-function nextMillisecond() {
-  const now = Date.now();
-  if (vi.isFakeTimers()) vi.setSystemTime(now + 1);
-  else while (Date.now() <= now);
-}
 
 interface Behaviour {
   /** What the fake agent does once it is started: by default it moves the task to In Progress, as a real one does. */
@@ -1409,6 +1400,7 @@ describe("start planned tasks: an abandoned start's entry (sail.md, Start planne
     ]);
     // Given back: once that thread is done, the next pass starts it.
     delete behaviour.atLaunch;
+    // A thread read in the very millisecond a run ended counts as from before its end (liveAgentLinks).
     nextMillisecond();
     for (const link of s.tasks.summary(t.id).links) s.links.setSnapshot(link.id, { status: "finished", inApp: false });
     await pass();

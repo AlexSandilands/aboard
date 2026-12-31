@@ -172,6 +172,7 @@ Cortex (`commands/CommandAskRow.tsx`), in the badge until they are answered, and
 - **Tray:** a second set of tray icons with a red dot (`tray[-white|-black]-unread*.png`, one per tray icon
   style, rasterised by `scripts/build.ts`) replaces the tray image while anything is unread, and the tooltip
   carries the description. The dot is ringed in the opposite colour to the glyph so it reads on any panel.
+  A Mac's menu bar has one template image with the dot in it (`trayUnreadTemplate*.png`), which macOS colours.
 - **Browser:** the same circle drawn on the tab's favicon; the original returns at zero. Not used in the
   desktop app.
 

@@ -134,7 +134,8 @@ export const taskReadingActions = [
       const { services, onlyMachine } = on;
       const now = Date.now();
       const from = parseLogbookTime(args.since, "since", now);
-      const to = args.until ? parseLogbookTime(args.until, "until", now) : new Date(now);
+      // The end isn't part of the period: without the millisecond more, what was done in this one would be missing.
+      const to = args.until ? parseLogbookTime(args.until, "until", now) : new Date(now + 1);
       if (from >= to) throw new AppError("VALIDATION", "since must be before until");
       let projectId: string | undefined;
       if (hasProjectRef(args)) {

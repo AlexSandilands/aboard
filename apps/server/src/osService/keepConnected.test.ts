@@ -122,7 +122,7 @@ function computer(
     updating: () => false,
     newer: () => false,
     inUse: () => false,
-    loginPath: async () => "/usr/bin:/home/u/.local/bin",
+    userPath: async () => "/usr/bin:/home/u/.local/bin",
     ...options.deps,
   };
   return { now, commands, fetched, run: (...args: string[]) => keepConnected(args, deps) };
@@ -234,7 +234,7 @@ describe("switching the service on", () => {
 
   it("is refused, changing nothing, where the computer would become another machine or an update is halfway", async () => {
     const cases: Array<[ReturnType<typeof computer>, string]> = [
-      [computer({}, { service: { platform: "win32" } }), "Only Linux"],
+      [computer({}, { service: { platform: "win32" } }), "no background service on win32"],
       [computer({}, { fails: "show-environment" }), "systemd doesn't answer"],
       [computer({}, { deps: { releases: null } }), "processor"],
       [computer({}, { deps: { updating: () => true } }), "being updated"],
