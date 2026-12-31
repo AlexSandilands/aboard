@@ -10,6 +10,7 @@ import { PROJECT_COMMANDS } from "./projects.ts";
 import { REVIEW_COMMANDS } from "./reviews.ts";
 import { SAIL_COMMANDS } from "./sail.ts";
 import { SERVER_COMMANDS } from "./server.ts";
+import { SETTINGS_COMMANDS } from "./settings.ts";
 import { START_COMMANDS } from "./start.ts";
 import { TASK_COMMANDS } from "./tasks.ts";
 
@@ -25,6 +26,7 @@ export type {
 } from "./define.ts";
 export * from "./fields.ts";
 export * from "./runs.ts";
+export * from "./settingRights.ts";
 export * from "./signIn.ts";
 export * from "./typed.ts";
 export { backupTaskNumber } from "./backup.ts";
@@ -41,6 +43,7 @@ const LIST = [
   ...BOARD_COMMANDS,
   ...BACKUP_COMMANDS,
   ...SAIL_COMMANDS,
+  ...SETTINGS_COMMANDS,
   ...SERVER_COMMANDS,
   ...APP_COMMANDS,
 ] as const;

@@ -1,0 +1,195 @@
+import {
+  type AppSettings,
+  BOARD_SETTINGS,
+  type CommandArgs,
+  flagOf,
+  SETTING_NAMES,
+  settingChanges,
+  settingRight,
+  SETTINGS,
+  type SettingName,
+  UpdateSettingsInput,
+} from "@repo/contracts";
+import { AppError } from "../../errors.ts";
+import type { Services } from "../../services/types.ts";
+import { columns, lines, toType } from "../text.ts";
+import { action, type CommandOn } from "../types.ts";
+import { changes, inShort, shownValue, skillNamed, typedValue } from "../values.ts";
+
+// The board's settings, listed from their schema (docs/features/cli.md#settings).
+
+/** `reviewMaxRounds` as it is typed: review-max-rounds. */
+export const typedSetting = (name: string): string => flagOf({ flags: {} }, name);
+const plain = (name: string): string => name.toLowerCase().replaceAll(/[-_ ]/g, "");
+
+const SKILLS: ReadonlySet<SettingName> = new Set<SettingName>(["reviewSkill", "planSkill"]);
+/** Never shown or taken here, so that no token ends up in a terminal's history or the record. */
+const TOKENS = new Set(["t3token"]);
+
+interface Place {
+  name: SettingName;
+  /** What in it, for a dotted name. */
+  path: string[];
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+const at = (value: unknown, path: readonly string[]): unknown =>
+  path.reduce<unknown>((in_, key) => (isRecord(in_) && Object.hasOwn(in_, key) ? in_[key] : undefined), value);
+
+/** `value` with what is at `path` replaced, and the rest as it is. */
+const put = (value: unknown, path: readonly string[], to: unknown): unknown => {
+  const [key, ...rest] = path;
+  if (key === undefined) return to;
+  const record = isRecord(value) ? value : {};
+  return { ...record, [key]: put(record[key], rest, to) };
+};
+
+/** The setting somebody typed, in camel or kebab case, and what in it. */
+export function placeOf(services: Services, typed: string): Place {
+  const [first = "", ...keys] = typed.split(".").map((part) => part.trim());
+  const name = SETTING_NAMES.find((n) => plain(n) === plain(first));
+  if (!name) {
+    if (TOKENS.has(plain(first))) {
+      throw new AppError("VALIDATION", "The T3 Code token is set on the board only: Settings → T3 Code");
+    }
+    const near = SETTING_NAMES.filter((n) => plain(n).includes(plain(first)));
+    throw new AppError(
+      "NOT_FOUND",
+      `There is no setting ${first}. ${near.length > 0 ? `Did you mean ${near.map(typedSetting).join(" or ")}?` : "`settings list` has them"}`,
+    );
+  }
+  // What is in it now has the names, as they are written there; one it could have is taken as typed.
+  let inside: unknown = services.settings.get()[name];
+  const path = keys.map((key) => {
+    const known = isRecord(inside) ? (Object.keys(inside).find((k) => plain(k) === plain(key)) ?? key) : key;
+    inside = isRecord(inside) ? inside[known] : undefined;
+    return known;
+  });
+  return { name, path };
+}
+
+const typedPlace = ({ name, path }: Place): string => [typedSetting(name), ...path].join(".");
+
+/** The change that puts `value` there; null when the setting doesn't take it. */
+function patchFor(settings: AppSettings, { name, path }: Place, value: unknown): UpdateSettingsInput | null {
+  const parsed = UpdateSettingsInput.safeParse({ [name]: put(settings[name], path, value) });
+  if (!parsed.success) return null;
+  const taken = at(parsed.data[name as keyof UpdateSettingsInput], path);
+  // A name the setting doesn't know is dropped by the schema rather than refused.
+  return taken === undefined ? null : parsed.data;
+}
+
+const whoMay = (name: SettingName): string =>
+  !settingChanges(name) ? "read only" : settingRight(name) === "agentAsks" ? "an agent asks" : "always asks";
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+type Asked = CommandArgs<"settings set"> & { place: Place; to: unknown; was: unknown };
+
+/** What the setting is now, and what it is to be, as it is stored: one a change left as it was isn't a change. */
+const changeOf = ({ place, to, was }: Asked) => ({ label: typedPlace(place), before: was ?? null, after: to });
+
+function takes(on: CommandOn, place: Place): string {
+  const { name, path } = place;
+  const now = at(on.services.settings.get()[name], path);
+  if (path.length > 0 && now === undefined) return `There is no ${typedPlace(place)}`;
+  if (typeof now === "boolean") return `${typedPlace(place)} is on or off`;
+  if (typeof now === "number") return `${typedPlace(place)} is a number: ${SETTINGS[name]?.about ?? ""}`;
+  const result = UpdateSettingsInput.safeParse({ [name]: "" });
+  const why = result.success ? "" : result.error.issues[0]?.message;
+  return lines(
+    `${typedPlace(place)} doesn't take that. ${SETTINGS[name]?.about ?? ""}`,
+    why && `(${why})`,
+    `${toType(on, `settings get ${typedPlace(place)} --json`)} shows how it is written`,
+  );
+}
+
+export const settingsActions = [
+  action("settings list", {
+    run: (_args, { services }) => {
+      const settings = services.settings.get();
+      return SETTING_NAMES.map((name) => ({
+        name: typedSetting(name),
+        value: settings[name],
+        about: SETTINGS[name]?.about ?? null,
+        right: settingChanges(name) ? settingRight(name) : null,
+      }));
+    },
+    text: (settings, on) =>
+      lines(
+        columns(
+          settings.map((s, i) => [s.name, inShort(s.value, 40), whoMay(SETTING_NAMES[i]!), s.about ?? "Not described"]),
+        ),
+        `\n"An agent asks": yours at once, and an agent's waits for your yes. "Always asks": yours waits for a yes on the board too. ${toType(on, "settings get <setting>")} shows one in full.`,
+      ),
+  }),
+
+  action("settings get", {
+    run: ({ setting }, { services }) => {
+      const place = placeOf(services, setting);
+      const value = at(services.settings.get()[place.name], place.path);
+      if (value === undefined) throw new AppError("NOT_FOUND", `There is no ${typedPlace(place)}`);
+      return {
+        name: typedPlace(place),
+        value,
+        about: SETTINGS[place.name]?.about ?? null,
+        right: settingChanges(place.name) ? settingRight(place.name) : null,
+      };
+    },
+    text: ({ name, value, about }) =>
+      lines(
+        isRecord(value) && shownValue(value).startsWith("{")
+          ? columns(Object.entries(value).map(([key, inside]) => [`${name}.${key}`, inShort(inside, 200)]))
+          : Array.isArray(value)
+            ? `${name}: ${value.length === 0 ? "none" : `\n${JSON.stringify(value, null, 2)}`}`
+            : `${name}: ${shownValue(value)}`,
+        about && `${about}.`,
+      ),
+  }),
+
+  action("settings set", {
+    shared: ({ setting }) => ![...BOARD_SETTINGS].some((name) => plain(name) === plain(setting.split(".")[0]!)),
+    prepare: (args, on): Asked => {
+      const { services } = on;
+      const place = placeOf(services, args.setting);
+      if (!settingChanges(place.name)) {
+        throw new AppError("VALIDATION", `${typedPlace(place)} can only be read`);
+      }
+      const settings = services.settings.get();
+      const typed =
+        SKILLS.has(place.name) && place.path.length === 0
+          ? skillNamed(on, args.value)
+          : typedValue({ safeParse: (value) => ({ success: patchFor(settings, place, value) !== null }) }, args.value);
+      const patch = typed === undefined ? null : patchFor(settings, place, typed);
+      if (!patch) throw new AppError("VALIDATION", takes(on, place));
+      const to = at(patch[place.name as keyof UpdateSettingsInput], place.path);
+      const was = at(settings[place.name], place.path) ?? null;
+      if (same(was, to)) throw new AppError("CONFLICT", `${typedPlace(place)} is ${inShort(to)} already`);
+      return { ...args, place, to, was };
+    },
+    right: ({ place }) => settingRight(place.name),
+    ask: (args) => ({
+      title: `Change the setting ${typedPlace(args.place)}?`,
+      body: `${SETTINGS[args.place.name]?.about ?? "Nothing is written down about this one"}.`,
+      ...changes([changeOf(args)]),
+      yes: "Change setting",
+    }),
+    run: (args, { services, ctx }) => {
+      const { place, to, was } = args;
+      const settings = services.settings.get();
+      if (!same(at(settings[place.name], place.path), was)) {
+        throw new AppError(
+          "CONFLICT",
+          `${typedPlace(place)} was changed since this was asked. Look again, and ask again`,
+        );
+      }
+      // Made again from the settings as they are now: a yes to one thing in a setting leaves the rest of it alone.
+      const now = services.settings.update(patchFor(settings, place, to)!);
+      if (place.name === "checkForUpdates" && now.checkForUpdates) void ctx.server?.updates()?.refresh();
+      return { name: typedPlace(place), before: was, after: at(now[place.name], place.path) ?? null };
+    },
+    text: ({ name, before, after }) => `${name}: ${inShort(before, 2000)} → ${inShort(after, 2000)}`,
+  }),
+];
