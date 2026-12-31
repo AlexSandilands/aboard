@@ -107,7 +107,8 @@ const shown = (r: CommandRunRecord): CommandRun => ({
   board: r.board,
   by: r.by,
   state: r.state,
-  question: r.question,
+  // Its texts can be long, and are for whoever is to answer.
+  question: r.state === "waiting" || !r.question ? r.question : { ...r.question, texts: undefined },
   createdAt: r.createdAt,
   expiresAt: r.expiresAt,
   answeredAt: r.answeredAt,

@@ -13,6 +13,7 @@ import { REVIEW_COMMANDS } from "./reviews.ts";
 import { SAIL_COMMANDS } from "./sail.ts";
 import { SERVER_COMMANDS } from "./server.ts";
 import { SETTINGS_COMMANDS } from "./settings.ts";
+import { SKILL_COMMANDS } from "./skills.ts";
 import { START_COMMANDS } from "./start.ts";
 import { TASK_COMMANDS } from "./tasks.ts";
 
@@ -42,6 +43,7 @@ const LIST = [
   ...PLAN_COMMANDS,
   ...REVIEW_COMMANDS,
   ...AUTOMATION_COMMANDS,
+  ...SKILL_COMMANDS,
   ...BOARD_COMMANDS,
   ...BACKUP_COMMANDS,
   ...SAIL_COMMANDS,

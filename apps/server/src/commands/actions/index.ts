@@ -15,6 +15,7 @@ import { planActions } from "./plans.ts";
 import { projectActions } from "./projects.ts";
 import { recurringActions } from "./recurring.ts";
 import { settingsActions } from "./settings.ts";
+import { skillActions } from "./skills.ts";
 import { reviewActions } from "./reviews.ts";
 import { sailActions } from "./sail.ts";
 import { sailRunActions } from "./sailRuns.ts";
@@ -47,6 +48,7 @@ export const ACTIONS: ReadonlyMap<CommandName, AnyAction> = new Map<CommandName,
   ...automationFileActions,
   ...recurringActions,
   ...suggestionActions,
+  ...skillActions,
   ...boardActions,
   ...backupActions,
   ...sailActions,
