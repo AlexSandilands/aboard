@@ -224,6 +224,9 @@ describe("login", () => {
     await press(s, t.opened[0]!, "cancel");
     expect(await signingIn).toMatchObject({ exit: 1, said: expect.stringContaining("cancelled") });
     expect(existsSync(join(t.home, "profiles.json"))).toBe(false);
+    // One that never had a key isn't told that it was ended.
+    const { exit, said } = await t.type("status", "--server", s.server.url);
+    expect([exit, said]).toEqual([4, expect.stringMatching(/isn't signed in to \S+\. Sign in with/)]);
   });
 
   it("shows a code where there is no browser", async () => {

@@ -23,9 +23,11 @@ const Refusal = z.object({ error: z.object({ code: z.string(), message: z.string
 export const unreachable = (url: string, why: string): CliError =>
   new CliError(`Can't reach Cortex at ${url}: ${why}`, { exit: EXIT.unreachable, code: "UNREACHABLE" });
 
-const endedKey = (url: string): CliError =>
+const notSignedIn = (url: string, key: string | null): CliError =>
   new CliError(
-    `This computer isn't signed in to ${url} any more: its key was ended, or wasn't used for 90 days. Sign in again with \`${BRAND.id} login ${url}\``,
+    key
+      ? `This computer isn't signed in to ${url} any more: its key was ended, or wasn't used for 90 days. Sign in again with \`${BRAND.id} login ${url}\``
+      : `This computer isn't signed in to ${url}. Sign in with \`${BRAND.id} login ${url}\``,
     {
       exit: EXIT.unreachable,
       code: "NOT_SIGNED_IN",
@@ -95,7 +97,7 @@ export function createClient(cli: Cli, target: Pick<Target, "url" | "key" | "age
       throw unreachable(target.url, `it sends to ${res.headers.get("location") ?? "another address"}. Sign in there`);
     }
     const refusal = Refusal.safeParse(await res.json().catch(() => null));
-    if (res.status === 401) throw endedKey(target.url);
+    if (res.status === 401) throw notSignedIn(target.url, target.key);
     if (refusal.success) throw new CliError(refusal.data.error.message, { code: refusal.data.error.code });
     if (res.status === 404) {
       throw new CliError(
