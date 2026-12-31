@@ -206,7 +206,12 @@ function CompactCardLine({ task, showProject = false }: Omit<TaskCardContentProp
           </span>
         </CardRun>
       ) : null}
-      <span className="shrink-0 grow basis-14 truncate font-medium text-foreground/90">{task.title}</span>
+      <span
+        className="min-w-0 grow basis-14 truncate font-medium text-foreground/90"
+        style={{ flexShrink: compactShrink("title") }}
+      >
+        {task.title}
+      </span>
       <SailBadge task={task} working={atWork.sail} wordShrink={compactShrink("sailWord")} />
       {pr ? (
         <CardRun style={{ flexShrink: compactShrink("pr") }}>

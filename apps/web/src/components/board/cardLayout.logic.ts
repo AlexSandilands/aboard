@@ -313,8 +313,11 @@ const STEPS = 6;
 /** The flex-shrink of the box that is the last but `at` to go. */
 const shrinkOf = (at: number): number => STEP ** Math.min(at, STEPS);
 
-/** What a one-line card leaves off when it is full, the first to go first. The number, the marks and some of the title stay. */
-const COMPACT_GOES = ["screenshots", "sailWord", "project", "pr", "blocked"] as const;
+/**
+ * What a one-line card leaves off when it is full, the first to go first. The number and the marks stay. The title keeps its
+ * narrowest until all of these are gone, and only then gets narrower.
+ */
+const COMPACT_GOES = ["screenshots", "sailWord", "project", "pr", "blocked", "title"] as const;
 
 /** The flex-shrink of a part of a one-line card, for its `.card-run`. */
 export const compactShrink = (part: (typeof COMPACT_GOES)[number]): number =>

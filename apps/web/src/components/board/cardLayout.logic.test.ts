@@ -214,16 +214,18 @@ describe("shownLines", () => {
 });
 
 describe("compactShrink", () => {
-  it("leaves off the screenshots first and the lock last", () => {
-    const parts = ["blocked", "project", "sailWord", "screenshots", "pr"] as const;
+  it("leaves off the screenshots first and the lock last, and only then narrows the title", () => {
+    const parts = ["title", "blocked", "project", "sailWord", "screenshots", "pr"] as const;
     expect(parts.toSorted((a, b) => compactShrink(b) - compactShrink(a))).toEqual([
       "screenshots",
       "sailWord",
       "project",
       "pr",
       "blocked",
+      "title",
     ]);
-    expect(compactShrink("blocked")).toBeGreaterThan(0);
+    // Under 1, a browser takes only that share of what is too much.
+    expect(compactShrink("title")).toBe(1);
   });
 });
 

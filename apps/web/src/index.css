@@ -375,8 +375,9 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
-  height: 20px;
+  /* Smaller with a small interface, as the lines are; no larger with a large one, as the columns aren't. */
+  min-width: min(1.25rem, 20px);
+  height: min(1.25rem, 20px);
   border-radius: 6px;
   color: var(--working);
   background: color-mix(in srgb, var(--working) 12%, transparent);
@@ -389,8 +390,8 @@
   --working: var(--info-foreground);
 }
 .working-tile > svg {
-  width: 12px;
-  height: 12px;
+  width: min(0.75rem, 12px);
+  height: min(0.75rem, 12px);
 }
 /* A "+12" keeps clear of the ring. */
 .working-tile:not(:has(> svg)) {
