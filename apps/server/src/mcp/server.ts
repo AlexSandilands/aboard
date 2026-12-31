@@ -101,6 +101,7 @@ const instructionsFor = (
 - Already delivered by another task, a duplicate, or no longer wanted? close_task (no plan needed) instead of archiving.
 - Manual tasks (marked "manual" in results) are to-dos for a person, not code: they need no plan, and agents and Sail leave them alone, so never work on one, hand it off or link a session or thread to it. When your work waits on something only a person can do (an access request, a sign-off), add it with manual: true on add_to_backlog or create_task and pass it as blockedBy on your task.
 - request_attention(task, message) flags a task for the user (Needs attention plus a notification) when you can't go on without them or they should look at something: you are blocked, unsure, found a problem, or have work ready to review. Say exactly what to look at. It interrupts them, so don't use it for progress (add_note) or when nothing is for them to act on; clear: true removes it once resolved.
+- When no tool here does what the user asks of the board or its server (a backup, the boards themselves, pausing Sail, the server's version or log), the command line may: where \`${BRAND.id}\` is installed, \`${BRAND.id} help <words>\` in your shell finds the command. Some wait for the user's yes on the board: tell them to look at the top of Needs attention, and never look for a way round it.
 - End each session with add_note: a handover of what's done, what's left and the next action.${throughRunner ? linkInstructions : ""}`;
 
 /** Generic HTTP client user agents that say nothing about which agent is calling. */

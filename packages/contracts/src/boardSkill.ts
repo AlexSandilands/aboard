@@ -432,6 +432,22 @@ hovering a card draws green lines to the tasks it unblocks and red lines to its 
 - Record a dependency when you notice one while planning (the task needs another task's migration, API or
   decision), instead of only writing it in the plan.
 
+## When no tool does it
+
+The MCP tools leave out most of what is about the board's server rather than its tasks: backups, the boards themselves,
+pausing Sail, the server's version, update and log. The command line, \`${BRAND.id}\`, has it where it is installed (\`command -v
+${BRAND.id}\`). Use it for something the user asked for, from your shell:
+
+- \`${BRAND.id} help <words>\` finds a command by what it does (\`${BRAND.id} help backup\`), and \`${BRAND.id} help <command>\` explains one.
+- \`--json\` prints the data instead of text. Exit codes: 0 done, 1 failed or refused, 2 the words make no command, 3 it waits
+  for a yes or still runs, 4 not signed in or Cortex can't be reached.
+- Some commands wait for the user's yes when an agent runs them, and a few whoever does. The command prints the request's id
+  and waits a minute. Tell the user what you asked for and that it is at the top of **Needs attention** on the board, then
+  go on with \`${BRAND.id} requests wait <id>\`. A no is their answer: don't ask again, and never look for a way round it.
+- Don't sign in for the user (\`${BRAND.id} login\`) or use a key you find: through the runner on a machine you need neither.
+
+Keep using the tools for tasks, plans and steps.
+
 ## Suggesting changes to prompts and skills
 
 The review and planning skills the user chose, the skills chosen in Sail's automations, their custom automations'
@@ -1088,6 +1104,7 @@ Track work on the user's task board (Backlog → Planned → In Progress → Rev
 - **Suggested changes:** with evidence that one of the prompts or skills the board runs agents with misleads them, \`list_editable_prompts\`, \`get_editable_prompt(target)\` (text and hash), then \`suggest_change(target, baseHash, proposed, rationale, evidence)\` with the whole new text. The user accepts or rejects it in Settings; don't edit those skills or prompts yourself.
 - **Already handled:** \`close_task\` with \`completed\`/\`duplicate\` + \`byTask: "#N"\`, or \`wont_do\`. No plan needed; don't archive these.
 - **Need the user?** \`request_attention(task, message)\` when you're blocked, unsure, or have something ready for them to review: it shows under Needs attention and notifies them. Say exactly what to look at. Not for progress (\`add_note\`); \`clear: true\` removes it once resolved.
+- **No tool for it?** What the MCP tools leave out (backups, the boards themselves, pausing Sail, the server's version and log) is in the command line, where it is installed: \`${BRAND.id} help <words>\` finds the command and \`${BRAND.id} help <command>\` explains it. Exit code 3 means it waits for the user's yes: tell them to look at the top of **Needs attention**, go on with \`${BRAND.id} requests wait <id>\`, and never look for a way round it.
 - **Handover:** end every session with \`add_note\`: done, left, gotchas, next action.
 - **Linking yourself** (through your machine's runner only; Cortex itself can't tell which session is yours): Link your own session or thread when you create a task you will work on or start planning or implementing one, not when you only read, note, triage or move one. Linking again is harmless, even when someone else's is already linked.
   - **T3 Code:** get your thread id from the T3 tool \`t3_thread_configure\` (call it with no arguments; threadId is in its result), else from the T3 references attached to this conversation's messages, only one that identifies the thread you are running in, not a thread someone mentioned, then \`link(value: "<thread id>")\`; when creating a task you will work on, pass that id in \`links\`. If the board refuses the bare id, call the T3 tool t3_environment_read and retry with link(t3Thread: {environmentId, threadId}).
