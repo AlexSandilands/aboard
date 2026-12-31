@@ -193,7 +193,9 @@ different things. Each reviewer reviews on its own and posts its own review, nam
 - **Tell the task's thread** (on by default) sends the reviews to the task's T3 thread too: it is told to leave the
   points to Fix PRs when Fix PRs is taking them, and otherwise to fix or decline them.
 - Other people's PRs are reviewed by the first reviewer only.
-- Review PRs' run rows (in its This week list, the Runs page and the task's Sail section) show which provider and
+- Every review of a task's pull request is in the task panel's **Reviews** section, by round, beside its local reviews: each
+  reviewer's issue counts with a link to the review on GitHub, and **Retry** on one that failed.
+- Review PRs' run rows (in its This week list, the Runs page and the task's Reviews section) show which provider and
   model each review ran on, and the hand-off run how many reviewers it gathered: "1 of 2 reviewers" when one
   failed or stopped, with who and why in its summary.
 
@@ -418,7 +420,7 @@ Ready means all of these hold:
   or above the fix threshold at the current commit;
 - into a [target branch](using-the-board.md#target-branch) you picked, or an existing branch you gave the epic, with local review on and Review PRs off: the
   local review read the pull request's current commit, compared with that branch. After a later push, start another
-  round with **Run review**, or merge it yourself. A task that runs on no machine can't have a local review: turn it
+  round with **Run local review**, or merge it yourself. A task that runs on no machine can't have a local review: turn it
   off for the task, or merge it yourself;
 - no reviewer asked for changes (with every review switched off, nothing waits for one);
 - its checks pass (when none have reported, it waits ten minutes after each push in case they just haven't started, or about one minute
@@ -559,7 +561,7 @@ run, the section says why instead (idle with nothing to check, nothing changed s
 now** runs it for the project straight away, even when it's idle, unless it is already running or Sail is paused; then a message says so. While it's on, the lane's pill shows the time to
 the next check too (`Sail · 12m`).  **History** in the popover's card opens the run history filtered to that project.
 
-A failed run on a task can also be retried by hand: **Retry** on the run in the task panel's Sail section.
+A failed run on a task can also be retried by hand: **Retry** on the run in the task panel's Sail section, or in Reviews when it was a review.
 
 When Sail has flagged a task under Needs attention and you have dealt with it yourself, press **×** on the
 flag under **Now**, at the top of the task panel. It clears the flag and nothing else: the run stays as it was and Sail doesn't try it again, so

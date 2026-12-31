@@ -258,7 +258,7 @@ The engine never retries a run by itself: once a dedupe key has a run, whatever 
 key that should act again changes (`review:pr:<headSha>`, `start:<taskId>:<statusChangedAt>`).
 
 **Retrying by hand.** A real run that ended `failed` or `skipped` can be handed back to the engine
-(`SailService.retry`): the Sail section's **Retry** on the run, `POST /api/sail/runs/:id/retry`, or
+(`SailService.retry`): **Retry** on the run in the task panel (a review's in Reviews, any other in the Sail section), `POST /api/sail/runs/:id/retry`, or
 the MCP tool `retry_sail_run(task, automation?)` (the task's newest such run, optionally of one automation by key
 or title, leaving Review PRs' notices that a PR's rounds are used up until nothing else can be
 retried, since retrying one grants a review). A run the same automation has made a real run since (on the same task, or for a task-less run in the
@@ -313,7 +313,7 @@ leave them out.
 - A task's runs log `sail_run` entries under the actor `sail`: when it starts, when it ends, and
   once for a dry-run preview.
 - A run a connected machine's own Sail made is kept under its id with `machine` set (`machine_id`, `machine_name`,
-  migration 057); the run history and the task's Sail section show it as "on <machine> · <folder>". A machine's own
+  migration 057); the run history and the task's Sail and Reviews sections show it as "on <machine> · <folder>". A machine's own
   Sail runs nothing for the server now ([ADR 0044](../decisions/0044-cortex-decides-every-run-of-work-without-a-task.md)),
   so only older data has them. The server doesn't recover such a run after its own restart, clean up its worktree, or
   count it against its limits.
@@ -512,7 +512,7 @@ longer stands (`CONFLICT`), does nothing for one already dismissed, logs a `sail
 Backups leave runs out, so the column is not in the dump.
 
 **Retry on the flag.** The flag's row in Now offers **Retry** beside its **×**, since its message often says to retry and the
-run's own Retry is folded away in the Sail section. `FlagRetryButton` shows it only when the run's row would (`flagRetryRun` in
+run's own Retry is further down, in Reviews or the Sail section. `FlagRetryButton` shows it only when the run's row would (`flagRetryRun` in
 `sail.logic.ts`: the `dismissableRun` run, not deferred, its automation not paused in the project, and
 `canRetryRun` against the task's runs, so a notice a later run superseded offers only Dismiss). It calls the same
 retry, which lifts the flag. The tooltip says what a retry does for that automation (`retryTitle`, also used on the

@@ -11,7 +11,7 @@ for a review or relayed what it found.
 ### The loop
 
 Turn it on with the `autoReview` setting ("Review before the PR"). A task can override the setting with the
-**Auto-review** switch in its panel's Local review section, or an agent can with `update_task(autoReview)`. The switch
+**Auto-review** switch in its panel's Reviews section, or an agent can with `update_task(autoReview)`. The switch
 shows what applies to the task; a task that sets nothing follows the board, and the switch saves an explicit On or Off
 only when it differs from the board's setting.
 
@@ -107,7 +107,7 @@ keep counting across cycles.
 
 The reviewer subagent and the board reviewer are two operations (`reviewer`, `boardReviewer` in
 [Sail's Models](sail.md#models)), each with a `ModelChoice` (a tier, a custom model, a model typed for one
-provider, or inherit). The nearest level wins: the task (**Reviewer** in the task panel's Local review section, or
+provider, or inherit). The nearest level wins: the task (**Reviewer** in the task panel's Reviews section, or
 `update_task(reviewModel)`: a tier, a custom model's id, `provider:model`, or `null` to inherit), then the project
 (Settings → Projects → Planning and review, `project.overrides.reviewer`), then the board (`operationModels.reviewer` and `.boardReviewer`, **Reviewer model** and **Backup reviewer model** under
 Settings → Tasks), then the operation's default. The task and
@@ -167,23 +167,61 @@ The fixes still have to be pushed before they're resolved on the board.
 
 ### In the panel
 
-The Local review section (`ReviewSection`) starts with what was found, as that is what you open it for: the latest round
-and how it went, its summary, its findings, then those still open from earlier rounds. An open finding shows its text, and
-**Mark fixed** and **Won't fix…** (which asks why) even with its text folded; a settled one is folded to its title and can be reopened. How bad it is
-and where are the line under its title.
+The **Reviews** section (`ReviewSection`) holds every review of the task: the local rounds, and
+[Sail's of its pull requests](sail.md). It answers how the review stands now, so it is in this order:
+
+1. **What waits for your sign-off**, with [the button](sail.md#sign-off) the pull request's row in Now has too.
+2. **The newest round**, whichever kind it is. Its heading says **Local** or **Pull request** in words, the round, and the
+   commit or the reviewer; how it went and when are on the right.
+3. **Still open from earlier rounds**: local findings only, as the board has no others.
+4. **Earlier rounds**, folded, one line each that opens to its reviewers or findings. A round still going, the one behind the
+   task's Sail flag and a local round behind a flag show even while they are folded (`roundNeedsYou`).
+5. **Local review settings**.
+
+A **local round** has its summary and findings. An open finding shows its text, and **Mark fixed** and **Won't fix…** (which
+asks why) even with its text folded; a settled one is folded to its title and can be reopened. How bad it is and where are the
+line under its title.
+
+A **pull request round** is every Review PRs run on one pull request at one commit (`reviewRounds` in
+`rounds.logic.ts`), with a row for each reviewer: its model, how many issues of each severity and FYI points, and a link
+to the review on GitHub, where the findings are. The board keeps only the counts. A row opens for its run's cost,
+session and output, and any other tries at that commit; a failed one has **Retry**. The hand-off of several reviewers
+has a row of its own. What a reviewer without a verdict yet is on is counted from its own round before. Rules that
+aren't obvious:
+
+- A round with a newer one on the same pull request, or on a finished task, is history: its counts are grey.
+- A verdict kept after a merge of the base branch says so, as it used no round: in the heading when all of them were kept
+  from the same commit, else on the reviewer's row (`reviewerNote`).
+- Each reviewer has its own rounds and limit. The heading has them when all are on the same, else each row has its own.
+- Sail keeps no run for a reviewer that waits for room, so a round isn't Clean until the reviewers its verdicts count
+  have started: "1 of 2 reviewed" (`awaited`). A finished hand-off of exactly those verdicts means none is still to come.
+- A verdict on the newest commit counts only for the branch the pull request goes into now (`reviewHoldsFor`, as the server
+  has it). After a move to another branch the row says "read against main, to review again", its points aren't counted and
+  the old hand-off settles nothing. A later try that was skipped leaves a verdict that counts standing.
+- The pull request's number is in the heading only when the task has more than one.
+- Each of the task's runs is in exactly one place: here, or under [Runs](board-layout.md#the-sail-section) in the Sail section
+  (`splitRuns`). With Reviews hidden in Customize sections, all of them are under Runs. A Preview
+  run reviewed nothing, so it is always under Runs, and so is a failed read of other people's pull requests.
+- Folded, the section is about the newest round, or the one behind the flag its line shows (`summaryRound`).
+  A clean one gives way to a local finding of any round that has to be fixed, and so does any with the board reviewer's
+  flag, which is about all of them (`reviewsSummary`).
+- It reads the task's latest 200 runs (`TASK_RUNS_LIMIT`) and says so when there may be more. Until they have loaded it
+  doesn't say "Not reviewed yet", and when they can't be loaded it says that.
 
 The two settings are last, since they are touched once: **Auto-review** (`autoReview`), which follows the board's setting
 until it differs and only then saves an explicit On or Off, and **Reviewer**, the task's
-[model](#the-reviewer-model), with a warning line when the [board reviewer](#the-board-reviewer) can't run on it.
+[model](#the-reviewer-model), with a warning line when the [board reviewer](#the-board-reviewer) can't run on it. Neither
+affects Sail's reviews.
 
-Its header has (`reviewControls`) **Run review**, which opens a round past the limit and shows only while a machine holds the
-task, since the server opens none otherwise; and **Copy prompt** (`GET /api/tasks/:id/review-prompt`), the loop to paste into a
-session on the machine with the task's checkout. A closed task or one for a person keeps the section only for its past
-rounds. While the review needs you, [Now](board-layout.md#now) has a row for it, with **Show findings** or **Show review**.
+The header has (`reviewControls`) **Run local review**, which opens a round past the limit and shows only while a machine holds
+the task, since the server opens none otherwise; and **Copy prompt** (`GET /api/tasks/:id/review-prompt`), the loop to paste into
+a session on the machine with the task's checkout. A closed task or one for a person keeps the section only for its past
+rounds, and an epic has it only for the reviews of its own pull request. While the review needs you, [Now](board-layout.md#now)
+has a row for it, with **Show findings** or **Show review**.
 
 ### Fallbacks: when no agent runs the round
 
-Sometimes nobody runs the round: you dragged the card to Review yourself, pressed **Run review**, or the
+Sometimes nobody runs the round: you dragged the card to Review yourself, pressed **Run local review**, or the
 agent stopped without reviewing. A watchdog checks pending rounds every 30 seconds and works through the
 fallbacks in order:
 
@@ -363,7 +401,7 @@ The board-run reviewer survives as fallback 3, where it fits: rounds nobody else
 | `apps/server/src/skills.ts` | Skill discovery |
 | `apps/server/src/integrations/reviewFallbacks.ts` | The watchdog and fallback chain |
 | `apps/server/src/integrations/agents/headlessReview.ts` | The board reviewer (`claude -p`, or another driver) |
-| `apps/web/src/components/review/` | Card badge and the panel's Local review section |
+| `apps/web/src/components/review/` | Card badge and the panel's Reviews section: `rounds.logic.ts` makes the rounds of both kinds, `PrReviews.tsx` draws Sail's |
 | `apps/web/src/components/settings/ReviewSettingsSection.tsx` | The Review settings, the project's review skill, and `ReviewSkillSelect`, the skill picker Sail and the planning skill use too |
 | `apps/web/src/components/settings/HeadlessReviewerRows.tsx` | The backup reviewer (the board's own) |
 | `apps/server/src/fleet/runner/reviewOperation.ts` | The board reviewer on a machine (`review.task`) |

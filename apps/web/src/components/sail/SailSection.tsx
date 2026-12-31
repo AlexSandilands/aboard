@@ -8,11 +8,12 @@ import {
   RotateCwIcon,
   ShieldAlertIcon,
 } from "lucide-react";
-import { Fragment, useId, useState, type ReactNode } from "react";
-import { isWebUrl } from "~/components/task/links.logic";
+import { useId, useState, type ReactNode } from "react";
+import { flaggedReview, splitRuns } from "~/components/review/rounds.logic";
 import { ADD_ROW, IN_LINE, OneRow, PartHeading, type RowTone } from "~/components/shared/OneRow";
 import { SailFlags } from "~/components/task/SailFlags";
 import { TaskSection } from "~/components/task/TaskSection";
+import { useReviewsShown } from "~/components/task/useSectionRuns";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
@@ -23,11 +24,10 @@ import { useTaskPanelPrefs } from "~/state/ui";
 import { gateNotice } from "./gate.logic";
 import { ShowWaitingButton } from "./ShowWaitingButton";
 import { pausedForRun } from "./health.logic";
-import { DetailLink, RunMachineBadge, SessionValue } from "./RunHistoryRow";
-import { threadLinkLabel } from "./runHistory.logic";
+import { RunDetails } from "./RunDetails";
+import { RunMachineBadge } from "./RunHistoryRow";
 import {
   automationTitle,
-  formatCost,
   retryTitle,
   runStatusLabel,
   runStatusVariant,
@@ -39,16 +39,21 @@ import { useReadOnly } from "~/state/connection";
 
 /**
  * The task's one Sail section: what Sail may do with it (SailFlags), its approval, and
- * the runs it has made, newest first: what it did, how it ran, where to follow it and what it cost. An epic has no
+ * the runs it has made, newest first: what it did, how it ran, where to follow it and what it cost. Its reviews of the
+ * task's pull requests are in the Reviews section instead, unless that is hidden (`splitRuns`). An epic has no
  * flags of its own, and neither does a task for a person, so their panels show the section only once Sail has
  * run on them (`sectionApplies`).
  */
 export function SailSection({ task }: { task: TaskDetail }) {
-  const runs = useSailRuns({ taskId: task.id }).data ?? [];
+  const all = useSailRuns({ taskId: task.id }).data ?? [];
+  const reviewsShown = useReviewsShown();
+  const runs = splitRuns(all, reviewsShown).others;
+  // With a review behind the flag, the flag is on Reviews (sectionAttention), and no run here is the one to look at.
+  const attention = reviewsShown && flaggedReview(all, task.attention) ? [] : task.attention;
   const overview = useSailOverview().data;
   const automations = overview?.automations ?? [];
   const epic = task.kind === "epic";
-  const flagged = dismissableRun(runs, task.attention) !== null;
+  const flagged = dismissableRun(runs, attention) !== null;
   const notice = gateNotice(task);
   const approved = notice && !notice.needed ? notice : null;
   return (
@@ -79,18 +84,15 @@ export function SailSection({ task }: { task: TaskDetail }) {
           key={task.id}
           runs={runs}
           first={epic || task.manual}
-          attention={task.attention}
+          attention={attention}
           title={(run) => automationTitle(automations, run.automation)}
-          retryable={(run) => canRetryRun(run, runs) && !pausedForRun(overview?.autoPaused, run)}
+          retryable={(run) => canRetryRun(run, all) && !pausedForRun(overview?.autoPaused, run)}
         />
       )}
       {(epic || task.manual) && runs.length === 0 ? <p className={cn(IN_LINE, "text-xs")}>No runs</p> : null}
     </TaskSection>
   );
 }
-
-/** Web URLs and T3 Code deep links; a runner's thread URL is shown as a link only if it is one of those. */
-const isOpenable = (url: string) => isWebUrl(url) || url.startsWith("t3code://");
 
 /**
  * The runs under a "Runs" heading that folds them away (for every task), and capped at the latest few until Show older.
@@ -164,19 +166,9 @@ function RunRow({ run, title, retryable }: { run: SailRun; title: string; retrya
   const readOnly = useReadOnly();
   const [open, setOpen] = useState(false);
   const at = run.finishedAt ?? run.startedAt ?? run.createdAt;
-  const cost = formatCost(run.costUsd);
   const label = runStatusLabel(run);
   // Done and Failed are what the icon says; any other state is said in words too.
   const plain = label === "Done" || label === "Failed";
-  const facts: Array<[string, ReactNode]> = [["Status", label]];
-  if (run.error && run.summary) facts.push(["Doing", run.summary]);
-  if (run.runner) facts.push(["Runner", run.runner]);
-  if (cost) facts.push(["Cost", cost]);
-  if (run.exitCode !== null) facts.push(["Exit code", run.exitCode]);
-  if (run.sessionId) facts.push(["Session", <SessionValue key="session" sessionId={run.sessionId} />]);
-  if (run.threadUrl && isOpenable(run.threadUrl))
-    facts.push(["Thread", <DetailLink key="thread" href={run.threadUrl} label={threadLinkLabel(run.threadUrl)} />]);
-  facts.push(["When", new Date(at).toLocaleString()]);
   return (
     <OneRow
       {...runLook(run)}
@@ -213,26 +205,7 @@ function RunRow({ run, title, retryable }: { run: SailRun; title: string; retrya
         </>
       }
     >
-      {open ? (
-        <div className="space-y-2 pt-0.5 text-xs text-muted-foreground">
-          <dl className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-1">
-            {facts.map(([term, value]) => (
-              <Fragment key={term}>
-                <dt>{term}</dt>
-                <dd className="text-foreground/85 wrap-anywhere">{value}</dd>
-              </Fragment>
-            ))}
-          </dl>
-          {run.detail ? (
-            <pre
-              aria-label={run.dryRun ? "What it would run" : "Output"}
-              className="max-h-48 overflow-auto rounded-md bg-muted/60 px-2 py-1.5 font-mono whitespace-pre-wrap wrap-anywhere text-foreground/85"
-            >
-              {run.detail}
-            </pre>
-          ) : null}
-        </div>
-      ) : null}
+      {open ? <RunDetails run={run} /> : null}
     </OneRow>
   );
 }

@@ -6,7 +6,6 @@ import {
   type ReviewSkillRef,
   type SkillInfo,
   type TaskDetail,
-  type TaskReview,
   type TaskReviewSummary,
 } from "@repo/contracts";
 
@@ -38,14 +37,6 @@ export function findingLocation(finding: Pick<ReviewFinding, "file" | "line">): 
   return finding.line ? `${finding.file}:${finding.line}` : finding.file;
 }
 
-/**
- * Findings worth showing for a round: the latest round shows everything, earlier rounds only what is still
- * open (the rest is history the Logbook already has).
- */
-export function visibleFindings(review: TaskReview, isLatest: boolean): ReviewFinding[] {
-  return isLatest ? review.findings : review.findings.filter((f) => f.status === "open");
-}
-
 /** Open gating findings first, then by severity, then the round order. */
 export function sortFindings(findings: ReadonlyArray<ReviewFinding>): ReviewFinding[] {
   const rank = (f: ReviewFinding) =>
@@ -61,30 +52,36 @@ export const hasOpenGating = (findings: ReadonlyArray<ReviewFinding>): boolean =
 export interface ReviewControls {
   /** Copy prompt: the loop to paste into any agent session. */
   copyPrompt: boolean;
-  /** Run review: only while a machine holds the task, where its checkout is and its reviewer runs (the server refuses otherwise). */
+  /** Run local review: only while a machine holds the task, where its checkout is and its reviewer runs (the server refuses otherwise). */
   runReview: boolean;
-  /** A round is already waiting or being reviewed, so Run review would open nothing new. */
+  /** A round is already waiting or being reviewed, so Run local review would open nothing new. */
   runBusy: boolean;
   /** The Auto-review switch and reviewer model: a closed task or one for a person gets no new round. */
   settings: boolean;
 }
 
-export function reviewControls(task: Pick<TaskDetail, "manual" | "resolution" | "hold" | "reviews">): ReviewControls {
+export function reviewControls(
+  task: Pick<TaskDetail, "kind" | "manual" | "resolution" | "hold" | "reviews">,
+): ReviewControls {
   const latest = task.reviews.at(-1);
+  // An epic has no local review: its section is only the reviews of its own pull request.
+  const local = task.kind !== "epic" && !task.manual;
   return {
-    copyPrompt: !task.manual,
-    runReview: !task.manual && Boolean(task.hold),
+    copyPrompt: local,
+    runReview: local && Boolean(task.hold),
     runBusy: latest?.status === "pending" || latest?.status === "running",
-    settings: !task.manual && task.resolution === null,
+    settings: local && task.resolution === null,
   };
 }
 
-/** What the section says before the first round. */
+/** What the section says before the first round of either kind. */
 export function notReviewedText(autoReviewOn: boolean, held: boolean): string {
-  if (autoReviewOn) return "Not reviewed yet. A review round opens when the task moves to Review.";
-  return held
-    ? "Not reviewed yet. Turn auto-review on, or run a review now."
-    : "Not reviewed yet. Turn auto-review on, or run a review once a machine has the task.";
+  const local = autoReviewOn
+    ? "A local round opens when the task moves to Review."
+    : held
+      ? "Turn auto-review on, or run a local review now."
+      : "Turn auto-review on, or run a local review once a machine has the task.";
+  return `Not reviewed yet. ${local} Sail's reviews of the pull request show here too.`;
 }
 
 // ── Skill picker ─────────────────────────────────────────────────────────

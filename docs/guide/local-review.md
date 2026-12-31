@@ -9,13 +9,14 @@ When an agent moves a task to Review, the board tells it to run a review loop:
 2. The agent fixes them, or says why it won't.
 3. The loop repeats until nothing blocking is left.
 
-The card shows the review state, and the task panel's **Local review** section lists every finding and how it was
-resolved.
+The card shows the review state, and the task panel's **Reviews** section lists every finding and how it was
+resolved. The newest round is on top, and earlier ones are folded under it. [Sail's reviews](sail.md) of the pull request are in the
+same section, each round marked **Local** or **Pull request**.
 
 Turn it on for every task with **Review before the PR** under **Settings → Tasks → Planning and review**, which also has the
 review skill and how many rounds there may be. For one task, use **Turn auto-review on** in the card's right-click menu, which
-also works on several picked cards, or the task panel's **Local review** section. That section also has the task's own reviewer,
-**Run review** and **Copy prompt**. A project can have its own review skill and reviewer under **Settings → Projects**.
+also works on several picked cards, or the task panel's **Reviews** section. That section also has the task's own reviewer,
+**Run local review** and **Copy prompt**. A project can have its own review skill and reviewer under **Settings → Projects**.
 
 The changes are in the project's folder on a machine, so a task that runs on no machine can't be reviewed; link its pull
 request first.
