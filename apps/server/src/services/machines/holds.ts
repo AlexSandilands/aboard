@@ -255,11 +255,13 @@ export function createHoldsService(
 
   /**
    * The machine's sessions on the task are read there and reach Cortex only while it holds the task, or for an epic or a
-   * Planned task, while the machine is there at all. One that still says it runs would say so for good, so it becomes unknown:
-   * Cortex can't tell. A thread that worked becomes idle, which counts as the end of its turn (`liveAgentLinks`): one of a
-   * task no machine was told to stop (`unstopped`) runs on, so its idle is stored as heard from nobody.
+   * Planned task, while the machine is there at all. One that still says it works would say so for good, so a session
+   * becomes unknown, as Cortex can't tell, and a thread idle. That idle is heard from nobody (no `synced_at`), so it
+   * isn't the end of its turn (`liveAgentLinks`) until the machine says it stopped (`gaveUp`): one that is away, or
+   * removed, may run on. The last word of a quiet one stands.
    */
-  const forgetMachineSessions = (taskId: string, instanceId: string, unstopped = false): void => {
+  const forgetMachineSessions = (taskId: string, instanceId: string): void => {
+    const planned = repos.tasks.get(taskId)?.status === "planned";
     for (const row of repos.links.forTasks([taskId])) {
       if ((row.kind !== "agent_session" && row.kind !== "t3_thread") || !row.ref_json || !row.snapshot_json) continue;
       try {
@@ -268,25 +270,38 @@ export function createHoldsService(
           // A thread in the machine's T3 Code, read there too.
           if (ref.machine?.id !== instanceId) continue;
           const thread = JSON.parse(row.snapshot_json) as T3ThreadSnapshot;
-          // Read quiet already: its last word stands, as of when it was heard.
-          if (unstopped && !isThreadAtWork(thread.status)) continue;
-          repos.links.setSnapshot(
-            row.id,
-            JSON.stringify({ ...thread, status: "idle" }),
-            unstopped ? null : core.now().toISOString(),
-          );
+          if (!isThreadAtWork(thread.status)) continue;
+          repos.links.setSnapshot(row.id, JSON.stringify({ ...thread, status: "idle" }), null);
           deps.resolve?.({ keyPrefix: `waiting:${row.id}:` });
           continue;
         }
         const snapshot = JSON.parse(row.snapshot_json) as AgentSessionSnapshot;
         if (ref.machine?.id !== instanceId || !isRunningSession(snapshot.status)) continue;
+        // At its prompt after planning: unknown would hold the task for a chat that is over.
+        if (planned && snapshot.status === "idle") continue;
         const { lastActivityAt: _waitedSince, ...rest } = snapshot;
-        repos.links.setSnapshot(row.id, JSON.stringify({ ...rest, status: "unknown" }), core.now().toISOString());
+        repos.links.setSnapshot(row.id, JSON.stringify({ ...rest, status: "unknown" }), core.stamp());
         // Nor can Cortex tell it still waits: what it said of the wait is over (links.ts notifyOnChange).
         if (isWaitingSession(snapshot.status)) {
           deps.resolve?.({ keyPrefix: `session:${String(ref.harness)}:${String(ref.sessionId)}:` });
           deps.resolve?.({ keyPrefix: `waiting:${row.id}:` });
         }
+      } catch {
+        // A link we can't read is left as it is.
+      }
+    }
+  };
+
+  /** The machine stopped what worked on the task there: its threads' turns are over as of now. */
+  const threadsStopped = (taskId: string, instanceId: string): void => {
+    for (const row of repos.links.forTasks([taskId])) {
+      if (row.kind !== "t3_thread" || !row.ref_json || !row.snapshot_json) continue;
+      try {
+        const ref = JSON.parse(row.ref_json) as { machine?: { id?: unknown } };
+        // One read at work since goes by that.
+        if (ref.machine?.id !== instanceId) continue;
+        if (isThreadAtWork((JSON.parse(row.snapshot_json) as T3ThreadSnapshot).status)) continue;
+        repos.links.setSnapshot(row.id, row.snapshot_json, core.stamp());
       } catch {
         // A link we can't read is left as it is.
       }
@@ -523,9 +538,9 @@ export function createHoldsService(
     forgetInstall({ id, instanceId }) {
       core.write((fx) => {
         const named = repos.links.namingMachine(instanceId).map((l) => l.task_id);
-        const held = new Set(holds.forMachine(id).map((h) => h.taskId));
+        const held = holds.forMachine(id).map((h) => h.taskId);
         for (const taskId of new Set([...named, ...held])) {
-          forgetMachineSessions(taskId, instanceId, !held.has(taskId) && taskOf(taskId).kind !== "epic");
+          forgetMachineSessions(taskId, instanceId);
           fx.task(taskId);
         }
       });
@@ -584,6 +599,8 @@ export function createHoldsService(
         // It keeps the count the give-up carried: nothing it was granted before starts there any more (ADR 0048).
         if (answers && loss) {
           holds.dropGrants(taskId, machineId, loss.seq);
+          // With something left going there, which one isn't known: they stay unheard from.
+          if (report.left.length === 0) threadsStopped(taskId, machineOf(machineId).instanceId);
           fx.task(taskId);
         }
         const { stopped, left, pushed, kept } = report;

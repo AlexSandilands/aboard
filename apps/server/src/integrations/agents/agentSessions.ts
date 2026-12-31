@@ -254,11 +254,11 @@ export function createSessionStatusReader(deps: {
       const mine = alive.filter((s) => s.sessionId.toLowerCase() === ref.sessionId);
       if (mine.length) {
         // Two processes may have it: T3 Code's, idle since its turn, beside a terminal. The one that isn't known to be
-        // idle speaks for both, which may wait on the user (`running`), and says whether it is an app's.
+        // idle speaks for both, which may wait on the user (`running`), and it is an app's only when no terminal does.
         const statuses = new Set(mine.map((s) => claudeRunStatus(s.status)));
         const status = statuses.has("busy") ? "busy" : statuses.has("running") ? "running" : "idle";
         const title = titleOf(ref, mine);
-        const app = mine.some((s) => claudeRunStatus(s.status) === status && inApp(s.entrypoint));
+        const app = mine.filter((s) => claudeRunStatus(s.status) === status).every((s) => inApp(s.entrypoint));
         out.set(sessionKey(ref), { status, inApp: app, ...(title ? { title } : {}) });
       } else {
         const base = unreadableAlive ? SNAPSHOT_UNKNOWN : SNAPSHOT_NOT_RUNNING;

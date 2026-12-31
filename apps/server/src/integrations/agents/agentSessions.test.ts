@@ -458,7 +458,16 @@ describe("a Claude Code session that two processes have", () => {
         ["cli", "idle"],
       ],
       "idle",
-      true,
+      false,
+    ],
+    [
+      "neither says what it does, one of them a terminal",
+      [
+        ["t3-code", "something new"],
+        ["cli", "waiting"],
+      ],
+      "running",
+      false,
     ],
   ] as const)("goes by the one not known to be idle: %s", async (_what, files, status, inApp) => {
     const home = tempHome();

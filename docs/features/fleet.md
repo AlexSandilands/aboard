@@ -1262,8 +1262,10 @@ While a machine holds a task, Cortex still has the task and does everything to i
   Planned task's agent may have planned it on another machine than it will run on, or before any has it. An archived
   epic's, and those of a task that left Planned, only until they read quiet. Once a machine is removed or replaced by a new install, nothing reads the old install's links again, so those of
   epics, Planned and held tasks that said an agent works become `unknown`, or `idle` for a thread (`holds.forgetInstall`).
-  A thread of a Planned task no machine held was never told to stop, so its `idle` is stored as heard from nobody (no
-  `syncedAt`): Start planned goes on waiting for it until the user settles or unlinks it.
+  That `idle` is stored as heard from nobody (no `syncedAt`), as when a task leaves its machine, so Start planned goes on
+  waiting for the thread until the machine reports that it stopped everything there (`holds.gaveUp`), or the user settles
+  or unlinks it: a machine that is away or removed may run on. What was quiet already keeps its last word, but a session
+  idle on a task that isn't Planned, which becomes `unknown` too.
 - **Archiving, deleting and moving it** to another project happen at once, as for any task. An archived task is let
   go like a finished one ([below](#handing-a-finished-task-back)).
 

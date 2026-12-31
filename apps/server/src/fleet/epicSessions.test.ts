@@ -13,8 +13,16 @@ import { liveAgent } from "../sail/liveAgent.ts";
 
 const stops: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
+  vi.useRealTimers();
   for (const stop of stops.splice(0).toReversed()) await stop();
 });
+
+/** Moves the time links are made and read at on by five minutes. */
+const later = () => {
+  const at = Date.now() + 5 * 60_000;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(at);
+};
 
 const SESSION = "6f0c1d2e-3a4b-4c5d-8e9f-0a1b2c3d4e5f";
 
@@ -193,31 +201,41 @@ describe("a planning chat on a machine that doesn't hold its Planned task", () =
     expect(status.mock.calls.flatMap(([body]) => body.sessions)).toHaveLength(1);
   });
 
-  it.each(["removed", "replaced"] as const)(
-    "still holds its task when its machine is %s while its T3 thread works",
-    async (how) => {
-      const { board, runner, machine, planned, engine, read } = await setup();
+  it.each([
+    ["removed", "unheld"],
+    ["replaced", "unheld"],
+    ["removed", "held"],
+    ["replaced", "held"],
+  ] as const)(
+    "still holds its task when its machine is %s while its T3 thread works, on a task that is %s",
+    async (how, whose) => {
+      const { board, runner, machine, planned, engine, linkSession, read } = await setup();
       const { links, holds, tasks, fleet } = board.services;
       const thread = (id: string, taskId: string) =>
         links.add(taskId, { t3Thread: { environmentId: "env", threadId: id, machine: engine } }, "claude");
       const [working, over] = [planned(), planned()];
       const works = thread("works", working.id);
       const done = thread("done", over.id);
+      // The chat's own session, at its prompt since.
+      const prompt = linkSession(over.id);
       vi.spyOn(runner.integrations, "linkStatus").mockResolvedValue({
-        sessions: [],
+        sessions: [{ sessionId: SESSION, snapshot: { status: "idle", inApp: true } }],
         threads: [
           { threadId: "works", snapshot: { title: "Planning", status: "working" } },
           { threadId: "done", snapshot: { title: "Planned", status: "done" } },
         ],
       });
-      await new Promise((r) => setTimeout(r, 5));
+      if (whose === "held") for (const t of [working, over]) holds.place(t.id, machine.id, "user");
+      // Long enough after they were linked for a session's idle to count.
+      later();
       await read();
       expect(liveAgent(board.services, working.id)).toContain("is still working");
       expect(liveAgent(board.services, over.id)).toBeNull();
       if (how === "removed") await board.integrations.fleet.remove(machine.id);
       else holds.forgetInstall(fleet.get(machine.id));
       // Shown as idle, as nothing reads it again, but the task waits: the thread was never told to stop.
-      expect(links.get(works.id)).toMatchObject({ snapshot: { status: "idle" } });
+      expect(links.get(works.id)).toMatchObject({ snapshot: { status: "idle" }, syncedAt: null });
+      expect(links.get(prompt.id)).toMatchObject({ snapshot: { status: "idle" } });
       expect(liveAgent(board.services, working.id)).toContain("may still be at work");
       expect(liveAgent(board.services, over.id)).toBeNull();
       expect(tasks.summary(over.id).links.find((l) => l.id === done.id)).toMatchObject({
@@ -227,4 +245,31 @@ describe("a planning chat on a machine that doesn't hold its Planned task", () =
       expect(liveAgent(board.services, working.id)).toBeNull();
     },
   );
+
+  it("holds a task taken back until its machine says it stopped, also when that is removed first", async () => {
+    const { board, machine, planned, engine } = await setup();
+    const { links, holds } = board.services;
+    const loseWhileWorking = (id: string) => {
+      const task = planned();
+      const link = links.add(task.id, { t3Thread: { environmentId: "env", threadId: id, machine: engine } }, "claude");
+      holds.place(task.id, machine.id, "user");
+      later();
+      links.setSnapshot(link.id, { title: "Planning", status: "working" });
+      holds.unplace(task.id, "user", { forced: true });
+      expect(liveAgent(board.services, task.id)).toContain("may still be at work");
+      return task.id;
+    };
+    const report = { id: "r", stopped: ["Planning"], left: [], pushed: [], branches: [], kept: [] };
+    const [stopped, stuck, unanswered] = ["stopped", "stuck", "unanswered"].map(loseWhileWorking) as [
+      string,
+      string,
+      string,
+    ];
+    holds.gaveUp(stopped, machine.id, report);
+    expect(liveAgent(board.services, stopped)).toBeNull();
+    holds.gaveUp(stuck, machine.id, { ...report, stopped: [], left: ["Planning (it wouldn't end)"] });
+    expect(liveAgent(board.services, stuck)).toContain("may still be at work");
+    await board.integrations.fleet.remove(machine.id);
+    expect(liveAgent(board.services, unanswered)).toContain("may still be at work");
+  });
 });
