@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { inspect } from "node:util";
+import { format, inspect } from "node:util";
+import { LOG_LINES_KEPT } from "@repo/contracts";
 
 // The server's log lines (docs/features/fleet.md#logs): each one stamped with the time in ISO UTC and, for a
 // server sharing another's process and log (Cortex's runner, a board of several), a prefix such as `[runner]`. Installed only by a running server, so a
@@ -47,6 +48,24 @@ function scrubArg(arg: unknown): unknown {
   return arg;
 }
 
+/** The latest lines, as they were written, for `logs` (docs/features/cli.md): a host's own log needs its owner there. */
+const kept: string[] = [];
+/** A line longer than this is cut: a page of HTML that a host answered with, say. */
+const LONGEST_KEPT = 2000;
+
+function keep(line: string): void {
+  for (const one of line.split("\n")) kept.push(one.length > LONGEST_KEPT ? `${one.slice(0, LONGEST_KEPT)}…` : one);
+  // In one go now and then, rather than one at each line.
+  if (kept.length > LOG_LINES_KEPT * 1.25) kept.splice(0, kept.length - LOG_LINES_KEPT);
+}
+
+/** The latest `lines` of the log, oldest first, or of those that say `search`, in any case. */
+export function latestLines({ lines, search = "" }: { lines: number; search?: string }): string[] {
+  const wanted = search.toLowerCase();
+  const all = kept.slice(-LOG_LINES_KEPT);
+  return (wanted ? all.filter((line) => line.toLowerCase().includes(wanted)) : all).slice(-lines);
+}
+
 const installed = new WeakMap<LogTarget, () => void>();
 
 /**
@@ -63,6 +82,8 @@ export function installLogStamp(target: LogTarget = console, now: () => Date = (
       const prefix = scope.getStore();
       const head = prefix ? `${now().toISOString()} ${prefix}` : now().toISOString();
       const [first, ...rest] = args.map(scrubArg);
+      // An object is printed as it is, so what is in it is masked here.
+      keep(scrub(typeof first === "string" ? format(`${head} ${first}`, ...rest) : format(head, first, ...rest)));
       // Joined to a string first argument, so a format string (`%s`) still formats.
       if (typeof first === "string") write(`${head} ${first}`, ...rest);
       else write(head, ...(args.length > 0 ? [first, ...rest] : []));

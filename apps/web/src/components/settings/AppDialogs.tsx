@@ -12,6 +12,7 @@ import { useDialogs } from "~/state/ui";
 const t3LaunchScript = loadable(() => import("~/components/handoff/T3LaunchDialog"));
 const sessionLaunchScript = loadable(() => import("~/components/handoff/SessionLaunchDialog"));
 const planTasksScript = loadable(() => import("~/components/handoff/PlanTasksDialog"));
+const commandAskScript = loadable(() => import("~/components/commands/CommandAskDialog"));
 const startTasksScript = loadable(() => import("~/components/sail/StartTasksDialog"));
 
 function T3Launch() {
@@ -78,6 +79,22 @@ function StartTasks() {
   );
 }
 
+function CommandAsk() {
+  const open = useDialogs((s) => s.commandAsk !== null);
+  const close = useDialogs((s) => s.closeCommandAsk);
+  return (
+    <LazyDialog
+      page={commandAskScript}
+      open={open}
+      onClose={close}
+      title="A command waits for your yes"
+      failedTitle="Couldn't load the request"
+    >
+      {({ CommandAskDialog }) => <CommandAskDialog />}
+    </LazyDialog>
+  );
+}
+
 /** App-level dialogs driven by useDialogs(). Mounted once at the root. */
 export function AppDialogs() {
   return (
@@ -87,6 +104,7 @@ export function AppDialogs() {
       <PlanTasks />
       <MergePrDialog />
       <StartTasks />
+      <CommandAsk />
       <ApprovedTasksDialog />
       <SessionWarningDialog />
       <ImagePreviewDialog />

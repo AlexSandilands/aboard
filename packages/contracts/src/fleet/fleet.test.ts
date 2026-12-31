@@ -13,6 +13,7 @@ import {
   compareReleaseVersions,
   suggestMachinePrefix,
 } from "./fleet.ts";
+import { cliInstallCommand, cliInstallScript } from "./cliInstall.ts";
 import { runnerConnectCommand, runnerInstallCommand, runnerInstallScript, serverPlatformOf } from "./runnerInstall.ts";
 
 describe("the paths two protocols share", () => {
@@ -203,6 +204,17 @@ describe("the runner install script", () => {
       expect(runnerInstallCommand("1.4.2", { join: { url, code: "K7P4-9QXM" } })).toContain(` --join ${quoted} `);
       expect(runnerConnectCommand({ url, code: "K7P4-9QXM" })).toContain(` connect ${quoted} `);
     }
+  });
+});
+
+describe("the command line's install script", () => {
+  it("is one line, for the version it was published with, and never reads stdin", () => {
+    expect(cliInstallCommand("1.4.2")).toMatch(/^curl -fsSL https:\/\/.+\/v1\.4\.2\/install-cli\.sh \| sh$/);
+    const script = cliInstallScript("1.4.2");
+    expect(script).toContain('version="1.4.2"');
+    const readers = script.split("\n").filter((line) => /^\s*(curl |"\$root\/)/.test(line));
+    expect(readers.length).toBe(3);
+    expect(readers.filter((line) => !line.includes("</dev/null"))).toEqual([]);
   });
 });
 

@@ -1120,6 +1120,8 @@ export function renderTaskDetail(
     images?: ReadonlyArray<{ id: string; path: string; filename: string; size: number }>;
     /** In the cloud, where the images are fetched from: their paths are on a computer the agent can't read. */
     imagesUrl?: string;
+    /** For a reader who can fetch none of them: only their names are listed. */
+    imagesOnBoard?: boolean;
     /** The caller has get_task_image: each image is listed with the id to pass it. */
     imageTool?: boolean;
     /** The configured ticket systems, which name ticket links and find the keys a task hasn't linked. */
@@ -1253,16 +1255,19 @@ export function renderTaskDetail(
   if (task.description?.trim()) lines.push("", "Description:", task.description.trim());
   if (task.planContext?.trim()) lines.push("", "Plan context:", task.planContext.trim());
   if (opts.images?.length) {
-    const how = opts.imageTool
-      ? `look at one, only when you need it, with get_task_image(task: "${taskLabel(task)}", image: "<id>"), or download it`
-      : opts.imagesUrl
-        ? "download them to look at them"
-        : "open them as files";
+    const how = opts.imagesOnBoard
+      ? "open the task on the board to look at them"
+      : opts.imageTool
+        ? `look at one, only when you need it, with get_task_image(task: "${taskLabel(task)}", image: "<id>"), or download it`
+        : opts.imagesUrl
+          ? "download them to look at them"
+          : "open them as files";
     lines.push("", `Images (pasted into the text as ![..](attachment:id); ${how}):`);
     for (const image of opts.images) {
+      const size = formatBytes(image.size);
       const where = opts.imagesUrl ? `${opts.imagesUrl}/${image.id}` : image.path;
       const id = opts.imageTool ? `  [id: ${image.id}]` : "";
-      lines.push(`- ${where} (${image.filename}, ${formatBytes(image.size)})${id}`);
+      lines.push(opts.imagesOnBoard ? `- ${image.filename} (${size})` : `- ${where} (${image.filename}, ${size})${id}`);
     }
   }
 

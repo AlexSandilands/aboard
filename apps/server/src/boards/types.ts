@@ -1,5 +1,6 @@
 import type { BoardRef, CreateBoardInput, DeviceMachine, ListedBoard, UpdateBoardInput } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
+import type { Commands } from "../commands/index.ts";
 import type { CortexBackup } from "../cortexBackup/index.ts";
 import type { SharedGitLogins } from "../integrations/index.ts";
 import type { UpdateCheck } from "../integrations/updateCheck.ts";
@@ -10,6 +11,7 @@ import type { ServerMoves } from "../serverMoves/index.ts";
 import type { ServerData } from "../services/core.ts";
 import type { SharedChange } from "../services/sharedRepos.ts";
 import type { Services } from "../services/types.ts";
+import type { CliSignIns } from "../services/access/cliSignIn.ts";
 import type { AppSignInCodes } from "../services/access/appSignIn.ts";
 import type { FailureLimit } from "../services/access/failureLimit.ts";
 import type { SharedMachines } from "./boardMachines.ts";
@@ -105,6 +107,7 @@ export interface BoardScope extends ServerData {
   wrongCodes: FailureLimit;
   failedSignIns: FailureLimit;
   appSignIns: AppSignInCodes;
+  cliSignIns: CliSignIns;
   priceList: PriceListState;
   /** One for every board, so a change of account that one of them sees changes the login of all. */
   gitLogins: SharedGitLogins;
@@ -122,6 +125,8 @@ export interface BoardScope extends ServerData {
   updates: () => UpdateCheck | null;
   /** A Cortex's: its update of itself, where it can (ADR 0057). */
   updater: () => CortexUpdater | null;
+  /** Runs commands, and keeps those that wait for the owner's yes (ADR 0061). */
+  commands: () => Commands;
   /** Something was done on it: kept to the minute, for the Boards page. */
   used(): void;
   /** A Cortex's: the instance id of this computer's runner inside it (ADR 0041), when it has one. */

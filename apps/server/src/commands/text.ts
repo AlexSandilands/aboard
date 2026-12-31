@@ -1,0 +1,42 @@
+// What commands' texts are written with. A time is said by how long ago it was: Cortex doesn't know the zone of whoever
+// reads it.
+
+export const plural = (n: number, word: string, many = `${word}s`): string => `${n} ${n === 1 ? word : many}`;
+
+const span = (minutes: number): string =>
+  minutes < 60
+    ? plural(minutes, "minute")
+    : minutes < 48 * 60
+      ? plural(Math.round(minutes / 60), "hour")
+      : plural(Math.round(minutes / 1440), "day");
+
+/** "3 hours ago", "just now". */
+export function ago(iso: string, now: number = Date.now()): string {
+  const minutes = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
+  if (Number.isNaN(minutes)) return "at an unknown time";
+  return minutes === 0 ? "just now" : `${span(minutes)} ago`;
+}
+
+/** "in 42 minutes". */
+export const inTime = (iso: string, now: number = Date.now()): string =>
+  `in ${span(Math.max(0, Math.round((new Date(iso).getTime() - now) / 60_000)))}`;
+
+/** Rows in columns as wide as their widest cell, two spaces apart. The last column is as long as it is. */
+export function columns(rows: ReadonlyArray<ReadonlyArray<string>>): string {
+  const widths = (rows[0] ?? []).map((_, i) => Math.max(...rows.map((row) => row[i]?.length ?? 0)));
+  return rows
+    .map((row) =>
+      row
+        .map((cell, i) => (i === row.length - 1 ? cell : cell.padEnd(widths[i]!)))
+        .join("  ")
+        .trimEnd(),
+    )
+    .join("\n");
+}
+
+/** Names and values, one on each line; those without a value are left out. */
+export const facts = (rows: ReadonlyArray<readonly [name: string, value: string | null | undefined | false]>): string =>
+  columns(rows.flatMap(([name, value]) => (value ? [[`${name}:`, value]] : [])));
+
+export const lines = (...all: ReadonlyArray<string | null | undefined | false>): string =>
+  all.filter((line) => line !== null && line !== undefined && line !== false).join("\n");

@@ -1,6 +1,7 @@
 // What the Sign-in & devices page says of each device of the server, and of a credential just made
 // (docs/features/cortex.md#the-devices-page).
 import {
+  BRAND,
   OFFERED_PROVIDERS,
   PROVIDERS,
   SERVER_LAUNCHER_NAME,
@@ -12,18 +13,17 @@ import {
   type ProviderId,
   type SignInKind,
 } from "@repo/contracts";
-import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
+import { dayLabel, formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { countdown } from "../fleet/joinMachine.logic";
-
-/** A new credential of an agent or a machine that nothing has used yet. It stops working when its time is up. */
-export const isWaiting = (device: Pick<Device, "kind" | "expiresAt">): boolean =>
-  device.kind !== "browser" && device.expiresAt !== null;
+import { isWaiting } from "./waitingDevice";
 
 export interface DeviceGroups {
   /** Where the owner is signed in: this browser first, then the ones used last. */
   browsers: ListedDevice[];
   /** The browsers that ask to manage Cortex, the first to ask first. They are listed once they are answered. */
   asking: ListedDevice[];
+  /** The computers the owner signed the command line in on, the ones used last first. */
+  commandLines: ListedDevice[];
   /** What was let in to use the boards for the owner: apps that signed in, and what has a key. */
   apps: ListedDevice[];
   /** Machine credentials no machine has joined with yet: a joined machine is listed in the Fleet alone. */
@@ -42,6 +42,9 @@ export function deviceGroups({ devices, current }: Pick<DeviceList, "devices" | 
     asking: signedIn
       .filter((d) => d.askedAt !== null)
       .toSorted((a, b) => a.askedAt!.localeCompare(b.askedAt!) || a.id.localeCompare(b.id)),
+    commandLines: devices
+      .filter((d) => d.kind === "cli")
+      .toSorted((a, b) => lastUsed(b).localeCompare(lastUsed(a)) || a.id.localeCompare(b.id)),
     apps: devices.filter((d) => d.kind === "client" || d.kind === "connector"),
     machines: devices.filter((d) => d.kind === "runner" && d.machine === null),
   };
@@ -73,10 +76,6 @@ export function deviceIcon(device: Pick<ListedDevice, "kind" | "name" | "app" | 
   return /phone|iPad|Android|Pixel|Galaxy/i.test(device.name) ? "phone" : "browser";
 }
 
-/** "14 Dec 2026", in the browser's own way of writing it. */
-export const dayLabel = (iso: string, locale?: string): string =>
-  new Date(iso).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
-
 export interface DeviceView {
   tag: { tone: "info" | "warning" | "outline"; label: string } | null;
   /** What is known of it, in a line. */
@@ -94,6 +93,10 @@ export function deviceView(device: ListedDevice, current: string | null, now: Da
   if (device.kind === "browser") {
     if (device.id === current) return { tag: HERE, line: "Active now" };
     return { tag: device.canManage ? null : CANT_MANAGE, line: used(device) };
+  }
+  if (device.kind === "cli") {
+    const ends = device.expiresAt ? ` · Ends ${dayLabel(device.expiresAt, locale)} unless it's used` : "";
+    return { tag: null, line: `${used(device)}${ends}` };
   }
   if (device.app) {
     // Its name is the app's own word: where the sign-in sent the owner back to is what says which app it is.
@@ -131,6 +134,13 @@ export function revokeQuestion(device: ListedDevice, current: string | null, oth
       confirm: "Sign out",
     };
   }
+  if (device.kind === "cli") {
+    return {
+      title: `Sign out the command line on ${device.name}?`,
+      text: `Its key stops working at once. To use it there again, run ${BRAND.id} login.`,
+      confirm: "Sign out",
+    };
+  }
   if (device.kind === "runner") {
     return {
       title: `Remove ${device.name}?`,
@@ -147,7 +157,7 @@ export function revokeQuestion(device: ListedDevice, current: string | null, oth
 
 export const signOutOthersQuestion = (others: number): Question => ({
   title: "Sign out everywhere else?",
-  text: `${others} other ${others === 1 ? "place is" : "places are"} signed out. Connected apps and machines stay connected.`,
+  text: `${others} other ${others === 1 ? "place is" : "places are"} signed out. Connected apps, command lines and machines stay connected.`,
   confirm: "Sign out",
 });
 

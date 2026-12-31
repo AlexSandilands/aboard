@@ -1,6 +1,22 @@
-import { cpSync, rmSync } from "node:fs";
+import { cpSync, readFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
+import { build, type Plugin } from "esbuild";
+
+/** What brand.ts reads of the root package.json. esbuild takes a JSON file whole, and with it the author's address. */
+const BRAND_FIELDS = new Set(["name", "displayName", "version", "repository"]);
+const brandOnly: Plugin = {
+  name: "brand-only",
+  setup(bundler) {
+    bundler.onLoad({ filter: /[\\/]package\.json$/ }, ({ path }) => {
+      if (path !== fileURLToPath(new URL("../../../package.json", import.meta.url))) return null;
+      const all = Object.entries(JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>);
+      return {
+        contents: JSON.stringify(Object.fromEntries(all.filter(([field]) => BRAND_FIELDS.has(field)))),
+        loader: "json",
+      };
+    });
+  },
+};
 
 /**
  * Bundles `entryPoints` (output name → source file) into ESM files in `outdir` that run on plain Node, with the
@@ -24,6 +40,7 @@ export async function bundleServer(entryPoints: Record<string, string>, outdir: 
     target: "node24",
     // Bundled CommonJS deps call require() for Node built-ins, which ESM output lacks.
     banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
+    plugins: [brandOnly],
     minifyWhitespace: true,
     // Lines short enough that an uncaught error, which prints the line it came from, doesn't print the whole server.
     lineLimit: 500,

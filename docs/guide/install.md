@@ -116,6 +116,9 @@ A Cortex on this machine is listed by `aboard-server service status`, and switch
 
 On Windows, run `aboard-server --cortex` in a terminal for Cortex on this machine. It runs until you close it.
 
+The same install brings `aboard`, [the command line](command-line.md), to look after your boards and server from a terminal.
+On another computer, one without a runner, it installs by itself.
+
 ## Bringing your old boards into Cortex
 
 If this computer had a board before Cortex, bring its boards in once, keeping everything: tasks, plans, the Logbook,

@@ -17,7 +17,7 @@ import {
   type Project,
   withBoardNote,
   type TaskDetail,
-  MACHINE_IMAGE_PREFIX,
+  taskField,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import { planSkillFor, tasksToPlan } from "../../services/planning.ts";
@@ -25,8 +25,6 @@ import { pauseLines } from "../../sail/pauseText.ts";
 import {
   projectLabel,
   renderEpicChildren,
-  harnessOfClient,
-  renderTaskDetail,
   renderTaskGroups,
   deliveryLine,
   statusLabel,
@@ -35,11 +33,9 @@ import {
 import {
   callerMachine,
   boardUrl,
-  boardWhere,
   childLogbook,
   codeBranchOf,
   findProject,
-  canApprove,
   machineScoped,
   hasProjectRef,
   projectFields,
@@ -53,22 +49,11 @@ import {
   startRefusal,
   threadCallerRefusal,
   epicDeliveryHint,
-  taskField,
+  offersTaskImage,
   textResult,
-  type ToolContext,
   type ToolRegistrar,
-  directOnCortex,
 } from "../shared.ts";
-import { openRoundPointer } from "./reviews.ts";
 import { renderLogbook } from "../logbookFormat.ts";
-import { machineLine } from "../machineNames.ts";
-import { fixPrsTrustedBots } from "../../sail/automations/fixPrs.ts";
-
-/**
- * Whether the caller is offered get_task_image: whoever get_task gives only an image's address, which an app's network
- * may not reach. An agent on a machine gets each image as a file instead.
- */
-const offersTaskImage = (tc: ToolContext): boolean => directOnCortex(tc) && !tc.passedOn;
 
 const HOUR_MS = 3_600_000;
 
@@ -94,16 +79,7 @@ function parseLogbookTime(text: string, field: string, now: number): Date {
 }
 
 /**
- * The reviewer reads the task through get_task too, so this must not tell it to start a reviewer itself:
- * it only says who does what. The full loop instructions come from move_task and start_review.
- */
-function withOpenRoundPointer(detail: string, task: TaskDetail): string {
-  const pointer = openRoundPointer(task);
-  return pointer ? `${detail}\n\n${pointer}` : detail;
-}
-
-/**
- * Orientation and lookup tools: board_overview, list_projects, list_tasks, get_task, epic_overview, and
+ * Orientation and lookup tools: board_overview, list_projects, list_tasks, epic_overview, and
  * get_handoff_prompt.
  */
 export const registerReadTools: ToolRegistrar = (server, tc) => {
@@ -349,73 +325,6 @@ export const registerReadTools: ToolRegistrar = (server, tc) => {
         if (tasks.length > shown.length)
           lines.push(`(${tasks.length - shown.length} more — narrow the filter or raise limit)`);
         return textResult(lines.join("\n"));
-      }),
-  );
-
-  server.registerTool(
-    "get_task",
-    {
-      title: "Get task",
-      description:
-        "The 'where was I' call. Full task detail: description, plan context, every phase/step with its status " +
-        "and id (1.2 [x] ...), the current step, links with live PR/thread state, and recent Logbook entries including " +
-        "handover notes. ALWAYS call this before resuming work on an existing task, then act on any 'Missing links' " +
-        (directOnCortex(tc)
-          ? "it lists (the task's ticket). Images the user pasted into the text (a screenshot of a bug) "
-          : "it lists (the task's ticket and, if you're working on it, your own session or thread). Images the user pasted into the text (a screenshot of a bug) ") +
-        (directOnCortex(tc)
-          ? "are listed under 'Images' with their ids and addresses: look at one with get_task_image when you need it."
-          : "are listed under 'Images' with their absolute file paths: open them with your file tools."),
-      inputSchema: {
-        task: taskField,
-        logbook: z
-          .number()
-          .int()
-          .min(0)
-          .max(100)
-          .optional()
-          .describe("How many recent Logbook entries to show (default 10)."),
-      },
-      annotations: { readOnlyHint: true },
-    },
-    (args) =>
-      run(() => {
-        const [task] = machineScoped(
-          services,
-          [services.tasks.detail(services.tasks.resolveId(args.task))],
-          tc.onlyMachine,
-        ) as [TaskDetail];
-        const detail = renderTaskDetail(task, safeProject(services, task.projectId), {
-          logbook: args.logbook ?? 10,
-          labelsInUse: services.labels.usage(),
-          // The call reaches Cortex as the machine's, so the agent's client is the one its runner read.
-          sessionHarness: harnessOfClient(tc.passedOn?.client),
-          progress: { now: Date.now() },
-          pickHint: true,
-          working: true,
-          autoReview: services.reviews.effectiveAutoReview(task.id),
-          // For a machine's agent, which can't sign in here: names the machine fetches each by and puts its file's
-          // path in place of (ADR 0042).
-          images: tc.passedOn
-            ? services.attachments
-                .forTask(task.id)
-                .map((image) => ({ ...image, path: `${MACHINE_IMAGE_PREFIX}${image.id}` }))
-            : services.attachments.forTask(task.id),
-          ...(tc.passedOn ? {} : { imagesUrl: `${boardUrl(ctx)}/api/attachments` }),
-          imageTool: offersTaskImage(tc),
-          ticketSystems: services.settings.get().ticketSystems,
-          trustedBots: fixPrsTrustedBots(services, task),
-          modelSettings: services.settings.get(),
-          codeBranch: codeBranchOf(services, task),
-          canApprove: canApprove(tc.passedOn),
-          sailPauses: pauseLines(services, task.projectId),
-          boardLine: boardWhere(tc),
-          machineLine: machineLine(ctx, task),
-          // Only an agent on a machine has a session or thread the board can open there.
-          selfLinkHints: Boolean(tc.passedOn),
-          ...(task.kind === "epic" ? { childLogbook: childLogbook(services, task, tc.onlyMachine) } : {}),
-        });
-        return textResult(withOpenRoundPointer(detail, task));
       }),
   );
 

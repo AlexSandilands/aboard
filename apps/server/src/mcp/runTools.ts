@@ -1,10 +1,11 @@
 import type { Hono } from "hono";
 import { z } from "zod";
-import { SAIL_ACTOR, BRAND, CallToolReply, taskLabel } from "@repo/contracts";
+import { SAIL_ACTOR, BRAND, CallToolReply, taskLabel, taskField } from "@repo/contracts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { AppContext } from "../app.ts";
+import { ago } from "../commands/text.ts";
 import { taskRefsOf } from "../http/toolCall.ts";
 import { packPages, pickPage, type GitHost, type GitHostCi, type GitHostReads } from "../integrations/git/gitHost.ts";
 import type { Services } from "../services/types.ts";
@@ -15,7 +16,7 @@ import { registerWorkspaceTools } from "./workspaceTools.ts";
 import { guardRunnerTools, isRepeatable } from "./runnerTools.ts";
 import { registerBoardTools } from "./server.ts";
 import { CallNotSentError, CortexUnreachableError, unanswered } from "../fleet/runner/cortexLink.ts";
-import { errorResult, run, taskField, textResult, type ToolContext } from "./shared.ts";
+import { errorResult, run, textResult, type ToolContext } from "./shared.ts";
 import { messageOf } from "../integrations/util.ts";
 import type { MachineCodeState } from "../fleet/cortex/remoteWork.ts";
 import { hookVerdict } from "../integrations/agents/runPolicy.ts";
@@ -377,19 +378,6 @@ const READ_TOOLS: ReadonlySet<string> = new Set([
 const utcMinute = (iso: string): string => {
   const at = new Date(iso);
   return Number.isNaN(at.getTime()) ? iso : `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-};
-
-/** "3 hours ago", for a commit's age. */
-const ago = (iso: string, now: number): string => {
-  const minutes = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
-  if (Number.isNaN(minutes)) return "at an unknown time";
-  const [n, unit] =
-    minutes < 60
-      ? [minutes, "minute"]
-      : minutes < 48 * 60
-        ? [Math.round(minutes / 60), "hour"]
-        : [Math.round(minutes / 1440), "day"];
-  return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
 };
 
 /** machine_status's answer, as plain text for the run. */

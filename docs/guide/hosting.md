@@ -343,14 +343,16 @@ An assistant you talk to, such as Claude or ChatGPT, connects by signing in inst
 
 ## Your devices
 
-**Settings → Sign-in & devices** has three parts. Each row's **⋯** menu renames it or takes it away.
+**Settings → Sign-in & devices** has these parts. Each row's **⋯** menu renames it or takes it away.
 
 - **Your passkeys**, or the account you [sign in](#sign-in) with. **Add passkey** adds one on the device you are using, or on a
   phone or security key it offers. The last one can't be removed, so that you can always sign in.
 - **Where you're signed in**: the browsers and desktop apps you use the server in. **Sign out everywhere else…** is for a
-  lost phone or a borrowed computer; connected apps and machines stay connected.
+  lost phone or a borrowed computer; connected apps, command lines and machines stay connected.
 - **Connected apps**: assistants and scripts that use your boards for you, such as Claude. **Disconnect…** takes one's
   access away at once.
+- **Command lines**: the computers where you signed in to [the command line](command-line.md), once there is one. **Sign out…** ends
+  one's key at once.
 
 Machines are on [the Cortex page](fleet.md): **Remove…** there takes a machine's access away. Look through the lists after
 [going back to an earlier backup](#going-back-to-an-earlier-time): what you signed out or disconnected since then is let in again.

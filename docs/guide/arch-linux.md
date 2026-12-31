@@ -9,6 +9,10 @@ sudo bash install-arch.sh
 
 Updates then come with your normal `pacman -Syu` (or `paru`).
 
+Start the app from your application menu, or with `aboard app open`. `aboard` in a terminal is
+[the command line](command-line.md). It started the app in versions before 1.0: if a key or an autostart entry of yours
+still runs `aboard` for that, have it run `/opt/aboard/aboard`.
+
 ## Insiders
 
 To get pre-releases (`1.5.0-rc.1`) before everyone else, install the `aboard-insiders` package instead: run the

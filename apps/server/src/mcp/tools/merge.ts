@@ -1,6 +1,6 @@
-import { MergeMethod } from "@repo/contracts";
+import { MergeMethod, taskField, actorField } from "@repo/contracts";
 import { z } from "zod";
-import { actorField, run, taskField, taskResult, type ToolRegistrar } from "../shared.ts";
+import { run, taskResult, type ToolRegistrar } from "../shared.ts";
 
 /**
  * merge_task_pr: the one way an agent merges a task's pull request, into the task's target branch

@@ -1,6 +1,7 @@
+import { taskField } from "@repo/contracts";
 import { z } from "zod";
 import { renderTranscript } from "../format.ts";
-import { run, taskField, textResult, type ToolRegistrar } from "../shared.ts";
+import { run, textResult, type ToolRegistrar } from "../shared.ts";
 
 /** get_session_transcript: a condensed, redacted view of a linked Claude Code session (docs/features/agent-sessions.md#transcripts). */
 export const registerTranscriptTools: ToolRegistrar = (server, { services, ctx, onlyMachine }) => {

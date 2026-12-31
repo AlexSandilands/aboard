@@ -2,6 +2,7 @@ import {
   boardBasePath,
   movedAwayMessage,
   MovedAwayDetails,
+  READING_COMMAND_TOOLS,
   splitBoardPath,
   taskLabel,
   type ChooseBoardParams,
@@ -24,13 +25,13 @@ import { isConnector, run, textResult } from "./shared.ts";
 
 /** The tools that change nothing, which may fall back on the default board. mcp.test.ts holds it to their annotations. */
 export const READ_TOOLS: ReadonlySet<string> = new Set([
+  ...READING_COMMAND_TOOLS,
   "board_overview",
   "board_logbook",
   "list_boards",
   "list_projects",
   "list_machines",
   "list_tasks",
-  "get_task",
   "get_task_image",
   "epic_overview",
   "get_handoff_prompt",
@@ -129,7 +130,7 @@ const refuse = (code: "CONFLICT" | "NOT_FOUND" | "VALIDATION", why: string, boar
  * The board `ref` names by its id, by its name in any case, or as the address of its pages has it; null for none.
  * Another board's address can read like a board's name ("Home!" is at `/b/home/`): then it is refused rather than guessed.
  */
-const boardNamed = (boards: Boards, ref: string): BoardSummary | Refused | null => {
+export const findBoard = (boards: Boards, ref: string): BoardSummary | Refused | null => {
   const all = boards.all();
   const typed = ref.trim();
   const name = typed.toLowerCase();
@@ -163,16 +164,16 @@ export function chooseBoard(
   { name, args }: Pick<ToolCall, "name" | "args">,
   /**
    * `onMachine`: from a machine's agent, naming the project `onMachine`, as the machine read it. `takesBoard`: false when
-   * the agent's tools have no `board`, so no refusal asks for it.
+   * the agent's tools have no `board`, so no refusal asks for it. `writes`: for a command, which is no tool by its name.
    */
   {
     strict = false,
     onMachine,
     takesBoard = true,
-  }: { strict?: boolean; onMachine?: ProjectRef; takesBoard?: boolean } = {},
+    writes = !READ_TOOLS.has(name),
+  }: { strict?: boolean; onMachine?: ProjectRef; takesBoard?: boolean; writes?: boolean } = {},
 ): BoardChoice {
   const passBoard = (ask: string): string => (takesBoard ? ask : NAME_ONE);
-  const writes = !READ_TOOLS.has(name);
   const readable = boards.readable();
   const byDefault = (): BoardChoice => {
     const board = readable.find((b) => b.id === boards.defaultId());
@@ -188,7 +189,7 @@ export function chooseBoard(
 
   const [wanted] = strings(args.board);
   if (wanted?.trim()) {
-    const named = boardNamed(boards, wanted);
+    const named = findBoard(boards, wanted);
     if (!named) return refuse("NOT_FOUND", `There is no board "${wanted.trim()}" here.`, boards, "Pass one of them.");
     if ("refused" in named) return named;
     const board = readable.find((b) => b.id === named.id);
@@ -436,7 +437,7 @@ export async function routeCall(ctx: AppContext, request: Request, env: unknown)
   if (!open || !hasBoards(ctx)) {
     if (parsed === "batch" || !wanted?.trim() || routed.has(request)) return null;
     // This address is one board's, or the server has only one: another one's name must not end up here.
-    const named = boardNamed(server.boards, wanted);
+    const named = findBoard(server.boards, wanted);
     if (named && "refused" in named) return answer(parsed.id, named.refused);
     if (named?.id === server.boardId) return null;
     return answer(

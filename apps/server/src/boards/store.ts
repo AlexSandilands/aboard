@@ -3,6 +3,7 @@ import { createBoardsRepo, type BoardsRepo } from "../db/repos/boards.ts";
 import { createConnectorAccessRepo } from "../db/repos/connectorAccess.ts";
 import { createPasskeysRepo } from "../db/repos/passkeys.ts";
 import { createDevicesRepo } from "../db/repos/devices.ts";
+import { createCommandRunsRepo, type CommandRunsRepo } from "../db/repos/commandRuns.ts";
 import { createProjectMovesRepo, type ProjectMovesRepo } from "../db/repos/projectMoves.ts";
 import { createSailCustomRepo } from "../db/repos/sailCustom.ts";
 import { changesIn } from "../db/repos/changes.ts";
@@ -25,6 +26,8 @@ export interface ServerStore extends ServerData {
   projectMoves: ProjectMovesRepo;
   /** Moves of the whole server to or from another host (ADR 0043). */
   serverMoves: ServerMovesRepo;
+  /** The commands that changed something, or wait for a yes (ADR 0061). */
+  commandRuns: CommandRunsRepo;
   /** Runs `hook` after every write that has committed. */
   onWrite(hook: () => void): void;
   /** Runs `hook` when the devices, or what one may do, changed (`devicesChanged`). */
@@ -55,6 +58,7 @@ export function openServerStore(path: string): ServerStore {
     machines: createServerMachinesRepo(sql),
     projectMoves: createProjectMovesRepo(sql),
     serverMoves: createServerMovesRepo(sql),
+    commandRuns: createCommandRunsRepo(sql),
     write(fn) {
       const result = transaction(db, fn);
       written();

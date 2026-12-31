@@ -407,6 +407,32 @@ const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE project_moves ADD COLUMN task_ids_json TEXT;
   `,
+  // The commands that changed something, or wait for the owner's yes to (ADR 0061). `args_json` is what the
+  // record shows of its arguments, `settled_json` what runs after a yes, until it ended; `result_json` is what it gave, kept for a day for whoever asks again.
+  `
+  CREATE TABLE command_runs (
+    id TEXT PRIMARY KEY,
+    command TEXT NOT NULL,
+    args_json TEXT NOT NULL,
+    settled_json TEXT,
+    board_id TEXT,
+    board_name TEXT,
+    by_agent INTEGER NOT NULL,
+    by_name TEXT NOT NULL,
+    by_device TEXT,
+    requester_json TEXT NOT NULL,
+    state TEXT NOT NULL,
+    question_json TEXT,
+    created_at TEXT NOT NULL,
+    expires_at TEXT,
+    answered_at TEXT,
+    answered_by TEXT,
+    ended_at TEXT,
+    error TEXT,
+    result_json TEXT
+  ) STRICT;
+  CREATE INDEX command_runs_state ON command_runs (state);
+  `,
 ];
 
 /** The schema this version writes: a copy from a newer one can't be read (a server move, ADR 0043). */

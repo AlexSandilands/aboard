@@ -1,0 +1,45 @@
+import type { CommandArgs, CommandName, CommandQuestion, Requester } from "@repo/contracts";
+import type { PassedOnCall, ToolContext } from "../mcp/shared.ts";
+
+// What a command does on Cortex (docs/features/cli.md, ADR 0061). The list of commands is in contracts; each has its
+// action here, which returns data, and the text made from that. MCP tools and the CLI run the same one.
+
+export interface CommandCaller {
+  /** Whether an agent's rights apply to it. */
+  agent: boolean;
+  /** Who the Logbook and the record name: "claude-code on engine". */
+  name: string;
+  requester: Requester;
+  /** The credential it came with; null for a caller that needed none (`local` sign-in). */
+  deviceId: string | null;
+}
+
+/** What an action gets beside its arguments: the board it is for, and who asks. */
+export interface CommandOn extends ToolContext {
+  caller: CommandCaller;
+  /** A tool's text tells an agent which tools to call next; the CLI's doesn't. */
+  over: "mcp" | "cli";
+  /** The files the arguments name, read where the caller is. Null for a tool call that brought none: Cortex reads no files. */
+  files: PassedOnCall["files"] | null;
+}
+
+export interface CommandAction<N extends CommandName, D, S extends CommandArgs<N> = CommandArgs<N>> {
+  /**
+   * Checks the arguments and settles what they name (a board's name into its id), so that what the owner says yes to is
+   * what runs, whatever is renamed meanwhile. What else the yes is for goes with them, kept as JSON while it waits.
+   */
+  prepare?(args: CommandArgs<N>, on: CommandOn): S | Promise<S>;
+  /** What the owner is asked. Every command that can wait for a yes has one. */
+  ask?(args: S, on: CommandOn): CommandQuestion | Promise<CommandQuestion>;
+  run(args: S, on: CommandOn): D | Promise<D>;
+  text(data: D, on: CommandOn): string;
+}
+
+/** An action whose data is only its own: the list holds them all. */
+export type AnyAction = CommandAction<CommandName, unknown>;
+
+/** Types an action by the command it is of. */
+export const action = <N extends CommandName, D, S extends CommandArgs<N> = CommandArgs<N>>(
+  name: N,
+  it: CommandAction<N, D, S>,
+): [N, AnyAction] => [name, it as unknown as AnyAction];

@@ -4,12 +4,14 @@ import {
   REVIEW_ROUNDS_USED_UP,
   canRetryRun,
   FIX_GAVE_UP_KEY_PREFIX,
+  taskField,
+  actorField,
 } from "@repo/contracts";
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
 import { FRESH_BUDGETS_PER_PR, freshBudgetRefusal } from "../../sail/automations/fixPrs.ts";
 import { pauseEnds, pauseLines } from "../../sail/pauseText.ts";
-import { actorField, run, taskField, taskResult, type ToolRegistrar } from "../shared.ts";
+import { run, taskResult, type ToolRegistrar } from "../shared.ts";
 
 /** What an automation is written as, for the tools that take one. */
 export const automationField = z

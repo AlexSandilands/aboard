@@ -4,10 +4,12 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   rmSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +17,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   BRAND,
+  CLI_INSTALL_DIR,
+  CLI_LAUNCHER_NAME,
   JOIN_HERE_COMMAND,
   JOIN_ONLY_EXIT_CODE,
   JOIN_ONLY_FLAG,
@@ -22,6 +26,8 @@ import {
   SERVER_CHECKSUMS,
   SERVER_LAUNCHER_NAME,
   brandEnv,
+  cliInstallScript,
+  cliReleaseName,
   runnerInstallScript,
   serverPlatformOf,
   serverReleaseName,
@@ -46,6 +52,8 @@ interface Release {
   /** What the stand-in's `join-here --check` and its joining exit with (osService/joinHere.ts has the real answers). */
   check?: number;
   joins?: number;
+  /** A release from before the command line. */
+  withoutCli?: boolean;
 }
 
 function published(options: Release = {}) {
@@ -64,6 +72,9 @@ function published(options: Release = {}) {
       `[ "$1" = ${JOIN_HERE_COMMAND} ] || exit 0\n[ "$2" = --check ] && exit ${options.check ?? 0}\nexit ${options.joins ?? 0}\n`,
     { mode: 0o755 },
   );
+  if (!options.withoutCli) {
+    writeFileSync(join(release, name, "bin", CLI_LAUNCHER_NAME), "#!/bin/sh\necho runner cli\n", { mode: 0o755 });
+  }
   spawnSync("tar", ["-czf", join(release, `${name}.tar.gz`), "-C", release, name]);
   rmSync(join(release, name), { recursive: true });
   const sum = createHash("sha256")
@@ -105,6 +116,28 @@ describe.skipIf(platform === null)("install-runner.sh", () => {
     );
     // Listening on this machine only: the machine connects out to its board.
     expect(calls().trim().split("\n")).toEqual([expect.stringMatching(/^service install bind= path=/)]);
+  });
+
+  it("puts the command line beside it, and leaves another program by that name alone", () => {
+    const { run, root, home } = published();
+    expect(run().status).toBe(0);
+    const command = join(home, ".local", "bin", CLI_LAUNCHER_NAME);
+    expect(readlinkSync(command)).toBe(join(root, "current", "bin", CLI_LAUNCHER_NAME));
+
+    for (const mine of [() => writeFileSync(command, "mine"), () => symlinkSync(join(home, "my-program"), command)]) {
+      unlinkSync(command);
+      mine();
+      const again = run();
+      expect([again.status, again.stderr]).toEqual([0, ""]);
+      expect(again.stdout).toContain("is something else");
+    }
+    expect(readlinkSync(command)).toBe(join(home, "my-program"));
+  });
+
+  it("installs a release from before the command line", () => {
+    const { run, home } = published({ withoutCli: true });
+    expect(run().status).toBe(0);
+    expect(existsSync(join(home, ".local", "bin", CLI_LAUNCHER_NAME))).toBe(false);
   });
 
   // docs/features/backup.md#the-copy-an-update-makes: the way back by hand starts from the service file alone.
@@ -277,5 +310,84 @@ describe.skipIf(platform === null)("install-runner.sh --join", () => {
       expect(out.stderr).toContain("--join needs");
     }
     expect(existsSync(join(home, ".local"))).toBe(false);
+  });
+});
+
+describe.skipIf(platform === null)("install-cli.sh", () => {
+  function cliRelease({ broken = false } = {}) {
+    const dir = mkdtempSync(join(tmpdir(), `${BRAND.id}-install-cli-`));
+    dirs.push(dir);
+    const release = join(dir, "release");
+    const publish = (version: string) => {
+      const name = cliReleaseName(version, platform!);
+      mkdirSync(join(release, name, "bin"), { recursive: true });
+      writeFileSync(
+        join(release, name, "bin", CLI_LAUNCHER_NAME),
+        broken ? "#!/bin/sh\nexit 1\n" : `#!/bin/sh\necho ${version}\n`,
+        { mode: 0o755 },
+      );
+      spawnSync("tar", ["-czf", join(release, `${name}.tar.gz`), "-C", release, name]);
+      const sum = createHash("sha256")
+        .update(readFileSync(join(release, `${name}.tar.gz`)))
+        .digest("hex");
+      writeFileSync(join(release, SERVER_CHECKSUMS), `${sum}  ${name}.tar.gz\n`);
+    };
+    const home = join(dir, "home");
+    mkdirSync(home);
+    const run = (version: string) =>
+      spawnSync("sh", ["-s", "--", "--base-url", pathToFileURL(release).href], {
+        input: cliInstallScript(version),
+        encoding: "utf8",
+        env: { HOME: home, PATH: process.env.PATH },
+      });
+    const share = join(home, ".local", "share");
+    const command = join(home, ".local", "bin", CLI_LAUNCHER_NAME);
+    const says = () => spawnSync(command, { encoding: "utf8" }).stdout.trim();
+    return { publish, run, home, share, command, says };
+  }
+
+  it("installs the command line without a runner or a service, and updates it", () => {
+    const { publish, run, share, says } = cliRelease();
+    publish("9.9.8");
+    const first = run("9.9.8");
+    expect([first.status, first.stderr]).toEqual([0, ""]);
+    expect(first.stdout).toContain(`${BRAND.id} login`);
+    expect(first.stdout).toContain("to your PATH");
+    expect(says()).toBe("9.9.8");
+    expect(existsSync(join(share, SERVER_LAUNCHER_NAME))).toBe(false);
+
+    publish(VERSION);
+    expect(run(VERSION).status).toBe(0);
+    expect(says()).toBe(VERSION);
+    // The one before isn't kept.
+    expect(readdirSync(join(share, CLI_INSTALL_DIR, "releases"))).toEqual([cliReleaseName(VERSION, platform!)]);
+    expect(run(VERSION).stdout).toContain("already downloaded");
+  });
+
+  it("uses the command line of a runner that is here, and downloads nothing", () => {
+    const { run, share, command, says } = cliRelease();
+    const bin = join(share, SERVER_LAUNCHER_NAME, "current", "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, CLI_LAUNCHER_NAME), "#!/bin/sh\necho from the runner\n", { mode: 0o755 });
+    const out = run(VERSION);
+    expect([out.status, out.stderr]).toEqual([0, ""]);
+    expect(readlinkSync(command)).toBe(join(bin, CLI_LAUNCHER_NAME));
+    expect(says()).toBe("from the runner");
+    expect(existsSync(join(share, CLI_INSTALL_DIR))).toBe(false);
+  });
+
+  it("changes nothing for one that doesn't run here, or where another program has the name", () => {
+    const { publish, run, share, command } = cliRelease({ broken: true });
+    publish(VERSION);
+    expect(run(VERSION).stderr).toContain("doesn't run on this computer");
+    expect([existsSync(command), existsSync(join(share, CLI_INSTALL_DIR, "current"))]).toEqual([false, false]);
+
+    const other = cliRelease();
+    other.publish(VERSION);
+    mkdirSync(join(other.home, ".local", "bin"), { recursive: true });
+    writeFileSync(other.command, "mine");
+    const out = other.run(VERSION);
+    expect([out.status, readFileSync(other.command, "utf8")]).toEqual([1, "mine"]);
+    expect(out.stderr).toContain("is another program");
   });
 });

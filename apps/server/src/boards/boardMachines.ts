@@ -1,9 +1,12 @@
 import {
   ChooseBoardParams,
   FLEET_FENCES_PATH,
+  FollowCommandParams,
+  MachineCommandParams,
   type BoardsReply,
   type ChooseBoardReply,
   type FenceFloors,
+  type MachineCommandReply,
   type OwnSailLimits,
   type PairedBoard,
   type SailLimits,
@@ -11,6 +14,8 @@ import {
 } from "@repo/contracts";
 import type { BoardAgents } from "../fleet/cortex/agentsAtWork.ts";
 import type { AppContext } from "../app.ts";
+import type { Commands } from "../commands/index.ts";
+import type { CommandCaller } from "../commands/types.ts";
 import type { MachineRecord } from "../db/repos/fleet.ts";
 import { AppError } from "../errors.ts";
 import { notListed, type MachineSwitches } from "../services/machines/fleet.ts";
@@ -121,6 +126,8 @@ export interface SharedMachinesDeps {
   nameOf: (boardId: string) => string;
   /** Who a board is to a machine that joins it: its id, and its machine name with the board's after it. */
   identityOf: (board: MachineBoard) => PairedBoard;
+  /** Runs what an agent on a machine asks for (ADR 0061). */
+  commands: () => Commands;
   /** The default board's Sail limits, which a machine without its own goes by; null when it doesn't run. */
   defaultLimits: () => SailLimits | null;
   /** A Cortex: its machines ask it over their connections, and keep no copies of its tasks (ADR 0042). */
@@ -218,6 +225,35 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
     return { names: hasSeveral(deps.boards()) ? boardNames(deps.boards()) : null };
   };
 
+  /** A command an agent there runs (ADR 0061). The commands choose its board themselves, as for any other caller. */
+  const commandFor = async (
+    deviceId: string,
+    instanceId: string,
+    method: "runCommand" | "followCommand",
+    params: unknown,
+  ): Promise<MachineCommandReply> => {
+    const { services } = anyBoard(deviceId).ctx;
+    const machine = services.fleet.byInstance(instanceId);
+    if (!machine) throw new Error("This server doesn't have that machine any more");
+    const callerNamed = (agent: string): CommandCaller => ({
+      agent: true,
+      name: `${agent} on ${machine.name}`.slice(0, 64),
+      requester: services.machineTrust.requester(machine),
+      deviceId,
+    });
+    try {
+      if (method === "followCommand") {
+        const { id, waitS } = FollowCommandParams.parse(params);
+        return { reply: await deps.commands().look(id, callerNamed("agent"), waitS * 1000) };
+      }
+      const { agent, ...input } = MachineCommandParams.parse(params);
+      return { reply: await deps.commands().run(input, callerNamed(agent)) };
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      return { refused: { code: error.code, message: error.message } };
+    }
+  };
+
   /** The install behind each credential that has connected. */
   const installs = new Map<string, string>();
 
@@ -247,6 +283,9 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
           ask: async ({ device, instanceId, connection, chosen }, boardId, method, params) => {
             if (method === "chooseBoard") return chooseFor(instanceId, device.name, ChooseBoardParams.parse(params));
             if (method === "boards") return boardsFor(instanceId, device.name);
+            if (method === "runCommand" || method === "followCommand") {
+              return commandFor(device.id, instanceId, method, params);
+            }
             const running = deps.running();
             const knownAs = repo.byInstance(instanceId)?.knownAs ?? null;
             let board = askedBoard(running, { boardId, knownAs, own: deps.boardOfDevice(device.id) });

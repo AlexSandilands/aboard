@@ -549,6 +549,10 @@ interface DialogsState {
   approvedTasks: NotifiedTask[] | null;
   openApprovedTasks: (tasks: NotifiedTask[]) => void;
   closeApprovedTasks: () => void;
+  /** The command whose request for a yes is open, by its id (ADR 0061). */
+  commandAsk: string | null;
+  openCommandAsk: (id: string) => void;
+  closeCommandAsk: () => void;
 }
 
 /** An epic about to be closed, the open tasks that close with it, and the task it is closed against, if any. */
@@ -587,7 +591,8 @@ export function anyDialogOpen(state: DialogsState): boolean {
     state.moveTasks !== null ||
     state.imagePreview !== null ||
     state.startTasks ||
-    state.approvedTasks !== null
+    state.approvedTasks !== null ||
+    state.commandAsk !== null
   );
 }
 
@@ -606,6 +611,7 @@ export const useDialogs = create<DialogsState>()((set) => ({
   imagePreview: null,
   startTasks: false,
   approvedTasks: null,
+  commandAsk: null,
   openViewDialog: (viewDialog) => set({ viewDialog }),
   closeViewDialog: () => set({ viewDialog: null }),
   openReleaseNotes: (releaseNotes) => set({ releaseNotes }),
@@ -638,6 +644,8 @@ export const useDialogs = create<DialogsState>()((set) => ({
   closeStartTasks: () => set({ startTasks: false }),
   openApprovedTasks: (approvedTasks) => set({ approvedTasks }),
   closeApprovedTasks: () => set({ approvedTasks: null }),
+  openCommandAsk: (commandAsk) => set({ commandAsk }),
+  closeCommandAsk: () => set({ commandAsk: null }),
 }));
 
 /** What the settings window's sidebar, header and page share. Not persisted. */

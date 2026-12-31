@@ -102,6 +102,7 @@ const IDLE_CHUNKS = [
   "components/handoff/T3LaunchDialog.tsx",
   "components/handoff/SessionLaunchDialog.tsx",
   "components/sail/StartTasksDialog.tsx",
+  "components/commands/CommandAskDialog.tsx",
   "components/editor/richEditor.module.ts",
 ];
 

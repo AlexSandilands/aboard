@@ -354,6 +354,15 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
     return null;
   };
 
+  /** When what `commit` has in the folder `place` was saved; null when that can't be told. */
+  const savedAt = async (commit: string, place: string): Promise<string | null> => {
+    const lines = await runGit(["log", "-n10", "--format=%cI%x1f%s", commit, "--", place], dir);
+    if (lines.code !== 0) return null;
+    const all = lines.stdout.split("\n").filter(Boolean);
+    const [at] = (all.find((line) => !MOVED_FOLDER.test(line.split("\x1f")[1] ?? "")) ?? "").split("\x1f");
+    return at ? new Date(at).toISOString() : null;
+  };
+
   /**
    * The commits that saved a board, newest first: a page of them, those `before` the last one of the page before. Named by
    * that commit, not counted, as a run in between puts new ones on top.
@@ -380,7 +389,8 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
       await add(until ? `${until}^` : "HEAD", `^${since}`, "--", ...(place ? [place] : DUMP_ENTRIES));
       await add("--no-walk", since);
     }
-    const from = before ? found.findIndex(({ commit }) => commit === before) + 1 : 0;
+    // By the start of it too, as a person types what a list shows.
+    const from = before ? found.findIndex(({ commit }) => commit.startsWith(before.toLowerCase())) + 1 : 0;
     if (before && from === 0) throw new AppError("NOT_FOUND", "The backups changed on GitHub: open this again");
     return { commits: found.slice(from, from + limit), more: found.length > from + limit };
   };
@@ -422,6 +432,7 @@ export function createBackupClone({ dir, runGit, log }: { dir: string; runGit: R
     trees,
     placeAt,
     history,
+    savedAt,
     withTree,
   };
 }

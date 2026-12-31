@@ -242,6 +242,7 @@ Each credential belongs to one device and is revoked by itself. The server keeps
 | `client`    | An app or an agent                                                                     | `Authorization: Bearer`                                   | The board: REST, `/events` and `/mcp`, but not [what a start is made of](#what-only-the-owner-changes)                                                                   |
 | `connector` | The assistant the owner talks to, an app [connected by signing in](#connecting-an-app) | `Authorization: Bearer`: an access key that renews itself | `/mcp` alone, with [its own tools](#what-the-app-is-offered): `approve_task`, which passes on the owner's spoken yes ([Approval](#approval)), and `stop_task` among them |
 | `runner`    | A machine                                                                              | `Authorization: Bearer`                                   | `GET /fleet/connect`, where [the machine connects](#machines), and nothing else of the board                                                                             |
+| `cli`       | The command line on one of the owner's computers                                       | `Authorization: Bearer`                                   | [The commands](cli.md#signing-in) and whose key it is, and nothing else. It counts as the owner there, and never can manage Cortex. It ends 90 days after its last use |
 
 | Route                               | What it does                                                                                                                      |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -275,13 +276,14 @@ lasts until it is revoked. A browser's 90 days are separate and stay.
 **Settings → Sign-in & devices** is there wherever anyone needs a credential: where people sign in, and on a Cortex with
 [`local` sign-in](#local-sign-in) that other computers reach (`BIND=private`), as the agents there need one. `/api/session` says which (`signIn`,
 `network`). On one that only its own computer reaches there is nothing to list, and the page's address opens Cortex. A device that
-[can't manage Cortex](#who-can-manage-cortex) doesn't have the page. Its three parts, each with a line saying what it is:
+[can't manage Cortex](#who-can-manage-cortex) doesn't have the page. Its parts, each with a line saying what it is:
 
 | Part                    | What is in it                                                                                                                                                                                                      | A row's menu                                                   |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
 | Your passkeys, or Sign-in | With `passkey`, [the passkeys](#passkeys) and when each was last used. Otherwise one row that names the provider and the account (`signInAt`, `signInAs`), with where to change it behind its info                 | Rename, Remove                                                 |
 | Where you're signed in  | `browser` devices, this one first (**You're here**), then by last use. **Can't manage** marks one without the permission. One that asks is on top, in a row of its own, and not among the others until it is answered | Rename, **Can manage Cortex**, Sign out                        |
 | Connected apps          | `client` and `connector` devices: **Can approve tasks**, and for an app that signed in, where from, as its name is its own word. An unused key says **Not used yet** and counts down                                 | Rename, Disconnect                                             |
+| Command lines           | `cli` devices, once there is one: the computers signed in to [the command line](cli.md#signing-in), by name and last use | Rename, Sign out |
 
 A credential for a machine that no machine has joined with shows in a part of its own while it waits.
 
@@ -289,7 +291,7 @@ A credential for a machine that no machine has joined with shows in a part of it
 - **A joined machine isn't on this page**: it, its credential and its state are on [the Cortex page](fleet.md#the-cortex-page), whose
   **Remove…** revokes the credential.
 - **Signing out and disconnecting ask first** and say what they do. For this browser it is the sidebar's sign-out.
-- **Sign out everywhere else…** signs out every other browser and leaves connected apps and machines alone.
+- **Sign out everywhere else…** signs out every other browser and leaves connected apps, command lines and machines alone.
 - **Add…** shows the credential once, in a command or config lines for each offered agent app (`mcpWithCredential` in
   `packages/contracts/src/providers/providers.ts`, each tried against a real server) under the name `cortex` (`CLOUD_MCP_NAME`). The window counts down, says **Connected** at
   the first use, and offers a new one when the time is up. A machine joins with the Fleet's [code window](fleet.md#joining-with-a-code),
@@ -432,6 +434,8 @@ does allows it. It covers the Server pages of Settings, Sail's automations and A
 | Pausing and resuming Sail, retrying and dismissing a run | Boards, moving a project to another one, backups, restoring, moving Cortex |
 | | Sail's automations, yes to a drafted one included, Agent controls, recurring rules |
 
+- **[Commands](cli.md#rights) go by their own rights.** The owner's terminal and an agent can ask for some of what is on the right here; the
+  yes to one that waits, and letting a command line in, take a device that can manage Cortex.
 - **Where it is checked.** The guard asks `needsManage` (`http/managePaths.ts`) at each request, from the row, so taking it
   away works at the next one, and `parseBody` asks again once a body is here. Whole path families are closed and what is
   open in them is listed by name. Routes that need
@@ -479,11 +483,11 @@ computer's user can.
    call from this computer with no credential is the owner from here on; one from another computer needs a credential,
    and its `Host` isn't checked.
 5. The sign-in pages need no credential (the [passkey pages](#passkeys) included), nor do the paths [an app connects through](#connecting-an-app)
-   (`isConnectPath`: the two `/.well-known/` documents and `/oauth/*`), nor `/fleet/join`, where
+   (`isConnectPath`: the two `/.well-known/` documents and `/oauth/*`), nor those [a command line signs in at](cli.md#signing-in) (`/auth/cli`), nor `/fleet/join`, where
    [a machine trades a code for one](#machines). Everything else does, a path that doesn't exist included. A page goes to
    sign in; a program gets a 401, which on `/mcp` names the resource's metadata.
 6. A `connector` opens `/mcp` and nothing else, however it was made; a connected app's key, only at the address it was
-   issued for. A `runner` opens `/fleet/*` and `/api/session` only.
+   issued for. A `runner` opens `/fleet/*` and `/api/session` only, and a `cli` the commands and `/api/session`.
 
 A 401 means there is no valid credential, a 403 that this one, or this caller, may not.
 
@@ -522,7 +526,7 @@ taking over root's volume, copying to the bucket, coming back on an empty volume
 earlier time, several boards and a bucket from before there were several, and backing up two boards over SSH to a git server that stands in for GitHub.
 At its end it runs `cortex-image-update-test.sh`, which can be run alone in the same way: it makes releases and images of this checkout
 under other versions, and [updates](#cortex-updating-itself) from one to the next, with a volume, a bucket, a connected runner, and a kill at every stage.
-`.github/workflows/cortex-image.yml` does both on a PR that touches the image.
+`.github/workflows/cortex-image.yml` does both on a PR that touches the image, or the command line, which each release has in it.
 
 The container starts `src/entrypoint.ts`, which
 
@@ -1630,6 +1634,7 @@ notice says what happens (`remoteNotice` in `folderRemote.logic.ts`):
 | `apps/server/src/http/routes/connect.ts`, `http/connectPaths.ts`                            | Connecting an app: metadata, authorize, confirm, token, register                       |
 | `apps/server/src/services/access/connectorAccess.ts`, `db/repos/connectorAccess.ts`                | Its codes, keys, renewals and registrations                                            |
 | `apps/server/src/integrations/signIn/clientMetadata.ts`                                            | Reading an app's client metadata document, and checking callbacks                      |
+| `apps/server/src/http/routes/cliSignIn.ts`, `services/access/cliSignIn.ts`                  | Signing a computer's [command line](cli.md) in                                         |
 | `apps/server/src/mcp/connectorTools.ts`, `mcp/tools/stop.ts`                                | What the app is offered, and `stop_task`                                               |
 | `apps/web/src/components/settings/devices/`, `apps/web/src/state/devices.ts`                | The Sign-in & devices page (what it says is `devices.logic.ts`, tested)                          |
 | `apps/server/src/integrations/signIn/`                                                      | `SignInProvider`: WorkOS, OpenID Connect, Tailscale, passkey, `local` and the stand-in |

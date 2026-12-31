@@ -1,0 +1,114 @@
+# 0061 One list of commands behind the CLI and MCP, and a yes on the board for the riskiest
+
+Status: Accepted. Decided with the owner on 2026-12-31 (Alex), from the proposal of the day before (#597)
+
+Changes three decisions:
+
+- [0026](0026-cortex-sign-in-and-devices.md): a fifth kind of credential, `cli`, and what only the owner's browser could do
+  can now be asked for from a terminal.
+- [0030](0030-the-owner-approves-what-others-add.md): what decides how tasks are started may be changed by a
+  command. An agent's change of it waits for the owner's yes.
+- [0051](0051-one-permission-says-which-devices-manage-cortex.md): a device that can manage Cortex is no longer the only
+  way to do what that covers. It is still the only one that says yes to a command that waits, and that lets a CLI in.
+
+## Context
+
+Much of what the board can do is only in the web app: backups, boards, updates, machines, settings. MCP leaves it out on
+purpose, and the guard refuses it to every program, since an agent can be talked into things by what it reads. The owner
+wants all of it in a terminal, for themselves on any of their computers and for agents, and wants MCP to be a part of the
+same thing, not a second list that drifts from it.
+
+So three questions: where a command is defined, whose key a terminal has, and what stands in for the browser that all of
+this took until now.
+
+## Decision
+
+### One list
+
+- **Each command is defined once**, in `packages/contracts/src/commands/`: its name, arguments, help, who may run it, and
+  where it is offered (the CLI, and MCP for coding agents, for connected apps, for both or for neither). The CLI's help and
+  completion, what the server takes and the MCP tools are all made from that.
+- **The server has one action for each** (`apps/server/src/commands/`). It returns data, and a text is made from the data.
+  `--json` prints the data, the terminal the text, and an MCP tool answers with the text.
+- **The CLI has everything; MCP is a part of it.** A test fails for an MCP tool that no command stands behind.
+- **One way in for the CLI**, `POST /api/commands`. Who may run what, the yes and the record are there and nowhere else. The
+  CLI is a thin client which decides nothing.
+- **An MCP tool runs the same action without that.** Only a command that never asks can be a tool, which a test holds, so
+  there is no yes to skip. MCP has its own checks of who calls and on which board.
+
+### Three rights
+
+| Right | The owner | An agent |
+| --- | --- | --- |
+| `anyone` | At once | At once |
+| `agentAsks` | At once | Waits for a yes on the board |
+| `alwaysAsks` | Waits for a yes on the board | Waits for a yes on the board |
+
+`alwaysAsks` is for what can't be taken back or lets somebody in: deleting, restoring over what is there, revoking,
+giving access, approving, and what agents are told. **No flag skips it**, and nothing on the CLI's side can.
+
+### The yes
+
+- **The board asks, the owner answers there**: in Needs attention, on a device that can manage Cortex (0051). An agent, a
+  terminal or a connected app never can.
+- **What was asked is what runs.** The arguments are kept as they were checked, shown in the question, and the server runs
+  those. Nothing is sent again after the yes, so nothing can change in between. Where what they do depends on something else
+  (the boards there are, the repository that is connected), that is kept too, and a yes to what has changed since is refused.
+- **It lasts an hour**, and a restart ends what was running. The terminal waits for the answer, or gives a number to look
+  it up by.
+
+### Whose key
+
+- **A computer gets a key of its own, of the new kind `cli`.** `login` opens the sign-in page; the owner signs in as always,
+  reads which computer asks, and allows it on a device that can manage Cortex. A computer without a browser shows a
+  code to type on that page on another.
+- **It opens the commands and who it is, and nothing else**: no page, no route of the web app, no MCP. It never can manage
+  Cortex, so it can't say yes.
+- **It counts as the owner** for the rights above, not for approving a task: a task made with it still waits (0030).
+- **It ends 90 days after its last use**, and at once when it is revoked on Sign-in & devices.
+- **It is in the system's keychain** where there is one that answers, else in a file only the user can read.
+- **With `local` sign-in no key is needed** on that computer, as nothing there needs one
+  ([0041](0041-cortex-is-the-only-server-and-every-computer-is-a-runner.md)).
+
+### Agents
+
+- **An agent's rights go with how the call came.** Through a runner, or with an agent's credential (`client`), it is always
+  an agent's.
+- **The CLI knows an agent by the variable its host sets.** It then goes through this computer's runner. Where there is none
+  it uses the computer's key and says that an agent asks, so an agent's rights apply.
+
+### The record
+
+Every command that changes something and comes in through `POST /api/commands` or a machine's ask is kept, in the server's
+database: which, with what, who, when, who said yes and how it ended. `history` reads it. Reading commands aren't kept.
+
+**An MCP tool's call isn't**, though a command stands behind the tool. Agents mark steps thousands of times a month, and the
+board's Logbook has each of those changes already, with who made it. Kept here too, they would push out what `history` is
+for: what was done to the server.
+
+## What this can't prove
+
+- **An agent runs as the user**, so one that means to can take the variable away, or read the key from the keychain or its
+  file, and is the owner then. What stays out of its reach is what always asks. That is why this right holds for the owner too.
+- **With `local` sign-in a program on that computer can pass for a page** of the board, so there the yes prevents mistakes and
+  nothing more. That is so for everything only a page does there (0041).
+- **The yes shows the arguments, not the reason.** Somebody who says yes without reading is not protected.
+
+## Consequences
+
+- A new command is one entry and one action. It reaches the CLI, its help, and MCP if it says so.
+- Something added to the web app's routes isn't in the CLI until it has a command.
+- The guard's lists stay as they are for every other path. `/api/commands` is a door beside them, so an action must never do
+  more than its entry says. Its right is the only thing between an agent and what it does.
+- Older versions of the CLI meet newer servers. The server refuses arguments it doesn't know, and the CLI says to update.
+
+## Alternatives considered
+
+| Alternative | Why not |
+| --- | --- |
+| The CLI calls the web app's routes | Its key would have to open them all, and rights would be per path instead of per command. Nothing could wait for a yes |
+| The CLI speaks MCP | MCP answers with text only, and every command would have to be a tool, which costs each agent context |
+| Asking in the terminal, as most CLIs do | An agent answers that as easily as a person |
+| A passkey for each risky command | It needs the browser anyway, not every sign-in has passkeys, and the board's question also works from a phone |
+| One key shared by all of the owner's computers | Losing one computer would mean signing in on all of them again |
+| Refusing agents what always asks | The owner wants to ask an agent for a restore and say yes to it |

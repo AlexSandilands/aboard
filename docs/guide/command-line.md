@@ -1,0 +1,97 @@
+# The command line
+
+`aboard` in a terminal manages your server: boards, backups, updates, Sail and more. It works the same with a server in
+the cloud and one on your own computer.
+
+## Get it
+
+| Your computer | What to do |
+| --- | --- |
+| Runs the background service, as every machine that joined with the install line does | Nothing: it comes with it |
+| Arch Linux, with the `aboard` package | Nothing: it is in the package |
+| Any other Linux, or a Mac with Apple silicon | Run the line below. With the .deb or .rpm, `aboard` starts the app until you do |
+| Windows | Install [Node 24 or newer](https://nodejs.org), download `aboard-cli.mjs` from the [latest release](https://github.com/AlexSandilands/aboard/releases/latest), and run `node aboard-cli.mjs` where this page says `aboard` |
+
+```sh
+curl -fsSL https://github.com/AlexSandilands/aboard/releases/latest/download/install-cli.sh | sh
+```
+
+It needs no other program and no admin rights. Run it again to update. If your terminal doesn't find `aboard` afterwards,
+add `~/.local/bin` to your `PATH`.
+
+## Sign in
+
+```sh
+aboard login https://board.example.com
+```
+
+Your browser opens your server's sign-in page. Sign in as you always do, check that the page names the computer you are
+on, and choose **Let it sign in**. The device you do this on has to be one that
+[can manage Cortex](hosting.md#who-can-manage-cortex).
+
+- **On a computer without a browser**, such as a server you reached over SSH, add `--code`. It shows a code to type on a
+  page on your phone or another computer.
+- **For a server on this same computer** you don't need to sign in at all.
+- **With several servers**, sign in to each. `aboard profile list` shows them, and `aboard profile use <name>` chooses
+  where commands go.
+
+The computer gets a key of its own, kept in your system's keychain where there is one. It ends when you haven't used it for 90
+days. `aboard logout` ends it at once, and so does **Sign out** beside it in **Settings → Sign-in & devices**, under
+**Command lines**.
+
+## Find a command
+
+```sh
+aboard help              # everything there is
+aboard help backup       # commands about backups
+aboard backup restore -h # one command, with its flags and examples
+```
+
+A few to start with:
+
+| Command | What it does |
+| --- | --- |
+| `aboard status` | Boards, machines, Sail, backups and what needs you |
+| `aboard doctor` | Checks why something doesn't work: where commands go, whether the server answers, and as whom |
+| `aboard open 42` | Opens a task in your browser |
+| `aboard boards list` | Your boards. `create`, `rename`, `archive`, `restore` and `delete` are beside it |
+| `aboard backup status` | How the backup is doing. `backup run` backs up now, `backup diff` shows which tasks are gone from a board, or changed, since a backup |
+| `aboard sail pause` | Stops Sail from starting anything new. `sail resume` lets it go on |
+| `aboard cortex version` | Which version the server runs, and whether there is a newer one. `cortex update` installs it |
+| `aboard logs` | The server's latest log lines |
+| `aboard history` | Which commands changed something, who ran them, and how they ended |
+
+To complete commands with Tab, add one of these to your shell:
+
+```sh
+echo 'source <(aboard completion bash)' >> ~/.bashrc
+echo 'source <(aboard completion zsh)' >> ~/.zshrc     # after the line with compinit
+aboard completion fish > ~/.config/fish/completions/aboard.fish
+```
+
+## When a command waits for your yes
+
+Some commands can't be undone: deleting a board, or restoring one from a backup. They wait for your yes on the board, also when
+you run them yourself. The terminal says what will happen, and the board shows the request under **Needs attention** and in
+the bell, on your devices that can manage Cortex. Open it, read it, and say yes or no. The terminal goes on by itself.
+
+A request lasts an hour. **Ctrl-C** in the terminal takes it back, and `aboard requests list` shows those that still wait.
+
+## Agents
+
+Your agents can use the same commands for what their board tools don't do, such as "restore task 42 from yesterday's backup".
+Nothing needs setting up on a computer that runs tasks. An agent may read and do small things at once. For anything that
+changes how your server works, such as archiving a board, updating or letting Sail go on, it waits for your yes too.
+
+A command counts as an agent's when it runs in an agent's session. That guards against mistakes. It can't stop a program on
+your computer that sets out to pass for you, but such a program still can't get past the commands that always wait.
+
+## In scripts
+
+- `--json` prints data instead of text.
+- The exit code is 0 when it worked, 1 when it failed or you said no, 2 for a mistake in the command, 3 when it still waits or
+  runs, and 4 when you aren't signed in or the server can't be reached.
+- Without a terminal, a command that waits for a yes gives up waiting after a minute, with 3. `aboard requests wait <id>` goes
+  on.
+- `ABOARD_SERVER` and `ABOARD_KEY` name the server and a key for it, for a place where you can't sign in. Get the key from
+  **Add…** in **Settings → Sign-in & devices**. It has an agent's rights. Treat it like a password.

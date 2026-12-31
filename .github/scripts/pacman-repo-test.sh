@@ -35,7 +35,8 @@ PACMAN_GPG_PRIVATE_KEY=$(GNUPGHOME=$keys gpg --batch --armor --export-secret-key
 # A stand-in for the release's Linux tarball: what the PKGBUILD copies, not a working app.
 tarball() {
   local dir=$work/tarballs/$repo-$1-linux-x64
-  mkdir -p "$dir/resources/web/favicons"
+  mkdir -p "$dir/resources/web/favicons" "$dir/resources/server"
+  echo "console.log('cli', '$1', ...process.argv.slice(2))" > "$dir/resources/server/cli.mjs"
   printf '#!/bin/sh\necho %s\n' "$1" > "$dir/$repo"
   chmod +x "$dir/$repo"
   echo '<svg xmlns="http://www.w3.org/2000/svg"/>' > "$dir/resources/web/favicons/a-card.svg"
@@ -114,6 +115,8 @@ pacman-key --lsign-key pacman-repo-test > /dev/null
 printf '\n[%s]\nSigLevel = Required DatabaseRequired\nServer = file://%s\n' "$repo" "$served" >> /etc/pacman.conf
 pacman -Sy --noconfirm "$repo" > /dev/null
 [ "$("/opt/$repo/$repo")" = 1.4.0 ] || fail "the stable package isn't 1.4.0"
+[ "$("$repo" boards list)" = "cli 1.4.0 boards list" ] || fail "$repo doesn't run the command line"
+grep -Fxq "Exec=/opt/$repo/$repo %U" "/usr/share/applications/$repo.desktop" || fail "the menu entry doesn't start the app"
 [ ! -e "/opt/$repo/resources/package-type" ] || fail "the stable package marks itself as insiders"
 # pacman's default for removing a conflicting package is no.
 pacman -S "$insiders" < <(yes y) > /dev/null

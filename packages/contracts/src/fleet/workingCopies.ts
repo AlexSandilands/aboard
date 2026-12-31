@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CarriedFile } from "../carriedFile.ts";
 import { BoardId } from "../boards.ts";
 import { CarriedTask } from "./carriedTask.ts";
 import { ApprovingVersion } from "../access/approvals.ts";
@@ -216,7 +217,8 @@ export type ReassignInput = z.infer<typeof ReassignInput>;
  * What a runner may ask of its Cortex, over the connection the runner opened (ADR 0042): a tool call, a run's tool call
  * or pull request, one of a task's images for an agent on the machine to open, and which task a reference names, for a
  * machine that works for several boards, which board a call is for, which boards there are, a task's links as they are now,
- * for a machine stopping what works on it, and whether a start Cortex sent may still launch its agent.
+ * for a machine stopping what works on it, whether a start Cortex sent may still launch its agent, and a command of an
+ * agent there (`MachineCommandParams`), with how it is doing.
  */
 export const BridgeRequestMethod = z.enum([
   "callTool",
@@ -229,19 +231,10 @@ export const BridgeRequestMethod = z.enum([
   "taskLinks",
   "startCheck",
   "startGrant",
+  "runCommand",
+  "followCommand",
 ]);
 export type BridgeRequestMethod = z.infer<typeof BridgeRequestMethod>;
-
-/** An image file an agent on a machine named by its path there, read by the machine and sent with its call. */
-export const CarriedFile = z.object({
-  /** The path the agent gave, which the call's arguments still name. */
-  path: z.string(),
-  filename: z.string(),
-  mime: z.string(),
-  /** The file's bytes, base64. */
-  data: z.string(),
-});
-export type CarriedFile = z.infer<typeof CarriedFile>;
 
 /**
  * A tool call a runner passes to its board: for a task it doesn't hold, or, to a Cortex, every call (ADR 0042), with
