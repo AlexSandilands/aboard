@@ -57,10 +57,11 @@ export const AgentSessionRef = z.object({
 export type AgentSessionRef = z.infer<typeof AgentSessionRef>;
 
 /**
- * Whether the session's process is alive, read from the harness's own files. busy and idle are Claude Code's and
- * Antigravity's; input (a question to answer) and approval (a tool to allow) are Antigravity's alone; Copilot CLI and
- * Codex only say whether it is running. unknown: the files weren't where or what we expected. finished and failed are
- * only for sessions Sail ran: they come from the run, not the files.
+ * Whether the session's process is alive, read from the harness's own files. busy and idle (its turn is over) are
+ * Claude Code's, Codex's and Antigravity's; input (a question to answer) and approval (a tool to allow) are
+ * Antigravity's alone. running: open, and not known to be in a turn or not, which is all Copilot CLI says. unknown: the
+ * files weren't where or what we expected. finished and failed are only for sessions Sail ran: they come from the run,
+ * not the files.
  */
 export const AgentSessionStatus = z.enum([
   "busy",

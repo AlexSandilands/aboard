@@ -29,7 +29,7 @@ export function sessionStatusLook(snapshot: AgentSessionSnapshot | null): Status
       return { label: "Waiting for input", ...STATUS_LOOK.needsUser };
     case "approval":
       return { label: "Waiting for approval", ...STATUS_LOOK.needsUser };
-    // All Codex and Copilot say: it is open, and may be at work or not.
+    // All Copilot says, and Codex when its log can't be read: it is open, and may be at work or not.
     case "running":
       return { label: "Open", ...STATUS_LOOK.quiet };
     case "not_running":

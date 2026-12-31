@@ -58,6 +58,9 @@ export const queryKeys = {
   /** Where a task the board picks a machine for would go if it started now; without `runOn`, for any choice it had. */
   machinePick: (taskId: string, runOn?: string) =>
     runOn === undefined ? (["machinePick", taskId] as const) : (["machinePick", taskId, runOn] as const),
+  notStartingAll: ["notStarting"] as const,
+  /** Why Sail isn't starting a planned task flagged for it. */
+  notStarting: (taskId: string) => ["notStarting", taskId] as const,
   prFix: (linkId: string, harness: string | null) => ["prFix", linkId, harness] as const,
   mergeWarning: (linkId: string) => ["mergeWarning", linkId] as const,
   /** Prefix of every project's recurring rules query. */

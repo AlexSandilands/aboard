@@ -2,6 +2,7 @@ import { performance } from "node:perf_hooks";
 import {
   ChangeLogFormatError,
   isRunningSession,
+  isThreadAtWork,
   isWaitingSession,
   readChangeLogEntry,
   taskLabel,
@@ -24,6 +25,8 @@ import {
 import type { HoldRecord, LossRecord, StartGrantRecord } from "../../db/repos/holds.ts";
 import type { MachineRecord } from "../../db/repos/fleet.ts";
 import type { RanOnRecord, TaskRecord } from "../../db/repos/tasks.ts";
+import { parseJson } from "../../db/database.ts";
+import type { LinkRow } from "../../db/repos/links.ts";
 import { AppError, notFound } from "../../errors.ts";
 import type { Core, Effects } from "../core.ts";
 import type { ApprovalsService } from "../approvals.ts";
@@ -110,7 +113,8 @@ export interface HoldsService {
   forMachine(machineId: string): HoldRecord[];
   /**
    * The machine's install is gone, by being removed or replaced: nothing reads its sessions and threads again, so what
-   * those of epics and of the tasks still held there last said no longer holds.
+   * those of epics, of Planned tasks and of the tasks still held there last said no longer holds. A planning chat that
+   * worked may well go on, so its task waits until the user says it is done.
    */
   forgetInstall(machine: Pick<MachineRecord, "id" | "instanceId">): void;
   /**
@@ -252,12 +256,30 @@ export function createHoldsService(
   };
 
   /**
-   * The machine's sessions on the task are read there and reach Cortex only while it holds the task, or for an
-   * epic, while the machine is there at all. One that still says it runs would say so for good, so it becomes unknown:
-   * Cortex can't tell.
+   * The machine's sessions on the task are read there and reach Cortex only while it holds the task, or for an epic or a
+   * Planned task, while the machine is there at all. One that still says it works would say so for good, so a session
+   * becomes unknown, as Cortex can't tell, and a thread idle. That idle is heard from nobody (no `synced_at`), so it
+   * isn't the end of its turn (`liveAgentLinks`) until the machine is asked about it again, as it is while the task is
+   * Planned: one that is away, or removed, may run on. The last word of a quiet one stands.
    */
   const forgetMachineSessions = (taskId: string, instanceId: string): void => {
-    for (const row of repos.links.forTasks([taskId])) {
+    const planned = repos.tasks.get(taskId)?.status === "planned";
+    const rows = repos.links.forTasks([taskId]);
+    /** Whether a thread there of its CLI was read quiet as late as the session: once its time is gone nobody can tell. */
+    const spokenFor = (session: LinkRow): boolean =>
+      rows.some((row) => {
+        if (row.kind !== "t3_thread" || !row.synced_at || !session.synced_at) return false;
+        const machineId = parseJson<{ machine?: { id?: unknown } }>(row.ref_json)?.machine?.id;
+        const thread = parseJson<T3ThreadSnapshot>(row.snapshot_json);
+        return (
+          machineId === instanceId &&
+          thread !== null &&
+          thread.harness === parseJson<{ harness?: unknown }>(session.ref_json)?.harness &&
+          !isThreadAtWork(thread.status) &&
+          Date.parse(row.synced_at) >= Date.parse(session.synced_at)
+        );
+      });
+    for (const row of rows) {
       if ((row.kind !== "agent_session" && row.kind !== "t3_thread") || !row.ref_json || !row.snapshot_json) continue;
       try {
         const ref = JSON.parse(row.ref_json) as { machine?: { id?: unknown }; harness?: unknown; sessionId?: unknown };
@@ -265,14 +287,23 @@ export function createHoldsService(
           // A thread in the machine's T3 Code, read there too.
           if (ref.machine?.id !== instanceId) continue;
           const thread = JSON.parse(row.snapshot_json) as T3ThreadSnapshot;
-          repos.links.setSnapshot(row.id, JSON.stringify({ ...thread, status: "idle" }), core.now().toISOString());
+          if (!isThreadAtWork(thread.status)) continue;
+          repos.links.setSnapshot(row.id, JSON.stringify({ ...thread, status: "idle" }), null);
           deps.resolve?.({ keyPrefix: `waiting:${row.id}:` });
           continue;
         }
         const snapshot = JSON.parse(row.snapshot_json) as AgentSessionSnapshot;
         if (ref.machine?.id !== instanceId || !isRunningSession(snapshot.status)) continue;
+        // Of a planning chat that may be over, where unknown would hold the task again: one at its prompt keeps its
+        // word, and one in an app goes on going by its thread (`liveAgentLinks`), as an idle nobody heard. Not by a
+        // thread last read before it was: that says nothing of what the session went on to do.
+        if (planned && snapshot.status === "idle") continue;
+        if (planned && snapshot.status === "running" && snapshot.inApp && spokenFor(row)) {
+          repos.links.setSnapshot(row.id, JSON.stringify({ ...snapshot, status: "idle" }), null);
+          continue;
+        }
         const { lastActivityAt: _waitedSince, ...rest } = snapshot;
-        repos.links.setSnapshot(row.id, JSON.stringify({ ...rest, status: "unknown" }), core.now().toISOString());
+        repos.links.setSnapshot(row.id, JSON.stringify({ ...rest, status: "unknown" }), core.stamp());
         // Nor can Cortex tell it still waits: what it said of the wait is over (links.ts notifyOnChange).
         if (isWaitingSession(snapshot.status)) {
           deps.resolve?.({ keyPrefix: `session:${String(ref.harness)}:${String(ref.sessionId)}:` });
@@ -513,8 +544,9 @@ export function createHoldsService(
 
     forgetInstall({ id, instanceId }) {
       core.write((fx) => {
-        const epics = repos.links.ofEpicsOn(instanceId).map((l) => l.task_id);
-        for (const taskId of new Set([...epics, ...holds.forMachine(id).map((h) => h.taskId)])) {
+        const named = repos.links.namingMachine(instanceId).map((l) => l.task_id);
+        const held = holds.forMachine(id).map((h) => h.taskId);
+        for (const taskId of new Set([...named, ...held])) {
           forgetMachineSessions(taskId, instanceId);
           fx.task(taskId);
         }

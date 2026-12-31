@@ -93,6 +93,7 @@ function boardInPage(): Plugin {
 /** What is loaded on its own when first used, and fetched ahead once the page is idle: src/lib/idlePreload.ts. */
 const IDLE_CHUNKS = [
   "components/list/ListView.tsx",
+  "components/settings/fleet/SetUpCheckoutDialog.tsx",
   "components/filter/filterPanels.module.ts",
   "components/settings/settingsWindow.ts",
   "components/stats/StatsPage.tsx",

@@ -5,22 +5,26 @@ import {
   SAIL_MERGE_EPIC_PRS,
   type ModelChoice,
   type NotMerging,
+  type NotStarting,
   type TaskDetail,
   type TaskOperationId,
 } from "@repo/contracts";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { inheritDetail, resolvesTo } from "~/components/models/choicePicker.logic";
 import { ModelChoicePicker } from "~/components/models/ModelChoicePicker";
 import { useOpenSettings } from "~/components/settings/shell/settingsNavigation";
 import { Switch } from "~/components/ui/switch";
-import { useEditPrReviewers, useUpdateTask } from "~/state/mutations";
+import { useReadOnly } from "~/state/connection";
+import { useEditPrReviewers, useRetrySailRun, useUpdateTask } from "~/state/mutations";
 import { useBoardProject, useSettings, useSettingsSelect } from "~/state/queries";
 import { cn } from "~/lib/utils";
 import { automationUpdate, mayState, type AutomationChange } from "./automation.logic";
 import { gateNotice } from "~/components/sail/gate.logic";
 import { PartHeading, QUIET_CONTROL, SettingRow, valueInk, WarningLine } from "~/components/shared/OneRow";
 import { CHECK_WITH_ME, CHECK_WITH_ME_INFO, CheckWithMeSelect } from "./CheckWithMe";
+import { useRemoveTaskLink } from "./LinksSection";
+import { notStartingHelp } from "./notStarting.logic";
 import { PrReviewersControl } from "./PrReviewersControl";
 import { SignOffLine } from "./SignOff";
 import { otherBlocker, signOffAsks } from "./signOff.logic";
@@ -58,7 +62,7 @@ const OPERATION_ROWS: ReadonlyArray<{ op: TaskOperationId; label: string; hint: 
  * person are in Properties. Only tasks have these, so an epic leaves them out, and so does a task for a person: Sail,
  * review and merge don't apply to it.
  */
-export function SailFlags({ task }: { task: TaskDetail }) {
+export function SailFlags({ task, notStarting }: { task: TaskDetail; notStarting: NotStarting | null }) {
   const { mutate: updateTask } = useUpdateTask();
   const { mutate: editReviewers } = useEditPrReviewers();
   const [choice, setChoice] = useState<boolean | null>(null);
@@ -80,6 +84,7 @@ export function SailFlags({ task }: { task: TaskDetail }) {
         name="Sail may start it"
         info="Start planned tasks may start this task once it is planned"
         detail={approval}
+        below={notStarting ? <NotStartingLine taskId={task.id} notStarting={notStarting} /> : null}
       >
         <Switch
           size="sm"
@@ -139,6 +144,45 @@ export function SailFlags({ task }: { task: TaskDetail }) {
   );
 }
 
+/** A button within a sentence. */
+function TextButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      className="cursor-pointer rounded-sm text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Why Sail isn't starting the task, and what helps. The server words the reason (whyNotStarting). */
+function NotStartingLine({ taskId, notStarting }: { taskId: string; notStarting: NotStarting }) {
+  const openSettings = useOpenSettings();
+  const removeLink = useRemoveTaskLink(taskId);
+  const retry = useRetrySailRun();
+  const readOnly = useReadOnly();
+  const { text, action } = notStartingHelp(notStarting);
+  const press = () => {
+    if (action?.kind === "settings") openSettings(action.target, { highlight: true });
+    if (action?.kind === "unlink") removeLink(action.linkId);
+    if (action?.kind === "retry" && !retry.isPending) retry.mutate(action.runId);
+  };
+  return (
+    <WarningLine>
+      <span className="font-medium text-foreground/85">Not starting yet:</span> {notStarting.reason}.
+      {text ? ` ${text}` : null}
+      {action && (action.kind === "settings" || !readOnly) ? (
+        <>
+          {" "}
+          <TextButton onClick={press}>{action.label}</TextButton>
+        </>
+      ) : null}
+    </WarningLine>
+  );
+}
+
 /** Why Sail isn't merging the task's PR. The server words it (whyNotMerging). */
 export function NotMergingText({ notMerging: { reason, setting, orElse } }: { notMerging: NotMerging }) {
   const openSettings = useOpenSettings();
@@ -150,13 +194,7 @@ export function NotMergingText({ notMerging: { reason, setting, orElse } }: { no
       {link ? (
         <>
           {" "}
-          <button
-            type="button"
-            className="cursor-pointer rounded-sm text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => openSettings(link.target, { highlight: true })}
-          >
-            {link.label}
-          </button>
+          <TextButton onClick={() => openSettings(link.target, { highlight: true })}>{link.label}</TextButton>
         </>
       ) : null}
     </>

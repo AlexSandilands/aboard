@@ -50,6 +50,7 @@ import {
   type PrSnapshot,
   type Project,
   type NotMerging,
+  type NotStarting,
   type TaskDetail,
   type LogbookEntry,
   type TaskLink,
@@ -1083,6 +1084,21 @@ function notMergingLine({ reason, setting, orElse }: NotMerging, epicBranch: boo
   return `Sail isn't merging it: ${reason} (only the user can change that${still})`;
 }
 
+/** Why Sail isn't starting a planned task flagged for it, and with `forAgent` what an agent may do about it. */
+function notStartingLine({ reason, about, runId }: NotStarting, forAgent: boolean): string {
+  const help: Partial<Record<NotStarting["about"], string>> = {
+    sail: "only the user can change that, on the board",
+    attempt: runId
+      ? "retry_sail_run lets it try again once what stopped it is fixed"
+      : "moving the task to Backlog and back to Planned lets it try again",
+    working: "Sail starts the task once that is done",
+    unsure: "ask the user whether it is done: once they say so, unlink it from the task or have them close it",
+    room: "Sail starts the task once there is room",
+  };
+  const helps = forAgent ? help[about] : undefined;
+  return `Not starting yet: ${reason}${helps ? ` (${helps})` : ""}`;
+}
+
 /** Full "where was I" rendering of a task. */
 export function renderTaskDetail(
   task: TaskDetail,
@@ -1142,6 +1158,10 @@ export function renderTaskDetail(
     inTerminal?: boolean;
     /** The automations that paused themselves in the task's project, a line each (pauseLines). */
     sailPauses?: readonly string[];
+    /** Why Sail isn't starting it (whyNotStarting), what `machineLine` says aside. */
+    notStarting?: NotStarting | null;
+    /** Also what an agent may do about that, which names its tools. */
+    notStartingHelp?: boolean;
   } = {},
 ): string {
   const lines: string[] = [];
@@ -1215,6 +1235,7 @@ export function renderTaskDetail(
     task.notMerging && task.awaitsSignOff?.length ? besidesSignOff(task.notMerging.reason) : task.notMerging?.reason;
   if (task.notMerging && reason)
     lines.push(notMergingLine({ ...task.notMerging, reason }, taskTarget(task).source === "epic"));
+  if (opts.notStarting) lines.push(notStartingLine(opts.notStarting, opts.notStartingHelp ?? false));
   // Nothing of Sail's is left to wait for on a finished task, and it leaves a manual one alone.
   if (task.status !== "done" && !task.archivedAt && !task.manual) lines.push(...(opts.sailPauses ?? []));
   if (task.priority) lines.push("Priority: yes (shown in the priority lane)");

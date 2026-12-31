@@ -386,11 +386,17 @@ see (T3 Code closed, the thread deleted) stops holding it after ten minutes.
 **One agent per task.** Separately from that limit, Start planned never starts an agent on a task that may still have
 one at work, and this wait has no time limit. It counts any Sail run of the task that is still going and may have an
 agent (Fix PRs, Unstick, a custom agent), and any T3 Code thread or agent session linked to the task unless the board
-knows it is done: a thread settled, archived or idle since its last run, a session read as ended. An idle session, or
-one whose files the board can't read, still counts. Such a task stays in Planned without a run, or is skipped with
-the thread or session named. To let it start once you've checked the old work is done:
+knows it is done: a thread settled, archived or idle since its last run, a session read as ended or idle. So the chat
+you planned a task in doesn't hold it back once it has answered, whichever agent it was and even if you leave it open. One
+that still works, that waits for you, a T3 Code thread that waits for its own subagents, or whose files the board can't read counts. Such a task stays in
+Planned without a run, or is skipped with the thread or session named.
 
-- **A finished session the board can't read**, or one you no longer need: in the task's **Sessions** section, open
+**Why a task isn't starting** is in its panel, under **Sail may start it**: "Not starting yet: …", with what to do about it.
+It says when Sail is paused or Start planned is off, when an agent may still be at work, when the one try is used, and when
+no machine can take the task or has room. A task that needs your approval says so above that instead. To let a task
+start once you've checked the old work is done:
+
+- **A session the board can't read**, or one you no longer need: choose **Unlink it** beside the reason. Or, in the task's **Sessions** section, open
   the session's menu and choose **Remove link**. A Claude Code session grouped under a thread is in that thread's
   menu: open it, choose the session under **Claude Code sessions**, then **Remove link**.
 - **A thread that is done**: settle or archive it in T3 Code.

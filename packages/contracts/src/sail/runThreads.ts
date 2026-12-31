@@ -10,6 +10,7 @@ import type { TaskLink, TaskSummary } from "../schemas.ts";
 
 /** T3 thread statuses that mean an agent is at work: `waiting` is idle with subagents or monitors still going. */
 const BUSY_THREAD: ReadonlySet<string> = new Set(["working", "waiting", "input", "approval"]);
+export const isThreadAtWork = (status: string): boolean => BUSY_THREAD.has(status);
 
 /** The ones that keep a finished task's agent counted (`outForReview`): what is left of a `waiting` one watches its PR. */
 const BUSY_OUT_FOR_REVIEW: ReadonlySet<string> = new Set(["working", "input", "approval"]);
@@ -51,8 +52,8 @@ export function t3RunWorking(
 }
 
 /**
- * Session statuses that mean an agent is at work. Codex and Copilot CLI only say whether they're running, so a terminal
- * of theirs counts until it is closed.
+ * Session statuses that mean an agent is at work. One that says no more than that it is running (Copilot CLI's, or a
+ * Codex one whose log can't be read) counts until it is closed.
  */
 const BUSY_SESSION: ReadonlySet<string> = new Set(["busy", "input", "approval", "running"]);
 
@@ -85,40 +86,80 @@ export const agentTakesPlace = (
   reviewing: boolean,
 ): boolean => t3RunWorking(task, run, at, reviewing ? BUSY_OUT_FOR_REVIEW : BUSY_THREAD);
 
-/** Session statuses that say its agent is done: anything else (idle, unknown, unreadable) may still be at work. */
+/** Session statuses that say its agent is gone. */
 const ENDED_SESSION: ReadonlySet<string> = new Set(["not_running", "finished", "failed"]);
 
-/** A run that launched or messaged a thread, and when it ended: a word on the thread from before then is the launch's. */
-export interface ThreadHandoff {
-  threadUrl: string;
+/** A run that launched or messaged an agent, and when it ended: a word on the agent from before then is the launch's. */
+export interface AgentHandoff {
+  threadUrl: string | null;
+  sessionId: string | null;
   endedAt: string;
 }
 
 /**
  * The agents linked to the task that may still be at work on it: the one rule for whether a new agent may start
  * beside them (Start planned's, docs/features/sail.md (Start planned tasks)). Every T3 thread and agent session linked
- * to it counts, however old and whoever started it, unless its latest word says it is done: a thread archived or
- * settled, or read idle (or anything but busy) in a read asked after the last run that launched or messaged it ended, and a session
- * read as ended (`ENDED_SESSION`); an idle, unknown or unreadable session counts. A thread with no word since then is
- * unknown, and counts: the poll at a launch reads a thread that hasn't started yet as idle, and a machine reports a
- * thread only when it changes, so its last word stands however long ago it came. There is no window after which an
- * unknown agent stops counting; settling, archiving or unlinking it does.
+ * to it counts, however old and whoever started it, unless its latest word says that its turn is over:
+ *
+ * - A thread archived or settled, or read idle (or anything but busy).
+ * - A session read as ended (`ENDED_SESSION`), or read idle at its prompt.
+ * - A session that T3 Code runs and that says no more than that it is open goes by its thread (`unpairedSessions`): it
+ *   stays open long after the conversation is over. One that says itself that it works or waits on the user (`input`,
+ *   `approval`) counts, whatever the thread says. Claude Code's says no more than `running` while it waits, and its
+ *   thread says so. The thread has to have been read as late as the session was, and after the session was linked and
+ *   last given work: while T3 Code can't be asked, the thread's word is from before what the session does now.
+ *
+ * A word counts only from a read asked after the last run that launched or messaged the agent ended, as the poll at a
+ * launch reads a thread that hasn't started yet as idle. A session's idle also has to be read a while after it was
+ * linked (`JUST_STARTED_MS`), as a terminal is linked as it opens, before its first turn. Without such a word the agent
+ * is unknown, and counts, as an unreadable one does. So does one whose machine was asked about it and couldn't say, as
+ * while T3 Code can't be asked: its quiet word is from before then, so a thread's loses its time and a session becomes
+ * unknown, which no thread speaks for (`links.readFailed`). A machine that is away isn't asked, so what it said last
+ * stands however long ago it came. There is no window after which an unknown agent stops counting; settling, archiving
+ * or unlinking it does.
  */
-export function liveAgentLinks(task: Pick<TaskSummary, "links">, handoffs: readonly ThreadHandoff[]): BusyLink[] {
+export function liveAgentLinks(task: Pick<TaskSummary, "links">, handoffs: readonly AgentHandoff[]): BusyLink[] {
   const lastHandoff = new Map<string, number>();
+  const handedOver = (key: string, at: number) => lastHandoff.set(key, Math.max(at, lastHandoff.get(key) ?? -Infinity));
   for (const h of handoffs) {
     const at = Date.parse(h.endedAt);
-    if (at > (lastHandoff.get(h.threadUrl) ?? -Infinity)) lastHandoff.set(h.threadUrl, at);
+    if (h.threadUrl) handedOver(h.threadUrl, at);
+    if (h.sessionId) handedOver(sessionKey(h.sessionId), at);
   }
+  /**
+   * Whether `heard` was read after `of` was linked, and after the last run on it (`key`) ended. Asked for strictly
+   * after: a word asked in the same millisecond the run ended may be from before its end.
+   */
+  const heardSince = (heard: BusyLink, of: BusyLink, startsBy: number, key: string) =>
+    heard.syncedAt !== null &&
+    Date.parse(heard.syncedAt) > Math.max(Date.parse(of.createdAt) + startsBy, lastHandoff.get(key) ?? -Infinity);
+  const threadDone = (l: ThreadLink) =>
+    Boolean(l.snapshot?.archived || l.snapshot?.settled) ||
+    (l.snapshot !== null && heardSince(l, l, 0, l.url) && !BUSY_THREAD.has(l.snapshot.status));
+  const sessionDone = (l: SessionLink) =>
+    l.snapshot !== null &&
+    (ENDED_SESSION.has(l.snapshot.status) ||
+      (l.snapshot.status === "idle" && heardSince(l, l, JUST_STARTED_MS, sessionKey(l.ref.sessionId))));
+
+  const threads = task.links.filter((l): l is ThreadLink => l.kind === "t3_thread");
+  const open = task.links.filter(
+    (l): l is SessionLink =>
+      l.kind === "agent_session" && (l.snapshot?.status === "idle" || l.snapshot?.status === "running"),
+  );
+  // One with no `syncedAt` was stored by Cortex as its machine went, only where a thread already spoke for it
+  // (`forgetMachineSessions`).
+  const speaksFor = (l: SessionLink, thread: ThreadLink) =>
+    isSurelyOf(l, thread) &&
+    heardSince(thread, l, JUST_STARTED_MS, sessionKey(l.ref.sessionId)) &&
+    (l.syncedAt === null || Date.parse(thread.syncedAt!) >= Date.parse(l.syncedAt));
+  // Those known to be idle take their threads first, so that no thread speaks for one that isn't its own while it can
+  // be of another. A paired one is left to its thread, which counts by itself when it isn't done.
+  const byIdleFirst = open.toSorted((a, b) => Number(sessionDone(b)) - Number(sessionDone(a)));
+  const alone = new Set(unpairedSessions(byIdleFirst, threads, speaksFor));
   return task.links.filter((l): l is BusyLink => {
-    if (l.kind === "agent_session") return !l.snapshot || !ENDED_SESSION.has(l.snapshot.status);
-    if (l.kind !== "t3_thread") return false;
-    const { snapshot } = l;
-    if (snapshot?.archived || snapshot?.settled) return false;
-    const since = Math.max(Date.parse(l.createdAt), lastHandoff.get(l.url) ?? -Infinity);
-    // Asked for strictly after: a word asked in the same millisecond the run ended may be from before its end.
-    const heard = snapshot && l.syncedAt !== null && Date.parse(l.syncedAt) > since;
-    return heard ? BUSY_THREAD.has(snapshot.status) : true;
+    if (l.kind === "t3_thread") return !threadDone(l);
+    if (l.kind !== "agent_session" || sessionDone(l)) return false;
+    return alone.has(l.id) || !open.includes(l);
   });
 }
 
@@ -207,6 +248,12 @@ export type SessionLink = Extract<TaskLink, { kind: "agent_session" }>;
 const mayBeOf = (session: SessionLink, thread: ThreadLink): boolean =>
   !thread.snapshot?.harness || thread.snapshot.harness === session.ref.harness;
 
+/** The same where a wrong guess would start a second agent: the thread's CLI has to be known. */
+const isSurelyOf = (session: SessionLink, thread: ThreadLink): boolean =>
+  thread.snapshot?.harness === session.ref.harness;
+
+const sessionKey = (id: string) => `session:${id.toLowerCase()}`;
+
 /**
  * The sessions left over once each thread is paired with one session at most, as many pairs as there can be. `mayBe`
  * has each session with the threads it may be of.
@@ -230,24 +277,31 @@ function unpaired(mayBe: ReadonlyMap<string, ReadonlySet<string>>): string[] {
 }
 
 /**
- * Whether any of a task's sessions is an agent of its own rather than what one of `threads` runs underneath. A session
- * in an app may be of a thread on its machine with its CLI, and each thread accounts for one session at most.
+ * The ids of a task's sessions that are agents of their own rather than what one of `threads` runs underneath. A
+ * session in an app may be of a thread on its machine with its CLI (`isOf`), and each thread accounts for one session
+ * at most, the first ones first.
  */
-export const hasSessionBeside = (sessions: readonly SessionLink[], threads: readonly ThreadLink[]): boolean =>
+const unpairedSessions = (
+  sessions: readonly SessionLink[],
+  threads: readonly ThreadLink[],
+  isOf: (session: SessionLink, thread: ThreadLink) => boolean,
+): string[] =>
   unpaired(
     new Map(
       sessions.map((session) => [
         session.id,
         new Set(
           threads
-            .filter(
-              (t) => session.snapshot?.inApp && linkMachineOf(t) === linkMachineOf(session) && mayBeOf(session, t),
-            )
+            .filter((t) => session.snapshot?.inApp && linkMachineOf(t) === linkMachineOf(session) && isOf(session, t))
             .map((t) => t.id),
         ),
       ]),
     ),
-  ).length > 0;
+  );
+
+/** Whether any of a task's sessions is an agent of its own rather than what one of `threads` runs underneath. */
+export const hasSessionBeside = (sessions: readonly SessionLink[], threads: readonly ThreadLink[]): boolean =>
+  unpairedSessions(sessions, threads, mayBeOf).length > 0;
 
 /**
  * How many agents are at work on a machine, however they run: its headless runs, and the T3 threads and CLI sessions
@@ -255,13 +309,12 @@ export const hasSessionBeside = (sessions: readonly SessionLink[], threads: read
  * run, and one linked to several tasks is one.
  *
  * An agent in T3 Code links its own session beside its thread. The two are paired by task and CLI, a thread with one
- * session at most, and a pair is one agent. A session in an app that only says it is open (Codex's, for as long as T3
- * Code has its thread loaded) is no word of its own on work, so it may be paired with a thread that isn't at work too,
+ * session at most, and a pair is one agent. A session in an app that only says it is open (a Codex one whose log can't be
+ * read, for as long as T3 Code has its thread loaded) is no word of its own on work, so it may be paired with a thread that isn't at work too,
  * and that pair is none. One left without a thread counts.
  */
 export function countAgents({ tasks, runs, headless, machine }: MachineAgents, now = Date.now()): number {
   const known = runs.filter((r) => r.sessionId !== null || r.threadUrl !== null);
-  const sessionKey = (id: string) => `session:${id.toLowerCase()}`;
   const ofRuns = new Set(
     known.flatMap((r) => [...(r.sessionId ? [sessionKey(r.sessionId)] : []), ...(r.threadUrl ? [r.threadUrl] : [])]),
   );

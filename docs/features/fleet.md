@@ -504,7 +504,7 @@ however they run and whoever started them:
 
 Each agent counts once. A run's own session or thread is that run. A session inside T3 Code is paired with a thread at work
 on the same task and of the same CLI (the thread snapshot's `harness`, from T3's provider instance; one not known may be
-any), one session to a thread. A session that only says it is open, as Codex's does, counts until it is closed in a
+any), one session to a thread. A session that only says it is open (Copilot CLI's, or a Codex one whose log doesn't say more) counts until it is closed in a
 terminal. T3 Code keeps it open long after the conversation is over, so there it may be paired with a thread that isn't at
 work too, and that pair is no agent; one left without a thread counts.
 
@@ -1262,10 +1262,19 @@ While a machine holds a task, Cortex still has the task and does everything to i
   (`agentSessions.statusOf`, `t3.threadStatus`), and stores each on its link. Two harnesses' sessions with one id are asked
   about in separate requests, as an older runner answers with the id alone, and a thread's status goes only to a link that
   names the runner's T3 Code environment, where the runner says which it is. When the machine can't say, nothing is judged
-  that pass; when only its T3 Code can't, no task with a thread there is. An epic's own sessions and threads are asked about
-  too, by the machine their links name (`links.ofEpicsOn`), as no machine holds an epic; an archived one's only until they
-  read quiet. Once a machine is removed or replaced by a new install, nothing reads the old install's links again, so those of
-  epics and held tasks that said an agent works become `unknown`, or `idle` for a thread (`holds.forgetInstall`).
+  that pass; when only its T3 Code can't, no task with a thread there is. Of a Planned task's, a quiet thread that a
+  connected machine couldn't say anything of is stored as heard from nobody, and a session not known to be at work as
+  `unknown` (`links.readFailed`), so [Start planned](sail.md#start-planned-tasks-which-agents-count) waits for the next read that can. Those of epics and of Planned
+  tasks are asked about too, by the machine their links name (`links.namingMachine`): no machine holds an epic, and a
+  Planned task's agent may have planned it on another machine than it will run on, or before any has it. An archived
+  epic's, and those of a task that left Planned, only until they read quiet. Once a machine is removed or replaced by a new install, nothing reads the old install's links again, so those of
+  epics, Planned and held tasks that said an agent works become `unknown`, or `idle` for a thread (`holds.forgetInstall`).
+  That `idle` is stored as heard from nobody (no `syncedAt`), as when a task leaves its machine, so Start planned goes on
+  waiting for the thread until the machine, asked again as the task is Planned, says it is quiet. Its give-up report alone
+  isn't enough: a thread that waits on its subagents isn't stopped, and the report doesn't say so. Nothing asks a machine
+  that was removed or replaced, so there only unlinking the thread frees the task. What was quiet already keeps its last
+  word. A session does so only on a Planned task, where one in an app that only said it is open becomes an `idle` heard
+  from nobody, and goes on going by its thread, or `unknown` when no quiet thread there was read as late as it was.
 - **Archiving, deleting and moving it** to another project happen at once, as for any task. An archived task is let
   go like a finished one ([below](#handing-a-finished-task-back)).
 

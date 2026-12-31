@@ -43,8 +43,9 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
     // What an open window that adds boards says they do to Sail.
     queryKeys.boardFiles,
     queryKeys.setup,
-    // Why an open task's pull request isn't merging follows Sail's switches and runs.
+    // Why an open task's pull request isn't merging, or Sail isn't starting it, follows Sail's switches and runs.
     ["task"],
+    queryKeys.notStartingAll,
   ],
   "notifications.changed": [queryKeys.notifications],
   "integrations.changed": [queryKeys.integrations, queryKeys.setup],
@@ -54,6 +55,7 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
   "fleet.changed": [
     queryKeys.fleet,
     queryKeys.machinePickAll,
+    queryKeys.notStartingAll,
     [...queryKeys.sail, "fleet"],
     queryKeys.machineProviders,
     queryKeys.setup,
@@ -79,11 +81,17 @@ export const EVENT_REFETCHES: Partial<Record<EventType, ReadonlyArray<QueryKey>>
   // One signed in or out, was renamed, asks to manage Cortex or was answered: this one may be allowed now, or not any more.
   "devices.changed": [queryKeys.session, [...queryKeys.fleet, "devices"], queryKeys.boards, queryKeys.setup],
   // What a machine is ready for goes by the providers in use.
-  "providers.changed": [queryKeys.agentModels, queryKeys.machineProviders, queryKeys.fleet, queryKeys.setup],
+  "providers.changed": [
+    queryKeys.agentModels,
+    queryKeys.machineProviders,
+    queryKeys.fleet,
+    queryKeys.notStartingAll,
+    queryKeys.setup,
+  ],
   // Written in another window, or on another board of the server: most settings are one for all of them.
   // Auto-review decides whether an open task's review is still going, and so why it isn't merging.
   // Check for new versions is one of them, and switching it on asks at once.
-  "settings.changed": [queryKeys.settings, ["task"], queryKeys.cortexUpdate],
+  "settings.changed": [queryKeys.settings, ["task"], queryKeys.notStartingAll, queryKeys.cortexUpdate],
   "time_zone.changed": [["stats"]],
   "stats.changed": [["stats"]],
 };
@@ -99,6 +107,7 @@ const SAIL_RUN_REFETCHES: ReadonlyArray<QueryKey> = [
   // A schedule's next time goes by whether its last one ran.
   queryKeys.recurring,
   ["task"],
+  queryKeys.notStartingAll,
 ];
 
 /** The runs in flight and how far they are. The rest of a run also changes without a Sail event: its task joins an epic. */

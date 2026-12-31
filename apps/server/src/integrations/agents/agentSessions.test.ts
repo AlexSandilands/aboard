@@ -11,6 +11,7 @@ import {
   parentPidOf,
   parseProcLocks,
   scanClaudeSessions,
+  startedAtOf,
   SESSION_INTERVAL_MS,
   SESSION_POLL_TIMEOUT_MS,
   sessionKey,
@@ -20,6 +21,7 @@ import {
   type LockHolders,
   type ProcessProbe,
 } from "./agentSessions.ts";
+import { DEEP_SEARCH_MS } from "./codexState.ts";
 import { shQuote, type LaunchSpec, type TerminalHost } from "../terminal.ts";
 
 const A = "b76a4a91-3196-48df-a421-9a32d5ac9978";
@@ -74,6 +76,12 @@ function tempHome() {
     writeFileSync(lock, "");
     return statSync(lock).ino;
   };
+  /** The session log of Codex thread `id`, with these lines. */
+  const codexLog = (id: string, lines: string[]) => {
+    const folder = join(codexHome, "sessions", "2026", "03", "04");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, `rollout-2026-03-04T10-00-00-${id}.jsonl`), lines.map((l) => `${l}\n`).join(""));
+  };
   return {
     root,
     dirs: { claudeDir, copilotDir, antigravityDir, antigravityAppDir, codexHome },
@@ -82,8 +90,13 @@ function tempHome() {
     antigravityConversation,
     antigravityAppConversation,
     codexThreadLock,
+    codexLog,
   };
 }
+
+/** One line of a Codex session log, as codex-cli 0.180.0 writes it where a turn begins and ends. */
+const turnEvent = (type: string, turnId: string) =>
+  JSON.stringify({ timestamp: "2026-03-04T10:00:00.000Z", type: "event_msg", payload: { type, turn_id: turnId } });
 
 /**
  * Pids in `alive` are running; `starts` gives their start times (absent: unknown to the probe); `locked` the inodes of
@@ -103,6 +116,7 @@ function fakeProbe(
     },
     lockHolders: () => heldBy(locked),
     descendsFrom: () => false,
+    startedAt: () => null,
     cwd: () => null,
     end: () => {},
   };
@@ -132,6 +146,23 @@ describe("Claude Code session status", () => {
     const out = await reader.read([claude(A), claude(B)]);
     expect(out.get(sessionKey(claude(A)))).toEqual({ status: "busy", inApp: true });
     expect(out.get(sessionKey(claude(B)))).toEqual({ status: "idle", inApp: false });
+  });
+
+  // What each program writes, as counted in real session files (Claude Code 2.1.358).
+  it.each([
+    ["t3-code", true],
+    ["sdk-ts", true],
+    ["sdk-cli", true],
+    ["cli", false],
+    ["claude-desktop", false],
+    [undefined, false],
+  ])("with the entrypoint %s, runs in an app: %s", async (entrypoint, inApp) => {
+    const home = tempHome();
+    home.claudeFile(100, { sessionId: A, status: "idle", kind: "interactive", entrypoint });
+    const reader = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([100]).probe });
+    expect((await reader.read([claude(A)])).get(sessionKey(claude(A)))).toEqual({ status: "idle", inApp });
+    // Only a session no app runs is the board's to end.
+    expect(await reader.processes(claude(A))).toEqual({ pids: inApp ? [] : [100], inApp });
   });
 
   it("reads once for the boards that ask together, and gives each only the sessions it asked for", async () => {
@@ -400,7 +431,70 @@ describe("Antigravity session status", () => {
   });
 });
 
+describe("a Claude Code session that two processes have", () => {
+  it.each([
+    [
+      "t3-code idle, a terminal that waits on the user",
+      [
+        ["t3-code", "idle"],
+        ["cli", "waiting"],
+      ],
+      "running",
+      false,
+    ],
+    [
+      "t3-code idle, a terminal at work",
+      [
+        ["t3-code", "idle"],
+        ["cli", "busy"],
+      ],
+      "busy",
+      false,
+    ],
+    [
+      "both idle",
+      [
+        ["t3-code", "idle"],
+        ["cli", "idle"],
+      ],
+      "idle",
+      false,
+    ],
+    [
+      "neither says what it does, one of them a terminal",
+      [
+        ["t3-code", "something new"],
+        ["cli", "waiting"],
+      ],
+      "running",
+      false,
+    ],
+  ] as const)("goes by the one not known to be idle: %s", async (_what, files, status, inApp) => {
+    const home = tempHome();
+    files.forEach(([entrypoint, says], i) => home.claudeFile(100 + i, { sessionId: A, status: says, entrypoint }));
+    const reader = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([100, 101]).probe });
+    expect((await reader.read([claude(A)])).get(sessionKey(claude(A)))).toEqual({ status, inApp });
+  });
+});
+
 describe("Codex session status", () => {
+  it("only says it is open when its last turn began before the process that has it now", async () => {
+    const home = tempHome();
+    const inode = home.codexThreadLock(A);
+    home.codexLog(A, [turnEvent("task_started", "1")]);
+    const statusFrom = async (startedAt: string | null) => {
+      const probe = {
+        ...fakeProbe([], null, [inode]).probe,
+        startedAt: () => (startedAt ? Date.parse(startedAt) : null),
+      };
+      const out = await createSessionStatusReader({ dirs: home.dirs, probe }).read([codex(A)]);
+      return out.get(sessionKey(codex(A)))?.status;
+    };
+    expect(await statusFrom("2026-03-04T09:00:00Z")).toBe("busy");
+    expect(await statusFrom("2026-03-05T09:00:00Z")).toBe("running");
+    expect(await statusFrom(null)).toBe("busy");
+  });
+
   it("is running while a codex process holds its thread's writer lock", async () => {
     const home = tempHome();
     const inode = home.codexThreadLock(A);
@@ -461,10 +555,56 @@ describe("Codex session status", () => {
     expect(out.get(sessionKey(codex(B)))).toEqual({ status: "running", inApp: false });
   });
 
+  it("says whether a held thread is in a turn, from the end of its log", async () => {
+    const home = tempHome();
+    const held = [A, B, C].map((id) => home.codexThreadLock(id));
+    home.codexLog(A, [turnEvent("task_started", "1"), turnEvent("task_complete", "1"), turnEvent("task_started", "2")]);
+    home.codexLog(B, [turnEvent("task_started", "1"), turnEvent("task_complete", "1")]);
+    // Each in a process of its own, so none of them can be another's subagent.
+    const lockHolders = () => new Map(held.map((inode, i) => [inode, [1000 + i]]));
+    const reader = createSessionStatusReader({ dirs: home.dirs, probe: { ...fakeProbe([]).probe, lockHolders } });
+    const out = await reader.read([codex(A), codex(B), codex(C)]);
+    expect(out.get(sessionKey(codex(A)))).toEqual({ status: "busy", inApp: false });
+    expect(out.get(sessionKey(codex(B)))).toEqual({ status: "idle", inApp: false });
+    // C has no log to go by.
+    expect(out.get(sessionKey(codex(C)))).toEqual({ status: "running", inApp: false });
+  });
+
+  it("isn't idle while another thread of its process works, or can't be read: it may be its subagent", async () => {
+    const home = tempHome();
+    const held = [home.codexThreadLock(A), home.codexThreadLock(B)];
+    home.codexLog(A, [turnEvent("task_started", "1"), turnEvent("task_complete", "1")]);
+    let now = Date.now();
+    const { probe } = fakeProbe([], null, held);
+    const reader = createSessionStatusReader({ dirs: home.dirs, probe, now: () => now });
+    const statusOfA = async () => (await reader.read([codex(A)])).get(sessionKey(codex(A)))?.status;
+    expect(await statusOfA()).toBe("running");
+    home.codexLog(B, [turnEvent("task_started", "1")]);
+    now += DEEP_SEARCH_MS;
+    expect(await statusOfA()).toBe("running");
+    home.codexLog(B, [turnEvent("task_started", "1"), turnEvent("turn_aborted", "1")]);
+    expect(await statusOfA()).toBe("idle");
+  });
+
+  it("goes by the lock alone once a killed Codex let it go, whatever its log ends with", async () => {
+    const home = tempHome();
+    home.codexThreadLock(A);
+    home.codexLog(A, [turnEvent("task_started", "1")]);
+    const reader = createSessionStatusReader({ dirs: home.dirs, probe: fakeProbe([], null, []).probe });
+    expect((await reader.read([codex(A)])).get(sessionKey(codex(A)))?.status).toBe("not_running");
+  });
+
   it("reads a process's parent from /proc/<pid>/stat, even with spaces and parentheses in its name", () => {
     expect(parentPidOf("4242 (codex) S 3046 4242 3046 0 -1 4194560")).toBe(3046);
     expect(parentPidOf("4242 (my (odd) name) R 17 4242 17 0")).toBe(17);
     expect(parentPidOf("garbage")).toBeNull();
+  });
+
+  it("reads when a process started from its ticks since the boot", () => {
+    const stat = `4242 (my (odd) name) S ${Array.from({ length: 18 }, () => "1").join(" ")} 12345 0`;
+    expect(startedAtOf(stat, "cpu 1 2\nbtime 1700000000\nprocesses 5\n")).toBe(1_700_000_123_450);
+    expect(startedAtOf("garbage", "btime 1700000000\n")).toBeNull();
+    expect(startedAtOf(stat, "")).toBeNull();
   });
 });
 
@@ -995,6 +1135,7 @@ describe("the background poll", () => {
         startTimes: () => (hang ? new Promise(() => {}) : Promise.resolve(new Map([[100, "111"]]))),
         lockHolders: () => null,
         descendsFrom: () => false,
+        startedAt: () => null,
         cwd: () => null,
         end: () => {},
       };

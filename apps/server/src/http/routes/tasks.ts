@@ -231,6 +231,11 @@ export function registerTaskRoutes(app: Hono, { services, integrations }: AppCon
     "/api/tasks/:id/machine-pick",
     handle((c) => c.json({ pick: integrations.machinePickNow(taskId(c)) })),
   );
+  // Why Sail isn't starting a Planned task flagged for it (sail.md#why-a-task-isnt-starting).
+  app.get(
+    "/api/tasks/:id/not-starting",
+    handle((c) => c.json({ notStarting: integrations.whyNotStarting(taskId(c)) })),
+  );
   app.post(
     "/api/tasks/:id/t3-thread",
     handle(async (c) => {

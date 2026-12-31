@@ -28,6 +28,7 @@ import { AppError } from "../../errors.ts";
 import type { SailService } from "../../services/sail.ts";
 import type { LinksService, SettingsService } from "../../services/types.ts";
 import { readAntigravityState } from "./antigravityState.ts";
+import { createCodexTurnReader } from "./codexState.ts";
 import { createTitleReader, tidy } from "./claudeSessionTitle.ts";
 import { canonicalPath, isInside } from "../../sail/worktrees.ts";
 import { endProcess } from "../processTree.ts";
@@ -107,6 +108,8 @@ export interface ProcessProbe {
   lockHolders(command: string): LockHolders | null;
   /** Whether a process whose name starts with `command` is this pid's parent, or its parent's, and so on. */
   descendsFrom(pid: number, command: string): boolean;
+  /** When the process started; null where the board can't tell (only Linux's /proc is read). */
+  startedAt(pid: number): number | null;
   /** The folder the process runs in; null where the board can't tell (only Linux's /proc is read). */
   cwd(pid: number): string | null;
   /** Ends the process and what it started: asked first, or by force. */
@@ -166,8 +169,14 @@ export function scanClaudeSessions(claudeDir: string): ClaudeScan | null {
 const claudeRunStatus = (status: string | undefined): AgentSessionStatus =>
   status === "busy" ? "busy" : status === "idle" ? "idle" : "running";
 
-/** Sessions run by an app on the Agent SDK (T3 Code) say `sdk-ts`, `sdk-py` and so on; the CLI says `cli`. */
-const inApp = (entrypoint: string | undefined): boolean => entrypoint?.startsWith("sdk") ?? false;
+/**
+ * Whether another program runs the session, so no terminal has it: T3 Code says `t3-code` (Claude Code 2.1.358), an app on
+ * the Agent SDK, as T3 Code was before, `sdk-ts` or `sdk-py`, and `claude -p`, which Sail's headless runs and scripts
+ * start, `sdk-cli`. In a terminal it is `cli`. The Claude desktop app's `claude-desktop` isn't one: `inApp` is shown as
+ * running in T3 Code.
+ */
+const inApp = (entrypoint: string | undefined): boolean =>
+  entrypoint === "t3-code" || (entrypoint?.startsWith("sdk") ?? false);
 
 const SNAPSHOT_UNKNOWN: AgentSessionSnapshot = { status: "unknown", inApp: false };
 const SNAPSHOT_NOT_RUNNING: AgentSessionSnapshot = { status: "not_running", inApp: false };
@@ -198,6 +207,7 @@ export function createSessionStatusReader(deps: {
   // `${pid}:${procStart}` → whether that pid's process is the one that wrote the file, and when we checked.
   const verified = new Map<string, { same: boolean; at: number }>();
   const titles = createTitleReader(deps.dirs.claudeDir);
+  const codexTurns = createCodexTurnReader(deps.dirs.codexHome, now);
 
   /** Drops session files whose pid now belongs to another process. */
   const sameProcess = async (sessions: ClaudeSessionFile[]): Promise<ClaudeSessionFile[]> => {
@@ -243,10 +253,13 @@ export function createSessionStatusReader(deps: {
     for (const ref of refs) {
       const mine = alive.filter((s) => s.sessionId.toLowerCase() === ref.sessionId);
       if (mine.length) {
+        // Two processes may have it: T3 Code's, idle since its turn, beside a terminal. The one that isn't known to be
+        // idle speaks for both, which may wait on the user (`running`), and it is an app's only when no terminal does.
         const statuses = new Set(mine.map((s) => claudeRunStatus(s.status)));
-        const status = statuses.has("busy") ? "busy" : statuses.has("idle") ? "idle" : "running";
+        const status = statuses.has("busy") ? "busy" : statuses.has("running") ? "running" : "idle";
         const title = titleOf(ref, mine);
-        out.set(sessionKey(ref), { status, inApp: mine.some((s) => inApp(s.entrypoint)), ...(title ? { title } : {}) });
+        const app = mine.filter((s) => claudeRunStatus(s.status) === status).every((s) => inApp(s.entrypoint));
+        out.set(sessionKey(ref), { status, inApp: app, ...(title ? { title } : {}) });
       } else {
         const base = unreadableAlive ? SNAPSHOT_UNKNOWN : SNAPSHOT_NOT_RUNNING;
         const title = titleOf(ref, []);
@@ -329,11 +342,48 @@ export function createSessionStatusReader(deps: {
    * (codex-cli 0.172.0). T3 Code runs its Codex threads through a `codex app-server` of its own, which keeps a
    * thread locked while it has it loaded: a holder under T3 Code means the thread is open there. Codex refuses a
    * second writer, so the session is running either way, and `codex resume` in a terminal wouldn't get it.
+   *
+   * While the lock is held, the end of the thread's log says whether a turn runs (codexState.ts). A log that doesn't say
+   * leaves it at running, and so does another thread of the same process that isn't known to be idle: a Codex agent's
+   * subagents are threads of its process, which may go on after its own turn.
    */
-  const codex = (ref: AgentSessionRef, locked: LockHolders | null): AgentSessionSnapshot =>
-    heldLock(join(deps.dirs.codexHome, "thread-writer-locks"), `${ref.sessionId}.lock`, locked, (pids) =>
-      pids.some((pid) => deps.probe.descendsFrom(pid, T3_PROCESS)),
+  const codex = async (ref: AgentSessionRef, locked: LockHolders | null): Promise<AgentSessionSnapshot> => {
+    const dir = join(deps.dirs.codexHome, "thread-writer-locks");
+    let holders: readonly number[] = [];
+    const held = heldLock(dir, `${ref.sessionId}.lock`, locked, (pids) => {
+      holders = pids;
+      return pids.some((pid) => deps.probe.descendsFrom(pid, T3_PROCESS));
+    });
+    if (held.status !== "running") return held;
+    const starts = holders.map((pid) => deps.probe.startedAt(pid));
+    // A turn from before every process that has it now was cut off with the one it ran in.
+    const openedAt = starts.length && !starts.includes(null) ? Math.min(...(starts as number[])) : null;
+    const turn = await codexTurns.read(ref.sessionId, openedAt);
+    if (turn === null) return held;
+    if (turn === "idle") {
+      for (const other of openBeside(dir, ref.sessionId.toLowerCase(), locked!)) {
+        if ((await codexTurns.read(other)) !== "idle") return held;
+      }
+    }
+    return { ...held, status: turn };
+  };
+
+  /** The other Codex threads that a process holding this one's lock has open. */
+  const openBeside = (dir: string, threadId: string, locked: LockHolders): string[] => {
+    const inodes = new Map<string, number>();
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith(".lock")) continue;
+      try {
+        inodes.set(name.slice(0, -".lock".length).toLowerCase(), statSync(join(dir, name)).ino);
+      } catch {
+        // Let go since it was listed.
+      }
+    }
+    const pids = new Set(locked.get(inodes.get(threadId)!));
+    return [...inodes].flatMap(([id, inode]) =>
+      id !== threadId && locked.get(inode)?.some((pid) => pids.has(pid)) ? [id] : [],
     );
+  };
 
   const lockPids = (dir: string, file: string, command: string): number[] => {
     try {
@@ -402,7 +452,7 @@ export function createSessionStatusReader(deps: {
           case "codex":
             // Every holder seen, the ChatGPT app's bundled Codex included, is named `codex` (codex-cli 0.172.0).
             if (codexLocked === undefined) codexLocked = deps.probe.lockHolders(AGENT_HARNESSES.codex.cli);
-            out.set(sessionKey(ref), codex(ref, codexLocked));
+            out.set(sessionKey(ref), await codex(ref, codexLocked));
             break;
           default:
             assertNever(ref.harness, "harness");
@@ -536,6 +586,30 @@ export function parentPidOf(stat: string): number | null {
   return match ? Number(match[1]) : null;
 }
 
+/** Ticks a second in `/proc/<pid>/stat`: Linux reports 100 to programs whatever its own clock runs at. */
+const PROC_TICKS = 100;
+
+/** When a process started, from its `/proc/<pid>/stat` (field 22, in ticks since the boot) and `/proc/stat` (`btime`). */
+export function startedAtOf(stat: string, system: string): number | null {
+  const ticks = Number(
+    stat
+      .slice(stat.lastIndexOf(")") + 1)
+      .trim()
+      .split(/\s+/)[19],
+  );
+  const boot = Number(/^btime (\d+)$/m.exec(system)?.[1]);
+  return Number.isFinite(ticks) && Number.isFinite(boot) ? boot * 1000 + (ticks * 1000) / PROC_TICKS : null;
+}
+
+function procStartedAt(pid: number): number | null {
+  if (process.platform !== "linux") return null;
+  try {
+    return startedAtOf(readFileSync(`/proc/${pid}/stat`, "utf8"), readFileSync("/proc/stat", "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 function procDescendsFrom(pid: number, command: string): boolean {
   if (process.platform !== "linux") return false;
   // A chain this long is a loop or a pid reused under us; real ones are a handful deep.
@@ -569,6 +643,7 @@ export const systemProcessProbe: ProcessProbe = {
   startTimes: (pids) => (process.platform === "win32" && pids.length ? windowsStartTimes(pids) : Promise.resolve(null)),
   lockHolders: procLockHolders,
   descendsFrom: procDescendsFrom,
+  startedAt: procStartedAt,
   cwd: (pid) => {
     try {
       return readlinkSync(`/proc/${pid}/cwd`);

@@ -40,6 +40,8 @@ interface ShownTask {
 function taskText({ task, logbook }: ShownTask, on: CommandOn): string {
   const { services, ctx, passedOn } = on;
   const images = services.attachments.forTask(task.id);
+  const where = machineLine(ctx, task);
+  const notStarting = ctx.integrations.whyNotStarting(task.id);
   const detail = renderTaskDetail(task, safeProject(services, task.projectId), {
     logbook,
     // For a machine's agent, which can't sign in here: names the machine fetches each by and puts its file's
@@ -58,7 +60,9 @@ function taskText({ task, logbook }: ShownTask, on: CommandOn): string {
     canApprove: canApprove(passedOn),
     sailPauses: pauseLines(services, task.projectId),
     boardLine: boardWhere(on),
-    machineLine: machineLine(ctx, task),
+    machineLine: where,
+    // The line above says what the machine waits for.
+    notStarting: where && notStarting?.about === "machine" ? null : notStarting,
     // Only an agent on a machine has a session or thread the board can open there.
     selfLinkHints: Boolean(passedOn),
     ...(task.kind === "epic" ? { childLogbook: childLogbook(services, task, on.onlyMachine) } : {}),
@@ -69,6 +73,7 @@ function taskText({ task, logbook }: ShownTask, on: CommandOn): string {
           sessionHarness: harnessOfClient(passedOn?.client),
           progress: { now: Date.now() },
           pickHint: true,
+          notStartingHelp: true,
           working: true,
           autoReview: services.reviews.effectiveAutoReview(task.id),
           imageTool: offersTaskImage(on),

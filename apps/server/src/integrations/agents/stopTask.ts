@@ -162,8 +162,9 @@ export function createTaskStopper(deps: {
       try {
         if (await deps.t3.interruptThread(link, reason)) out.stopped.push(name);
       } catch (error) {
-        // One that wasn't working when last read has nothing to stop, whatever T3 Code says now.
-        const status = link.snapshot?.status;
+        // One that wasn't working when last read has nothing to stop, whatever T3 Code says now. An idle with no read
+        // behind it was at work as the task left (holds.ts forgetMachineSessions).
+        const status = link.syncedAt === null ? undefined : link.snapshot?.status;
         if (status === "done" || status === "idle" || status === "failed") continue;
         out.left.push(`${name} (${messageOf(error)})`);
       }
