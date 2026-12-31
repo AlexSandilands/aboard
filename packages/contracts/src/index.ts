@@ -36,6 +36,7 @@ export * from "./reviews/checksWait.ts";
 export * from "./sail/runThreads.ts";
 export * from "./planMarkdown.ts";
 export * from "./desktop.ts";
+export * from "./appControl.ts";
 export * from "./releases.ts";
 export * from "./cortexUpdate.ts";
 export * from "./insiders.ts";

@@ -5,6 +5,7 @@ import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { useNow } from "~/hooks/useNow";
 import { lastingBase } from "~/lib/boardAddress";
+import { useHoldsDraft } from "~/lib/drafts";
 import type { JoinCode } from "~/state/joinCodes";
 import { InfoHover } from "~/components/shared/InfoHover";
 import { CommandSnippet, CopyButton, StatusDot } from "../shell/settingsLayout";
@@ -136,6 +137,7 @@ export function JoinMachinePart({ data, join, onClose }: { data: FleetResponse; 
   const now = useNow(1_000, open);
   // A local Cortex's tailnet address is only a suggestion: an https proxy in front of it works too.
   const [typed, setTyped] = useState(data.joinAddress.url ?? "");
+  useHoldsDraft(typed !== (data.joinAddress.url ?? ""));
   const addressId = useId();
   const url = joinUrlFrom(data.joinAddress.fixed ? (data.joinAddress.url ?? "") : typed);
   const ready = canJoinAt(url, data.joinAddress);

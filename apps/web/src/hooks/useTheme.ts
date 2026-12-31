@@ -114,7 +114,8 @@ const SERVER_SNAPSHOT: ThemeSnapshot = {
 };
 let lastSnapshot: ThemeSnapshot = SERVER_SNAPSHOT;
 
-function getSnapshot(): ThemeSnapshot {
+/** The theme as it is now, for code outside React too. */
+export function themeSnapshot(): ThemeSnapshot {
   const customThemes = readCustomThemes();
   const selection = readSelection(customThemes);
   const next: ThemeSnapshot = {
@@ -231,19 +232,22 @@ function subscribe(listener: () => void) {
   };
 }
 
-function update(change: (selection: ThemeSelection, custom: ReadonlyArray<ThemeDefinition>) => ThemeSelection) {
+/** Saves what was picked, and shows it. */
+export function pickTheme(
+  change: (selection: ThemeSelection, custom: ReadonlyArray<ThemeDefinition>) => ThemeSelection,
+) {
   const custom = readCustomThemes();
   writeSelection(change(readSelection(custom), custom));
   applyCurrent(true);
   emit();
 }
 
-const setTheme = (mode: Theme) => update((s) => ({ ...s, mode }));
+const setTheme = (mode: Theme) => pickTheme((s) => ({ ...s, mode }));
 /** Clicking a card: the theme (null for T3 Code) takes both appearances. */
-const setThemeId = (themeId: string | null) => update((s, custom) => selectWholeTheme(s, themeId, custom));
+const setThemeId = (themeId: string | null) => pickTheme((s, custom) => selectWholeTheme(s, themeId, custom));
 /** Clicking one orb: the theme takes only that appearance. */
 const setThemeHalf = (appearance: ThemeAppearance, themeId: string | null) =>
-  update((s, custom) => selectThemeHalf(s, appearance, themeId, custom));
+  pickTheme((s, custom) => selectThemeHalf(s, appearance, themeId, custom));
 
 /** Re-applies the saved theme and tells subscribers, after the custom theme list changed underneath it. */
 function refreshTheme() {
@@ -317,6 +321,6 @@ export const customThemeLibrary = {
 };
 
 export function useTheme() {
-  const snapshot = useSyncExternalStore(subscribe, getSnapshot, () => SERVER_SNAPSHOT);
+  const snapshot = useSyncExternalStore(subscribe, themeSnapshot, () => SERVER_SNAPSHOT);
   return { ...snapshot, setTheme, setThemeId, setThemeHalf } as const;
 }

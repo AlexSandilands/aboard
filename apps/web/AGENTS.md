@@ -21,6 +21,8 @@ React 19, Vite, Tailwind v4, Base UI, TanStack Query + zustand, TanStack Router.
 - UI-only state is in zustand stores in `state/ui.ts`. Persisted keys go through `storageKey()`. When a
   persisted shape changes incompatibly, bump the store's `version` and add a `migrate` (see
   `state/boardView.logic.ts`).
+- An editor that isn't in a dialog and keeps what was typed until it is saved calls `useHoldsDraft` (`lib/drafts.ts`), so that `app show` in a
+  terminal doesn't replace the page under it. A store that keeps such work after its field is gone calls `holdDraftsOf`.
 - All requests go through `api()` in `lib/api.ts`.
 
 ## Components

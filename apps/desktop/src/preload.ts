@@ -5,6 +5,7 @@ import type {
   DesktopFollowResult,
   DesktopKeepConnected,
   DesktopNotification,
+  DesktopPageAsk,
   DesktopReleaseList,
   DesktopServerChoice,
   DesktopThisComputer,
@@ -13,7 +14,10 @@ import type {
   DesktopWhatsNew,
 } from "@repo/contracts";
 import { contextBridge, ipcRenderer } from "electron";
+import { createAppearanceAsks } from "./appearanceAsks.logic.ts";
 import {
+  APPEARANCE_ANSWER_CHANNEL,
+  APPEARANCE_ASK_CHANNEL,
   BOARD_SHOWN_CHANNEL,
   BOARDS_CHANNEL,
   CANCEL_CORTEX_SIGN_IN_CHANNEL,
@@ -45,7 +49,11 @@ import {
   SET_THEME_CHANNEL,
   REPORT_START_CHANNEL,
   UPDATE_STATE_CHANNEL,
+  WHATS_NEW_CHANNEL,
 } from "./ipc.ts";
+
+const appearanceAsks = createAppearanceAsks((answer) => ipcRenderer.send(APPEARANCE_ANSWER_CHANNEL, answer));
+ipcRenderer.on(APPEARANCE_ASK_CHANNEL, (_event, asked: DesktopPageAsk) => appearanceAsks.asked(asked));
 
 const bridge: DesktopBridge = {
   setTheme: (theme) => ipcRenderer.send(SET_THEME_CHANNEL, theme),
@@ -72,6 +80,12 @@ const bridge: DesktopBridge = {
   listReleases: () => ipcRenderer.invoke(LIST_RELEASES_CHANNEL) as Promise<DesktopReleaseList>,
   dismissWhatsNew: (stopShowing) => ipcRenderer.send(DISMISS_WHATS_NEW_CHANNEL, stopShowing),
   setShowReleaseNotes: (enabled) => ipcRenderer.send(SET_SHOW_RELEASE_NOTES_CHANNEL, enabled),
+  onWhatsNew(listener) {
+    const handler = (_event: unknown, whatsNew: DesktopWhatsNew) => listener(whatsNew);
+    ipcRenderer.on(WHATS_NEW_CHANNEL, handler);
+    return () => void ipcRenderer.removeListener(WHATS_NEW_CHANNEL, handler);
+  },
+  onAppearanceAsk: (listener) => appearanceAsks.listen(listener),
   getBoards: () => ipcRenderer.invoke(GET_BOARDS_CHANNEL) as Promise<DesktopBoards>,
   onBoards(listener) {
     const handler = (_event: unknown, boards: DesktopBoards) => listener(boards);

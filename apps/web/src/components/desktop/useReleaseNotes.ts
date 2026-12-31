@@ -1,15 +1,11 @@
-import { DesktopWhatsNew } from "@repo/contracts";
+import type { DesktopWhatsNew } from "@repo/contracts";
 import { useEffect, useMemo } from "react";
-import { create } from "zustand";
 import { desktopBridge } from "~/lib/desktopBridge";
 import { useDialogs } from "~/state/ui";
 import { releaseNotesBridge, type ReleaseNotesBridge } from "./releaseNotes.logic";
+import { createWhatsNewStore } from "./whatsNewStore";
 
-/** What the shell said about release notes, shared by the dialog and the Settings switch. */
-const useWhatsNewStore = create<{ whatsNew: DesktopWhatsNew | null }>()(() => ({ whatsNew: null }));
-
-/** The shell is asked once per page load; the answer stays in the store. */
-let asked = false;
+const store = createWhatsNewStore();
 /** The dialog opens by itself at most once per page load. */
 let openedPending = false;
 
@@ -26,23 +22,10 @@ export interface ReleaseNotes {
  */
 export function useReleaseNotes(openPending = false): ReleaseNotes | null {
   const bridge = useMemo(() => releaseNotesBridge(desktopBridge()), []);
-  const whatsNew = useWhatsNewStore((s) => s.whatsNew);
+  const whatsNew = store.useWhatsNew((s) => s.whatsNew);
   useEffect(() => {
-    if (!bridge || asked) return;
-    asked = true;
-    const load = async () => {
-      let value: unknown;
-      try {
-        value = await bridge.getWhatsNew();
-      } catch {
-        // Ask again on the next mount.
-        asked = false;
-        return;
-      }
-      const parsed = DesktopWhatsNew.safeParse(value);
-      if (parsed.success) useWhatsNewStore.setState({ whatsNew: parsed.data });
-    };
-    void load();
+    const shell = desktopBridge();
+    if (bridge && shell) void store.connect(shell);
   }, [bridge]);
   // Whichever caller asked first, only the host opens the dialog.
   useEffect(() => {
@@ -60,9 +43,7 @@ export function useReleaseNotes(openPending = false): ReleaseNotes | null {
             bridge,
             whatsNew,
             setShowReleaseNotes: (enabled) => {
-              useWhatsNewStore.setState((state) =>
-                state.whatsNew ? { whatsNew: { ...state.whatsNew, showReleaseNotes: enabled } } : state,
-              );
+              store.show(enabled);
               bridge.setShowReleaseNotes(enabled);
             },
           }

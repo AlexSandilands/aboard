@@ -7,6 +7,8 @@ import {
   BRAND_REPOSITORY,
   HOSTING_GUIDE_URL,
   KEEP_CONNECTED_COMMAND,
+  appHome,
+  appPlaceIn,
   boardFileName,
   OLD_BOARDS_FIRST_RUN_PATH,
   JOIN_CODES_PATH,
@@ -44,6 +46,8 @@ import {
   session,
   shell,
 } from "electron";
+import { createAppCommands } from "./appCommands.ts";
+import { openControlSocket, type ControlSocket } from "./controlSocket.ts";
 import { TRAY_ICON_STYLES, readPrefs, writePrefs, type DesktopPrefs, type TrayIconStyle } from "./desktopPrefs.ts";
 import { askCortex, checkCortexAddress, cortexSignedIn, readBoards, type ServerFetch } from "./boardServers.ts";
 import {
@@ -64,6 +68,8 @@ import { contextMenuItems } from "./contextMenu.logic.ts";
 import { signInThroughBrowser, type BrowserSignIn } from "./cortexSignIn.ts";
 import { appIcon, menuIcon, trayIcon } from "./icon.ts";
 import {
+  APPEARANCE_ANSWER_CHANNEL,
+  APPEARANCE_ASK_CHANNEL,
   BOARD_SHOWN_CHANNEL,
   BOARDS_CHANNEL,
   CANCEL_CORTEX_SIGN_IN_CHANNEL,
@@ -95,6 +101,7 @@ import {
   SET_SHOW_RELEASE_NOTES_CHANNEL,
   SET_THEME_CHANNEL,
   UPDATE_STATE_CHANNEL,
+  WHATS_NEW_CHANNEL,
 } from "./ipc.ts";
 import { cortexBusy, createServiceWatch, holdRunner } from "./keepConnected.logic.ts";
 import { createKeepConnected, type KeepConnectedDeps } from "./keepConnected.ts";
@@ -116,6 +123,8 @@ import {
   type DesktopSetup,
 } from "./localServer.logic.ts";
 import { forgetMovedServer, movedServer, serviceCortexUrl, serviceHolds, serviceRuns } from "./service.ts";
+import { createPageAsk } from "./pageAsk.ts";
+import { loadPage, type PageLoad } from "./pageLoad.ts";
 import { createOwnRunner, triesJoiningAgain, type JoinTry } from "./ownRunner.ts";
 import {
   allowSubFrameNavigation,
@@ -248,6 +257,10 @@ let pageBackground: string | null = null;
 let shown: DesktopBoardChoice = prefs.shown;
 /** The app's own page on screen in place of the board (`shellPage.logic.ts`); null while a board is. */
 let shellPage: ShellPage | null = null;
+/** The board whose page is in the window, once it is: `shown` is already the next one while that loads. */
+let onPage: DesktopBoardChoice | null = null;
+/** Whether the window's page has finished loading. */
+let pageLoaded = false;
 /** Why this computer's server isn't running: it didn't start, or stopped. Null while it runs or is starting. */
 let localProblem: string | null = null;
 const emptyList = (status: DesktopBoardList["status"], error: string | null = null): DesktopBoardList => ({
@@ -644,12 +657,23 @@ function createWindow(show: boolean): BrowserWindow {
     event.preventDefault();
     if (event.isMainFrame) openExternally(event.url);
   });
-  win.webContents.on("did-navigate", (_event, url) => {
+  win.webContents.on("did-navigate", (_event, url, status) => {
     recovery.onLoaded();
+    pageLoaded = false;
     // What the last page said of a name is no longer sure: another board may have it by now.
     boardOnPage = null;
+    // Every page of Cortex's answers 200, so this is whatever stands in front of it, and its page has no way back.
+    if (status >= 400 && isCortexPage(url, cortexPages())) {
+      showShellPage({ kind: "unreachable", cortexUrl: prefs.cortexUrl!, error: `HTTP ${status}`, canChoose });
+      return;
+    }
     onNavigated(url);
   });
+  // The second also comes for a page that was cut short, which is as loaded as it gets.
+  win.webContents.on("did-finish-load", () => (pageLoaded = true));
+  win.webContents.on("did-stop-loading", () => (pageLoaded = true));
+  // The preload is there by now, so an ask that went to the page before this one isn't lost.
+  win.webContents.on("dom-ready", () => pageAsk.loaded());
   win.webContents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
     if (!isMainFrame) return;
     // Still the same page, so the same board: a rename changes the name in its address in place.
@@ -836,6 +860,37 @@ async function showBoard(choice: DesktopBoardChoice): Promise<void> {
   await loadShown();
 }
 
+/** The board `openBoard` is loading. */
+let opening: DesktopBoardChoice | null = null;
+
+/**
+ * `showBoard` for the command line, which has just read the boards and asked the page whether it can go. So it loads at
+ * once, without asking the server first as `loadShown` does, and waits for how it went. The page on screen stays the one that is
+ * shown until the board's takes its place, since a load that takes too long is called off.
+ */
+async function openBoard(choice: DesktopBoardChoice): Promise<PageLoad> {
+  const pages = cortexPages();
+  if (!window || !pages) return { outcome: "failed", error: "the app is still starting" };
+  // A slower load that was asked for before this one doesn't come in its place.
+  const load = ++loads;
+  opening = choice;
+  try {
+    const ended = await loadPage(window.webContents, boardPageUrl(pages, choice.board));
+    // The app's own page took its place: Retry and signing in there open the board that was asked for.
+    if (ended.outcome !== "loaded" && ended.outcome !== "stopped" && shellPage && load === loads) {
+      remember(choice);
+      publishBoards();
+    }
+    return ended;
+  } finally {
+    if (opening === choice) opening = null;
+  }
+}
+
+/** Whether the window is where the owner chooses the server, or shows a page of a choice under way. */
+const choosingServer = (): boolean =>
+  choosing || ["first-run", "cortex-address", "old-boards-export"].includes(shellPage?.kind ?? "");
+
 /**
  * Loads the board on screen, or the app's page that says why it can't: Cortex unreachable or not signed in to, or this
  * computer's Cortex starting or not running.
@@ -848,8 +903,7 @@ async function loadShown(): Promise<void> {
   // The first run until a choice is made, staying on its address step if that is on screen, or on the page of a choice
   // under way (This computer shows Starting the server before it is saved).
   if (chosenSetup() === null) {
-    const onFirstRun = choosing || ["first-run", "cortex-address", "old-boards-export"].includes(shellPage?.kind ?? "");
-    if (!onFirstRun) showShellPage(firstRunPage());
+    if (!choosingServer()) showShellPage(firstRunPage());
     return;
   }
   // This computer's Cortex shows once it answers; until then, that it is starting or why it didn't.
@@ -894,10 +948,11 @@ function onNavigated(url: string): void {
   if (!isCortexPage(url, cortexPages())) return;
   shellPage = null;
   // A page whose address has a board's name says itself which that is, in a moment.
-  onScreen(choiceOfUrl(url, boardOnPage) ?? shown);
+  onScreen(choiceOfUrl(url, boardOnPage) ?? opening ?? shown);
 }
 
 function onScreen(choice: DesktopBoardChoice): void {
+  onPage = choice;
   if (!sameChoice(choice, shown)) {
     forgetBoardSignals();
     remember(choice);
@@ -908,6 +963,7 @@ function onScreen(choice: DesktopBoardChoice): void {
 function showShellPage(page: ShellPage): void {
   startLog.stoppedAt(page.kind);
   shellPage = page;
+  onPage = null;
   forgetBoardSignals();
   void window?.loadURL(shellPageUrl(page, productName));
   publishBoards();
@@ -1387,6 +1443,10 @@ function dismissWhatsNew(stopShowing: boolean): void {
   if (next) savePrefs(next, "release notes choice");
 }
 
+function setShowReleaseNotes(enabled: boolean): void {
+  savePrefs({ ...prefs, showReleaseNotes: enabled }, "release notes choice");
+}
+
 function openReleaseNotes(): void {
   const url = updater.releaseNotesUrl();
   if (url) void shell.openExternal(url);
@@ -1620,6 +1680,58 @@ function createTray(): Tray {
   t.setContextMenu(buildTrayMenu());
   t.on("click", showWindow);
   return t;
+}
+
+const pageAsk = createPageAsk({
+  send: (asked) => {
+    if (!window || shellPage !== null) return false;
+    window.webContents.send(APPEARANCE_ASK_CHANNEL, asked);
+    return true;
+  },
+});
+
+/** What the command line on this computer may ask of the app (docs/features/desktop.md#commands-from-a-terminal). */
+const answerCommand = createAppCommands({
+  prefs: () => prefs,
+  boards: boardsState,
+  refreshBoards,
+  shellPage: () => shellPage,
+  onScreen: () => (pageLoaded ? onPage : null),
+  choosingServer,
+  windowOpen: () => window?.isVisible() ?? false,
+  showWindow,
+  openBoard,
+  setTrayIcon: setTrayIconStyle,
+  setShowReleaseNotes: (enabled) => {
+    setShowReleaseNotes(enabled);
+    window?.webContents.send(WHATS_NEW_CHANNEL, currentWhatsNew());
+  },
+  setInsiders,
+  setAutoCheckUpdates,
+  updates: {
+    state: () => updater.state,
+    check: () => updater.check(),
+    checked: () => updater.checked(),
+    install: installUpdate,
+  },
+  askUser: askInDialog,
+  askPage: pageAsk.ask,
+  isDark: () => nativeTheme.shouldUseDarkColors,
+});
+
+/** A development shell and a sandbox's have a folder of their own, so a command meant for the installed app misses them. */
+const controlPlace = appPlaceIn(
+  sandbox ? `${sandbox.home}/app` : app.isPackaged ? appHome(homedir()) : `${appHome(homedir())}-dev`,
+);
+let control: ControlSocket | null = null;
+
+async function openControl(): Promise<void> {
+  try {
+    control = await openControlSocket({ place: controlPlace, answer: answerCommand });
+  } catch (error) {
+    // The app does without: nothing but the commands needs it.
+    console.error(`[${BRAND.id}] no commands from a terminal:`, error);
+  }
 }
 
 const startProblem = (error: unknown): string =>
@@ -1862,6 +1974,7 @@ const SERVICE_CHECK_MS = 5000;
 
 async function start(): Promise<void> {
   tray = createTray();
+  void openControl();
   pickSpellCheckLanguages();
   // Before the server, not alongside it: a tray click or second launch opens a window as soon as it may.
   await clearCacheAfterVersionChange();
@@ -1930,7 +2043,7 @@ if (app.requestSingleInstanceLock()) {
   });
   ipcMain.on(SET_SHOW_RELEASE_NOTES_CHANNEL, (event, enabled: unknown) => {
     if (typeof enabled === "boolean" && fromBoard(event)) {
-      savePrefs({ ...prefs, showReleaseNotes: enabled }, "release notes choice");
+      setShowReleaseNotes(enabled);
     }
   });
   ipcMain.on(SET_BACKGROUND_CHANNEL, (event, value: unknown) => {
@@ -1992,6 +2105,9 @@ if (app.requestSingleInstanceLock()) {
   ipcMain.on(CANCEL_KEEP_CONNECTED_CHANNEL, (event) => {
     if (fromBoard(event)) keepConnected.cancel();
   });
+  ipcMain.on(APPEARANCE_ANSWER_CHANNEL, (event, value: unknown) => {
+    if (fromBoard(event)) pageAsk.answered(value);
+  });
   nativeTheme.on("updated", () => {
     // Hidden windows catch up on "show" (see createWindow).
     if (window?.isVisible()) syncTitleBar(window, nativeTheme.shouldUseDarkColors, pageBackground);
@@ -2003,6 +2119,8 @@ if (app.requestSingleInstanceLock()) {
     keepConnected.cancel();
     recovery.stop();
     updater.stop();
+    void control?.close();
+    control = null;
     const quitAfter = (work: Promise<unknown>) => {
       event.preventDefault();
       // `systemctl stop` signals Chromium's own processes too. While this waits it starts the GPU process again, from a

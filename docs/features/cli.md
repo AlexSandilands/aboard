@@ -1,6 +1,6 @@
 # The command line
 
-Board task: #597.
+Board tasks: #597, #614.
 
 `<id>` in a terminal manages the server: its boards, backups, updates, Sail and tasks. It works against a Cortex in the
 cloud or on the same computer with the same commands, on any of the owner's computers, with or without a runner. Agents
@@ -23,7 +23,7 @@ Each command is an entry in `packages/contracts/src/commands/`, made with `comma
 | --- | --- |
 | `name`, `group`, `summary`, `details`, `examples`, `keywords` | What it is called and what help says. `help <words>` searches all of them |
 | `input` | Its arguments, a zod shape. `positionals` are those given by their place, `flags` how the rest are typed where the name alone doesn't say |
-| `runs` | `cortex`, or `cli` for what is about this computer: signing in, profiles, `doctor`, `open`, `completion`, `app open` |
+| `runs` | `cortex`, or `cli` for what is about this computer: signing in, profiles, `doctor`, `open`, `completion`, and the [desktop app](#the-desktop-app)'s |
 | `right` | Who may run it at once ([Rights](#rights)) |
 | `changes` | Whether it changes something, so it is kept in [the record](#the-record) |
 | `board` | Whether it is about the server, one board, or the board its task is on |
@@ -158,6 +158,23 @@ An agent runs as the user, so one that means to can hide the variable or read th
 Agents are told of it in the server's instructions and the shipped skill: look with `<id> help <words>` when no tool does
 it, and never work around a command that waits.
 
+### The desktop app
+
+`app open` starts the app. The other `app` commands ask the one that runs, over a socket only its user can open
+([Commands from a terminal](desktop.md#commands-from-a-terminal),
+[ADR 0062](../decisions/0062-the-desktop-app-takes-commands-on-a-socket-of-the-user.md)). The command line itself asks Cortex nothing for them,
+so it needs no sign-in of its own, they leave no row in the record, and an agent can run them too.
+
+`app show` still needs **the app** to be signed in: the app reads the list of boards again and loads the board's page, both from Cortex and
+with its own session. Signed out, it refuses. The others work without a session, but the theme and the look need a board on screen.
+
+- **`askApp`** (`apps/cli/src/desktopApp.ts`) sends one line of JSON and checks the answer with `APP_RESULTS`. What it can't read
+  is a version that differs, and it says so.
+- **An app that doesn't run** ends the command with 1 and `NOT_RUNNING`. For `app status` it is an answer: `{"running": false}`, with 0.
+- **`brandEnv("APP_HOME")`** names the folder of another app than the installed one: `<sandbox home>/app` for a sandbox's.
+- **The lists of themes and settings** come from the app's page. The command line knows none, so a flag of `app look` is a
+  field of its entry, and everything about what it takes is the page's to say.
+
 ### What it prints
 
 What was asked for goes to the standard output, everything said about it to the standard error. With `--json` the output is the
@@ -238,5 +255,6 @@ Those of the list, the key and the yes are in
 | `apps/cli/src/target.ts`, `client.ts`, `follow.ts` | Where a command goes, sending it, and waiting for its end |
 | `apps/cli/src/profiles.ts`, `keychain.ts`, `signIn.ts` | The servers it is signed in to, the keys, and signing in |
 | `apps/cli/src/onThisComputer.ts` | The commands with `runs: "cli"` |
+| `apps/cli/src/desktopApp.ts` | Starting the desktop app, asking it, and the text of its answers |
 | `apps/web/src/components/commands/`, `state/commandAsks.ts` | The rows and the window that ask for the yes |
 | `packages/contracts/src/fleet/cliInstall.ts`, `apps/server/src/osService/commandLine.ts` | `install-cli.sh`; the service's link |

@@ -1,9 +1,8 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { AGENT_HARNESSES, BRAND, T3_THREAD_ENV_VAR, type CommandName, type CommandArgs } from "@repo/contracts";
 import { CliError, EXIT, usageError, type Cli, type ExitCode } from "./cli.ts";
 import { createClient, healthOf, unreachable, whyOf } from "./client.ts";
 import { completionScript } from "./completion.ts";
+import { appHere, appStatus, askApp, checkThemeArgs, lookText, themeText, updateAnswer } from "./desktopApp.ts";
 import { follow } from "./follow.ts";
 import type { Globals } from "./args.ts";
 import { described, help } from "./help.ts";
@@ -30,7 +29,15 @@ import { askerOf, findTarget, type Asked } from "./target.ts";
 /** Those with `runs: "cli"` in the list, which run.test.ts checks. */
 type OwnName = Extract<
   CommandName,
-  "login" | "logout" | `profile ${string}` | "doctor" | "open" | "requests wait" | "help" | "completion" | "app open"
+  | "login"
+  | "logout"
+  | `profile ${string}`
+  | "doctor"
+  | "open"
+  | "requests wait"
+  | "help"
+  | "completion"
+  | `app ${string}`
 >;
 
 interface On {
@@ -83,28 +90,6 @@ interface Check {
   says: string;
   /** What to do about it. */
   fix?: string;
-}
-
-/** Where the desktop app is on this computer, and how it is started. */
-function appHere({ platform, env, home }: Cli): { command: string; args: string[] } | null {
-  if (platform === "darwin") {
-    const app = [`/Applications/${BRAND.name}.app`, join(home, "Applications", `${BRAND.name}.app`)].find(existsSync);
-    return app ? { command: "open", args: ["-a", app] } : null;
-  }
-  const places =
-    platform === "win32"
-      ? [env.LOCALAPPDATA, env.ProgramFiles].flatMap((dir) =>
-          dir
-            ? [BRAND.id, BRAND.name].flatMap((name) => [
-                join(dir, "Programs", name, `${BRAND.name}.exe`),
-                join(dir, name, `${BRAND.name}.exe`),
-              ])
-            : [],
-        )
-      : // The Arch package's folder, then the .deb's and the .rpm's.
-        [`/opt/${BRAND.id}/${BRAND.id}`, `/opt/${BRAND.name}/${BRAND.id}`];
-  const command = places.find(existsSync);
-  return command ? { command, args: [] } : null;
 }
 
 export const OWN: Own = {
@@ -343,6 +328,48 @@ export const OWN: Own = {
       throw new CliError(`${BRAND.name}'s desktop app wasn't found on this computer`, { code: "NOT_FOUND" });
     }
     return show({ started: app.command }, `Opened ${BRAND.name}.`);
+  },
+
+  async "app status"(_args, { cli, show }) {
+    const { data, text } = await appStatus(cli);
+    return show(data, text);
+  },
+
+  async "app show"(args, { cli, show }) {
+    const shown = await askApp(cli, "app show", args);
+    return show(shown, `The app shows ${shown.board.name}.`);
+  },
+
+  async "app theme"(args, { cli, show }) {
+    checkThemeArgs(args);
+    const theme = await askApp(cli, "app theme", args);
+    return show(theme, themeText(theme, args));
+  },
+
+  async "app look"(args, { cli, show }) {
+    const look = await askApp(cli, "app look", args);
+    return show(look, lookText(look, args));
+  },
+
+  async "app tray"(args, { cli, show }) {
+    const tray = await askApp(cli, "app tray", args);
+    const others = tray.icons.filter((icon) => icon !== tray.icon).join(" or ");
+    return show(tray, `The tray icon is ${tray.icon}.${args.icon ? "" : ` It can be ${others}.`}`);
+  },
+
+  async "app release-notes"(args, { cli, show }) {
+    const { on } = await askApp(cli, "app release-notes", args);
+    return show({ on }, `The app ${on ? "shows" : "doesn't show"} release notes after an update.`);
+  },
+
+  async "app insiders"(args, { cli, show }) {
+    const { on } = await askApp(cli, "app insiders", args);
+    return show({ on }, `The app ${on ? "takes pre-releases too" : "takes normal releases only"}.`);
+  },
+
+  async "app update"(args, { cli, show }) {
+    const answer = await askApp(cli, "app update", args);
+    return show(answer, updateAnswer(answer, args.auto));
   },
 };
 

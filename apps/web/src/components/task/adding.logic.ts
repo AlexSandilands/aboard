@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { holdDraftsOf } from "~/lib/drafts";
 
 export interface AddedRow {
   key: number;
@@ -13,6 +14,8 @@ interface AddingState {
 
 /** Outside the list they go in: that is gone while its section or phase is folded, and a refused row has to outlive it. */
 export const useAddingStore = create<AddingState>()(() => ({ rows: {} }));
+// One that waits its turn or was refused is nowhere else.
+holdDraftsOf(useAddingStore, ({ rows }) => Object.keys(rows).length > 0);
 
 /** The end of each list's queue. */
 const queues = new Map<string, Promise<void>>();

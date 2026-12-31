@@ -493,6 +493,52 @@ something changes and every 3 seconds otherwise.
 `<PREFIX>_KEEP_CONNECTED_DEMO=1 pnpm sandbox --desktop`. Instead of `1`, a comma-separated list says what goes otherwise: `busy`
 (the two tasks never finish), `bringing` (nor does Cortex bringing boards in), `fails`, `stopped` (fails, and no server starts again), `refused`, `until-logout`, `elsewhere` (Cortex isn't here) and `asks` (shows the dialog).
 
+### Commands from a terminal
+
+The `app` commands of [the command line](cli.md#the-desktop-app) control the app that runs on the same computer. They come in
+over a Unix socket, `app.sock` in `~/.<id>-app`, or a named pipe on Windows, whose name is in `~/.<id>-app/pipe`. Why it is safe and
+what it may never take is in [ADR 0062](../decisions/0062-the-desktop-app-takes-commands-on-a-socket-of-the-user.md).
+
+| Shell | Folder |
+| --- | --- |
+| The installed app | `~/.<id>-app` |
+| `pnpm desktop` | `~/.<id>-app-dev` |
+| A sandbox's | `<sandbox home>/app` |
+
+- **The way in** (`controlSocket.ts`): the app makes the folder with mode 0700, or closes one that is open to others. A folder that is a link or
+  another user's, or a socket on which another app answers, means no commands: a line in the log says why, and the app runs on. A socket nothing
+  answers on was left by a crash and is replaced. A caller has 5 seconds to send its one line, and 16 can be connected at once.
+- **What is asked** is checked with `AppRequest` (contracts) before anything else sees it.
+- **What is done** (`appCommands.ts`) is what the tray and Settings do, through the same functions.
+- **`app show`** reads the boards again first, with the app's own session, so it needs the app to be signed in. It doesn't load a board that is on
+  screen already, which would close what is open there. For another board it asks the page whether something there isn't saved, and refuses if so,
+  or if the page doesn't answer (a server from before that question never does). Then it loads the board at once and waits up to 20 seconds
+  for that load (`pageLoad.ts`): one that fails, is replaced by another or takes longer is a refusal that says so. One whose page hasn't come
+  by then is called off, and the window stays on the page it had.
+- **While the next board loads** the page that said it can go takes no input (`blockInput.ts`), so nothing is typed that would go with it. The app
+  tells it to `stay` when the board doesn't come, and it goes on by itself after 30 seconds without a word (`leaving.logic.ts`).
+- **On screen** is only a board whose page has loaded (`onPage` in `main.ts`), not the one that was last asked for (`shown`, which Retry
+  opens). A second `app show` of a board that is still loading waits for the same load, and one of another board is refused until it is there.
+- **While the server is being chosen** (the first run, its address form, a choice under way) `app show` is refused, as it would take that page and
+  what is typed there away.
+- **What isn't saved** is known by `apps/web/src/lib/drafts.ts`. Every dialog counts while it is open, as do the theme editor and the editors in
+  Settings. Any other field that keeps text until it is saved says so with `useHoldsDraft`, which a new one has to do too. What outlives
+  the field it was typed in, such as a new step that waits to be sent or was refused, is held by its store (`holdDraftsOf`). A save on its way counts too: a mutation
+  by itself, any other one with `holdDraftUntil`.
+- **`app update`** checks and waits up to 25 seconds for the answer. Once an update is ready it shows the window and asks in a native
+  dialog, one at a time, and answers the command without waiting for it. Only a yes there installs, and only the version it named.
+- **The theme and the look** are in the page's `localStorage`, so the app asks its page over the bridge (`pageAsk.ts`, `onAppearanceAsk`), which
+  has 5 seconds. An ask for a page that is still loading
+  waits in the preload (`appearanceAsks.logic.ts`), one that went to the page before it is sent again, and either is dropped once that time is over, so nothing changes after the command
+  said that nothing did. The page (`appearanceAsk.ts`) checks a change as Settings does, saves it with the same functions, and
+  answers how things are now. Which side is on screen is the app's to say (`nativeTheme`): the page still sees the side it had forced for a
+  moment after it goes back to the system's. One part of a change that is refused leaves all of it undone.
+- **With a page of the app's own on screen** (the first run, signing in, a server that can't be reached) there is no look to change, and the
+  command says so.
+
+To try them on a sandbox's app, set `brandEnv("APP_HOME")` to `<sandbox home>/app`:
+`<PREFIX>_APP_HOME=/tmp/<id>-sandbox-<checkout>/app pnpm --filter @repo/cli start app status`.
+
 ### Updates
 
 The packaged app updates itself from the project's GitHub releases (`apps/desktop/src/updater.ts`). It checks, downloads
@@ -687,6 +733,9 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 - **Insiders is a switch in the one app, not a second app.** An rc is tested on the board it's for, with the user's
   real data; the cost is that a pre-release's migrations can't be undone, which the switch says.
 
+- **A socket for commands, not a port.** Web pages and other users of the computer can reach a port on loopback; neither can open the
+  user's own socket ([ADR 0062](../decisions/0062-the-desktop-app-takes-commands-on-a-socket-of-the-user.md)).
+
 ## Code map
 
 | File                                                                          | What it does                                                                                                                                                                   |
@@ -714,6 +763,11 @@ home; `--desktop` waits a few seconds and reports the log if the shell exits at 
 | `apps/desktop/src/service.ts`                                                 | Whether the machine's background service runs this computer's Cortex or runner, and starting it                                                                                |
 | `apps/desktop/src/shell.logic.ts`                                             | Pure helpers (tested): health check, navigation, log tail, update mode and state                                                                                               |
 | `apps/desktop/src/windowRecovery.ts`, `windowRecovery.logic.ts`, `windowLog.ts` | Reloading or asking when the window's page crashes or hangs, and `window.log` |
+| `apps/desktop/src/controlSocket.ts`, `appCommands.ts`, `pageAsk.ts`, `pageLoad.ts` | Commands from a terminal: the socket or pipe, what each does, and asking the page about its look and its unsaved work |
+| `packages/contracts/src/appControl.ts` | What the app takes and answers, and where |
+| `apps/web/src/components/desktop/appearanceAsk.ts`, `appearanceAsk.logic.ts` | The page's half: checking and saving the theme and the look (tested) |
+| `apps/web/src/components/desktop/leaving.logic.ts`, `blockInput.ts` | A page that takes no input while the next board loads (tested) |
+| `apps/web/src/lib/drafts.ts` | Whether the page holds something unsaved (tested) |
 | `apps/desktop/src/startLog.logic.ts` | The line each start adds to `start.log` (tested) |
 | `apps/desktop/src/contextMenu.logic.ts`, `spellCheckLanguages.logic.ts` | The right-click menu's items, and the dictionaries spelling is checked with (tested) |
 | `apps/desktop/src/titleBar.ts`                                                | Title bar overlay options and sync                                                                                                                                             |

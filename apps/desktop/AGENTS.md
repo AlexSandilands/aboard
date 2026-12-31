@@ -14,6 +14,9 @@ The Electron shell. How it works: [docs/features/desktop.md](../../docs/features
   preload's `window.desktopBridge` (`DesktopBridge` in contracts).
 - The preload is sandboxed and bundled to CJS. Anything it exposes must be typed in
   `packages/contracts/src/desktop.ts`, and the main process checks the sender before acting on IPC.
+- Other programs reach the app only through the command line's socket (`controlSocket.ts`,
+  [ADR 0062](../../docs/decisions/0062-the-desktop-app-takes-commands-on-a-socket-of-the-user.md)). Anything that reads the board, signs in or
+  starts a server doesn't belong in `appCommands.ts`, and an update is only ever asked for.
 - Packaging config is code (`scripts/package.ts`) so names derive from `BRAND`. `pnpm desktop:package`
   (from the root) builds the current OS's packages in `apps/desktop/release/`: the Windows installer, or the
   Linux AppImage, .deb, .rpm and tarball. Releases build them in CI ([releases](../../docs/features/releases.md)).

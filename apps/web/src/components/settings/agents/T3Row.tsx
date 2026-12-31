@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { cn } from "~/lib/utils";
+import { useHoldsDraft } from "~/lib/drafts";
 import { machineAnchor, useConnectMachineT3 } from "~/state/fleet";
 import { PairingHelp } from "../cortex/ConnectT3Dialog";
 import { asSentence } from "../fleet/fleet.logic";
@@ -45,6 +46,7 @@ export function T3Row({
   const { machine } = s;
   const [asking, setAsking] = useState(false);
   const [link, setLink] = useState("");
+  useHoldsDraft(link.trim() !== "");
   const [warning, setWarning] = useState<string | null>(null);
   const submit = () => {
     const value = link.trim();

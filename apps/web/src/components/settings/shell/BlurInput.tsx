@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { failedBlurInputDraft, syncBlurInputDraft } from "./blurInput.logic";
 import { Input } from "~/components/ui/input";
+import { useHoldsDraft } from "~/lib/drafts";
 
 /**
  * A text setting saved on blur or Enter, like a CLI path. When `onSave` returns false, or a promise that fails, it shows
@@ -21,6 +22,7 @@ export function BlurInput({
     setSeenValue(value);
     setDraft(syncBlurInputDraft(draft, seenValue, value));
   }
+  useHoldsDraft(draft !== value);
   // For a save that fails later: the value may have changed since.
   const latest = useRef(value);
   useEffect(() => {

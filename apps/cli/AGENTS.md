@@ -7,7 +7,9 @@ server, sends the command and prints what comes back. It decides nothing: who ma
 - **A command is an entry in the shared list**, `packages/contracts/src/commands/`, and an action on the server,
   `apps/server/src/commands/actions/`. Arguments, flags, help and completion here are all made from the entry, so a new
   command that Cortex runs needs nothing in this package.
-- Only a command about this computer (`runs: "cli"`) has code here, in `onThisComputer.ts`.
+- Only a command about this computer (`runs: "cli"`) has code here, in `onThisComputer.ts`. Those for the desktop app
+  are asked of the app itself (`desktopApp.ts`, [ADR 0062](../../docs/decisions/0062-the-desktop-app-takes-commands-on-a-socket-of-the-user.md));
+  what it does with them is in `apps/desktop/src/appCommands.ts`.
 - What is asked for goes to the standard output, everything said about it to the standard error. `EXIT` in `cli.ts` never
   changes a number's meaning: scripts and agents go by them.
 - Everything it touches of the computer comes in through `Cli` (`cli.ts`; `main.ts` has the real ones), so tests read,
@@ -16,4 +18,5 @@ server, sends the command and prints what comes back. It decides nothing: who ma
   read at every start, which takes about 0.1 s.
 - It is bundled with the server, by `pnpm --filter @repo/server bundle` (`dist/cli.mjs`).
 - Try it on a sandbox, never on the user's Cortex or profiles: set `brandEnv("CLI_HOME")` to a temp folder and
-  `brandEnv("SERVER")` to the sandbox's address.
+  `brandEnv("SERVER")` to the sandbox's address. For the `app` commands set `brandEnv("APP_HOME")` to `<sandbox home>/app`, or they
+  change the look of the app the user has open.

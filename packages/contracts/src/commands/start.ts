@@ -141,11 +141,4 @@ export const START_COMMANDS = [
     positionals: ["shell"],
     runs: "cli",
   }),
-  command({
-    name: "app open",
-    group: "app",
-    summary: "Open the desktop app on this computer",
-    keywords: ["start", "desktop", "window"],
-    runs: "cli",
-  }),
 ] as const;

@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import { AttachmentThumbs } from "~/components/attachments/AttachmentThumbs";
 import { MarkdownInput, useMarkdownInput } from "~/components/editor/MarkdownInput";
 import { isReadOnly } from "~/state/connection";
+import { useHoldsDraft } from "~/lib/drafts";
 
 const SAVE_HINT =
   typeof navigator !== "undefined" && /mac/i.test(navigator.platform)
@@ -57,6 +58,7 @@ export function MarkdownEditor({
       if (blurredWhileUploading.current) save();
     },
   });
+  useHoldsDraft(draft !== value || markdown.uploading);
   return (
     <div className="flex flex-col gap-1">
       <MarkdownInput

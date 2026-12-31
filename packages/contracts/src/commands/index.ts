@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { APP_COMMANDS } from "./app.ts";
 import { BACKUP_COMMANDS } from "./backup.ts";
 import { BOARD_COMMANDS } from "./boards.ts";
 import { COMMAND_GROUPS, type Command } from "./define.ts";
@@ -16,7 +17,14 @@ export { backupTaskNumber } from "./backup.ts";
 export { LOG_LINES_KEPT } from "./server.ts";
 export { stepField } from "./tasks.ts";
 
-const LIST = [...START_COMMANDS, ...TASK_COMMANDS, ...BOARD_COMMANDS, ...BACKUP_COMMANDS, ...SERVER_COMMANDS] as const;
+const LIST = [
+  ...START_COMMANDS,
+  ...TASK_COMMANDS,
+  ...BOARD_COMMANDS,
+  ...BACKUP_COMMANDS,
+  ...SERVER_COMMANDS,
+  ...APP_COMMANDS,
+] as const;
 
 type Listed = (typeof LIST)[number];
 export type CommandName = Listed["name"];
