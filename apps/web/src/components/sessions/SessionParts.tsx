@@ -1,6 +1,5 @@
 import type { AgentHarness, TaskHold } from "@repo/contracts";
 import { CopyIcon, SquareTerminalIcon } from "lucide-react";
-import type { ReactNode } from "react";
 import { Antigravity, ClaudeAI, CopilotCli, OpenAI, T3Code } from "~/components/handoff/providerIcons";
 import { MenuItem } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
@@ -40,27 +39,6 @@ export function StatusMark({ look }: { look: Pick<StatusLook, "dotClass"> }) {
     <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", look.dotClass)} />
   );
 }
-
-/** A badge's icon with its status: an arc circles the icon while an agent is at work, else the status dot is beside it. */
-export function IconWithStatus({ look, children }: { look: Pick<StatusLook, "dotClass"> | null; children: ReactNode }) {
-  if (look?.dotClass === null) {
-    return (
-      <span className="working-ring">
-        {children}
-        <span aria-hidden className="working-ring-arc" />
-      </span>
-    );
-  }
-  return (
-    <>
-      {children}
-      {look ? <StatusMark look={look} /> : null}
-    </>
-  );
-}
-
-/** An agent at work, where there is no session icon to circle. Its words are in the label of what it is on. */
-export const WorkingMark = () => <span aria-hidden title="Agent working" className="working-comet" />;
 
 const NONE: HandoffCli[] = [];
 

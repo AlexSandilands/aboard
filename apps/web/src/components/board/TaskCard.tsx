@@ -37,7 +37,7 @@ import { pickOnClick } from "./pickPress";
 import { PICKED_CARD, PICKED_OPEN_CARD, PickMark } from "./PickBox";
 import { CardActivity, CardPrActions, CardPrs, chipClassName, linkHandlers, PrStatusChip } from "./CardLinks";
 import { activityLinks, prsWithAction } from "./cardLinks.logic";
-import { WorkingMark } from "~/components/sessions/SessionParts";
+import { WorkingMark } from "~/components/sessions/WorkingTile";
 import { useStatusLook } from "~/components/sessions/useStatusLook";
 import { canStartT3Thread, showHandoffActions } from "~/components/handoff/handoff.logic";
 import { DescriptionExcerpt } from "~/components/filter/DescriptionExcerpt";
@@ -47,8 +47,8 @@ import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { ReviewBadge } from "~/components/review/ReviewBadge";
 import { useFollowupCodeBranch, usePrefetchTaskDetail, useTaskHasRun } from "~/state/queries";
 import type { DragData } from "./dnd.logic";
-import { keptParts, needsCompactWorkingMark, needsWorkingMark } from "./agentWorking.logic";
-import { useAgentWorking } from "./useAgentWorking";
+import { keptParts, workingMark } from "./agentWorking.logic";
+import { useAgentWorking, useAtWork } from "./useAgentWorking";
 import { hasProgressLine, TaskProgressLine } from "./TaskProgress";
 
 export const cardSurfaceClassName = "relative w-full select-none rounded-xl border border-border/60 text-left";
@@ -106,13 +106,14 @@ function TaskCardLines({ task, archivable = false, showProject = false }: Omit<T
   const archived = task.movedTo ? `Moved to ${task.movedTo.machine} #${task.movedTo.number}` : "Archived";
   const button = archivable && !task.archivedAt;
   const badgeLook = useStatusLook(isOff(layout, "thread") ? null : activity);
-  const workingMark = needsWorkingMark(useAgentWorking([task]), badgeLook);
+  const atWork = useAtWork(task);
+  const mark = workingMark(atWork, badgeLook, isOff(layout, "sail"));
 
   const parts: CardPartNodes = {
     number: (
       <span className="flex items-center gap-1.5">
         <MachineNumber task={task} placement={placement} />
-        {workingMark ? <WorkingMark /> : null}
+        {mark ? <WorkingMark by={mark} /> : null}
       </span>
     ),
     ticket: ticketKey && (
@@ -129,7 +130,7 @@ function TaskCardLines({ task, archivable = false, showProject = false }: Omit<T
     resolution: resolutionLabel(task) && <ResolutionChip task={task} />,
     branch: onBranch && <OnBranchChip task={task} />,
     review: task.review && !task.resolution && <ReviewBadge summary={task.review} />,
-    sail: sail && <SailBadge task={task} />,
+    sail: sail && <SailBadge task={task} working={atWork.sail} />,
     archived: task.archivedAt && (
       <Badge variant="secondary" size="sm" className="min-w-0 shrink" title={archived}>
         <span className="truncate">{archived}</span>
@@ -176,7 +177,7 @@ function TaskCardLines({ task, archivable = false, showProject = false }: Omit<T
       layout={layout}
       title={task.title}
       parts={parts}
-      kept={keptParts(badgeLook)}
+      kept={keptParts(atWork, badgeLook)}
       note={<DescriptionExcerpt taskId={task.id} className="line-clamp-2 [overflow-wrap:anywhere]" />}
     />
   );
@@ -188,11 +189,12 @@ function CompactCardLine({ task, showProject = false }: Omit<TaskCardContentProp
   const attention = topAttention(task.attention);
   const blocked = blockedLabel(task);
   const pr = task.links.find((link) => link.kind === "pr");
-  const workingMark = needsCompactWorkingMark(useAgentWorking([task]), useTaskHasRun(task.id));
+  // It has no session badge, but Sail's always fits.
+  const atWork = useAtWork(task);
   return (
     <div className="flex h-7 min-w-0 items-center gap-1.5 px-2 text-xs">
       <MachineNumber task={task} placement={placement} />
-      {workingMark ? <WorkingMark /> : null}
+      {atWork.link ? <WorkingMark by={atWork.link} /> : null}
       {project ? (
         <span title={project.title} className="flex shrink-0 items-center">
           <ProjectFavicon title={project.title} icon={project.icon} className="size-3.5" />
@@ -200,7 +202,7 @@ function CompactCardLine({ task, showProject = false }: Omit<TaskCardContentProp
         </span>
       ) : null}
       <span className="min-w-0 flex-1 truncate font-medium text-foreground/90">{task.title}</span>
-      <SailBadge task={task} />
+      <SailBadge task={task} working={atWork.sail} />
       {pr ? <PrStatusChip link={pr} /> : null}
       <ScreenshotsMark task={task} />
       {blocked ? <BlockedMark label={blocked} /> : null}

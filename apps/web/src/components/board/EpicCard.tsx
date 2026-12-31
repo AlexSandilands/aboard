@@ -2,7 +2,7 @@ import { taskLabel, describeEpicRollup, type TaskSummary } from "@repo/contracts
 import { ChevronRightIcon, GroupIcon } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { EpicBranchBadge } from "~/components/task/EpicDelivery";
-import { WorkingMark } from "~/components/sessions/SessionParts";
+import { WorkingMark } from "~/components/sessions/WorkingTile";
 import { resolutionLabel } from "~/components/task/resolution.logic";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -57,7 +57,7 @@ export const EpicCard = memo(function EpicCard({
   }
 
   const header = useRef<HTMLDivElement>(null);
-  const working = useEpicWorking(header, epic, open ? [] : tasks);
+  const { working, mark } = useEpicWorking(header, epic, open ? [] : tasks);
 
   return (
     <section
@@ -139,7 +139,7 @@ export const EpicCard = memo(function EpicCard({
             ) : null}
             <EpicBranchBadge epic={epic} compact />
             <EpicActions epic={epic} />
-            {working ? <WorkingMark /> : null}
+            {mark ? <WorkingMark by="agent" /> : null}
           </div>
         </div>
       </CardContextMenu>

@@ -22,18 +22,19 @@ import type { KeyboardEvent, ReactNode, SyntheticEvent } from "react";
 import { FixInMenuItems, usePrSlot } from "~/components/handoff/FixPrMenu";
 import { fixChipLabel } from "~/components/handoff/fixPr.logic";
 import { mergeButtonLabel, mergeChipLabel } from "~/components/merge/merge.logic";
-import { HarnessIcon, IconWithStatus, SessionMenuItems, StatusMark, T3Icon } from "~/components/sessions/SessionParts";
+import { HarnessIcon, SessionMenuItems, StatusMark, T3Icon } from "~/components/sessions/SessionParts";
+import { IconWithStatus, WorkingTile } from "~/components/sessions/WorkingTile";
 import { sessionTitle, type SessionLink } from "~/components/sessions/sessions.logic";
 import type { StatusLook } from "~/components/sessions/statusLook.logic";
 import { useSessionActions } from "~/components/sessions/useSessionActions";
 import { useSessionLook, useStatusLook } from "~/components/sessions/useStatusLook";
 import { mergeBlockedLine, prReviewLine } from "~/components/task/links.logic";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
-import { Spinner } from "~/components/ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { linkProps, t3LinkTargets } from "~/lib/t3Links";
 import { cn } from "~/lib/utils";
 import { useChecksWait } from "~/hooks/useChecksWait";
+import { useTaskActiveRuns } from "~/state/queries";
 import { useAppearance, useDialogs } from "~/state/ui";
 import { useBoardContext } from "./BoardContext";
 import { cardPrAction, type ActivityLink, type PrLink } from "./cardLinks.logic";
@@ -212,6 +213,8 @@ function FixChip({
 }) {
   const openMergePr = useDialogs((s) => s.openMergePr);
   const sail = slot.primary?.kind === "sail" ? slot.primary.state : null;
+  const runs = useTaskActiveRuns(task.id);
+  const queued = runs.length > 0 && runs.every((run) => run.status === "queued");
   const label = fixChipLabel(sail, number);
   return (
     <Menu>
@@ -231,7 +234,9 @@ function FixChip({
           }
         >
           {sail === "fixing" ? (
-            <Spinner size="xs" aria-hidden role="presentation" />
+            <WorkingTile by="sail" still={queued}>
+              <WrenchIcon aria-hidden />
+            </WorkingTile>
           ) : sail === "gave_up" ? (
             <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
           ) : (

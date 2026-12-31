@@ -70,7 +70,7 @@ epics and the [list view](list-view.md) don't use it.
   narrower first, then chips go whole, the last before the filling space first and those at the right edge last. When
   that isn't enough, the project, the machine and the progress go whole too. Locked parts stay, but the importing and
   moved texts shorten to their mark, and a pull request may lose its number and keep its Merge or Fix (whose label then
-  says which PR it is of, when there are several). A session badge that spins stays too (`keptParts`). A new part that never leaves has to be narrow, or be a `text` with a
+  says which PR it is of, when there are several). The badge that says something works stays too (`keptParts`). A new part that never leaves has to be narrow, or be a `text` with a
   mark, so that all of them fit on the narrowest card. It is CSS alone (`lineBoxes`, and `.card-line`, `.card-run`,
   `.card-fold` and `.card-drop` in `index.css`), so no card is measured: a text starts at its narrowest and grows into the
   room there is, and what doesn't fit moves or wraps out of a cut-off box. A line with the pull requests is the exception
@@ -80,9 +80,11 @@ What can be taken off is still in the card's [right-click menu](#the-card-menu):
 
 #### A card an agent works on
 
-While an agent works on a task, an arc in `--primary` circles the session's icon on its badge (`IconWithStatus`, `.working-ring` in
-`index.css`), and the card's screen reader label says "agent working". The card itself doesn't change: an outline means only that it is
-selected or picked, so a card that needs the user has its warning icon and no outline either.
+What works on a task has one mark, wherever it shows: a small tinted tile with a ring that turns round the icon of what works
+(`WorkingTile`, `.working-tile` in `index.css`). It is `--primary` for an agent, round the session's icon on its badge (`IconWithStatus`),
+and Sail's blue for Sail, round the Sail icon with the word "Sail" ([its badge](#sail-on-the-board), `SailTile`). The card's screen reader
+label says "agent working". The card itself doesn't change: an outline means only that it is selected or picked, so a card that needs the
+user has its warning icon and no outline either.
 
 - **What counts** (`isAgentWorking` in `agentWorking.logic.ts`, `useAgentWorking`): a T3 thread that is `working`, or `waiting` for its own
   subagents; a CLI session that is `busy`; a Sail run that has started. All of the task's links count, not only the one the card shows.
@@ -92,12 +94,17 @@ selected or picked, so a card that needs the user has its warning icon and no ou
   Each asking thread takes one session at most, one T3 Code runs (`inApp`) on the same machine with the same CLI
   (`hasSessionBeside`); any session left over counts.
 - A task's `hold` names a machine by the board's id, a link (`ref.machine`) by the machine's own `instanceId`. The two differ.
-- **Where there is no icon to circle** a small comet spins (`WorkingMark`): beside the number of a one-line card in the pinned priority lane without Sail's badge (`needsCompactWorkingMark`), and of a
-  full card whose badge doesn't say it, since the user took the badge off, it is of another session, which waits for them, or there is only a Sail run
-  (`needsWorkingMark`); and at the end of an epic's header, for the epic's own sessions and, while it is folded, for
-  its tasks too (`useEpicWorking`). Sail's own [badge](#sail-on-the-board) spins too, but a full line leaves it off, which it never does to a session badge that spins. The [list view](list-view.md) says **Working** by the same test. The panel has only the [status marks](agent-sessions.md#on-the-card-and-in-the-panel).
-- The ring is no taller than the badge, as a card's line clips what is outside. Both marks only turn a layer that is painted once, and
-  pause off screen; under reduced motion they stay, still ([style](../reference/style.md)).
+- **A Sail run that isn't going** has a still, dashed tile: **Queued** until it starts, and "Sail" when the card's machine is offline.
+- **Beside the number** the tile shows only when no badge says it (`workingMark`): the session that works (`workingLink`), when the user took
+  the session badge off or it is of another session, which waits for them; or Sail, when they took Sail's badge off. A one-line card in the
+  pinned priority lane has no session badge, so the session is always marked there, and Sail's badge is at the right.
+- **On an epic's header** the epic's own sessions spin on their badges, or on the **+N** they are hidden behind. The header ends in a tile with a
+  robot (`needsEpicMark`, `useEpicWorking`) when an agent works on a task folded away in it, or on the epic in no session it lists.
+- **Fix in** has the tile round its wrench, in Sail's blue, while Sail fixes the pull request; still, too, until the run starts.
+- The [list view](list-view.md) says **Working** by the same test. The panel has only the [status marks](agent-sessions.md#on-the-card-and-in-the-panel).
+- A full line never leaves off the one badge that says something works: the session badge that spins, else Sail's (`keptParts`).
+- The tile is no taller than a badge, as a card's line clips what is outside. It only turns a layer that is painted once, and pauses off
+  screen; under reduced motion it stays, still ([style](../reference/style.md)).
 
 `pnpm sandbox --seed working` has a card in each state, and `/__gallery` shows them with a Sail run.
 
@@ -669,7 +676,7 @@ kept live by `sail.changed`) and aren't shown while the catalogue has no automat
   tasks, whether the epic or its project says so. It isn't shown for an archived epic.
 - **The header's pause button** (`PauseSailButton`): Pause Sail, which turns into a labelled "Sail paused ·
   Resume" while set.
-- **A card badge** (`SailBadge`) with a spinner while a run is working on the task; its tooltip says what the run does.
+- **A card badge** (`SailBadge`) while a run is on the task, [a tile](#a-card-an-agent-works-on) that turns once it has started; its tooltip says what the run does.
 - **The card's Sail icon** (`CardAutomation`), [below](#the-cards-sail-icon): what Sail may do with the task, not what it is doing.
 
 #### The card's Sail icon

@@ -20,13 +20,14 @@ import { automationTone, type CardAutomationState } from "~/components/board/car
 import { type CardLayout, type CardPart, isOff } from "~/components/board/cardLayout.logic";
 import { CardLines, type CardPartNodes } from "~/components/board/CardLines";
 import { CHECKS, chipClassName, PrGroup } from "~/components/board/CardLinks";
-import { keptParts, needsWorkingMark } from "~/components/board/agentWorking.logic";
+import { type AtWork, keptParts, workingMark } from "~/components/board/agentWorking.logic";
 import { cardSurfaceClassName } from "~/components/board/TaskCard";
 import { ProgressLine } from "~/components/board/TaskProgress";
 import { LabelChip } from "~/components/labels/LabelChip";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { machineTone } from "~/components/sessions/machineTone";
-import { HarnessIcon, IconWithStatus, T3Icon, WorkingMark } from "~/components/sessions/SessionParts";
+import { HarnessIcon, T3Icon } from "~/components/sessions/SessionParts";
+import { IconWithStatus, SailTile, WorkingMark } from "~/components/sessions/WorkingTile";
 import { dueStateClassName } from "~/components/task/dueDate.logic";
 import { Badge } from "~/components/ui/badge";
 import { Spinner } from "~/components/ui/spinner";
@@ -44,7 +45,7 @@ export interface ExampleTask {
   resolution?: string;
   branch?: string;
   review?: { label: string; variant: ComponentProps<typeof Badge>["variant"] };
-  sail?: boolean;
+  sail?: "working" | "queued";
   archived?: boolean;
   importing?: boolean;
   screenshots?: number;
@@ -134,13 +135,7 @@ const DRAW: Record<CardPart, (task: ExampleTask) => ReactNode> = {
         {review.label}
       </Badge>
     ),
-  sail: ({ sail }) =>
-    sail && (
-      <Badge variant="info" size="sm">
-        <Spinner size="xs" aria-hidden role="presentation" />
-        Sail
-      </Badge>
-    ),
+  sail: ({ sail }) => sail && <SailTile state={sail} />,
   archived: ({ archived }) =>
     archived && (
       <Badge variant="secondary" size="sm">
@@ -258,7 +253,7 @@ const EVERYTHING: ExampleTask = {
   resolution: "Duplicate of #97",
   branch: "on epic branch",
   review: { label: "Review 2/3", variant: "info" },
-  sail: true,
+  sail: "working",
   archived: true,
   importing: true,
   screenshots: 4,
@@ -330,7 +325,7 @@ export const EXAMPLE_BOARD: ReadonlyArray<{
         note: "A lot at once",
         task: {
           ...BUSY_TASK,
-          sail: true,
+          sail: "working",
           blocked: true,
           due: { label: "Today", state: "today" },
           pr: { number: 341, dot: CHECKS.failing.dot, action: "fix" },
@@ -391,6 +386,17 @@ export const EXAMPLE_BOARD: ReadonlyArray<{
   },
 ];
 
+const linkBase = { id: "example", taskId: "example", label: null, url: "", syncedAt: null, createdAt: "" };
+const EXAMPLE_LINKS: Record<NonNullable<ExampleTask["thread"]>["from"], NonNullable<AtWork["link"]>> = {
+  t3: { ...linkBase, kind: "t3_thread", ref: { environmentId: "", threadId: "" }, snapshot: null },
+  "claude-code": {
+    ...linkBase,
+    kind: "agent_session",
+    ref: { harness: "claude-code", sessionId: "", cwd: "" },
+    snapshot: null,
+  },
+};
+
 /** A made-up task as its card on the board, drawn from the layout by the same code. */
 export function ExampleCard({ task, layout }: { task: ExampleTask; layout: CardLayout }) {
   const showMerge = useAppearance((s) => s.mergeOnCards);
@@ -399,18 +405,23 @@ export function ExampleCard({ task, layout }: { task: ExampleTask; layout: CardL
     parts[part] = draw(task);
   const action = task.pr?.action === "merge" && !showMerge ? undefined : task.pr?.action;
   const badge = isOff(layout, "thread") || !task.thread ? null : { dotClass: task.thread.dot };
-  if (needsWorkingMark(task.sail === true || task.thread?.dot === null, badge)) {
+  const atWork: AtWork = {
+    link: task.thread?.dot === null ? EXAMPLE_LINKS[task.thread.from] : null,
+    sail: task.sail === "working",
+  };
+  const mark = workingMark(atWork, badge, isOff(layout, "sail"));
+  if (mark) {
     parts.number = (
       <span className="flex items-center gap-1.5">
         {parts.number}
-        <WorkingMark />
+        <WorkingMark by={mark} />
       </span>
     );
   }
   if (isOff(layout, "prs")) parts.prs = action && <PrAction action={action} />;
   return (
     <div className={cn(cardSurfaceClassName, "group/card bg-card-faint-40")}>
-      <CardLines layout={layout} title={task.title} parts={parts} kept={keptParts(badge)} />
+      <CardLines layout={layout} title={task.title} parts={parts} kept={keptParts(atWork, badge)} />
     </div>
   );
 }

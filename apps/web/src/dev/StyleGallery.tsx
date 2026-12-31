@@ -17,7 +17,8 @@ import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { DEFAULT_CARD_LAYOUT } from "~/components/board/cardLayout.logic";
 import { EPIC_FRAME_CLASS, EPIC_HEADER_CLASS } from "~/components/board/epicStyle.logic";
 import { ExampleCard, type ExampleTask } from "~/components/settings/card/exampleCard";
-import { HarnessIcon, T3Icon, WorkingMark } from "~/components/sessions/SessionParts";
+import { HarnessIcon, T3Icon } from "~/components/sessions/SessionParts";
+import { WorkingMark } from "~/components/sessions/WorkingTile";
 import { STATUS_LOOK } from "~/components/sessions/statusLook.logic";
 import { MachinePicker } from "~/components/machines/MachinePicker";
 import { AppRouteModal, AppRouteModalClose } from "~/components/layout/AppRouteModal";
@@ -137,7 +138,9 @@ const CARD_STATE: ExampleTask = {
 };
 const CARD_STATES: ReadonlyArray<{ note: string; task: ExampleTask }> = [
   { note: "A thread or session at work", task: { ...CARD_STATE, thread: { from: "t3", dot: null } } },
-  { note: "A Sail run, with no session", task: { ...CARD_STATE, sail: true } },
+  { note: "A Sail run, with no session", task: { ...CARD_STATE, sail: "working" } },
+  { note: "A Sail run, queued", task: { ...CARD_STATE, sail: "queued" } },
+  { note: "Both at work", task: { ...CARD_STATE, sail: "working", thread: { from: "t3", dot: null } } },
   {
     note: "At work, and something needs you",
     task: { ...CARD_STATE, attention: "warning", thread: { from: "claude-code", dot: null } },
@@ -489,7 +492,7 @@ export function StyleGallery() {
             </div>
           ))}
           <div className="flex w-full flex-col gap-1">
-            <span className="text-xs text-muted-foreground">An epic&apos;s header</span>
+            <span className="text-xs text-muted-foreground">A folded epic&apos;s header</span>
             <div className={EPIC_FRAME_CLASS}>
               <div
                 className={cn(
@@ -498,7 +501,7 @@ export function StyleGallery() {
                 )}
               >
                 One-page checkout
-                <WorkingMark />
+                <WorkingMark by="agent" />
               </div>
             </div>
           </div>
