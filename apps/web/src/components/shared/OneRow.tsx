@@ -22,16 +22,16 @@ const GRID = "grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2";
 /** For what isn't a row but starts in line with the rows' names. */
 export const IN_LINE = "ps-6";
 
-const TONE = {
+export const ROW_TONE = {
   muted: "text-muted-foreground",
   info: "text-info-foreground",
   success: "text-success",
   warning: "text-warning-foreground",
   error: "text-destructive-foreground",
 } as const;
-export type RowTone = keyof typeof TONE;
+export type RowTone = keyof typeof ROW_TONE;
 /** A flag's colour wherever the panel shows it: the folded section, the open one and Now. */
-export const FLAG_TONE = { warning: TONE.warning, error: TONE.error };
+export const FLAG_TONE = { warning: ROW_TONE.warning, error: ROW_TONE.error };
 
 /** A quiet value with a chevron, in place of a boxed select: the box shows on hover and focus. */
 export const QUIET_CONTROL =
@@ -90,7 +90,7 @@ export function OneRow({
         "col-start-2 mt-0.5 min-w-0 text-xs leading-4 wrap-anywhere",
         // Buttons are taller on a phone, and would touch this line.
         strong && end && "max-sm:mt-1.5",
-        TONE[detailTone],
+        ROW_TONE[detailTone],
       )}
     >
       {detail}
@@ -110,7 +110,7 @@ export function OneRow({
           className={cn(
             "flex h-5 items-center justify-center [&_svg]:size-4 [&_svg]:shrink-0",
             centered && "self-center",
-            TONE[tone],
+            ROW_TONE[tone],
           )}
         >
           {icon}

@@ -171,7 +171,7 @@ Each lane stacks its epic bands above the loose cards, oldest epic first (`build
   epic drops its own machine (`makeEpic`), and migration 082 cleared any an epic kept from before. A task follows its
   epic's choice through the summary's `epicRunOn` (`taskRunsOn`).
 - The status in the top bar is read-only (`Epic · Backlog`), and a row in Now says as what it was closed. Plan and
-  Local review are hidden; **Close as…** is offered, and **Reopen** once it is closed. The Done card shows the
+  Reviews are hidden (Reviews shows once Sail has reviewed the epic's own pull request); **Close as…** is offered, and **Reopen** once it is closed. The Done card shows the
   resolution after its roll-up.
 - A task's panel shows its epic as a chip under the title, and **More actions → Epic** moves it into another
   open epic in its project, out of its epic, or into a new one.

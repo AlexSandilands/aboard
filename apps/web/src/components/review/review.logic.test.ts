@@ -9,7 +9,6 @@ import {
   skillKey,
   skillOptions,
   sortFindings,
-  visibleFindings,
 } from "./review.logic";
 
 function finding(label: string, patch: Partial<ReviewFinding> = {}): ReviewFinding {
@@ -75,14 +74,13 @@ describe("review logic", () => {
     expect(findingLocation({ file: null, line: 3 })).toBeNull();
   });
 
-  it("shows earlier rounds' open findings only, sorted open gating first", () => {
+  it("sorts open findings first, the worst before the rest", () => {
     const r = review([
       finding("R1.1", { severity: "nit" }),
       finding("R1.2", { severity: "blocking", status: "fixed" }),
       finding("R1.3", { severity: "major" }),
     ]);
-    expect(visibleFindings(r, false).map((f) => f.label)).toEqual(["R1.1", "R1.3"]);
-    expect(sortFindings(visibleFindings(r, true)).map((f) => f.label)).toEqual(["R1.3", "R1.1", "R1.2"]);
+    expect(sortFindings(r.findings).map((f) => f.label)).toEqual(["R1.3", "R1.1", "R1.2"]);
     expect(hasOpenGating(r.findings)).toBe(true);
     expect(hasOpenGating([finding("x", { severity: "blocking", status: "wont_fix" })])).toBe(false);
   });
@@ -138,9 +136,9 @@ describe("review logic", () => {
     expect(options.find((o) => o.value === skillKey(saved))?.detail).toBe("The board's skills");
   });
 
-  it("offers Run review only while a machine holds the task, and no new round to a closed or manual one", () => {
+  it("offers Run local review only while a machine holds the task, and no new round to a closed or manual one", () => {
     const hold: TaskDetail["hold"] = { machineId: "m1", machineName: "engine", since: "" };
-    const base = { manual: false, resolution: null, hold: null, reviews: [] };
+    const base = { kind: "task" as const, manual: false, resolution: null, hold: null, reviews: [] };
     expect(reviewControls(base)).toEqual({ copyPrompt: true, runReview: false, runBusy: false, settings: true });
     expect(reviewControls({ ...base, hold })).toMatchObject({ runReview: true, runBusy: false });
     const waiting = { ...review([]), status: "pending" as const };
@@ -157,9 +155,15 @@ describe("review logic", () => {
     });
   });
 
+  it("offers an epic nothing: only its pull request is reviewed", () => {
+    const hold: TaskDetail["hold"] = { machineId: "m1", machineName: "engine", since: "" };
+    const epic = { kind: "epic" as const, manual: false, resolution: null, hold, reviews: [] };
+    expect(reviewControls(epic)).toMatchObject({ copyPrompt: false, runReview: false, settings: false });
+  });
+
   it("says how a first round opens", () => {
     expect(notReviewedText(true, false)).toContain("opens when the task moves to Review");
-    expect(notReviewedText(false, true)).toContain("run a review now");
+    expect(notReviewedText(false, true)).toContain("run a local review now");
     expect(notReviewedText(false, false)).toContain("once a machine has the task");
   });
 });

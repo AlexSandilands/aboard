@@ -864,7 +864,7 @@ Every page comes from a Cortex, so the web app has no role to tell apart:
   machine has the project's tasks.
 - **Use this computer** on the Cortex page, in the desktop app only, makes the computer the app runs on a machine of this
   board ([Desktop](desktop.md#use-this-computer)).
-- **Local review** shows only the rounds a task already has, with no way to start another.
+- **Reviews** shows only the local rounds a task already has, with no way to start another, beside Sail's of its pull requests.
 - **An epic's delivery** offers **Integration branch** once GitHub is connected, and says to connect it until then
   (`/api/integrations/status`, which any device may read).
 - **Run on** offers the project default, **No machine** (which holds even once the project has a default), Any machine

@@ -41,6 +41,7 @@ import { PullRequestRow, type PrLink } from "./PullRequestRow";
 import { NAV_ATTRIBUTE, PR_ATTENTION, type SectionId } from "./sections.logic";
 import { StepSegments, StepStatusGlyph } from "./StepVisuals";
 import type { PlanActions } from "./usePlanActions";
+import { useSectionRuns } from "./useSectionRuns";
 import { useTaskStates } from "./useTaskStates";
 
 /** Dismiss is on every flag, so it is the quiet button beside the one that does something. */
@@ -92,6 +93,7 @@ export function NowCard({
   const remove = useRemoveTaskLink(task.id);
   const states = useTaskStates(task);
   const layout = useSectionLayout();
+  const { reviewFlagged } = useSectionRuns(task);
   // Hidden in Customize sections, it has nothing to show.
   const reviewShown = shownBlocks(layout, []).some((block) => block.sections.includes("review"));
   if (
@@ -150,8 +152,8 @@ export function NowCard({
             name={flagText(flag).name}
             actions={
               <>
-                {flag.kind.startsWith("review_") && reviewShown ? (
-                  <Button size="xs" variant="outline" title="Open Local review" onClick={() => showSection("review")}>
+                {(flag.kind.startsWith("review_") || (flag.kind === "sail" && reviewFlagged)) && reviewShown ? (
+                  <Button size="xs" variant="outline" title="Open Reviews" onClick={() => showSection("review")}>
                     {flag.kind === "review_stuck" ? "Show findings" : "Show review"}
                   </Button>
                 ) : null}

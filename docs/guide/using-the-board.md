@@ -204,7 +204,7 @@ or clear the tier from the menu there.
 
 Each task has a **Sail may start it** switch in the panel's Sail section. Under it you choose when the task
 [checks with you](#check-with-me). Whether a
-local review opens when it moves to Review is the **Auto-review** switch in its Local review section.
+local review opens when it moves to Review is the **Auto-review** switch in its Reviews section.
 Sail only starts tasks you turn **Sail may start it** on for, so a task without it is never started. When Start planned tasks is switched on for a
 project, agents that plan a task ask you whether to flag it, and only set it after you answer. They can
 flag tasks but never change Sail's own settings.
@@ -511,7 +511,7 @@ Open a task and its page starts with **Now**: a question from an agent, anything
 pull requests and the last handover. The description and the plan follow. Everything else is one line per section, in
 three groups, and says how it stands; click one to open it:
 
-- **Work**: Local review, Screenshots, Sessions, Links, Relations.
+- **Work**: Reviews, Screenshots, Sessions, Links, Relations.
 - **Settings**: Properties (suggested model, due date, priority, target branch) and Sail.
 - **History**: Usage and the Logbook.
 

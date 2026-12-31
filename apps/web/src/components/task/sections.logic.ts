@@ -45,7 +45,7 @@ export const SECTION_TITLES: Record<SectionId, string> = {
   usage: "Usage",
   links: "Links",
   relations: "Relations",
-  review: "Local review",
+  review: "Reviews",
   sail: "Sail",
   plan: "Plan",
   properties: "Properties",
@@ -97,17 +97,29 @@ const isOtherLink = (link: TaskDetail["links"][number]) => !isSessionLink(link) 
 
 const hasText = (value: string | null) => !!value?.trim();
 
+/** What the task's Sail runs add to its sections: those that are reviews are in Reviews, the others in Sail. */
+export interface SectionRuns {
+  /** It has runs that the Sail section lists. */
+  others: boolean;
+  /** It has runs that reviewed its pull requests. */
+  reviews: boolean;
+  /** The run behind its Sail flag is one of those reviews. */
+  reviewFlagged: boolean;
+}
+
+export const NO_RUNS: SectionRuns = { others: false, reviews: false, reviewFlagged: false };
+
 /**
  * Whether a section has a place on this task's page at all, whatever the user's layout says. An epic has no plan
- * and isn't reviewed itself (its tasks are). An epic or a task for a person has no Sail flags, so its Sail section is
- * only the runs on it; a closed task or one for a person gets no new review round, so its Local review is only the
- * past ones. With none of those there is nothing to show. Screenshots shows once there are some; before that only on a
+ * and no local review (its tasks have). An epic or a task for a person has no Sail flags, so its Sail section is
+ * only the runs on it; a closed task or one for a person gets no new local round, so its Reviews are only the past
+ * ones, and an epic's only those of its own pull request. With none of those there is nothing to show. Screenshots shows once there are some; before that only on a
  * ui task in Review, which should have come with them.
  */
 export function sectionApplies(
   id: SectionId,
   task: Pick<SectionTask, "kind" | "manual" | "resolution" | "reviews" | "labels" | "status" | "phases">,
-  { hasSailRuns }: { hasSailRuns: boolean },
+  runs: SectionRuns,
 ): boolean {
   switch (id) {
     case "screenshots":
@@ -118,23 +130,25 @@ export function sectionApplies(
     case "plan":
       return task.kind !== "epic";
     case "review":
-      return task.kind !== "epic" && ((task.resolution === null && !task.manual) || task.reviews.length > 0);
+      return (
+        (task.kind !== "epic" && task.resolution === null && !task.manual) || task.reviews.length > 0 || runs.reviews
+      );
     case "sail":
-      return (task.kind !== "epic" && !task.manual) || hasSailRuns;
+      return (task.kind !== "epic" && !task.manual) || runs.others;
     default:
       return true;
   }
 }
 
 /** Whether a section has nothing in it for this task. Settings are always something. */
-export function sectionIsEmpty(id: SectionId, task: SectionTask): boolean {
+export function sectionIsEmpty(id: SectionId, task: SectionTask, runs: SectionRuns): boolean {
   switch (id) {
     case "description":
       return !hasText(task.description) && !hasText(task.planContext);
     case "plan":
       return task.progress.total === 0;
     case "review":
-      return task.reviews.length === 0;
+      return task.reviews.length === 0 && !runs.reviews;
     case "screenshots":
       return planScreenshots(task.phases).length === 0;
     case "sessions":
@@ -173,14 +187,15 @@ export function navEntries(
   task: SectionTask,
   blocks: ReadonlyArray<{ column: SectionColumn; sections: ReadonlyArray<SectionId> }>,
   twoColumns: boolean,
+  runs: SectionRuns,
 ): NavEntry[] {
   const entries = blocks.flatMap(({ column, sections }) =>
     sections.map((id) => ({
       id,
       title: SECTION_TITLES[id],
       column: twoColumns ? column : ("main" as const),
-      attention: sectionAttention(id, task),
-      empty: sectionIsEmpty(id, task),
+      attention: sectionAttention(id, task, runs),
+      empty: sectionIsEmpty(id, task, runs),
     })),
   );
   return [
@@ -234,7 +249,7 @@ export const SESSION_CHIP_LIMIT = 4;
 
 /**
  * What Sail may do with the task, as the collapsed Sail section says it: "May start", or "Not automated", then when it
- * checks with the user where that isn't the usual ("Never checks with you", "Mockup first"), and how many of its runs the task picks its own model for, after "Needs approval" while that holds it. Auto-review is Local review's to say.
+ * checks with the user where that isn't the usual ("Never checks with you", "Mockup first"), and how many of its runs the task picks its own model for, after "Needs approval" while that holds it. Auto-review is for Reviews to say.
  */
 function sailSummary(
   task: Pick<SectionTask, "kind" | "sail" | "operationModels" | "manual" | "gate"> & CheckFields,
@@ -267,14 +282,15 @@ function propertiesSummary(task: Pick<SectionTask, "suggestedModel" | "dueDate" 
     .join(" · ");
 }
 
-/** The task's own reviewer model, as the collapsed Local review section names it; null when it inherits. */
+/** The task's own reviewer model, as the collapsed Reviews section names it; null when it inherits. */
 function reviewerLabel(model: SectionTask["reviewModel"]): string | null {
   if (model === null || model === "inherit") return null;
   return `Reviewer ${"tier" in model ? model.tier : "profile" in model ? model.profile : model.model}`;
 }
 
 /**
- * The collapsed Local review section: the latest round, else whether one opens by itself (a task that sets nothing
+ * The collapsed Reviews section, when it has no line of its own (`ReviewSection`, which knows the pull request's reviews too): the latest
+ * local round, else whether one opens by itself (a task that sets nothing
  * follows the board's Auto-review), then the task's own reviewer. Closed and manual tasks get no new rounds.
  */
 function reviewSummary(task: SectionTask, globalReview: boolean): string {
@@ -312,10 +328,19 @@ export const SECTION_ATTENTION: Partial<Record<SectionId, ReadonlyArray<Attentio
   review: ["review_stalled", "review_stuck", "review_failed", "review_unattended"],
 };
 
-/** The reason a section's header shows, errors before warnings; null when the task has none for it. */
-export function sectionAttention(id: SectionId, task: Pick<SectionTask, "attention">): AttentionReason | null {
-  const kinds = SECTION_ATTENTION[id];
-  return kinds ? topAttention(task.attention.filter((a) => kinds.includes(a.kind))) : null;
+/**
+ * The reason a section's header shows, errors before warnings; null when the task has none for it. Sail's flag goes with
+ * the run behind it, which is in Reviews when it is a review.
+ */
+export function sectionAttention(
+  id: SectionId,
+  task: Pick<SectionTask, "attention">,
+  { reviewFlagged }: Pick<SectionRuns, "reviewFlagged">,
+): AttentionReason | null {
+  const sailIn: SectionId = reviewFlagged ? "review" : "sail";
+  return topAttention(
+    task.attention.filter((a) => (a.kind === "sail" ? id === sailIn : SECTION_ATTENTION[id]?.includes(a.kind))),
+  );
 }
 
 /** What the Screenshots section says on a ui task in Review that has none. */
@@ -328,6 +353,7 @@ export function summarizeSection(
   nowMs: number = Date.now(),
   /** The board's Auto-review setting, which a task that sets nothing follows. */
   globalReview: boolean = false,
+  runs: SectionRuns = NO_RUNS,
 ): string {
   switch (id) {
     case "screenshots": {
@@ -337,7 +363,7 @@ export function summarizeSection(
     case "sessions": {
       const count = task.links.filter(isSessionLink).length;
       if (count === 0) return "None";
-      const problem = sectionAttention("sessions", task);
+      const problem = sectionAttention("sessions", task, runs);
       return problem ? `${count} · ${problem.message}` : String(count);
     }
     case "usage":
@@ -360,7 +386,7 @@ export function summarizeSection(
     case "review":
       return reviewSummary(task, globalReview);
     case "sail":
-      return sectionAttention("sail", task)?.message ?? sailSummary(task);
+      return sectionAttention("sail", task, runs)?.message ?? sailSummary(task);
     case "plan": {
       const { done, total } = task.progress;
       if (total === 0) return "No plan yet";

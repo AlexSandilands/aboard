@@ -32,6 +32,7 @@ import {
   type NavPosition,
 } from "./sections.logic";
 import type { ShownBlock } from "./pageLayout.logic";
+import { useSectionRuns } from "./useSectionRuns";
 
 const NAV_ICONS: Record<NavId, LucideIcon> = {
   top: ArrowUpToLineIcon,
@@ -106,7 +107,7 @@ export function TaskSectionNav({
       spy,
     ),
   };
-  const entries = navEntries(task, blocks, twoColumns);
+  const entries = navEntries(task, blocks, twoColumns, useSectionRuns(task));
   const current = currentNavId(position, twoColumns);
 
   // A short panel scrolls the strip: keep the marked entry in view. The strip alone, where scrollIntoView would
