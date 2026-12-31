@@ -8,6 +8,8 @@ import type { Target } from "./target.ts";
 export interface Shown {
   json: boolean;
   wait: boolean;
+  /** An agent passed on a yes with it. */
+  saidYes?: boolean;
   /** Puts a file the command gave on this computer, and gives what to print instead. */
   keep?: (data: unknown) => { data: unknown; text: string };
 }
@@ -21,14 +23,26 @@ const TRIES = 40;
 const print = (cli: Cli, value: unknown): void => cli.out(JSON.stringify(value, null, 2));
 
 /** What the owner is asked, so that who runs it knows what they will read on the board. */
-function announce(cli: Cli, run: CommandRun, target: Pick<Target, "url" | "via">): void {
+function announce(cli: Cli, run: CommandRun, target: Pick<Target, "url" | "via">, saidYes = false): void {
   const { question } = run;
   if (question) {
     cli.say(question.title);
     cli.say(question.body);
     for (const { label, value } of question.facts) cli.say(`  ${label}: ${value}`);
+    // Whoever says yes reads them there, in full.
+    for (const { label, after } of question.texts ?? []) {
+      const lines = after.split("\n").length;
+      cli.say(`  ${label}: ${lines === 1 ? "a line" : `${lines} lines`}, shown with the question`);
+    }
   }
   const where = target.via === "cortex" ? ` at ${target.url}` : "";
+  if (saidYes) {
+    cli.say(
+      question?.always
+        ? "\nThis one always takes a yes on the board: one that was passed on doesn't count for it."
+        : "\nA yes that was passed on doesn't count here: that takes a change of settings, by an agent on a machine whose agents may pass on your yes.",
+    );
+  }
   cli.say(`\nThis waits for a yes on the board${where}, in Needs attention. Request ${run.id}.`);
 }
 
@@ -69,7 +83,7 @@ export async function follow(
   let reply = first;
   if (!reply.run || commandEnded(reply.run.state)) return conclude(cli, reply, shown);
   const { id } = reply.run;
-  if (reply.run.state === "waiting") announce(cli, reply.run, target);
+  if (reply.run.state === "waiting") announce(cli, reply.run, target, shown.saidYes);
   if (cli.tty && shown.wait) {
     cli.say(
       reply.run.state === "waiting"

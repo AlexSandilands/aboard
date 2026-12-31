@@ -506,8 +506,9 @@ Ask an agent for an automation and it saves one on the server, switched off. It 
 
 Through an assistant connected as your own connector you can also say yes out loud, after it has told you what the automation
 does. Its page then says so, with the date. An agent's change to an automation you already have waits in the same way, and
-the automation goes on as it was until you accept it. An automation you switched off goes back on only in **Settings →
-Automations**, where you pick its projects, not by a yes.
+the automation goes on as it was until you accept it. A yes to a draft doesn't switch an automation back on that you
+switched off. You do that in **Settings → Automations**, where you pick its projects, or with `aboard sail set <name> on`, which
+asks for a yes on the board.
 
 ## Approving tasks
 
@@ -556,8 +557,12 @@ connects to the board again, so start a new one if the agent says it can't.
 - The agent tells you which tasks, where each came from and which may merge by themselves, and records your yes to them. Sail
   then starts the ones that are planned and flagged for it.
 - What it approves is the task it read to you. One that changed since is refused, and it asks you about that one again.
-- You get a notification each time, with the tasks, the agent and the machine. The task's Logbook says it too.
-- To take one back, go by where it is. The notification says it too, and for several tasks it opens a list of them all:
+- It works for settings too: "switch auto-review on" is done at once, through [the command line](command-line.md#agents). What
+  can't be undone, runs a program or decides what every agent does, such as deleting a project or changing a skill, still waits for your click.
+- You get a notification each time, with the tasks or the setting, the agent and the machine. The task's Logbook says it too.
+- To take back a setting, set it as it was: `aboard history <id>`, which the notification starts with, shows
+  what it was in full. The notification has both values too, a long one cut.
+- To take back a task, go by where it is. The notification says it too, and for several tasks it opens a list of them all:
   - **Not started:** turn **Sail** off for it.
   - **In Progress or Review:** turn **Sail** off, move it back to **Backlog**, then stop any thread or session still at work on it.
     Turning Sail off isn't enough here: Sail still reviews, fixes and merges the pull request of a task that has started. It leaves

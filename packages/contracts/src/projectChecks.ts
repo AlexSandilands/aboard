@@ -214,6 +214,21 @@ export const SetProjectChecklistInput = z.object({
 });
 export type SetProjectChecklistInput = z.infer<typeof SetProjectChecklistInput>;
 
+/** A check as somebody writes it by hand: what most have is filled in, and it is accepted unless they say otherwise. */
+export const WrittenProjectCheck = CheckFieldsShape.extend({
+  id: z.string().min(1).max(40).optional(),
+  args: CheckFieldsShape.shape.args.default([]),
+  expect: z
+    .object({
+      exitCode: CheckExpect.shape.exitCode.default(0),
+      stdoutMatches: CheckExpect.shape.stdoutMatches.default(null),
+      minVersion: CheckExpect.shape.minVersion.default(null),
+    })
+    .default({ exitCode: 0, stdoutMatches: null, minVersion: null }),
+  fix: CheckFieldsShape.shape.fix.default(null),
+  accepted: z.boolean().default(true),
+}).superRefine(refuseRunning);
+
 /** The command line a check runs, as the user reads it. Nothing runs it as one: the program gets its arguments. */
 export const checkCommand = (check: Pick<ProjectCheckFields, "program" | "args">): string =>
   [check.program, ...check.args].join(" ");

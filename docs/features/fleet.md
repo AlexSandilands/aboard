@@ -2044,7 +2044,8 @@ project with accepted checks and a machine where its folder is `ready` (or, for 
 machine its folder is on) and connected, last tried over 10 minutes ago.
 `POST /api/projects/:id/checklist/run` runs them now, and so do every save, a folder just set and a machine's Check now
 (`POST /api/fleet/:id/project-checks`, every project on that machine). Asked again while a run is going there, Cortex
-runs once more when it ends, with the checklist as it is then. Results are kept in memory, like the checkouts, and
+runs once more when it ends, with the checklist as it is then. `runNow` says for each machine whether a run started, by what
+`taskless` would refuse: one that waits for an update, or hasn't said yet what it can do, starts none, and its `error` says why. Results are kept in memory, like the checkouts, and
 each run publishes `fleet.changed`. A runner from before #228 refuses the operation ("doesn't know the operation
 \"project.checks\"; update it"), which shows as the machine's `error` for the project.
 

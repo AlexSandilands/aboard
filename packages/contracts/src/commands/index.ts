@@ -1,13 +1,19 @@
 import type { z } from "zod";
+import { ACCOUNT_COMMANDS } from "./accounts.ts";
 import { APP_COMMANDS } from "./app.ts";
 import { AUTOMATION_COMMANDS } from "./automations.ts";
 import { BACKUP_COMMANDS } from "./backup.ts";
 import { BOARD_COMMANDS } from "./boards.ts";
 import { COMMAND_GROUPS, type Command, type CommandTool } from "./define.ts";
+import { INSIGHT_COMMANDS } from "./insight.ts";
 import { LOOK_COMMANDS } from "./look.ts";
 import { PLAN_COMMANDS } from "./plans.ts";
+import { PROJECT_COMMANDS } from "./projects.ts";
 import { REVIEW_COMMANDS } from "./reviews.ts";
+import { SAIL_COMMANDS } from "./sail.ts";
 import { SERVER_COMMANDS } from "./server.ts";
+import { SETTINGS_COMMANDS } from "./settings.ts";
+import { SKILL_COMMANDS } from "./skills.ts";
 import { START_COMMANDS } from "./start.ts";
 import { TASK_COMMANDS } from "./tasks.ts";
 
@@ -23,6 +29,7 @@ export type {
 } from "./define.ts";
 export * from "./fields.ts";
 export * from "./runs.ts";
+export * from "./settingRights.ts";
 export * from "./signIn.ts";
 export * from "./typed.ts";
 export { backupTaskNumber } from "./backup.ts";
@@ -31,12 +38,18 @@ export { LOG_LINES_KEPT } from "./server.ts";
 const LIST = [
   ...START_COMMANDS,
   ...LOOK_COMMANDS,
+  ...PROJECT_COMMANDS,
   ...TASK_COMMANDS,
   ...PLAN_COMMANDS,
   ...REVIEW_COMMANDS,
   ...AUTOMATION_COMMANDS,
+  ...SKILL_COMMANDS,
   ...BOARD_COMMANDS,
   ...BACKUP_COMMANDS,
+  ...SAIL_COMMANDS,
+  ...SETTINGS_COMMANDS,
+  ...ACCOUNT_COMMANDS,
+  ...INSIGHT_COMMANDS,
   ...SERVER_COMMANDS,
   ...APP_COMMANDS,
 ] as const;

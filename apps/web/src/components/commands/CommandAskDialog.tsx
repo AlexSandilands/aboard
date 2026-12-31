@@ -1,5 +1,6 @@
-import type { CommandRun } from "@repo/contracts";
+import type { CommandRun, CommandText } from "@repo/contracts";
 import { Fragment, useState } from "react";
+import { Diff } from "~/components/settings/SuggestionsSection";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -11,6 +12,7 @@ import {
   DialogTitle,
 } from "~/components/ui/dialog";
 import { useNow } from "~/hooks/useNow";
+import { cn } from "~/lib/utils";
 import { useAnswerCommand } from "~/state/commandAsks";
 import { useOffline } from "~/state/connection";
 import { useCommandAsks } from "~/state/queries";
@@ -38,10 +40,11 @@ export function CommandAskDialog() {
   const gone = id !== null && !waiting && answering === null;
   const say = (yes: boolean) => ask && answer.mutate({ ask, yes }, { onSuccess: close });
   const held = offline || answering !== null;
+  const texts = (!gone && ask?.question?.texts) || [];
 
   return (
     <Dialog open={id !== null} onOpenChange={(next) => !next && answering === null && close()}>
-      <DialogPopup className="max-w-lg">
+      <DialogPopup className={cn("max-w-lg", texts.length > 0 && "sm:max-w-3xl")}>
         <DialogHeader>
           <DialogTitle>{ask ? askTitle(ask) : "This request is gone"}</DialogTitle>
           <DialogDescription>
@@ -61,6 +64,9 @@ export function CommandAskDialog() {
                 </Fragment>
               ))}
             </dl>
+            {texts.map((text) => (
+              <AskText key={text.label} text={text} />
+            ))}
             <p className="text-xs text-muted-foreground">{askNote(ask)}</p>
           </DialogPanel>
         ) : null}
@@ -87,5 +93,21 @@ export function CommandAskDialog() {
         </DialogFooter>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+/** A text the yes is for, in full: what changes in it, or all of a new one. */
+function AskText({ text: { label, before, after } }: { text: CommandText }) {
+  return (
+    <section className="space-y-1.5">
+      <h3 className="text-sm font-medium">{before === null ? label : `What changes in ${label}`}</h3>
+      {before === null ? (
+        <pre className="max-h-[32rem] overflow-auto rounded-lg border border-border/60 bg-muted/30 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">
+          {after}
+        </pre>
+      ) : (
+        <Diff before={before} after={after} />
+      )}
+    </section>
   );
 }

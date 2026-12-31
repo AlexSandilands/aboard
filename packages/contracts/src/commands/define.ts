@@ -104,7 +104,13 @@ export interface Command<Name extends string = string, I extends z.ZodRawShape =
    * - `cli`: the CLI does, on this computer: it is about its own profiles, or this computer.
    */
   runs: "cortex" | "cli";
+  /** The least it takes. Its action may ask for more, by what it is given (`right` in the server's `CommandAction`). */
   right: CommandRight;
+  /**
+   * A change of a setting the user said yes to in their conversation with an agent, which that agent may pass on where the
+   * machine it is on is let to (ADR 0056). Only for `agentAsks`, and never when its action asks for more.
+   */
+  spokenYes?: true;
   /** Changes something, so it is kept in the record. */
   changes: boolean;
   /**
@@ -125,10 +131,12 @@ export const COMMAND_GROUPS = {
   tasks: "Tasks",
   plans: "Plans and epics",
   reviews: "Links, reviews and sessions",
-  automations: "Automations and suggestions",
+  automations: "Automations, suggestions and skills",
   boards: "Boards",
   backup: "Backups",
   sail: "Sail",
+  settings: "Settings, models and accounts",
+  insight: "Notifications, stats and usage",
   cortex: "Cortex",
   app: "The desktop app on this computer",
 } as const;

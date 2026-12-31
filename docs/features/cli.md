@@ -1,8 +1,8 @@
 # The command line
 
-Board tasks: #597, #614.
+Board tasks: #597, #613, #614.
 
-`<id>` in a terminal manages the server: its boards, backups, updates, Sail and tasks. It works against a Cortex in the
+`<id>` in a terminal manages the server: its boards, backups, updates, settings, Sail and tasks. It works against a Cortex in the
 cloud or on the same computer with the same commands, on any of the owner's computers, with or without a runner. Agents
 use it too, for what MCP leaves out, and where there is a shell but no MCP.
 
@@ -11,8 +11,7 @@ Commands are defined once, and the command line and MCP are both made from that 
 [the guide](../guide/command-line.md).
 
 Every MCP tool is made from a command, but for those of Sail's own runs and the hidden social network. Joining and
-managing machines, devices, a project's settings, the board's settings, board files and moving the server aren't in the command
-line yet.
+managing machines, devices, board files and moving the server aren't in the command line yet.
 
 ## How it works
 
@@ -35,26 +34,32 @@ the MCP tools (`registerCommandTools`). Each command that Cortex runs has one ac
 
 - `run` does it and returns data, `text` makes the text from the data. `--json` prints the data, a terminal the text, and an MCP
   tool answers with the text.
-- `ask` writes the question for one that can wait for a yes.
+- `ask` writes the question for one that can wait for a yes. Its `texts` are what the yes is to when that is a text, such as a skill:
+  the window shows it in full, or as a diff when there was one before.
+- `right` asks for more than the entry says, never for less, where that depends on what is changed: `settings set` for some
+  settings, `sail set` for an automation the owner wrote.
+- `spokenYes` marks one that [a yes said in chat](#a-yes-said-in-chat) can cover.
 - `prepare` settles the arguments first, so that the question is about, and a yes runs, one exact thing: `backup restore`
   without `--commit` becomes the commit that is the latest now. What else the yes is for goes with the arguments (`Agreed` in
   `cortexBackup/restore.ts`), and is looked at again right before the change. What is certain to be refused after a yes is refused here, such as
   archiving the only board that runs.
 
+- `did` says what was done in the end, where that can be other than what was asked: the record and the owner's notice have it in place of
+  the question's facts. `projects set` compares the project before and after, as a branch the new repository hasn't isn't set.
 - `toolResult` answers a tool with more than text: a task's image.
 
 Tests hold the list together: each Cortex command has an action, each that can wait has a question, and each MCP tool has a
 command.
 
-### Tasks, plans and the rest of the board
+### Tasks, plans and automations
 
 | Group | Commands |
 | --- | --- |
-| The board | `overview` · `projects list`, `add` · `machines list` |
+| The board | `overview` · `projects list`, `add` · `machines list` · the [rest of `projects`](#projects-sail-and-settings) |
 | Tasks | `tasks list`, `show`, `logbook`, `add`, `create`, `edit`, `move`, `close`, `note`, `attention`, `image`, `prompt`, `start`, `message`, `stop`, `merge`, `retry`, `approve` · `step` |
 | Plans and epics | `plan show`, `set`, `edit`, `add` · `epics list`, `show`, `create` |
 | Links, reviews, sessions | `links add`, `remove` · `review start`, `submit`, `resolve` · `sessions show` |
-| Automations and suggestions | `automations show`, `draft`, `approve` · `suggestions list`, `show`, `write` |
+| Automations and suggestions | `automations show`, `draft`, `approve` · `suggestions list`, `show`, `write` · [the rest](#projects-sail-and-settings) |
 
 They follow the same rules as the tools, as the same action answers. What differs in a terminal:
 
@@ -81,6 +86,58 @@ They follow the same rules as the tools, as the same action answers. What differ
 - **A task added from a terminal needs approval** like any that isn't made on the board, the owner's too: an agent there could pass for
   them. Not on the computer a Cortex with `local` sign-in runs on, where whatever calls is the owner. For the same reason `tasks edit --check never` signs off nothing that reviewers asked.
 
+### Projects, Sail and settings
+
+| Group | At once | An agent's waits for a yes | Always waits for a yes |
+| --- | --- | --- | --- |
+| Projects | `projects branches`, `checks show`, `checks run` | `projects set`, `order`, `checks set` | `projects delete` |
+| Sail | `sail status`, `pause`, `runs`, `retry`, `dismiss` | `sail resume`, `limits`, `set` | `sail set` for an automation of the owner's own, unless it only switches it off |
+| Automations | `automations list`, `export` · `recurring list`, `add`, `edit`, `delete` | | `automations import`, `delete` |
+| Settings | `settings list`, `get` · `models list` | `settings set`, `models set` | `settings set` for [some of them](#settings) |
+| Skills | `skills list`, `show`, `sync` | `skills sync --overwrite` | `skills add`, `edit`, `remove` |
+| Suggestions | `suggestions list`, `show`, `write` | `suggestions reject` | `suggestions accept` |
+| Accounts | `providers list`, `rescan` · `github status` · `t3 status`, `add` | | `github disconnect` |
+| Looking back | `notifications list`, `read` · `stats` · `usage` · `limits` · `labels list`, `colour` | | |
+
+- **Skills always wait**, the owner's own change too: a skill decides what every agent does. Accepting a suggestion changes one, or an
+  automation's prompt, so it waits as well. The question has the whole text, or what changes in it, and a yes to a text that was changed
+  since fails.
+- **`sail set`** is the switch and the settings of one automation, for every project, one project or one epic, as the
+  [scopes](sail.md#switches-and-scopes) have them. The owner's own automations can run a script on their machine, so switching one on, or changing its
+  settings, always waits. That is the one way back on from a terminal for one the owner switched off: `automations approve` refuses it.
+  The yes is for what the automation runs then and on which machine, in the projects of every board where it is for all of them (`automationRequests.runsAs`): once either is another, it
+  fails. The question says that a check script runs for real, in Preview too.
+- **`automations import`** adds one in Preview, and says to switch it on with `automations approve`, which does so where it is in
+  Preview: `sail set` with no project would switch it on in all of them.
+  `automations export` leaves out projects and chosen tools.
+- **`t3 add`** adds a board project to the T3 Code of each machine it is set up on. The other way round, T3 Code's projects onto the
+  board, needs folders, which Cortex can't read.
+- **Not here:** connecting GitHub or T3 Code, as that takes a sign-in or a token, which a command line would keep in a shell's history.
+
+### Settings
+
+`settings list` is made from `AppSettings`, so a new setting is there by itself. `SETTINGS` in
+`packages/contracts/src/commands/settingRights.ts` says what each is and who may change it. A test fails for one that has no entry
+there, and until it has one a change always waits.
+
+- **These always wait for a yes on the board**, since they run a program, let agents start agents, or let go of what can't be got back:
+  `agent-t3-threads`, `providers`, `custom-handoffs`, `terminal`, `trash-retention-days`. So do those that take a device that
+  [can manage Cortex](cortex.md#who-can-manage-cortex): `time-zone`, `machine-name`, `check-for-updates`, `setup-guide`.
+- **The question and the result show the value before and after.** What is asked is about both: a yes to a setting that was changed
+  since fails, and says to ask again. The value after is what the settings themselves would come to (`services.settings.preview`), and what
+  they would refuse is refused before anybody is asked. Where changing one name in a setting changes what is beside it too, as
+  `terminal.kind auto` drops the terminal's command, the question is about the first name that has all of it: `terminal`.
+- **What a change leaves out of a setting stays**, for those the board merges a change into: `operation-models`, `model-tiers`,
+  `handoff-menus`, `notifications` and `setup-guide`. A dotted name sends only that one thing, so that a switch nobody set goes on
+  following its default. Any other setting is replaced whole.
+- **`review-skill` and `plan-skill`** take a skill's name, never a part of one: the parts are put into prompts as they are.
+- **A name has dashes**, and a dot for one thing inside a setting: `settings set notifications.switches.news off`. `none` clears
+  what can be cleared, and a list comes as JSON or from a file.
+- **The T3 token** is never taken or shown, only whether there is one.
+- **A machine's settings aren't settings of the board.** `settings set` doesn't know the one that lets its agents pass on a yes.
+- **`models set`** changes `operation-models` and `model-tiers` by the name of the work or the tier. An exact id counts first, then a name; one that
+  several models have is refused, with their ids.
+
 ### The one way in
 
 | Route | What it does |
@@ -103,8 +160,8 @@ after a lost connection. A restart of Cortex ends what was running as failed.
 | Right | The owner | An agent | For |
 | --- | --- | --- | --- |
 | `anyone` | At once | At once | Reading, what is easily put right, such as `boards create`, `backup run` and `sail pause`, and work on tasks, under each one's own checks: `tasks merge` still needs a finished review |
-| `agentAsks` | At once | Waits for a yes | `boards archive`, `boards restore`, `sail resume`, `sail limits`, `cortex update`, `tasks stop` |
-| `alwaysAsks` | Waits for a yes | Waits for a yes | What can't be taken back: `boards delete`, `backup restore`, `backup bring-back`; and what lets work start: `tasks approve`, `automations approve` |
+| `agentAsks` | At once | Waits for a yes | `boards archive`, `boards restore`, `sail resume`, `cortex update`, `tasks stop`, and changes of [settings](#projects-sail-and-settings) |
+| `alwaysAsks` | Waits for a yes | Waits for a yes | What can't be taken back: `boards delete`, `projects delete`, `backup restore`, `backup bring-back`; what lets work start: `tasks approve`, `automations approve`; and what decides how every agent works: `skills edit`, `suggestions accept` |
 
 Whose rights apply goes with how the call came. A computer's key and a browser are the owner. An agent's credential
 (`client`), a call through a runner, and any call that names an agent have an agent's rights.
@@ -117,7 +174,8 @@ click opens the question: what happens, what it is about, the command as it was 
 
 - **What was asked is what runs.** The arguments are kept as `prepare` settled them, and the yes runs those. A restore
   runs from the commit, the repository and onto the board it was asked for. When one of those is another by then, or Cortex's
-  settings would go back when the question didn't say so, it fails and says to ask again.
+  settings would go back when the question didn't say so, it fails and says to ask again. So does deleting a project, a skill or an automation,
+  or disconnecting GitHub, when that is another by then, or the project has other tasks.
 - **It names everything it is for**: each board and each task, however many. Only the record cuts lists short.
 - **It lasts an hour**, then ends as expired. Who asked can take it back with `requests cancel`, or Ctrl-C while it waits.
 - **The key must still be good.** A yes to a computer that was signed out since runs nothing.
@@ -127,13 +185,28 @@ click opens the question: what happens, what it is about, the command as it was 
 - **The question says what the pages say** of the same thing: that Sail pauses when a board comes from the backup, or that Cortex's
   settings go back with its only board.
 
+#### A yes said in chat
+
+An agent on a machine whose switch **Agents here can pass on your yes** is on can say with `--said-yes` that the owner told it to make
+the change ([ADR 0056](../decisions/0056-an-agent-on-a-machine-may-pass-on-the-owners-yes.md)). The command then runs at once, and its
+record names who passed the yes on.
+
+- **It counts for a change of settings only:** `settings set`, `models set`, `sail set`, `projects set`, `projects order` and
+  `projects checks set`, those with `spokenYes`. Not where the command always waits, nor for `sail resume`, `sail limits` or
+  anything else.
+- **It counts from that machine only.** Cortex reads the switch at each call, by the credential the call came with. From an agent with a key of its
+  own, or where the switch is off, the command waits as it would without, and the terminal says why.
+- **The switch itself** is changed on the board only, by the owner.
+- **The owner is notified each time** (`yes_passed_on`). The bell cuts a notice short, so it starts with who passed it on and the
+  `history <id>` that has the values before and after in full, to change it back. The values follow, a long one cut. An agent's `notifications read` leaves these unread.
+
 Pages read the waiting ones at `devices.changed`, the same event as a device's ask.
 
 ### The record
 
 Every command that changes something and came in here is a row in `command_runs`, in the
 [server's database](../architecture.md#the-servers-database): the command, its arguments with long texts and lists cut (`… and 3 more`) and no login in a URL, the board, who ran it, who
-answered, and how it ended. `history` reads it. Rows are kept for a year, 5000 at most. Reading commands aren't kept, and
+answered, and how it ended. `history` reads it, and `history <id>` shows one with the texts its question was about, before and after; one that ran without a yes, such as the owner's own, had no question. Rows are kept for a year, 5000 at most. Reading commands aren't kept, and
 neither are MCP tools' calls, which are in the board's Logbook ([why](../decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md#the-record)).
 
 ### Signing in
@@ -260,6 +333,7 @@ follow them.
 - **Noun, then verb** (`boards archive`), with short words for the commonest (`status`, `login`, `step`). Borrowed from Railway's
   command line, as are signing in with a browser or a code and `--json`.
 - **`login` isn't a command that asks on the board**, though it lets somebody in: the sign-in page is that question.
+- **A setting nobody sorted always waits.** Forgetting to say who may change a new one must not open it.
 - **Archiving asks only for agents.** The owner can put a board back with one command.
 - **On Arch the name went to the command line.** The app is started from the menu far more often than from a terminal, and
   `app open` starts it. The cost: whatever ran `<id>` to start the app has to run `/opt/<id>/<id>`.
@@ -285,6 +359,7 @@ Those of the list, the key and the yes are in
 | `packages/contracts/src/commands/runs.ts`, `signIn.ts`, `typed.ts` | What is sent and kept; the sign-in; a command as it was typed |
 | `apps/server/src/commands/index.ts` | Rights, the yes, running and the record |
 | `apps/server/src/commands/actions/` | What each command does, its text and its question |
+| `packages/contracts/src/commands/settingRights.ts` | What each setting is, and who may change it |
 | `apps/server/src/commands/text.ts`, `projects.ts` | Tool names as commands in what a terminal reads; which project was meant |
 | `apps/server/src/db/repos/commandRuns.ts` | The record's SQL |
 | `apps/server/src/http/routes/commands.ts`, `cliSignIn.ts` | The routes on Cortex and on a runner; the sign-in pages |

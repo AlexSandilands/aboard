@@ -8,6 +8,7 @@ import {
   DEVICES_PATH,
   type AddDeviceResult,
   type CommandReply,
+  type CommandRight,
 } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../config.ts";
@@ -18,6 +19,9 @@ import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
 import { createConnectionFile } from "./runner/connectionFile.ts";
 
 // An agent's command line on a joined machine (ADR 0061): its runner passes the command on, and Cortex runs it.
+
+type Args = Record<string, unknown>;
+const skill = (name: string, says: string) => `---\nname: ${name}\ndescription: Looks\n---\n\n${says}\n`;
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -199,6 +203,166 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     const second = await run("automations approve", { automation: "Tidy" });
     expect((await ended(second.run!.id)).state).toBe("done");
     expect(waits()).toBeNull();
+  });
+
+  it("changes a setting on a yes its agent passes on, only where the owner lets it, and never the weightier ones", async () => {
+    const { cortex, runner, link } = await pair();
+    link();
+    await connected(runner);
+    const { services } = cortex.ctx;
+    const set = async (setting: string, value: string, saidYes = true) =>
+      (
+        await cli(runner, COMMANDS_PATH, {
+          command: "settings set",
+          args: { setting, value },
+          agent: "claude-code",
+          saidYes,
+        })
+      ).body.run!;
+    const passedOn = () => services.notifications.list({ kind: "yes_passed_on" }).items;
+
+    // Off, as every machine starts: the agent's word changes nothing.
+    expect((await set("auto-review", "on")).state).toBe("waiting");
+    expect(services.settings.get().autoReview).toBe(false);
+
+    const [machine] = services.fleet.list();
+    const allowed = await ownFetch(`${cortex.url}/api/fleet/${machine!.id}/pass-on-yes`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", origin: cortex.url },
+      body: JSON.stringify({ passesOnYes: true }),
+    });
+    expect(allowed.status).toBe(200);
+    const done = await set("auto-review", "on");
+    expect(done).toMatchObject({
+      state: "done",
+      answeredBy: expect.stringMatching(/^you, passed on by claude-code on /),
+    });
+    expect(services.settings.get().autoReview).toBe(true);
+    expect(passedOn()).toMatchObject([{ body: expect.stringContaining("auto-review: off → on") }]);
+
+    // One too long for the bell is told in short there, and is read in full to change it back.
+    const tickets = (name: string) =>
+      JSON.stringify([
+        { id: "t", name, autoLink: false, importTools: [], importInstructions: `Read ${"very ".repeat(60)}closely` },
+      ]);
+    expect((await set("ticket-systems", tickets("Old one"))).state).toBe("done");
+    const long = await set("ticket-systems", tickets("New one"));
+    expect(long).toMatchObject({ state: "done", error: null });
+    expect(passedOn()[0]!.body).toMatch(/ticket-systems: .*Old one.* → .*New one/);
+    // Within what the bell shows of it on a phone.
+    expect(passedOn()[0]!.body.indexOf(`history ${long.id}`)).toBeLessThan(110);
+    const kept = await cli(runner, COMMANDS_PATH, { command: "history", args: { id: long.id }, agent: "claude-code" });
+    expect(kept.body.result?.text).toMatch(/ticket-systems, before:[^]*Old one[^]*ticket-systems, after:[^]*New one/);
+
+    // Without the word it waits, as it does for what always takes a yes on the board.
+    expect((await set("review-max-rounds", "2", false)).state).toBe("waiting");
+    expect(await set("agent-t3-threads", "on")).toMatchObject({ state: "waiting", question: { always: true } });
+    expect(services.settings.get().agentT3Threads).toBe(false);
+    const resumed = await cli(runner, COMMANDS_PATH, { command: "sail pause", agent: "claude-code" });
+    expect(resumed.body.run?.state).toBe("done");
+    const resume = { command: "sail resume", agent: "claude-code", saidYes: true };
+    expect((await cli(runner, COMMANDS_PATH, resume)).body.run?.state).toBe("waiting");
+
+    // The setting that decides it is no setting a command changes, and an agent can't reach it otherwise.
+    for (const name of ["passes-on-yes", "passesOnYes", "pass-on-yes"]) {
+      const refused = await cli(runner, COMMANDS_PATH, {
+        command: "settings set",
+        args: { setting: name, value: "on" },
+        agent: "claude-code",
+        saidYes: true,
+      });
+      expect(refused.body.error?.message).toContain("There is no setting");
+    }
+    services.devices.setPassesOnYes(services.devices.list().find((d) => d.kind === "runner")!.id, false);
+    expect((await set("auto-review", "off")).state).toBe("waiting");
+    expect(passedOn()).toHaveLength(3);
+  });
+
+  // Each command with its words for the yes that is passed on, then for the owner's own key.
+  const ENDS: Array<[command: string, right: CommandRight | "saidYes", passed: Args, own?: Args]> = [
+    ["sail runs", "anyone", {}],
+    ["automations list", "anyone", {}],
+    ["recurring add", "anyone", { name: "Audit", title: "Look", projectId: "App", every: 7 }],
+    ["projects checks show", "anyone", { projectId: "App" }],
+    ["settings list", "anyone", {}],
+    ["notifications read", "anyone", { all: true }],
+    ["labels colour", "anyone", { label: "bug", hue: 20 }],
+    ["skills show", "anyone", { skill: "look" }],
+    ["sail set", "saidYes", { automation: "Review PRs", mode: "preview" }, { automation: "Review PRs", mode: "on" }],
+    ["projects set", "saidYes", { projectId: "App", name: "One" }, { projectId: "One", name: "App" }],
+    ["projects order", "saidYes", { projects: ["Site"] }, { projects: ["App"] }],
+    ["projects checks set", "saidYes", { projectId: "App", switch: "on" }, { projectId: "App", switch: "off" }],
+    ["settings set", "saidYes", { setting: "auto-review", value: "on" }, { setting: "auto-review", value: "off" }],
+    ["models set", "saidYes", { name: "pr-review", model: "deep" }, { name: "pr-review", model: "light" }],
+    ["automations approve", "alwaysAsks", { automation: "Tidy" }],
+    ["automations delete", "alwaysAsks", { automation: "Tidy" }],
+    ["projects delete", "alwaysAsks", { projectId: "Site" }],
+    ["settings set", "alwaysAsks", { setting: "agent-t3-threads", value: "on" }],
+    ["skills add", "alwaysAsks", { body: skill("see", "See.") }],
+    ["skills edit", "alwaysAsks", { skill: "look", switch: "off" }],
+    ["skills remove", "alwaysAsks", { skill: "look" }],
+    ["suggestions accept", "alwaysAsks", { suggestion: "look" }],
+    // Last, as it leaves nothing to accept.
+    ["suggestions reject", "agentAsks", { suggestion: "look" }],
+  ];
+
+  it("has the same rights as an agent with the owner's key, and less than the owner", async () => {
+    const { cortex, runner, own, link } = await pair();
+    link();
+    await connected(runner);
+    const { services } = cortex.ctx;
+    for (const title of ["App", "Site"])
+      services.projects.create({ title, repository: `github.com/acme/${title.toLowerCase()}` });
+    services.skills.add({ body: skill("look", "Look twice.") });
+    services.settings.update({
+      reviewSkill: { source: "global", name: "look", path: "~/.claude/skills/look/SKILL.md" },
+    });
+    const target = "skill:look";
+    const { hash } = services.suggestions.read(target);
+    services.suggestions.suggest(
+      { target, baseHash: hash, proposed: skill("look", "Look once."), rationale: "Shorter" },
+      "claude",
+    );
+    const drafted = await cli(runner, COMMANDS_PATH, {
+      command: "automations draft",
+      args: {
+        automation: {
+          name: "Tidy",
+          trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 24 } },
+          action: { kind: "script", language: "node", body: "console.log('one')" },
+        },
+        projects: ["App"],
+      },
+      agent: "claude-code",
+    });
+    expect(drafted.body.run?.state).toBe("done");
+    const machine = services.devices.list().find((device) => device.kind === "runner")!;
+    services.devices.setPassesOnYes(machine.id, true);
+    const { token } = services.devices.add({ kind: "cli", name: "laptop" });
+
+    /** How it stands once it was sent. What waits gets a no, so that the next may ask the same. */
+    const state = async (at: RunningServer, input: Record<string, unknown>, headers = {}) => {
+      const { body } = await cli(at, COMMANDS_PATH, input, headers);
+      if (body.error) return body.error.message;
+      if (body.run?.state !== "waiting") return "at once";
+      expect((await own(commandAnswerPath(body.run.id), { yes: false })).status).toBe(200);
+      return "waits";
+    };
+    const key = { authorization: `Bearer ${token}` };
+    const agent = "claude-code";
+    for (const [command, right, passed, owners = passed] of ENDS) {
+      const waits = right === "anyone" ? "at once" : "waits";
+      const input = { command, args: passed };
+      const what = `${command} ${JSON.stringify(passed)}`;
+      expect([what, await state(runner, { ...input, agent })]).toEqual([what, waits]);
+      if (right === "anyone") continue;
+      expect([what, await state(cortex, { ...input, agent }, key)]).toEqual([what, waits]);
+      expect([what, await state(cortex, { ...input, agent, saidYes: true }, key)]).toEqual([what, "waits"]);
+      const counts = right === "saidYes" ? "at once" : "waits";
+      expect([what, await state(runner, { ...input, agent, saidYes: true })]).toEqual([what, counts]);
+      const mine = right === "alwaysAsks" ? "waits" : "at once";
+      expect([what, await state(cortex, { command, args: owners }, key)]).toEqual([what, mine]);
+    }
   });
 
   it("says that Cortex is away as it restarts, and follows a command on once it is back", async () => {

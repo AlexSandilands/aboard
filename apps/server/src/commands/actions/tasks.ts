@@ -52,7 +52,10 @@ function taskText({ task, logbook }: ShownTask, on: CommandOn): string {
     images: passedOn ? images.map((image) => ({ ...image, path: `${MACHINE_IMAGE_PREFIX}${image.id}` })) : images,
     // A terminal's key opens commands and nothing else, so it is told of no address.
     ...(on.over === "cli"
-      ? { imageCommand: toType(on, `tasks image ${taskLabel(task).slice(1)} <id>`), inTerminal: true }
+      ? {
+          imageCommand: toType(on, `tasks image ${taskLabel(task).slice(1)} <id>`),
+          inTerminal: { approve: toType(on, `tasks approve ${taskLabel(task).slice(1)}`) },
+        }
       : passedOn
         ? {}
         : { imagesUrl: `${boardUrl(ctx)}/api/attachments` }),

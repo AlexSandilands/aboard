@@ -111,14 +111,18 @@ export function createCommandRunsRepo(sql: Sql) {
         at: string;
         error?: string | null;
         result?: CommandResult | null;
+        /** What was asked, with what was done in the end. Null leaves it as it is. */
+        question?: CommandQuestion | null;
       },
     ): void {
       sql.run(
-        "UPDATE command_runs SET state = ?, ended_at = ?, settled_json = NULL, error = ?, result_json = ? WHERE id = ?",
+        `UPDATE command_runs SET state = ?, ended_at = ?, settled_json = NULL, error = ?, result_json = ?,
+         question_json = COALESCE(?, question_json) WHERE id = ?`,
         end.state,
         end.at,
         end.error ?? null,
         end.result ? JSON.stringify(end.result) : null,
+        end.question ? JSON.stringify(end.question) : null,
         id,
       );
     },

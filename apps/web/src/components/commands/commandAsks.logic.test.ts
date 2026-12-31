@@ -59,6 +59,16 @@ describe("the window", () => {
     ]);
   });
 
+  it("leaves a text out of the command where it is shown in full below", () => {
+    const args = { skill: "look", body: "---\nname: look\n---\nLook twice." };
+    const command = (question: CommandRun["question"]) =>
+      askFacts(ask({ command: "skills edit", args, question }), NOW).find(({ code }) => code)?.value;
+    const { question } = ask();
+    const texts = [{ label: "look", before: null, after: args.body }];
+    expect(command({ ...question!, texts })).toBe('aboard skills edit look --body "…"');
+    expect(command(question)).toContain("Look twice.");
+  });
+
   it("still shows a command this version doesn't know", () => {
     expect(askFacts(ask({ command: "boards fly", question: null }), NOW)[1]?.value).toBe("aboard boards fly");
   });
@@ -70,7 +80,11 @@ describe("the window", () => {
   });
 
   it("weighs what waits for a yes whoever asks", () => {
-    expect(isWeighty({ command: "boards delete" })).toBe(true);
-    expect(isWeighty({ command: "boards archive" })).toBe(false);
+    expect(isWeighty(ask({ command: "boards delete", question: null }))).toBe(true);
+    expect(isWeighty(ask({ command: "boards archive" }))).toBe(false);
+    // One setting is weightier than another.
+    const { question } = ask();
+    expect(isWeighty(ask({ command: "settings set" }))).toBe(false);
+    expect(isWeighty(ask({ command: "settings set", question: { ...question!, always: true } }))).toBe(true);
   });
 });

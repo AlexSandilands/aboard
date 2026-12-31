@@ -279,9 +279,11 @@ export interface ProjectsService {
    * it from T3 Code's own folder match, and a runner stores what it matched (fleet/runner/t3Projects.ts).
    */
   setT3Project(id: string, t3ProjectId: string | null): Project;
+  /** The address `update` would store for `repository`. Refuses what it would refuse: no address, or another project's. */
+  repositoryFor(id: string, repository: string): string;
   /**
-   * The user's edit of the project's checklist (docs/features/fleet.md#a-projects-checklist). Not part of
-   * `update`, so nothing an agent can call writes it: only the board's own REST route does.
+   * The user's edit of the project's checklist (docs/features/fleet.md#a-projects-checklist). Not part of `update`, which
+   * agents' tools call: only the board's own REST route and `projects checks set` do, and that takes the user's yes from an agent.
    */
   setChecklist(id: string, input: SetProjectChecklistInput): Project;
   /**
@@ -308,6 +310,10 @@ export interface ProjectsService {
   reorder(ids: string[]): void;
   /** Hard delete, cascading to tasks. */
   delete(id: string): void;
+  /** The ids of every task `delete` would take with it: archived ones too, and those in the trash. */
+  allTaskIds(id: string): string[];
+  /** Where the project would run once `patch` is made: with none chosen that can be the only machine there is. */
+  runOnWith(id: string, patch: Pick<UpdateProjectInput, "runOn" | "repository">): string | null;
 }
 
 export interface TaskQuery {
@@ -632,6 +638,8 @@ export interface SettingsService {
   get(): AppSettings;
   /** A time zone in it switches this process's clock and starts the schedules from now. A cloud server's only. */
   update(input: UpdateSettingsInput): AppSettings;
+  /** The settings as `update` would leave them, with nothing changed; it refuses what that would refuse. */
+  preview(input: UpdateSettingsInput): AppSettings;
   /** Sets the time zone only while there is none, so that two browsers can't overwrite each other. */
   fillTimeZone(zone: string): FillTimeZoneResult;
   /** When the time zone last moved the clock (an instant), or null: a schedule's slots before it aren't owed. */

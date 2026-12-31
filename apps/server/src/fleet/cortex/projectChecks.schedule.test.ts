@@ -1,4 +1,11 @@
-import { withLastVerify, type Machine, type MachineCheckout, type Project, type ProjectCheck } from "@repo/contracts";
+import {
+  heldForUpdateReason,
+  withLastVerify,
+  type Machine,
+  type MachineCheckout,
+  type Project,
+  type ProjectCheck,
+} from "@repo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EventBus } from "../../bus.ts";
 import type { Services } from "../../services/types.ts";
@@ -99,7 +106,7 @@ function setup() {
     now: () => clock.now,
     log: { warn: () => {} },
   });
-  return { clock, project, machine, checkout, sent, hold, gate, generator, checks };
+  return { clock, project, machine, checkout, fleet, sent, hold, gate, generator, checks };
 }
 
 const minutes = (n: number) => n * 60_000;
@@ -134,12 +141,22 @@ describe("the board running a project's checks", () => {
   it("doesn't run them on a machine that isn't connected, or where the folder isn't ready", async () => {
     const { machine, checkout, sent, checks } = setup();
     machine.connection = "unreachable";
-    checks.runNow("p");
+    expect(checks.runNow("p")).toEqual([{ machineId: "m", name: "engine", why: "it isn't connected" }]);
     machine.connection = "connected";
     checkout.state = "missing";
     checks.runOn("m");
+    expect(checks.runNow("p")).toEqual([]);
     await checks.idle();
     expect(sent).toEqual([]);
+  });
+
+  it("says where a run started, and starts none for a list that has nothing to run", async () => {
+    const { project, sent, checks } = setup();
+    expect(checks.runNow("p")).toEqual([{ machineId: "m", name: "engine", why: null }]);
+    await checks.idle();
+    project.checklist = { ...project.checklist!, checks: [check("a", false)] };
+    expect(checks.runNow("p")).toEqual([]);
+    expect(sent).toHaveLength(1);
   });
 
   it("runs again with the checklist as it is now when it is saved while a run is going", async () => {
@@ -173,11 +190,33 @@ describe("the board running a project's checks", () => {
     expect(sent).toEqual([["a"]]);
 
     held.yes = true;
-    checks.runNow("p");
+    expect(checks.runNow("p")).toEqual([{ machineId: "m", name: "engine", why: heldForUpdateReason("engine") }]);
+    // At once: no run is going there that would first have to be refused.
+    expect(checks.forMachine("m", "p")).toMatchObject({
+      running: false,
+      error: expect.stringContaining("engine starts nothing new"),
+    });
     await checks.idle();
-    expect(checks.forMachine("m", "p")?.error).toContain("engine starts nothing new");
     expect(sent).toHaveLength(1);
+    held.yes = false;
+    expect(checks.runNow("p")).toMatchObject([{ why: null }]);
+    await checks.idle();
+    expect(checks.forMachine("m", "p")).toMatchObject({ error: null });
     checks.stop();
+  });
+
+  it("starts none on a machine that hasn't said what it can do, or can't run them", async () => {
+    const { fleet, sent, checks } = setup();
+    fleet.can = () => null;
+    expect(checks.runNow("p")).toMatchObject([{ why: expect.stringContaining("hasn't said yet what it can do") }]);
+    expect(checks.forMachine("m", "p")).toMatchObject({
+      running: false,
+      error: expect.stringContaining("hasn't said yet what it can do"),
+    });
+    fleet.can = () => false;
+    expect(checks.runNow("p")).toMatchObject([{ why: expect.stringContaining("too old to run them") }]);
+    await checks.idle();
+    expect(sent).toEqual([]);
   });
 
   it("runs every project's checks on a machine for its card's Check now", async () => {
