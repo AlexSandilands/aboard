@@ -114,7 +114,8 @@ import { createActivityReports } from "../fleet/cortex/activityReports.ts";
 import { createLinkRepair } from "../fleet/cortex/linkRepair.ts";
 import { fixOperations } from "../fleet/runner/fixOperations.ts";
 import { machineOperations } from "../fleet/runner/operations.ts";
-import type { FolderRules } from "../fleet/runner/projectFolders.ts";
+import { folderLooks } from "../fleet/runner/folderLooks.ts";
+import { openProjectFolder, type FolderRules } from "../fleet/runner/projectFolders.ts";
 import { whyNotStarting } from "../sail/automations/whyNotStarting.ts";
 import { cloudPlacement, runnerPlacement } from "../sail/placement.ts";
 import { runScript } from "./scriptRunner.ts";
@@ -276,6 +277,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
           findProject: (project: Project, projects: readonly T3ShellProject[]) =>
             runnerHost.t3Projects.findForLaunch(project, projects),
           missingProject: (project: Project) => runnerHost.t3Projects.missingSentence(project),
+          openFolder: (folder: string) => openProjectFolder(folder, { gate: overrides.runnerHost?.folderGate }),
         }
       : {}),
   });
@@ -551,7 +553,9 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   /** Whether a thread is in this computer's own T3 Code. */
   const ownThread = (link: ThreadLink) => isOwnThread(link, deps.config.instanceId, ownT3.status().environmentId);
   const jobs = createMachineJobs();
+  const looks = overrides.runnerHost?.folderLooks ?? folderLooks;
   const stopper = createTaskStopper({
+    looks,
     services: deps.services,
     jobs,
     t3: ownT3,
@@ -677,6 +681,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(overrides.log ? { log: overrides.log } : {}),
   });
   const worktrees = createWorktreeCleanup({
+    looks,
     services: deps.services,
     ...(overrides.sailGit ? { runGit: overrides.sailGit } : {}),
     ...(overrides.log ? { log: overrides.log } : {}),
@@ -950,6 +955,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const seenAgents = createSeenAgents();
   const runnerLogins = createLoginDetector(overrides.runnerHost?.logins, {
     machine: deps.runner?.machine?.logins,
+    looks,
     machineName: () => deps.services().settings.get().machineName,
     pushTargets: () =>
       deps
@@ -991,12 +997,14 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     ...(process.env.ComSpec ? { comSpec: process.env.ComSpec } : {}),
   };
   const release = createRunnerRelease({
+    looks,
     services: deps.services,
     jobs,
     runGit: overrides.sailGit ?? defaultRunGit,
     worktreesDir: deps.config.worktreesDir,
     instanceId: deps.config.instanceId,
     stopper,
+    ...(overrides.runnerHost?.folderGate ? { folderGate: overrides.runnerHost.folderGate } : {}),
     // Bound late: interactive work is made with the rest of the runner's host, below.
     starting: (taskId) => runnerHost.interactive.startingFor(taskId),
     threadWorktree: async (link) =>
@@ -1006,6 +1014,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const runnerHost: RunnerHost = {
     seenAgents,
     folders,
+    folderLooks: looks,
     jobs,
     release,
     stopper,
@@ -1111,6 +1120,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       t3Status: () => runnerHost.interactive.t3Status(),
       runGit: overrides.sailGit ?? defaultRunGit,
       home: folders.home,
+      looks,
     }),
     interactive: createRunnerInteractive({
       services: deps.services,

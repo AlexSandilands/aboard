@@ -27,7 +27,7 @@ async function setup() {
   // The machine's checkout only sees what was pushed.
   const reader = join(repo.root, "reader");
   git(repo.root, "clone", "--quiet", repo.origin, reader);
-  runner.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, reader);
+  await runner.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, reader);
   await board.integrations.fleet.check(machine.id);
   const task = asOwner(() => board.services.tasks.create({ projectId: project.id, title: "Ship it" }));
   const check = createBaseMergeChecks({

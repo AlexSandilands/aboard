@@ -411,6 +411,11 @@ aboard-server service uninstall
   Mac's screen, whether "node" may access it. Choose **Allow**, then try again. Until somebody answers, the board says the folder
   didn't open. If you chose **Don't Allow**, change it in System Settings → Privacy & Security → Files and Folders. macOS may
   ask again after the runner updates, so a folder outside those, such as `~/Projects`, is easier on a Mac without a screen.
+- When a project's folder is on a network drive that stops answering, the board goes on showing the folder as it last was, and work
+  in it is refused, saying the folder didn't open, until the drive answers again. Projects on other drives go on, unless two
+  network drives stop answering at the same time. On macOS, one drive under `/Volumes` that doesn't answer also holds back the projects
+  on the other drives there and in the folders macOS protects (such as Desktop and Documents), as the runner lets macOS ask about one
+  of them at a time; those elsewhere in your home folder, such as `~/Projects`, go on.
 - A board run from source (not an installed release) has no install command to show, because there is no release of
   its version to download. Install a runner of that version yourself, then run the `connect` command.
 

@@ -120,7 +120,11 @@ function passEveryCallOn(server: McpServer, tc: ToolContext, cortex: CortexLink,
    * remote is offered as the repository's.
    */
   const projectOf = async (path: string, ids: FolderArgument, origins: Record<string, string>): Promise<Args> => {
-    const { path: root, origin: repository, gitTop } = await namedFolder(path, callSignal(), ctx.runner?.runGit);
+    const {
+      path: root,
+      origin: repository,
+      gitTop,
+    } = await namedFolder(path, callSignal(), ctx.runner?.runGit, ctx.runner?.folderGate);
     if (repository) origins[root] = repository;
     const project = findProject(services, { workspacePath: path }, undefined, gitTop);
     const boardId = project ? services.workingCopies.boardProjectId(project.id) : null;

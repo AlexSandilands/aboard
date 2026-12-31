@@ -164,12 +164,17 @@ describe("a job on a machine without a task", () => {
   );
 
   it("starts nothing in a project's folder that doesn't open, as macOS may ask about it again", async () => {
-    let stuck = true;
-    const { board, runner, work, machine, setUpFor } = await setup((folder) => Promise.resolve(stuck ? folder : null));
+    let stuck = false;
+    const { board, runner, work, machine, setUpFor } = await setup(async (folder, read) => {
+      if (stuck) return folder;
+      await read?.();
+      return null;
+    });
     const project = board.services.projects.create({ title: "App", repository: "github.com/acme/app" });
     const remoteUrl = "git@github.com:acme/app.git";
     const copied = { id: project.id, title: "App", remote: "github.com/acme/app", remoteUrl };
     await setUpFor(copied);
+    stuck = true;
     const cwd = runner.services.workingCopies.projectFor(copied)!.workspaceRoot;
     const where = () => work.taskless(machine.id, { scope: "project", projectId: project.id }, WHERE, {});
     await expect(where()).rejects.toThrow("didn't open");

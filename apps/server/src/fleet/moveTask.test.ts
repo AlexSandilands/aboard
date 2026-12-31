@@ -352,7 +352,7 @@ describe("moving a started task between a board and a runner", () => {
     // devbox has the project's folder, so only the move itself stands in the way.
     const folder = mkdtempSync(join(tmpdir(), "devbox-app-"));
     stops.push(() => rmSync(folder, { recursive: true, force: true }));
-    devbox.app.services.workingCopies.setCheckout(
+    await devbox.app.services.workingCopies.setCheckout(
       await board.integrations.remoteWork.carried(task.id, devbox.machine.id).then((c) => c.project),
       folder,
     );

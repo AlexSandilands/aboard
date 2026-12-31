@@ -1,7 +1,6 @@
 import { homedir } from "node:os";
 import {
   SAIL_START_PLANNED,
-  taskLabel,
   CarriedSkills,
   SailRun,
   MACHINE_OPERATION_KIND,
@@ -240,9 +239,10 @@ const toolsHere = (tools: RunToolScope, projectId: string): RunToolScope => ({
 export interface RunnerWork {
   /**
    * Starts a job Cortex sent: work in a project (a task's comes with its project), or an operation without one. Throws
-   * VALIDATION for one this version can't do (or arguments it can't take), CONFLICT for a project with no checkout.
+   * VALIDATION for one this version can't do (or arguments it can't take), CONFLICT for a project with no checkout or
+   * whose folder doesn't open. The folder is looked up first, so what says the job may start is checked after that.
    */
-  start(request: unknown, opts?: { epoch?: number | null }): MachineJobState;
+  start(request: unknown, opts?: { epoch?: number | null }): Promise<MachineJobState>;
   /**
    * A job's state, `after` an update and waiting up to `wait` ms as `MachineJobs.read`. A run's job this machine no
    * longer has in memory (it restarted, or forgot it) is answered from its record of the run: how it ended, or that
@@ -301,12 +301,12 @@ export function createRunnerWork(deps: {
     openProjectFolder(folder, { gate: deps.folderGate, home: (deps.home ?? homedir)() });
 
   /** The folder an operation runs in: home, or this machine's checkout of one of the board's projects. */
-  const operationCwd = (target: MachineOperationRequest["target"]): string => {
+  const operationCwd = async (target: MachineOperationRequest["target"]): Promise<string> => {
     if (target.scope === "machine") return (deps.home ?? homedir)();
     const copies = deps.services().workingCopies;
     const project =
       target.project?.folder && target.project.remote === null && target.project.id === target.projectId
-        ? copies.folderProject(target.project)
+        ? await copies.folderProject(target.project)
         : copies.projectFor({
             id: target.projectId,
             // Found by the board's id alone: the copy of it this machine made when it first had one of its tasks.
@@ -324,7 +324,7 @@ export function createRunnerWork(deps: {
   };
 
   /** Checks a task-less job against what this machine does and starts it, with its timeout, cancellable. */
-  const startOperation = (raw: unknown): MachineJobState => {
+  const startOperation = async (raw: unknown): Promise<MachineJobState> => {
     const parsed = MachineOperationRequest.safeParse(raw);
     if (!parsed.success) {
       throw new AppError("VALIDATION", `That job isn't one this machine can read: ${parsed.error.issues[0]?.message}`);
@@ -351,12 +351,21 @@ export function createRunnerWork(deps: {
         `The operation "${spec.id}" can't take those arguments: ${args.error.issues[0]?.message}`,
       );
     }
-    const cwd = operationCwd(request.target);
+    // One that carries a task (a task's review) is that task's work here: a stop or give-up of the task cancels it, and
+    // its worktree isn't cleaned up under it.
+    const carried = (args.data as { carried?: { task?: { id?: unknown } } }).carried?.task?.id;
+    const job = typeof carried === "string" ? { ...request, taskId: carried } : request;
+    // Sent again while it runs, its answer lost: told as it stands, whatever its folder does now.
+    overtaken(job);
+    const known = deps.jobs.known(request.id);
+    if (known && (known.state === "running" || !spec.joinsRunningOnly)) return known;
+    const stopped = stopWatch(job);
+    const cwd = await operationCwd(request.target);
     const timeoutMs = Math.min(request.timeoutMs, spec.timeoutMs, MAX_OPERATION_TIMEOUT_MS);
     const deadline = Date.now() + timeoutMs;
     const handler: JobHandler<MachineOperationRequest> = async (_job, update, signal) => {
       // Overtaken while it waited to start (a stop or loss of its task came first): nothing of it runs.
-      overtaken(job);
+      stopped();
       // A task's operation starts only under its start lease, checked again before each process it starts (ADR 0048).
       const lease = leaseOf(job, signal);
       const stillAllowed = lease ? () => lease.check() : undefined;
@@ -384,12 +393,8 @@ export function createRunnerWork(deps: {
     };
     // A finished job of the same id is dropped first, so this send starts afresh rather than answering its outcome.
     if (spec.joinsRunningOnly) deps.jobs.forget(request.id);
-    // One that carries a task (a task's review) is that task's work here: a stop or give-up of the task cancels it, and
-    // its worktree isn't cleaned up under it.
-    const carried = (args.data as { carried?: { task?: { id?: unknown } } }).carried?.task?.id;
-    const job = typeof carried === "string" ? { ...request, taskId: carried } : request;
-    // Cortex sent it before a stop or loss of its task that came here first.
-    overtaken(job);
+    // Cortex sent it before a stop or loss of its task that came here first, or while its folder was looked up.
+    stopped();
     return deps.jobs.start(job, logged(`operation ${spec.id} (job ${request.id})`, handler), {
       timeoutMs,
       cancellable: true,
@@ -422,7 +427,7 @@ export function createRunnerWork(deps: {
    * set up here first; one without works in the folder the board keys it by here, or in a project of its own with no
    * folder, as a task of it would.
    */
-  const sentProject = (copied: MachineProjectJobRequest["project"]): Project => {
+  const sentProject = async (copied: MachineProjectJobRequest["project"]): Promise<Project> => {
     const { workingCopies } = deps.services();
     if (copied.remote === null) return workingCopies.folderProject(copied);
     const known = workingCopies.projectFor(copied);
@@ -443,7 +448,10 @@ export function createRunnerWork(deps: {
       work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
     });
 
-  const projectHandlers = (project: Project): Record<MachineProjectJobKind, JobHandler<MachineProjectJobRequest>> => {
+  const projectHandlers = (
+    project: Project,
+    stoppedSince: () => void,
+  ): Record<MachineProjectJobKind, JobHandler<MachineProjectJobRequest>> => {
     const folder = async (signal: AbortSignal): Promise<string> => {
       if (!project.workspaceRoot) throw new Error(`${project.title} has no repository on this machine to run that in`);
       await openFolder(project.workspaceRoot);
@@ -459,16 +467,7 @@ export function createRunnerWork(deps: {
         // Its start lease (ADR 0048): the runner checks it at each step that starts something, up to the agent itself.
         const lease = task ? leaseOf({ ...job, taskId: task.id }, signal, sent.run.id) : null;
         // The dispatch fence's side here (fleet.md#the-dispatch-fence): one overtaken when it came is refused by the
-        // handler (`overtaken`); nor does its agent start once the task is stopped or taken from here while it readies.
-        const stopsAtArrival = task ? (deps.stopper?.stops(task.id) ?? 0) : 0;
-        const stoppedSince = () => {
-          if (!task) return;
-          // A job with a count goes by it alone: a late stop of an older placement doesn't end it (`overtaken` does).
-          if (job.fence === undefined && (deps.stopper?.stops(task.id) ?? 0) !== stopsAtArrival) {
-            throw new RunAbandonedError(`${taskLabel(task)} was stopped before its agent started`);
-          }
-          overtaken(job);
-        };
+        // handler; nor does its agent start once the task is stopped or taken from here while it readies (`stopWatch`).
         const checkoutPath = project.workspaceRoot;
         if (checkoutPath) await folder(signal);
         stoppedSince();
@@ -623,17 +622,40 @@ export function createRunnerWork(deps: {
     throw new RunAbandonedError(`its task was taken from ${machineName()} or stopped after this was sent`);
   };
 
-  const startInProject = (raw: unknown, epoch: number | null): MachineJobState => {
+  /**
+   * Refuses a task's job once the task was stopped or taken from here since now, as the job comes: its folder is looked up
+   * and its work readied before anything of it is there to be stopped.
+   */
+  const stopWatch = (job: { taskId?: string; fence?: number }): (() => void) => {
+    const { taskId } = job;
+    const stops = () => (taskId ? (deps.stopper?.stops(taskId) ?? 0) : 0);
+    const atArrival = stops();
+    return () => {
+      // A job with a count goes by it alone: a late stop of an older placement doesn't end it (`overtaken` does).
+      if (job.fence === undefined && stops() !== atArrival) {
+        throw new RunAbandonedError("its task was stopped before it started");
+      }
+      overtaken(job);
+    };
+  };
+
+  const startInProject = async (raw: unknown, epoch: number | null): Promise<MachineJobState> => {
     const request = MachineProjectJobRequest.parse(raw);
     // A run this machine already took, whose job it forgot (a restart, or one read and deleted) while the board's
     // answer was lost: told as its record says. Starting it again would be a second agent on the same work.
-    if (request.kind === "project-run" && !deps.jobs.has(request.id) && deps.services().sail.adopted(request.id)) {
-      return fromRecord(request.id, 0);
-    }
-    const project = sentProject(request.project);
-    const handler: JobHandler<MachineProjectJobRequest> = (job, update, signal) => {
-      overtaken(job);
-      return projectHandlers(project)[request.kind](job, update, signal);
+    const taken = (): MachineJobState | null =>
+      deps.jobs.known(request.id) ??
+      (request.kind === "project-run" && deps.services().sail.adopted(request.id) ? fromRecord(request.id, 0) : null);
+    const before = taken();
+    if (before) return before;
+    const stopped = stopWatch(request);
+    const project = await sentProject(request.project);
+    // Sent again while its folder was looked up, and started from there.
+    const meanwhile = taken();
+    if (meanwhile) return meanwhile;
+    const handler: JobHandler<MachineProjectJobRequest> = async (job, update, signal) => {
+      stopped();
+      return projectHandlers(project, stopped)[request.kind](job, update, signal);
     };
     const { title } = project;
     // Which connection it came over, for the log: its start grants are asked over the one open then (ADR 0048).
@@ -680,7 +702,7 @@ export function createRunnerWork(deps: {
   };
 
   return {
-    start(raw, opts = {}) {
+    async start(raw, opts = {}) {
       // A task-less job is checked against the operations.
       if ((raw as { kind?: unknown } | null)?.kind === MACHINE_OPERATION_KIND) return startOperation(raw);
       if (MachineProjectJobKind.safeParse((raw as { kind?: unknown } | null)?.kind).success) {

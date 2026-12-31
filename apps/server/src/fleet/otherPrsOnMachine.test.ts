@@ -292,7 +292,7 @@ describe("other people's PRs in a cloud server's project", () => {
     const root = mkdtempSync(join(tmpdir(), "other-prs-"));
     stops.push(() => rmSync(root, { recursive: true, force: true }));
     spare.app.services.workingCopies.adoptProject({ id: project.id, ...COPIED }, root);
-    spare.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
+    await spare.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
     await board.integrations.fleet.check(spare.machine.id);
     runOn(machine.id);
     await pass(board);

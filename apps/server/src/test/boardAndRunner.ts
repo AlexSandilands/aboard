@@ -113,7 +113,7 @@ export async function createBoardAndRunner(options: PairOptions = {}) {
     const dir = await runner.integrations.runnerHost.checkouts.ensure(project);
     if (!dir) return;
     mkdirSync(dir, { recursive: true });
-    runner.services.workingCopies.setCheckout(project, dir);
+    await runner.services.workingCopies.setCheckout(project, dir);
   };
   // Set by `forget`: the runner no longer works for the board, as after it was told it was removed or `connect stop`.
   let forgotten = false;

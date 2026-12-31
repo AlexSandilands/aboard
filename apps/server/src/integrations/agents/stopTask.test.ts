@@ -1,9 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TaskLink } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
+import { createFolderLooks, type FolderLooks } from "../../fleet/runner/folderLooks.ts";
+import { createTurns } from "../../fleet/runner/folderReads.ts";
 import { RunAbandonedError, type Runner, type RunnerResult } from "../../sail/types.ts";
+import { silentFolders } from "../../test/silentFolders.ts";
 import type { ThreadLink } from "../t3/t3.ts";
 import { createTaskStopper } from "./stopTask.ts";
 
@@ -20,6 +23,7 @@ function setup(
     ended?: "stopped" | "in_app";
     interrupt?: () => Promise<boolean>;
     current?: (taskId: string) => Promise<readonly TaskLink[] | null>;
+    looks?: FolderLooks;
   } = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), "stop-"));
@@ -50,6 +54,7 @@ function setup(
     ...(own.current ? { currentLinks: own.current } : {}),
     instanceId: HERE,
     worktreesDir: worktrees,
+    ...(own.looks ? { looks: own.looks } : {}),
     settleMs: 50,
     log: { info: () => {}, warn: () => {} },
   });
@@ -103,6 +108,28 @@ describe("stopping a running task", () => {
     expect((await stopper.stop("task", "moved away")).left).toEqual(["Review locally (it is still ending)"]);
     expect(await stopper.runner({ start: async () => RESULT }).start(request("calm"), () => {})).toBe(RESULT);
   });
+
+  it.skipIf(process.platform === "win32")(
+    "leaves a session behind a link in a worktree while the link's drive doesn't answer, and says so",
+    async () => {
+      const links: unknown[] = [];
+      const drive = silentFolders();
+      const looks = createFolderLooks({ files: drive.files, turn: createTurns() });
+      const { stopper, calls, root, worktrees } = setup(links, { looks });
+      const cwd = join(worktrees, "one", "nas");
+      symlinkSync(join(root, "checkout"), cwd);
+      drive.silence(cwd);
+      links.push({
+        kind: "agent_session",
+        ref: { harness: "codex", sessionId: "linked", cwd },
+        snapshot: { status: "busy", inApp: false },
+      });
+      expect((await stopper.stop("task", "moved away")).left).toEqual([
+        `the Codex session in ${cwd} (its folder doesn't answer)`,
+      ]);
+      expect(calls).toEqual([]);
+    },
+  );
 
   it("stops this computer's threads and the sessions in its worktrees, never one in the user's own checkout", async () => {
     const links: unknown[] = [];

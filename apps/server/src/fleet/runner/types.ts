@@ -1,5 +1,6 @@
 import type { RunGit } from "../../integrations/backup/backup.ts";
 import type { CortexLink } from "./cortexLink.ts";
+import type { FolderGate } from "./folderReads.ts";
 import type { SharedGitLogins } from "../../integrations/index.ts";
 import type { MachineReads } from "../../integrations/machineReads.ts";
 import type { LoginDetector } from "./logins.ts";
@@ -51,4 +52,6 @@ export interface RunnerScope {
   sessionSharing: Pick<SessionSharingFile, "read">;
   /** Runs git for what an agent's call names here, instead of the usual way (a test's). */
   runGit?: RunGit | undefined;
+  /** Opens a folder an agent's call names here, instead of the usual way (a test's). */
+  folderGate?: FolderGate | undefined;
 }

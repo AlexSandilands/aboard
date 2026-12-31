@@ -5,6 +5,9 @@ import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { childEnvironment } from "../../integrations/childEnv.ts";
+import { silentFolders } from "../../test/silentFolders.ts";
+import { createFolderLooks, type FolderLooks } from "./folderLooks.ts";
+import { createTurns } from "./folderReads.ts";
 import {
   LOGIN_OK_CACHE_MS,
   PUSH_FAILED_CACHE_MS,
@@ -201,6 +204,7 @@ describe("pushing from each project's checkout", () => {
     gh?: boolean | "missing";
     dir?: string;
     unborn?: boolean;
+    looks?: FolderLooks;
   }) {
     let clock = 0;
     const runs: Array<{ args: string[]; env: Record<string, string> | undefined }> = [];
@@ -223,6 +227,7 @@ describe("pushing from each project's checkout", () => {
         now: () => clock,
         machineName: () => "engine",
         pushTargets: () => [{ projectId: "p1", title: "aboard", dir }],
+        looks: opts.looks,
       },
     );
     /** Asks, then lets the background check finish, and asks again. */
@@ -249,6 +254,27 @@ describe("pushing from each project's checkout", () => {
     expect(push.detail).toBe(
       "HTTPS push to github.com has no credentials. Run `gh auth setup-git` on engine (gh is logged in), or use an SSH remote.",
     );
+  });
+
+  it.each([
+    ["when the check looks first", false],
+    ["when a status looked at the folder first", true],
+  ])("says a folder didn't answer, never that it isn't set up, and starts no git in it, %s", async (_when, first) => {
+    const dir = checkout();
+    const drive = silentFolders(dir);
+    const looks = createFolderLooks({ files: drive.files, turn: createTurns() });
+    if (first) await looks.look([dir], 20);
+    const r = runner({ url: "https://github.com/acme/aboard.git", push: ok, dir, looks });
+    r.detector.pushes();
+    await vi.waitFor(
+      () =>
+        expect(r.detector.pushes()?.[0]).toMatchObject({
+          state: "unknown",
+          detail: "Its folder didn't answer; check the drive it is on.",
+        }),
+      { timeout: 10_000 },
+    );
+    expect(r.runs.filter((run) => run.args.includes("push"))).toEqual([]);
   });
 
   it("asks for gh's login first when gh isn't logged in, and names no gh fix for another host", async () => {
@@ -335,15 +361,18 @@ describe("pushing from each project's checkout", () => {
   });
 
   it("reads unknown while a check runs or when it doesn't finish, and never waits for it", async () => {
-    let release: (result: ProbeResult) => void = () => {};
+    let release: ((result: ProbeResult) => void) | null = null;
     const { detector } = runner({
       url: "https://github.com/acme/aboard.git",
       push: () => new Promise((resolve) => (release = resolve)),
     });
     expect(detector.pushes()?.[0]).toMatchObject({ state: "unknown", detail: "Being checked." });
-    await vi.waitFor(() => expect(release).not.toBe(undefined));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    release({ code: null, stdout: "", stderr: "" });
+    // The folder is looked up first, so the push starts some time after it was asked for.
+    const finish = await vi.waitFor(() => {
+      if (!release) throw new Error("the push hasn't started");
+      return release;
+    });
+    finish({ code: null, stdout: "", stderr: "" });
     await vi.waitFor(() => expect(detector.pushes()?.[0]?.detail).toContain("didn't finish within 20s"));
   });
 

@@ -1,12 +1,12 @@
 import { existsSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { originAddressOf, repositoryUrl, type MachineCheckoutCheck } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import type { RunGit } from "../../integrations/backup/backup.ts";
-import { canonicalPath } from "../../sail/worktrees.ts";
 import { configuredOrigin, remoteIdentity } from "../shared/repositoryOf.ts";
+import { realPathOf, type FolderSeen } from "./folderLooks.ts";
 import {
   didntOpen,
   folderGate,
@@ -246,35 +246,48 @@ export async function checkCloneTarget(
 }
 
 /**
- * Why `folder` can't be a folder project's folder here (one with no repository), or null when it can: a full
- * path to a folder that is there, outside the runner's own (judged with its symlinks resolved).
+ * Why a folder can't be a folder project's here (one with no repository), or null when it can: a folder that is there,
+ * outside the runner's own. Judged by where it was just seen to be (`FolderLooks`), as its project is found and its one run
+ * is keyed. That its path is full (`isFullPath`) is the caller's to check, before it looks.
  */
 export function projectFolderRefusal(
   folder: string,
+  seen: FolderSeen,
   rules: Pick<FolderRules, "home" | "forbidden" | "machineName">,
 ): string | null {
-  if (!isFullPath(folder)) return `${folder} isn't a full path; choose the folder again`;
-  if (!existsSync(folder)) return `${folder} isn't there on ${rules.machineName()} any more`;
-  // As its project is found and its one run is keyed (folderKey).
-  const real = canonicalPath(folder);
-  if (!statSync(real).isDirectory()) return `${shortenHome(real, rules.home)} is a file, not a folder`;
-  return forbiddenReason(real, rules);
+  if (seen.state === "missing") return `${folder} isn't there on ${rules.machineName()} any more`;
+  if (seen.state === "file") return `${shortenHome(seen.real, rules.home)} is a file, not a folder`;
+  return forbiddenReason(seen.real, rules);
+}
+
+/**
+ * A folder that work was asked for didn't open in time. A CONFLICT as any refusal of that folder, but told apart from the
+ * project having none here, which is for good.
+ */
+export class FolderSilentError extends AppError {
+  constructor(folder: string, waitsFor: string, home: string) {
+    super(
+      "CONFLICT",
+      didntOpen(folder, waitsFor, (one) => shortenHome(one, home)),
+    );
+  }
 }
 
 /**
  * Opens a project's folder before any work in it, or refuses the work. macOS may ask again about a folder set up before the
- * runner updated, and a synchronous read or git there would hold the whole runner until somebody answers.
+ * runner updated, and a synchronous read or git there would hold the whole runner until somebody answers. `read` is what is
+ * asked of the folder with it (`FolderGate`).
  */
 export async function openProjectFolder(
   folder: string,
-  { gate = folderGate, home = homedir() }: { gate?: FolderGate | undefined; home?: string } = {},
+  {
+    gate = folderGate,
+    home = homedir(),
+    read,
+  }: { gate?: FolderGate | undefined; home?: string; read?: () => Promise<unknown> } = {},
 ): Promise<void> {
-  const waitsFor = await gate(folder);
-  if (waitsFor !== null)
-    throw new AppError(
-      "CONFLICT",
-      didntOpen(folder, waitsFor, (one) => shortenHome(one, home)),
-    );
+  const waitsFor = await gate(folder, read);
+  if (waitsFor !== null) throw new FolderSilentError(folder, waitsFor, home);
 }
 
 /** How far the suggestion scan looks: deep enough for `~/code/acme/app`, short enough to answer while the user types. */
@@ -297,23 +310,34 @@ async function originOf(gitDir: string): Promise<string | null> {
   return /^\s*url\s*=\s*(.+?)\s*$/m.exec(section)?.[1] ?? null;
 }
 
+/** How a folder's files are read: a check nobody waits for reads them in turn, and throws when they don't answer. */
+export type ReadIn = <T>(read: () => Promise<T>) => Promise<T>;
+const readNow: ReadIn = (read) => read();
+
 /**
  * The Git directory of the main checkout `folder` is the top of; null when it is the top of none. Its `.git` is a file for
  * a linked worktree and a submodule, which aren't one, and for a checkout made with `--separate-git-dir`, which is.
  */
-async function mainGitDir(folder: string, runGit: RunGit): Promise<string | null> {
+async function mainGitDir(folder: string, runGit: RunGit, readIn: ReadIn): Promise<string | null> {
   const dotGit = join(folder, ".git");
-  try {
-    if (statSync(dotGit).isDirectory()) return dotGit;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT" && existsSync(folder)) return null;
-    throw error;
-  }
+  const found = await readIn(async () => {
+    try {
+      return (await stat(dotGit)).isDirectory() ? "folder" : "file";
+    } catch (error) {
+      const there = () => stat(folder).then(Boolean, () => false);
+      if ((error as NodeJS.ErrnoException).code === "ENOENT" && (await there())) return null;
+      throw error;
+    }
+  });
+  if (found === null) return null;
+  if (found === "folder") return dotGit;
   const asked = ["--absolute-git-dir", "--git-common-dir", "--show-superproject-working-tree"];
   const parsed = await runGit(["rev-parse", ...asked], folder);
   if (parsed.code !== 0) throw new Error(parsed.stderr.trim() || `git can't read ${folder}`);
   const [gitDir = "", common = "", superproject = ""] = parsed.stdout.trim().split("\n");
-  const own = samePath(canonicalPath(gitDir.trim()), canonicalPath(resolve(folder, common.trim())));
+  const own = await readIn(async () =>
+    samePath(await realPathOf(gitDir.trim()), await realPathOf(resolve(folder, common.trim()))),
+  );
   return own && !superproject ? gitDir.trim() : null;
 }
 
@@ -321,10 +345,15 @@ async function mainGitDir(folder: string, runGit: RunGit): Promise<string | null
  * The address of the repository `folder` is the top of a main checkout of, by its `origin`; null for anything else: a
  * folder inside a checkout, a linked worktree, a submodule, one with no `origin` or one that names none. Throws when it
  * can't be told now: the folder isn't there, or git can't read it. Git is asked only where there is a `.git`, as this runs
- * at every step of a folder picker and at every check of a machine.
+ * at every step of a folder picker and at every check of a machine; and only once the folder has answered, as starting a
+ * process in one that doesn't would hold the runner. `readIn` is how its files are read.
  */
-export async function checkoutRepository(folder: string, runGit: RunGit): Promise<string | null> {
-  const gitDir = await mainGitDir(folder, runGit);
+export async function checkoutRepository(
+  folder: string,
+  runGit: RunGit,
+  readIn: ReadIn = readNow,
+): Promise<string | null> {
+  const gitDir = await mainGitDir(folder, runGit, readIn);
   // Of this folder alone: git would go on to the repository around a broken one.
   return gitDir === null ? null : originAddressOf(await configuredOrigin(folder, runGit, gitDir));
 }

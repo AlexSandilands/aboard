@@ -2,6 +2,7 @@ import type { Dirent } from "node:fs";
 import { opendir, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { driveOf } from "./folderDrives.ts";
 
 // Reading folders that may never answer (docs/features/fleet.md#projects-on-a-machine). macOS holds a read of a folder it
 // protects until somebody answers its pop-up, and a dead network drive can hold one for as long.
@@ -48,7 +49,7 @@ export type ReadDir = (dir: string) => Promise<Dirent[]>;
 export const readFolder: ReadDir = (dir) => readdir(dir, { withFileTypes: true });
 
 /** Whether `work` settles before `deadline` (a time as `Date.now()` gives it). It goes on either way. */
-async function settlesBy(work: Promise<unknown>, deadline: number): Promise<boolean> {
+export async function settlesBy(work: Promise<unknown>, deadline: number): Promise<boolean> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<false>((done) => {
     timer = setTimeout(() => done(false), Math.max(0, deadline - Date.now()));
@@ -69,21 +70,29 @@ export const NO_ANSWER = Symbol("no answer");
 
 /**
  * Reads one at a time, each given up at its caller's deadline. A read that never returns keeps its place, as it keeps one
- * of Node's few file threads: those after it give up too, instead of taking the other threads.
+ * of Node's few file threads: those after it give up too, at once while one given up on is still out, instead of taking
+ * the other threads.
  */
 export function createTurns() {
   let reading: Promise<unknown> | null = null;
+  /** The one reading now was given up on: waiting for it again would only take time. */
+  let overdue = false;
   return async <T>(read: () => Promise<T>, deadline: number): Promise<T | typeof NO_ANSWER> => {
     for (;;) {
       // Looked at again after each wait: another caller may have taken the turn first.
       const before = reading;
       if (!before) break;
-      if (!(await settlesBy(before, deadline))) return NO_ANSWER;
+      if (overdue || !(await settlesBy(before, deadline))) return NO_ANSWER;
     }
     const own = read();
-    const free = () => void (reading = null);
-    reading = own.then(free, free);
-    return (await settlesBy(own, deadline)) ? own : NO_ANSWER;
+    const free = () => {
+      reading = null;
+      overdue = false;
+    };
+    const mine = (reading = own.then(free, free));
+    if (await settlesBy(own, deadline)) return own;
+    if (reading === mine) overdue = true;
+    return NO_ANSWER;
   };
 }
 
@@ -101,46 +110,85 @@ const OPENING_AT_ONCE = 2;
 
 const openAndClose = async (folder: string): Promise<void> => (await opendir(folder)).close();
 
+/** A folder that has one of the places, from the search for its drive until it answered all that is asked of it. */
+interface Opening {
+  folder: string;
+  /** What it shares its place with: what macOS asks about, else its drive; null while that is being found out. */
+  key: string | null;
+  asked: boolean;
+  /** Null once it opened (or refused to); else its drive, which another folder was opening on: it gave its place back. */
+  done: Promise<string | null>;
+}
+
 /**
  * Opens a folder before the synchronous reads and the git of whoever asks: one that waits for an answer to macOS's pop-up
  * would hold the whole runner. Null once it opened, else the folder still waited for: `folder`, or another that has the
  * place it needs. Null for a folder that isn't there or refuses to open as well, as those answer at once and the caller
- * says what is wrong.
+ * says what is wrong. `read` is what else is asked of the folder right away, once it opened: it is part of what must be
+ * done in time, and one that isn't keeps the place until it is, as it keeps a file thread. So does finding its drive.
  */
 export function createFolderGate({
   open = openAndClose,
   ms = OPEN_MS,
   home = homedir(),
   platform = process.platform,
+  drive = (folder) => driveOf(folder, { home, platform }),
 }: {
   open?: (folder: string) => Promise<void>;
   ms?: number;
   home?: string;
   platform?: NodeJS.Platform;
+  /** What a folder shares its place with: those on one dead drive take one, not both. It may never answer either. */
+  drive?: (folder: string) => Promise<string>;
 } = {}) {
-  /** By what macOS asks about, else the folder itself: a path is checked again at every pause in typing. */
-  const opening = new Map<string, { folder: string; asked: boolean; done: Promise<void> }>();
-  return async (folder: string): Promise<string | null> => {
+  /** A path is checked again at every pause in typing, so one that is here already isn't opened beside itself. */
+  const opening = new Set<Opening>();
+
+  const start = (folder: string, key: string | null, asked: boolean, read?: () => Promise<unknown>): Opening => {
+    const one: Opening = { folder, key, asked, done: Promise.resolve(null) };
+    const work = async (): Promise<string | null> => {
+      if (one.key === null) {
+        const found = await drive(folder).catch(() => folder);
+        if ([...opening].some((other) => other.key === found)) return found;
+        one.key = found;
+      }
+      // Refusing to open is an answer too, and `read` says what it is then (a file, say).
+      await open(folder).catch(() => {});
+      await read?.().catch(() => {});
+      return null;
+    };
+    opening.add(one);
+    one.done = work().finally(() => opening.delete(one));
+    return one;
+  };
+
+  return async (folder: string, read?: () => Promise<unknown>): Promise<string | null> => {
     const deadline = Date.now() + ms;
-    const asked = askedWith(folder, home, platform);
-    const key = asked ?? folder;
+    let key = askedWith(folder, home, platform);
+    const asked = key !== null;
     for (;;) {
-      const same = opening.get(key);
+      const same = [...opening].find((one) => one.folder === folder || (key !== null && one.key === key));
       if (same) {
         if (!(await settlesBy(same.done, deadline))) return folder;
-        if (same.folder === folder) return null;
+        const elsewhere = await same.done;
+        if (same.folder !== folder) continue;
+        if (elsewhere === null && !read) return null;
+        key ??= elsewhere;
         continue;
       }
       // Only one pop-up is waited for at a time, so the other place is left for the folders nothing is asked about.
-      const inTheWay = [...opening].filter(([, one]) => opening.size >= OPENING_AT_ONCE || (asked && one.asked));
+      const inTheWay = [...opening].filter((one) => opening.size >= OPENING_AT_ONCE || (asked && one.asked));
       const [first] = inTheWay;
-      if (!first) break;
-      if (!(await settlesBy(Promise.race(inTheWay.map(([, one]) => one.done)), deadline))) return first[0];
+      if (first) {
+        if (await settlesBy(Promise.race(inTheWay.map((one) => one.done)), deadline)) continue;
+        return first.asked && first.key !== null ? first.key : first.folder;
+      }
+      const own = start(folder, key, asked, read);
+      if (!(await settlesBy(own.done, deadline))) return folder;
+      const elsewhere = await own.done;
+      if (elsewhere === null) return null;
+      key = elsewhere;
     }
-    const forget = () => void opening.delete(key);
-    const done = open(folder).then(forget, forget);
-    opening.set(key, { folder, asked: asked !== null, done });
-    return (await settlesBy(done, deadline)) ? null : folder;
   };
 }
 

@@ -971,8 +971,8 @@ credentials. So once the runner has projects, `pushes` checks each one in its ow
   to the user's own `GIT_SSH_COMMAND` (or the checkout's `core.sshCommand`). `GIT_ALLOW_PROTOCOL` allows what a clone
   does plus a local path, never `ext::`. It gives up after 20 seconds (`unknown`).
 - `ok`, `failing` (with why and the fix in `detail`, and `command` when one command fixes it), `not-cloned` (no
-  folder set up there yet), or `unknown` (being checked, which the page reads as "Checking"; didn't finish; or a checkout
-  with no commit yet, which has nothing to push and says nothing about credentials). Any host reports its real result;
+  folder set up there yet), or `unknown` (being checked, which the page reads as "Checking"; didn't finish; its [folder didn't
+  answer](#a-folder-that-doesnt-answer); or a checkout with no commit yet, which has nothing to push and says nothing about credentials). Any host reports its real result;
   only the `gh auth setup-git` / `gh auth login` fix is GitHub's, and it names no command when gh isn't installed.
   Other failures quote git's last line.
 - It never slows the status: `/fleet/status` answers with the last result (`unknown` "Being checked." at first)
@@ -1805,7 +1805,7 @@ until the project is keyed by it, which Cortex does once nothing works there ([a
 the folder is then its checkout here like any other. So that a remote is noticed without a call that names the folder,
 Cortex sends the folders of its folder projects here after each status (`noticeRemotes` in `fleet/cortex/index.ts`), and
 the runner answers the address of each one's `origin`, or that it is no main checkout of a repository, which clears an
-address noticed before. One it can't look at (a drive that isn't mounted) is left out, and keeps what was noticed. Cortex
+address noticed before. One it can't look at (a drive that isn't mounted, or doesn't answer within five seconds for all of them) is left out, and keeps what was noticed. Cortex
 names them because the runner has no record of a project it never ran anything for. The runner records each folder in its mapping
 of the board's projects (`copied_projects.checkout`, as resolved when chosen) and that record is the truth. Cortex
 reads what the runner reports, `checkouts` in `/fleet/status` beside `pushes`, live in memory, and keeps a copy too.
@@ -1832,10 +1832,53 @@ is in no backup, as the machines say it again ([Backup](backup.md)).
 
 | State        | Means                                                                                         |
 | ------------ | --------------------------------------------------------------------------------------------- |
-| `ready`      | The folder the user chose is there                                                            |
+| `ready`      | The folder the user chose is there, or hasn't answered since the runner started ([below](#a-folder-that-doesnt-answer)) |
 | `missing`    | It was chosen and isn't there any more                                                        |
 | `not-set-up` | None was chosen, including a project the runner cloned by itself before ADR 0019              |
 | `unknown`    | Cortex's only: no report from the machine nor row in the map, or a runner without `checkouts` |
+
+#### A folder that doesn't answer
+
+A folder on a network drive that stopped answering keeps every call on it waiting, and a synchronous one (`existsSync`,
+`realpathSync`, starting git in it) would hold the whole runner, its timers and its connection included. So where the
+configured folders are and whether they are there is looked up by `folderLooks.ts`, with a time limit, and kept in memory
+as last seen:
+
+- An error is an answer: a folder that isn't there is `missing`. Only silence keeps what was last seen, and a folder that never
+  answered since the runner started reads `ready`, as `missing` would have the user choose it again. There is no state of its
+  own for it, so an older Cortex reads the report as before.
+- The looks go one folder at a time, in turn with the searches below (`inTurn`), two seconds for a list, and folders that were
+  silent last time go last. While a look that was given up on hasn't come back, nothing else is looked at: the others keep what was
+  last seen too, and are answered at once. That is the price of holding one of Node's four file threads, not all.
+- Another project's folder that doesn't answer is compared by where it was last seen, else by its path as written: whose folder
+  one is (`folderProject`, `setCheckout`), which T3 Code project is the checkout's, and which board's store an agent's
+  folder is of. No git is started in it.
+- The machine's folder remotes come within five seconds, git included: a folder whose git waits for a drive elsewhere (its git
+  folder or a config there) is left out, and that git is stopped.
+- The folder that work is for must answer itself. It is opened first (`openProjectFolder`, below), and until it opens the work is
+  refused with "… didn't open in time; check the drive it is on, then try again" (`FolderSilentError`). That goes for the folder an
+  agent's call names (`namedFolder`) and the T3 Code project a thread is launched in, which may be another clone, too. A give-up then stops the
+  task's work here and fails, so Cortex asks again rather than taking the folder for empty.
+- Two folders may be opening at once, and one that is silent keeps its place. So the folders of one network drive share a place
+  (`driveOf` in `folderDrives.ts`), told by its server or mount without asking the drive: on Linux from the system's list of mounts,
+  on Windows by the drive letter or server, on macOS by the volume. Finding the drive follows links, which may not answer either, so it is part of
+  the opening: it has a place and the same time limit. Two silent drives at once still hold back work in every project. On macOS one is
+  enough for the folders macOS asks about: only one of the two may wait for a pop-up (below), and a silent volume can't be told from one
+  that waits for an answer, so a silent `/Volumes/NAS` holds back `/Volumes/External` and `~/Documents` too. Folders macOS
+  doesn't ask about go on.
+- Looking a folder up takes time, so what allows a job is checked again after it: a job Cortex sent twice starts once, a
+  stop that came meanwhile ends it, and of two projects that ask for one folder at once the second is refused.
+
+The same goes for the runner's own hourly clean-up (`sail/cleanup.ts`), which starts no git in a checkout that doesn't answer and
+keeps the worktrees made from it, as removing one starts git in its checkout (`repositoryOfWorktree`); a task's clean-up is refused
+then, and asked again. It goes too for the folders of a task's sessions when it is stopped, given up, asked about or cleaned up after (`ownFolder`): one in the
+project's own folder is looked up, and only one in the runner's worktrees folder with no link on the way to it is read as it is
+(`plain`), as a checkout may hold a link to such a drive. Written as in the worktrees folder but behind a link that doesn't answer,
+a session's folder has a give-up and a clean-up fail and be asked again, and a stop leave the session and say so. The worktree of a T3
+Code thread, and any other that git lists for the task's branch, is opened before git starts in it: a give-up fails while it doesn't
+open, before it pushes anything, and a question about the task's code says that what it holds is unknown.
+
+The reads inside a run or an operation that has started are as they were: a drive that dies in the middle of one can still hold the runner.
 
 **Setting one up** (`fleet/cortex/projects.ts` on Cortex, `projectFolders.ts` on the runner):
 
@@ -2204,7 +2247,7 @@ below) doesn't end it:
   anything else with the give-up or stop, and refuses a job of the task with a lower one (`overtaken` in
   `runnerWork.ts`), however late or often it was sent, also when the stop got there first. Every job is checked as its
   handler starts (a project job is registered first, so its POST is answered as running and it ends there); an
-  operation is checked as it arrives too, before it is registered; and a run once more right before it is handed to the machine's runner (`runner.start`), with nothing
+  operation is checked as it arrives too, before it is registered, and again once its folder was looked up; and a run once more right before it is handed to the machine's runner (`runner.start`), with nothing
   awaited between that check and the call. What the runner does after that (picking T3 Code or headless, readying
   the worktree, starting the process or thread) is checked by [the start lease](#the-start-lease): a stop once it
   started stops the run that started. It registers a run's preparation with
@@ -2758,8 +2801,8 @@ one only when the user asks (`fleet/runner/t3Projects.ts`):
 3. **By repository**: a T3 project whose folder's `origin` (as configured, as the checkout was checked) names the same
    `host/owner/repo`, another clone of it there. The thread then works in that clone.
 
-Nothing else matches, so a project is never made twice. The folders get two seconds to be looked up: when one didn't
-answer in time and nothing matched, the state is `unavailable`, with no Add, and a launch fails with the same sentence,
+Nothing else matches, so a project is never made twice. The folders get two seconds to be looked up, and one that didn't answer
+is [where it was last seen](#a-folder-that-doesnt-answer), with no git started in it: when nothing matched then, the state is `unavailable`, with no Add, and a launch fails with the same sentence,
 as the folder may be the one. Choosing another folder for the checkout forgets the stored
 match.
 
@@ -3192,6 +3235,8 @@ switch on. For an agent without a real one, set a stand-in script as the provide
 | `apps/server/src/fleet/cortex/folderProjects.ts`                                      | On Cortex: a folder added as a project, and keying folder projects by their repository                                                             |
 | `apps/server/src/services/machines/projectFolders.ts`, `db/repos/projectFolders.ts`                  | On Cortex: the board's map of each project's folder on each machine                                                                                |
 | `apps/server/src/fleet/runner/folderOperations.ts`                                    | On a runner: `fs.browse` and `project.icons`                                                                                                       |
+| `apps/server/src/fleet/runner/folderLooks.ts` | On a runner: where the configured folders are and whether they are there, with a time limit, and what was last seen of one that doesn't answer |
+| `apps/server/src/fleet/runner/folderDrives.ts` | On a runner: which network drive a folder is on, told without asking that drive, so its folders share one place while it is silent |
 | `apps/server/src/fleet/runner/folderReads.ts` | On a runner: reading folders that may never answer, one at a time and with a time limit; the ones macOS asks about |
 | `packages/contracts/src/fleet/machineProjects.ts`                                                 | Checkouts on a machine: states, `/fleet/projects`, `project.clone`, Cortex's API                                                                   |
 | `packages/contracts/src/projectChecks.ts`                                                   | A project's checklist: its checks and their rules, `project.checks`, `evaluateCheck`, the view                                                     |
