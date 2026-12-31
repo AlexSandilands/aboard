@@ -101,7 +101,9 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     const { id } = asked.body.run!;
     const following = cli(runner, `${commandRunPath(id)}?wait=20`);
     expect((await own(commandAnswerPath(id), { yes: true })).status).toBe(200);
-    expect((await following).body.run?.state).toBe("done");
+    // It answers at the next state, which may still be running.
+    await following;
+    await vi.waitFor(async () => expect((await cli(runner, commandRunPath(id))).body.run?.state).toBe("done"));
     expect(side()).toBe("archived");
   });
 

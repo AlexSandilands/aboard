@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -15,6 +15,7 @@ import type { IntegrationOverrides } from "../integrations/deps.ts";
 import { boardsServer, stopServers, type BoardsServer } from "./boards.ts";
 import { createGithubSsh } from "./fakeGithubSsh.ts";
 import { testEnv } from "./gitEnv.ts";
+import { removeFolder } from "./removeFolder.ts";
 import { LOCAL_SIGN_IN } from "./serverConfig.ts";
 
 // A Cortex with real git and a GitHub of the test's own, for what the backup of all its boards does.
@@ -30,7 +31,8 @@ export const tempDir = (): string => {
 };
 export async function endBackups(): Promise<void> {
   await stopServers();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  // git tidies a repository in the background after a push, and may still write in it.
+  for (const dir of dirs.splice(0)) await removeFolder(dir);
 }
 
 export const git = (cwd: string, ...args: string[]): string =>
