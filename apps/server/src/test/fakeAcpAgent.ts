@@ -33,8 +33,8 @@ export type FakeAcpAction =
   | { hook: { name: string; args: Record<string, unknown> } }
   /** A `session/update` as agy sends one (a tool call's status, say), sent as given. */
   | { update: Record<string, unknown> }
-  /** Signs in again as agy does when its access token has expired: a login file of its own replaces what is there. */
-  | { refreshLogin: string }
+  /** Signs in again as agy does when its access token has expired: a file of its own replaces the login `file`. */
+  | { refreshLogin: { file: string; token: string } }
   | { exit: number }
   | { hang: true };
 
@@ -121,9 +121,9 @@ async function runTurn(actions) {
     } else if ("hook" in a) log({ event: "hook", name: a.hook.name, decision: hook(a.hook.name, a.hook.args) });
     else if ("update" in a) update(a.update);
     else if ("refreshLogin" in a) {
-      const login = startDir + "/antigravity-cli/antigravity-oauth-token";
+      const login = startDir + "/antigravity-cli/" + a.refreshLogin.file;
       const before = readFileSync(login, "utf8");
-      writeFileSync(login + ".tmp", a.refreshLogin);
+      writeFileSync(login + ".tmp", a.refreshLogin.token);
       renameSync(login + ".tmp", login);
       log({ event: "login", before, after: readFileSync(login, "utf8"), linked: lstatSync(login).isSymbolicLink() });
     }
