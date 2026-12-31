@@ -76,6 +76,22 @@ async function madeAt(on: CommandOn, folder: string, commit: string): Promise<st
 const named = (all: readonly string[]): string =>
   all.length > NAMED ? `${all.slice(0, NAMED).join(", ")} and ${all.length - NAMED} more` : all.join(", ");
 
+/** Refuses `--replace-starter` where the boards that come would be added beside the ones here all the same. */
+function refuseNoStarter(on: CommandOn, coming: ReadonlyArray<{ archived: boolean }>): void {
+  if (!repositoryOf(on).view().starter) {
+    throw new AppError(
+      "CONFLICT",
+      "Cortex has no empty board to replace: its boards were used, or there are several. Leave out --replace-starter",
+    );
+  }
+  if (coming.every((board) => board.archived)) {
+    throw new AppError(
+      "CONFLICT",
+      "An archived board can't take the place of the one Cortex opens. Leave out --replace-starter",
+    );
+  }
+}
+
 /** What a question says of boards that come beside the others, or in place of the starter board. */
 function comingText(on: CommandOn, count: number, replaceStarter: boolean): string {
   const [they, take, their, are] = count === 1 ? ["It", "takes", "its", "is"] : ["They", "take", "their", "are"];
@@ -194,7 +210,7 @@ export const backupActions = [
               t.title,
             ]),
           ),
-        tasks.length > 0 && `Put some back: \`backup restore ${folder} --task <number>\``,
+        tasks.some((t) => !t.movedAway) && `Put some back: \`backup restore ${folder} --task <number>\``,
       ),
   }),
 
@@ -215,7 +231,7 @@ export const backupActions = [
       if (args.tasks) {
         const { tasks } = await repositoryOf(on).diff({ folder, commit });
         const numbers = args.tasks.map(backupTaskNumber);
-        const known = new Set(tasks.map((t) => t.number));
+        const known = new Map(tasks.map((t) => [t.number, t]));
         const same = numbers.filter((n) => !known.has(n));
         if (same.length > 0) {
           throw new AppError(
@@ -223,6 +239,17 @@ export const backupActions = [
             `${named(same.map(label))}: not in this backup, or the board has it as it was. \`backup diff ${folder}\` lists what can be put back`,
           );
         }
+        const moved = numbers.flatMap((n) => {
+          const to = known.get(n)?.movedAway?.board.name;
+          return to ? [`${label(n)} (now on ${to})`] : [];
+        });
+        if (moved.length > 0) {
+          throw new AppError("CONFLICT", `${named(moved)}: moved to another board, so it can't be put back here`);
+        }
+      } else if (!boardId) {
+        // Read as it was then, so that a backup that doesn't have the board is refused too.
+        const then = await repositoryOf(on).inBackup({ folder, commit });
+        if (args.replaceStarter) refuseNoStarter(on, [then]);
       }
       return { ...args, board: folder, commit };
     },
@@ -248,7 +275,10 @@ export const backupActions = [
         return {
           title: `Add the board “${board.name}” from the backup?`,
           body: `It isn't on Cortex, so it is added as a board of its own, as it was then. ${comingText(on, 1, replaceStarter)}`,
-          facts: [...which, { label: "Tasks", value: String(board.tasks) }],
+          facts: [
+            ...which,
+            { label: "Tasks", value: String((await repositoryOf(on).inBackup({ folder, commit: commit! })).tasks) },
+          ],
           yes: "Add board",
         };
       }
@@ -310,6 +340,7 @@ export const backupActions = [
           `${named(here.map((b) => b.name))}: on Cortex already. \`backup restore\` puts a board here back as it was`,
         );
       }
+      if (args.replaceStarter) refuseNoStarter(on, boards);
       return { ...args, boards: [...new Set(boards.map((b) => b.folder))] };
     },
     async ask({ boards: folders, replaceStarter = false }, on) {

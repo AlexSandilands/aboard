@@ -43,6 +43,8 @@ export interface Restoring {
   boards(): Promise<BackedUpBoard[]>;
   /** The backups of the board in a folder, newest first: a page of them, those `before` a commit. */
   history(folder: string, before?: string): Promise<BackupHistory>;
+  /** What a backup has of the board in a folder, here or not. */
+  inBackup(source: BackupSource): Promise<{ commit: string; tasks: number; archived: boolean }>;
   /** How a backup differs from the board it is of. */
   diff(source: BackupSource): Promise<BackupDiff>;
   /** Puts tasks from a backup back on their board, each on its own; one failing doesn't stop the rest. */
@@ -227,6 +229,12 @@ export function createRestoring(
       await known(folder);
       return clone.history(folder, { before });
     },
+
+    inBackup: (source) =>
+      withSaved(source, ({ dump, path }, commit) => {
+        const { archived } = shownOf(source.folder, manifestIn(path), []);
+        return { commit, tasks: dump.tasks.length, archived };
+      }),
 
     diff: (source) =>
       withSaved(source, ({ dump }, commit) => {

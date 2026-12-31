@@ -168,6 +168,10 @@ export const boardActions = [
       if (board.state === "open") {
         throw new AppError("CONFLICT", `${board.name} is running. Archive it first, with \`boards archive\``);
       }
+      const others = serverOf(on).boards.list();
+      if (others.every((b) => b.id === board.id || b.state === "archived")) {
+        throw new AppError("CONFLICT", `${board.name} is the only board that isn't archived, so it can't be deleted`);
+      }
       return { board: board.id };
     },
     ask: async ({ board: id }, on) => {

@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import {
   CLI_KEY_PATH,
   commandAnswerPath,
@@ -205,6 +206,22 @@ describe("a command from a computer's command line", () => {
     });
     expect(body.error?.message).toContain("the only board that runs");
     expect(s.host.commands.waiting()).toEqual([]);
+  });
+
+  it("refuses at once to delete the only board that isn't archived", async () => {
+    const first = await start();
+    const broken = await first.add("Broken");
+    const { token } = keyOf(first);
+    await first.stop();
+    rmSync(broken.folder, { recursive: true });
+    const quiet = { log: { warn: () => {}, info: () => {} } };
+    const s = await boardsServer(first.config, quiet);
+    const main = s.host.defaultId();
+    // As a move of the server does, which archives the last one that opens too.
+    await s.host.moving.leaveAll([main], { to: "http://cortex.test" }, () => {});
+    s.host.moving.left(main, "http://cortex.test");
+    const { body } = await as(s, token)(COMMANDS_PATH, { command: "boards delete", args: { board: "Broken" } });
+    expect(body.error?.message).toContain("the only board that isn't archived");
   });
 
   it("names a task's images, and no address its key can't open", async () => {

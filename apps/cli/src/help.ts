@@ -35,7 +35,7 @@ const EXIT_CODES = [
   [String(EXIT.failed), "It failed, or you said no."],
   [String(EXIT.usage), "The words make no command."],
   [String(EXIT.waiting), "It still waits for a yes, or still runs."],
-  [String(EXIT.unreachable), "Not signed in, or Cortex can't be reached. Nothing was run."],
+  [String(EXIT.unreachable), "Not signed in, or Cortex can't be reached. `history` says whether something ran."],
 ] as const;
 
 export const generalHelp = (): string =>
