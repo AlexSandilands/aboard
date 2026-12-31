@@ -48,10 +48,14 @@ export function useKeepLaunchOptionsWarm(taskId: string, offered: OfferedLaunchD
 
 /**
  * Handlers for a hand-off menu's trigger: a pointer or focus resting on it for HOVER_PREFETCH_DELAY_MS starts loading
- * the options of the dialogs it offers, a moment before the menu opens (which prefetches too). `onNear` is called as it
- * comes there, and what is offered may be known only by then.
+ * the options of the dialogs it offers, a moment before the menu opens (which prefetches too). `onNear` is told
+ * when it comes there and when it goes, and what is offered may be known only once it is there.
  */
-export function usePrefetchLaunchOptionsOnHover(taskId: string, offered: OfferedLaunchDialogs, onNear?: () => void) {
+export function usePrefetchLaunchOptionsOnHover(
+  taskId: string,
+  offered: OfferedLaunchDialogs,
+  onNear?: (near: boolean) => void,
+) {
   const prefetchT3 = usePrefetchT3LaunchOptions();
   const prefetchSession = usePrefetchSessionLaunchOptions();
   const [trigger] = useState(() => delayedTrigger(HOVER_PREFETCH_DELAY_MS));
@@ -64,14 +68,18 @@ export function usePrefetchLaunchOptionsOnHover(taskId: string, offered: Offered
     if (now.current.session) prefetchSession(taskId);
   };
   const arm = () => {
-    onNear?.();
+    onNear?.(true);
     trigger.arm(prefetch);
+  };
+  const disarm = () => {
+    onNear?.(false);
+    trigger.disarm();
   };
   useEffect(() => trigger.disarm, [trigger]);
   return {
     onPointerEnter: arm,
-    onPointerLeave: trigger.disarm,
+    onPointerLeave: disarm,
     onFocus: arm,
-    onBlur: trigger.disarm,
+    onBlur: disarm,
   };
 }

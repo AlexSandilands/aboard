@@ -10,6 +10,7 @@ import {
   prReviewersEdit,
 } from "~/components/task/prReviewers.logic";
 import { api } from "~/lib/api";
+import { gatheredReads } from "./liveSync.logic";
 import { type AtOnce, serverCopyOf } from "./optimistic";
 import { queryKeys } from "./queryKeys";
 import {
@@ -79,6 +80,10 @@ export function moveTaskWrite(client: QueryClient): Write<MoveVars, TaskSummary>
       return shownInTasks(new Map([[vars.id, (task) => ({ ...task, ...placements.get(vars) })]]), find);
     },
     order: ({ id }) => taskOrder(id),
+    // Its card may have asked where it would go before the server had it in Planned (usePlannedPick).
+    saved: (task) => {
+      if (task.status === "planned") gatheredReads(client)([queryKeys.plannedPicks]);
+    },
   };
 }
 

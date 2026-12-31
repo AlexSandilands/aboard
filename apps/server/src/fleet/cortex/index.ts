@@ -307,20 +307,18 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
   const toldOf = new Map<string, string>();
   /**
    * After a machine answered, every half minute. Only told when there is something new but when it was last heard from:
-   * each telling has every open page read the machines again, and there may be a hundred of them. What a pick goes by
-   * of its load is something new, but not the load itself, which is another one each time.
+   * each telling has every open page read the machines again, and there may be a hundred of them. All that is shown of
+   * it counts, so what changed with no event of its own (its trust, set on another board) is told here at the latest.
+   * What a pick goes by of its load is something new too, but not the load itself, which is another one each time.
    */
-  const heardFrom = (entry: Live, { lastSeenAt: _shown, ...record }: MachineRecord) => {
+  const heardFrom = (entry: Live, record: MachineRecord) => {
     const last = readings.get(record.id);
     // An old reading holds nothing back, as in contracts' pickMachine.
     const fresh = last && clock() - last.at <= READING_STALE_AFTER_MS ? last.reading : null;
     const now = JSON.stringify([
-      record,
+      { ...compose(record), lastSeenAt: null },
       entry.status,
       entry.capabilities,
-      entry.updatesWithApp,
-      entry.update,
-      entry.link.state().connection,
       fresh && [fresh.freeSlots, overloadOf(fresh)],
     ]);
     if (toldOf.get(record.id) === now) return;
@@ -1005,6 +1003,8 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
         );
       }
       await sendUpdate(machine, reachableUrl(machine, entry), now);
+      // Its next answer may say what it said before this, which isn't what the pages show by then.
+      toldOf.delete(id);
       changed();
       return compose(fleet().get(id));
     },

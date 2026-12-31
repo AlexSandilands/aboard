@@ -290,7 +290,7 @@ export function HandoffMenu({
   // What the cards read together has the Planned tasks only.
   const { offered } = useHandoffOffer(task, canStartT3, panel, panel || (near && task.status !== "planned"));
   useKeepLaunchOptionsWarm(task.id, offered, panel);
-  const hoverPrefetch = usePrefetchLaunchOptionsOnHover(task.id, offered, () => setNear(true));
+  const hoverPrefetch = usePrefetchLaunchOptionsOnHover(task.id, offered, setNear);
   return (
     <Menu>
       <Tooltip>

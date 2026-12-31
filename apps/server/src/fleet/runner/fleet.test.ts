@@ -217,6 +217,18 @@ describe("a machine that connects", () => {
     expect(asked().at(-1)).toEqual({ version: BRAND.version, now: true });
   });
 
+  it("is told again after a failed request to update, when it answers just as before it", async () => {
+    const { board, fleet, net, id } = await setup({ releaseUrl: "http://releases.test" });
+    await fleet.check(id);
+    net.updateAnswer = { state: "failed", targetVersion: BRAND.version, error: "The connection dropped" };
+    expect((await fleet.requestUpdate(id, true)).update).toMatchObject({ state: "failed" });
+    board.events.length = 0;
+    expect((await fleet.check(id)).update).toBeNull();
+    expect(board.events.filter((e) => e.type === "fleet.changed")).toHaveLength(1);
+    await fleet.check(id);
+    expect(board.events.filter((e) => e.type === "fleet.changed")).toHaveLength(1);
+  });
+
   it("that can't update itself, or is newer than the board, is never asked to", async () => {
     const { fleet, net, id, reasonOf } = await setup({ releaseUrl: "http://releases.test" });
     const asked = () => net.sent.some((s) => s.path === FLEET_UPDATE_PATH);

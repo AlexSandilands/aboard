@@ -315,6 +315,11 @@ describe("a machine that answers with nothing new", () => {
       path === FLEET_STATUS_PATH ? Response.json({ ...((await res.json()) as object), kind: "laptop" }) : res;
     expect(await answers()).toEqual([false]);
     expect(await answers()).toEqual([]);
+
+    // Set on another board of the server, which tells its own pages only.
+    board.services.machineTrust.set(machine.id, "full");
+    expect(await answers()).toEqual([false]);
+    expect(await answers()).toEqual([]);
   });
 
   it("is told to Sail when it becomes too loaded to be picked, and when it no longer is", async () => {

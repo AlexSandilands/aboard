@@ -1561,8 +1561,8 @@ what follows each word of a machine may grow with their number, and never faster
 - **Ask about one machine, not for the list.** `fleet.machine(id)` and `fleet.isConnected(id)` answer for one;
   `fleet.list()` composes them all, so never look one up in it.
 - **The records are kept as read** until something is written (`db/repos/fleet.ts`), so never change one you were given.
-- **A machine that only checked in tells nobody.** `heardFrom` publishes `fleet.changed` only when something shown or
-  picked by changed. The pages say when a machine was last heard from only once it is offline, which is an event.
+- **A machine that only checked in tells nobody.** `heardFrom` publishes `fleet.changed` only when something shown of it
+  or picked by is another than when it last answered, whatever changed it. The pages say when a machine was last heard from only once it is offline, which is an event.
 - **What is on each machine is worked out once** for all of them (`plannedByMachine` in `sail/capacity.ts`), as is a
   machine's room for all the picks of one request.
 - **The pages read once for a burst** ([live sync](live-sync.md#web-app)).

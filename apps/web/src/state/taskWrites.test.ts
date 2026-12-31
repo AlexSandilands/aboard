@@ -113,6 +113,19 @@ it("takes the place the server gave it, without reading the board again", async 
   expect(client.getQueryState(queryKeys.board)?.isInvalidated).toBe(false);
 });
 
+it("reads where a card would go again once the server has it in Planned", async () => {
+  client.setQueryData(queryKeys.plannedPicks, {});
+  const stale = () => client.getQueryState(queryKeys.plannedPicks)?.isInvalidated;
+  const move = make(moveTaskWrite(client));
+  move({ id: "a", status: "planned" });
+  await settle();
+  // Its card asked as the move showed, and was answered without it.
+  expect(stale()).toBe(false);
+  sent[0]!.answer(task("a", { status: "planned" }));
+  await settle();
+  expect(stale()).toBe(true);
+});
+
 it("takes the resolution off a closed task that is moved back, unless that is refused", async () => {
   const done = task("a", { status: "done", resolution: "wont_do" });
   heard({ type: "task.upserted", task: done });
