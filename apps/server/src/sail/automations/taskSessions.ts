@@ -207,7 +207,7 @@ export const taskSessions = defineAutomation({
       .automations()
       .filter((a) => a.needsAgent)
       .map((a) => a.key);
-    const running = services.sail.usage(agents, new Date(0).toISOString()).active;
+    const running = services.sail.agentsGoing(agents);
     const atWork = running + workingAgents(services, now);
     const room = Math.min(
       engine.maxConcurrent - atWork - services.sail.agentsElsewhere(),

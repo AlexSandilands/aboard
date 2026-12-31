@@ -213,7 +213,8 @@ the pause, so a restore never lifts it.
 The engine (`apps/server/src/sail/engine.ts`) runs a pass a second after a burst of board events, every
 60 seconds, and when Sail settings change. PR and T3 thread snapshots reach it as `task.upserted` events,
 so they need no hook of their own. Events published while the engine itself writes start no pass, and neither does a
-`fleet.changed` with `onlyShown`: a machine answers every half minute, mostly with nothing Sail goes by. Its status,
+`fleet.changed` with `onlyShown`, which says how far a check of a machine's projects is. A machine that answers with
+nothing new, as it mostly does every half minute, sends no event at all. Its status,
 its record, its connection, its free slots and whether it is too loaded to be picked (`overloadOf` in contracts) still
 start one.
 

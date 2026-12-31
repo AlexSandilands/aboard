@@ -1,18 +1,12 @@
-import { realpath } from "node:fs/promises";
-import {
-  normalizeWorkspaceKey,
-  type CopiedProject,
-  type MachineProjectT3,
-  type MachineT3Status,
-  type Project,
-} from "@repo/contracts";
+import { type CopiedProject, type MachineProjectT3, type MachineT3Status, type Project } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import type { Services } from "../../services/types.ts";
 import type { RunGit } from "../../integrations/backup/backup.ts";
 import { t3Unavailable, type T3Integration, type T3ShellProject } from "../../integrations/t3/t3.ts";
 import { messageOf } from "../../integrations/util.ts";
 import { configuredOrigin, remoteIdentity } from "../shared/repositoryOf.ts";
-import { asksBeyond, inTurn, NO_ANSWER, type InTurn } from "./folderReads.ts";
+import { folderLooks, LOOK_MS, type FolderLooks } from "./folderLooks.ts";
+import { asksBeyond } from "./folderReads.ts";
 import { shortenHome } from "./projectFolders.ts";
 
 // A project's checkout on this runner as a project in this machine's own T3 Code
@@ -28,25 +22,6 @@ const FOLDERS_SILENT =
   "Some of T3 Code's project folders didn't answer, so there is no telling whether it has this project. " +
   "Check the drives they are on, then try again";
 
-/** How long the folders of T3 Code's projects are looked up. */
-const LOOK_UP_MS = 2_000;
-
-/**
- * Where each folder really is, its symlinks resolved, so `~/code` and the folder it links to are the same; as given for
- * one that isn't there. Looked up one at a time beside the runner's other reads, so a drive that doesn't answer holds
- * nothing else: what isn't found in time is left out.
- */
-async function realFolders(paths: readonly string[], turn: InTurn, ms: number): Promise<Map<string, string>> {
-  const deadline = Date.now() + ms;
-  const real = new Map<string, string>();
-  for (const path of new Set(paths)) {
-    const found = await turn(() => realpath(path).catch(() => path), deadline);
-    if (found === NO_ANSWER) break;
-    real.set(path, found);
-  }
-  return real;
-}
-
 /** The repository a folder's `origin` names, as configured (as the checkout was checked); null for none. */
 export async function originOf(folder: string, runGit: RunGit): Promise<string | null> {
   const url = await configuredOrigin(folder, runGit).catch(() => "");
@@ -55,7 +30,8 @@ export async function originOf(folder: string, runGit: RunGit): Promise<string |
 
 /**
  * The T3 project for a checkout: the one at the checkout's own folder, else the one stored (when T3 still has it),
- * else one whose folder is a clone of the same repository. Null when T3 has none; throws, as T3 Code not answering does,
+ * else one whose folder is a clone of the same repository. A folder that doesn't answer is where it was last seen, and git
+ * isn't started in it. Null when T3 has none; throws, as T3 Code not answering does,
  * when a folder that couldn't be looked up in time may be the one, so nobody adds the project a second time.
  */
 export async function matchT3Project(input: {
@@ -67,14 +43,14 @@ export async function matchT3Project(input: {
   /** The home folder and system, for what macOS asks about; this computer's unless a test sets it. */
   home: string;
   platform?: NodeJS.Platform;
-  turn?: InTurn;
+  looks?: FolderLooks;
   ms?: number;
 }): Promise<T3ProjectMatch | null> {
   // With none to match, the checkout's own lookup could only fail behind some other read that is stuck.
   if (input.projects.length === 0) return null;
-  const { checkout, turn = inTurn, ms = LOOK_UP_MS } = input;
-  const real = await realFolders([checkout, ...input.projects.map((p) => p.workspaceRoot)], turn, ms);
-  const folderKey = (path: string) => normalizeWorkspaceKey(real.get(path) ?? path);
+  const { checkout, looks = folderLooks, ms = LOOK_MS } = input;
+  const seen = await looks.look([checkout, ...input.projects.map((p) => p.workspaceRoot)], ms);
+  const folderKey = (path: string) => looks.place(path).key;
   const key = folderKey(checkout);
   const via = (project: T3ShellProject): T3ProjectMatch["via"] =>
     folderKey(project.workspaceRoot) === key ? "folder" : "repository";
@@ -82,16 +58,16 @@ export async function matchT3Project(input: {
   if (atFolder) return { project: atFolder, via: "folder" };
   const stored = input.storedId ? input.projects.find((p) => p.id === input.storedId) : undefined;
   if (stored) return { project: stored, via: via(stored) };
-  const unread = [checkout, ...input.projects.map((p) => p.workspaceRoot)].some((path) => !real.has(path));
+  const unread = [checkout, ...input.projects.map((p) => p.workspaceRoot)].some((path) => !seen.has(path));
   if (!input.remote) {
     if (unread) throw t3Unavailable(FOLDERS_SILENT);
     return null;
   }
   // Nobody chose T3 Code's other folders here, so none that macOS would ask about is read, nor one that didn't answer.
   const readable = input.projects.filter((p) => {
-    const folder = real.get(p.workspaceRoot);
+    const folder = seen.get(p.workspaceRoot)?.real;
     if (folder === undefined) return false;
-    return !asksBeyond(real.get(checkout) ?? checkout, folder, input.home, input.platform ?? process.platform);
+    return !asksBeyond(looks.place(checkout).real, folder, input.home, input.platform ?? process.platform);
   });
   const remotes = await Promise.all(readable.map((p) => input.remoteOf(p.workspaceRoot).catch(() => null)));
   const same = readable.find((_, i) => remotes[i] === input.remote);
@@ -142,9 +118,9 @@ export function createRunnerT3Projects(deps: {
   /** The home folder, so a folder reads as `~/…`. */
   home: string;
   /** How folders are looked up; the runner's own way unless a test sets it. */
-  turn?: InTurn;
+  looks?: FolderLooks;
 }): RunnerT3Projects {
-  const look = { home: deps.home, ...(deps.turn ? { turn: deps.turn, ms: 50 } : {}) };
+  const look = { home: deps.home, ...(deps.looks ? { looks: deps.looks } : {}) };
   const remoteOf = (folder: string) => originOf(folder, deps.runGit);
 
   /** The runner's copy of a board project and its checkout, or why there is none. */

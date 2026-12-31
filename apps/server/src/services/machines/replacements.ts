@@ -24,6 +24,7 @@ export interface ReplacementsService {
   /**
    * The machine `fresh` looks like a new install of, by its name: "engine 2" was given its number because the board
    * had an "engine". Only a hint, for the user to confirm. One that can be replaced now goes before one that can't.
+   * Worked out from the machines once until one of them changes, being heard from aside: `lastSeenAt` may be old.
    */
   candidate(fresh: MachineRecord): MachineRecord | null;
   /** Why `fresh` can't take the place of `old` now, as a sentence that says what to do; null when it can. */
@@ -45,6 +46,9 @@ export interface ReplacementsService {
    */
   followed(machineId: string, actor: string): void;
 }
+
+/** "engine" for "Engine 2"; null for a name with no number after it. */
+const unnumbered = (name: string): string | null => /^(.+) \d+$/.exec(name)?.[1]?.toLowerCase() ?? null;
 
 export function createReplacementsService(
   core: Core,
@@ -96,6 +100,27 @@ export function createReplacementsService(
     }
   };
 
+  /**
+   * By the name without its number, and by the whole name: "engine 2" is one of the "engine"s, and what "engine 2 3" may
+   * be a new install of.
+   */
+  let alike: { of: readonly MachineRecord[]; byName: ReadonlyMap<string, MachineRecord[]> } | null = null;
+  const machinesByName = (): ReadonlyMap<string, MachineRecord[]> => {
+    const machines = repos.fleet.allButSeen();
+    if (alike?.of === machines) return alike.byName;
+    const byName = new Map<string, MachineRecord[]>();
+    for (const machine of machines) {
+      const base = unnumbered(machine.name);
+      for (const name of base === null ? [machine.name.toLowerCase()] : [machine.name.toLowerCase(), base]) {
+        const others = byName.get(name);
+        if (others) others.push(machine);
+        else byName.set(name, [machine]);
+      }
+    }
+    alike = { of: machines, byName };
+    return byName;
+  };
+
   return {
     refusal,
 
@@ -114,14 +139,11 @@ export function createReplacementsService(
     },
 
     candidate(fresh) {
-      const base = /^(.+) \d+$/.exec(fresh.name)?.[1]?.toLowerCase();
-      if (base === undefined) return null;
-      const alike = repos.fleet.all().filter((machine) => {
-        const name = machine.name.toLowerCase();
-        const same = name === base || (name.startsWith(`${base} `) && /^\d+$/.test(name.slice(base.length + 1)));
-        return same && machine.id !== fresh.id && machine.createdAt <= fresh.createdAt;
-      });
-      return alike.find((machine) => machine.disconnectedAt) ?? alike[0] ?? null;
+      const base = unnumbered(fresh.name);
+      if (base === null) return null;
+      const before = (machine: MachineRecord) => machine.id !== fresh.id && machine.createdAt <= fresh.createdAt;
+      const others = machinesByName().get(base) ?? [];
+      return others.find((machine) => machine.disconnectedAt && before(machine)) ?? others.find(before) ?? null;
     },
 
     replace(oldId, { id: freshId, instanceId }, actor) {

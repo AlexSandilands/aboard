@@ -74,12 +74,13 @@ import {
   MachineLogQuery,
   type MachineLog,
 } from "@repo/contracts";
-import { existsSync } from "node:fs";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AppContext } from "../../app.ts";
 import { checkCheckout, checkoutRepository, shortenHome, suggestCheckouts } from "../../fleet/runner/projectFolders.ts";
+import type { RunGit } from "../../integrations/backup/backup.ts";
+import { NO_ANSWER, settlesBy } from "../../fleet/runner/folderReads.ts";
 import { machinePairingOf } from "../guard.ts";
 import { AppError } from "../../errors.ts";
 import { latestLines } from "../../logging.ts";
@@ -97,6 +98,9 @@ const STATUS_LOGINS_WAIT_MS = 4_000;
 
 /** How many folders are asked for their repository at once: each that has one runs git. */
 const FOLDERS_AT_ONCE = 4;
+
+/** How long the folders of one request may take, their git included: short of the board's request timeout. */
+const FOLDER_REMOTES_MS = 5_000;
 
 /** What a runner says it can do. Exported for tests that play an older one. */
 export const CAPABILITIES: MachineCapability[] = [
@@ -203,20 +207,27 @@ export function registerFleetApiRoutes(
     }),
   );
 
-  const { logins, readiness, kind, updater, folders } = integrations.runnerHost;
+  const { logins, readiness, kind, updater, folders, folderLooks } = integrations.runnerHost;
   /**
    * The machine's own Share session history switch, read from its file at every ask so the owner's change applies at
    * once. A store with no runner around it is a test's: it has no file, so it is on, as a machine without one is.
    */
   const machineSharesSessions = (): boolean => runner?.sessionSharing.read() ?? true;
-  /** Each of the board's projects here with a repository, and the folder the user chose for it (ADR 0019). */
-  const checkouts = (): MachineCheckout[] =>
-    services.workingCopies.checkouts().map(({ boardId, title, checkout }) => ({
+  /**
+   * Each of the board's projects here with a repository, and the folder the user chose for it (ADR 0019). One that doesn't
+   * answer in time is as it was last seen, and `ready` when it never was: `missing` would have the user choose it again.
+   */
+  const checkouts = async (): Promise<MachineCheckout[]> => {
+    const chosen = () => services.workingCopies.checkouts();
+    await folderLooks.look(chosen().flatMap(({ checkout }) => checkout ?? []));
+    // Read again: one may have been chosen meanwhile.
+    return chosen().map(({ boardId, title, checkout }) => ({
       projectId: boardId,
       title,
       path: checkout ? shortenHome(checkout, folders.home) : null,
-      state: checkout === null ? "not-set-up" : existsSync(checkout) ? "ready" : "missing",
+      state: checkout === null ? "not-set-up" : folderLooks.last(checkout)?.state === "missing" ? "missing" : "ready",
     }));
+  };
   // A board the server deleted: its store here goes too (ADR 0038).
   app.delete(
     `${FLEET_STORES_PATH}/:boardId`,
@@ -230,10 +241,11 @@ export function registerFleetApiRoutes(
   app.get(
     FLEET_STATUS_PATH,
     handle(async (c) => {
-      // Well inside the board's request timeout, both at once: a slow check answers with what was last known.
-      const [found, ready] = await Promise.all([
+      // Well inside the board's request timeout, all at once: a slow check answers with what was last known.
+      const [found, ready, folderStates] = await Promise.all([
         logins.loginsWithin(STATUS_LOGINS_WAIT_MS),
         readiness.within(STATUS_LOGINS_WAIT_MS),
+        checkouts(),
       ]);
       const { work, agents } = integrations.runnerHost.machineInFlight();
       return c.json({
@@ -252,7 +264,7 @@ export function registerFleetApiRoutes(
         readiness: ready?.items ?? null,
         sudo: ready?.sudo ?? null,
         timeZone: localTimeZone(),
-        checkouts: checkouts(),
+        checkouts: folderStates,
         sharesSessions: machineSharesSessions(),
       } satisfies MachineStatusInput);
     }),
@@ -403,7 +415,7 @@ export function registerFleetApiRoutes(
     // With the number of the connection it came over, which its start grants are asked on (ADR 0048).
     handle(async (c) =>
       c.json(
-        work.start(await parseBody(c, z.looseObject({ id: z.string().min(1), kind: z.string() })), {
+        await work.start(await parseBody(c, z.looseObject({ id: z.string().min(1), kind: z.string() })), {
           epoch: machinePairingOf(c).epoch ?? null,
         }),
       ),
@@ -430,7 +442,7 @@ export function registerFleetApiRoutes(
     handle(async (c) => {
       const { remote } = parseQuery(c, MachineProjectsQuery);
       return c.json({
-        projects: checkouts(),
+        projects: await checkouts(),
         suggestions: remote ? await suggestCheckouts(remote, folders) : [],
       } satisfies MachineProjectsResponse);
     }),
@@ -447,7 +459,7 @@ export function registerFleetApiRoutes(
       const { check, folder } = await checkCheckout(path, project.remote, { ...folders, machineName: () => named });
       if (dryRun) return c.json(check);
       if (!check.ok || folder === null) throw new AppError("VALIDATION", check.error ?? "That folder can't be used");
-      copies.setCheckout(project, folder, named);
+      await copies.setCheckout(project, folder, named);
       return c.json(check);
     }),
   );
@@ -468,13 +480,24 @@ export function registerFleetApiRoutes(
     handle(async (c) => {
       const asked = await parseBody(c, MachineFolderRemotesRequest);
       const remotes: MachineFolderRemotes["remotes"] = [];
-      await mapWithConcurrency(asked.folders, FOLDERS_AT_ONCE, async (folder) => {
+      const deadline = Date.now() + FOLDER_REMOTES_MS;
+      const stop = new AbortController();
+      const runGit: RunGit = (args, cwd, env) => folders.runGit(args, cwd, env, stop.signal);
+      await mapWithConcurrency(folderLooks.silentLast(asked.folders), FOLDERS_AT_ONCE, async (folder) => {
         try {
-          remotes.push({ folder, repository: await checkoutRepository(folder, folders.runGit) });
+          const reading = checkoutRepository(folder, runGit, async (read) => {
+            const found = await folderLooks.read(folder, read, deadline);
+            if (found === NO_ANSWER) throw new Error(`${folder} didn't answer`);
+            return found;
+          });
+          // Its git may be the one that waits: for a git folder or a config elsewhere, on a drive that doesn't answer.
+          if (await settlesBy(reading, deadline)) remotes.push({ folder, repository: await reading });
         } catch {
-          // Can't be told now (a drive that isn't mounted, say): left out, so the board keeps what it knew.
+          // Can't be told now (a drive that isn't mounted or doesn't answer, say): left out, so the board keeps what it knew.
         }
       });
+      // Not waited for: git that is held by a drive may not end either.
+      stop.abort(new Error("the folders' time is over"));
       return c.json({ remotes } satisfies MachineFolderRemotes);
     }),
   );

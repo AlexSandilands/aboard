@@ -1,6 +1,12 @@
 import type { MachineTrust } from "@repo/contracts";
 import type { AppContext } from "../../app.ts";
 
+/** What a machine's credential allows is shown on every board of the server, an archived one too. */
+export function tellBoards(ctx: AppContext): void {
+  const boards = ctx.server?.boards.readable().map((board) => board.ctx) ?? [ctx];
+  for (const { bus } of boards) bus.publish({ type: "fleet.changed" });
+}
+
 /**
  * How far the owner trusts a machine's agents (ADR 0046), set by them on its page or with `machines trust`. A lower level
  * takes back, on every board, the approvals the higher one gave. Returns the level it had.
@@ -14,7 +20,7 @@ export function setMachineTrust(ctx: AppContext, id: string, trust: MachineTrust
   else services.approvals.recheckTrust();
   if (before !== trust) {
     console.info(`[fleet] ${services.fleet.get(id).name} is trusted ${trust} (was ${before})`);
-    ctx.bus.publish({ type: "fleet.changed" });
+    tellBoards(ctx);
   }
   return before;
 }

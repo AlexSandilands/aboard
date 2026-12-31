@@ -133,16 +133,15 @@ describe("changing a machine", () => {
     const args = { machine: "engine", fix: "install-tmux" };
     expect((await own("machines fix", args)).error).toContain("can't fix things itself");
     const list = integrations.fleet.list();
-    vi.spyOn(integrations.fleet, "list").mockReturnValue({
-      ...list,
-      machines: list.machines.map((m) => ({
-        ...m,
-        connection: "connected",
-        os: { id: "macos", name: "macOS 27", packageManager: "brew" },
-        readiness: [missingTmux],
-        fixes: { sudo: "asks" },
-      })),
-    });
+    const machines = list.machines.map((m) => ({
+      ...m,
+      connection: "connected" as const,
+      os: { id: "macos" as const, name: "macOS 27", packageManager: "brew" as const },
+      readiness: [missingTmux],
+      fixes: { sudo: "asks" as const },
+    }));
+    vi.spyOn(integrations.fleet, "list").mockReturnValue({ ...list, machines });
+    vi.spyOn(integrations.fleet, "machine").mockImplementation((id) => machines.find((m) => m.id === id) ?? null);
     const asked = await agent("machines fix", args);
     expect(facts(asked)).toEqual({ Command: "brew install tmux" });
     expect((await own("machines fix", { ...args, withAgent: true })).error).toContain("isn't offered");

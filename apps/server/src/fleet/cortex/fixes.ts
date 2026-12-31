@@ -55,7 +55,7 @@ const strip = ({ abort: _abort, ...progress }: Entry): MachineFixProgress => pro
 
 export function createMachineFixes(deps: {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "list" | "refresh">;
+  fleet: Pick<FleetIntegration, "machine" | "refresh">;
   work: Pick<RemoteWork, "taskless">;
   bus: EventBus;
   now?: () => Date;
@@ -84,7 +84,7 @@ export function createMachineFixes(deps: {
     if (fixes.get(machineId)?.get(input.fix)?.state === "running") {
       throw new AppError("CONFLICT", "That is being fixed there already");
     }
-    const machine = deps.fleet.list().machines.find((m) => m.id === machineId);
+    const machine = deps.fleet.machine(machineId);
     if (!machine) throw new AppError("NOT_FOUND", "That machine isn't connected to this board");
     if (!machine.fixes) {
       throw new AppError("CONFLICT", `${machine.name} runs a version that can't fix things itself; update it first`);

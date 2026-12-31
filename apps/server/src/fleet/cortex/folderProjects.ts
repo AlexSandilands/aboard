@@ -57,7 +57,7 @@ const REFUSED_RETRY_MS = 10 * 60_000;
 
 export function createFolderProjects(deps: {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "list">;
+  fleet: Pick<FleetIntegration, "isConnected">;
   projects: Pick<MachineProjects, "browse" | "state" | "set" | "asCheckout">;
   /** Whether another board of this server has a project of the repository. */
   elsewhere: (address: string) => boolean;
@@ -128,7 +128,7 @@ export function createFolderProjects(deps: {
     // No other machine could clone from it, nor would a pull request match it: only the owner knows whether it is one.
     if (mayBeHostAlias(repository)) return null;
     const { machineId } = project.onMachine;
-    if (deps.fleet.list().machines.find((m) => m.id === machineId)?.connection !== "connected") return null;
+    if (!deps.fleet.isConnected(machineId)) return null;
     if (projects.list({ includeArchived: true }).some((p) => p.repository === repository)) return null;
     if (deps.elsewhere(repository) || inUse(projectId)) return null;
     return { project, onMachine: project.onMachine, repository };

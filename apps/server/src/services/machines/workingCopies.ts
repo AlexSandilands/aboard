@@ -11,11 +11,16 @@ import {
   type TaskSummary,
 } from "@repo/contracts";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { AppError } from "../../errors.ts";
-import { isFullPath, projectFolderRefusal } from "../../fleet/runner/projectFolders.ts";
-import { folderKey } from "../../sail/worktrees.ts";
+import { folderLooks, LOOK_MS, type FolderLooks, type FolderSeen } from "../../fleet/runner/folderLooks.ts";
+import type { FolderGate } from "../../fleet/runner/folderReads.ts";
+import {
+  FolderSilentError,
+  isFullPath,
+  openProjectFolder,
+  projectFolderRefusal,
+} from "../../fleet/runner/projectFolders.ts";
 import type { Core } from "../core.ts";
 import type { ResolveMatch } from "../notifications.ts";
 import type { ProjectsService, Services } from "../types.ts";
@@ -61,14 +66,15 @@ export interface WorkingCopiesService {
   /**
    * The runner's project for one of the board's with no repository: at the folder the board sent for this machine (a
    * project keyed by its folder here, cortex.md#projects-by-machine-and-folder), else with no folder. Moved there when
-   * the board points it at another folder. Throws CONFLICT for a folder that isn't there.
+   * the board points it at another folder. Throws CONFLICT for a folder that isn't there, and `FolderSilentError` for one
+   * that doesn't open in time.
    */
-  folderProject(project: CopiedProject): Project;
+  folderProject(project: CopiedProject): Promise<Project>;
   /**
    * A task Cortex sent with work for it (ADR 0042), in this machine's project for it: a runner of Cortex keeps no copy.
-   * Throws CONFLICT while that project has no folder here.
+   * Throws CONFLICT while that project has no folder here, and as `folderProject` does.
    */
-  carried(carried: CarriedTask): TaskSummary;
+  carried(carried: CarriedTask): Promise<TaskSummary>;
   /**
    * The folder the user chose for one of the board's projects here (ADR 0019), recorded for its project; null when the
    * runner has no such project or none was chosen. A clone the runner made by itself before is never one.
@@ -79,9 +85,9 @@ export interface WorkingCopiesService {
   /**
    * Makes `folder` the checkout of one of the board's projects: adopts the project there when this runner has none,
    * otherwise moves the project it has. The folder is checked by the caller. Throws CONFLICT while the runner runs
-   * anything for the project, and when another of its projects is at that folder.
+   * anything for the project, when another of its projects is at that folder, and when the folder stopped answering.
    */
-  setCheckout(project: CopiedProject, folder: string, machineName?: string): Project;
+  setCheckout(project: CopiedProject, folder: string, machineName?: string): Promise<Project>;
   /**
    * Forgets one of the board's projects, by the board's id for it, once the board no longer has it (moved to another
    * board, or deleted): the mapping goes, and so does the runner's project, or only its folder while tasks are in it,
@@ -130,10 +136,15 @@ export function createWorkingCopiesService(
     logs: boolean;
     /** The home folder, and the runner's own folders (its data dir, its worktrees): never a project's folder. */
     folders?: { home: string; own: readonly string[] };
+    /** How a folder is opened and looked up; the runner's own ways unless a test sets them. */
+    gate?: FolderGate;
+    looks?: FolderLooks;
   },
 ): WorkingCopiesService {
   const { repos } = core;
   const copies = repos.workingCopies;
+  const looks = deps.looks ?? folderLooks;
+  const home = deps.folders?.home ?? homedir();
   const listeners: Array<() => void> = [];
   let appended = false;
   /** Resolves already logged since a notification they cover was last raised, by their match. */
@@ -188,14 +199,37 @@ export function createWorkingCopiesService(
   };
 
   /**
-   * The runner's projects rooted at `folder` (not one whose folder merely holds it), by its key (`folderKey`): a link to
-   * it, `..` after one, a trailing slash or another case names the same folder. Each project's root is read again,
-   * so a link retargeted since it was chosen counts where it leads now.
+   * Opens `folder`, or refuses it, and looks it up, and the root of every project, the archived ones too: what `projectsAt` and
+   * `assertMadeFor` then compare without reading a disk, in the write itself. Each root is looked at again, so a link
+   * retargeted since it was chosen counts where it leads now; one that doesn't answer is where it was last seen, else as
+   * written. Nothing may be awaited between this and the write: it ends only once every root there is by then was looked
+   * at, so of two calls at once the second finds the first's project.
    */
-  const projectsAt = (folder: string): Project[] => {
-    const key = folderKey(folder);
-    return deps.projects.list().filter((p) => p.workspaceRoot !== null && folderKey(p.workspaceRoot) === key);
+  const lookAround = async (folder: string): Promise<FolderSeen> => {
+    const found: { seen?: FolderSeen } = {};
+    const read = async () => void (found.seen = await looks.lookOpened(folder));
+    await openProjectFolder(folder, { gate: deps.gate, home, read });
+    const { seen } = found;
+    if (!seen) throw new FolderSilentError(folder, folder, home);
+    const deadline = Date.now() + LOOK_MS;
+    const asked = new Set<string>();
+    for (;;) {
+      const roots = deps.projects.list({ includeArchived: true }).flatMap((p) => p.workspaceRoot ?? []);
+      const fresh = roots.filter((root) => root !== folder && !asked.has(root));
+      if (fresh.length === 0) return seen;
+      for (const root of fresh) asked.add(root);
+      await looks.look(fresh, Math.max(0, deadline - Date.now()));
+    }
   };
+
+  const isAt = (p: Project, at: FolderSeen): boolean =>
+    p.workspaceRoot !== null && looks.place(p.workspaceRoot).key === at.key;
+
+  /**
+   * The runner's projects rooted at the folder (not one whose folder merely holds it), by its key (`folderKey`): a link to
+   * it, `..` after one, a trailing slash or another case names the same folder.
+   */
+  const projectsAt = (at: FolderSeen): Project[] => deps.projects.list().filter((p) => isAt(p, at));
 
   /** Whether `p` is another board project's than `boardProjectId`'s. */
   const ownedElsewhere = (p: Project, boardProjectId: string) => {
@@ -208,8 +242,14 @@ export function createWorkingCopiesService(
    * The table finds a folder by a looser key (`a\b` and `a/b` alike) and brings an archived one back whoever's it was;
    * thrown inside the write, so bringing it back is undone.
    */
-  const assertMadeFor = (made: Project, folder: string, boardProjectId: string, machine: string): void => {
-    if (made.workspaceRoot && folderKey(made.workspaceRoot) === folderKey(folder)) {
+  const assertMadeFor = (
+    made: Project,
+    folder: string,
+    at: FolderSeen,
+    boardProjectId: string,
+    machine: string,
+  ): void => {
+    if (isAt(made, at)) {
       if (!ownedElsewhere(made, boardProjectId)) return;
       // The same folder, another project's: naming it twice would read as two folders.
       throw new AppError("CONFLICT", `${folder} is already another project's folder on ${machine}`);
@@ -247,9 +287,11 @@ export function createWorkingCopiesService(
 
     adoptProject: adopt,
 
-    carried(carried) {
+    async carried(carried) {
       const project =
-        carried.project.remote === null ? service.folderProject(carried.project) : service.projectFor(carried.project);
+        carried.project.remote === null
+          ? await service.folderProject(carried.project)
+          : service.projectFor(carried.project);
       if (!project?.workspaceRoot) {
         const machine = deps.services().settings.get().machineName;
         throw new AppError(
@@ -260,13 +302,20 @@ export function createWorkingCopiesService(
       return { ...carried.task, projectId: project.id };
     },
 
-    folderProject(project) {
-      const mapping = copies.projectFor(project.id, project.remote);
-      const known = mapping ? deps.projects.get(mapping.projectId) : null;
+    async folderProject(project) {
+      const knownHere = () => {
+        const mapping = copies.projectFor(project.id, project.remote);
+        return mapping ? deps.projects.get(mapping.projectId) : null;
+      };
       const folder = project.folder ?? null;
-      if (!folder) return known ?? adopt(project, null);
+      if (!folder) return knownHere() ?? adopt(project, null);
       const machineName = () => deps.services().settings.get().machineName;
-      if (isFullPath(folder) && !existsSync(folder)) {
+      const cant = (why: string) => new AppError("CONFLICT", `${project.title} can't use that folder: ${why}`);
+      if (!isFullPath(folder)) throw cant(`${folder} isn't a full path; choose the folder again`);
+      const seen = await lookAround(folder);
+      // Everything from here on is decided at once, from what was just seen.
+      const known = knownHere();
+      if (seen.state === "missing") {
         throw new AppError(
           "CONFLICT",
           `${project.title}'s folder on ${machineName()}, ${folder}, isn't there any more`,
@@ -274,15 +323,11 @@ export function createWorkingCopiesService(
       }
       // As the folders a user chooses are judged (projectFolders.ts): Cortex's word alone doesn't make a file, a
       // relative path or the runner's own data a project's folder.
-      const refusal = projectFolderRefusal(folder, {
-        home: deps.folders?.home ?? homedir(),
-        forbidden: deps.folders?.own ?? [],
-        machineName,
-      });
-      if (refusal) throw new AppError("CONFLICT", `${project.title} can't use that folder: ${refusal}`);
+      const refusal = projectFolderRefusal(folder, seen, { home, forbidden: deps.folders?.own ?? [], machineName });
+      if (refusal) throw cant(refusal);
       // Kept as Cortex spells it, judged by its key. Another board project's folder is refused even to a project that
       // already has it by name: a link retargeted since would otherwise carry it into the other's folder.
-      const at = projectsAt(folder);
+      const at = projectsAt(seen);
       if (at.some((p) => p.id !== known?.id && ownedElsewhere(p, project.id))) {
         throw new AppError("CONFLICT", `${folder} is already another project's folder on ${machineName()}`);
       }
@@ -290,7 +335,7 @@ export function createWorkingCopiesService(
       return core.write(() => {
         // The runner's project at exactly that folder, never one whose folder merely holds it: resolving `/notes/drafts`
         // would find `/notes`, another of the board's projects, and the two would take turns with its folder.
-        const existing = projectsAt(folder).find((p) => p.id !== known?.id) ?? null;
+        const existing = projectsAt(seen).find((p) => p.id !== known?.id) ?? null;
         if (existing && ownedElsewhere(existing, project.id)) {
           throw new AppError("CONFLICT", `${folder} is already another project's folder on ${machineName()}`);
         }
@@ -305,7 +350,7 @@ export function createWorkingCopiesService(
         // one is left unmapped rather than two projects claiming one folder.
         if (known) copies.dropProject(known.id);
         const made = existing ?? deps.projects.create({ title: project.title, workspaceRoot: folder });
-        assertMadeFor(made, folder, project.id, machineName());
+        assertMadeFor(made, folder, seen, project.id, machineName());
         const named = made.title === project.title ? made : deps.projects.update(made.id, { title: project.title });
         copies.setProject({ projectId: named.id, ...mapped });
         return named;
@@ -329,12 +374,13 @@ export function createWorkingCopiesService(
       });
     },
 
-    setCheckout(project, folder, machineName) {
+    async setCheckout(project, folder, machineName) {
+      const seen = await lookAround(folder);
       return core.write(() => {
         const mapping = ownMapping(project);
         const machine = machineName || deps.services().settings.get().machineName;
         // A project of this runner's already at that folder: one an agent made there, or another of the board's.
-        const at = projectsAt(folder);
+        const at = projectsAt(seen);
         if (at.some((p) => ownedElsewhere(p, project.id))) {
           throw new AppError("CONFLICT", `That folder is already the checkout of another project on ${machine}`);
         }
@@ -370,7 +416,7 @@ export function createWorkingCopiesService(
         // The runner's project at exactly that folder, else a new one there: never one whose folder merely holds it,
         // which resolving the path would find (a project rooted at ~/Projects for a clone in ~/Projects/app).
         const made = existing ?? deps.projects.create({ title: project.title, workspaceRoot: folder });
-        assertMadeFor(made, folder, project.id, machine);
+        assertMadeFor(made, folder, seen, project.id, machine);
         const adopted = made.title === project.title ? made : deps.projects.update(made.id, { title: project.title });
         copies.setProject({
           projectId: adopted.id,

@@ -169,10 +169,7 @@ function heldThere(on: CommandOn, id: string): { held: number; running: number }
   const held = contexts.reduce((sum, ctx) => sum + ctx.services.holds.forMachine(id).length, 0);
   return {
     held,
-    running:
-      fleetOf(on)
-        .list()
-        .machines.find((m) => m.id === id)?.agentsAtWork ?? 0,
+    running: fleetOf(on).machine(id)?.agentsAtWork ?? 0,
   };
 }
 

@@ -103,6 +103,7 @@ export const CLOUD_STANDS = {
   t3LaunchOptions: PARTLY,
   moveCheck: PARTLY,
   machinePickNow: HERE,
+  machinePicksNow: HERE,
   whyNotStarting: HERE,
   chooseRunOn: HERE,
   // Read from the T3 Code of a connected machine (remoteT3.ts).

@@ -87,6 +87,8 @@ export interface MachineProjects {
    * not, with what to do (an older machine is to be updated; one holding a task of it, asked again later).
    */
   forget(machineId: string, projectId: string): Promise<string | null>;
+  /** The machine said how it is, its projects' folders included: one the board no longer has is forgotten there. */
+  connected(machineId: string): void;
 }
 
 /** How long a machine that couldn't forget a project the board no longer has waits before it is asked again. */
@@ -96,7 +98,7 @@ export function createMachineProjects(deps: {
   services: () => Services;
   fleet: Pick<
     FleetIntegration,
-    "request" | "can" | "checkouts" | "clonesProjects" | "refresh" | "list" | "waitFor" | "reading"
+    "request" | "can" | "checkouts" | "clonesProjects" | "refresh" | "machine" | "waitFor" | "reading"
   >;
   work: Pick<RemoteWork, "taskless">;
   /** The project's checklist on the machine, shown on its row, and what a folder just set starts. */
@@ -129,30 +131,28 @@ export function createMachineProjects(deps: {
       return !(error instanceof AppError && error.code === "NOT_FOUND");
     }
   };
-  const forgetGone = () => {
-    for (const machine of deps.fleet.list().machines) {
-      for (const { projectId } of deps.fleet.checkouts(machine.id) ?? []) {
-        if (boardHas(projectId)) continue;
-        const key = cloneKey(machine.id, projectId);
-        const tried = forgetTried.get(key);
-        if (tried !== undefined && (tried === IN_FLIGHT || now() - tried < FORGET_RETRY_MS)) continue;
-        forgetTried.set(key, IN_FLIGHT);
-        void (async () => {
-          const note = await forget(machine.id, projectId);
-          if (note) {
-            forgetTried.set(key, now());
-            if (forgetNotes.get(key) !== note) log.warn(`[fleet] ${note}`);
-            forgetNotes.set(key, note);
-          } else {
-            forgetTried.delete(key);
-            forgetNotes.delete(key);
-          }
-        })();
-      }
+  const forgetGone = (machineId: string) => {
+    for (const { projectId } of deps.fleet.checkouts(machineId) ?? []) {
+      if (boardHas(projectId)) continue;
+      const key = cloneKey(machineId, projectId);
+      const tried = forgetTried.get(key);
+      if (tried !== undefined && (tried === IN_FLIGHT || now() - tried < FORGET_RETRY_MS)) continue;
+      forgetTried.set(key, IN_FLIGHT);
+      void (async () => {
+        const note = await forget(machineId, projectId);
+        if (note) {
+          forgetTried.set(key, now());
+          if (forgetNotes.get(key) !== note) log.warn(`[fleet] ${note}`);
+          forgetNotes.set(key, note);
+        } else {
+          forgetTried.delete(key);
+          forgetNotes.delete(key);
+        }
+      })();
     }
   };
   deps.bus.subscribe((event) => {
-    if (event.type === "project.deleted" || event.type === "fleet.changed") forgetGone();
+    if (event.type === "project.deleted") for (const { id } of deps.services().fleet.list()) forgetGone(id);
   });
 
   /** The project as a machine knows it, with its repository; throws for one with none, which needs no folder. */
@@ -240,7 +240,7 @@ export function createMachineProjects(deps: {
       https: own === "https" ? remoteUrl : `https://${repo.host}/${repo.repo}.git`,
       ssh: own === "ssh" ? remoteUrl : `git@${repo.host}:${repo.repo}.git`,
     };
-    const pushes = deps.fleet.list().machines.find((m) => m.id === machineId)?.pushes ?? [];
+    const pushes = deps.fleet.machine(machineId)?.pushes ?? [];
     const works = (transport: MachineCloneUrl["transport"]): boolean | null => {
       const tried = pushes.filter((p) => p.host === repo.host && p.transport === transport);
       if (tried.some((p) => p.state === "ok")) return true;
@@ -320,6 +320,7 @@ export function createMachineProjects(deps: {
 
   return {
     forget,
+    connected: forgetGone,
 
     async browse(machineId, path) {
       const machine = deps.services().fleet.get(machineId);

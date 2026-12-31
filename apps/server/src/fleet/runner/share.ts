@@ -156,5 +156,5 @@ export function runnerAgentsAtWork(services: Services, seen: SeenAgents, at: Dat
     .automations()
     .filter((a) => a.needsAgent)
     .map((a) => a.key);
-  return services.sail.usage(agents, new Date(0).toISOString()).active + runnerWorkingAgents(services, seen, at);
+  return services.sail.agentsGoing(agents) + runnerWorkingAgents(services, seen, at);
 }

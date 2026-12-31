@@ -172,6 +172,8 @@ function wire(
       attachmentsDir,
       config.worktreesDir ?? "",
     ].filter(Boolean),
+    ...(overrides.runnerHost?.folderGate ? { folderGate: overrides.runnerHost.folderGate } : {}),
+    ...(overrides.runnerHost?.folderLooks ? { folderLooks: overrides.runnerHost.folderLooks } : {}),
     ...(config.harnessHomes ? { harnessHomes: config.harnessHomes } : {}),
     usageDirs: usageDirsOf(config),
     usageLocator: reads.usageLocator,

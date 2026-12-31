@@ -42,7 +42,7 @@ import {
 } from "~/state/fleet";
 import { useHandOver, usePullBack, useReassign, useSetRunOn } from "~/state/mutations";
 import { useReadOnly } from "~/state/connection";
-import { useBoardProject, useMachinePickPreview, useTaskActiveRun } from "~/state/queries";
+import { useBoardProject, useMachinePickPreview, usePlannedPick, useTaskActiveRun } from "~/state/queries";
 import {
   anyMachineNeed,
   epicRunOnChipText,
@@ -253,14 +253,11 @@ export function useMachineNeed(task: RunOnTask) {
   const fleet = useFleet().data;
   const project = useBoardProject(task.projectId);
   const placement = fleet ? placementOf(task, project, fleet.machines) : null;
-  const preview = useMachinePickPreview(
-    task.id,
-    task.status === "planned" && placement ? boardPicksBy(placement) : null,
-  );
+  const pick = usePlannedPick(task.id, task.status === "planned" && placement ? boardPicksBy(placement) : null);
   if (!fleet) return null;
   return (
     machineNeed(task, project, fleet.machines, fleet.providersInUse) ??
-    anyMachineNeed(task, project, fleet.machines, preview.data)
+    anyMachineNeed(task, project, fleet.machines, pick)
   );
 }
 
@@ -346,13 +343,13 @@ export function useMachineLineShows(
   const pickBy = useFleetSelect((machines) =>
     wanted && task.status === "planned" ? boardPicksBy(placementOf(task, project, machines)) : null,
   );
-  const preview = useMachinePickPreview(task.id, pickBy).data;
+  const pick = usePlannedPick(task.id, pickBy);
   const { data: waits = false } = useQuery({
     ...fleetQuery,
     select: ({ machines, providersInUse }) =>
       wanted &&
       (machineNeed(task, project, machines, providersInUse) !== null ||
-        anyMachineNeed(task, project, machines, preview) !== null ||
+        anyMachineNeed(task, project, machines, pick) !== null ||
         cardListWords(placementOf(task, project, machines)) !== null),
   });
   return wanted && (waits || movingText(task, now.getTime()) !== null);

@@ -162,12 +162,12 @@ describe("a runner's stores", () => {
     expect((await call(server, `/b/play5678${FLEET_STATUS_PATH}`, FROM_SERVER)).status).toBe(200);
     const [first, work, play] = server.contexts();
     const playFolder = join(server.config.homeDir, "boards", "play5678");
-    const mapped = (ctx: AppContext, folder: string) => () =>
+    const mapped = (ctx: AppContext, folder: string) =>
       ctx.services.workingCopies.folderProject({ id: "p-1", title: "Notes", remote: null, remoteUrl: null, folder });
     expect(play).toBeDefined();
-    expect(mapped(work!, playFolder)).toThrow(/runner's own/);
-    expect(mapped(work!, server.config.homeDir)).toThrow(/runner's own/);
-    expect(mapped(first!, playFolder)).toThrow(/runner's own/);
+    await expect(mapped(work!, playFolder)).rejects.toThrow(/runner's own/);
+    await expect(mapped(work!, server.config.homeDir)).rejects.toThrow(/runner's own/);
+    await expect(mapped(first!, playFolder)).rejects.toThrow(/runner's own/);
   });
 
   it("answers an older server, which names no board, from the first store", async () => {

@@ -47,6 +47,8 @@ import { createCore, type ServerData } from "./core.ts";
 import { isOwner } from "./requester.ts";
 import { createHoldsService } from "./machines/holds.ts";
 import { createMergeClaims } from "./mergeClaims.ts";
+import type { FolderLooks } from "../fleet/runner/folderLooks.ts";
+import type { FolderGate } from "../fleet/runner/folderReads.ts";
 import { createWorkingCopiesService } from "./machines/workingCopies.ts";
 import { createCustomAutomationsService } from "./customAutomations.ts";
 import { createAutomationRequestsService } from "./automationRequests.ts";
@@ -140,6 +142,9 @@ export interface ServiceDeps {
   userHome: string;
   /** The server's own folders (its data dir, its worktrees), which no project may use as its folder. */
   ownFolders?: readonly string[];
+  /** How a runner opens and looks up its projects' folders; its own ways unless a test sets them. */
+  folderGate?: FolderGate;
+  folderLooks?: FolderLooks;
   /** Each harness's folder for the board skill; defaults under `userHome`. */
   harnessHomes?: HarnessHomes;
   /** Which sign-in setup browsers' cookies are read with (`sessionMark` in signInConfig.ts); null where nobody signs in. */
@@ -292,6 +297,8 @@ export function createServices(deps: ServiceDeps): Services {
     services: () => all!,
     logs: role === "runner",
     ...(deps.ownFolders ? { folders: { home: deps.userHome, own: deps.ownFolders } } : {}),
+    ...(deps.folderGate ? { gate: deps.folderGate } : {}),
+    ...(deps.folderLooks ? { looks: deps.folderLooks } : {}),
   });
   if (role === "runner") {
     raised = (input) => workingCopies.logNotice(input);

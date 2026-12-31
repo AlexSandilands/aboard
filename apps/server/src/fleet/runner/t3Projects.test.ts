@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MachineT3Status, Project } from "@repo/contracts";
 import type { T3ShellProject } from "../../integrations/t3/t3.ts";
-import { createTurns, type InTurn } from "./folderReads.ts";
+import { silentFolders } from "../../test/silentFolders.ts";
+import { createFolderLooks, type FolderLooks } from "./folderLooks.ts";
+import { createTurns } from "./folderReads.ts";
 import { createRunnerT3Projects, matchT3Project } from "./t3Projects.ts";
 
 const REPO = "github.com/acme/app";
@@ -92,15 +94,8 @@ describe("matchT3Project", () => {
 
   it("reads no project's folder that can't be looked up in time, and still matches by path", async () => {
     const remoteOf = vi.fn<(folder: string) => Promise<string | null>>(async () => REPO);
-    const turns = createTurns();
-    const input = {
-      home: "/home/u",
-      remote: REPO,
-      storedId: null,
-      remoteOf,
-      ms: 50,
-      turn: (() => turns(() => new Promise<never>(() => {}), Date.now() + 50)) as InTurn,
-    };
+    const looks = createFolderLooks({ files: silentFolders("/mnt/nas").files, turn: createTurns() });
+    const input = { home: "/home/u", remote: REPO, storedId: null, remoteOf, ms: 50, looks };
     const projects = [t3("gone", "/mnt/nas/app"), t3("app", "/home/u/code/app")];
     expect((await matchT3Project({ ...input, checkout: "/home/u/code/app", projects }))?.project.id).toBe("app");
     // Any of them may be the one, so it can't say there is none.
@@ -108,6 +103,17 @@ describe("matchT3Project", () => {
     const stored = await matchT3Project({ ...input, storedId: "gone", checkout: "/home/u/other", projects });
     expect(stored?.project.id).toBe("gone");
     expect(remoteOf).not.toHaveBeenCalled();
+  });
+
+  it("still matches a project whose drive has gone silent since it was last seen there", async () => {
+    const drive = silentFolders();
+    const looks = createFolderLooks({ files: drive.files, turn: createTurns() });
+    const input = { home: "/home/u", remote: REPO, storedId: null, remoteOf: remotes({}), ms: 50, looks };
+    const checkout = "/mnt/nas/app";
+    const projects = [t3("other", "/home/u/other"), t3("app", `${checkout}/`)];
+    expect((await matchT3Project({ ...input, checkout, projects }))?.project.id).toBe("app");
+    drive.silence("/mnt/nas");
+    expect((await matchT3Project({ ...input, checkout, projects }))?.project.id).toBe("app");
   });
 
   it.skipIf(process.platform === "win32")(
@@ -136,7 +142,7 @@ describe("createRunnerT3Projects", () => {
     projects?: T3ShellProject[];
     status?: MachineT3Status;
     checkout?: string | null;
-    turn?: InTurn;
+    looks?: FolderLooks;
   }) => {
     let own = local(opts.stored ?? null);
     const projects = [...(opts.projects ?? [])];
@@ -175,7 +181,7 @@ describe("createRunnerT3Projects", () => {
           ? { code: 0, stdout: "https://github.com/acme/app.git\n", stderr: "" }
           : { code: 1, stdout: "", stderr: "" },
       home: "/home/u",
-      turn: opts.turn,
+      ...(opts.looks ? { looks: opts.looks } : {}),
     });
     return { service, setT3Project, createProject, current: () => own };
   };
@@ -209,11 +215,8 @@ describe("createRunnerT3Projects", () => {
 
   it("offers no Add, and makes none, while a folder that doesn't answer hides a clone listed after it", async () => {
     const projects = [t3("stuck", "/mnt/nas/docs"), t3("clone", "/home/u/src/app")];
-    const turns = createTurns();
-    // The checkout, looked up first, answers; the drive after it never does.
-    let asked = 0;
-    const turn: InTurn = (read, deadline) => turns(++asked === 1 ? read : () => new Promise<never>(() => {}), deadline);
-    const { service, setT3Project, createProject, current } = setup({ projects, turn });
+    const looks = createFolderLooks({ files: silentFolders("/mnt/nas").files, turn: createTurns() });
+    const { service, setT3Project, createProject, current } = setup({ projects, looks });
     const copy = { ...project, title: "App", remoteUrl: null } as never;
 
     expect(await service.state(project, "engine")).toMatchObject({
@@ -230,7 +233,7 @@ describe("createRunnerT3Projects", () => {
   it("adds the first project to an empty T3 Code while another read is stuck", async () => {
     const turns = createTurns();
     void turns(() => new Promise<never>(() => {}), Date.now());
-    const { service, createProject } = setup({ turn: turns });
+    const { service, createProject } = setup({ looks: createFolderLooks({ turn: turns }) });
     const copy = { ...project, title: "App", remoteUrl: null } as never;
 
     expect(await service.state(project, "engine")).toMatchObject({ state: "not-in-t3", canAdd: true });

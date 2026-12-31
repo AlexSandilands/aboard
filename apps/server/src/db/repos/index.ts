@@ -48,6 +48,7 @@ export const GATED_STATE = "approvals";
  */
 export function createRepos(db: Db, { inCloud = false }: { inCloud?: boolean } = {}) {
   const sql = createSql(db);
+  const changes = changesIn(db);
   const workingCopies = createWorkingCopiesRepo(sql);
   return {
     inCloud,
@@ -56,7 +57,7 @@ export function createRepos(db: Db, { inCloud = false }: { inCloud?: boolean } =
      * board says it has the gate.
      */
     gated: (): boolean => inCloud || workingCopies.state(GATED_STATE) === "1",
-    changes: changesIn(db),
+    changes,
     projects: createProjectsRepo(sql),
     tasks: createTasksRepo(sql),
     plans: createPlansRepo(sql),
@@ -89,7 +90,7 @@ export function createRepos(db: Db, { inCloud = false }: { inCloud?: boolean } =
     devices: createDevicesRepo(sql),
     connectors: createConnectorAccessRepo(sql),
     passkeys: createPasskeysRepo(sql),
-    fleet: createFleetRepo(sql),
+    fleet: createFleetRepo(sql, changes),
     holds: createHoldsRepo(sql),
     machinePicks: createMachinePicksRepo(sql),
     machineUptime: createMachineUptimeRepo(sql),

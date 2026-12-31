@@ -2,8 +2,9 @@ import { dirname, isAbsolute } from "node:path";
 import { parseTaskNumberRef, taskLabel } from "@repo/contracts";
 import type { CallNames } from "../../http/toolCall.ts";
 import { messageOf } from "../../integrations/util.ts";
-import { canonicalPath, isInside } from "../../sail/worktrees.ts";
+import { isInside } from "../../sail/worktrees.ts";
 import type { Services } from "../../services/types.ts";
+import { folderLooks, ownFolder, type FolderLooks } from "./folderLooks.ts";
 
 // Agents on a machine that works for several boards call one address, the runner's own (ADR 0038). A call that names a
 // task, a folder or a project of one board's store is that store's; one that names work of several is refused with the
@@ -36,18 +37,21 @@ type Settled = { to: "store"; boardId: string | null } | { to: "ambiguous"; mess
 /** `refused`: Cortex couldn't be asked, or answered with a refusal, in `message`. */
 export type StoreRoute = Settled | { to: "refused"; message: string };
 
-const inside = (dir: string, path: string): boolean =>
-  isAbsolute(path) && isInside(canonicalPath(path), canonicalPath(dir));
-
-/** Whether `path` is the store's: in its folder or worktrees, or in a folder one of its projects is in. */
-function hasPath(store: RoutedStore, path: string): boolean {
-  if (inside(store.config.worktreesDir, path)) return true;
+/** Whether `path`, which was looked up, is in the store's own folder or worktrees. */
+function inOwnFolder(store: RoutedStore, path: string, looks: FolderLooks): boolean {
+  const inside = (dir: string) => {
+    const own = ownFolder(dir, looks);
+    return isInside(own.real(path), own.root);
+  };
+  if (inside(store.config.worktreesDir)) return true;
   // A non-first store keeps everything in its own folder; the first's is the runner's data dir, which holds the rest.
-  if (store.boardId !== null && store.config.dbPath !== ":memory:" && inside(dirname(store.config.dbPath), path)) {
+  if (store.boardId !== null && store.config.dbPath !== ":memory:" && inside(dirname(store.config.dbPath))) {
     return true;
   }
-  return store.services.projects.list().some((p) => p.workspaceRoot !== null && inside(p.workspaceRoot, path));
+  return false;
 }
+
+const rootsOf = (store: RoutedStore): string[] => store.services.projects.list().flatMap((p) => p.workspaceRoot ?? []);
 
 /**
  * A store with no Cortex to ask (`findTask`) looks in its own database. A runner working for Cortex always has one, and
@@ -118,25 +122,52 @@ async function routeByTasks(names: Pick<CallNames, "tasks">, stores: readonly Ro
 
 const withProject = (names: Pick<CallNames, "projectIds">, stores: readonly RoutedStore[]) =>
   stores.filter((store) => names.projectIds.some((id) => hasProject(store, id)));
-const withFolder = (names: Pick<CallNames, "paths">, stores: readonly RoutedStore[]) =>
-  stores.filter((store) => names.paths.some((path) => hasPath(store, path)));
+
+/**
+ * The stores a path is of: in the store's own folder or worktrees, or in a folder one of its projects is in. The path and
+ * the projects' folders are looked up first, as one on a drive that doesn't answer must not hold every agent's call: that
+ * one is where it was last seen, else as written.
+ */
+async function withFolder(
+  names: Pick<CallNames, "paths">,
+  stores: readonly RoutedStore[],
+  looks: FolderLooks,
+): Promise<RoutedStore[]> {
+  const paths = names.paths.filter((path) => isAbsolute(path));
+  if (paths.length === 0) return [];
+  await looks.look([...paths, ...stores.flatMap(rootsOf)]);
+  const real = paths.map((path) => looks.place(path).real);
+  return stores.filter(
+    (store) =>
+      paths.some((path) => inOwnFolder(store, path, looks)) ||
+      rootsOf(store).some((root) => real.some((path) => isInside(path, looks.place(root).real))),
+  );
+}
 
 /**
  * The stores that have the project a call names, or, for one that names none by its id, the folder: what this machine
  * knows of the board it is for. A project id no store has says nothing here, whatever folder goes with it.
  */
-export const matchedStores = (names: Omit<CallNames, "tasks">, stores: readonly RoutedStore[]): RoutedStore[] =>
-  names.projectIds.length > 0 ? withProject(names, stores) : withFolder(names, stores);
+export const matchedStores = async (
+  names: Omit<CallNames, "tasks">,
+  stores: readonly RoutedStore[],
+  looks: FolderLooks = folderLooks,
+): Promise<RoutedStore[]> =>
+  names.projectIds.length > 0 ? withProject(names, stores) : withFolder(names, stores, looks);
 
 /**
  * Which store a call that names no board belongs to, by what the stores have alone. Tasks decide first (a folder two
  * boards share says nothing then), then projects, then folders. One that names nothing they have is the first store's.
  */
-export async function routeAmongStores(names: CallNames, stores: readonly RoutedStore[]): Promise<Settled> {
+export async function routeAmongStores(
+  names: CallNames,
+  stores: readonly RoutedStore[],
+  looks: FolderLooks = folderLooks,
+): Promise<Settled> {
   if (stores.length < 2) return { to: "store", boardId: stores[0]?.boardId ?? null };
   return (
     (await routeByTasks(names, stores)) ??
     one(new Set(withProject(names, stores)), "projects") ??
-    one(new Set(withFolder(names, stores)), "folders") ?? { to: "store", boardId: null }
+    one(new Set(await withFolder(names, stores, looks)), "folders") ?? { to: "store", boardId: null }
   );
 }

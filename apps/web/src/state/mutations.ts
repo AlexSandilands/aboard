@@ -52,7 +52,7 @@ import { snapshotCardRects } from "~/components/board/cardMotion";
 import { epicOpenTasks } from "~/components/task/resolution.logic";
 import { toastManager } from "~/components/ui/toast";
 import { shownIn, changeItem, withValues, type Shown } from "./optimistic";
-import { queryKeys } from "./queries";
+import { queryKeys, readPicksAgain } from "./queries";
 import {
   dismissedFlags,
   restoredFlags,
@@ -65,7 +65,14 @@ import {
 import { scopeSettingPath, scopeWrite, whereWrite } from "./scopeWrites";
 import { useAtOnce } from "./useAtOnce";
 import { settingsWriteOptions } from "./settingsWrites";
-import { knownTask, labelEditWrite, moveTaskWrite, prReviewersEditWrite, taskOrder } from "./taskWrites";
+import {
+  knownTask,
+  labelEditWrite,
+  moveTaskWrite,
+  prReviewersEditWrite,
+  readPicksAfter,
+  taskOrder,
+} from "./taskWrites";
 
 /*
  * Mutation hooks. The server pushes every change back over /events, so those that start, send or delete something don't
@@ -135,7 +142,7 @@ export const useUpdateProject = (opts?: MutationOpts) =>
       // task has nowhere to run or start from.
       saved: ({ title, note }, { runOn }) => {
         // As in useSetRunOn, for each of its tasks that follows it.
-        if (runOn !== undefined) void client.resetQueries({ queryKey: queryKeys.machinePickAll });
+        if (runOn !== undefined) readPicksAgain(client);
         if (note) toastManager.add({ type: "info", title: `${title} has another repository now`, description: note });
       },
     }),
@@ -239,6 +246,7 @@ const taskEditWrite = (client: QueryClient, opts?: MutationOpts) => ({
     return shownInTasks(taskEdit(input, find, new Date().toISOString()), find);
   },
   order: ({ id }: { id: string }) => taskOrder(id),
+  saved: (_task: TaskDetail, { projectId, manual }: UpdateTaskInput) => readPicksAfter(client, { projectId, manual }),
 });
 
 export const useUpdateTask = (opts?: MutationOpts) =>
@@ -269,8 +277,7 @@ export const useSetRunOn = (taskId: string, opts?: MutationOpts) =>
     saved: () => {
       void client.invalidateQueries({ queryKey: queryKeys.t3LaunchOptions(taskId) });
       void client.invalidateQueries({ queryKey: queryKeys.sessionLaunchOptions(taskId) });
-      // Shown at once, the new choice may have asked for its pick before the server had it.
-      void client.resetQueries({ queryKey: queryKeys.machinePick(taskId) });
+      readPicksAgain(client, taskId);
     },
   }));
 /** Moves a held task to another machine, which goes on from what the old one pushed (fleet.md#reassigning-a-task). */

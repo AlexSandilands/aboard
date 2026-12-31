@@ -144,7 +144,7 @@ async function setup(
       remoteUrl: `https://${made.repository}`,
     };
     runner.services.workingCopies.adoptProject(copied, folder);
-    runner.services.workingCopies.setCheckout(copied, folder);
+    await runner.services.workingCopies.setCheckout(copied, folder);
   }
   await h.integrations.fleet.check(machine.id);
   for (const made of [project, other]) asOwner(() => s.projects.update(made.id, { runOn: machine.id }));

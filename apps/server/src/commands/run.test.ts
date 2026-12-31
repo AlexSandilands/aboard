@@ -499,7 +499,7 @@ describe("a command from a computer's command line", () => {
     expect(await error({ command: "boards create", args: { name: "x", colour: 3 } })).toContain("colour");
     expect(await error({ command: "boards show", args: { board: "none" } })).toContain("none");
     expect(await error({ command: "sail limits", args: { max: "99" } })).toContain("from 1 to 10");
-    expect(await error({ command: "backup boards" })).toContain("Settings → Backups");
+    expect(await error({ command: "backup boards" })).toContain("`backup key <repository>`");
   });
 
   it("answers every command that only reads", async () => {

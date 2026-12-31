@@ -17,6 +17,7 @@ import type { RunGit } from "../../integrations/backup/backup.ts";
 import { testEnv } from "../../test/gitEnv.ts";
 import { cloneProgress, cloneProjectOperation, type OperationContext } from "./operations.ts";
 import { readFolder } from "./folderReads.ts";
+import { createFolderLooks } from "./folderLooks.ts";
 import {
   checkCheckout,
   checkCloneTarget,
@@ -343,6 +344,7 @@ describe("suggesting folders beside one that doesn't answer", () => {
     expect(waiting).toBe(1);
     // Once it answers, the next search reads on.
     release();
+    await new Promise((done) => setTimeout(done));
     const later = search(2_000);
     await expect.poll(() => waiting).toBe(2);
     release();
@@ -484,12 +486,13 @@ describe("cloning a project", () => {
 });
 
 describe("a folder project's folder", () => {
-  it("is refused at a filesystem root, which holds the runner's own data", () => {
+  it("is refused at a filesystem root, which holds the runner's own data", async () => {
     const own = mkdtempSync(join(tmpdir(), "own-"));
     try {
       const ownRules = { home: tmpdir(), forbidden: [own], machineName: () => "box" };
       const root = process.platform === "win32" ? own.slice(0, 3) : "/";
-      expect(projectFolderRefusal(root, ownRules)).toMatch(/holds the runner's own data/);
+      const seen = await createFolderLooks().lookOpened(root);
+      expect(projectFolderRefusal(root, seen, ownRules)).toMatch(/holds the runner's own data/);
     } finally {
       rmSync(own, { recursive: true, force: true });
     }

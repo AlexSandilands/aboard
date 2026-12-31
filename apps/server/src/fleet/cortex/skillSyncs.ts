@@ -85,7 +85,7 @@ interface Entry {
 
 export function createSkillSyncs(deps: {
   services: () => Services;
-  fleet: Pick<FleetIntegration, "list" | "can">;
+  fleet: Pick<FleetIntegration, "list" | "isConnected" | "can">;
   work: Pick<RemoteWork, "taskless">;
   bus: EventBus;
   now?: () => number;
@@ -124,6 +124,7 @@ export function createSkillSyncs(deps: {
     return { list, hash: createHash("sha256").update(JSON.stringify(list)).digest("hex") };
   };
 
+  const { isConnected } = deps.fleet;
   const connectedIds = () =>
     deps.fleet
       .list()
@@ -212,12 +213,12 @@ export function createSkillSyncs(deps: {
     if (deps.fleet.can(machineId, "skills") === false) {
       throw new AppError("CONFLICT", `${name} runs a version from before skill sync; update it first`);
     }
-    if (!connectedIds().includes(machineId)) throw new AppError("CONFLICT", `${name} isn't connected`);
+    if (!isConnected(machineId)) throw new AppError("CONFLICT", `${name} isn't connected`);
     return name;
   };
 
   const syncable = (machineId: string): boolean =>
-    deps.fleet.can(machineId, "skills") === true && connectedIds().includes(machineId) && !held(machineId);
+    deps.fleet.can(machineId, "skills") === true && isConnected(machineId) && !held(machineId);
 
   const machineName = (machineId: string) => deps.services().fleet.get(machineId).name;
 

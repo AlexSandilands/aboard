@@ -55,7 +55,7 @@ async function setup() {
   const remote = "github.com/acme/app";
   const project = services.projects.create({ title: "App", repository: remote });
   const copied = { id: project.id, title: "App", remote, remoteUrl: `https://${remote}` };
-  engine.services.workingCopies.setCheckout(copied, engineRepo);
+  await engine.services.workingCopies.setCheckout(copied, engineRepo);
   await board.integrations.fleet.check(machine.id);
 
   /** The credential the machine connects with. */
@@ -98,7 +98,7 @@ async function setup() {
   };
   /** Sets the project up on the new install, and has the board look at it again. */
   const setUpOnFresh = async () => {
-    fresh.app.services.workingCopies.setCheckout(copied, freshRepo);
+    await fresh.app.services.workingCopies.setCheckout(copied, freshRepo);
     await board.integrations.fleet.check(fresh.machine.id);
   };
   const detail = (id: string) => services.tasks.detail(id);

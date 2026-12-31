@@ -247,9 +247,9 @@ describe("a board review sent to a machine again", { timeout: PROCESS_TEST_TIMEO
         expect(state.state).toBe("done");
         return state;
       }, PROCESS_WAIT);
-    work.start(request);
+    await work.start(request);
     expect((await ended()).result).toMatchObject({ summary: "Review 1" });
-    work.start(request);
+    await work.start(request);
     expect((await ended()).result).toMatchObject({ summary: "Review 2" });
     expect(calls).toBe(2);
   });

@@ -54,7 +54,7 @@ async function cortexTask() {
   const { board, runner, machine } = pair;
   const remote = "github.com/acme/app";
   const project = board.services.projects.create({ title: "App", repository: remote });
-  runner.services.workingCopies.setCheckout(
+  await runner.services.workingCopies.setCheckout(
     { id: project.id, title: "App", remote, remoteUrl: `https://${remote}` },
     repo.repo,
   );
@@ -287,7 +287,7 @@ describe("what git couldn't read", () => {
 describe("a machine that answers with nothing new", () => {
   const LOAD = { cpuBusy: 0.1, cpus: 4, memoryFree: 8e9, memoryTotal: 16e9 };
 
-  it("is told to the pages only, until something Sail can go by changed, its free slots too", async () => {
+  it("is told to nobody, until something Sail can go by changed, its free slots too", async () => {
     const pair = await createBoardAndRunner({ boardRole: "cortex" });
     stops.push(pair.stop);
     const { board, machine, net } = pair;
@@ -301,19 +301,25 @@ describe("a machine that answers with nothing new", () => {
     };
     fleet.heartbeat(deviceId, { ...LOAD, freeSlots: 0 });
     await answers();
-    // Told every time, as the pages show when it was last heard from.
-    expect(await answers()).toEqual([true]);
+    // With many machines, telling the pages of each answer kept them reading. They show when one was last heard from
+    // only once it is offline, which is told.
+    expect(await answers()).toEqual([]);
     // Busier or not, it can take as much as before.
     fleet.heartbeat(deviceId, { ...LOAD, cpuBusy: 0.9, memoryFree: 2e9, freeSlots: 0 });
-    expect(await answers()).toEqual([true]);
+    expect(await answers()).toEqual([]);
     fleet.heartbeat(deviceId, { ...LOAD, freeSlots: 1 });
     expect(await answers()).toEqual([false]);
-    expect(await answers()).toEqual([true]);
+    expect(await answers()).toEqual([]);
 
     net.rewrite = async (path, res) =>
       path === FLEET_STATUS_PATH ? Response.json({ ...((await res.json()) as object), kind: "laptop" }) : res;
     expect(await answers()).toEqual([false]);
-    expect(await answers()).toEqual([true]);
+    expect(await answers()).toEqual([]);
+
+    // Set on another board of the server, which tells its own pages only.
+    board.services.machineTrust.set(machine.id, "full");
+    expect(await answers()).toEqual([false]);
+    expect(await answers()).toEqual([]);
   });
 
   it("is told to Sail when it becomes too loaded to be picked, and when it no longer is", async () => {

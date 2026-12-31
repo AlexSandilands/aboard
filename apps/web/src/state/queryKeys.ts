@@ -58,6 +58,8 @@ export const queryKeys = {
   /** Where a task the board picks a machine for would go if it started now; without `runOn`, for any choice it had. */
   machinePick: (taskId: string, runOn?: string) =>
     runOn === undefined ? (["machinePick", taskId] as const) : (["machinePick", taskId, runOn] as const),
+  /** The picks of every Planned task at once, which their cards read. Under the prefix, and no task's id. */
+  plannedPicks: ["machinePick", "planned"] as const,
   notStartingAll: ["notStarting"] as const,
   /** Why Sail isn't starting a planned task flagged for it. */
   notStarting: (taskId: string) => ["notStarting", taskId] as const,
