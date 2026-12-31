@@ -31,7 +31,7 @@ import type { LinksService, SettingsService } from "../../services/types.ts";
 import { readAntigravityState } from "./antigravityState.ts";
 import { readLocks, unlessMissing, type ReadLocks } from "./lockReads.ts";
 import { createMacProbe, createToolRunner } from "./macProcesses.ts";
-import { createCodexTurnReader } from "./codexState.ts";
+import { createCodexTurnReader, mayWorkFor } from "./codexState.ts";
 import { createTitleReader, tidy } from "./claudeSessionTitle.ts";
 import { canonicalPath, isInside } from "../../sail/worktrees.ts";
 import { endProcess } from "../processTree.ts";
@@ -58,6 +58,9 @@ import type { Logger } from "../util.ts";
 // Live status of linked Claude Code, Copilot CLI, Antigravity and Codex sessions, read from the files each harness
 // keeps while a session runs. No format is documented, so anything unexpected reads as "unknown" rather than as a
 // guess.
+
+/** How long a Codex thread without a log may still be one that is starting its first turn. */
+export const FIRST_TURN_MS = 60_000;
 
 export interface SessionDirs {
   /** Claude Code's config dir: `$CLAUDE_CONFIG_DIR`, else `~/.claude`. */
@@ -406,8 +409,8 @@ export function createSessionStatusReader(deps: {
    * second writer, so the session is running either way, and `codex resume` in a terminal wouldn't get it.
    *
    * While the lock is held, the end of the thread's log says whether a turn runs (codexState.ts). A log that doesn't say
-   * leaves it at running, and so does another thread of the same process that isn't known to be idle: a Codex agent's
-   * subagents are threads of its process, which may go on after its own turn.
+   * leaves it at running, and so does another thread of the same process that may be at work for it (`worksBeside`): a
+   * Codex agent's subagents are threads of its process, which go on after its own turn.
    */
   const codex = async (
     ref: AgentSessionRef,
@@ -430,10 +433,34 @@ export function createSessionStatusReader(deps: {
     if (turn === null) return held;
     if (turn === "idle") {
       for (const other of openBeside(ref, locked!)) {
-        if ((await codexTurns.read(other)) !== "idle") return held;
+        if (await worksBeside(ref, other)) return held;
       }
     }
     return { ...held, status: turn };
+  };
+
+  /**
+   * Whether another thread of the session's process may be at work for it. Sail starts a task once its planning session
+   * is idle, so whatever can't be told is a yes.
+   */
+  const worksBeside = async (ref: AgentSessionRef, other: string): Promise<boolean> => {
+    if ((await codexTurns.read(other)) === "idle") return false;
+    const family = await codexTurns.family(other);
+    if (family === null) return true;
+    if (family === "no log") return !(await isLockedAWhile(other));
+    const own = await codexTurns.family(ref.sessionId);
+    return own === null || own === "no log" || mayWorkFor(ref.sessionId, own, family);
+  };
+
+  /** Codex writes a thread's log at its first turn, so one that was only just opened may be about to have it. */
+  const isLockedAWhile = async (threadId: string): Promise<boolean> => {
+    try {
+      const path = join(writerLocksDir, `${threadId}.lock`);
+      const lock = await (deps.readLocks ?? readLocks)(() => unlessMissing(statFile(path)));
+      return lock !== null && now() - lock.mtimeMs > FIRST_TURN_MS;
+    } catch {
+      return false;
+    }
   };
 
   /** The other Codex threads that a process holding this one's lock has open. */
