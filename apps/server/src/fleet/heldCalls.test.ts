@@ -250,9 +250,15 @@ describe("an agent's calls while Cortex is away", { timeout: PROCESS_TEST_TIMEOU
     await pause(350);
     wire.state.tries = 0;
     const startedAt = Date.now();
-    for (const answer of await Promise.all([note("a"), note("b")])) expect(answer.isError).toBe(true);
-    expect((await note("c")).isError).toBe(true);
-    expect(wire.state.tries).toBe(1);
+    // With the clock standing still: a try can fail in the very millisecond it began, and still was one.
+    vi.useFakeTimers({ toFake: ["Date"], now: startedAt });
+    try {
+      for (const answer of await Promise.all([note("a"), note("b")])) expect(answer.isError).toBe(true);
+      expect((await note("c")).isError).toBe(true);
+      expect(wire.state.tries).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
     // Far less than the 45 seconds of a short outage.
     expect(Date.now() - startedAt).toBeLessThan(5_000);
     await pause(1_600);
