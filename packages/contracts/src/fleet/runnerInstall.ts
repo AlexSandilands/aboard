@@ -13,10 +13,21 @@ export const isServerPlatform = (value: string): value is ServerPlatform =>
 /** The launcher's name, which is also the command users type: `<id>-server`. */
 export const SERVER_LAUNCHER_NAME = `${BRAND.id}-server`;
 
+/** The command line's launcher, which every release of the server has too: `<id>` (docs/features/cli.md#getting-it). */
+export const CLI_LAUNCHER_NAME: string = BRAND.id;
+
 /** The folder a tarball unpacks to, versioned so two releases can sit side by side. */
 export const serverReleaseName = (version: string, platform: ServerPlatform): string =>
   `${SERVER_LAUNCHER_NAME}-${version}-${platform}`;
 
+/** The command line's own tarball, for a computer without a runner. */
+export const cliReleaseName = (version: string, platform: ServerPlatform): string =>
+  `${CLI_LAUNCHER_NAME}-cli-${version}-${platform}`;
+
+/** The folder in the user's data home that `install-cli.sh` keeps the command line in. */
+export const CLI_INSTALL_DIR = `${CLI_LAUNCHER_NAME}-cli`;
+
+/** Of the server's tarballs and the command line's. */
 export const SERVER_CHECKSUMS = "SHA256SUMS-server.txt";
 export const RUNNER_INSTALL_SCRIPT = "install-runner.sh";
 
@@ -85,6 +96,57 @@ export const JOIN_PORT_FLAG = "--port";
 /** What its `--check` exits with where a runner runs that isn't the service's: that one joins, and nothing is installed. */
 export const JOIN_ONLY_EXIT_CODE = 3;
 
+/** Sets `$platform`, and stops where there is no release for this machine or nothing to fetch one with. */
+export const platformLines = (what: string): string => `case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64) platform=linux-x64 ;;
+  Linux-aarch64 | Linux-arm64) platform=linux-arm64 ;;
+  Darwin-arm64) platform=darwin-arm64 ;;
+  *) fail "There is no ${BRAND.name} ${what} for $(uname -s) $(uname -m)." ;;
+esac
+command -v curl >/dev/null 2>&1 || fail "curl is needed to download the ${what}."
+command -v tar >/dev/null 2>&1 || fail "tar is needed to unpack the ${what}."
+`;
+
+/** Downloads `$name.tar.gz` from `$base_url`, checks it against the release's checksums and unpacks it in `$root/releases`. */
+export const DOWNLOAD_LINES = `  tmp="$(mktemp -d "$root/releases/.download.XXXXXX")"
+  trap 'rm -rf "$tmp"' EXIT
+  echo "Downloading $base_url/$name.tar.gz"
+  curl -fsSL -o "$tmp/$name.tar.gz" "$base_url/$name.tar.gz" </dev/null ||
+    fail "Couldn't download $base_url/$name.tar.gz. Is there a release $version for $platform?"
+  curl -fsSL -o "$tmp/sums" "$base_url/${SERVER_CHECKSUMS}" </dev/null ||
+    fail "Couldn't download the checksums from $base_url/${SERVER_CHECKSUMS}."
+  expected="$(awk -v file="$name.tar.gz" '$2 == file { print $1 }' "$tmp/sums")"
+  [ -n "$expected" ] || fail "The release's checksums don't list $name.tar.gz."
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual="$(sha256sum "$tmp/$name.tar.gz" | awk '{ print $1 }')"
+  else
+    actual="$(shasum -a 256 "$tmp/$name.tar.gz" | awk '{ print $1 }')"
+  fi
+  [ "$actual" = "$expected" ] || fail "The download doesn't match its checksum ($actual, not $expected); nothing was installed."
+  tar -xzf "$tmp/$name.tar.gz" -C "$tmp"
+  rm -rf "$root/releases/$name"
+  mv "$tmp/$name" "$root/releases/$name"
+  rm -rf "$tmp"
+  trap - EXIT
+`;
+
+/**
+ * `link_command <launcher>`: points `~/.local/bin/<id>` at the command line in a release. A program of the user's own by
+ * that name stays, and it then answers 1.
+ */
+export const LINK_COMMAND_LINES = `link_command() {
+  if [ -L "$bin/${CLI_LAUNCHER_NAME}" ]; then
+    case "$(readlink "$bin/${CLI_LAUNCHER_NAME}")" in
+      */${SERVER_LAUNCHER_NAME}/* | */${CLI_INSTALL_DIR}/*) ;;
+      *) return 1 ;;
+    esac
+  elif [ -e "$bin/${CLI_LAUNCHER_NAME}" ]; then
+    return 1
+  fi
+  ln -sfn "$1" "$bin/${CLI_LAUNCHER_NAME}"
+}
+`;
+
 /**
  * `install-runner.sh` for `version`: downloads that release's tarball for the machine it runs on, checks it against
  * the release's checksums, unpacks it under `~/.local/share/<id>-server/releases/`, points `current` and
@@ -130,15 +192,7 @@ fail() {
   exit 1
 }
 
-case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) platform=linux-x64 ;;
-  Linux-aarch64 | Linux-arm64) platform=linux-arm64 ;;
-  Darwin-arm64) platform=darwin-arm64 ;;
-  *) fail "There is no ${BRAND.name} runner for $(uname -s) $(uname -m)." ;;
-esac
-command -v curl >/dev/null 2>&1 || fail "curl is needed to download the runner."
-command -v tar >/dev/null 2>&1 || fail "tar is needed to unpack the runner."
-
+${platformLines("runner")}
 # A command run over SSH gets a bare PATH. The service keeps the PATH it is installed with, so take the one a login
 # shell has: that is where claude, codex, copilot, agy and gh are found.
 login_path="$("\${SHELL:-/bin/sh}" -lic 'printf "\\n__PATH__%s\\n" "$PATH"' 2>/dev/null </dev/null | sed -n 's/^__PATH__//p' | tail -n 1)" || login_path=""
@@ -183,27 +237,7 @@ if [ -n "$keep" ]; then
 elif [ -x "$release/bin/${launcher}" ]; then
   echo "${BRAND.name} runner $version is already downloaded."
 else
-  tmp="$(mktemp -d "$root/releases/.download.XXXXXX")"
-  trap 'rm -rf "$tmp"' EXIT
-  echo "Downloading $base_url/$name.tar.gz"
-  curl -fsSL -o "$tmp/$name.tar.gz" "$base_url/$name.tar.gz" </dev/null ||
-    fail "Couldn't download $base_url/$name.tar.gz. Is there a release $version for $platform?"
-  curl -fsSL -o "$tmp/sums" "$base_url/${SERVER_CHECKSUMS}" </dev/null ||
-    fail "Couldn't download the checksums from $base_url/${SERVER_CHECKSUMS}."
-  expected="$(awk -v file="$name.tar.gz" '$2 == file { print $1 }' "$tmp/sums")"
-  [ -n "$expected" ] || fail "The release's checksums don't list $name.tar.gz."
-  if command -v sha256sum >/dev/null 2>&1; then
-    actual="$(sha256sum "$tmp/$name.tar.gz" | awk '{ print $1 }')"
-  else
-    actual="$(shasum -a 256 "$tmp/$name.tar.gz" | awk '{ print $1 }')"
-  fi
-  [ "$actual" = "$expected" ] || fail "The download doesn't match its checksum ($actual, not $expected); nothing was installed."
-  tar -xzf "$tmp/$name.tar.gz" -C "$tmp"
-  rm -rf "$root/releases/$name"
-  mv "$tmp/$name" "$root/releases/$name"
-  rm -rf "$tmp"
-  trap - EXIT
-  fresh=1
+${DOWNLOAD_LINES}  fresh=1
 fi
 
 # Leaves no trace of a download that isn't going to be installed.
@@ -233,6 +267,11 @@ fi
 mkdir -p "$bin"
 if [ -z "$keep" ]; then ln -sfn "releases/$name" "$root/current"; fi
 ln -sfn "$root/current/bin/${launcher}" "$bin/${launcher}"
+# The command line comes with the runner, and is updated with it. A release from before it has none.
+${LINK_COMMAND_LINES}if [ -x "$root/current/bin/${CLI_LAUNCHER_NAME}" ]; then
+  link_command "$root/current/bin/${CLI_LAUNCHER_NAME}" ||
+    echo "$bin/${CLI_LAUNCHER_NAME} is something else, so the command line wasn't put there."
+fi
 
 if [ -n "$port" ]; then
   ${brandEnv("PORT")}="$port"

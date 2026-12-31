@@ -123,4 +123,5 @@ export * from "./fleet/workPlace.ts";
 export * from "./carriedFile.ts";
 export * from "./fleet/workingCopies.ts";
 export * from "./fleet/runnerInstall.ts";
+export * from "./fleet/cliInstall.ts";
 export * from "./commands/index.ts";

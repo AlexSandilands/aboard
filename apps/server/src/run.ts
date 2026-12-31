@@ -1,6 +1,7 @@
 import { BRAND, brandEnv } from "@repo/contracts";
 import { boardUrlOf, listeningOn, loadConfig, serviceConfigs } from "./config.ts";
 import { refuseNewerData } from "./dataFolder.ts";
+import { linkCommandLine } from "./osService/commandLine.ts";
 import { releaseInstall } from "./releaseInstall.ts";
 import { messageOf } from "./integrations/util.ts";
 import { installLogStamp } from "./logging.ts";
@@ -153,6 +154,7 @@ export async function runService(env: NodeJS.ProcessEnv): Promise<void> {
   installLogStamp();
   const configs = serviceConfigs(env);
   const install = releaseInstall({ env });
+  if (install) linkCommandLine(install.root);
   const update = install
     ? createServiceUpdate({
         install,

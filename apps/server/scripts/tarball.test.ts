@@ -11,7 +11,7 @@ import {
 } from "@repo/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { RESTART_EXIT_CODE, TRIAL_FILE, TRIAL_START, TRIAL_STARTS } from "../src/updates/trial.ts";
-import { launcherScript } from "./tarball.ts";
+import { cliLauncherScript, launcherScript } from "./tarball.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -53,6 +53,18 @@ describe("server tarball", () => {
       expect(warnings).toBe("1");
     },
   );
+
+  it.skipIf(process.platform === "win32")("runs the command line on the Node beside it, through a symlink", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), `${BRAND.id}-launcher-`)));
+    dirs.push(dir);
+    mkdirSync(join(dir, "release", "bin"), { recursive: true });
+    mkdirSync(join(dir, "release", "lib"));
+    writeFileSync(join(dir, "release", "bin", "cli"), cliLauncherScript(), { mode: 0o755 });
+    writeFileSync(join(dir, "release", "lib", "node"), '#!/bin/sh\nprintf "%s|" "$@"\nexit 3\n', { mode: 0o755 });
+    symlinkSync("release/bin/cli", join(dir, "link"));
+    const out = spawnSync(join(dir, "link"), ["boards", "create", "Old work"], { encoding: "utf8" });
+    expect([out.stdout, out.status]).toEqual([`${dir}/release/lib/cli.mjs|boards|create|Old work|`, 3]);
+  });
 
   describe.skipIf(process.platform === "win32")("with a new version on trial after Cortex's update", () => {
     /** An install with an old and a new release, whose `node` is a script. */
