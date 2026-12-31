@@ -90,7 +90,7 @@ export function MachineStatus({
   });
   const { state } = standing(machine, problems);
   // The first agent there that lacks the board, at this machine's row of its board access.
-  const lacking = access?.providers.find((p) => p.attention === "board")?.provider;
+  const lacking = access?.providers.find((p) => p.attention.includes("board"))?.provider;
   const accessTarget = lacking ? boardAccessRowId(lacking, machine.id) : "providers";
   const passed = passedChecks(view);
   const busy = action === "none" && (title.endsWith("…") || state === "connecting");

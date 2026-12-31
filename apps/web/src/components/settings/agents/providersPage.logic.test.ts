@@ -81,8 +81,8 @@ const access = (state: ProviderBoardAccess["state"], over: Partial<ProviderBoard
     error: null,
     command: "x mcp add",
     nameUnchecked: false,
-    attention: state === "not-connected" || state === "failed" ? ("board" as const) : null,
-    quiet: false,
+    attention: state === "not-connected" || state === "failed" ? (["board"] as const) : [],
+    quiet: [],
     ...over,
   })),
 });
@@ -188,15 +188,23 @@ describe("a provider's line in the list", () => {
     const codexThat = (over: Partial<ProviderBoardAccess>, on: Partial<Machine> = {}) =>
       standing("codex", machine(on), report(FOUND), access("absent", over));
     // Signed out and online, which lights the dot, or the same on a machine that is away.
-    expect(listLine([codexThat({ attention: "login" }), good])).toEqual({
+    expect(listLine([codexThat({ attention: ["login"] }), good])).toEqual({
       tone: "warning",
       text: "Ready on 1 of 2 machines",
     });
     expect(listLine([codexThat({}, { connection: "unreachable" }), good]).tone).toBe("muted");
     // Silenced: it still says what is wrong, without the warning.
-    const quiet = standing("claude-code", machine(), report(FOUND), access("not-connected", { quiet: true }));
+    const quiet = standing("claude-code", machine(), report(FOUND), access("not-connected", { quiet: ["board"] }));
     expect(listLine([quiet, good])).toEqual({ tone: "muted", text: "No board access on 1 of 2" });
     expect(standingRow(quiet, null).attention).toBe(false);
+    // Signed out and silenced: that the board is missing as well still shows, and each has its say once both are.
+    const both = (quietOf: ProviderBoardAccess["quiet"]) =>
+      codexThat({ attention: ["login", "board"], quiet: quietOf });
+    expect(listLine([both(["login"]), good])).toEqual({ tone: "warning", text: "No board access on 1 of 2" });
+    expect(listLine([both([]), good]).text).toBe("Ready on 1 of 2 machines");
+    expect(
+      [both([]), both(["login"]), both(["board"]), both(["login", "board"])].map((s) => standingRow(s, null).attention),
+    ).toEqual([true, true, true, false]);
     // T3 Code has no board access of its own to go by.
     expect(listLine([at("t3-code", { machine: { t3: { state: "error", detail: null } } })]).tone).toBe("danger");
   });

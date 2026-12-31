@@ -1,4 +1,10 @@
-import { type MachineBoardAccess, type ProviderAttention, PROVIDERS } from "@repo/contracts";
+import {
+  type MachineBoardAccess,
+  type ProviderAttention,
+  type ProviderId,
+  PROVIDERS,
+  remindsOf,
+} from "@repo/contracts";
 import type { SettingsPageId } from "./settingsNav.logic";
 
 /** What waits on the user in Settings: how much of it each page has. A page with nothing has no entry. */
@@ -17,15 +23,20 @@ const TROUBLE: Record<ProviderAttention, string> = {
   board: "has no board access",
 };
 
+/** "Codex on bluesun isn't signed in". */
+export const troubleText = (provider: ProviderId, machineName: string, trouble: ProviderAttention): string =>
+  `${PROVIDERS[provider].label} on ${machineName} ${TROUBLE[trouble]}`;
+
 /**
  * What the agents on the machines need from the user, in a few words: "Codex on bluesun has no board access", or how many
  * do. Null for nothing, or nothing they want to be reminded of.
  */
 export function providerTrouble(machines: readonly MachineBoardAccess[]): string | null {
   const all = machines.flatMap(({ machineName, providers }) =>
-    providers.flatMap(({ provider, attention, quiet }) =>
-      attention && !quiet ? [`${PROVIDERS[provider].label} on ${machineName} ${TROUBLE[attention]}`] : [],
-    ),
+    providers.flatMap((access) => {
+      const trouble = remindsOf(access);
+      return trouble ? [troubleText(access.provider, machineName, trouble)] : [];
+    }),
   );
   return all.length > 1 ? `${all.length} agents on your machines need attention` : (all[0] ?? null);
 }

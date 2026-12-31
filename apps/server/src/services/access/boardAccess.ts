@@ -15,7 +15,10 @@ export const BOARD_ACCESS_AUTO_KEY = "boardAccessAuto";
 
 /** The installs that joined since Cortex connects a new machine's agents, by instance id: every provider that is on counts. */
 export const BOARD_ACCESS_JOINED_KEY = "boardAccessJoined";
-/** The troubles Don't remind me was chosen about for a provider, by `instanceId|provider`. */
+/**
+ * The troubles Don't remind me was chosen about for a provider, by `instanceId|provider`. Each board's own, unlike the rest
+ * here: whether a trouble is over is read from the board's own reports, logins and CLI paths, which can differ.
+ */
 export const BOARD_ACCESS_QUIET_KEY = "boardAccessQuiet";
 
 const BoardAccessRow = z.object({
@@ -71,10 +74,10 @@ export function recordJoined({ server }: Pick<Core, "server">, instanceId: strin
   server.write(() => server.settings.set(BOARD_ACCESS_JOINED_KEY, [...joined, instanceId]));
 }
 
-export function createBoardAccessService(core: Pick<Core, "server" | "repos">): BoardAccessService {
+export function createBoardAccessService(core: Pick<Core, "server" | "repos" | "write">): BoardAccessService {
   const { settings } = core.server;
   const rows = () => Rows.safeParse(settings.get(BOARD_ACCESS_KEY)).data ?? {};
-  const quiets = () => Quiets.safeParse(settings.get(BOARD_ACCESS_QUIET_KEY)).data ?? {};
+  const quiets = () => Quiets.safeParse(core.repos.settings.get(BOARD_ACCESS_QUIET_KEY)).data ?? {};
   const keyOf = (instanceId: string, provider: AgentHarness) => `${instanceId}|${provider}`;
   return {
     get: (instanceId, provider) => rows()[keyOf(instanceId, provider)] ?? null,
@@ -92,7 +95,7 @@ export function createBoardAccessService(core: Pick<Core, "server" | "repos">): 
       const { [key]: was = [], ...others } = quiets();
       if (was.length === about.length && about.every((each) => was.includes(each))) return;
       const next = about.length === 0 ? others : { ...others, [key]: about };
-      core.server.write(() => settings.set(BOARD_ACCESS_QUIET_KEY, next));
+      core.write(() => core.repos.settings.set(BOARD_ACCESS_QUIET_KEY, next));
     },
     server: core.server.settings,
   };

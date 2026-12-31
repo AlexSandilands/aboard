@@ -6,7 +6,9 @@ import {
   FLEET_SETTINGS_PATH,
   heldForUpdateReason,
   SETUP_PATH,
+  remindsOf,
   type AgentHarness,
+  type ProviderAttention,
   type ProviderId,
   type SetupStatus,
 } from "@repo/contracts";
@@ -342,7 +344,7 @@ describe("board access", () => {
     shuttle.write("codex", []);
     t.tick(60);
     await arrive();
-    expect(t.stateOf("codex", machine.id)).toMatchObject({ state: "not-connected", attention: "board" });
+    expect(t.stateOf("codex", machine.id)).toMatchObject({ state: "not-connected", attention: ["board"] });
   });
 
   it("connects a new install that takes an old machine's place as one that joins", async () => {
@@ -378,7 +380,7 @@ describe("board access", () => {
     shuttle.write("codex", [mine]);
     await arrive();
     expect(shuttle.entries("codex")).toEqual([mine]);
-    expect(t.stateOf("codex", machine.id)).toMatchObject({ state: "connected", name: "mine", attention: null });
+    expect(t.stateOf("codex", machine.id)).toMatchObject({ state: "connected", name: "mine", attention: [] });
   });
 
   it("tries again what failed as a machine joined", async () => {
@@ -388,45 +390,45 @@ describe("board access", () => {
     shuttle.state.fail = "disk full";
     const { machine, arrive } = await joinShuttle(t, shuttle);
     await arrive();
-    expect(t.stateOf("codex", machine.id)).toMatchObject({ state: "failed", attention: "board" });
+    expect(t.stateOf("codex", machine.id)).toMatchObject({ state: "failed", attention: ["board"] });
     shuttle.state.fail = null;
     t.tick(31);
     await arrive();
-    expect(t.stateOf("codex", machine.id)).toMatchObject({ state: "connected", attention: null });
+    expect(t.stateOf("codex", machine.id)).toMatchObject({ state: "connected", attention: [] });
   });
 
   it("wants attention for a provider that is on, there and not right, until it is", async () => {
     const t = await pair(["codex", "claude"]);
-    expect(t.stateOf("codex").attention).toBeNull();
+    expect(t.stateOf("codex").attention).toEqual([]);
     await wereOn(t, "codex", "antigravity");
-    expect(t.stateOf("codex")).toMatchObject({ attention: "board", quiet: false });
+    expect(t.stateOf("codex")).toMatchObject({ attention: ["board"], quiet: [] });
     // Not installed, and switched off.
-    expect(t.stateOf("antigravity").attention).toBeNull();
-    expect(t.stateOf("claude-code")).toMatchObject({ state: "not-connected", attention: null });
+    expect(t.stateOf("antigravity").attention).toEqual([]);
+    expect(t.stateOf("claude-code")).toMatchObject({ state: "not-connected", attention: [] });
     // A path set for it that leads nowhere.
     t.board.services.fleet.setCliPath(t.machine.id, "antigravity", "/opt/agy");
-    expect(t.stateOf("antigravity").attention).toBe("cli");
-    // Signed out comes before the board.
+    expect(t.stateOf("antigravity").attention).toEqual(["cli"]);
+    // Signed out comes before the board, which is missing all the same.
     const machines = t.board.services.fleet.list();
     const logins = [{ name: "codex" as const, state: "logged-out" as const, detail: null }];
     const signedOut = vi
       .spyOn(t.board.services.fleet, "list")
       .mockImplementation(() => machines.map((m) => ({ ...m, logins })));
-    expect(t.stateOf("codex").attention).toBe("login");
+    expect(t.stateOf("codex").attention).toEqual(["login", "board"]);
     signedOut.mockRestore();
     await t.link(false);
-    expect(t.stateOf("codex").attention).toBeNull();
+    expect(t.stateOf("codex").attention).toEqual([]);
     await t.link(true);
-    expect(t.stateOf("codex").attention).toBe("board");
+    expect(t.stateOf("codex").attention).toEqual(["board"]);
     await t.access.connect(t.machine.id, "codex");
-    expect(t.stateOf("codex").attention).toBeNull();
+    expect(t.stateOf("codex").attention).toEqual([]);
   });
 
   it("wants no attention on a machine that hasn't answered yet", async () => {
     const t = await pair();
     await wereOn(t, "codex");
     vi.spyOn(t.board.services.fleet, "report").mockReturnValue({});
-    expect(t.stateOf("codex")).toMatchObject({ state: "absent", attention: null });
+    expect(t.stateOf("codex")).toMatchObject({ state: "absent", attention: [] });
   });
 
   it("is quiet where the user said so, for that machine and provider, until Connect", async () => {
@@ -437,44 +439,45 @@ describe("board access", () => {
       owner.request(`/api/fleet/${t.machine.id}/providers/${id}/board`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ quiet: on }),
+        body: JSON.stringify({ trouble: "board", quiet: on }),
       });
     t.board.events.length = 0;
     expect(await (await quiet("codex", true)).json()).toEqual(t.access.list()[0]);
     expect(t.board.events).toContainEqual({ type: "fleet.changed" });
-    expect(t.stateOf("codex")).toMatchObject({ attention: "board", quiet: true });
-    expect(t.stateOf("claude-code").quiet).toBe(false);
+    expect(t.stateOf("codex")).toMatchObject({ attention: ["board"], quiet: ["board"] });
+    expect(t.stateOf("claude-code").quiet).toEqual([]);
     await quiet("codex", false);
-    expect(t.stateOf("codex").quiet).toBe(false);
+    expect(t.stateOf("codex").quiet).toEqual([]);
     await quiet("codex", true);
     await t.access.connect(t.machine.id, "codex");
-    expect(t.stateOf("codex")).toMatchObject({ attention: null, quiet: false });
+    expect(t.stateOf("codex")).toMatchObject({ attention: [], quiet: [] });
     expect((await quiet("t3-code", true)).status).toBe(400);
   });
 
   it("is quiet about what the user silenced only, until the provider is fine again", async () => {
     const t = await pair();
     await wereOn(t, "codex");
-    t.access.setQuiet(t.machine.id, "codex", true);
+    t.access.setQuiet(t.machine.id, "codex", { trouble: "board", quiet: true });
     t.access.forgetQuiet();
-    expect(t.stateOf("codex")).toMatchObject({ attention: "board", quiet: true });
+    expect(t.stateOf("codex")).toMatchObject({ attention: ["board"], quiet: ["board"] });
     // Signed out as well is news.
     const machines = t.board.services.fleet.list();
     const logins = [{ name: "codex" as const, state: "logged-out" as const, detail: null }];
     const signedOut = vi
       .spyOn(t.board.services.fleet, "list")
       .mockImplementation(() => machines.map((m) => ({ ...m, logins })));
-    expect(t.stateOf("codex")).toMatchObject({ attention: "login", quiet: false });
+    expect(t.stateOf("codex")).toMatchObject({ attention: ["login", "board"], quiet: ["board"] });
+    expect(remindsOf(t.stateOf("codex"))).toBe("login");
     signedOut.mockRestore();
     // The user adds the board there by hand, and later takes it out.
     const url = t.stateOf("codex").command!.split(" ").at(-1)!;
     t.engine.write("codex", [{ name: "cortex", url }]);
     await t.read();
     t.access.forgetQuiet();
-    expect(t.stateOf("codex")).toMatchObject({ state: "connected", quiet: false });
+    expect(t.stateOf("codex")).toMatchObject({ state: "connected", quiet: [] });
     t.engine.write("codex", []);
     await t.read();
-    expect(t.stateOf("codex")).toMatchObject({ attention: "board", quiet: false });
+    expect(t.stateOf("codex")).toMatchObject({ attention: ["board"], quiet: [] });
   });
 
   it("stays quiet about a signed-out agent until its login is known to be fine, whatever else is silenced", async () => {
@@ -493,19 +496,43 @@ describe("board access", () => {
       t.access.forgetQuiet();
       return t.stateOf("codex");
     };
-    t.access.setQuiet(t.machine.id, "codex", true);
-    expect(login("logged-out")).toMatchObject({ attention: "login", quiet: false });
-    t.access.setQuiet(t.machine.id, "codex", true);
+    const say = (trouble: ProviderAttention, quiet: boolean) =>
+      t.access.setQuiet(t.machine.id, "codex", { trouble, quiet });
+    say("board", true);
+    expect(login("logged-out")).toMatchObject({ attention: ["login", "board"], quiet: ["board"] });
+    say("login", true);
     // A check that ran out of time says nothing about the login.
     login("unknown");
-    expect(login("logged-out")).toMatchObject({ attention: "login", quiet: true });
+    expect(login("logged-out").quiet).toEqual(["board", "login"]);
     // Signed in: the board, silenced before it, still is, and the next sign-out shows.
-    expect(login("ok")).toMatchObject({ attention: "board", quiet: true });
-    expect(login("logged-out")).toMatchObject({ attention: "login", quiet: false });
-    // Remind me again is for the trouble that shows.
+    expect(login("ok")).toMatchObject({ attention: ["board"], quiet: ["board"] });
+    expect(login("logged-out").quiet).toEqual(["board"]);
+    // Each is brought back by itself, and one that is over can't be silenced ahead of the next.
     login("ok");
-    t.access.setQuiet(t.machine.id, "codex", false);
-    expect(t.stateOf("codex")).toMatchObject({ attention: "board", quiet: false });
+    say("login", true);
+    say("board", false);
+    expect(login("logged-out")).toMatchObject({ attention: ["login", "board"], quiet: [] });
+  });
+
+  it("still reminds of a board that goes missing while a silenced sign-out lasts", async () => {
+    const t = await pair();
+    await wereOn(t, "codex");
+    await t.access.connect(t.machine.id, "codex");
+    await t.read();
+    const machines = t.board.services.fleet.list();
+    const logins = [{ name: "codex" as const, state: "logged-out" as const, detail: null }];
+    vi.spyOn(t.board.services.fleet, "list").mockImplementation(() => machines.map((m) => ({ ...m, logins })));
+    vi.spyOn(t.board.services.fleet, "get").mockImplementation(() => ({ ...machines[0]!, logins }));
+    t.access.setQuiet(t.machine.id, "codex", { trouble: "login", quiet: true });
+    expect(remindsOf(t.stateOf("codex"))).toBeNull();
+    t.engine.write("codex", []);
+    t.tick(1);
+    await t.read();
+    expect(t.stateOf("codex")).toMatchObject({ attention: ["login", "board"], quiet: ["login"] });
+    expect(remindsOf(t.stateOf("codex"))).toBe("board");
+    // Connect settles the board alone.
+    await t.access.connect(t.machine.id, "codex");
+    expect(t.stateOf("codex")).toMatchObject({ attention: ["login"], quiet: ["login"] });
   });
 
   it("says why T3 Code threads can't start on a machine, while T3 Code is on", async () => {

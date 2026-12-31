@@ -14,8 +14,8 @@ const machine = (names: Partial<Record<ProviderId, string | null>>): MachineBoar
     error: null,
     command: null,
     nameUnchecked: false,
-    attention: null,
-    quiet: false,
+    attention: [],
+    quiet: [],
   })),
 });
 

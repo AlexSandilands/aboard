@@ -12,6 +12,7 @@ import {
   type ProviderId,
   type ProviderSetting,
   PROVIDERS,
+  remindsOf,
 } from "@repo/contracts";
 import { asSentence, type BadgeTone, t3Line } from "../fleet/fleet.logic";
 import { versionOf } from "../providers.logic";
@@ -139,10 +140,12 @@ export function summary(list: readonly Standing[]): Line {
   };
 }
 
-const lacksAccess = (s: Standing): boolean => s.access?.attention === "board";
+/** Whether lacking board access is what to say of it: with more wrong, what isn't silenced comes first. */
+const lacksAccess = (s: Standing): boolean =>
+  s.access !== null && (remindsOf(s.access) ?? s.access.attention[0]) === "board";
 
 /** What lights Settings' dots (`providerTrouble`), so the page warns of the same. */
-const wantsUser = (s: Standing): boolean => s.access !== null && s.access.attention !== null && !s.access.quiet;
+const wantsUser = (s: Standing): boolean => s.access !== null && remindsOf(s.access) !== null;
 
 /** A provider's machine as its lists show it. */
 export interface StandingRow extends MachineRow {
@@ -158,7 +161,10 @@ export const standingRow = (s: Standing, skills: Line | null): StandingRow => ({
   name: s.machine.name,
   note: s.machine.note,
   attention:
-    skills?.tone === "warning" || (!s.access?.quiet && (s.tone === "warning" || s.tone === "danger" || lacksAccess(s))),
+    skills?.tone === "warning" ||
+    wantsUser(s) ||
+    // A warning that isn't the user's to silence, such as a machine that needs an update.
+    (!s.access?.attention.length && (s.tone === "warning" || s.tone === "danger")),
   offline: isOffline(s.machine),
 });
 

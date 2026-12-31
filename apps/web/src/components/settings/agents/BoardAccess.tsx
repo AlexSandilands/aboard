@@ -1,6 +1,6 @@
 // A provider's way to the board on each machine: the board's MCP server and its skills (docs/features/mcp.md#board-access).
 // Switching the provider on sets both up; Connect is for where that hasn't happened.
-import { CLOUD_MCP_NAME, type ProviderId, PROVIDERS } from "@repo/contracts";
+import { CLOUD_MCP_NAME, type ProviderAttention, type ProviderId, PROVIDERS } from "@repo/contracts";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { machineAnchor, useConnectBoard, useQuietProvider } from "~/state/fleet";
@@ -8,6 +8,7 @@ import { useCanManage } from "~/state/queries";
 import { boardAccessRowId } from "../providers.logic";
 import { CommandSnippet, SettingsLink, SettingsNote, SettingsRow, StatusDot } from "../shell/settingsLayout";
 import { useOpenSettings } from "../shell/settingsNavigation";
+import { troubleText } from "../shell/waiting.logic";
 import { MachineRows } from "./MachineRows";
 import type { RowSearch } from "./machineRows.logic";
 import { cantAsk } from "./connectAgents.logic";
@@ -112,7 +113,7 @@ function Connect({ id, standing, needsUpdate }: { id: ProviderId; standing: Stan
   const blocked = cantAsk(standing, () => needsUpdate);
   return (
     <>
-      {access?.attention === "board" ? <Remind standing={standing} /> : null}
+      <Remind standing={standing} of="board" />
       <Button
         size="sm"
         variant="outline"
@@ -127,18 +128,19 @@ function Connect({ id, standing, needsUpdate }: { id: ProviderId; standing: Stan
   );
 }
 
-/** Stops the dots for what is wrong with a provider on a machine, or brings them back. Only where the dots show. */
-export function Remind({ standing: { machine, access } }: { standing: Standing }) {
+/** Stops the dots for one trouble with a provider on a machine, or brings them back. Only where the dots show. */
+export function Remind({ standing: { machine, access }, of }: { standing: Standing; of: ProviderAttention }) {
   const quiet = useQuietProvider();
-  if (useCanManage() !== true || !access?.attention) return null;
-  const words = access.quiet ? "Remind me again" : "Don't remind me";
+  if (useCanManage() !== true || !access?.attention.includes(of)) return null;
+  const silenced = access.quiet.includes(of);
+  const words = silenced ? "Remind me again" : "Don't remind me";
   return (
     <Button
       size="sm"
       variant="ghost-muted"
-      aria-label={`${words} about ${PROVIDERS[access.provider].label} on ${machine.name}`}
+      aria-label={`${words} that ${troubleText(access.provider, machine.name, of)}`}
       busy={quiet.isPending}
-      onClick={() => quiet.mutate({ machineId: machine.id, provider: access.provider, quiet: !access.quiet })}
+      onClick={() => quiet.mutate({ machineId: machine.id, provider: access.provider, trouble: of, quiet: !silenced })}
     >
       {words}
     </Button>

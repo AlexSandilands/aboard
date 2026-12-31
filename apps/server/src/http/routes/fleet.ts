@@ -127,8 +127,8 @@ export function registerFleetRoutes(app: Hono, ctx: AppContext): void {
   app.patch(
     "/api/fleet/:id/providers/:provider/board",
     handle(async (c) => {
-      const { quiet } = await parseBody(c, QuietProviderInput);
-      const view = integrations.boardAccess.setQuiet(idParam(c), providerParam(c), quiet);
+      const input = await parseBody(c, QuietProviderInput);
+      const view = integrations.boardAccess.setQuiet(idParam(c), providerParam(c), input);
       return c.json(view satisfies MachineBoardAccess);
     }),
   );

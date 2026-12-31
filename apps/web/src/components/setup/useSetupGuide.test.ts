@@ -111,7 +111,7 @@ describe("the dot for an agent that needs something", () => {
     state.archived = false;
     state.guide = { path: null, quiet: {}, buttonDismissed: true, opened: true };
     state.status = { agents: "done", github: "done", projects: "done", sail: "done", backup: "done" };
-    const codex = { provider: "codex", attention: "board", quiet: false };
+    const codex = { provider: "codex", attention: ["board"], quiet: [] };
     state.access = [{ machineName: "bluesun", providers: [codex] } as unknown as MachineBoardAccess];
   });
 

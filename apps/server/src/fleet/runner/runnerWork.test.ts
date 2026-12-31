@@ -321,14 +321,14 @@ describe("a T3 Code thread's agent reaching this runner's MCP", () => {
   });
 
   it("counts a CLI found here with an MCP server pointing at this runner", async () => {
-    const status = (providers: Array<{ found: boolean; registered: boolean }>) => () =>
+    const status = (providers: Array<{ found: boolean; registered: boolean; scope?: string }>) => () =>
       Promise.resolve({
         mcpUrl: "http://127.0.0.1:4318/mcp",
         checkedAt: "2026-11-29T00:00:00.000Z",
-        providers: providers.map(({ found, registered }, i) => ({
+        providers: providers.map(({ found, registered, scope = null }, i) => ({
           id: i === 0 ? "claude-code" : "codex",
           cli: { found, path: null, version: null, error: null },
-          mcp: { registered, connected: null, scope: null, name: null, detail: null },
+          mcp: { registered, connected: null, scope, name: null, detail: null },
           t3: null,
           models: null,
         })),
@@ -345,6 +345,12 @@ describe("a T3 Code thread's agent reaching this runner's MCP", () => {
     expect(await agentMcpBlocker(status([{ found: false, registered: true }]))).toMatch(
       /^none of its agents is connected to the board, .+; connect them under Settings › Providers$/,
     );
+    // Nor does one for a single project, as the thread can be in any other.
+    for (const scope of ["local", "project"]) {
+      const single = { found: true, registered: true, scope };
+      expect(await agentMcpBlocker(status([single]))).toMatch(/^none of its agents is connected/);
+      expect(await agentMcpBlocker(status([single, { ...single, scope: "user" }]))).toBeNull();
+    }
     expect(await agentMcpBlocker(() => Promise.reject(new Error("timed out")))).toBe(
       "its CLIs' MCP servers couldn't be checked (timed out)",
     );

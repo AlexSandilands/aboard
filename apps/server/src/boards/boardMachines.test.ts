@@ -119,6 +119,43 @@ describe("what a machine asks", () => {
 });
 
 describe("a machine of a server with several boards", { timeout: 30_000 }, () => {
+  it("keeps Don't remind me on the board it was chosen on, whatever another's own report says", async () => {
+    const server = await start({});
+    const side = boardCtx(server, (await server.boards!.create({ name: "Side", color: 3 })).id);
+    const runner = await start({ role: "runner" });
+    createConnectionFile((runner.ctx.config as Config).homeDir).write({
+      url: server.url,
+      token: (await credential(server)).token,
+      board: { instanceId: server.ctx.instanceId, name: "board" },
+    });
+    await until(() => expect(machinesOn(side)[0]?.connection).toBe("connected"));
+    server.ctx.services.settings.update({ providers: [{ id: "codex", enabled: true, cliPath: null }] });
+    // The first board was given a path that leads nowhere; the other finds the CLI on the machine's PATH.
+    const says = (ctx: AppContext, found: boolean) => {
+      const cli = { found, path: found ? "/usr/bin/codex" : "/opt/codex", version: null, error: null };
+      const value = {
+        mcpUrl: "http://127.0.0.1:4318/mcp",
+        checkedAt: "",
+        providers: [{ id: "codex", cli, mcp: null }],
+      };
+      vi.spyOn(ctx.services.fleet, "report").mockReturnValue({
+        providers: { ok: true, readAt: new Date().toISOString(), value },
+      } as never);
+    };
+    says(server.ctx, false);
+    says(side, true);
+    const codexOn = (ctx: AppContext) =>
+      ctx.integrations.boardAccess.list()[0]!.providers.find((p) => p.provider === "codex")!;
+    const { id } = machinesOn(server.ctx)[0]!;
+    server.ctx.integrations.boardAccess.setQuiet(id, "codex", { trouble: "cli", quiet: true });
+    for (const ctx of [server.ctx, side]) {
+      ctx.bus.publish({ type: "fleet.changed" });
+      ctx.integrations.boardAccess.forgetQuiet();
+    }
+    expect(codexOn(server.ctx)).toMatchObject({ attention: ["cli"], quiet: ["cli"] });
+    expect(codexOn(side).quiet).toEqual([]);
+  });
+
   it("starts nothing for any board while its app waits to hand it over, and goes on when that is over", async () => {
     const server = await start({});
     const side = (await server.boards!.create({ name: "Side", color: 3 })).id;

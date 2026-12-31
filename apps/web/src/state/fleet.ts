@@ -536,14 +536,14 @@ export function useConnectBoard() {
   });
 }
 
-/** Don't remind me for one provider on one machine, or reminding of it again. */
+/** Don't remind me of one trouble with a provider on a machine, or reminding of it again. */
 export function useQuietProvider() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ machineId, provider, quiet }: { machineId: string; provider: ProviderId; quiet: boolean }) =>
+    mutationFn: ({ machineId, provider, ...body }: { machineId: string; provider: ProviderId } & QuietProviderInput) =>
       api<MachineBoardAccess>(`/api/fleet/${enc(machineId)}/providers/${enc(provider)}/board`, {
         method: "PATCH",
-        body: { quiet } satisfies QuietProviderInput,
+        body: body satisfies QuietProviderInput,
       }),
     onSuccess: (machine) => putBoardAccess(queryClient, machine),
     onError: failed("Couldn't save that"),

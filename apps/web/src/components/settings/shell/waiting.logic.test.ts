@@ -52,22 +52,29 @@ describe("settingsMark", () => {
 describe("providerTrouble", () => {
   const on = (machineName: string, ...providers: Partial<ProviderBoardAccess>[]) =>
     ({ machineName, providers }) as MachineBoardAccess;
-  const codex = { provider: "codex", quiet: false } as const;
+  const codex = { provider: "codex", quiet: [] } satisfies Partial<ProviderBoardAccess>;
 
   it("names the one agent and what is wrong, and counts several", () => {
-    expect(providerTrouble([on("bluesun", { ...codex, attention: "board" })])).toBe(
+    expect(providerTrouble([on("bluesun", { ...codex, attention: ["board"] })])).toBe(
       "Codex on bluesun has no board access",
     );
-    expect(providerTrouble([on("bluesun", { ...codex, attention: "login" })])).toBe("Codex on bluesun isn't signed in");
-    expect(providerTrouble([on("bluesun", { ...codex, attention: "cli" })])).toBe("Codex on bluesun doesn't work");
-    const both = [on("bluesun", { ...codex, attention: "board" }), on("engine", { ...codex, attention: "cli" })];
+    expect(providerTrouble([on("bluesun", { ...codex, attention: ["login"] })])).toBe(
+      "Codex on bluesun isn't signed in",
+    );
+    expect(providerTrouble([on("bluesun", { ...codex, attention: ["cli"] })])).toBe("Codex on bluesun doesn't work");
+    const both = [on("bluesun", { ...codex, attention: ["board"] }), on("engine", { ...codex, attention: ["cli"] })];
     expect(providerTrouble(both)).toBe("2 agents on your machines need attention");
   });
 
   it("is nothing for what is fine or was silenced", () => {
     expect(providerTrouble([])).toBeNull();
-    expect(providerTrouble([on("bluesun", { ...codex, attention: null })])).toBeNull();
-    expect(providerTrouble([on("bluesun", { ...codex, attention: "board", quiet: true })])).toBeNull();
+    expect(providerTrouble([on("bluesun", { ...codex, attention: [] })])).toBeNull();
+    expect(providerTrouble([on("bluesun", { ...codex, attention: ["board"], quiet: ["board"] })])).toBeNull();
+    const both = { ...codex, attention: ["login", "board"] } satisfies Partial<ProviderBoardAccess>;
+    expect(providerTrouble([on("bluesun", { ...both, quiet: ["login"] })])).toBe(
+      "Codex on bluesun has no board access",
+    );
+    expect(providerTrouble([on("bluesun", { ...both, quiet: ["login", "board"] })])).toBeNull();
   });
 });
 

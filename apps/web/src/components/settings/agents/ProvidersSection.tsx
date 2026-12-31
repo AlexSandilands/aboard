@@ -335,11 +335,13 @@ function CliRow({
         </div>
       ) : null}
       {/* Lacking board access has its own row, with Connect. */}
-      {s.access?.attention === "cli" || s.access?.attention === "login" ? (
-        <div className="mt-1.5 -ms-2.5">
-          <Remind standing={s} />
-        </div>
-      ) : null}
+      {(["cli", "login"] as const)
+        .filter((trouble) => s.access?.attention.includes(trouble))
+        .map((trouble) => (
+          <div key={trouble} className="mt-1.5 -ms-2.5">
+            <Remind standing={s} of={trouble} />
+          </div>
+        ))}
     </SettingsRow>
   );
 }
