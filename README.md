@@ -158,6 +158,15 @@ working directory, so there's nothing to set up per repo.
 | [Stats](docs/guide/stats.md)                                | Weekly charts of tasks, cycle time, reviews, PRs and Sail              |
 | [Contributing](CONTRIBUTING.md)                             | Developing, checks, and where the design docs are                      |
 
+## License
+
+Aboard is licensed under the [GNU Affero General Public License, version 3](LICENSE) (`AGPL-3.0-only`). If you run a changed
+version as a service for other people, you have to offer them its source code.
+
+The exception is the text in [`skills/`](skills/): the skills and `AGENTS-snippet.md` that the app copies into your
+agents' folders and your repositories. It is under the [MIT license](skills/LICENSE) wherever it is, including the
+copies built into the app.
+
 <br>
 
 <p align="center">

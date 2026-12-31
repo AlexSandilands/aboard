@@ -1,6 +1,7 @@
 {
   "name": "@repo/desktop",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "main": "dist/main.mjs",
   "scripts": {

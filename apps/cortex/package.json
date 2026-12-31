@@ -1,6 +1,7 @@
 {
   "name": "@repo/cortex",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "prestart": "node scripts/bundle.ts",
