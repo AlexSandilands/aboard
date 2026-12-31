@@ -55,6 +55,7 @@ export function testCli(own: Partial<Cli> = {}): TestCli {
     localCortex: NOBODY,
     localRunner: NOBODY,
     patienceMs: 200,
+    retryMs: 10,
     ...own,
   };
   return {

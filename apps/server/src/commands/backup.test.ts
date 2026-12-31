@@ -90,6 +90,54 @@ describe("the backup commands", () => {
     expect((await b.s.list()).map((x) => x.name)).toContain("Home");
   });
 
+  it("say what comes in place of the empty board, and refuse what a yes couldn't do", async () => {
+    const one = await backupServer();
+    one.github.createRepository(REPO);
+    await one.connect();
+    const names = Array.from({ length: 9 }, (_, i) => `Board ${i}`);
+    for (const name of names) await one.s.add(name);
+    await run(one.s.host, { command: "backup run" });
+    const restore = (host: BoardHost, args: Record<string, unknown>) =>
+      host.commands.run({ command: "backup restore", args }, TERMINAL);
+
+    await expect(restore(one.s.host, { board: "Board 1", replaceStarter: true })).rejects.toThrow("and Board 1 is");
+    await run(one.s.host, { command: "boards archive", args: { board: "Board 1" } });
+    await expect(restore(one.s.host, { board: "Board 1" })).rejects.toThrow("`boards restore`");
+
+    const two = await backupServer({ github: one.github });
+    await two.connect();
+    const { host } = two.s;
+    await expect(restore(host, { board: "Board 2", tasks: ["1"], replaceStarter: true })).rejects.toThrow(
+      "for a whole board",
+    );
+    const beside = (await restore(host, { board: "Board 2" })).run!.question!;
+    expect(beside.body).toContain("The boards you have don't change.");
+    expect(beside.body).toContain("Sail is paused on every board");
+    const inPlace = (await restore(host, { board: "Board 2", replaceStarter: true })).run!.question!;
+    expect(inPlace.body).toContain("the empty board Cortex started with, which is deleted");
+
+    const all = await host.commands.run({ command: "backup bring-back", args: { boards: names } }, TERMINAL);
+    expect(all.run!.question!.facts.at(-1)).toEqual({ label: "1 more", value: "Board 8" });
+  });
+
+  it("show that the record keeps only part of a long list", async () => {
+    const b = await backupServer();
+    b.github.createRepository(REPO);
+    await b.connect();
+    const { host } = b.s;
+    const { services } = host.contexts()[0]!;
+    const project = services.projects.create({ title: "House" });
+    const all = Array.from({ length: 53 }, (_, i) => services.tasks.create({ projectId: project.id, title: `T${i}` }));
+    await run(host, { command: "backup run" });
+    for (const { id } of all) services.tasks.update(id, { title: "Changed" }, "user");
+    const args = { board: "main", tasks: all.map((t) => String(t.number)) };
+    const asked = await host.commands.run({ command: "backup restore", args }, TERMINAL);
+    expect((asked.run!.args.tasks as string[]).slice(50)).toEqual(["… and 3 more"]);
+    // What runs after the yes is whole.
+    host.commands.answer(asked.run!.id, true, { kind: "owner", id: null, name: "Phone" });
+    await vi.waitFor(() => expect(services.tasks.detail(all.at(-1)!.id).title).toBe("T52"));
+  });
+
   it("say why nothing was backed up", async () => {
     const b = await backupServer();
     b.github.createRepository(REPO);

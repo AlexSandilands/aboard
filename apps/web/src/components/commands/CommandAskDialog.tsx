@@ -51,8 +51,9 @@ export function CommandAskDialog() {
         {ask && !gone ? (
           <DialogPanel className="space-y-3">
             <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-xl border border-border/60 bg-card-faint-40 px-3 py-2.5 text-sm">
-              {askFacts(ask, now).map(({ label, value, code }) => (
-                <Fragment key={label}>
+              {askFacts(ask, now).map(({ label, value, code }, i) => (
+                // oxlint-disable-next-line react/no-array-index-key -- two boards may have one name, and the facts keep their order
+                <Fragment key={i}>
                   <dt className="text-muted-foreground">{label}</dt>
                   <dd className="wrap-anywhere">
                     {code ? <code className="font-mono text-xs leading-5">{value}</code> : value}

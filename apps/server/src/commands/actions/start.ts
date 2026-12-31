@@ -126,7 +126,7 @@ export const startActions = [
           lastError: backup.status.lastError ?? backup.bucket?.database.error ?? null,
           held: backup.repository?.held != null,
         },
-        requests: server.commands().waiting().length,
+        requests: server.commands().waiting(on.caller).length,
       };
     },
     text: (s) => {
@@ -190,8 +190,8 @@ export const startActions = [
   action("requests list", {
     run: ({ all }, on) => {
       const commands = serverOf(on).commands();
-      const lately = commands.history({ limit: 200 }).filter((r) => r.question !== null && r.state !== "waiting");
-      return { requests: [...commands.waiting(), ...(all ? lately.slice(0, 20) : [])] };
+      const lately = all ? commands.history({ limit: 20, asked: true }, on.caller) : [];
+      return { requests: [...commands.waiting(on.caller), ...lately] };
     },
     text: ({ requests }) => (requests.length === 0 ? "Nothing waits for a yes." : columns(requests.map(runRow))),
   }),
@@ -205,7 +205,7 @@ export const startActions = [
     run: ({ limit = 20, command, state }, on) => ({
       runs: serverOf(on)
         .commands()
-        .history({ limit, ...(command ? { prefix: command } : {}), ...(state ? { state } : {}) }),
+        .history({ limit, ...(command ? { prefix: command } : {}), ...(state ? { state } : {}) }, on.caller),
     }),
     text: ({ runs }) => (runs.length === 0 ? "No command has changed anything yet." : columns(runs.map(runRow))),
   }),

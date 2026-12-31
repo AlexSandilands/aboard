@@ -56,7 +56,7 @@ describe("a command from a computer's command line", () => {
     expect(body.run).toBeNull();
     expect(body.result?.text).toContain("open");
     expect(body.result?.data).toMatchObject({ boards: [{ isDefault: true }] });
-    expect(s.host.commands.history({ limit: 10 })).toEqual([]);
+    expect((await cli(COMMANDS_PATH, { command: "history" })).body.result?.data).toEqual({ runs: [] });
   });
 
   it("runs the owner's at once, and has an agent's wait for the yes", async () => {
@@ -158,6 +158,69 @@ describe("a command from a computer's command line", () => {
     expect((await two(COMMANDS_PATH, cancel)).status).toBe(404);
     expect((await one(COMMANDS_PATH, cancel)).body.result?.text).toContain("sail resume");
     expect((await one(commandRunPath(run!.id))).body.run?.state).toBe("cancelled");
+  });
+
+  it("lists the owner every command, and an agent only what agents ran with its credential", async () => {
+    const s = await start();
+    const key = keyOf(s);
+    const cli = as(s, key.token);
+    const one = as(s, keyOf(s, "one", "client").token);
+    const two = as(s, keyOf(s, "two", "client").token);
+    const listed = async (who: typeof cli, command: string, more: object = {}) => {
+      const { body } = await who(COMMANDS_PATH, { command, ...more });
+      const data = body.result!.data as { runs?: CommandRun[]; requests?: CommandRun[] };
+      return (data.runs ?? data.requests)!.map((r) => `${r.command} by ${r.by.name}`);
+    };
+    const waiting = async (who: typeof cli) =>
+      ((await who(COMMANDS_PATH, { command: "status" })).body.result!.data as { requests: number }).requests;
+
+    await cli(COMMANDS_PATH, { command: "boards create", args: { name: "Private" } });
+    await one(COMMANDS_PATH, { command: "sail pause" });
+    const gone = (await one(COMMANDS_PATH, { command: "sail resume" })).body.run!;
+    await answer(s, gone.id, false);
+    await one(COMMANDS_PATH, { command: "sail resume" });
+
+    expect(await listed(cli, "history")).toHaveLength(4);
+    expect(await listed(cli, "requests list")).toEqual(["sail resume by one"]);
+    expect(await waiting(cli)).toBe(1);
+    // The limit counts what the caller may see.
+    expect(await listed(one, "history", { args: { limit: 3 } })).toEqual([
+      "sail resume by one",
+      "sail resume by one",
+      "sail pause by one",
+    ]);
+    expect(await listed(one, "requests list", { args: { all: true } })).toHaveLength(2);
+    for (const command of ["history", "requests list"]) expect(await listed(two, command)).toEqual([]);
+    expect(await listed(two, "requests list", { args: { all: true } })).toEqual([]);
+    expect(await waiting(two)).toBe(0);
+    // An agent under the owner's own key doesn't read what the owner ran with it.
+    expect(await listed(cli, "history", { agent: "codex" })).toEqual([]);
+  });
+
+  it("refuses at once to archive the only board that runs", async () => {
+    const s = await start();
+    const { body } = await as(s, keyOf(s, "agent", "client").token)(COMMANDS_PATH, {
+      command: "boards archive",
+      args: { board: "main" },
+    });
+    expect(body.error?.message).toContain("the only board that runs");
+    expect(s.host.commands.waiting()).toEqual([]);
+  });
+
+  it("names a task's images, and no address its key can't open", async () => {
+    const s = await start();
+    const { services } = s.host.contexts()[0]!;
+    const project = services.projects.create({ title: "Shop" });
+    const task = services.tasks.create({ projectId: project.id, title: "Sell" });
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
+    const { id } = services.attachments.upload({ taskId: task.id, filename: "shop.png", mime: "image/png", bytes });
+    services.tasks.update(task.id, { description: `![shop](attachment:${id})` }, "user");
+    const { body } = await as(s, keyOf(s).token)(COMMANDS_PATH, {
+      command: "tasks show",
+      args: { task: String(task.number) },
+    });
+    expect(body.result?.text).toContain("- shop.png (");
+    expect(body.result?.text).not.toContain("/api/attachments");
   });
 
   it("runs nothing for a key that was ended since, nor after an hour", async () => {

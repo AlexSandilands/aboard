@@ -117,6 +117,11 @@ export const boardActions = [
     prepare: (args, on) => {
       const board = boardNamed(on, args.board);
       if (board.state === "archived") throw new AppError("CONFLICT", `${board.name} is archived already`);
+      // What would be refused after the yes is refused now.
+      const others = serverOf(on).boards.list();
+      if (!others.some((b) => b.id !== board.id && b.state === "open")) {
+        throw new AppError("CONFLICT", `${board.name} is the only board that runs: make or restore another first`);
+      }
       return { board: board.id };
     },
     ask: ({ board: id }, on) => {

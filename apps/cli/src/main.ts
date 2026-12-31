@@ -69,6 +69,7 @@ const cli: Cli = {
   localCortex: `http://127.0.0.1:${DEFAULT_CORTEX_PORT}`,
   localRunner: env[brandEnv("RUNNER_URL")]?.trim() || `http://127.0.0.1:${DEFAULT_RUNNER_PORT}`,
   patienceMs: 60_000,
+  retryMs: 3_000,
 };
 
 try {

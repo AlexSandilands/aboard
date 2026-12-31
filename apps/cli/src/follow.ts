@@ -1,6 +1,6 @@
 import { BRAND, commandEnded, MAX_COMMAND_WAIT_S, type CommandReply, type CommandRun } from "@repo/contracts";
 import { CliError, EXIT, pause, type Cli, type ExitCode } from "./cli.ts";
-import type { Client } from "./client.ts";
+import { isAway, type Client } from "./client.ts";
 import type { Target } from "./target.ts";
 
 // What comes of a command: its text, or the wait for the owner's yes and for what takes long.
@@ -10,9 +10,11 @@ export interface Shown {
   wait: boolean;
 }
 
-/** How often in a row Cortex may not answer while a command is followed: it may be restarting. */
-const TRIES = 10;
-const RETRY_MS = 3_000;
+/**
+ * How often in a row Cortex may not answer while a command is followed: it may be restarting, and a runner that lost it
+ * waits longer before each try to reach it again.
+ */
+const TRIES = 40;
 
 const print = (cli: Cli, value: unknown): void => cli.out(JSON.stringify(value, null, 2));
 
@@ -86,8 +88,12 @@ export async function follow(
       misses = 0;
     } catch (error) {
       if (cli.interrupted.aborted) return stopped(cli, client, reply.run!);
-      if (!(error instanceof CliError) || error.code !== "UNREACHABLE" || ++misses >= TRIES) throw error;
-      await pause(RETRY_MS, cli.interrupted);
+      if (!isAway(error)) throw error;
+      if (++misses >= TRIES) {
+        cli.say(`Once Cortex answers again, go on with: ${BRAND.id} requests wait ${id}`);
+        throw error;
+      }
+      await pause(cli.retryMs, cli.interrupted);
       if (cli.interrupted.aborted) return stopped(cli, client, reply.run!);
     }
   }

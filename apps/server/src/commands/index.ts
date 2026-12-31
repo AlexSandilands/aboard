@@ -48,11 +48,15 @@ export interface Commands {
   look(id: string, caller: CommandCaller, waitMs?: number): Promise<CommandReply>;
   /** The owner's yes or no, given at `by`. A yes runs what was asked, and this doesn't wait for it to end. */
   answer(id: string, yes: boolean, by: Requester): CommandRun;
-  /** Takes back one that waits. An agent takes back only what came with its own credential. */
+  /** Takes back one that waits. NOT_FOUND for one this caller may not see. */
   cancel(id: string, caller: CommandCaller): CommandRun;
-  /** Those that wait for a yes, oldest first. */
-  waiting(): CommandRun[];
-  history(filter: { limit: number; prefix?: string; state?: CommandRunState | null }): CommandRun[];
+  /** Those that wait for a yes, oldest first: all of them for the board's pages, or those `caller` may see. */
+  waiting(caller?: CommandCaller): CommandRun[];
+  /** Newest first, of those `caller` may see. */
+  history(
+    filter: { limit: number; prefix?: string; state?: CommandRunState | null; asked?: boolean },
+    caller: CommandCaller,
+  ): CommandRun[];
   close(): void;
 }
 
@@ -71,10 +75,13 @@ const newId = (): string => {
   return [...randomBytes(8)].map((byte) => letters[byte % letters.length]).join("");
 };
 
-/** The arguments as the record keeps them: long texts and lists cut short. */
+/** The arguments as the record keeps them: long texts and lists cut short, and seen to be. */
 function cut(value: unknown): unknown {
   if (typeof value === "string") return value.length > MAX_KEPT_TEXT ? `${value.slice(0, MAX_KEPT_TEXT)}…` : value;
-  if (Array.isArray(value)) return value.slice(0, MAX_KEPT_ITEMS).map(cut);
+  if (Array.isArray(value)) {
+    const kept = value.slice(0, MAX_KEPT_ITEMS).map(cut);
+    return value.length > kept.length ? [...kept, `… and ${value.length - kept.length} more`] : kept;
+  }
   if (value !== null && typeof value === "object") return cutArgs(value as Record<string, unknown>);
   return value;
 }
@@ -109,6 +116,18 @@ const issuesOf = (error: z.ZodError): string =>
 /** Whether this command, asked for by `caller`, waits for the owner's yes. */
 export const needsYes = (command: Pick<Command, "right">, caller: Pick<CommandCaller, "agent">): boolean =>
   command.right === "alwaysAsks" || (command.right === "agentAsks" && caller.agent);
+
+/**
+ * The credential whose agents' commands are all `caller` sees; undefined for the owner, who sees every one. An agent
+ * hears only of its own: another's arguments and result may be about what it has nothing to do with.
+ */
+const seesOnly = (caller: CommandCaller): { deviceId: string | null } | undefined =>
+  caller.agent ? { deviceId: caller.deviceId } : undefined;
+
+const maySee = (record: CommandRunRecord, caller: CommandCaller): boolean => {
+  const only = seesOnly(caller);
+  return !only || (record.by.agent && record.deviceId === only.deviceId);
+};
 
 /** `chooseBoard` answers an agent's tool call: its code, and what it says to pass, are said as the CLI has them. */
 const refusedBoard = (refused: string): AppError => {
@@ -335,8 +354,7 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
 
     async look(id, caller, waitMs = 0) {
       const record = recordOf(id);
-      // An agent hears only of its own: another's arguments and result may be about what it has nothing to do with.
-      if (caller.agent && record.deviceId !== caller.deviceId) throw notFound("Request", id);
+      if (!maySee(record, caller)) throw notFound("Request", id);
       return replyOf(commandEnded(record.state) ? record : await settled(record.id, record.state, waitMs));
     },
 
@@ -380,20 +398,23 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
 
     cancel(id, caller) {
       const record = recordOf(id);
-      if (caller.agent && record.deviceId !== caller.deviceId) throw notFound("Request", id);
+      if (!maySee(record, caller)) throw notFound("Request", id);
       if (record.state !== "waiting") throw new AppError("CONFLICT", "This request doesn't wait for a yes any more");
       end(record, "cancelled");
       return shown(runs.get(record.id)!);
     },
 
-    waiting() {
+    waiting(caller) {
       expire();
-      return runs.waiting().map(shown);
+      return runs
+        .waiting()
+        .filter((record) => !caller || maySee(record, caller))
+        .map(shown);
     },
 
-    history: ({ limit, prefix = "", state = null }) => {
+    history(filter, caller) {
       expire();
-      return runs.latest({ limit, prefix, state }).map(shown);
+      return runs.latest({ ...filter, only: seesOnly(caller) }).map(shown);
     },
 
     close() {

@@ -76,6 +76,17 @@ async function madeAt(on: CommandOn, folder: string, commit: string): Promise<st
 const named = (all: readonly string[]): string =>
   all.length > NAMED ? `${all.slice(0, NAMED).join(", ")} and ${all.length - NAMED} more` : all.join(", ");
 
+/** What a question says of boards that come beside the others, or in place of the starter board. */
+function comingText(on: CommandOn, count: number, replaceStarter: boolean): string {
+  const [they, take, their, are] = count === 1 ? ["It", "takes", "its", "is"] : ["They", "take", "their", "are"];
+  const where = replaceStarter
+    ? `${they} ${take} the place of the empty board Cortex started with, which is deleted, and ${their} settings that of Cortex's own. If that board was used meanwhile, ${they.toLowerCase()} ${are} added beside it instead.`
+    : "The boards you have don't change.";
+  // As the pages say it: what comes may have automations that are on.
+  const sail = on.services.sail.status().paused ? "" : " Sail is paused on every board until you resume it.";
+  return `${where}${sail}`;
+}
+
 const label = (number: BackupTaskNumber): string => `#${number}`;
 
 function statusText({ repository, bucket, status, unread, boards, waiting }: Backups): string {
@@ -189,7 +200,17 @@ export const backupActions = [
 
   action("backup restore", {
     async prepare(args, on) {
-      const { folder } = await saved(on, args.board);
+      const { folder, name, boardId, archived } = await saved(on, args.board);
+      // What would be refused after the yes is refused now.
+      if (boardId && archived) {
+        throw new AppError("CONFLICT", `${name} is archived. Make it run again first, with \`boards restore\``);
+      }
+      if (args.replaceStarter && (args.tasks || boardId)) {
+        throw new AppError(
+          "VALIDATION",
+          `--replace-starter is for a whole board that isn't on Cortex${boardId ? `, and ${name} is` : ""}`,
+        );
+      }
       const commit = await commitOf(on, folder, args.commit);
       if (args.tasks) {
         const { tasks } = await repositoryOf(on).diff({ folder, commit });
@@ -205,7 +226,7 @@ export const backupActions = [
       }
       return { ...args, board: folder, commit };
     },
-    async ask({ board: folder, commit, tasks }, on) {
+    async ask({ board: folder, commit, tasks, replaceStarter = false }, on) {
       const board = await saved(on, folder);
       const at = await madeAt(on, folder, commit!);
       const which = [
@@ -226,19 +247,27 @@ export const backupActions = [
       if (!board.boardId) {
         return {
           title: `Add the board “${board.name}” from the backup?`,
-          body: "It isn't on Cortex, so it is added beside the others, as it was then.",
+          body: `It isn't on Cortex, so it is added as a board of its own, as it was then. ${comingText(on, 1, replaceStarter)}`,
           facts: [...which, { label: "Tasks", value: String(board.tasks) }],
           yes: "Add board",
         };
       }
-      const { counts } = await repositoryOf(on).diff({ folder, commit: commit! });
+      const { counts, tasks: differing } = await repositoryOf(on).diff({ folder, commit: commit! });
+      const moved = differing.filter((t) => t.movedAway).length;
+      // What every board shares goes back only with the only one (ADR 0050).
+      const alone = serverOf(on).boards.list().length === 1;
       return {
         title: `Put the whole board “${board.name}” back as it was?`,
-        body: "Everything on it becomes what the backup has, and what was made or changed since is gone from it. Cortex keeps a copy of the board as it is now.",
+        body: `Everything on it becomes what the backup has, and what was made or changed since is gone from it. ${
+          alone ? "Cortex's settings and automations go back with it. " : ""
+        }Cortex keeps a copy of the board as it is now.`,
         facts: [
           ...which,
           { label: "Tasks now", value: String(counts.board) },
           { label: "Tasks in the backup", value: String(counts.backup) },
+          ...(moved > 0
+            ? [{ label: "Moved away", value: `${plural(moved, "task")}, which this brings back as a second copy` }]
+            : []),
         ],
         yes: "Restore board",
       };
@@ -283,17 +312,20 @@ export const backupActions = [
       }
       return { ...args, boards: [...new Set(boards.map((b) => b.folder))] };
     },
-    async ask({ boards: folders, replaceStarter }, on) {
+    async ask({ boards: folders, replaceStarter = false }, on) {
       const boards = await Promise.all(folders.map((folder) => saved(on, folder)));
       return {
         title: `Bring back ${boards.length === 1 ? `the board “${boards[0]!.name}”` : `${boards.length} boards`}?`,
-        body: replaceStarter
-          ? "Cortex adds them as they were last saved. They take the place of the empty board it started with, and their settings that of its own."
-          : "Cortex adds them as they were last saved, beside the boards that are here.",
-        facts: boards.slice(0, NAMED).map((b) => ({
-          label: b.name,
-          value: `${plural(b.tasks, "task")}${b.savedAt ? `, saved ${ago(b.savedAt)}` : ""}`,
-        })),
+        body: `Cortex adds ${boards.length === 1 ? "it as it was" : "them as they were"} last saved. ${comingText(on, boards.length, replaceStarter)}`,
+        facts: [
+          ...boards.slice(0, NAMED).map((b) => ({
+            label: b.name,
+            value: `${plural(b.tasks, "task")}${b.savedAt ? `, saved ${ago(b.savedAt)}` : ""}`,
+          })),
+          ...(boards.length > NAMED
+            ? [{ label: `${boards.length - NAMED} more`, value: named(boards.slice(NAMED).map((b) => b.name)) }]
+            : []),
+        ],
         yes: boards.length === 1 ? "Bring board back" : "Bring boards back",
       };
     },

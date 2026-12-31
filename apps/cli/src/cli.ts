@@ -32,6 +32,8 @@ export interface Cli {
   localRunner: string;
   /** How long a command that nobody watches waits before it says how to go on. */
   patienceMs: number;
+  /** Between tries to reach a Cortex that went away while a command is followed. */
+  retryMs: number;
 }
 
 /** What it ends with. Scripts and agents go by these, so a number never changes its meaning. */
@@ -43,7 +45,7 @@ export const EXIT = {
   usage: 2,
   /** It still waits for a yes on the board, or still runs. */
   waiting: 3,
-  /** Not signed in, or Cortex can't be reached: nothing was run. */
+  /** Not signed in, or Cortex can't be reached. What it was sent as it went away may have run. */
   unreachable: 4,
   /** Ctrl-C. */
   interrupted: 130,

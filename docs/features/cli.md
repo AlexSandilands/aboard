@@ -36,7 +36,8 @@ the MCP tools (`registerCommandTools`). Each command that Cortex runs has one ac
   tool answers with the text.
 - `ask` writes the question for one that can wait for a yes.
 - `prepare` settles the arguments first, so that the question is about, and a yes runs, one exact thing: `backup restore`
-  without `--commit` becomes the commit that is the latest now.
+  without `--commit` becomes the commit that is the latest now. What is certain to be refused after a yes is refused here, such as
+  archiving the only board that runs.
 
 Tests hold the list together: each Cortex command has an action, each that can wait has a question, and an MCP tool has a
 command or is in `NO_COMMAND_YET`.
@@ -78,14 +79,17 @@ click opens the question: what happens, what it is about, the command as it was 
 - **It lasts an hour**, then ends as expired. Who asked can take it back with `requests cancel`, or Ctrl-C while it waits.
 - **The key must still be good.** A yes to a computer that was signed out since runs nothing.
 - **At most 50 wait**, 10 for each device, so nothing can bury the owner in questions.
-- **An agent sees only its own requests**, through its own credential.
+- **An agent sees only what agents ran with its own credential**: in `requests list`, `history`, the count in `status`, and when it follows
+  or takes back one. Another's arguments may be about what it has nothing to do with. The owner sees every command.
+- **The question says what the pages say** of the same thing: that Sail pauses when a board comes from the backup, or that Cortex's
+  settings go back with its only board.
 
 Pages read the waiting ones at `devices.changed`, the same event as a device's ask.
 
 ### The record
 
 Every command that changes something is a row in `command_runs`, in the
-[server's database](../architecture.md#the-servers-database): the command, its arguments with long texts cut, the board, who ran it, who
+[server's database](../architecture.md#the-servers-database): the command, its arguments with long texts and lists cut (`… and 3 more`), the board, who ran it, who
 answered, and how it ended. `history` reads it. Rows are kept for a year, 5000 at most. Reading commands aren't kept.
 
 ### Signing in
@@ -137,7 +141,7 @@ Else it says to sign in, and ends with 4. `doctor` shows what was chosen and tri
 The command line knows an agent by the variable its host sets (`AGENT_HARNESSES`, and T3 Code's), or by `--agent <name>`. Its command goes
 to the computer's runner, whose `/api/commands` passes it on over the machine's connection as the asks `runCommand` and
 `followCommand` ([its connection](fleet.md#a-machine-that-connects-by-itself)). Cortex applies an agent's rights to whatever comes that way, so what a caller there says about itself changes
-nothing. Without a runner the computer's key is used and the call names the agent, which has the same effect.
+nothing. While the runner can't reach Cortex it answers 503 `UNAVAILABLE`, as a Cortex that is starting does. Without a runner the computer's key is used and the call names the agent, which has the same effect.
 
 An agent runs as the user, so one that means to can hide the variable or read the key. What `alwaysAsks` stays out of its reach
 ([what this can't prove](../decisions/0061-one-list-of-commands-and-a-yes-on-the-board.md#what-this-cant-prove)).
@@ -160,7 +164,8 @@ data, `{"request": …}` for a command that hasn't ended, or `{"error": {"code",
 | 130 | Stopped with Ctrl-C |
 
 At a terminal it waits for as long as it takes. Without one it waits a minute and ends with 3, as an agent's shell cuts off
-what takes longer. `--no-wait` doesn't wait at all.
+what takes longer. `--no-wait` doesn't wait at all. A Cortex that goes away meanwhile is asked again every 3 seconds, 40 times
+at most. Then it ends with 4 and says how to go on.
 
 ### Getting it
 

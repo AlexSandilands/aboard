@@ -44,7 +44,12 @@ function taskText({ task, logbook }: ShownTask, on: CommandOn): string {
     // For a machine's agent, which can't sign in here: names the machine fetches each by and puts its file's
     // path in place of (ADR 0042).
     images: passedOn ? images.map((image) => ({ ...image, path: `${MACHINE_IMAGE_PREFIX}${image.id}` })) : images,
-    ...(passedOn ? {} : { imagesUrl: `${boardUrl(ctx)}/api/attachments` }),
+    // A terminal's key opens commands and nothing else, so it is told of no address.
+    ...(on.over === "cli"
+      ? { imagesOnBoard: true }
+      : passedOn
+        ? {}
+        : { imagesUrl: `${boardUrl(ctx)}/api/attachments` }),
     ticketSystems: services.settings.get().ticketSystems,
     trustedBots: fixPrsTrustedBots(services, task),
     modelSettings: services.settings.get(),

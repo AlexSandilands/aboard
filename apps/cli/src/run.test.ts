@@ -89,6 +89,39 @@ describe("a command", () => {
     expect(await type("requests", "wait", id)).toMatchObject({ exit: 1, said: expect.stringContaining("said no") });
   });
 
+  it("is followed on over a Cortex that is away for a while, and says how to go on when it stays away", async () => {
+    const s = await start();
+    const { token } = s.host.contexts()[0]!.services.devices.add({ kind: "cli", name: "laptop" });
+    /** How many of the next looks fail, as they do while Cortex restarts: from a proxy, and from itself or a runner. */
+    let away = 0;
+    const answers = [
+      () => new Response("Bad gateway", { status: 502 }),
+      () => Response.json({ error: { code: "UNAVAILABLE", message: "It is starting" } }, { status: 503 }),
+    ];
+    const t = testCli({
+      tty: true,
+      retryMs: 1,
+      fetch: async (input, init) => (init?.method === "GET" && away-- > 0 ? answers[away % 2]!() : fetch(input, init)),
+    });
+    Object.assign(t.cli.env, { [brandEnv("SERVER")]: s.server.url, [brandEnv("KEY")]: token });
+    await t.type("boards", "create", "Old");
+    await t.type("boards", "archive", "old");
+    away = 4;
+    const deleting = t.type("boards", "delete", "old");
+    const { id } = await waiting(s);
+    await vi.waitFor(() => expect(away).toBeLessThan(0));
+    away = Number.POSITIVE_INFINITY;
+    await answer(s, id, false);
+    away = 0;
+    expect(await deleting).toMatchObject({ exit: 1, said: expect.stringContaining("said no") });
+
+    const again = t.type("boards", "delete", "old");
+    away = Number.POSITIVE_INFINITY;
+    const lost = await again;
+    expect(lost).toMatchObject({ exit: 4, out: "" });
+    expect(lost.said).toContain(`requests wait ${(await waiting(s)).id}`);
+  });
+
   it("is taken back by Ctrl-C while it waits", async () => {
     const s = await start();
     const { type, interrupt } = withKey(s, { tty: true });

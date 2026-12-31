@@ -71,7 +71,7 @@ const recordOf = (r: Row): CommandRunRecord => ({
 });
 
 export function createCommandRunsRepo(sql: Sql) {
-  const list = (where: string, ...params: Array<string | number>): CommandRunRecord[] =>
+  const list = (where: string, ...params: Array<string | number | null>): CommandRunRecord[] =>
     sql.all<Row>(`SELECT * FROM command_runs ${where}`, ...params).map(recordOf);
   return {
     get(id: string): CommandRunRecord | null {
@@ -125,25 +125,36 @@ export function createCommandRunsRepo(sql: Sql) {
     /** Those that wait for a yes, oldest first. */
     waiting: (): CommandRunRecord[] => list("WHERE state = 'waiting' ORDER BY created_at, rowid"),
     running: (): CommandRunRecord[] => list("WHERE state = 'running' ORDER BY created_at, rowid"),
-    /** Newest first. `prefix`: only commands that start with it. */
+    /**
+     * Newest first. `prefix`: only commands that start with it. `asked`: only those that waited for a yes and don't any
+     * more. `only`: only what agents ran with that credential.
+     */
     latest({
       limit,
       prefix = "",
       state = null,
+      asked = false,
+      only,
     }: {
       limit: number;
       prefix?: string;
       state?: CommandRunState | null;
+      asked?: boolean;
+      only?: { deviceId: string | null } | undefined;
     }): CommandRunRecord[] {
       const start = prefix.toLowerCase();
-      return list(
-        "WHERE substr(command, 1, ?) = ? AND (? = '' OR state = ?) ORDER BY created_at DESC, rowid DESC LIMIT ?",
-        start.length,
-        start,
-        state ?? "",
-        state ?? "",
-        limit,
-      );
+      const where = ["substr(command, 1, ?) = ?"];
+      const params: Array<string | number | null> = [start.length, start];
+      if (state) {
+        where.push("state = ?");
+        params.push(state);
+      }
+      if (asked) where.push("question_json IS NOT NULL AND state <> 'waiting'");
+      if (only) {
+        where.push("by_agent = 1 AND by_device IS ?");
+        params.push(only.deviceId);
+      }
+      return list(`WHERE ${where.join(" AND ")} ORDER BY created_at DESC, rowid DESC LIMIT ?`, ...params, limit);
     },
     /** Forgets what those that ended before `resultsBefore` gave, and all of those before `before` or past the newest `keep`. */
     prune({ resultsBefore, before, keep }: { resultsBefore: string; before: string; keep: number }): void {

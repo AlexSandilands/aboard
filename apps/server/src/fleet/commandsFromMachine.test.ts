@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 async function start(config: Partial<Config>): Promise<RunningServer> {
-  const homeDir = mkdtempSync(join(tmpdir(), "commands-"));
+  const homeDir = config.homeDir ?? mkdtempSync(join(tmpdir(), "commands-"));
   const server = await startServer(
     serverConfig({ ...config, homeDir }),
     withoutProcesses({
@@ -103,6 +103,38 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     expect((await own(commandAnswerPath(id), { yes: true })).status).toBe(200);
     expect((await following).body.run?.state).toBe("done");
     expect(side()).toBe("archived");
+  });
+
+  it("says that Cortex is away as it restarts, and follows a command on once it is back", async () => {
+    const { cortex, runner, link } = await pair();
+    link();
+    await connected(runner);
+    const agent = "claude-code";
+    await cli(runner, COMMANDS_PATH, { command: "sail pause", agent });
+    const { id } = (await cli(runner, COMMANDS_PATH, { command: "sail resume", agent })).body.run!;
+
+    const { homeDir } = cortex.ctx.config as Config;
+    const port = Number(new URL(cortex.url).port);
+    const following = cli(runner, `${commandRunPath(id)}?wait=20`);
+    await cortex.close();
+    // A look that Cortex answered as it closed is fine too; the next one finds nobody.
+    expect([200, 503]).toContain((await following).status);
+    const away = await cli(runner, commandRunPath(id));
+    expect([away.status, away.body.error]).toEqual([
+      503,
+      { code: "UNAVAILABLE", message: expect.stringMatching(/can't be reached from this machine now$/) },
+    ]);
+    const asked = await cli(runner, COMMANDS_PATH, { command: "status", agent });
+    expect(asked.body.error).toMatchObject({
+      code: "UNAVAILABLE",
+      message: expect.stringContaining("nothing was run"),
+    });
+
+    await start({ signIn: LOCAL_SIGN_IN, homeDir, port });
+    await vi.waitFor(
+      async () => expect((await cli(runner, commandRunPath(id))).body.run).toMatchObject({ id, state: "waiting" }),
+      { timeout: 10_000, interval: 50 },
+    );
   });
 
   it("passes a refusal on with its code, and takes nothing from a page", async () => {

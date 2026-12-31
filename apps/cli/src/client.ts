@@ -34,6 +34,10 @@ const notSignedIn = (url: string, key: string | null): CliError =>
     },
   );
 
+/** Whether Cortex may answer in a moment: it can't be reached, or it says itself that it is starting. */
+export const isAway = (error: unknown): error is CliError =>
+  error instanceof CliError && (error.code === "UNREACHABLE" || error.code === "UNAVAILABLE");
+
 /** What went wrong with a connection, without the layers `fetch` puts around it. */
 export function whyOf(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
@@ -98,7 +102,10 @@ export function createClient(cli: Cli, target: Pick<Target, "url" | "key" | "age
     }
     const refusal = Refusal.safeParse(await res.json().catch(() => null));
     if (res.status === 401) throw notSignedIn(target.url, target.key);
-    if (refusal.success) throw new CliError(refusal.data.error.message, { code: refusal.data.error.code });
+    if (refusal.success) {
+      const { code, message } = refusal.data.error;
+      throw new CliError(message, { code, exit: code === "UNAVAILABLE" ? EXIT.unreachable : EXIT.failed });
+    }
     if (res.status === 404) {
       throw new CliError(
         `${target.via === "runner" ? "The runner on this computer" : `Cortex at ${target.url}`} is too old to run commands. Update it first`,

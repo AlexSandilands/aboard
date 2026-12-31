@@ -130,12 +130,15 @@ export function registerRunnerCommandRoutes(app: Hono, ctx: AppContext): void {
           old ? `Cortex at ${cortex.url} is too old to run commands. Update it first` : messageOf(error),
         );
       }
-      throw new AppError(
-        "CONFLICT",
-        error.sent
-          ? `The answer of Cortex at ${cortex.url} was lost, so the command may have run. Look before you run it again`
-          : `Cortex at ${cortex.url} can't be reached from this machine now, so nothing was run. Try again in a minute`,
-      );
+      const away = `Cortex at ${cortex.url} can't be reached from this machine now`;
+      const message =
+        method === "followCommand"
+          ? away
+          : error.sent
+            ? `The answer of Cortex at ${cortex.url} was lost, so the command may have run. Look before you run it again`
+            : `${away}, so nothing was run. Try again in a minute`;
+      // As a server that starts answers (server.ts): the command line goes on following a command over it.
+      return c.json({ error: { code: "UNAVAILABLE", message } }, 503);
     }
     if ("refused" in answer) throw new AppError(answer.refused.code as ApiErrorCode, answer.refused.message);
     return c.json(answer.reply);
