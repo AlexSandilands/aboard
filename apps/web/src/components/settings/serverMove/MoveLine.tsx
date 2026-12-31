@@ -1,6 +1,13 @@
 // Where a move of the whole server stands, as a line over the map and the list of the Cortex page, and the window that
 // follows it (docs/features/server-moves.md#from-the-owners-side).
-import type { ArrivedServerView, CurrentServerMove, ServerMoveView } from "@repo/contracts";
+import {
+  moveHeadline,
+  runnerLine,
+  verifyProblems,
+  type ArrivedServerView,
+  type CurrentServerMove,
+  type ServerMoveView,
+} from "@repo/contracts";
 import { CopyIcon, ExternalLinkIcon, MoveRightIcon, Undo2Icon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Button } from "~/components/ui/button";
@@ -27,7 +34,7 @@ import {
 import { PageLine } from "../cortex/PageLine";
 import { Callout, Hint } from "../fleet/parts";
 import { copy, Refusals } from "./moveParts";
-import { dayOf, moveActions, moveFraction, moveHeadline, runnerLine, verifyProblems } from "./serverMove.logic";
+import { dayOf, moveActions, moveFraction } from "./serverMove.logic";
 
 /** The move the page follows: whether its window is open, and the address its owner allows it at while it waits. */
 export interface FollowedMove {

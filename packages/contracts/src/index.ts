@@ -17,6 +17,7 @@ export * from "./moves/oldBoards.ts";
 export * from "./standalonePage.ts";
 export * from "./webAppFiles.ts";
 export * from "./moves/serverMoves.ts";
+export * from "./moves/serverMoveWords.ts";
 export * from "./moves/projectMoves.ts";
 export * from "./moves/taskMoves.ts";
 export * from "./skillSync.ts";

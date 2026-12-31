@@ -13,6 +13,8 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Config } from "../config.ts";
 import { startServer, type RunningServer } from "../server.ts";
+import { CAPABILITIES } from "../http/routes/fleetApi.ts";
+import { installLogStamp } from "../logging.ts";
 import { withoutProcesses } from "../test/harness.ts";
 import { ownFetch } from "../test/ownFetch.ts";
 import { LOCAL_SIGN_IN, serverConfig } from "../test/serverConfig.ts";
@@ -158,6 +160,34 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     const { events } = services.tasks.detail(task.id);
     const actors = events.filter((e) => e.type !== "approved").map((e) => e.actor);
     expect(new Set(actors)).toEqual(new Set([expect.stringMatching(/^claude-code on /)]));
+  });
+
+  it("shows its machine's own log, masked, and says so when its runner is too old for that", async () => {
+    const line = `one line ${Date.now()}`;
+    const quiet = (..._line: unknown[]) => {};
+    const target = { log: quiet, info: quiet, warn: quiet, error: quiet, debug: quiet };
+    const undo = installLogStamp(target);
+    cleanups.push(undo);
+    target.info(`[git] ${line}, Bearer abcdef0123456789`);
+    const { cortex, runner, link } = await pair();
+    link();
+    await connected(runner);
+    const { integrations, services } = cortex.ctx;
+    const [machine] = services.fleet.list();
+    const logs = async (args: Args) =>
+      (await cli(runner, COMMANDS_PATH, { command: "logs", args, agent: "codex" })).body;
+    await vi.waitFor(async () =>
+      expect((await logs({ machine: machine!.name, search: line })).result?.data).toEqual({
+        lines: [expect.stringContaining(`[git] ${line}, Bearer ***`)],
+      }),
+    );
+    expect((await logs({ machine: "nuc" })).error?.message).toContain("There is no machine nuc");
+
+    const at = CAPABILITIES.indexOf("logs");
+    CAPABILITIES.splice(at, 1);
+    cleanups.push(() => void CAPABILITIES.splice(at, 0, "logs"));
+    await integrations.fleet.check(machine!.id);
+    expect((await logs({ machine: machine!.id })).error?.message).toContain("update it first");
   });
 
   it("has an automation it wrote switched on by the owner's yes, for the version they were asked about", async () => {

@@ -8,6 +8,7 @@ import { automationActions } from "./automations.ts";
 import { backupActions } from "./backup.ts";
 import { boardActions } from "./boards.ts";
 import { cortexActions } from "./cortex.ts";
+import { cortexMoveActions } from "./cortexMoves.ts";
 import { deviceActions } from "./devices.ts";
 import { epicActions } from "./epics.ts";
 import { linkActions } from "./links.ts";
@@ -59,6 +60,7 @@ export const ACTIONS: ReadonlyMap<CommandName, AnyAction> = new Map<CommandName,
   ...sailRunActions,
   ...sailSetActions,
   ...cortexActions,
+  ...cortexMoveActions,
 ]);
 
 export function actionOf(name: CommandName): AnyAction {

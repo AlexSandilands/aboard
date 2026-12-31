@@ -4,6 +4,7 @@ import { APP_COMMANDS } from "./app.ts";
 import { AUTOMATION_COMMANDS } from "./automations.ts";
 import { BACKUP_COMMANDS } from "./backup.ts";
 import { BOARD_COMMANDS } from "./boards.ts";
+import { CORTEX_MOVE_COMMANDS } from "./cortexMoves.ts";
 import { COMMAND_GROUPS, type Command, type CommandTool } from "./define.ts";
 import { DEVICE_COMMANDS } from "./devices.ts";
 import { INSIGHT_COMMANDS } from "./insight.ts";
@@ -35,7 +36,6 @@ export * from "./settingRights.ts";
 export * from "./signIn.ts";
 export * from "./typed.ts";
 export { backupTaskNumber } from "./backup.ts";
-export { LOG_LINES_KEPT } from "./server.ts";
 
 const LIST = [
   ...START_COMMANDS,
@@ -55,6 +55,7 @@ const LIST = [
   ...ACCOUNT_COMMANDS,
   ...INSIGHT_COMMANDS,
   ...SERVER_COMMANDS,
+  ...CORTEX_MOVE_COMMANDS,
   ...APP_COMMANDS,
 ] as const;
 

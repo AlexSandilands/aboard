@@ -43,6 +43,8 @@ import {
   type UpdateMachineInput,
   type UpdateMachineRequest,
   type TaskTarget,
+  FLEET_LOG_PATH,
+  MachineLog,
 } from "@repo/contracts";
 import type { EventBus } from "../../bus.ts";
 import type { MachineRecord } from "../../db/repos/fleet.ts";
@@ -147,6 +149,8 @@ export interface FleetIntegration {
    * value is passed on and kept nowhere here.
    */
   connectT3(id: string, value: string): Promise<ConnectMachineT3Response>;
+  /** The latest lines of the machine's own log. CONFLICT for one that isn't connected, or too old to say. */
+  log(id: string, asked: { lines: number; search?: string }): Promise<string[]>;
   /**
    * A request to a connected machine's API, over the route in use. Throws CONFLICT unless the machine is connected:
    * nothing is exchanged with one that is unreachable, revoked or on another protocol version.
@@ -989,6 +993,19 @@ export function createFleetIntegration(deps: FleetDeps): FleetIntegration {
       await sendUpdate(machine, reachableUrl(machine, entry), now);
       changed();
       return compose(fleet().get(id));
+    },
+
+    async log(id, { lines, search }) {
+      const { machine, entry } = entryOf(id);
+      if (entry.capabilities && !entry.capabilities.includes("logs")) {
+        throw new AppError("CONFLICT", `${machine.name} runs a version that can't show its log here; update it first`);
+      }
+      const query = new URLSearchParams({ lines: String(lines), ...(search ? { search } : {}) });
+      const res = await request(id, `${FLEET_LOG_PATH}?${query.toString()}`);
+      const read = MachineLog.safeParse(await res.json().catch(() => null));
+      if (!res.ok || !read.success)
+        throw new AppError("CONFLICT", `${machine.name} didn't give its log (${res.status})`);
+      return read.data.lines;
     },
 
     async connectT3(id, value) {

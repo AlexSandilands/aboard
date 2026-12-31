@@ -938,6 +938,7 @@ export function openBoards(deps: BoardHostDeps): BoardHost {
     scope,
     defaultId,
     first: firstRecord,
+    firstId: () => firstRecord()?.id ?? null,
     serverMovedTo() {
       if (store.boards.all().some((board) => board.archivedAt === null)) return null;
       const last = store.serverMoves
