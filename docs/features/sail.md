@@ -2839,7 +2839,8 @@ they can reopen ([Edits](#acp-edits)).
   `antigravity-oauth-token-unified-session`. The last is empty, but agy doesn't take the unified login without it. Where
   none exists nothing is linked. The run can't read them: the policy
   resolves links, and neither the run's folder nor the user's is one it may read. A refresh replaces a link with agy's
-  own file, which goes with the folder, so the user's is never written or removed. Files that work over SSH don't show
+  own file, which goes with the folder, so the user's is never written or removed; that was seen with the single file
+  only, and is assumed of the unified ones. Files that work over SSH don't show
   that the runner is signed in ([what was seen](#headless-drivers)).
 - **Folders a restart left behind.** A board that restarts mid-run never reaches the `finally` that removes them, so
   the names carry the id of the process that made them (`<pid>`), and at startup, before any run starts,

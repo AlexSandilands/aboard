@@ -196,7 +196,7 @@ const LOGIN_FILES = [
 /**
  * Links each login file the user has into a run's own `antigravity-cli`; with a keyring there may be none, and agy finds
  * the login itself. Links, so the token isn't left in a second place (agy puts a file of its own there if it refreshes
- * it). The run can't read them: the policy resolves links, and neither end is in the run's folders.
+ * it: seen with the single file, assumed of the unified ones). The run can't read them: the policy resolves links, and neither end is in the run's folders.
  */
 async function linkLogin(userHome: string | undefined, cliDir: string): Promise<void> {
   if (!userHome) return;
