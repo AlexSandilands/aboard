@@ -265,7 +265,7 @@ describe("a folder project whose folder has gained a repository", () => {
     const { board, runner, machine } = pair;
     const project = board.services.projects.create({ title: "App", onMachine: { machineId: machine.id, folder } });
     const copy = { id: project.id, title: project.title, remote: null, remoteUrl: null, folder };
-    const takeUp = () => runner.services.workingCopies.folderProject(copy).id;
+    const takeUp = async () => (await runner.services.workingCopies.folderProject(copy)).id;
     await board.integrations.fleet.check(machine.id);
     const now = () => board.services.projects.get(project.id);
     return { ...pair, project, now, takeUp };
@@ -274,7 +274,7 @@ describe("a folder project whose folder has gained a repository", () => {
   it("is noticed from the machine's status, with no call that names the folder, and keyed by it", async () => {
     const { board, runner, machine, project, now, takeUp, folderProjects, checkout } = await noticed();
     expect(now().onMachine?.remote).toBe("github.com/acme/app");
-    const there = takeUp();
+    const there = await takeUp();
 
     await folderProjects.keyNoticed();
     expect(now()).toMatchObject({
@@ -437,7 +437,7 @@ describe("a folder project whose folder has gained a repository", () => {
 
   it("waits while its machine itself runs something for it, and asks again later", async () => {
     const { runner, now, takeUp, folderProjects, clock } = await noticed();
-    const there = takeUp();
+    const there = await takeUp();
     const run = runner.services.sail.record({
       automation: "review_prs",
       candidate: { dedupeKey: "there", summary: "review", projectId: there },
@@ -518,7 +518,7 @@ describe("a folder project the owner gives a repository", () => {
   it("stays the folder's while the machine runs something there, saying so", async () => {
     const { runner, machine, project, give, now } = await given();
     const copy = { id: project.id, title: project.title, remote: null, remoteUrl: null, folder: at("app") };
-    const there = runner.services.workingCopies.folderProject(copy);
+    const there = await runner.services.workingCopies.folderProject(copy);
     const run = runner.services.sail.record({
       automation: "review_prs",
       candidate: { dedupeKey: "there", summary: "review", projectId: there.id },

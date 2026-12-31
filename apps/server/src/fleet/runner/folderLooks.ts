@@ -1,0 +1,165 @@
+import { realpath, stat } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { keyOfReal } from "../../sail/worktrees.ts";
+import { inTurn, NO_ANSWER, settlesBy, type InTurn } from "./folderReads.ts";
+
+// Where the configured folders of a machine are and whether they are there, looked up without holding the runner
+// (docs/features/fleet.md#projects-on-a-machine). `existsSync` and `realpathSync` of one on a network drive that stopped
+// answering would stop everything here, timers included.
+
+/** The file functions a look uses; a test's may never answer. */
+export interface FolderFiles {
+  realpath(path: string): Promise<string>;
+  stat(path: string): Promise<{ isDirectory(): boolean }>;
+}
+
+/** Where a folder is, as `canonicalPath` and `folderKey` say it. */
+export interface FolderPlace {
+  real: string;
+  key: string;
+}
+
+export interface FolderSeen extends FolderPlace {
+  state: "folder" | "file" | "missing";
+}
+
+/** How long the looks of one list take at the most: they run beside answers Cortex waits 15 seconds for. */
+export const LOOK_MS = 2_000;
+
+export interface FolderLooks {
+  /**
+   * The folders as they are now. One that didn't answer in time is left out, and so are those after it: they are looked
+   * at one at a time (`inTurn`). While one is still being waited for from an earlier look, nothing is looked at.
+   */
+  look(paths: Iterable<string>, ms?: number): Promise<ReadonlyMap<string, FolderSeen>>;
+  /**
+   * One folder that has just opened (`FolderGate`), now and not in turn, so another's silence says nothing about it. Null
+   * when it doesn't answer in time.
+   */
+  lookOpened(path: string, ms?: number): Promise<FolderSeen | null>;
+  /** The folder as it was last seen, however long ago; null for one that never answered since the runner started. */
+  last(path: string): FolderSeen | null;
+  /** Where the folder was when last seen, else its path as written. */
+  place(path: string): FolderPlace;
+  /** Whether the folder itself didn't answer in time when last looked at, not another it had to wait for. */
+  silent(path: string): boolean;
+  /** Any other read in the folder, in turn with the looks and counted as one of them. */
+  read<T>(path: string, work: () => Promise<T>, deadline: number): Promise<T | typeof NO_ANSWER>;
+  /** The paths once each, with those that didn't answer last time after the others. */
+  silentLast(paths: Iterable<string>): string[];
+}
+
+/** `canonicalPath` without holding the runner: NO_ANSWER when `late` says its time was over before it was done. */
+export async function realPathOf(path: string): Promise<string>;
+export async function realPathOf(
+  path: string,
+  files: FolderFiles,
+  late: () => boolean,
+): Promise<string | typeof NO_ANSWER>;
+export async function realPathOf(
+  path: string,
+  files: FolderFiles = { realpath, stat },
+  late: () => boolean = () => false,
+): Promise<string | typeof NO_ANSWER> {
+  const real = (at: string) => files.realpath(at).catch(() => null);
+  const found = await real(isAbsolute(path) ? path : `${process.cwd()}${sep}${path}`);
+  if (late()) return NO_ANSWER;
+  if (found !== null) return found;
+  const full = resolve(path);
+  for (let existing = full; ; existing = dirname(existing)) {
+    const there = await files.stat(existing).then(
+      () => true,
+      () => false,
+    );
+    if (late()) return NO_ANSWER;
+    if (!there && dirname(existing) !== existing) continue;
+    const parent = await real(existing);
+    if (late()) return NO_ANSWER;
+    return parent === null ? full : join(parent, relative(existing, full));
+  }
+}
+
+export function createFolderLooks({
+  files = { realpath, stat },
+  turn = inTurn,
+}: { files?: FolderFiles; turn?: InTurn } = {}): FolderLooks {
+  const seen = new Map<string, FolderSeen>();
+  const slow = new Set<string>();
+  /** A look given up on that hasn't come back: it has the turn, so another would only wait for nothing. */
+  let overdue = false;
+
+  /** Stops between two calls once its time is over: a drive that fails each only after a minute would keep the turn. */
+  const see = async (path: string, deadline: number): Promise<FolderSeen | typeof NO_ANSWER> => {
+    const late = () => Date.now() > deadline;
+    const state = await files.stat(path).then(
+      (found) => (found.isDirectory() ? ("folder" as const) : ("file" as const)),
+      () => "missing" as const,
+    );
+    const real = late() ? NO_ANSWER : await realPathOf(path, files, late);
+    if (real === NO_ANSWER) return NO_ANSWER;
+    const found: FolderSeen = { state, real, key: keyOfReal(real) };
+    seen.set(path, found);
+    return found;
+  };
+
+  const read: FolderLooks["read"] = async (path, work, deadline) => {
+    if (overdue || Date.now() > deadline) return NO_ANSWER;
+    let began = false;
+    let going = false;
+    const found = await turn(async () => {
+      began = going = true;
+      try {
+        return await work();
+      } finally {
+        going = false;
+        overdue = false;
+      }
+    }, deadline);
+    if (found !== NO_ANSWER) slow.delete(path);
+    else if (began) slow.add(path);
+    if (going) overdue = true;
+    return found;
+  };
+
+  const silentLast: FolderLooks["silentLast"] = (paths) => {
+    const all = [...new Set(paths)];
+    return [...all.filter((path) => !slow.has(path)), ...all.filter((path) => slow.has(path))];
+  };
+
+  return {
+    async look(paths, ms = LOOK_MS) {
+      const deadline = Date.now() + ms;
+      const found = new Map<string, FolderSeen>();
+      for (const path of silentLast(paths)) {
+        const one = await read(path, () => see(path, deadline), deadline);
+        if (one === NO_ANSWER) break;
+        found.set(path, one);
+      }
+      return found;
+    },
+
+    async lookOpened(path, ms = LOOK_MS) {
+      const deadline = Date.now() + ms;
+      const looking = see(path, deadline);
+      if (!(await settlesBy(looking, deadline))) return null;
+      const found = await looking;
+      return found === NO_ANSWER ? null : found;
+    },
+
+    last: (path) => seen.get(path) ?? null,
+
+    place(path) {
+      const known = seen.get(path);
+      if (known) return known;
+      const real = resolve(path);
+      return { real, key: keyOfReal(real) };
+    },
+
+    silent: (path) => slow.has(path),
+    read,
+    silentLast,
+  };
+}
+
+/** One for the whole runner, so what one part of it last saw of a folder is known to the others. */
+export const folderLooks = createFolderLooks();

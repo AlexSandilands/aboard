@@ -114,6 +114,7 @@ import { createActivityReports } from "../fleet/cortex/activityReports.ts";
 import { createLinkRepair } from "../fleet/cortex/linkRepair.ts";
 import { fixOperations } from "../fleet/runner/fixOperations.ts";
 import { machineOperations } from "../fleet/runner/operations.ts";
+import { folderLooks } from "../fleet/runner/folderLooks.ts";
 import type { FolderRules } from "../fleet/runner/projectFolders.ts";
 import { whyNotStarting } from "../sail/automations/whyNotStarting.ts";
 import { cloudPlacement, runnerPlacement } from "../sail/placement.ts";
@@ -947,9 +948,11 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     runGit: overrides.sailGit ?? defaultRunGit,
     machineName: () => deps.services().settings.get().machineName,
   };
+  const looks = overrides.runnerHost?.folderLooks ?? folderLooks;
   const seenAgents = createSeenAgents();
   const runnerLogins = createLoginDetector(overrides.runnerHost?.logins, {
     machine: deps.runner?.machine?.logins,
+    looks,
     machineName: () => deps.services().settings.get().machineName,
     pushTargets: () =>
       deps
@@ -997,6 +1000,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
     worktreesDir: deps.config.worktreesDir,
     instanceId: deps.config.instanceId,
     stopper,
+    ...(overrides.runnerHost?.folderGate ? { folderGate: overrides.runnerHost.folderGate } : {}),
     // Bound late: interactive work is made with the rest of the runner's host, below.
     starting: (taskId) => runnerHost.interactive.startingFor(taskId),
     threadWorktree: async (link) =>
@@ -1006,6 +1010,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
   const runnerHost: RunnerHost = {
     seenAgents,
     folders,
+    folderLooks: looks,
     jobs,
     release,
     stopper,
@@ -1111,6 +1116,7 @@ export function createIntegrations(deps: IntegrationDeps, overrides: Integration
       t3Status: () => runnerHost.interactive.t3Status(),
       runGit: overrides.sailGit ?? defaultRunGit,
       home: folders.home,
+      looks,
     }),
     interactive: createRunnerInteractive({
       services: deps.services,

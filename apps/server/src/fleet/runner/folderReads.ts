@@ -48,7 +48,7 @@ export type ReadDir = (dir: string) => Promise<Dirent[]>;
 export const readFolder: ReadDir = (dir) => readdir(dir, { withFileTypes: true });
 
 /** Whether `work` settles before `deadline` (a time as `Date.now()` gives it). It goes on either way. */
-async function settlesBy(work: Promise<unknown>, deadline: number): Promise<boolean> {
+export async function settlesBy(work: Promise<unknown>, deadline: number): Promise<boolean> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<false>((done) => {
     timer = setTimeout(() => done(false), Math.max(0, deadline - Date.now()));

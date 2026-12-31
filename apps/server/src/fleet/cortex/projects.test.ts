@@ -113,7 +113,7 @@ describe("a project's folder on a machine", () => {
     await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
     // The machine keeps no copy (ADR 0042): the task comes with its work, and is the project's there.
     const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
-    const there = runner.services.projects.get(runner.services.workingCopies.carried(carried).projectId);
+    const there = runner.services.projects.get((await runner.services.workingCopies.carried(carried)).projectId);
     expect(there.workspaceRoot).toBe(join(home, "Projects", "app"));
   });
 
@@ -249,7 +249,7 @@ describe("a project's folder on a machine", () => {
     const folder = join(home, "Projects", "app");
     const there = board.services.projects.create({ title: "There", onMachine: { machineId: machine.id, folder } });
     const task = asOwner(() => board.services.tasks.create({ projectId: there.id, title: "Work there" }));
-    runner.services.workingCopies.carried(await board.integrations.remoteWork.carried(task.id, machine.id));
+    await runner.services.workingCopies.carried(await board.integrations.remoteWork.carried(task.id, machine.id));
     await expect(projects.set(machine.id, project.id, "~/Projects/app")).rejects.toThrow(
       "That folder is already the checkout of another project on engine",
     );

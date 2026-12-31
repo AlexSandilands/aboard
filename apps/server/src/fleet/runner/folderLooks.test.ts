@@ -1,0 +1,117 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { realpath, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BRAND } from "@repo/contracts";
+import { afterAll, describe, expect, it } from "vitest";
+import { canonicalPath, folderKey } from "../../sail/worktrees.ts";
+import { silentFolders } from "../../test/silentFolders.ts";
+import { createFolderLooks, realPathOf } from "./folderLooks.ts";
+import { createTurns, NO_ANSWER } from "./folderReads.ts";
+
+const home = realpathSync.native(mkdtempSync(join(tmpdir(), `${BRAND.id}-looks-`)));
+const at = (...parts: string[]) => join(home, ...parts);
+mkdirSync(at("notes", "child"), { recursive: true });
+mkdirSync(at("nas"));
+mkdirSync(at("app"));
+writeFileSync(at("file.txt"), "");
+symlinkSync(at("notes", "child"), at("alias"), "junction");
+symlinkSync(at("nowhere"), at("dangling"), "junction");
+afterAll(() => rmSync(home, { recursive: true, force: true }));
+
+describe("where a folder really is", () => {
+  it("is what the synchronous look says, however the folder is spelled", async () => {
+    const spelled = [
+      at("notes"),
+      `${at("notes")}/`,
+      at("alias"),
+      `${at("alias")}/..`,
+      at("alias", "new", "deeper"),
+      at("nowhere", "deeper"),
+      at("dangling", "deeper"),
+      at("file.txt"),
+      "package.json",
+      ".",
+      ...(process.platform === "win32" ? [at("NOTES"), at("notes").replaceAll("\\", "/")] : []),
+    ];
+    const looks = createFolderLooks({ turn: createTurns() });
+    const seen = await looks.look(spelled);
+    for (const path of spelled) {
+      expect(await realPathOf(path)).toBe(canonicalPath(path));
+      expect(seen.get(path)?.key).toBe(folderKey(path));
+    }
+  });
+});
+
+describe("looking folders up", () => {
+  it("says what is there, a file and what isn't", async () => {
+    const seen = await createFolderLooks({ turn: createTurns() }).look([at("notes"), at("file.txt"), at("gone")]);
+    expect([...seen.values()].map((one) => one.state)).toEqual(["folder", "file", "missing"]);
+  });
+
+  it("gives up on one that never answers in time, and keeps what was last seen", async () => {
+    const drive = silentFolders();
+    const looks = createFolderLooks({ files: drive.files, turn: createTurns() });
+    await looks.look([at("nas"), at("app")]);
+    drive.silence(at("nas"));
+
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 5);
+    const seen = await looks.look([at("app"), at("nas"), at("notes")], 60);
+    clearInterval(timer);
+    expect([...seen.keys()]).toEqual([at("app")]);
+    expect(ticks).toBeGreaterThan(2);
+    expect(looks.last(at("nas"))?.state).toBe("folder");
+    expect(looks.last(at("notes"))).toBeNull();
+    expect(looks.place(`${at("notes")}/`).key).toBe(folderKey(at("notes")));
+    expect([looks.silent(at("nas")), looks.silent(at("notes"))]).toEqual([true, false]);
+  });
+
+  it("waits for a silent one once, and looks at it last when it has come back", async () => {
+    const drive = silentFolders(at("nas"));
+    const looks = createFolderLooks({ files: drive.files, turn: createTurns() });
+    await looks.look([at("nas"), at("app")], 40);
+    // Still out: the others would only wait for it again, so nothing is asked.
+    const asked = drive.asked.length;
+    const before = Date.now();
+    expect((await looks.look([at("nas"), at("app")], 5_000)).size).toBe(0);
+    expect(Date.now() - before).toBeLessThan(2_000);
+    expect(drive.asked).toHaveLength(asked);
+
+    await drive.release();
+    expect(looks.silentLast([at("nas"), at("app"), at("app")])).toEqual([at("app"), at("nas")]);
+    expect([...(await looks.look([at("nas"), at("app")])).keys()]).toEqual([at("app"), at("nas")]);
+    expect(looks.silent(at("nas"))).toBe(false);
+  });
+
+  it("asks no more of a drive once its time is over, so it doesn't keep the turn", async () => {
+    const calls: string[] = [];
+    const files = {
+      realpath: (path: string) => (calls.push("realpath"), realpath(path)),
+      stat: async (path: string) => {
+        calls.push("stat");
+        await new Promise((done) => setTimeout(done, 60));
+        return stat(path);
+      },
+    };
+    const looks = createFolderLooks({ files, turn: createTurns() });
+    expect((await looks.look([at("nas")], 20)).size).toBe(0);
+    await new Promise((done) => setTimeout(done, 100));
+    expect(calls).toEqual(["stat"]);
+  });
+
+  it("looks at a folder that has just opened whatever another is waiting for", async () => {
+    const drive = silentFolders(at("nas"));
+    const looks = createFolderLooks({ files: drive.files, turn: createTurns() });
+    await looks.look([at("nas")], 20);
+    expect((await looks.lookOpened(at("app")))?.state).toBe("folder");
+    expect(await looks.lookOpened(at("nas"), 20)).toBeNull();
+  });
+
+  it("gives other reads in a folder the same turn", async () => {
+    const looks = createFolderLooks({ turn: createTurns() });
+    expect(await looks.read(at("nas"), () => new Promise<never>(() => {}), Date.now() + 20)).toBe(NO_ANSWER);
+    expect(looks.silent(at("nas"))).toBe(true);
+    expect(await looks.read(at("app"), async () => 1, Date.now() + 5_000)).toBe(NO_ANSWER);
+  });
+});

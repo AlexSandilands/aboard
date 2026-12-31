@@ -1511,7 +1511,7 @@ describe("a wiped machine of a board in the cloud", { timeout: 60_000 }, () => {
     };
     /** The project's folder on the machine, and the board knowing of it. */
     const setUp = async (board: RunningServer, machine: { runner: RunningServer; id: string }) => {
-      machine.runner.ctx.services.workingCopies.setCheckout(copied, folder);
+      await machine.runner.ctx.services.workingCopies.setCheckout(copied, folder);
       await board.ctx.integrations.fleet.check(machine.id);
       await until(() => expect(board.ctx.integrations.machineProjects.state(machine.id, project.id)).toBe("ready"));
     };

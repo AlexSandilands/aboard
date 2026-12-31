@@ -89,10 +89,10 @@ export function canonicalPath(path: string): string {
  * folders to one and one to another. Elsewhere the real path is used as it is: a backslash or a space is part of a name
  * there, so `a\b` is another folder than `a/b`.
  */
-export const folderKey = (path: string): string => {
-  const real = canonicalPath(path);
-  return process.platform === "win32" ? normalizeWorkspaceKey(real) : real;
-};
+export const folderKey = (path: string): string => keyOfReal(canonicalPath(path));
+
+/** `folderKey` of a path already resolved to where it really is. */
+export const keyOfReal = (real: string): string => (process.platform === "win32" ? normalizeWorkspaceKey(real) : real);
 
 const safeName = (name: string) => name.replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "") || "repo";
 

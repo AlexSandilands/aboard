@@ -142,7 +142,7 @@ async function setup(opts: { start?: Runner["start"]; dbPath?: string } = {}) {
     const root = mkdtempSync(join(tmpdir(), "dispatch-fence-"));
     stops.push(() => rmSync(root, { recursive: true, force: true }));
     other.app.services.workingCopies.adoptProject({ id: project.id, ...COPIED }, root);
-    other.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
+    await other.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
     await board.integrations.fleet.check(other.machine.id);
   };
   /** Holds the machine's next answer to `path` (its descriptor: the check that it is still the machine) until `open`. */
@@ -1003,7 +1003,7 @@ describe("a machine's project-run job", () => {
     const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
     // Cortex numbers what it does to a task (task_fences): the loss was its second, so what it sent before is refused.
     await host.release.giveUp(task.id, carried, 2);
-    const jobFor = (id: string, fence: number) => {
+    const jobFor = async (id: string, fence: number) => {
       const run = board.services.sail.start(
         board.services.sail.record({
           automation: "start_planned",
@@ -1013,7 +1013,7 @@ describe("a machine's project-run job", () => {
       );
       // As Cortex records a run it sends a machine (sendRun), which the machine's check before the launch asks about.
       board.services.sail.ranOn(run.id, machine.id);
-      host.work.start({
+      await host.work.start({
         id: run.id,
         kind: "project-run",
         taskId: task.id,
@@ -1035,7 +1035,7 @@ describe("a machine's project-run job", () => {
       await vi.waitFor(async () => expect((await host.work.read(id, 0, 0)).state).not.toBe("running"), SERVER_WAIT);
       return host.work.read(id, 0, 0);
     };
-    const staleId = jobFor("stale", 1);
+    const staleId = await jobFor("stale", 1);
     const stale = await ended(staleId);
     expect(stale).toMatchObject({ state: "failed", error: { name: "RunAbandonedError" } });
     expect(starts).toBe(0);
@@ -1044,7 +1044,7 @@ describe("a machine's project-run job", () => {
     board.services.sail.finish(staleId, { status: "failed", summary: "Refused" });
     // Cortex's own count is where the new hold put it, which its start grant goes by (ADR 0048).
     board.services.holds.catchUp(task.id, 3);
-    const freshId = jobFor("fresh", 3);
+    const freshId = await jobFor("fresh", 3);
     expect(await ended(freshId)).toMatchObject({ state: "done" });
     expect(starts).toBe(1);
     // Cortex ends it and its session as it reads the job, so neither is taken for an agent still at work.
@@ -1055,7 +1055,7 @@ describe("a machine's project-run job", () => {
     }
     // A stop that reaches the machine before the run it overtook is refused it too: by the stop, nothing else.
     await host.stopper.stop(task.id, "requested", [], 5);
-    expect(await ended(jobFor("overtaken", 4))).toMatchObject({
+    expect(await ended(await jobFor("overtaken", 4))).toMatchObject({
       state: "failed",
       error: { name: "RunAbandonedError", message: expect.stringMatching(/stopped after this was sent/) },
     });
@@ -1162,7 +1162,7 @@ describe("a machine's project-run job", () => {
     stops.push(() => machineApp.db.close());
     machineApp.services.settings.update({ providers: [{ id: "claude-code", enabled: true, cliPath: null }] });
     const host = machineApp.integrations.runnerHost;
-    host.work.start({
+    await host.work.start({
       id: run.id,
       kind: "project-run",
       taskId: task.id,
@@ -1223,7 +1223,7 @@ describe("a machine's project-run job under its start lease", () => {
     // The machine no longer works for the board when the job's handler starts: no grant can be had.
     pair.forget();
     const host = runner.integrations.runnerHost;
-    host.work.start({
+    await host.work.start({
       id: run.id,
       kind: "project-run",
       taskId: task.id,

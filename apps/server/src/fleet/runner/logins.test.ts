@@ -5,6 +5,9 @@ import { join } from "node:path";
 import { BRAND } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { childEnvironment } from "../../integrations/childEnv.ts";
+import { silentFolders } from "../../test/silentFolders.ts";
+import { createFolderLooks, type FolderLooks } from "./folderLooks.ts";
+import { createTurns } from "./folderReads.ts";
 import {
   LOGIN_OK_CACHE_MS,
   PUSH_FAILED_CACHE_MS,
@@ -201,6 +204,7 @@ describe("pushing from each project's checkout", () => {
     gh?: boolean | "missing";
     dir?: string;
     unborn?: boolean;
+    looks?: FolderLooks;
   }) {
     let clock = 0;
     const runs: Array<{ args: string[]; env: Record<string, string> | undefined }> = [];
@@ -223,6 +227,7 @@ describe("pushing from each project's checkout", () => {
         now: () => clock,
         machineName: () => "engine",
         pushTargets: () => [{ projectId: "p1", title: "aboard", dir }],
+        looks: opts.looks,
       },
     );
     /** Asks, then lets the background check finish, and asks again. */
@@ -249,6 +254,23 @@ describe("pushing from each project's checkout", () => {
     expect(push.detail).toBe(
       "HTTPS push to github.com has no credentials. Run `gh auth setup-git` on engine (gh is logged in), or use an SSH remote.",
     );
+  });
+
+  it("says a folder didn't answer, never that it isn't set up, and starts no git in it", async () => {
+    const dir = checkout();
+    const drive = silentFolders(dir);
+    const looks = createFolderLooks({ files: drive.files, turn: createTurns() });
+    const r = runner({ url: "https://github.com/acme/aboard.git", push: ok, dir, looks });
+    r.detector.pushes();
+    await vi.waitFor(
+      () =>
+        expect(r.detector.pushes()?.[0]).toMatchObject({
+          state: "unknown",
+          detail: "Its folder didn't answer; check the drive it is on.",
+        }),
+      { timeout: 10_000 },
+    );
+    expect(r.runs.filter((run) => run.args.includes("push"))).toEqual([]);
   });
 
   it("asks for gh's login first when gh isn't logged in, and names no gh fix for another host", async () => {

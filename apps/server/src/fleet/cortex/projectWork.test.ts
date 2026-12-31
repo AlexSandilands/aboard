@@ -170,7 +170,7 @@ async function setup() {
     const root = mkdtempSync(join(tmpdir(), "project-work-"));
     stops.push(() => rmSync(root, { recursive: true, force: true }));
     other.app.services.workingCopies.adoptProject({ id: project.id, ...COPIED }, root);
-    other.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
+    await other.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
     await board.integrations.fleet.check(other.machine.id);
   };
   return {
@@ -864,7 +864,7 @@ describe("one agent and one stop per task on a machine", () => {
       const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan: PLAN, sail: true }));
       await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
       const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
-      const here = runner.services.workingCopies.folderProject(carried.project);
+      const here = await runner.services.workingCopies.folderProject(carried.project);
       const worktree = join(trees, "work");
       git(root, "worktree", "add", "-q", "-b", "work", worktree);
       writeFileSync(join(worktree, "dirty.txt"), "work");
@@ -929,7 +929,7 @@ describe("one agent and one stop per task on a machine", () => {
       "claude",
     );
     const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
-    runner.services.workingCopies.folderProject(carried.project);
+    await runner.services.workingCopies.folderProject(carried.project);
     const gave = await runner.integrations.runnerHost.release.giveUp(task.id, carried);
     expect([...gave.pushed, ...gave.kept]).toEqual([]);
   });
@@ -958,7 +958,7 @@ describe("one agent and one stop per task on a machine", () => {
     const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan: PLAN, sail: true }));
     await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
     const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
-    const here = runner.services.workingCopies.folderProject(carried.project);
+    const here = await runner.services.workingCopies.folderProject(carried.project);
     const worktree = join(trees, "newer");
     git(root, "worktree", "add", "-q", "-b", "newer", worktree);
     writeFileSync(join(worktree, "new.txt"), "new work");
@@ -1014,7 +1014,7 @@ describe("one agent and one stop per task on a machine", () => {
     const task = asOwner(() => s.tasks.create({ projectId: project.id, title: "Edit", plan: PLAN, sail: true }));
     await asOwner(() => board.integrations.fleetSync.handOver(task.id, machine.id, "user"));
     const carried = await board.integrations.remoteWork.carried(task.id, machine.id);
-    const here = runner.services.workingCopies.folderProject(carried.project);
+    const here = await runner.services.workingCopies.folderProject(carried.project);
     const sent = (fence: number, worktree: string) => {
       git(root, "worktree", "add", "-q", "-b", worktree.endsWith("first") ? "first" : "second", worktree);
       writeFileSync(join(worktree, "new.txt"), "new work");
@@ -1171,11 +1171,11 @@ describe("a folder project's folder on its machine", () => {
     writeFileSync(file, "hello");
     const mapped = (id: string, folder: string) =>
       runner.services.workingCopies.folderProject({ id, title: "Notes", remote: null, remoteUrl: null, folder });
-    expect(() => mapped("p-file", file)).toThrow(/is a file, not a folder/);
-    expect(() => mapped("p-relative", ".")).toThrow(/isn't a full path/);
-    expect(() => mapped("p-own", trees)).toThrow(/runner's own/);
-    expect(() => mapped("p-holds-own", dir)).toThrow(/holds the runner's own/);
-    expect(mapped("p-ok", project).workspaceRoot).toBe(project);
+    await expect(mapped("p-file", file)).rejects.toThrow(/is a file, not a folder/);
+    await expect(mapped("p-relative", ".")).rejects.toThrow(/isn't a full path/);
+    await expect(mapped("p-own", trees)).rejects.toThrow(/runner's own/);
+    await expect(mapped("p-holds-own", dir)).rejects.toThrow(/holds the runner's own/);
+    expect((await mapped("p-ok", project)).workspaceRoot).toBe(project);
   });
 
   it("is one folder however it is spelt: a link to it, or a trailing slash", async () => {
@@ -1191,17 +1191,17 @@ describe("a folder project's folder on its machine", () => {
     symlinkSync(real, link, "junction");
     const mapped = (id: string, folder: string) =>
       runner.services.workingCopies.folderProject({ id, title: "Notes", remote: null, remoteUrl: null, folder });
-    const first = mapped("p-1", real);
+    const first = await mapped("p-1", real);
     // Another of the board's projects can't take it by a link to it.
-    expect(() => mapped("p-2", link)).toThrow(/already another project's folder/);
+    await expect(mapped("p-2", link)).rejects.toThrow(/already another project's folder/);
     // The same project named by the link, or with a trailing slash, is the same project.
-    expect(mapped("p-1", link).id).toBe(first.id);
-    expect(mapped("p-1", `${real}/`).id).toBe(first.id);
+    expect((await mapped("p-1", link)).id).toBe(first.id);
+    expect((await mapped("p-1", `${real}/`)).id).toBe(first.id);
     // An agent's project at a folder becomes the board's when Cortex names it with a trailing slash.
     const drafts = join(dir, "drafts");
     mkdirSync(drafts);
     const agents = runner.services.projects.create({ title: "Drafts", workspaceRoot: drafts });
-    expect(mapped("p-3", `${drafts}/`).id).toBe(agents.id);
+    expect((await mapped("p-3", `${drafts}/`)).id).toBe(agents.id);
   });
 
   // Windows takes `..` off a path before the file system sees it, so only elsewhere does a link come first.
@@ -1220,10 +1220,10 @@ describe("a folder project's folder on its machine", () => {
       symlinkSync(join(notes, "child"), alias);
       const mapped = (id: string, folder: string) =>
         runner.services.workingCopies.folderProject({ id, title: "Notes", remote: null, remoteUrl: null, folder });
-      const first = mapped("p-1", notes);
+      const first = await mapped("p-1", notes);
       // `alias/..` is `notes`, not `dir`: another project can't take it that way, and the same one is found by it.
-      expect(() => mapped("p-2", `${alias}/..`)).toThrow(/already another project's folder/);
-      expect(mapped("p-1", `${alias}/..`).id).toBe(first.id);
+      await expect(mapped("p-2", `${alias}/..`)).rejects.toThrow(/already another project's folder/);
+      expect((await mapped("p-1", `${alias}/..`)).id).toBe(first.id);
       // A link inside the runner's own folder that leads out with `..` is judged where it leads, and finds no project
       // of the runner's rooted at its own folder.
       mkdirSync(join(trees, "own"), { recursive: true });
@@ -1232,17 +1232,17 @@ describe("a folder project's folder on its machine", () => {
       const ok = join(dir, "ok");
       mkdirSync(join(ok, "child"), { recursive: true });
       symlinkSync(join(ok, "child"), join(trees, "out"));
-      const out = mapped("p-3", `${join(trees, "out")}/..`);
+      const out = await mapped("p-3", `${join(trees, "out")}/..`);
       expect(out.id).not.toBe(own.id);
       // A folder whose name holds a backslash is its own folder, never the runner's project in its own folder spelt with
       // a slash. The runner's projects table keys both alike, so it is refused rather than mapped to that one.
       const lookalike = join(dir, "trees\\own");
       mkdirSync(lookalike);
-      expect(() => mapped("p-4", lookalike)).toThrow(/already uses this workspace: Own inside/);
+      await expect(mapped("p-4", lookalike)).rejects.toThrow(/already uses this workspace: Own inside/);
       expect(runner.services.workingCopies.boardProjectId(ownInside.id)).toBeNull();
       // Archived, that project would be brought back by the same key: it is refused, and stays archived and unmapped.
       runner.services.projects.update(ownInside.id, { archived: true });
-      expect(() => mapped("p-5", lookalike)).toThrow(/can't be told apart from/);
+      await expect(mapped("p-5", lookalike)).rejects.toThrow(/can't be told apart from/);
       expect(runner.services.projects.get(ownInside.id).archivedAt).not.toBeNull();
       expect(runner.services.workingCopies.boardProjectId(ownInside.id)).toBeNull();
     },
@@ -1265,7 +1265,7 @@ describe("a folder project's folder on its machine", () => {
       runner.services.projects.update(own.id, { archived: true });
       const lookalike = join(dir, "trees\\own");
       mkdirSync(lookalike);
-      expect(() => runner.services.workingCopies.setCheckout({ id: "p-1", ...COPIED }, lookalike)).toThrow(
+      await expect(runner.services.workingCopies.setCheckout({ id: "p-1", ...COPIED }, lookalike)).rejects.toThrow(
         /can't be told apart from/,
       );
       expect(runner.services.projects.get(own.id).archivedAt).not.toBeNull();
@@ -1276,14 +1276,14 @@ describe("a folder project's folder on its machine", () => {
       const { dir, runner } = await pair();
       const folder = join(dir, "app");
       mkdirSync(folder);
-      const theirs = runner.services.workingCopies.setCheckout({ id: "p-1", ...COPIED }, folder);
+      const theirs = await runner.services.workingCopies.setCheckout({ id: "p-1", ...COPIED }, folder);
       runner.services.projects.update(theirs.id, { archived: true });
-      expect(() =>
+      await expect(
         runner.services.workingCopies.setCheckout(
           { id: "p-2", title: "Other", remote: "github.com/acme/other", remoteUrl: "https://github.com/acme/other" },
           folder,
         ),
-      ).toThrow(`${folder} is already another project's folder on `);
+      ).rejects.toThrow(`${folder} is already another project's folder on `);
       expect(runner.services.projects.get(theirs.id).archivedAt).not.toBeNull();
       expect(runner.services.workingCopies.boardProjectId(theirs.id)).toBe("p-1");
     });
@@ -1303,13 +1303,13 @@ describe("a folder project's folder on its machine", () => {
     symlinkSync(other, link, "junction");
     const mapped = (id: string, folder: string) =>
       runner.services.workingCopies.folderProject({ id, title: "Notes", remote: null, remoteUrl: null, folder });
-    mapped("p-1", ok);
-    const second = mapped("p-2", link);
-    expect(mapped("p-2", link).id).toBe(second.id);
+    await mapped("p-1", ok);
+    const second = await mapped("p-2", link);
+    expect((await mapped("p-2", link)).id).toBe(second.id);
     // The link now leads to p-1's folder: p-2, named by the same link, can't follow it there.
     unlinkSync(link);
     symlinkSync(ok, link, "junction");
-    expect(() => mapped("p-2", link)).toThrow(/already another project's folder/);
+    await expect(mapped("p-2", link)).rejects.toThrow(/already another project's folder/);
   });
 
   it("is still sent to the launch dialogs once it has gained a git remote the owner hasn't keyed it by", async () => {

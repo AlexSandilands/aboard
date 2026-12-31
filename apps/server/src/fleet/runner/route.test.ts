@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { callNames } from "../../http/toolCall.ts";
 import type { Services } from "../../services/types.ts";
+import { silentFolders } from "../../test/silentFolders.ts";
+import { createFolderLooks } from "./folderLooks.ts";
+import { createTurns } from "./folderReads.ts";
 import { routeAmongStores, type RoutedStore } from "./route.ts";
 
 // Which store of a machine an agent's call at its one address is for (ADR 0038).
@@ -131,5 +134,15 @@ describe("an agent's call at a machine's one address", () => {
       findTask: (ref) => Promise.resolve(ref === "c-1" ? { id: "c-1", title: "Ours", label: "#12" } : null),
     };
     expect(await routeAmongStores(names({ tasks: ["c-1"] }), [byId, silent])).toEqual({ to: "store", boardId: null });
+  });
+
+  it("still finds the store of a folder while a project's drive doesn't answer", async () => {
+    const looks = createFolderLooks({ files: silentFolders("/mnt/nas").files, turn: createTurns() });
+    const nas = store(null, [], [{ id: "p-1", workspaceRoot: "/mnt/nas/app" }]);
+    const local = store("side1234", [], [{ id: "p-2", workspaceRoot: "/home/me/code/other" }]);
+    const to = (path: string) => routeAmongStores(names({ paths: [path] }), [nas, local], looks);
+    expect(await to("/home/me/code/other/src")).toEqual({ to: "store", boardId: "side1234" });
+    // Known by its path as written while it never answered.
+    expect(await to("/mnt/nas/app/src")).toEqual({ to: "store", boardId: null });
   });
 });

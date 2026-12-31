@@ -538,7 +538,7 @@ describe("a custom automation on a machine", () => {
     });
     const root = temp("any-check-");
     spare.app.services.workingCopies.adoptProject({ id: project.id, ...COPIED }, root);
-    spare.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
+    await spare.app.services.workingCopies.setCheckout({ id: project.id, ...COPIED }, root);
     await board.integrations.fleet.check(spare.machine.id);
     // The first machine's one slot is taken; the spare one has nothing to do.
     const busy = s.sail.record({

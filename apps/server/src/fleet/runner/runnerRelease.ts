@@ -30,8 +30,10 @@ import type { TaskStopper } from "../../integrations/agents/stopTask.ts";
 import type { ThreadLink } from "../../integrations/t3/t3.ts";
 import { taskBranches } from "../../integrations/git/taskBranches.ts";
 import { messageOf, type Logger } from "../../integrations/util.ts";
+import type { FolderGate } from "./folderReads.ts";
 import type { MachineJobs } from "./jobs.ts";
 import { pushLeftovers } from "./leftovers.ts";
+import { FolderSilentError, openProjectFolder } from "./projectFolders.ts";
 import { SESSION_BRANCH_PREFIX } from "./runnerInteractive.ts";
 
 // A runner letting go of a task its board took away or is done with (docs/features/fleet.md#handing-a-finished-task-back).
@@ -83,6 +85,8 @@ export function createRunnerRelease(deps: {
   starting?: (taskId: string) => boolean;
   /** The worktree of a thread in this machine's T3 Code; null for another's, one with none, or when it can't say. */
   threadWorktree: (link: ThreadLink) => Promise<string | null>;
+  /** Opens a project's folder before any git in it; the runner's own unless a test sets it. */
+  folderGate?: FolderGate;
   log?: Logger;
 }): RunnerRelease {
   const log = deps.log ?? console;
@@ -92,6 +96,8 @@ export function createRunnerRelease(deps: {
    */
   const givingUp = new Map<string, Promise<GaveUp>>();
   const latest = new Map<string, Promise<unknown>>();
+  /** What a give-up stopped before the task's folder didn't open, by task: said by the one that gets through. */
+  const unsaid = new Map<string, string[]>();
 
   /** The worktrees this machine made for the task: its runs' and its sessions', under the worktrees folder only. */
   const worktreesOf = (
@@ -155,13 +161,17 @@ export function createRunnerRelease(deps: {
 
   /**
    * The board's task in this machine's own project, or null when the project has no folder here (unchosen, or a replaced
-   * install): there is nothing of it here to push then, though what runs for it is still stopped.
+   * install): there is nothing of it here to push then, though what runs for it is still stopped. Throws when the folder
+   * doesn't open in time, which says nothing of what is in it; opened first, as git is started there next.
    */
-  const carriedHere = (s: Services, carried: CarriedTask): TaskSummary | null => {
+  const carriedHere = async (s: Services, carried: CarriedTask): Promise<TaskSummary | null> => {
     try {
-      return s.workingCopies.carried(carried);
+      const task = await s.workingCopies.carried(carried);
+      const root = s.projects.get(task.projectId).workspaceRoot;
+      if (root) await openProjectFolder(root, { gate: deps.folderGate });
+      return task;
     } catch (error) {
-      if (error instanceof AppError && error.code === "CONFLICT") return null;
+      if (error instanceof AppError && error.code === "CONFLICT" && !(error instanceof FolderSilentError)) return null;
       throw error;
     }
   };
@@ -172,23 +182,24 @@ export function createRunnerRelease(deps: {
     return { id: `gone:${taskId}`, ...stopped, pushed: [], kept: [], branches: [] };
   };
 
-  const giveUpNow = async (
-    task: TaskSummary,
-    noFolder: boolean,
-    links: readonly TaskLink[],
-    fence?: number,
-  ): Promise<GaveUp> => {
+  const giveUpNow = async (carried: CarriedTask, links: readonly TaskLink[], fence?: number): Promise<GaveUp> => {
     const s = deps.services();
     const machine = s.settings.get().machineName;
+    const { task: lost } = carried;
+    // Before its folder is looked up, which may not answer: what works on it is stopped all the same.
     // Only what was sent before the loss (`fence`): a run sent since, the task handed back meanwhile, goes on.
     const stopped = await deps.stopper.stop(
-      task.id,
-      `${taskLabel(task)} is on another machine now`,
-      [...task.links, ...links],
+      lost.id,
+      `${taskLabel(lost)} is on another machine now`,
+      [...lost.links, ...links],
       fence,
     );
-    const root = noFolder ? null : s.projects.get(task.projectId).workspaceRoot;
-    const nothing: GaveUp = { id: randomUUID(), ...stopped, pushed: [], kept: [], branches: [] };
+    const all = [...(unsaid.get(lost.id) ?? []), ...stopped.stopped];
+    const nothing: GaveUp = { id: randomUUID(), ...stopped, stopped: all, pushed: [], kept: [], branches: [] };
+    if (all.length > 0) unsaid.set(lost.id, all);
+    const task = await carriedHere(s, carried);
+    unsaid.delete(lost.id);
+    const root = task && s.projects.get(task.projectId).workspaceRoot;
     if (!root) return nothing;
     // The worktrees of runs sent since the loss aren't pushed under it: by their jobs while known, and by the count each
     // run was kept with once its job is forgotten. Asked again before each step that would take a worktree, as a run
@@ -267,15 +278,12 @@ export function createRunnerRelease(deps: {
       const key = `${taskId}:${fence ?? ""}`;
       const joined = givingUp.get(key);
       if (joined) return joined;
-      const here = carried ? carriedHere(deps.services(), carried) : null;
       // Another loss of the task still being given up: this one goes after it, with a stop of its own, as what was
       // started here since (handed back, then taken again) is this loss's to stop.
       const before = latest.get(taskId) ?? Promise.resolve();
       const going = before
         .catch(() => {})
-        .then(() =>
-          carried ? giveUpNow(here ?? carried.task, here === null, links, fence) : stopGone(taskId, links, fence),
-        );
+        .then(() => (carried ? giveUpNow(carried, links, fence) : stopGone(taskId, links, fence)));
       givingUp.set(key, going);
       latest.set(taskId, going);
       void going
@@ -289,7 +297,7 @@ export function createRunnerRelease(deps: {
 
     async codeState(request) {
       const s = deps.services();
-      const here = carriedHere(s, request.carried);
+      const here = await carriedHere(s, request.carried);
       const root = here ? s.projects.get(here.projectId).workspaceRoot : null;
       const task = here ?? request.carried.task;
       const defaultBranch = root ? await defaultBranchOf(deps.runGit, root).catch(() => null) : null;

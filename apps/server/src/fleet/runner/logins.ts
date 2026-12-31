@@ -1,5 +1,4 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
   BRAND,
@@ -13,6 +12,7 @@ import { childEnvironment } from "../../integrations/childEnv.ts";
 import { resolveExecutable } from "../../integrations/agents/claudeCli.ts";
 import { track } from "../../integrations/loopMonitor.ts";
 import { logInfo, type Logger } from "../../integrations/util.ts";
+import { folderLooks, type FolderLooks } from "./folderLooks.ts";
 
 // What a runner can log in to (docs/features/fleet.md#status-and-logins): the agent CLIs it runs and what
 // it pushes with. Each is a login the machine's user makes themselves; the board only reports what is missing.
@@ -227,21 +227,32 @@ export function pushFailure(
   return { detail: `Push to ${host} failed.${gitSaid}`, command: null };
 }
 
+const dotGitOf = (dir: string): string => join(dir, ".git");
+
 /**
  * Whether git can push from `target`'s checkout to the URL it pushes to: a dry-run push of HEAD to a branch nobody
  * has, which asks the host for write access without sending anything. `--no-verify` keeps the project's pre-push hook
- * out of it. `ls-remote` wouldn't do: reading a public repository needs no credentials.
+ * out of it. `ls-remote` wouldn't do: reading a public repository needs no credentials. "silent" when its folder didn't
+ * answer, which says nothing about pushing.
  */
 async function pushCheck(
   probes: LoginProbes,
   target: PushTarget,
-  context: { machine: string; gh: () => Promise<MachineLogin | undefined> },
-): Promise<MachinePush> {
+  context: { machine: string; gh: () => Promise<MachineLogin | undefined>; looks: FolderLooks },
+): Promise<MachinePush | "silent"> {
   const base = { projectId: target.projectId, title: target.title };
   const none = { transport: null, host: null, command: null } as const;
-  if (!target.dir || !existsSync(join(target.dir, ".git"))) {
-    return { ...base, ...none, state: "not-cloned", detail: "Checked once its folder is set up here." };
-  }
+  const notSetUp = {
+    ...base,
+    ...none,
+    state: "not-cloned",
+    detail: "Checked once its folder is set up here.",
+  } as const;
+  if (!target.dir) return notSetUp;
+  const dotGit = dotGitOf(target.dir);
+  const seen = (await context.looks.look([dotGit])).get(dotGit);
+  if (!seen) return "silent";
+  if (seen.state === "missing") return notSetUp;
   const git = probes.find("git");
   if (!git) return { ...base, ...none, state: "unknown", detail: "`git` isn't on the runner's PATH." };
   const plain = childEnvironment({}, probes.env);
@@ -299,6 +310,8 @@ export interface LoginDetectorOptions {
   now?: () => number;
   /** The projects the runner has; none by default. */
   pushTargets?: () => PushTarget[];
+  /** How the projects' folders are looked up; the runner's own way unless a test sets it. */
+  looks?: FolderLooks | undefined;
   /** How the fix text names the machine. */
   machineName?: () => string;
   /** Where a change in a login's or a push check's state is said. */
@@ -315,6 +328,7 @@ export function createLoginDetector(
 ): LoginDetector {
   const now = options.now ?? Date.now;
   const log = options.log ?? console;
+  const looks = options.looks ?? folderLooks;
   const env = overrides.env ?? process.env;
   const probes: LoginProbes = {
     env,
@@ -386,12 +400,24 @@ export function createLoginDetector(
     command: null,
   });
 
+  /** What is said while the project's folder can't be looked in: as before, unless it is the folder that is silent. */
+  const unanswered = (target: PushTarget, known: MachinePush | undefined): MachinePush => {
+    if (target.dir && looks.silent(dotGitOf(target.dir))) {
+      const detail = "Its folder didn't answer; check the drive it is on.";
+      return { ...stillChecking(target), detail };
+    }
+    return known ?? stillChecking(target);
+  };
+
   const refreshPush = (target: PushTarget, key: string) => {
     const job = (async () => {
       // gh's login decides a failure's fix text: the cached one, or checked now.
       const gh = async () => (await logins().catch((): MachineLogin[] => last ?? [])).find((l) => l.name === "gh");
-      const push = await pushCheck(probes, target, { machine: options.machineName?.() || "the machine", gh });
-      const before = pushResults.get(key)?.push.state;
+      const machine = options.machineName?.() || "the machine";
+      const checked = await pushCheck(probes, target, { machine, gh, looks });
+      const known = pushResults.get(key)?.push;
+      const push = checked === "silent" ? unanswered(target, known) : checked;
+      const before = known?.state;
       if (before !== push.state) {
         logInfo(log, "logins", `pushing ${target.title}: ${before ?? "unchecked"} → ${push.state}`);
       }

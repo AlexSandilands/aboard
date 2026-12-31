@@ -463,9 +463,11 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
       const folder = named && { path: named.path, origin: named.origin };
       // By the paths as they were named first: a worktree a store made is that board's, whoever else has its main checkout.
       // One no store has is its main checkout's project.
-      const asNamed = matchedStores(names, routedStores());
+      const asNamed = await matchedStores(names, routedStores(), overrides.runnerHost?.folderLooks);
       const matched =
-        asNamed.length === 0 && folder ? matchedStores({ ...names, paths: [folder.path] }, routedStores()) : asNamed;
+        asNamed.length === 0 && folder
+          ? await matchedStores({ ...names, paths: [folder.path] }, routedStores(), overrides.runnerHost?.folderLooks)
+          : asNamed;
       const params: ChooseBoardParams = {
         tool: call.name,
         ...(wanted ? { board: wanted } : {}),
@@ -570,7 +572,7 @@ export function createRunnerStores(deps: RunnerStoresDeps): RunnerStores {
     const names = callNames(call.args);
     const route: StoreRoute & { line?: string | undefined } = chooses
       ? await chosenByCortex(cortex, call, names)
-      : await routeAmongStores(names, routedStores());
+      : await routeAmongStores(names, routedStores(), overrides.runnerHost?.folderLooks);
     if (route.to !== "store") return refused(route.message);
     if (route.line) severalBoards.set(request, { line: route.line });
     if (route.boardId === null) return null;

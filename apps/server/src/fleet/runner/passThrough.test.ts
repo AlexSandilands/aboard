@@ -484,7 +484,7 @@ describe("an agent on a machine of a Cortex", { timeout: 30_000 }, () => {
     git(mapped, "init", "--quiet");
     expect((await agent.call("add_to_backlog", { workspacePath: mapped, title: "Mapped" })).isError).toBe(false);
     const ofFolder = services.projects.list().find((p) => p.title === "mapped")!;
-    runner.ctx.services.workingCopies.folderProject({
+    await runner.ctx.services.workingCopies.folderProject({
       id: ofFolder.id,
       title: ofFolder.title,
       remote: null,
