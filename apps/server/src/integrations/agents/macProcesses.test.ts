@@ -127,11 +127,24 @@ describe("the macOS probe", () => {
     await expect(createMacProbe(async () => said("", 1)).about([1])).rejects.toThrow("ps exited with 1");
   });
 
-  it("reads the folder a process runs in, or says it can't tell", async () => {
+  it("reads the folder a process runs in, or says it is gone", async () => {
     const cwd = (run: RunTool) => createMacProbe(run).cwd(19866);
     expect(await cwd(async () => said("p19866\nfcwd\nn/Users/me/my code\n"))).toBe("/Users/me/my code");
     expect(await cwd(async () => said("", 1))).toBeNull();
-    expect(await cwd(() => Promise.reject(new Error("lsof took longer than 5s")))).toBeNull();
+    await expect(cwd(async () => said("", 1, "lsof: something new\n"))).rejects.toThrow("something new");
+    await expect(cwd(() => Promise.reject(new Error("lsof took longer than 5s")))).rejects.toThrow("took longer");
+  });
+
+  it("reads a process's arguments, or says it is gone", async () => {
+    const args = (run: RunTool) => createMacProbe(run).args(6857);
+    expect(await args(async () => said("/Users/me/bin/codex app-server --listen unix://\n"))).toEqual([
+      "/Users/me/bin/codex",
+      "app-server",
+      "--listen",
+      "unix://",
+    ]);
+    expect(await args(async () => said("", 1))).toBeNull();
+    await expect(args(async () => said("", 1, "ps: something new\n"))).rejects.toThrow("something new");
   });
 
   it("gives sessions their status: open, working, idle, not running, and unknown when lsof fails", async () => {
@@ -222,6 +235,7 @@ describe.runIf(process.platform === "darwin")("the real tools", () => {
     }
     expect(await probe.lockHolders([open, free].map(lockFile))).toEqual(new Map());
     expect(await probe.cwd(process.pid)).toBe(realpathSync.native(process.cwd()));
+    expect((await probe.args(process.pid))?.length).toBeGreaterThan(0);
     const startedAt = (await probe.about([process.pid])).get(process.pid)?.startedAt;
     expect(Math.abs(startedAt! - (Date.now() - process.uptime() * 1000))).toBeLessThan(3_000);
   });

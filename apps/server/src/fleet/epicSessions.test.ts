@@ -49,6 +49,7 @@ async function setup() {
         lockHolders: async () => null,
         about: async () => new Map(),
         cwd: async () => null,
+        args: async () => null,
         end: () => {},
       },
     },

@@ -109,8 +109,13 @@ export interface ProcessProbe {
   lockHolders(files: readonly LockFile[]): Promise<LockHolders | null>;
   /** What the board has to know of each process. Rejects when it couldn't be read this time. */
   about(pids: readonly number[]): Promise<ReadonlyMap<number, ProcessAbout>>;
-  /** The folder the process runs in; null where the board can't tell (Windows). */
+  /**
+   * The folder the process runs in; null where the board can't tell (Windows), or it is gone. Rejects when it couldn't be
+   * read this time.
+   */
   cwd(pid: number): Promise<string | null>;
+  /** The process's program and arguments; null and rejects as `cwd` does. macOS splits them at every space. */
+  args(pid: number): Promise<readonly string[] | null>;
   /** Ends the process and what it started: asked first, or by force. */
   end(pid: number, force: boolean): void;
 }
@@ -129,6 +134,16 @@ export interface ProcessAbout {
   underT3: boolean;
   /** When it started; null where the board can't tell (Windows), or it is gone. */
   startedAt: number | null;
+}
+
+/**
+ * Whether these are the arguments of a `codex app-server`, which runs many threads: only options, each with at most one
+ * value, come before the subcommand, so a prompt that mentions it isn't one.
+ */
+export function isCodexAppServer(args: readonly string[]): boolean {
+  let at = args.findIndex((arg) => basename(arg).startsWith("codex")) + 1;
+  while (args[at]?.startsWith("-")) at += args[at + 1] === "app-server" || args[at + 1]?.startsWith("-") ? 1 : 2;
+  return at > 0 && args[at] === "app-server";
 }
 
 /** The name T3 Code's processes go by on Linux (`/proc/<pid>/comm` of its desktop app and its server). */
@@ -214,8 +229,25 @@ export function createSessionStatusReader(deps: {
   now?: () => number;
   /** What an open agy conversation is doing; injected by tests that have no agy files. */
   readAntigravity?: typeof readAntigravityState;
+  log?: Logger;
 }): SessionStatusReader {
   const now = deps.now ?? Date.now;
+  const log = deps.log ?? console;
+  /** What each read last failed with, so that a poll every 20 seconds says it once. */
+  const failures = new Map<string, string>();
+  /** Null when the read failed, which makes the sessions behind it unknown: the log is where the reason is. */
+  const orLogged = async <T>(what: string, read: Promise<T>): Promise<T | null> => {
+    try {
+      const result = await read;
+      failures.delete(what);
+      return result;
+    } catch (error) {
+      const message = messageOf(error);
+      if (failures.get(what) !== message) log.warn(`[sessions] couldn't read ${what}: ${message}`);
+      failures.set(what, message);
+      return null;
+    }
+  };
   // `${pid}:${procStart}` → whether that pid's process is the one that wrote the file, and when we checked.
   const verified = new Map<string, { same: boolean; at: number }>();
   const titles = createTitleReader(deps.dirs.claudeDir);
@@ -431,12 +463,16 @@ export function createSessionStatusReader(deps: {
           ? copilotPids(ref.sessionId).filter((pid) => deps.probe.isAlive(pid))
           : [...((await deps.probe.lockHolders([lockFileOf(ref)]))?.get(lockFileOf(ref).path) ?? [])];
       if (held.length === 0) return { pids: [], inApp: false };
-      // A Codex process may be an app's server, which has other sessions open too: only one that runs in the session's
-      // own folder is the session's.
+      // A Codex process may be a server, which has other sessions open too. An app's runs outside the session's folder,
+      // but Codex's own service keeps the folder of whichever CLI started it, which may be this one: its arguments tell.
       const about = await deps.probe.about(held);
       const own: number[] = [];
       for (const pid of held) {
         if (about.get(pid)?.underT3) continue;
+        if (ref.harness === "codex") {
+          const args = await deps.probe.args(pid);
+          if (!args || isCodexAppServer(args)) continue;
+        }
         const cwd = await deps.probe.cwd(pid);
         const isOwn =
           cwd === null ? ref.harness === "copilot-cli" : isInside(canonicalPath(cwd), canonicalPath(ref.cwd));
@@ -457,9 +493,9 @@ export function createSessionStatusReader(deps: {
       let about: ReadonlyMap<number, ProcessAbout> | null = null;
       if (agyRefs.length || codexRefs.length) {
         const files = [...agyRefs.map(lockFileOf), ...(codexRefs.length ? writerLocks() : [])];
-        locked = await deps.probe.lockHolders(files).catch(() => null);
+        locked = await orLogged("which sessions are open", deps.probe.lockHolders(files));
         const holders = new Set(codexRefs.flatMap((ref) => locked?.get(lockFileOf(ref).path) ?? []));
-        if (holders.size) about = await deps.probe.about([...holders]).catch(() => null);
+        if (holders.size) about = await orLogged("what runs the open Codex sessions", deps.probe.about([...holders]));
       }
       for (const ref of refs) {
         switch (ref.harness) {
@@ -672,7 +708,7 @@ function procLockHolders(files: readonly LockFile[]): LockHolders | null {
   return holders;
 }
 
-const linuxProbe: Pick<ProcessProbe, "lockHolders" | "about" | "cwd"> = {
+const linuxProbe: Pick<ProcessProbe, "lockHolders" | "about" | "cwd" | "args"> = {
   lockHolders: async (files) => procLockHolders(files),
   about: async (pids) =>
     new Map(
@@ -691,6 +727,13 @@ const linuxProbe: Pick<ProcessProbe, "lockHolders" | "about" | "cwd"> = {
       return null;
     }
   },
+  args: async (pid) => {
+    try {
+      return readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").slice(0, -1);
+    } catch {
+      return null;
+    }
+  },
 };
 
 /** Where nothing says who has a file open: Windows. */
@@ -698,6 +741,7 @@ const blindProbe: typeof linuxProbe = {
   lockHolders: async () => null,
   about: async () => new Map(),
   cwd: async () => null,
+  args: async () => null,
 };
 
 export const systemProcessProbe: ProcessProbe = {

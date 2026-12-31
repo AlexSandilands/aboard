@@ -4,7 +4,7 @@ import { basename } from "node:path";
 import type { LockHolders, ProcessAbout, ProcessProbe } from "./agentSessions.ts";
 
 // What macOS says of the processes behind CLI sessions, which has no /proc: `lsof` for who has a file open and the
-// folder a process runs in, `ps` for its parent, start time and name. A call that fails or takes too long rejects, so
+// folder a process runs in, `ps` for its parent, start time, name and arguments. A call that fails or takes too long rejects, so
 // that it is never read as "nobody has it open".
 
 export interface ToolResult {
@@ -108,7 +108,10 @@ const answered = ({ code, stderr }: ToolResult): boolean =>
       .split("\n")
       .every((line) => !line.trim() || /^lsof: status error on .*: No such file or directory$/.test(line)));
 
-export function createMacProbe(run: RunTool): Pick<ProcessProbe, "lockHolders" | "about" | "cwd"> {
+const failed = (tool: string, { code, stderr }: ToolResult): Error =>
+  new Error(`${tool} exited with ${code}: ${stderr.trim().slice(0, 200)}`);
+
+export function createMacProbe(run: RunTool): Pick<ProcessProbe, "lockHolders" | "about" | "cwd" | "args"> {
   return {
     async lockHolders(files): Promise<LockHolders> {
       // lsof names a file by its real path, whichever way it was asked for.
@@ -123,7 +126,7 @@ export function createMacProbe(run: RunTool): Pick<ProcessProbe, "lockHolders" |
       const holders = new Map<string, number[]>();
       if (asked.size === 0) return holders;
       const result = await run(LSOF, ["-w", "-F", "pn", "--", ...asked.keys()], LSOF_ENV);
-      if (!answered(result)) throw new Error(`lsof exited with ${result.code}: ${result.stderr.trim().slice(0, 200)}`);
+      if (!answered(result)) throw failed("lsof", result);
       for (const [real, pids] of parseLsof(result.stdout)) {
         const path = asked.get(real);
         // One of the files is open under a name we can't place, so none of the others can be called closed.
@@ -138,7 +141,7 @@ export function createMacProbe(run: RunTool): Pick<ProcessProbe, "lockHolders" |
       if (pids.length === 0) return about;
       const result = await run(PS, ["-axo", "pid=,ppid=,lstart=,comm="], PS_ENV);
       const rows = parsePs(result.stdout);
-      if (result.code !== 0 || rows.size === 0) throw new Error(`ps exited with ${result.code}`);
+      if (result.code !== 0 || rows.size === 0) throw failed("ps", result);
       for (const pid of pids)
         about.set(pid, {
           underT3: underT3(pid, rows),
@@ -147,13 +150,18 @@ export function createMacProbe(run: RunTool): Pick<ProcessProbe, "lockHolders" |
       return about;
     },
 
+    // Both exit with 1 and say nothing of a process that is gone.
     async cwd(pid) {
-      try {
-        const result = await run(LSOF, ["-w", "-a", "-d", "cwd", "-F", "pn", "-p", String(pid)], LSOF_ENV);
-        return result.code === 0 ? ([...parseLsof(result.stdout).keys()][0] ?? null) : null;
-      } catch {
-        return null;
-      }
+      const result = await run(LSOF, ["-w", "-a", "-d", "cwd", "-F", "pn", "-p", String(pid)], LSOF_ENV);
+      if (!answered(result)) throw failed("lsof", result);
+      return [...parseLsof(result.stdout).keys()][0] ?? null;
+    },
+
+    async args(pid) {
+      const result = await run(PS, ["-ww", "-o", "command=", "-p", String(pid)], PS_ENV);
+      if (!answered(result)) throw failed("ps", result);
+      const line = result.stdout.trim();
+      return line ? line.split(/\s+/) : null;
     },
   };
 }

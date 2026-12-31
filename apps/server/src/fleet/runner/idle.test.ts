@@ -103,6 +103,7 @@ async function machine(boards: string[]) {
         startTimes: async () => null,
         about: async () => new Map(),
         cwd: async () => null,
+        args: async () => null,
         end: () => {},
         lockHolders: async () => {
           count("session read");

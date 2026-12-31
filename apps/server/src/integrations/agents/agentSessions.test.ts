@@ -8,6 +8,7 @@ import { createTestHarness } from "../../test/harness.ts";
 import {
   createAgentSessionsIntegration,
   createSessionStatusReader,
+  isCodexAppServer,
   lockHoldersOf,
   parentPidOf,
   parseProcLocks,
@@ -119,6 +120,7 @@ function fakeProbe(
     lockHolders: async () => heldBy(locked),
     about: async () => new Map(),
     cwd: async () => null,
+    args: async () => null,
     end: () => {},
   };
   return { probe, calls };
@@ -566,6 +568,41 @@ describe("Codex session status", () => {
     expect(await statuses({ about: failing })).toEqual(["unknown", "not_running"]);
   });
 
+  it("logs why the locks couldn't be read once, and again after a read that worked", async () => {
+    const home = tempHome();
+    let error: string | null = null;
+    const lockHolders = async () => {
+      if (error) throw new Error(error);
+      return new Map();
+    };
+    const warn = vi.fn<(line: string) => void>();
+    const probe = { ...fakeProbe([]).probe, lockHolders };
+    const reader = createSessionStatusReader({ dirs: home.dirs, probe, log: { warn } });
+    const poll = async (next: string | null) => {
+      error = next;
+      await reader.read([codex(A)]);
+      return warn.mock.calls.length;
+    };
+    expect(await poll("took too long")).toBe(1);
+    expect(await poll("took too long")).toBe(1);
+    expect(await poll("exited with 2")).toBe(2);
+    expect(await poll(null)).toBe(2);
+    expect(await poll("exited with 2")).toBe(3);
+    expect(warn).toHaveBeenLastCalledWith("[sessions] couldn't read which sessions are open: exited with 2");
+  });
+
+  it("tells an app server by its arguments, not by a prompt that mentions one", () => {
+    const server = (...args: string[]) => isCodexAppServer(args);
+    expect(server("/x/bin/codex", "app-server", "--listen", "unix://", "--managed-daemon")).toBe(true);
+    expect(server("codex", "-c", 'a="b c"', "--enable", "x", "app-server")).toBe(true);
+    expect(server("node", "/usr/bin/codex", "--search", "app-server")).toBe(true);
+    expect(server("codex")).toBe(false);
+    expect(server("codex", "resume", A)).toBe(false);
+    expect(server("codex", "--no-daemon", "Fix the app-server")).toBe(false);
+    expect(server("codex", "Fix", "the", "app-server")).toBe(false);
+    expect(server("app-server")).toBe(false);
+  });
+
   it("is running inside T3 Code when the lock's holder runs under T3 Code", async () => {
     const home = tempHome();
     const inT3 = home.codexThreadLock(A);
@@ -652,6 +689,7 @@ describe.runIf(process.platform === "linux")("the real Linux probe", () => {
       );
       expect(await systemProcessProbe.lockHolders([{ path: held, command: "codex" }])).toEqual(new Map());
       expect(await systemProcessProbe.cwd(child.pid!)).toBe(home.root);
+      expect(await systemProcessProbe.args(child.pid!)).toEqual(["sleep", "30"]);
       const about = (await systemProcessProbe.about([child.pid!])).get(child.pid!);
       expect(about?.underT3).toBe(false);
       expect(Math.abs(about!.startedAt! - Date.now())).toBeLessThan(60_000);
@@ -1091,6 +1129,7 @@ describe("the background poll", () => {
         probeOf([1000], {
           lockHolders: async () => heldBy([lock]),
           cwd: async () => cwd,
+          args: async () => ["codex", "resume", C],
         });
       // An app server that has the thread open runs elsewhere, and where nothing says it stays.
       for (const cwd of [home.root, null]) {
@@ -1105,15 +1144,33 @@ describe("the background poll", () => {
       expect(ended).toEqual([[1000, false]]);
     });
 
+    it("leaves Codex's own service, even one that runs in the session's folder", async () => {
+      const home = tempHome();
+      const lock = home.codexThreadLock(C);
+      // Started by a CLI in this folder, whose own thread it runs beside everyone else's.
+      for (const args of [["/x/bin/codex", "app-server", "--listen", "unix://", "--managed-daemon"], null]) {
+        const { probe, ended } = probeOf([1000], {
+          lockHolders: async () => heldBy([lock]),
+          cwd: async () => home.root,
+          args: async () => args,
+        });
+        const { integration, add } = pollWith(home, { probe });
+        expect(await endOf(integration, add(codex(C, home.root)))).toBe("in_app");
+        expect(ended).toEqual([]);
+      }
+    });
+
     it("never calls a session not running, or ends it, when who has it open couldn't be read", async () => {
       const home = tempHome();
       const lock = home.codexThreadLock(C);
       const failing = async () => {
         throw new Error("lsof took longer than 5s");
       };
-      for (const own of [{ lockHolders: failing }, { lockHolders: async () => heldBy([lock]), about: failing }]) {
+      for (const own of [{ lockHolders: failing }, { about: failing }, { args: failing }, { cwd: failing }]) {
         const { probe, ended } = probeOf([1000], {
+          lockHolders: async () => heldBy([lock]),
           cwd: async () => home.root,
+          args: async () => ["codex"],
           ...own,
         });
         const { integration, add } = pollWith(home, { probe });
@@ -1211,6 +1268,7 @@ describe("the background poll", () => {
         lockHolders: async () => null,
         about: async () => new Map(),
         cwd: async () => null,
+        args: async () => null,
         end: () => {},
       };
       const { integration, add, stored, warnings } = pollWith(home, { probe });
