@@ -75,8 +75,31 @@ it for you. There are two ways:
   - `/api/commands/files*` and `/api/commands/*/file`, for the board files that agents there import and export
 
   The proxy must send `X-Forwarded-For`, as Caddy and Tailscale do by themselves. Without it the board takes whoever comes
-  through the proxy for somebody at your computer. nginx needs the lines under [Another proxy](hosting.md#another-proxy):
-  they send it, and let the 4 MB parts of a board file through.
+  through the proxy for somebody at your computer. It must also pass WebSockets on, or a machine joins and never connects,
+  and let requests of 4 MB through. For nginx, the `map` goes beside the `server` block and the rest inside it, with your
+  board's own port:
+
+  ```nginx
+  map $http_upgrade $connection_upgrade {
+    default upgrade;
+    '' close;
+  }
+
+  location ~ ^(/b/[^/]+)?/(fleet/(connect|join)|api/commands/(files(/.*)?|[^/]+/file))$ {
+    proxy_pass http://127.0.0.1:4319;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    client_max_body_size 5m;
+  }
+  location / {
+    return 404;
+  }
+  ```
+
+  Leave `ABOARD_PROXY` unset: it is for a [server you host](hosting.md#another-proxy), where people sign in.
 
 Plain `http` is refused on an ordinary home network, since the machine's credential would travel in the open.
 

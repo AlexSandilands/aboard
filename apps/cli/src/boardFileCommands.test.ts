@@ -149,25 +149,22 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect(readFileSync(join(t.home, "it.boards"), "utf8")).toBe("mine");
   });
 
-  it("replaces nothing on a disk without links, whatever comes at the last moment", () => {
+  it("names nothing on a disk without links, where that could replace another", () => {
     const { home } = testCli();
     const [from, to] = [join(home, ".it.part"), join(home, "it.boards")];
-    const noLinks = (meanwhile = () => {}) => {
-      meanwhile();
+    const noLinks = () => {
       throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
     };
     writeFileSync(from, "whole");
-    expect(() => publish(from, to, () => noLinks(() => writeFileSync(to, "mine")))).toThrow(
-      expect.objectContaining({ code: "EEXIST" }),
+    expect(() => publish(from, to, noLinks)).toThrow(
+      /replacing another \(EPERM\)\. Save it on this computer's own disk/,
     );
-    expect([readFileSync(to, "utf8"), readFileSync(from, "utf8")]).toEqual(["mine", "whole"]);
+    expect(existsSync(to)).toBe(false);
 
-    const free = join(home, "free.boards");
-    publish(from, free, () => noLinks());
-    expect([readFileSync(free, "utf8"), existsSync(from)]).toEqual(["whole", false]);
-    // One that can't be renamed gives the name back.
-    expect(() => publish(from, join(home, "none.boards"), () => noLinks())).toThrow(/ENOENT/);
-    expect(existsSync(join(home, "none.boards"))).toBe(false);
+    writeFileSync(to, "mine");
+    expect(() => publish(from, to, noLinks)).toThrow(/replacing another/);
+    expect(() => publish(from, to)).toThrow(expect.objectContaining({ code: "EEXIST" }));
+    expect(readFileSync(to, "utf8")).toBe("mine");
   });
 
   it("has an agent's export wait, and gives the file to that agent alone", async () => {

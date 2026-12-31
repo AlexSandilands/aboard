@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createWriteStream, existsSync, linkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, linkSync, rmSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
@@ -77,23 +77,21 @@ export async function sendBoardFile(cli: Cli, client: Client, path: string): Pro
 
 const isThere = (): Error => Object.assign(new Error("there is a file of that name already"), { code: "EEXIST" });
 
-/** Gives the whole file at `from` its own name, unless that is taken, also at the last moment. `link`: for tests. */
+/**
+ * Gives the whole file at `from` its own name, unless that is taken, also at the last moment. Only a link does that in one
+ * go: a rename takes the place of one that came meanwhile. So a disk without links, such as a memory stick's, is refused.
+ * `link`: for tests.
+ */
 export function publish(from: string, path: string, link: typeof linkSync = linkSync): void {
   try {
-    // A rename would take the place of one that came meanwhile. A link never does.
     link(from, path);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw error;
-    // Some disks have no links, such as a memory stick's. There an empty file takes the name first, which fails when there
-    // is one, so what the rename replaces is that empty file.
-    writeFileSync(path, "", { flag: "wx", mode: 0o600 });
-    try {
-      renameSync(from, path);
-    } catch (failure) {
-      rmSync(path, { force: true });
-      throw failure;
-    }
-    return;
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "EEXIST") throw error;
+    throw new Error(
+      `this disk has no way to name a finished file without the risk of replacing another (${code ?? reasonOf(error)}). Save it on this computer's own disk and copy it from there`,
+      { cause: error },
+    );
   }
   rmSync(from, { force: true });
 }
