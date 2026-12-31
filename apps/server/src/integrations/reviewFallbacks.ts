@@ -116,7 +116,7 @@ const leftOutLine = (names: readonly string[]): string =>
 /**
  * Picks up review rounds no agent ran: first asks the task's T3 thread to run the loop, then (if enabled)
  * reviews with the board's own headless reviewer on the task's machine, else marks the round stalled so the card asks
- * for help. Rounds the user opened (a card dragged to Review, Run review) skip the first wait.
+ * for help. Rounds the user opened (a card dragged to Review, Run local review) skip the first wait.
  */
 export function createReviewFallbacks(deps: {
   services: () => Services;

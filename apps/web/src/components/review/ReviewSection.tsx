@@ -5,11 +5,20 @@ import { EditingControls } from "~/components/layout/OfflineBanner";
 import { Markdown } from "~/components/markdown/Markdown";
 import { pausedForRun } from "~/components/sail/health.logic";
 import { LinkedText } from "~/components/shared/LinkedText";
-import { IN_LINE, OneRow, PartHeading, ROW_TONE, SettingRow, WarningLine } from "~/components/shared/OneRow";
+import {
+  IN_LINE,
+  OneRow,
+  PartHeading,
+  ROW_TONE,
+  SettingRow,
+  WarningLine,
+  type RowTone,
+} from "~/components/shared/OneRow";
 import { automationUpdate, mayState, type AutomationChange } from "~/components/task/automation.logic";
 import { copyPrompt } from "~/components/task/InlineInput";
 import { ReviewModelPicker, useBoardReviewerProblem } from "~/components/task/SailFlags";
 import { SignOffLine } from "~/components/task/SignOff";
+import { sectionAttention } from "~/components/task/sections.logic";
 import { signOffAsks } from "~/components/task/signOff.logic";
 import { TaskSection } from "~/components/task/TaskSection";
 import { Button } from "~/components/ui/button";
@@ -18,7 +27,7 @@ import { toastManager } from "~/components/ui/toast";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { fetchReviewPrompt, useStartReview, useUpdateTask, withLoadingToast } from "~/state/mutations";
-import { useSailOverview, useSailRuns, useSettingsSelect } from "~/state/queries";
+import { TASK_RUNS_LIMIT, useSailOverview, useSailRuns, useSettingsSelect } from "~/state/queries";
 import { Findings } from "./Findings";
 import { PrReviews, ROUND_ICON } from "./PrReviews";
 import { notReviewedText, reviewControls } from "./review.logic";
@@ -34,6 +43,7 @@ import {
   roundState,
   roundTime,
   roundTitle,
+  summaryRound,
   type ReviewRound,
 } from "./rounds.logic";
 
@@ -60,7 +70,8 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
   const globalReview = useSettingsSelect(autoReviewOf) ?? false;
   const { mutate: startReview, isPending: starting } = useStartReview();
   const { mutate: updateTask } = useUpdateTask();
-  const runs = useSailRuns({ taskId: task.id }).data ?? [];
+  const loaded = useSailRuns({ taskId: task.id });
+  const runs = loaded.data ?? [];
   const autoPaused = useSailOverview().data?.autoPaused;
   const [unfolded, setUnfolded] = useState(false);
   const earlierId = useId();
@@ -88,18 +99,21 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
         retryable={(run) => canRetryRun(run, runs) && !pausedForRun(autoPaused, run)}
       />
     );
-  const state = top ? roundState(top, task) : null;
+  const reason = sectionAttention("review", task, { reviewFlagged: flagged !== null });
+  const summed = summaryRound(rounds, reason, flagged);
+  const state = summed ? roundState(summed, task) : null;
+  // Beside the flag's icon the words take the flag's colour.
+  const wordTone = (tone: RowTone) => (reason ? undefined : ROW_TONE[tone]);
   return (
     <TaskSection
       title="Reviews"
       summary={
         asks.length > 0 ? (
-          <span className={ROW_TONE.warning}>Waiting for you</span>
-        ) : top && state ? (
+          <span className={wordTone("warning")}>Waiting for you</span>
+        ) : summed && state ? (
           <span className="min-w-0 truncate">
-            {top.kind === "local" ? "Local" : "Pull request"} ·{" "}
-            {/* Beside the flag's icon it takes the flag's colour. */}
-            <span className={flagged ? undefined : ROW_TONE[state.tone]}>{state.word}</span>
+            {summed.kind === "local" ? "Local" : "Pull request"} ·{" "}
+            <span className={wordTone(state.tone)}>{state.word}</span>
           </span>
         ) : null
       }
@@ -152,11 +166,18 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
           ) : null}
           {body(top)}
         </>
-      ) : (
+      ) : loaded.data ? (
         <p className={cn(IN_LINE, "py-1 text-xs text-muted-foreground")}>
           {notReviewedText(effectiveOn, Boolean(task.hold))}
         </p>
+      ) : loaded.isError ? null : (
+        <p className={cn(IN_LINE, "py-1 text-xs text-muted-foreground")}>Loading reviews…</p>
       )}
+      {loaded.isError && !loaded.data ? (
+        <div className={cn(IN_LINE, "py-1")}>
+          <WarningLine>Couldn't load Sail's reviews of the pull request</WarningLine>
+        </div>
+      ) : null}
       {stillOpen.length > 0 ? (
         <>
           <PartHeading title="Still open from earlier rounds" />
@@ -182,6 +203,11 @@ export function ReviewSection({ task }: { task: TaskDetail }) {
             ))}
           </ul>
         </>
+      ) : null}
+      {runs.length >= TASK_RUNS_LIMIT ? (
+        <p className={cn(IN_LINE, "py-1 text-xs text-muted-foreground")}>
+          Only Sail's latest {TASK_RUNS_LIMIT} runs on this task are listed, so its first reviews may be missing.
+        </p>
       ) : null}
       {controls.settings ? (
         <>

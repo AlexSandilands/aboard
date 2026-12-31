@@ -192,8 +192,11 @@ is counted from the round before. Rules that aren't obvious:
 - A verdict kept after a merge of the base branch says so, as it used no round.
 - The pull request's number is in the heading only when the task has more than one.
 - Each of the task's runs is in exactly one place: here, or under [Runs](board-layout.md#the-sail-section) in the Sail section
-  (`splitRuns`). A Preview run reviewed nothing, so it is under Runs, and so is a failed read of other people's pull
-  requests.
+  (`splitRuns`). With Reviews hidden in Customize sections, all of them are under Runs. A Preview
+  run reviewed nothing, so it is always under Runs, and so is a failed read of other people's pull requests.
+- Folded, the section is about the newest round, or the one behind the flag its line shows (`summaryRound`).
+- It reads the task's latest 200 runs (`TASK_RUNS_LIMIT`) and says so when there may be more. Until they have loaded it
+  doesn't say "Not reviewed yet", and when they can't be loaded it says that.
 
 The two settings are last, since they are touched once: **Auto-review** (`autoReview`), which follows the board's setting
 until it differs and only then saves an explicit On or Off, and **Reviewer**, the task's

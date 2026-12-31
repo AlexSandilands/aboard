@@ -400,7 +400,7 @@ A folded section says how it stands on the right edge (`summarizeSection`):
 | --- | --- |
 | Description | Its first line, or the plan context's |
 | Plan | The step bar with done/total and the current step |
-| Reviews | "Waiting for you" for a sign-off, else the newest round's kind and how it went ("Pull request · Clean", "Local · 2 open"), else "Not reviewed yet · Auto-review on"; then "Reviewer deep" when the task sets one |
+| Reviews | "Waiting for you" for a sign-off, else the kind of the newest round, or of the one its flag is about, and how it went ("Pull request · Clean", "Local · 2 open"), else "Not reviewed yet · Auto-review on"; then "Reviewer deep" when the task sets one |
 | Screenshots, Links | How many |
 | Sessions | The card's chips: T3 thread buttons and harness-icon buttons with a status dot and their menu, one per open row (sessions folded into a thread stay in its menu), 4 then `+N` |
 | Relations | "blocked by #12 · blocks #14", "Unblocked" once every blocker is Done |
@@ -484,7 +484,7 @@ reviewers](sail.md#several-reviewers)) and **Start task**, **Fix PR** and **Auto
 for each run Sail starts on it (`TaskOperationPicker`, [per-task models](sail.md#per-task-models)).
 
 Then the task's runs, newest first, under **Runs** (`RunList`, #61), but for the reviews of its pull requests, which are in
-[Reviews](local-review.md#in-the-panel) (`splitRuns`): the automation, what it did and how long ago, with
+[Reviews](local-review.md#in-the-panel) unless that section is hidden (`splitRuns`): the automation, what it did and how long ago, with
 the state as its icon. A row opens for its status, runner, cost, session, thread and output. A run that can be tried again has
 **Retry** as an icon. Only the latest 3 show (`RUN_LIST_CAP`), with **Show N older** / **Show fewer** below; that
 choice isn't saved. Folding the heading is one choice for every task (`runsFolded` in the task-panel prefs), and then it

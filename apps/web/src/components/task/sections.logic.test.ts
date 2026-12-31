@@ -346,6 +346,8 @@ describe("summarizeSection", () => {
     expect(summarizeSection("review", task({ autoReview: false, reviewModel: { tier: "deep" } }), NOW, true)).toBe(
       "Not reviewed yet · Auto-review off · Reviewer deep",
     );
+    // The runs may hold a review: it isn't "Not reviewed yet" until they have loaded.
+    expect(summarizeSection("review", task(), NOW, true, { ...NO_RUNS, unknown: true })).toBe("Auto-review on");
     // Closed and manual tasks get no new rounds, so there's nothing to set.
     expect(summarizeSection("review", task({ manual: true, reviewModel: { tier: "deep" } }))).toBe("Not reviewed yet");
     expect(summarizeSection("review", task({ resolution: "wont_do" }))).toBe("Not reviewed yet");

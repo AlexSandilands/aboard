@@ -13,6 +13,7 @@ import { flaggedReview, splitRuns } from "~/components/review/rounds.logic";
 import { ADD_ROW, IN_LINE, OneRow, PartHeading, type RowTone } from "~/components/shared/OneRow";
 import { SailFlags } from "~/components/task/SailFlags";
 import { TaskSection } from "~/components/task/TaskSection";
+import { useReviewsShown } from "~/components/task/useSectionRuns";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { cn } from "~/lib/utils";
@@ -39,15 +40,16 @@ import { useReadOnly } from "~/state/connection";
 /**
  * The task's one Sail section: what Sail may do with it (SailFlags), its approval, and
  * the runs it has made, newest first: what it did, how it ran, where to follow it and what it cost. Its reviews of the
- * task's pull requests are in the Reviews section instead (`splitRuns`). An epic has no
+ * task's pull requests are in the Reviews section instead, unless that is hidden (`splitRuns`). An epic has no
  * flags of its own, and neither does a task for a person, so their panels show the section only once Sail has
  * run on them (`sectionApplies`).
  */
 export function SailSection({ task }: { task: TaskDetail }) {
   const all = useSailRuns({ taskId: task.id }).data ?? [];
-  const runs = splitRuns(all).others;
+  const reviewsShown = useReviewsShown();
+  const runs = splitRuns(all, reviewsShown).others;
   // With a review behind the flag, the flag is on Reviews (sectionAttention), and no run here is the one to look at.
-  const attention = flaggedReview(all, task.attention) ? [] : task.attention;
+  const attention = reviewsShown && flaggedReview(all, task.attention) ? [] : task.attention;
   const overview = useSailOverview().data;
   const automations = overview?.automations ?? [];
   const epic = task.kind === "epic";

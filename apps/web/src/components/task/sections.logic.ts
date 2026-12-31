@@ -105,6 +105,8 @@ export interface SectionRuns {
   reviews: boolean;
   /** The run behind its Sail flag is one of those reviews. */
   reviewFlagged: boolean;
+  /** They haven't loaded, so there may be some. */
+  unknown?: boolean;
 }
 
 export const NO_RUNS: SectionRuns = { others: false, reviews: false, reviewFlagged: false };
@@ -293,13 +295,16 @@ function reviewerLabel(model: SectionTask["reviewModel"]): string | null {
  * local round, else whether one opens by itself (a task that sets nothing
  * follows the board's Auto-review), then the task's own reviewer. Closed and manual tasks get no new rounds.
  */
-function reviewSummary(task: SectionTask, globalReview: boolean): string {
+function reviewSummary(task: SectionTask, globalReview: boolean, runs: SectionRuns): string {
   const settable = task.resolution === null && !task.manual;
   let state: string;
   if (!task.review) {
-    state = settable
-      ? `Not reviewed yet · Auto-review ${mayState(task, globalReview).review ? "on" : "off"}`
-      : "Not reviewed yet";
+    state = [
+      runs.unknown ? null : "Not reviewed yet",
+      settable ? `Auto-review ${mayState(task, globalReview).review ? "on" : "off"}` : null,
+    ]
+      .filter((part) => part !== null)
+      .join(" · ");
   } else if (task.review.state === "pending" || task.review.state === "running") {
     state = reviewBadgeLabel(task.review);
   } else {
@@ -384,7 +389,7 @@ export function summarizeSection(
       return parts.length ? parts.join(" · ") : task.blockedBy.length ? "Unblocked" : "None";
     }
     case "review":
-      return reviewSummary(task, globalReview);
+      return reviewSummary(task, globalReview, runs);
     case "sail":
       return sectionAttention("sail", task, runs)?.message ?? sailSummary(task);
     case "plan": {

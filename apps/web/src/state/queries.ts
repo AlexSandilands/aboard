@@ -163,12 +163,16 @@ export function useSailEpicScope(projectId: string, epicId: string, enabled = tr
   });
 }
 
+/** The most runs of one task the board asks for, which is the most the server gives. A task with more shows the latest. */
+export const TASK_RUNS_LIMIT = 200;
+
 /** A task's or project's runs, newest first. Invalidated by every sail.changed. */
 export function useSailRuns(scope: SailRunsScope | null) {
   return useQuery({
     queryKey: queryKeys.sailRuns(scope ?? { taskId: "" }),
     queryFn: ({ signal }) => {
       const query = new URLSearchParams(scope ?? {});
+      if (scope && "taskId" in scope) query.set("limit", String(TASK_RUNS_LIMIT));
       return api<SailRun[]>(`/api/sail/runs?${query}`, { signal });
     },
     enabled: !!scope,

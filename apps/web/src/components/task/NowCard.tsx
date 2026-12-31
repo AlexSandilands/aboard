@@ -29,19 +29,18 @@ import { formatRelativeTimeLabel } from "~/lib/timestampFormat";
 import { cn } from "~/lib/utils";
 import { useReadOnly } from "~/state/connection";
 import { useDismissAttention, useDismissAttentionRequest, useRestoreAttention } from "~/state/mutations";
-import { useSectionLayout, useTaskPanelPrefs } from "~/state/ui";
+import { useTaskPanelPrefs } from "~/state/ui";
 import { flagText, stripFlags } from "./attentionFlags.logic";
 import { ClampedMarkdown } from "./ClampedMarkdown";
 import { useRemoveTaskLink } from "./LinksSection";
 import { NowRow } from "./NowRow";
-import { shownBlocks } from "./pageLayout.logic";
 import { usePanelTaskLinks } from "./PanelTaskLinks";
 import type { PlanEditorMode } from "./PlanEditor";
 import { PullRequestRow, type PrLink } from "./PullRequestRow";
 import { NAV_ATTRIBUTE, PR_ATTENTION, type SectionId } from "./sections.logic";
 import { StepSegments, StepStatusGlyph } from "./StepVisuals";
 import type { PlanActions } from "./usePlanActions";
-import { useSectionRuns } from "./useSectionRuns";
+import { useReviewsShown, useSectionRuns } from "./useSectionRuns";
 import { useTaskStates } from "./useTaskStates";
 
 /** Dismiss is on every flag, so it is the quiet button beside the one that does something. */
@@ -92,10 +91,9 @@ export function NowCard({
   const noStep = hasNoStep(task);
   const remove = useRemoveTaskLink(task.id);
   const states = useTaskStates(task);
-  const layout = useSectionLayout();
   const { reviewFlagged } = useSectionRuns(task);
   // Hidden in Customize sections, it has nothing to show.
-  const reviewShown = shownBlocks(layout, []).some((block) => block.sections.includes("review"));
+  const reviewsShown = useReviewsShown();
   if (
     !request &&
     !flags.length &&
@@ -152,7 +150,7 @@ export function NowCard({
             name={flagText(flag).name}
             actions={
               <>
-                {(flag.kind.startsWith("review_") || (flag.kind === "sail" && reviewFlagged)) && reviewShown ? (
+                {(flag.kind.startsWith("review_") || (flag.kind === "sail" && reviewFlagged)) && reviewsShown ? (
                   <Button size="xs" variant="outline" title="Open Reviews" onClick={() => showSection("review")}>
                     {flag.kind === "review_stuck" ? "Show findings" : "Show review"}
                   </Button>

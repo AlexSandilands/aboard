@@ -35,8 +35,12 @@ function reviewRunKey(run: SailRun): { linkId: string; headOid: string; slotId: 
   return output && { linkId: output.linkId, headOid: output.headOid, slotId: reviewSlotOf(output) };
 }
 
-/** The task's runs in the two places that list them: each run is in exactly one. Both keep the order given. */
-export function splitRuns(runs: readonly SailRun[]): { reviews: SailRun[]; others: SailRun[] } {
+/**
+ * The task's runs in the two places that list them: each run is in exactly one. Both keep the order given. With the
+ * Reviews section hidden in Customize sections, the Sail section lists them all, or the reviews would be nowhere.
+ */
+export function splitRuns(runs: readonly SailRun[], reviewsShown: boolean): { reviews: SailRun[]; others: SailRun[] } {
+  if (!reviewsShown) return { reviews: [], others: [...runs] };
   return {
     reviews: runs.filter((run) => reviewRunKey(run) !== null),
     others: runs.filter((run) => reviewRunKey(run) === null),
@@ -250,6 +254,9 @@ export function reviewerState({ run, output }: ReviewerAttempt, current: boolean
 export const isCurrent = (round: ReviewRound, task: Pick<TaskDetail, "status">): boolean =>
   round.newest && task.status !== "done";
 
+/** A hand-off that didn't get through, which nobody has retried since. */
+export const handOffFailed = (run: SailRun): boolean => run.status === "failed" && !isRetried(run.dedupeKey);
+
 function prState(round: PrRound, task: StateTask): RoundState {
   const current = isCurrent(round, task);
   const { reviewers, handoffs } = round;
@@ -265,7 +272,7 @@ function prState(round: PrRound, task: StateTask): RoundState {
     const word = reviewers.length === 1 ? "Review failed" : `${plural(failed, "reviewer")} failed`;
     return { word, tone: current ? "error" : "muted", mark: "failed" };
   }
-  if (handoffs[0]?.status === "failed" && !isRetried(handoffs[0].dedupeKey)) {
+  if (handoffs[0] && handOffFailed(handoffs[0])) {
     return { word: "Hand-off failed", tone: current ? "error" : "muted", mark: "failed" };
   }
   const verdicts = reviewers.flatMap((r) => (r.output ? [r.output] : []));
@@ -297,6 +304,28 @@ export function roundState(round: ReviewRound, task: StateTask): RoundState {
 
 const isLocalFlag = (flag: TaskDetail["attention"][number]) => flag.kind.startsWith("review_");
 
+const runsOf = (round: PrRound): SailRun[] => [
+  ...round.reviewers.flatMap((r) => [r.run, ...r.others]),
+  ...round.handoffs,
+];
+
+/**
+ * The round the folded section is about: the one behind the flag its header shows (`reason`), so that the words say what
+ * the icon is for, else the newest.
+ */
+export function summaryRound(
+  rounds: readonly ReviewRound[],
+  reason: TaskDetail["attention"][number] | null,
+  flagged: SailRun | null,
+): ReviewRound | null {
+  const behind = !reason
+    ? undefined
+    : isLocalFlag(reason)
+      ? rounds.find((r) => r.kind === "local")
+      : rounds.find((r) => r.kind === "pr" && flagged !== null && runsOf(r).includes(flagged));
+  return behind ?? rounds[0] ?? null;
+}
+
 /**
  * Whether an earlier round shows even while they are folded, like a run in the Sail section: one still going, the one
  * behind the task's Sail flag, or the local round behind a flag about local review.
@@ -310,8 +339,7 @@ export function roundNeedsYou(
     const { status } = round.review;
     return round.newest && (status === "pending" || status === "running" || attention.some(isLocalFlag));
   }
-  const runs = [...round.reviewers.flatMap((r) => [r.run, ...r.others]), ...round.handoffs];
-  return runs.some((run) => run === flagged || isActive(run));
+  return runsOf(round).some((run) => run === flagged || isActive(run));
 }
 
 // ── What a round says ────────────────────────────────────────────────────

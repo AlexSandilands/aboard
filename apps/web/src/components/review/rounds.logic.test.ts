@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
   carriedText,
   flaggedReview,
+  handOffFailed,
   isCurrent,
   prName,
   reviewerState,
@@ -21,6 +22,7 @@ import {
   roundState,
   roundTitle,
   splitRuns,
+  summaryRound,
   verdictText,
   type PrRound,
 } from "./rounds.logic";
@@ -143,18 +145,25 @@ describe("splitRuns", () => {
   ];
 
   it("puts every run in exactly one list, in the order given", () => {
-    const { reviews, others } = splitRuns(runs);
+    const { reviews, others } = splitRuns(runs, true);
     expect(reviews).toEqual(runs.slice(0, 7));
     expect(others).toEqual(runs.slice(7));
   });
 
   it("shows each review run in one place of one round", () => {
-    const { reviews } = splitRuns(runs);
+    const { reviews } = splitRuns(runs, true);
     const shown = prRounds(runs).flatMap((r) => [
       ...r.reviewers.flatMap((reviewer) => [reviewer.run, ...reviewer.others]),
       ...r.handoffs,
     ]);
     expect(shown.map((r) => r.id).sort()).toEqual(reviews.map((r) => r.id).sort());
+  });
+});
+
+describe("splitRuns with Reviews hidden", () => {
+  it("leaves the reviews with the other runs, so they are still listed", () => {
+    const runs = [reviewed({ head: A, round: 1 }), run({ automation: "fix_prs", dedupeKey: "fix:l1" })];
+    expect(splitRuns(runs, false)).toEqual({ reviews: [], others: runs });
   });
 });
 
@@ -330,5 +339,28 @@ describe("what still shows while earlier rounds are folded", () => {
     const fix = run({ automation: "fix_prs", dedupeKey: "fix:l1", needsAttention: true });
     expect(flaggedReview([fix], [flag("sail")])).toBeNull();
     expect(flaggedReview([attempted(A, { status: "failed", needsAttention: true })], [])).toBeNull();
+  });
+});
+
+describe("summaryRound", () => {
+  const failed = attempted(A, { status: "failed", needsAttention: true });
+  const runs = [reviewed({ head: B, round: 2 }), failed];
+  const rounds = reviewRounds(task({ reviews: [local(1, 0)] }), runs);
+
+  it("is the newest round, unless a flag is about another", () => {
+    expect(summaryRound(rounds, null, null)).toBe(rounds[0]);
+    expect(rounds[0]?.kind).toBe("pr");
+    expect(summaryRound(rounds, flag("review_stuck"), null)?.kind).toBe("local");
+    expect(summaryRound(rounds, flag("sail"), failed)).toMatchObject({ kind: "pr", headOid: A });
+    expect(summaryRound([], null, null)).toBeNull();
+  });
+});
+
+describe("handOffFailed", () => {
+  it("is over once it was retried", () => {
+    const key = reviewHandoffKey("l1", A, "k");
+    expect(handOffFailed(run({ status: "failed", dedupeKey: key }))).toBe(true);
+    expect(handOffFailed(run({ status: "failed", dedupeKey: `retried:x:${key}` }))).toBe(false);
+    expect(handOffFailed(run({ dedupeKey: key }))).toBe(false);
   });
 });

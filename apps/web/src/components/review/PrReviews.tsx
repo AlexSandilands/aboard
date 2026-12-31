@@ -21,6 +21,7 @@ import { formatElapsedDurationLabel, formatRelativeTimeLabel } from "~/lib/times
 import { useReadOnly } from "~/state/connection";
 import { useRetrySailRun } from "~/state/mutations";
 import {
+  handOffFailed,
   isActive,
   reviewerState,
   runTime,
@@ -65,7 +66,7 @@ export function PrReviews({
       ))}
       {round.handoffs.map((run) => (
         <li key={run.id}>
-          <HandOff run={run} retryable={retryable(run)} />
+          <HandOff run={run} current={current} retryable={retryable(run)} />
         </li>
       ))}
     </ul>
@@ -158,7 +159,8 @@ function Reviewer({
 }
 
 /** What was done with several reviewers' reviews once all of them had finished. */
-function HandOff({ run, retryable }: { run: SailRun; retryable: boolean }) {
+function HandOff({ run, current, retryable }: { run: SailRun; current: boolean; retryable: boolean }) {
+  const failed = current && handOffFailed(run);
   const [open, setOpen] = useState(false);
   const label = runStatusLabel(run);
   const who = runReviewer(run);
@@ -170,7 +172,7 @@ function HandOff({ run, retryable }: { run: SailRun; retryable: boolean }) {
   return (
     <OneRow
       icon={isActive(run) ? <Spinner size="sm" /> : <UsersIcon />}
-      tone={run.status === "failed" ? "error" : isActive(run) ? "info" : "muted"}
+      tone={failed ? "error" : isActive(run) ? "info" : "muted"}
       name={
         <>
           Hand-off
@@ -178,7 +180,7 @@ function HandOff({ run, retryable }: { run: SailRun; retryable: boolean }) {
         </>
       }
       detail={[label === "Done" ? null : label, run.error ?? run.summary].filter(Boolean).join(" · ")}
-      detailTone={run.error ? "error" : "muted"}
+      detailTone={failed ? "error" : "muted"}
       expanded={open}
       target={{ onClick: () => setOpen(!open) }}
       end={
