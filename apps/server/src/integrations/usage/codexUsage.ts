@@ -20,23 +20,33 @@ export interface CodexUsageState {
   total: TokenUsage | null;
 }
 
+export interface CodexLogSearch {
+  file: UsageFile | null;
+  /** With no file: every folder asked for could be read, and nothing in them may be the session's log in another form. */
+  complete: boolean;
+}
+
 /**
  * The rollout file of a Codex session, in `sessions/YYYY/MM/DD/` or, once archived, `archived_sessions/`. Its name
  * (the same in both) is the source file, so archiving doesn't read it as a new file. Without `deep`, only today's and
  * yesterday's folders are looked in, where a session that just started is; `deep` walks the whole tree.
  */
-export async function codexUsageFile(
+export async function searchCodexLog(
   codexHome: string,
   sessionId: string,
   { deep = true, now = new Date() }: { deep?: boolean; now?: Date } = {},
-): Promise<UsageFile | null> {
-  const suffix = `-${sessionId.toLowerCase()}.jsonl`;
+): Promise<CodexLogSearch> {
+  const id = sessionId.toLowerCase();
+  const suffix = `-${id}.jsonl`;
+  let complete = true;
   const match = (name: string) => name.startsWith("rollout-") && name.toLowerCase().endsWith(suffix);
   const search = async (dir: string, depth: number): Promise<string | null> => {
     let entries;
     try {
       entries = await readdir(dir, { withFileTypes: true });
-    } catch {
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      if (code !== "ENOENT" && code !== "ENOTDIR") complete = false;
       return null;
     }
     // Newest folders first: a live session is usually in today's.
@@ -46,6 +56,8 @@ export async function codexUsageFile(
         const found = await search(join(dir, entry.name), depth - 1);
         if (found) return found;
       }
+      // Codex may have compressed the log (`.jsonl.zst`), and a link isn't followed.
+      if (entry.isSymbolicLink() || entry.name.toLowerCase().includes(id)) complete = false;
     }
     return null;
   };
@@ -56,8 +68,12 @@ export async function codexUsageFile(
   };
   let path = (await search(dayFolder(0), 0)) ?? (await search(dayFolder(1), 0));
   if (!path && deep) path = (await search(sessions, 3)) ?? (await search(join(codexHome, "archived_sessions"), 0));
-  return path ? { path, sourceFile: basename(path) } : null;
+  return { file: path ? { path, sourceFile: basename(path) } : null, complete };
 }
+
+/** The file `searchCodexLog` finds, for those to whom a folder that can't be read is one without it. */
+export const codexUsageFile = async (...args: Parameters<typeof searchCodexLog>): Promise<UsageFile | null> =>
+  (await searchCodexLog(...args)).file;
 
 /** Codex usage in the board's form: uncached input is what's left after cache reads and writes. */
 export function codexTokens(raw: Record<string, unknown>): TokenUsage {

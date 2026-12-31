@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentHarness, AgentSessionRef, AgentSessionSnapshot, SailRun, TaskLink } from "@repo/contracts";
@@ -8,6 +8,7 @@ import { createTestHarness } from "../../test/harness.ts";
 import {
   createAgentSessionsIntegration,
   createSessionStatusReader,
+  FIRST_TURN_MS,
   isCodexAppServer,
   lockHoldersOf,
   parentPidOf,
@@ -25,7 +26,6 @@ import {
   type ProcessProbe,
 } from "./agentSessions.ts";
 import { createLockReads } from "./lockReads.ts";
-import { DEEP_SEARCH_MS } from "./codexState.ts";
 import { shQuote, type LaunchSpec, type TerminalHost } from "../terminal.ts";
 
 const A = "b76a4a91-3196-48df-a421-9a32d5ac9978";
@@ -101,6 +101,23 @@ function tempHome() {
 /** One line of a Codex session log, as codex-cli 0.180.0 writes it where a turn begins and ends. */
 const turnEvent = (type: string, turnId: string) =>
   JSON.stringify({ timestamp: "2026-03-04T10:00:00.000Z", type: "event_msg", payload: { type, turn_id: turnId } });
+
+/** The first line of a Codex thread's log, as codex-cli 0.180.0 writes it: a thread the user began, unless `own` differs. */
+const threadMeta = (id: string, own: object = {}) =>
+  JSON.stringify({
+    timestamp: "2026-03-04T10:00:00.000Z",
+    type: "session_meta",
+    payload: { session_id: id, id, source: "cli", thread_source: "user", ...own },
+  });
+/** The same of a subagent that `parent` spawned, in the tree that began with `root`. */
+const spawnedMeta = (id: string, parent: string, root = parent) =>
+  threadMeta(id, {
+    session_id: root,
+    forked_from_id: parent,
+    parent_thread_id: parent,
+    source: { subagent: { thread_spawn: { parent_thread_id: parent, depth: 1 } } },
+    thread_source: "subagent",
+  });
 
 /**
  * Pids in `alive` are running; `starts` gives their start times (absent: unknown to the probe); `locked` the files
@@ -672,20 +689,112 @@ describe("Codex session status", () => {
     expect(out.get(sessionKey(codex(C)))).toEqual({ status: "running", inApp: false });
   });
 
-  it("isn't idle while another thread of its process works, or can't be read: it may be its subagent", async () => {
-    const home = tempHome();
-    const held = [home.codexThreadLock(A), home.codexThreadLock(B)];
-    home.codexLog(A, [turnEvent("task_started", "1"), turnEvent("task_complete", "1")]);
-    let now = Date.now();
-    const { probe } = fakeProbe([], null, held);
-    const reader = createSessionStatusReader({ dirs: home.dirs, probe, now: () => now });
-    const statusOfA = async () => (await reader.read([codex(A)])).get(sessionKey(codex(A)))?.status;
-    expect(await statusOfA()).toBe("running");
-    home.codexLog(B, [turnEvent("task_started", "1")]);
-    now += DEEP_SEARCH_MS;
-    expect(await statusOfA()).toBe("running");
-    home.codexLog(B, [turnEvent("task_started", "1"), turnEvent("turn_aborted", "1")]);
-    expect(await statusOfA()).toBe("idle");
+  describe("with another thread open in its process", () => {
+    const D = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
+    const started = turnEvent("task_started", "1");
+    const ended = turnEvent("task_complete", "1");
+
+    /** A's last turn has ended; what A reads as with these threads beside it, each with its log's lines or none. */
+    const statusOfA = async (
+      beside: Record<string, string[] | null>,
+      { own = [threadMeta(A), started, ended], lockAge = 2 * FIRST_TURN_MS, before = (_home: string) => {} } = {},
+    ) => {
+      const home = tempHome();
+      const held = [A, ...Object.keys(beside)].map((id) => home.codexThreadLock(id));
+      home.codexLog(A, own);
+      for (const [id, lines] of Object.entries(beside)) if (lines) home.codexLog(id, lines);
+      before(home.dirs.codexHome);
+      const { probe } = fakeProbe([], null, held);
+      const now = () => Date.now() + lockAge;
+      const out = await createSessionStatusReader({ dirs: home.dirs, probe, now }).read([codex(A)]);
+      return out.get(sessionKey(codex(A)))?.status;
+    };
+
+    it.each<[string, Record<string, string[] | null>]>([
+      ["one whose turn has ended, its own subagent or not", { [B]: [spawnedMeta(B, A), started, ended] }],
+      ["one of the user's that works", { [B]: [threadMeta(B), started] }],
+      [
+        "another session's subagent that works",
+        { [B]: [threadMeta(B), started, ended], [C]: [spawnedMeta(C, B), started] },
+      ],
+      ["one that hasn't had a turn, as the CLI opens beside its own", { [B]: null }],
+      ["a fork of it that isn't attached", { [B]: [threadMeta(B, { forked_from_id: A }), started] }],
+      ["one of the user's whose log says nothing of its turn", { [B]: [threadMeta(B)] }],
+    ])("is idle beside %s", async (_what, beside) => {
+      expect(await statusOfA(beside)).toBe("idle");
+    });
+
+    it.each<[string, Record<string, string[] | null>]>([
+      ["its subagent works", { [B]: [spawnedMeta(B, A), started] }],
+      [
+        "its subagent works, by a log that copies its own first line",
+        { [B]: [spawnedMeta(B, A), threadMeta(D), started] },
+      ],
+      [
+        "its subagent's subagent works",
+        { [B]: [spawnedMeta(B, A), started, ended], [C]: [spawnedMeta(C, B, A), started] },
+      ],
+      ["one that only names it as its parent works", { [B]: [threadMeta(B, { parent_thread_id: A }), started] }],
+      ["a fork attached to it works", { [B]: [threadMeta(B, { forked_from_id: A, attached_thread: true }), started] }],
+      ["a subagent that names no parent works", { [B]: [threadMeta(B, { thread_source: "subagent" }), started] }],
+      [
+        "a subagent of one that names no parent works",
+        { [B]: [threadMeta(B, { thread_source: "subagent" }), started, ended], [C]: [spawnedMeta(C, B), started] },
+      ],
+      [
+        "a subagent of a fork attached to it works",
+        {
+          [B]: [threadMeta(B, { forked_from_id: A, attached_thread: true }), started, ended],
+          [C]: [spawnedMeta(C, B), started],
+        },
+      ],
+      ["a subagent of one whose log isn't there works", { [C]: [spawnedMeta(C, B), started] }],
+      ["one with a damaged first line works", { [B]: ['{"type":"session_meta", oops', started] }],
+      [
+        "one of its two neighbours is its subagent",
+        { [B]: [threadMeta(B), started], [C]: [spawnedMeta(C, A), started] },
+      ],
+    ])("isn't idle while %s", async (_what, beside) => {
+      expect(await statusOfA(beside)).toBe("running");
+    });
+
+    it("isn't idle beside one without a log that was only just opened: it may be a subagent about to start", async () => {
+      expect(await statusOfA({ [B]: null }, { lockAge: 0 })).toBe("running");
+      expect(await statusOfA({ [B]: null }, { lockAge: FIRST_TURN_MS / 2 })).toBe("running");
+    });
+
+    it("isn't idle beside one whose log may be somewhere that couldn't be read", async () => {
+      const compressed = (codexHome: string) => {
+        mkdirSync(join(codexHome, "archived_sessions"));
+        writeFileSync(join(codexHome, "archived_sessions", `rollout-2026-03-04T10-00-00-${B}.jsonl.zst`), "");
+      };
+      expect(await statusOfA({ [B]: null }, { before: compressed })).toBe("running");
+    });
+
+    it("is no longer idle once the log of a thread it knew, or of one above it, can't be read", async () => {
+      const works: Record<string, string[]>[] = [
+        { [B]: [threadMeta(B), started] },
+        { [B]: [threadMeta(B), started, ended], [C]: [spawnedMeta(C, B), started] },
+      ];
+      for (const beside of works) {
+        const home = tempHome();
+        const held = [A, ...Object.keys(beside)].map((id) => home.codexThreadLock(id));
+        home.codexLog(A, [threadMeta(A), started, ended]);
+        for (const [id, lines] of Object.entries(beside)) home.codexLog(id, lines);
+        const { probe } = fakeProbe([], null, held);
+        const reader = createSessionStatusReader({ dirs: home.dirs, probe });
+        const poll = async () => (await reader.read([codex(A)])).get(sessionKey(codex(A)))?.status;
+        expect(await poll()).toBe("idle");
+        const log = join(home.dirs.codexHome, "sessions", "2026", "03", "04", `rollout-2026-03-04T10-00-00-${B}.jsonl`);
+        renameSync(log, `${log}.zst`);
+        expect(await poll()).toBe("running");
+      }
+    });
+
+    it("isn't idle beside one that works when its own first line doesn't say who it is", async () => {
+      expect(await statusOfA({ [B]: [threadMeta(B), started] }, { own: [started, ended] })).toBe("running");
+      expect(await statusOfA({ [B]: null }, { own: [] })).toBe("running");
+    });
   });
 
   it("goes by the lock alone once a killed Codex let it go, whatever its log ends with", async () => {

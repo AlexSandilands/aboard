@@ -1,5 +1,5 @@
-import { open, stat } from "node:fs/promises";
-import { codexUsageFile } from "../usage/codexUsage.ts";
+import { access, constants, open, stat } from "node:fs/promises";
+import { searchCodexLog } from "../usage/codexUsage.ts";
 import { objectAt, parseLine } from "../usage/usageFiles.ts";
 
 // Whether an open Codex thread is in a turn, read from the end of its session log (`rollout-*.jsonl`, codex-cli
@@ -34,6 +34,42 @@ interface Read {
   partial: boolean;
 }
 
+/** At most this much of a log's first line is read. Those of codex-cli 0.180.0 are about 20 KB: they hold its prompt. */
+export const FIRST_LINE_BYTES = 1024 * 1024;
+
+/** Which threads a thread belongs with, by the first line of its log. */
+export interface ThreadFamily {
+  /** The thread that a tree of subagents began with; a thread nobody spawned is its own. */
+  root: string;
+  /** The threads it says it was spawned by or is attached to. */
+  parents: readonly string[];
+  /** It wasn't begun by the user and doesn't say by which thread, so it may be anyone's. */
+  orphan: boolean;
+}
+
+/**
+ * Whether a thread's own first line says it may be working for `threadId`, whose family is `own`. What it doesn't say is
+ * whether the threads above it may.
+ */
+export const mayWorkFor = (threadId: string, own: ThreadFamily, other: ThreadFamily): boolean =>
+  other.orphan || other.root === own.root || other.parents.includes(threadId);
+
+/** Null for a line that isn't this thread's own `session_meta`, or doesn't name its root. */
+function familyOf(threadId: string, line: string): ThreadFamily | null {
+  const entry = parseLine(line);
+  const meta = entry?.type === "session_meta" ? objectAt(entry.payload) : null;
+  const idAt = (value: unknown) => (typeof value === "string" && value ? value.toLowerCase() : null);
+  const root = idAt(meta?.session_id);
+  if (!meta || !root || idAt(meta.id) !== threadId.toLowerCase()) return null;
+  const subagent = objectAt(meta.source)?.subagent;
+  const parents = [
+    meta.parent_thread_id,
+    objectAt(objectAt(subagent)?.thread_spawn)?.parent_thread_id,
+    meta.attached_thread ? meta.forked_from_id : null,
+  ].flatMap((value) => idAt(value) ?? []);
+  return { root, parents, orphan: parents.length === 0 && (meta.thread_source !== "user" || subagent !== undefined) };
+}
+
 /** How a line that is no event begins. */
 const OTHER_LINE = /^\{"timestamp":"[^"]*","type":"(?!event_msg")\w+",/;
 
@@ -65,18 +101,51 @@ export interface CodexTurnReader {
    * process that has the thread open started, if known; a turn from before then was cut off, which says nothing of now.
    */
   read(threadId: string, openedAt?: number | null): Promise<"busy" | "idle" | null>;
+  /**
+   * Which threads it belongs with; "no log" once every folder was searched and none is there, which is a thread that
+   * hasn't had a turn; null when that can't be said.
+   */
+  family(threadId: string): Promise<ThreadFamily | "no log" | null>;
 }
 
 /** Remembers what it read of each log, so an unchanged one isn't opened again and a longer one is read from there. */
 export function createCodexTurnReader(codexHome: string, now: () => number = Date.now): CodexTurnReader {
   const reads = new Map<string, Read>();
-  const searched = new Map<string, number>();
+  /** When the whole tree was last searched for a thread's log, and whether that says it has none. */
+  const searched = new Map<string, { at: number; none: boolean }>();
+  /** A log's first line never changes, so what it said is kept for as long as that log can be read. */
+  const families = new Map<string, { path: string; family: ThreadFamily }>();
 
-  const fileOf = async (threadId: string): Promise<string | null> => {
-    const at = searched.get(threadId);
-    const deep = at === undefined || now() - at >= DEEP_SEARCH_MS;
-    if (deep) searched.set(threadId, now());
-    return (await codexUsageFile(codexHome, threadId, { deep, now: new Date(now()) }))?.path ?? null;
+  const fileOf = async (threadId: string): Promise<{ path: string } | "no log" | null> => {
+    const last = searched.get(threadId);
+    const deep = !last || now() - last.at >= DEEP_SEARCH_MS;
+    const search = deep ? { at: now(), none: false } : last;
+    searched.set(threadId, search);
+    const { file, complete } = await searchCodexLog(codexHome, threadId, { deep, now: new Date(now()) });
+    // A log that was there once and isn't now has moved, to where only a search of the whole tree finds it.
+    if (file) search.none = false;
+    else if (deep) search.none = complete;
+    if (file) return { path: file.path };
+    return search.none && complete ? "no log" : null;
+  };
+
+  const firstLineOf = async (path: string): Promise<string | null> => {
+    const file = await open(path, "r");
+    try {
+      const chunks: Buffer[] = [];
+      for (let length = 0; length < FIRST_LINE_BYTES;) {
+        const { bytesRead, buffer } = await file.read(Buffer.alloc(64 * 1024), 0, 64 * 1024, length);
+        if (bytesRead === 0) return null;
+        const chunk = buffer.subarray(0, bytesRead);
+        const end = chunk.indexOf(0x0a);
+        chunks.push(end < 0 ? chunk : chunk.subarray(0, end));
+        if (end >= 0) return Buffer.concat(chunks).toString("utf8");
+        length += bytesRead;
+      }
+      return null;
+    } finally {
+      await file.close();
+    }
   };
 
   const readOn = async (path: string, before: Read | undefined): Promise<Read> => {
@@ -116,12 +185,12 @@ export function createCodexTurnReader(codexHome: string, now: () => number = Dat
         const there = before ? await stat(before.path).catch(() => null) : null;
         let read = before;
         if (!before || !there || there.size !== before.size || there.mtimeMs !== before.mtimeMs) {
-          const path = there ? before!.path : await fileOf(threadId);
-          if (!path) {
+          const file = there ? before! : await fileOf(threadId);
+          if (!file || file === "no log") {
             reads.delete(threadId);
             return null;
           }
-          read = await readOn(path, before);
+          read = await readOn(file.path, before);
           reads.set(threadId, read);
         }
         const { turn, partial } = read!;
@@ -130,6 +199,28 @@ export function createCodexTurnReader(codexHome: string, now: () => number = Dat
         return turn.state === "idle" && partial ? null : turn.state;
       } catch {
         reads.delete(threadId);
+        return null;
+      }
+    },
+    async family(threadId) {
+      const known = families.get(threadId);
+      try {
+        const last = known ?? reads.get(threadId);
+        const readable =
+          last &&
+          (await access(last.path, constants.R_OK).then(
+            () => true,
+            () => false,
+          ));
+        if (known && readable) return known.family;
+        families.delete(threadId);
+        const file = readable ? last : await fileOf(threadId);
+        if (!file || file === "no log") return file;
+        const line = await firstLineOf(file.path);
+        const family = line === null ? null : familyOf(threadId, line);
+        if (family) families.set(threadId, { path: file.path, family });
+        return family;
+      } catch {
         return null;
       }
     },

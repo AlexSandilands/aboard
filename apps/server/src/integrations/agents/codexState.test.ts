@@ -1,8 +1,17 @@
-import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CLOCK_SLACK_MS, createCodexTurnReader, DEEP_SEARCH_MS, TAIL_BYTES } from "./codexState.ts";
+import { CLOCK_SLACK_MS, createCodexTurnReader, DEEP_SEARCH_MS, FIRST_LINE_BYTES, TAIL_BYTES } from "./codexState.ts";
 
 const THREAD = "019b2c3d-4e5f-7a6b-8c9d-0e1f2a3b4c5d";
 
@@ -103,5 +112,105 @@ describe("the turn of a Codex thread", () => {
     renameSync(log, join(home, "archived_sessions", `rollout-2026-03-04T10-00-00-${THREAD}.jsonl`));
     now += DEEP_SEARCH_MS;
     expect(await reader.read(THREAD)).toBe("idle");
+  });
+});
+
+describe("the family of a Codex thread", () => {
+  const PARENT = "019b2c3d-0000-7a6b-8c9d-0e1f2a3b4c5d";
+  const own = { id: THREAD, session_id: THREAD, source: "cli", thread_source: "user" };
+  const alone = { root: THREAD, parents: [], orphan: false };
+  const family = () => createCodexTurnReader(home).family(THREAD);
+
+  it("is read from the first line alone, however long it is", async () => {
+    const copied = line("session_meta", { ...own, id: PARENT, session_id: PARENT });
+    writeFileSync(log, line("session_meta", { ...own, base_instructions: "x".repeat(200_000) }) + copied);
+    expect(await family()).toEqual(alone);
+    writeFileSync(log, line("session_meta", { ...own, base_instructions: "x".repeat(2 * FIRST_LINE_BYTES) }));
+    expect(await family()).toBeNull();
+  });
+
+  it("names the parent wherever the line has it", async () => {
+    const spawn = { subagent: { thread_spawn: { parent_thread_id: PARENT } } };
+    writeFileSync(log, line("session_meta", { ...own, session_id: PARENT, source: spawn, thread_source: "subagent" }));
+    expect(await family()).toEqual({ root: PARENT, parents: [PARENT], orphan: false });
+    writeFileSync(log, line("session_meta", { ...own, source: { subagent: "review" } }));
+    expect(await family()).toEqual({ ...alone, orphan: true });
+    writeFileSync(log, line("session_meta", { ...own, thread_source: undefined }));
+    expect(await family()).toEqual({ ...alone, orphan: true });
+  });
+
+  it.each([
+    ["is cut off", JSON.stringify({ type: "session_meta", payload: own })],
+    ["is another thread's", line("session_meta", { ...own, id: PARENT })],
+    ["names no root", line("session_meta", { ...own, session_id: undefined })],
+    ["is something else", event("task_started", "1")],
+  ])("isn't known when the first line %s", async (_what, text) => {
+    writeFileSync(log, text);
+    expect(await family()).toBeNull();
+  });
+
+  it("is no log only once every folder was searched", async () => {
+    expect(await family()).toBe("no log");
+    writeFileSync(`${log}.zst`, "");
+    expect(await family()).toBeNull();
+    rmSync(`${log}.zst`);
+    symlinkSync(home, join(home, "sessions", "elsewhere"), "junction");
+    expect(await family()).toBeNull();
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "isn't no log while a folder can't be read",
+    async () => {
+      const month = join(home, "sessions", "2026", "03");
+      chmodSync(month, 0);
+      try {
+        expect(await family()).toBeNull();
+      } finally {
+        chmodSync(month, 0o700);
+      }
+      expect(await family()).toBe("no log");
+    },
+  );
+
+  it("is forgotten once its log is compressed, and read again where the log was moved to", async () => {
+    let now = Date.now();
+    const reader = createCodexTurnReader(home, () => now);
+    writeFileSync(log, line("session_meta", own));
+    expect(await reader.family(THREAD)).toEqual(alone);
+    renameSync(log, `${log}.zst`);
+    expect(await reader.family(THREAD)).toBeNull();
+    now += DEEP_SEARCH_MS;
+    expect(await reader.family(THREAD)).toBeNull();
+    mkdirSync(join(home, "archived_sessions"));
+    renameSync(`${log}.zst`, join(home, "archived_sessions", basename(log)));
+    now += DEEP_SEARCH_MS;
+    expect(await reader.family(THREAD)).toEqual(alone);
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "is forgotten while its log can't be read",
+    async () => {
+      let now = Date.now();
+      const reader = createCodexTurnReader(home, () => now);
+      writeFileSync(log, line("session_meta", own));
+      expect(await reader.family(THREAD)).toEqual(alone);
+      chmodSync(log, 0);
+      expect(await reader.family(THREAD)).toBeNull();
+      chmodSync(log, 0o600);
+      now += DEEP_SEARCH_MS;
+      expect(await reader.family(THREAD)).toEqual(alone);
+    },
+  );
+
+  it("isn't no log when the log it had is gone, until the whole tree was searched again", async () => {
+    let now = Date.now();
+    const reader = createCodexTurnReader(home, () => now);
+    writeFileSync(log, event("task_started", "1"));
+    expect(await reader.read(THREAD)).toBe("busy");
+    rmSync(log);
+    expect(await reader.read(THREAD)).toBeNull();
+    expect(await reader.family(THREAD)).toBeNull();
+    now += DEEP_SEARCH_MS;
+    expect(await reader.family(THREAD)).toBe("no log");
   });
 });

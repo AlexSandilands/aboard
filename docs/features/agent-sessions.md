@@ -1,7 +1,7 @@
 # Agent sessions
 
 Board tasks: #69, #115 (starting sessions), #96 (Codex sessions and models), #185 (sessions on a machine), #251
-(Antigravity sessions), #259 and #609 (Codex's live status), #276 (both on macOS). Verified against Claude Code 2.1.301 and Copilot CLI 1.0.85 on
+(Antigravity sessions), #259, #609 and #626 (Codex's live status), #276 (both on macOS). Verified against Claude Code 2.1.301 and Copilot CLI 1.0.85 on
 Windows (October 2026), codex-cli 0.166.0, 0.172.0 (November 2026) and 0.180.0 (December 2026) on Linux and agy 1.5.19 and 1.5.20 on Linux
 (November and December 2026; #272 for agy's working, idle and waiting states; #327 for a Sail edit run over
 `agy acp` 1.5.24), and on macOS 27.3 agy 1.6.7 and codex-cli 0.180.0 (January 2027).
@@ -162,7 +162,7 @@ polling until the server restarted.
 | `idle`        | Idle                 | it says `idle`                                               |                                                            | locked, and the summary says `IDLE`                                                   | locked, and the last turn in its log has ended    |
 | `input`       | Waiting for input    |                                                              |                                                            | locked, and an `ask_question` step waits on the user                                  |                                                   |
 | `approval`    | Waiting for approval |                                                              |                                                            | locked, and another tool's step waits for permission                                  |                                                   |
-| `running`     | Open                 | it says something else                                       | a live process holds `session-state/<id>/inuse.<pid>.lock` | a lock is held on `presence/<id>.lock`, and agy's SQLite files don't read as expected | locked, and its log doesn't say, or a neighbour may be at work |
+| `running`     | Open                 | it says something else                                       | a live process holds `session-state/<id>/inuse.<pid>.lock` | a lock is held on `presence/<id>.lock`, and agy's SQLite files don't read as expected | locked, and its log doesn't say, or another thread may be at work for it |
 | `not_running` | Not running          | no live file for the session                                 | no live lock, or no session folder                         | no lock held on it, or no such file                                                   | no lock held on it, or no such file               |
 | `unknown`     | Status unknown       | no `sessions` folder, or a live process's file can't be read | no `session-state` folder                                  | no `presence` folder, Windows, a failed read, or a conversation the Antigravity app keeps | no `thread-writer-locks` folder, Windows, or a failed read |
 | `finished`    | Finished 5m ago      | a Sail run's session whose run ended well              |                                                            |                                                                                       |                                                   |
@@ -219,11 +219,29 @@ polling until the server restarted.
   (`task_complete`, or `turn_aborted` when it was stopped), so the last of them says `busy` or `idle`. It reads only the
   end of the file, then only what was added, and nothing while the file is unchanged, as this runs on every poll. A log
   that isn't found, can't be read or has no such line leaves the session at `running`. So does a damaged line after the
-  last end of a turn, which may have begun another. So does another thread that the
-  same Codex process has open and that isn't known to be idle, for one that would read `idle`: it may be its subagent
-  (Codex's subagents weren't tried). The interactive CLI (0.180.0, macOS) opens a second thread as it starts, which never
-  gets a log, so its session reads `running` rather than `idle` between turns. A turn that began before the process that has the thread now started was cut off with
+  last end of a turn, which may have begun another. A turn that began before the process that has the thread now started was cut off with
   an earlier one (a kill, a reboot), so it leaves the session at `running` rather than `busy`.
+- A Codex subagent is a thread of its own in the same process, with its own lock and log, and goes on working after its
+  parent's turn has ended. So a session that would read `idle` reads `running` while another thread of its process may be
+  at work for it (`worksBeside`). The process has other threads too: the shared app-server service has every terminal's,
+  and the interactive CLI opens a second one as it starts, which never gets a log (in the shared service on Linux; on
+  macOS with `--no-daemon` too), as does a subagent there, so spawning one shows the service's other sessions as `running`
+  for that thread's first minute. Sail starts a planned task by this status, so what can't be told counts as at work:
+
+  | The other thread                                                                             | Keeps the session from `idle`    |
+  | -------------------------------------------------------------------------------------------- | -------------------------------- |
+  | its last turn has ended                                                                      | no                               |
+  | the user began it, or it belongs to another session                                          | no                               |
+  | it has no log: Codex writes that at a thread's first turn                                    | for its first minute (`FIRST_TURN_MS`), by its lock file's age |
+  | it has the same root thread, or was spawned by the session or is attached to it              | yes                              |
+  | it isn't the user's and names no parent, as the subagents T3 Code starts                     | yes                              |
+  | it was spawned by, or below, a thread that one of the two rows above is about, whose own turn may be over | yes |
+  | its first line, or that of a thread above it, can't be read, or its log may be where the board couldn't look, or compressed | yes                              |
+
+  Which it is comes from the first line of its log, a `session_meta` (`CodexTurnReader.family`; checked on 0.180.0):
+  `session_id` is the root thread's id, `parent_thread_id` (also under `source.subagent.thread_spawn`) the thread that
+  spawned it, `forked_from_id` with `attached_thread` the one it is attached to, and `thread_source` is `user` for one the
+  user began. Only the first line counts, as a subagent's log goes on with a copy of its parent's.
 - T3 Code runs its Codex threads through a `codex app-server` of its own, which holds a thread's lock while it has
   the thread loaded. When a holder's parent, or its parent's, and so on, is T3 Code (`ProcessProbe.about`: named
   `t3code` in `/proc` on Linux; `t3`, or `T3 Code (…)` for the desktop app, in one `ps` call on macOS), the session has `inApp`, so the card says Running in T3 and Open in
