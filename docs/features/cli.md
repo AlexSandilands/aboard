@@ -180,6 +180,7 @@ terminal that asked: the same credential, and for an agent its claim too.
 secret or a file, the answer to the agent that runs it has a random `claim`, that once, and Cortex keeps its SHA-256 (`claim_hash`). A look at the run, or a fetch of its
 file, shows it in the `COMMAND_CLAIM_HEADER` header, which a runner passes on. Without it a look gets what was kept, and the file is refused. The command line prints it as
 part of the id, `requests wait <id>.<claim>`, and as the `id` in `--json`. It stores it nowhere, as another agent could read that. No list, question or record has it.
+A runner from before claims (without the `commandClaims` capability) would lose it, so Cortex refuses such a command from there, before it asks for a yes.
 
 A restart of Cortex loses it, and the text then says to make another.
 A terminal that ended or stopped waiting before the yes doesn't use it up. An answer that was already on its way does, and through a runner so does one whose

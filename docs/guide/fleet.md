@@ -68,9 +68,15 @@ it for you. There are two ways:
 - **Over Tailscale:** start the board with `ABOARD_CORTEX_BIND=private`, however you start it (the app, `aboard-server
 --cortex` or the [background service](#a-board-on-a-machine-without-the-app)). Other computers can then connect as machines and
   do nothing else: the page and the API stay closed to them.
-- **Over https:** put a proxy in front of the board that forwards only `/fleet/connect` and `/fleet/join` (under the board's
-  address on a server with several boards, such as `/b/k3f9x2ab/fleet/join`; the window names them), and enter
-  its address in Add machine's address field, which the line then uses.
+- **Over https:** put a proxy in front of the board, and enter its address in Add machine's address field, which the line then
+  uses. Have it forward only these paths, under the board's address on a server with several boards, such as
+  `/b/k3f9x2ab/fleet/join` (the window names them, and `*` is anything):
+  - `/fleet/connect` and `/fleet/join`, where a machine connects and joins
+  - `/api/commands/files*` and `/api/commands/*/file`, for the board files that agents there import and export
+
+  The proxy must send `X-Forwarded-For`, as Caddy and Tailscale do by themselves. Without it the board takes whoever comes
+  through the proxy for somebody at your computer. nginx needs the lines under [Another proxy](hosting.md#another-proxy):
+  they send it, and let the 4 MB parts of a board file through.
 
 Plain `http` is refused on an ordinary home network, since the machine's credential would travel in the open.
 

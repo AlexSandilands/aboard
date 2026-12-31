@@ -1,6 +1,8 @@
 // What the Add machine window says while a machine joins with a code, and what replacing a wiped one means for its tasks
 // (docs/features/fleet.md#joining-with-a-code).
 import {
+  COMMAND_FILES_PATH,
+  commandFilePath,
   FLEET_CONNECT_PATH,
   FLEET_JOIN_PATH,
   type JoinCodeStatus,
@@ -57,8 +59,9 @@ export function replacedTasks<T extends Pick<TaskSummary, "hold" | "status">>(
   return { started, planned: held.filter((task) => !started.includes(task)) };
 }
 
-/** The paths an https proxy forwards to this server, and nothing else: the ones a machine calls, under `base`. */
-export const proxyPaths = (base: string): [string, string] => [
-  `${base}${FLEET_CONNECT_PATH}`,
-  `${base}${FLEET_JOIN_PATH}`,
-];
+/**
+ * The paths an https proxy forwards to this server, and nothing else: the ones a machine calls, under `base`. `*` is
+ * anything. The last two are the board files its agents send and save.
+ */
+export const proxyPaths = (base: string): string[] =>
+  [FLEET_CONNECT_PATH, FLEET_JOIN_PATH, `${COMMAND_FILES_PATH}*`, commandFilePath("*")].map((path) => `${base}${path}`);

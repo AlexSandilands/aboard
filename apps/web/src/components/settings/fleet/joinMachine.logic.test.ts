@@ -77,7 +77,8 @@ describe("the tasks of a machine being replaced", () => {
 
 describe("proxyPaths", () => {
   it("names the paths a machine calls, under the board's own address when the page has one", () => {
-    expect(proxyPaths("")).toEqual(["/fleet/connect", "/fleet/join"]);
-    expect(proxyPaths("/b/main")).toEqual(["/b/main/fleet/connect", "/b/main/fleet/join"]);
+    const all = ["/fleet/connect", "/fleet/join", "/api/commands/files*", "/api/commands/*/file"];
+    expect(proxyPaths("")).toEqual(all);
+    expect(proxyPaths("/b/main")).toEqual(all.map((path) => `/b/main${path}`));
   });
 });

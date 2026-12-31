@@ -17,6 +17,8 @@ export interface CommandCaller {
   deviceId: string | null;
   /** What an agent shows to be the one that ran a command, for what only it is given (`COMMAND_CLAIM_HEADER`). */
   claim?: string | undefined;
+  /** Its runner is from before claims, and would lose the one a command gives: such a command isn't begun. */
+  losesClaims?: boolean;
 }
 
 export interface CommandFile {

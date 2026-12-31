@@ -148,6 +148,8 @@ export const MachineCapability = z.enum([
   "targetBranch",
   /** `GET /fleet/log`: its latest log lines, for `logs --machine` (docs/features/fleet.md#logs). */
   "logs",
+  /** It passes on what an agent shows to get the key, the code or the file of its own command (`COMMAND_CLAIM_HEADER`). */
+  "commandClaims",
 ]);
 export type MachineCapability = z.infer<typeof MachineCapability>;
 

@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardsServer, stopServers, type BoardsServer } from "../../server/src/test/boards.ts";
 import { LOCAL_SIGN_IN } from "../../server/src/test/serverConfig.ts";
 import { DISK_TEST_TIMEOUT, SERVER_WAIT } from "../../server/src/test/timeouts.ts";
+import { publish } from "./boardFile.ts";
 import { removeHomes, testCli, type TestCli } from "./testCli.ts";
 
 // `boards export` and `boards import`, whose file goes beside the command (docs/features/cli.md#files).
@@ -107,7 +108,7 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
     const t = terminal(s);
     const real = t.cli.fetch;
     /** The download, of which the first bytes come and then whatever `next` does. */
-    const cutOff = (next: () => void) => {
+    const cutOff = (next: () => void | Promise<void>) => {
       t.cli.fetch = async (input, init) => {
         const res = await real(input, init);
         if (!res.headers.has("content-disposition")) return res;
@@ -115,8 +116,8 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
         const { headers } = res;
         const body = new ReadableStream<Uint8Array>({
           start: (to) => to.enqueue(whole.slice(0, 10)),
-          pull(to) {
-            next();
+          async pull(to) {
+            await next();
             to.enqueue(whole.slice(10));
             to.close();
           },
@@ -126,8 +127,13 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
     };
     const files = () => readdirSync(t.home).filter((name) => name.includes("it.boards"));
     let during: string[] = [];
-    cutOff(() => {
-      during = files();
+    cutOff(async () => {
+      // The file is opened beside the download, so its first bytes can be here before it is.
+      during = await vi.waitFor(() => {
+        const found = files();
+        expect(found).not.toEqual([]);
+        return found;
+      });
       throw new Error("the line went dead");
     });
     const cut = await t.type("boards", "export", "--all", "-o", "it.boards");
@@ -141,6 +147,27 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect([taken.exit, taken.said]).toEqual([1, expect.stringMatching(/there is a file of that name already/)]);
     expect(files()).toEqual(["it.boards"]);
     expect(readFileSync(join(t.home, "it.boards"), "utf8")).toBe("mine");
+  });
+
+  it("replaces nothing on a disk without links, whatever comes at the last moment", () => {
+    const { home } = testCli();
+    const [from, to] = [join(home, ".it.part"), join(home, "it.boards")];
+    const noLinks = (meanwhile = () => {}) => {
+      meanwhile();
+      throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+    };
+    writeFileSync(from, "whole");
+    expect(() => publish(from, to, () => noLinks(() => writeFileSync(to, "mine")))).toThrow(
+      expect.objectContaining({ code: "EEXIST" }),
+    );
+    expect([readFileSync(to, "utf8"), readFileSync(from, "utf8")]).toEqual(["mine", "whole"]);
+
+    const free = join(home, "free.boards");
+    publish(from, free, () => noLinks());
+    expect([readFileSync(free, "utf8"), existsSync(from)]).toEqual(["whole", false]);
+    // One that can't be renamed gives the name back.
+    expect(() => publish(from, join(home, "none.boards"), () => noLinks())).toThrow(/ENOENT/);
+    expect(existsSync(join(home, "none.boards"))).toBe(false);
   });
 
   it("has an agent's export wait, and gives the file to that agent alone", async () => {

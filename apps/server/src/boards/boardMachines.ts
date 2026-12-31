@@ -241,6 +241,7 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       requester: services.machineTrust.requester(machine),
       deviceId,
       claim,
+      losesClaims: !passesClaims.has(deviceId),
     });
     try {
       if (method === "followCommand") {
@@ -257,6 +258,8 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
 
   /** The install behind each credential that has connected. */
   const installs = new Map<string, string>();
+  /** The credentials of those whose runner, as it last connected, passes on a command's claim. */
+  const passesClaims = new Set<string>();
 
   const connections = createMachineConnections({
     board: (device, descriptor) => identityFor(descriptor.instanceId, deps.identityOf(anyBoard(device.id))),
@@ -267,6 +270,8 @@ export function createSharedMachines(deps: SharedMachinesDeps): SharedMachines {
       const home = anyBoard(device.id);
       home.ctx.integrations.fleet.joined(device, descriptor);
       installs.set(device.id, descriptor.instanceId);
+      if (descriptor.capabilities.includes("commandClaims")) passesClaims.add(device.id);
+      else passesClaims.delete(device.id);
       // The others use the connection from now on too.
       const id = repo.byInstance(descriptor.instanceId)?.id;
       if (!id) return;

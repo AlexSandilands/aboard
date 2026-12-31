@@ -137,6 +137,7 @@ export const CAPABILITIES: MachineCapability[] = [
   "t3Catalog",
   "targetBranch",
   "logs",
+  "commandClaims",
 ];
 
 /**

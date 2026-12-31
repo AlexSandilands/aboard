@@ -97,7 +97,8 @@ guard's did: a machine may reach this computer through an https proxy in front o
 that proxy's name. What gets in there is a join code or a machine's credential, and none of them answers a browser.
 Everything else such a proxy forwards is refused for its Host or its forwarding headers, but only because it sends
 them: a proxy that sends this computer's Host and no forwarding header is this computer to the guard (below), so it
-must forward those two paths and nothing else.
+must forward those paths and nothing else, and send `X-Forwarded-For`: without that header a call for a command's file with
+no credential would be the owner's here.
 
 Every caller on this computer is the owner, agents included: whatever an agent starts counts as
 [approved](#approval) by the owner. What only the owner does at a browser (`ownerOnly`, `OWNERS_WRITES`, boards, the

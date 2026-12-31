@@ -749,8 +749,9 @@ connection unless both its ends are loopback, a private range or the tailnet (`a
 Another computer then gets in only with a device's credential, or to `/fleet/join` (`http/publicGuard.ts`,
 [Cortex](cortex.md#local-sign-in)).
 
-A reverse proxy for https on Cortex's computer reaches it over loopback, so have it forward `/fleet/connect` and
-`/fleet/join` **only** (under the board's `/b/<id>`, which the window's hint adds: `proxyPaths` in `joinMachine.logic.ts`). Cortex lets those two through under the proxy's name and headers (`http/publicGuard.ts`). It
+A reverse proxy for https on Cortex's computer reaches it over loopback, so have it forward `/fleet/connect`,
+`/fleet/join` and the paths of [command files](cli.md#files) (`/api/commands/files*`, `/api/commands/*/file`) **only** (under the board's `/b/<id>`, which the window's hint adds: `proxyPaths` in `joinMachine.logic.ts`). Without the last two a machine works, but its
+agents can't import or export a board file. Cortex lets those through under the proxy's name and headers (`http/publicGuard.ts`). It
 refuses anything else a proxy forwards with its own Host or forwarding headers, but one that sends neither (nginx's
 plain `proxy_pass`) looks like this computer, whose callers are the owner ([Cortex](cortex.md#local-sign-in)).
 

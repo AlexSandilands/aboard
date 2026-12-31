@@ -167,6 +167,30 @@ describe("a command an agent runs on a joined machine", { timeout: 30_000 }, () 
     expect((await begin(runner.url, { origin: runner.url })).status).toBe(403);
   });
 
+  it("begins nothing whose key or file an older runner would lose", async () => {
+    const at = CAPABILITIES.indexOf("commandClaims");
+    CAPABILITIES.splice(at, 1);
+    cleanups.push(() => void CAPABILITIES.splice(at, 0, "commandClaims"));
+    const { cortex, runner, link } = await pair();
+    link();
+    await connected(runner);
+    const run = async (command: string, args: Args) =>
+      (await cli(runner, COMMANDS_PATH, { command, args, agent: "codex" })).body;
+    for (const [command, args] of [
+      ["keys create", { name: "codex" }],
+      ["machines add", {}],
+      ["boards export", { all: true }],
+    ] as const) {
+      expect([command, (await run(command, args)).error?.message]).toEqual([
+        command,
+        expect.stringContaining("Update the runner first"),
+      ]);
+    }
+    expect(cortex.ctx.server?.commands().waiting()).toEqual([]);
+    // What gives neither goes on.
+    expect((await run("devices list", {})).run?.state).toBe("waiting");
+  });
+
   it("shows its machine's own log, masked, and says so when its runner is too old for that", async () => {
     const line = `one line ${Date.now()}`;
     const quiet = (..._line: unknown[]) => {};

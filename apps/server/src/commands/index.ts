@@ -513,6 +513,12 @@ export function createCommands({ store, boards, now, log, answerWithinMs = ANSWE
     const files = (input.files ?? []).map((f) => ({ ...f, bytes: new Uint8Array(Buffer.from(f.data, "base64")) }));
     const on = onFor(board, caller, files);
     const action = actionOf(command.name);
+    if (caller.losesClaims && (action.kept || action.file)) {
+      throw new AppError(
+        "CONFLICT",
+        `The runner on this machine is too old for \`${command.name}\`: what it gives would never get here. Update the runner first`,
+      );
+    }
     const args = action.prepare ? await asRequester(caller.requester, async () => action.prepare!(given, on)) : given;
 
     const right = stricter(command.right, action.right?.(args, on) ?? "anyone");

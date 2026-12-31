@@ -95,6 +95,7 @@ describe("machine descriptor", () => {
         "t3Catalog",
         "targetBranch",
         "logs",
+        "commandClaims",
         "checkouts",
         "t3Projects",
       ],
