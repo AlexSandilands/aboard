@@ -592,6 +592,12 @@ export interface LinksService {
    */
   setSnapshot(linkId: string, snapshot: LinkSnapshot | null, opts?: SnapshotRead): void;
   /**
+   * A read of this session or thread that failed. On a Planned task, one stored as quiet keeps its snapshot but loses
+   * `syncedAt`: it may have been given work since, so Start planned waits (`liveAgentLinks`) until it is read again. A
+   * thread that is settled or archived stays done, and one at work holds the task as it is. Any other task's is left alone.
+   */
+  readFailed(linkId: string, read: Required<SnapshotRead>): void;
+  /**
    * The time to stamp a read of links' state with as it is asked (`SnapshotRead.readAt`): on the clock runs end by
    * (`Core.stamp`), which never goes back, so a read asked before a run ended is never stamped after it.
    */

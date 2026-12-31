@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LINK_STATUS_MAX, type TaskLink } from "@repo/contracts";
+import { LINK_STATUS_MAX, type T3ThreadSnapshot, type TaskLink } from "@repo/contracts";
 import { createBoardAndRunner } from "../test/boardAndRunner.ts";
 import { asOwner } from "../test/signIn.ts";
 import { liveAgent } from "../sail/liveAgent.ts";
@@ -290,6 +290,154 @@ describe("a planning chat on a machine that doesn't hold its Planned task", () =
     const { board, machine, task } = await wentOnUnread();
     await board.integrations.fleet.remove(machine.id);
     expect(liveAgent(board.services, task.id)).toContain("(unlink it if it is done)");
+  });
+
+  /** A planning chat linked by its thread, beside a session at its prompt or not, both read as over; and its machine's answers. */
+  const chatOver = async (withSession: boolean) => {
+    const pair = await setup();
+    const { board, runner, planned, engine, linkSession, read } = pair;
+    const task = planned();
+    const link = board.services.links.add(
+      task.id,
+      { t3Thread: { environmentId: "env", threadId: "t", machine: engine } },
+      "antigravity",
+    );
+    if (withSession) linkSession(task.id);
+    const says = vi.spyOn(runner.integrations, "linkStatus");
+    const sessions = withSession ? [{ sessionId: SESSION, snapshot: { status: "idle" as const, inApp: false } }] : [];
+    const threadIs = (over: Partial<T3ThreadSnapshot> = {}) =>
+      says.mockResolvedValue({
+        sessions,
+        threads: [{ threadId: "t", snapshot: { title: "Planning", status: "done", harness: "antigravity", ...over } }],
+        environmentId: "env",
+      });
+    const readLater = async () => {
+      later();
+      await read();
+    };
+    threadIs();
+    await readLater();
+    expect(liveAgent(board.services, task.id)).toBeNull();
+    const syncedAt = () => board.services.links.get(link.id).syncedAt;
+    return { ...pair, task, link, says, sessions, threadIs, readLater, syncedAt };
+  };
+  type Answers = Awaited<ReturnType<typeof chatOver>>;
+
+  /** The ways a machine that is connected fails to say what a thread does. */
+  const UNREAD: Array<[string, (chat: Answers) => void]> = [
+    [
+      "its T3 Code can't be asked",
+      ({ says, sessions }) => says.mockResolvedValue({ sessions, threads: [], threadsUnread: true }),
+    ],
+    [
+      "another T3 Code answers there",
+      ({ says, sessions }) => says.mockResolvedValue({ sessions, threads: [], environmentId: "other" }),
+    ],
+    [
+      "an older runner leaves the thread out",
+      ({ says, sessions }) => says.mockResolvedValue({ sessions, threads: [] }),
+    ],
+    ["the whole answer fails", ({ says }) => says.mockRejectedValue(new Error("boom"))],
+  ];
+
+  it.each(
+    UNREAD.flatMap(([why, unread]) => [
+      { why, unread, beside: "by itself", withSession: false },
+      { why, unread, beside: "beside an idle session", withSession: true },
+    ]),
+  )("holds its task by its thread $beside while $why, until the thread is read again", async (c) => {
+    const chat = await chatOver(c.withSession);
+    const { board, task, threadIs, readLater } = chat;
+    c.unread(chat);
+    await readLater();
+    expect(liveAgent(board.services, task.id)).toContain('thread "Planning" on engine may still be at work');
+    // It had gone on working meanwhile.
+    threadIs({ status: "working" });
+    await readLater();
+    expect(liveAgent(board.services, task.id)).toContain("is still working");
+    c.unread(chat);
+    await readLater();
+    expect(liveAgent(board.services, task.id)).toContain("is still working");
+    threadIs();
+    await readLater();
+    expect(liveAgent(board.services, task.id)).toBeNull();
+  });
+
+  it("holds its task by a session alone while its machine's answers fail", async () => {
+    const { board, planned, linkSession, says, read, runner } = await setup();
+    const task = planned();
+    linkSession(task.id);
+    says("idle");
+    later();
+    await read();
+    expect(liveAgent(board.services, task.id)).toBeNull();
+    const status = vi.spyOn(runner.integrations, "linkStatus").mockRejectedValueOnce(new Error("boom"));
+    later();
+    await read();
+    expect(liveAgent(board.services, task.id)).toContain("may still be at work");
+    expect(status).toHaveBeenCalledOnce();
+    later();
+    await read();
+    expect(liveAgent(board.services, task.id)).toBeNull();
+  });
+
+  it("is free of a thread that couldn't be read once it is unlinked", async () => {
+    const chat = await chatOver(false);
+    UNREAD[0]![1](chat);
+    await chat.readLater();
+    expect(liveAgent(chat.board.services, chat.task.id)).toContain("may still be at work");
+    asOwner(() => chat.board.services.links.remove(chat.link.id, "user"));
+    expect(liveAgent(chat.board.services, chat.task.id)).toBeNull();
+  });
+
+  it.each([{ settled: true }, { archived: true }])(
+    "leaves a thread that is %o done while its T3 Code can't be asked",
+    async (over) => {
+      const chat = await chatOver(false);
+      chat.threadIs(over);
+      await chat.readLater();
+      UNREAD[0]![1](chat);
+      await chat.readLater();
+      expect(liveAgent(chat.board.services, chat.task.id)).toBeNull();
+    },
+  );
+
+  it("keeps the last word of a thread its T3 Code no longer has", async () => {
+    const { board, task, says, readLater } = await chatOver(false);
+    says.mockResolvedValue({ sessions: [], threads: [], environmentId: "env" });
+    await readLater();
+    expect(liveAgent(board.services, task.id)).toBeNull();
+  });
+
+  it("keeps the last word of a thread on a machine that went away", async () => {
+    const { board, task, net, readLater } = await chatOver(false);
+    net.up = false;
+    await readLater();
+    expect(liveAgent(board.services, task.id)).toBeNull();
+  });
+
+  it("tells open boards once that its thread can't be read, however often that fails", async () => {
+    const chat = await chatOver(false);
+    UNREAD[0]![1](chat);
+    const events: string[] = [];
+    stops.push(chat.board.bus.subscribe((event) => void events.push(event.type)));
+    await chat.readLater();
+    expect(chat.syncedAt()).toBeNull();
+    expect(events).toContain("task.upserted");
+    events.length = 0;
+    await chat.readLater();
+    expect(events).toEqual([]);
+  });
+
+  it("leaves a thread that can't be read as it is on a task that isn't Planned", async () => {
+    const chat = await chatOver(false);
+    const { board, task, machine, syncedAt } = chat;
+    board.services.holds.place(task.id, machine.id, "user");
+    asOwner(() => board.services.tasks.move(task.id, { status: "in_progress" }, "user"));
+    const before = syncedAt();
+    UNREAD[0]![1](chat);
+    await chat.readLater();
+    expect(syncedAt()).toBe(before);
   });
 
   it("lets a thread speak for a session that is asked about in a later page", async () => {

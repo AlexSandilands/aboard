@@ -4,6 +4,7 @@ import {
   isMockupLink,
   isOfRepository,
   isT3ThreadId,
+  isThreadAtWork,
   isWaitingSession,
   linkMachineOf,
   MOCKUP_LABEL,
@@ -685,6 +686,23 @@ export function createLinksService(
         repos.links.setRef(linkId, JSON.stringify({ ...ref, machine }));
         service.setSnapshot(linkId, snapshot, { readAt });
         return true;
+      });
+    },
+
+    readFailed(linkId, { readAt, machineId }) {
+      const row = rowOrThrow(linkId);
+      // Unheard already: a read that goes on failing writes nothing.
+      if (!row.snapshot_json || !row.synced_at || Date.parse(row.synced_at) > Date.parse(readAt)) return;
+      const link = toLink(row);
+      if (linkMachineOf(link) !== machineId || deps.task(row.task_id).status !== "planned") return;
+      const quiet =
+        link.kind === "t3_thread"
+          ? link.snapshot && !isThreadAtWork(link.snapshot.status) && !link.snapshot.settled && !link.snapshot.archived
+          : link.kind === "agent_session" && link.snapshot?.status === "idle";
+      if (!quiet) return;
+      core.write((fx) => {
+        repos.links.setSnapshot(linkId, row.snapshot_json, null);
+        fx.task(row.task_id);
       });
     },
 

@@ -98,6 +98,8 @@ function wordsFor(link: ThreadLink | SessionLink): LiveAgent {
     return say("is still open and may still be at work: the board can only see that it is open", false);
   }
   if (!status || status === "unknown") return say("may still be at work: the board can't see what it is doing", false);
+  // Quiet when it was last read, and unreadable since (`readFailed`, `forgetMachineSessions`).
+  if (link.syncedAt === null) return say("may still be at work: the board can't read what it is doing now", false);
   // Idle, or done, by a word that is no news of what it was last asked to do.
   return say("may still be at work: the board hasn't heard from it since it last got something to do", false);
 }

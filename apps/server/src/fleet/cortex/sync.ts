@@ -42,6 +42,7 @@ import {
   type AgentSessionRef,
   type CallToolReply,
   type HandBackReason,
+  type TaskLink,
   type TaskDetail,
   type TaskStatus,
   type TaskSummary,
@@ -807,6 +808,11 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
     // What it answers is as of the ask, not of when it comes back: a run that ended meanwhile ended after it. One time
     // for every page, so that a thread is known to have been read as late as the session it speaks for (liveAgentLinks).
     const read = { readAt: s.links.readStamp(), machineId: instanceId };
+    /** The links the machine answered for: what is stored of the others is from before this read. */
+    const answered = new Set<string>();
+    const failed = (link: TaskLink) => {
+      if (!answered.has(link.id) && isLinked(link.id) && stillAsked(link)) s.links.readFailed(link.id, read);
+    };
     try {
       // In pages of what one request takes, every one asked: a session not asked about can't be judged idle.
       const sessionPages = oneHarnessPerId(sessions).flatMap(inPages);
@@ -826,6 +832,9 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
         const threadStatus = new Map(reply.threads.map((r) => [r.threadId, r.snapshot]));
         for (const link of page.sessions) {
           const snapshot = sessionStatus.get(link.ref.sessionId.toLowerCase());
+          // One it can't read is left out.
+          if (!snapshot) failed(link);
+          answered.add(link.id);
           if (snapshot && stillAsked(link)) s.links.setSnapshot(link.id, snapshot, read);
         }
         const inPage = new Set(page.threads);
@@ -833,11 +842,19 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
           if (!inPage.has(link.ref.threadId)) continue;
           if (reply.threadsUnread) {
             unread.add(link.taskId);
+            failed(link);
             continue;
           }
           // Another T3 Code's thread, which may have the id of one here. A runner from before it said doesn't tell.
-          if (reply.environmentId && link.ref.environmentId !== reply.environmentId) continue;
+          if (reply.environmentId && link.ref.environmentId !== reply.environmentId) {
+            failed(link);
+            continue;
+          }
           const snapshot = threadStatus.get(link.ref.threadId);
+          // Left out by a T3 Code that was asked, it is gone there, and its last word stands. A runner that
+          // doesn't name its T3 Code doesn't say either whether it could ask it.
+          if (!snapshot && !reply.environmentId) failed(link);
+          answered.add(link.id);
           if (snapshot && stillAsked(link)) s.links.setSnapshot(link.id, snapshot, read);
         }
       }
@@ -845,6 +862,9 @@ export function createFleetSync(deps: FleetSyncDeps): FleetSync {
       for (const taskId of unread) asked.delete(taskId);
       return asked;
     } catch (error) {
+      // One that went away keeps its last word, as a chat on a laptop that sleeps holds nothing back. One still
+      // connected may have work it couldn't tell of.
+      if (connectedTo(machineId)) for (const link of links) failed(link);
       log.warn(`[fleet] couldn't read what ${name}'s sessions are doing: ${messageOf(error)}`);
       return null;
     }
