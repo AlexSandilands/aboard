@@ -153,11 +153,12 @@ their own.
 
 ## Seeing where an agent is working
 
-While an agent works on a task, in a T3 Code thread or a Claude Code, Codex or Antigravity session, an arc circles the session's icon on
-its card. A run Sail started has a spinner on its Sail badge. Where a card has no such icon to circle, a small spinner is beside its number.
-An epic's header ends in a spinner for its own session and, while the epic is folded, for its
-tasks. A session that waits for you has a warning icon instead. Work on a machine that is
-offline has no spinner.
+While an agent works on a task, in a T3 Code thread or a Claude Code, Codex or Antigravity session, a ring turns round the session's
+icon on its card. While Sail works on it, a blue ring turns round the Sail icon. A run of Sail's that hasn't started yet says **Queued**,
+with a still, dashed outline. If the card doesn't show the session that is working, its icon and ring are beside the task's number.
+
+An epic's own session has the ring in the epic's header. While the epic is folded and an agent works on one of its tasks, the header
+ends in a robot with the ring. A session that waits for you has a warning icon instead. On a machine that is offline nothing turns.
 
 ## Fixing a PR
 

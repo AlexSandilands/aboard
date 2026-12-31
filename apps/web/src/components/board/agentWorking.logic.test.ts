@@ -1,20 +1,24 @@
-import type {
-  AgentHarness,
-  AgentSessionStatus,
-  SailActiveRun,
-  T3ThreadSnapshot,
-  TaskLink,
-  TaskSummary,
+import {
+  type AgentHarness,
+  type AgentSessionStatus,
+  SAIL_FIX_PRS,
+  type SailActiveRun,
+  type T3ThreadSnapshot,
+  type TaskLink,
+  type TaskSummary,
 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { STATUS_LOOK } from "~/components/sessions/statusLook.logic";
 import {
-  keptParts,
-  needsCompactWorkingMark,
   isAgentWorking,
-  needsWorkingMark,
+  isFixStill,
+  keptParts,
+  needsEpicMark,
   type OfflineMachine,
+  workingLink,
+  workingMark,
 } from "./agentWorking.logic";
+import type { ActivityLink } from "./cardLinks.logic";
 
 const base = { taskId: "t", label: null, syncedAt: null, createdAt: "", url: "" };
 
@@ -143,42 +147,84 @@ describe("isAgentWorking", () => {
   });
 });
 
-describe("needsWorkingMark", () => {
+describe("workingLink", () => {
+  it("names the thread before its session, and a session that isn't of a thread asking", () => {
+    const t3 = thread({ status: "working" });
+    const busy = session("busy", undefined, true);
+    expect(workingLink({ links: [busy, t3] }, [])).toBe(t3);
+    expect(workingLink({ links: [session("idle"), busy] }, [])).toBe(busy);
+    const asking = thread({ status: "input", harness: "claude-code" });
+    const other = session("busy", undefined, true, "antigravity");
+    expect(workingLink({ links: [asking, busy, other] }, [])).toBe(other);
+    expect(workingLink({ links: [asking, busy] }, [])).toBeNull();
+  });
+});
+
+describe("isFixStill", () => {
+  const fix = (status: SailActiveRun["status"]) => ({ ...run(status), automation: SAIL_FIX_PRS });
+  const task = { id: "t", hold: heldBy("engine") };
+
+  it("is still while the fix is queued, whatever else runs on the task", () => {
+    expect(isFixStill(task, [fix("queued"), { ...run("running"), automation: "other" }], [])).toBe(true);
+    expect(isFixStill(task, [fix("running")], [])).toBe(false);
+  });
+
+  it("turns for a fix handed to a thread, whose run is over", () => {
+    expect(isFixStill(task, [], [])).toBe(false);
+  });
+
+  it("is still when the task's machine is offline", () => {
+    expect(isFixStill(task, [fix("running")], [{ id: "engine", instanceId: "engine-instance" }])).toBe(true);
+  });
+});
+
+describe("workingMark", () => {
+  const link = thread({ status: "working" }) as ActivityLink;
+
   it("leaves it to a badge that spins", () => {
-    expect(needsWorkingMark(true, STATUS_LOOK.working)).toBe(false);
+    expect(workingMark({ link, sail: true }, STATUS_LOOK.working, true)).toBeNull();
   });
 
-  it("marks a card with no badge: it was taken off, or there is only a Sail run", () => {
-    expect(needsWorkingMark(true, null)).toBe(true);
+  it("marks the agent where its badge was taken off, or is of another session", () => {
+    for (const badge of [null, STATUS_LOOK.needsUser, STATUS_LOOK.done])
+      expect(workingMark({ link, sail: true }, badge, false)).toBe(link);
   });
 
-  it("marks a card whose badge is of another session, which waits for the user or is done", () => {
-    expect(needsWorkingMark(true, STATUS_LOOK.needsUser)).toBe(true);
-    expect(needsWorkingMark(true, STATUS_LOOK.done)).toBe(true);
+  it("marks Sail only where its badge was taken off", () => {
+    expect(workingMark({ link: null, sail: true }, null, false)).toBeNull();
+    expect(workingMark({ link: null, sail: true }, STATUS_LOOK.done, true)).toBe("sail");
   });
 
-  it("marks nothing where no agent works", () => {
-    expect(needsWorkingMark(false, null)).toBe(false);
-    expect(needsWorkingMark(false, STATUS_LOOK.quiet)).toBe(false);
+  it("marks nothing where nothing works", () => {
+    expect(workingMark({ link: null, sail: false }, STATUS_LOOK.quiet, true)).toBeNull();
   });
 });
 
 describe("keptParts", () => {
-  it("keeps a session badge that spins on its line, and no other", () => {
-    expect(keptParts(STATUS_LOOK.working)).toEqual(["thread"]);
-    expect(keptParts(STATUS_LOOK.needsUser)).toEqual([]);
-    expect(keptParts(null)).toEqual([]);
+  const link = thread({ status: "working" }) as ActivityLink;
+
+  it("keeps the one badge that says something works", () => {
+    expect(keptParts({ link, sail: true }, STATUS_LOOK.working)).toEqual(["thread"]);
+    expect(keptParts({ link: null, sail: true }, STATUS_LOOK.done)).toEqual(["sail"]);
+  });
+
+  it("keeps none where the number has the mark, or nothing works", () => {
+    expect(keptParts({ link, sail: true }, STATUS_LOOK.needsUser)).toEqual([]);
+    expect(keptParts({ link: null, sail: false }, null)).toEqual([]);
   });
 });
 
-describe("needsCompactWorkingMark", () => {
-  it("marks a working card, unless Sail's badge is there to spin", () => {
-    expect(needsCompactWorkingMark(true, false)).toBe(true);
-    expect(needsCompactWorkingMark(true, true)).toBe(false);
+describe("needsEpicMark", () => {
+  const atWork = { links: [thread({ status: "working" }, "engine")] };
+
+  it("leaves the epic's own thread to its badge", () => {
+    expect(needsEpicMark(atWork, true, false, [])).toBe(false);
+    expect(needsEpicMark(atWork, true, true, [])).toBe(true);
   });
 
-  it("marks nothing where no agent works", () => {
-    expect(needsCompactWorkingMark(false, false)).toBe(false);
-    expect(needsCompactWorkingMark(false, true)).toBe(false);
+  it("marks work that no badge of the epic's shows", () => {
+    expect(needsEpicMark({ links: [] }, true, false, [])).toBe(true);
+    expect(needsEpicMark(atWork, true, false, [{ id: "e", instanceId: "engine" }])).toBe(true);
+    expect(needsEpicMark({ links: [] }, false, false, [])).toBe(false);
   });
 });
