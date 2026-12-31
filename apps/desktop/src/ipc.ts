@@ -46,3 +46,9 @@ export const SET_KEEP_CONNECTED_CHANNEL = "desktop:set-keep-connected";
 export const CANCEL_KEEP_CONNECTED_CHANNEL = "desktop:cancel-keep-connected";
 /** Page to main: when it reached each stage of its start (`DesktopStartTimes`). */
 export const REPORT_START_CHANNEL = "desktop:report-start";
+/** Main to page: the command line reads or changes how the app looks (`DesktopPageAsk`). */
+export const APPEARANCE_ASK_CHANNEL = "desktop:appearance-ask";
+/** Page to main: its answer (`DesktopPageAnswer`). */
+export const APPEARANCE_ANSWER_CHANNEL = "desktop:appearance-answer";
+/** Main to page: what GET_WHATS_NEW answers changed outside the page. */
+export const WHATS_NEW_CHANNEL = "desktop:whats-new";

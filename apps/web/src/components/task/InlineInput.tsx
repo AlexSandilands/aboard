@@ -1,4 +1,5 @@
 import { forThisBoard } from "~/lib/boardAddress";
+import { useHoldsDraft } from "~/lib/drafts";
 import { useRef, useState } from "react";
 
 import { Input, type InputProps } from "~/components/ui/input";
@@ -28,6 +29,7 @@ export function InlineInput({
   className?: string;
 }) {
   const [draft, setDraft] = useState(value);
+  useHoldsDraft(draft !== value);
   const settled = useRef(false);
   const commit = () => {
     // Offline it can't be saved: the box stays open with what was typed.

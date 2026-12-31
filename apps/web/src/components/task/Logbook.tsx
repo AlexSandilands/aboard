@@ -25,6 +25,7 @@ import { Spinner } from "~/components/ui/spinner";
 import { formatElapsedDurationLabel } from "~/lib/timestampFormat";
 import { useAddNote } from "~/state/mutations";
 import { cn } from "~/lib/utils";
+import { useHoldsDraft } from "~/lib/drafts";
 import { LinkedText } from "~/components/shared/LinkedText";
 import { IN_LINE, OneRow } from "~/components/shared/OneRow";
 import { describeEvent, type LogbookIcon } from "./logbook.logic";
@@ -58,6 +59,7 @@ const ICONS: Record<LogbookIcon, ReactNode> = {
 export function Logbook({ task, projects }: { task: TaskDetail; projects: ReadonlyArray<Project> }) {
   // Held here rather than in the input: collapsing the section unmounts the input, not this.
   const [draft, setDraft] = useState("");
+  useHoldsDraft(draft.trim() !== "");
   const taskLinks = usePanelTaskLinks();
   const lines = useMemo(() => {
     const ctx = {

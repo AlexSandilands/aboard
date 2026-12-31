@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { APP_COMMANDS } from "./app.ts";
 import { AUTOMATION_COMMANDS } from "./automations.ts";
 import { BACKUP_COMMANDS } from "./backup.ts";
 import { BOARD_COMMANDS } from "./boards.ts";
@@ -37,6 +38,7 @@ const LIST = [
   ...BOARD_COMMANDS,
   ...BACKUP_COMMANDS,
   ...SERVER_COMMANDS,
+  ...APP_COMMANDS,
 ] as const;
 
 type Listed = (typeof LIST)[number];

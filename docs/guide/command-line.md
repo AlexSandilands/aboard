@@ -92,6 +92,30 @@ echo 'source <(aboard completion zsh)' >> ~/.zshrc     # after the line with com
 aboard completion fish > ~/.config/fish/completions/aboard.fish
 ```
 
+## The desktop app
+
+These control the desktop app on the same computer, while it runs:
+
+| Command | What it does |
+| --- | --- |
+| `aboard app status` | Whether it runs, its version, the board on screen and its switches |
+| `aboard app open` | Starts it, or brings its window up |
+| `aboard app show work` | Shows the board called work |
+| `aboard app theme tide --system` | Uses the theme Tide, light or dark as your system is. `--light` and `--dark` keep it on one. `app theme` lists the themes |
+| `aboard app look --contrast 120` | Changes the contrast, glass, motion, fonts, or what a task card shows. `app look` lists each setting and what it takes |
+| `aboard app tray white` | Picks the tray icon: `colour`, `white` or `black` |
+| `aboard app release-notes off` | Whether it shows release notes after an update |
+| `aboard app insiders on` | Whether it takes pre-releases |
+| `aboard app update` | Looks for a new version. When one is ready, the app asks you in its window before it installs it. `--auto on` lets it look by itself |
+
+- **Only this app changes.** Each browser, phone and computer has a look of its own, which a command here can't change.
+- **`app show` leaves unsaved work alone.** While you are writing something in the app's window, or have a dialog open there, the command says so and
+  the board stays. The same goes while you choose where the server runs. Once the command goes ahead, the window takes no typing until the
+  other board is there. The app has to be signed in.
+- **The theme and the look need a board in the app's window**, which can be closed to the tray. When the app isn't signed in, or can't reach the
+  server, the command says so.
+- **An app older than the command line** takes no commands until you update it.
+
 ## When a command waits for your yes
 
 Some commands can't be undone, such as deleting a board or restoring one from a backup, and approving a task lets work start. They wait for your yes on the board, also when

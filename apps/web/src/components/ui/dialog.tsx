@@ -3,6 +3,7 @@
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { XIcon } from "lucide-react";
+import { HoldsDraft } from "~/lib/drafts";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
 import {
@@ -84,6 +85,8 @@ function DialogPopup({
           data-slot="dialog-popup"
           {...props}
         >
+          {/* Only a dialog that is open has its popup mounted. */}
+          <HoldsDraft />
           {children}
           {showCloseButton && (
             <DialogPrimitive.Close

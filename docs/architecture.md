@@ -123,6 +123,7 @@ brand id and adds the key (`brandEnv("PORT")` is `<ID>_PORT`).
 | `brandEnv("USER_HOME")`   | the OS home folder          | Where global skills are read and installed (`.claude/skills`, …). The sandbox points it at its own folder, and then the board skills ignore `CLAUDE_CONFIG_DIR`, `COPILOT_HOME` and `CODEX_HOME` |
 | `brandEnv("SERVER")`, `brandEnv("KEY")` | none                 | The command line: the server commands go to, and a key for that server alone (features/cli.md#where-a-command-goes) |
 | `brandEnv("CLI_HOME")`    | `~/.<id>-cli`               | The command line's folder: `profiles.json`, readable by the user only (features/cli.md#profiles) |
+| `brandEnv("APP_HOME")`    | `~/.<id>-app`               | Read by the command line only: the folder with the desktop app's socket, to control another app than the installed one (features/desktop.md#commands-from-a-terminal) |
 | `brandEnv("RUNNER_URL")`  | `http://127.0.0.1:4318`     | The command line: this computer's runner, which agents' commands go through |
 | `T3CODE_HOME`             | `~/.t3`                     | Where to find T3 Code's runtime file                               |
 | `CLAUDE_CONFIG_DIR`       | `~/.claude`                 | Where Claude Code keeps running sessions, for session status        |

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { DesktopAppearanceAnswer, DesktopAppearanceAsk, DesktopLeaveAsk } from "./appControl.ts";
 import { BoardId } from "./boards.ts";
 import { brandEnv } from "./brand.ts";
 import { LabelHue } from "./labels.ts";
@@ -372,6 +373,14 @@ export interface DesktopBridge {
    */
   dismissWhatsNew?(stopShowing: boolean): void;
   setShowReleaseNotes?(enabled: boolean): void;
+  /** What `getWhatsNew` answers changed outside the page, from the command line. Returns the unsubscribe function. */
+  onWhatsNew?(listener: (whatsNew: DesktopWhatsNew) => void): () => void;
+  /**
+   * The command line reads or changes how the app looks (ADR 0062). That is kept in this page's storage, so the page
+   * checks and saves it, and answers. It also says whether it can go without losing something unsaved. One listener; an ask from before it is there waits a moment for it. Returns the
+   * unsubscribe function.
+   */
+  onAppearanceAsk?(listener: (ask: DesktopAppearanceAsk | DesktopLeaveAsk) => DesktopAppearanceAnswer): () => void;
   /**
    * The boards of Cortex's the app can show (`DesktopBoards`). Optional, like the rest: a shell from before Cortex has
    * none, and the page then shows no list. `getBoards` asks Cortex again.

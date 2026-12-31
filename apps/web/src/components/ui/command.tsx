@@ -4,6 +4,7 @@
 import { Dialog as CommandDialogPrimitive } from "@base-ui/react/dialog";
 import { SearchIcon } from "lucide-react";
 import type * as React from "react";
+import { HoldsDraft } from "~/lib/drafts";
 import { cn } from "~/lib/utils";
 import {
   Autocomplete,
@@ -67,6 +68,7 @@ function CommandDialogPopup({
           data-slot="command-dialog-popup"
           {...props}
         >
+          <HoldsDraft />
           {children}
         </CommandDialogPrimitive.Popup>
       </CommandDialogViewport>
