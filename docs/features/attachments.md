@@ -36,7 +36,11 @@ stored on the board and written into the text as a pill; agents get its file pat
   folders of tasks that no longer exist are swept.
 - **Agents:** `get_task` lists the task's images under **Images** with absolute paths, so Claude Code can open
   a screenshot as a file. Nothing else shows them to agents. Called on [Cortex](cortex.md) itself, whose files an agent
-  can't open, it lists their URLs; an agent on a machine gets the machine's paths (below).
+  can't open, it lists their URLs and ids; an agent on a machine gets the machine's paths (below).
+- **One image over MCP:** `get_task_image(task, image)` returns one of the task's images as MCP image content, after a
+  line with its name. It is for whoever gets only URLs: [connected apps](mcp.md#the-connector), whose network may block
+  the board's address, and agents that call Cortex itself. An agent on a machine isn't offered it. Nothing is sent until
+  it is asked for, and the image has to be the named task's: another task's or board's is answered as one that doesn't exist.
 - **Agents attach images too:** `update_step(step, images: [absolute paths])` stores image files from the
   agent's machine for the task (the screen capture step of a UI task, see [plans.md](plans.md#screen-captures)).
   `AttachmentsService.uploadFromPaths` reads each file, takes the type from its leading bytes (the file name is
@@ -136,6 +140,9 @@ A row whose ids aren't ids is never turned into a path. See [backup.md](backup.m
 - **Shrink in the browser, not on the server.** No image library or ffmpeg to install; the server only checks
   type, size and signature. Agents that attach screenshots shrink them themselves (JPEG or WebP at a sensible
   width); the server refuses what is over the cap rather than re-encoding it.
+- **Over MCP, an image is sent as it is stored.** Shrinking it would need an image library (above). Claude's apps cap a
+  tool result at about 150,000 characters and don't say whether images count; if a large one fails there, shrinking is
+  work of its own.
 - **A token in the text, not a column.** The text stays the one source of what is shown where, and it travels
   through copy and backups unchanged. Captions are the token's name for the same reason.
 - **Launch images beside the prompt, not in it.** The prompt goes to an agent as written, and a token there would

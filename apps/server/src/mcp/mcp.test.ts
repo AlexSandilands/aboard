@@ -29,6 +29,8 @@ const NEVER_IN_A_RUN = new Set([
   "get_automation",
   // Where a task runs is the user's choice, and a run can't ask them.
   "list_machines",
+  // Only for a caller of Cortex's own /mcp: a run's slice doesn't register it.
+  "get_task_image",
   "add_to_backlog",
   "create_task",
   "create_epic",
@@ -973,6 +975,9 @@ describe("images over MCP, for an agent on a machine", () => {
     expect(path).toBeDefined();
     expect(path).not.toBe(stored!.path);
     expect(readFileSync(path!)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]));
+    // So it isn't told of the tool that returns one, which it isn't offered.
+    expect(detail).not.toContain("get_task_image");
+    expect((await agent.listTools()).tools.map((t) => t.name)).not.toContain("get_task_image");
   });
 
   it("update_step attaches screenshots from the machine's disk and writes their tokens into the step's notes", async () => {
