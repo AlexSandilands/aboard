@@ -21,6 +21,7 @@ export * from "./moves/serverMoves.ts";
 export * from "./moves/serverMoveWords.ts";
 export * from "./moves/projectMoves.ts";
 export * from "./moves/taskMoves.ts";
+export * from "./moves/moveWords.ts";
 export * from "./skillSync.ts";
 export * from "./boardSkills.ts";
 export * from "./derive.ts";

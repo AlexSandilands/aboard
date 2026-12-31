@@ -1,5 +1,5 @@
-import { type Backups, FIRST_RUN_FROM, type HeldNote, type HeldTask, type OldBoardsView } from "@repo/contracts";
-import { rowOf, type FoldedGroup } from "../shell/foldedList.logic";
+import { type Backups, FIRST_RUN_FROM, type HeldNote, type HeldTask, rowOf, type OldBoardsView } from "@repo/contracts";
+import type { FoldedGroup } from "../shell/foldedList.logic";
 
 // Bringing boards into Cortex from the old board server's folder or a board file
 // (docs/features/board-moves.md#migrating-into-cortex): the pure parts of Settings › Boards. What a terminal needs

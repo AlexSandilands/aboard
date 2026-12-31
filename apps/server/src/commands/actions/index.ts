@@ -6,6 +6,7 @@ import type { AnyAction } from "../types.ts";
 import { automationFileActions } from "./automationFiles.ts";
 import { automationActions } from "./automations.ts";
 import { backupActions } from "./backup.ts";
+import { boardMoveActions } from "./boardMoves.ts";
 import { boardActions } from "./boards.ts";
 import { cortexActions } from "./cortex.ts";
 import { cortexMoveActions } from "./cortexMoves.ts";
@@ -55,6 +56,7 @@ export const ACTIONS: ReadonlyMap<CommandName, AnyAction> = new Map<CommandName,
   ...suggestionActions,
   ...skillActions,
   ...boardActions,
+  ...boardMoveActions,
   ...backupActions,
   ...sailActions,
   ...sailRunActions,

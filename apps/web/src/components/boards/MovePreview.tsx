@@ -1,12 +1,11 @@
-import type { ProjectMoveRefusal } from "@repo/contracts";
+import { rowOf, type MoveNote, type ProjectMoveRefusal } from "@repo/contracts";
 import { FoldedList } from "~/components/settings/shell/FoldedList";
-import { itemsLabel, rowOf } from "~/components/settings/shell/foldedList.logic";
+import { itemsLabel } from "~/components/settings/shell/foldedList.logic";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
 import { BoardDot } from "./BoardDot";
-import type { MoveNote } from "./movePreview.logic";
 
 /*
  * What the two moves to another board say alike: a project's (MoveProjectDialog) and single tasks' (MoveTasksDialog).

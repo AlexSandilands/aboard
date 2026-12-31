@@ -1,15 +1,20 @@
-import type { BoardList, ListedBoard, TaskMovePreview, TaskMoveResult } from "@repo/contracts";
+import {
+  type BoardList,
+  type ListedBoard,
+  type TaskMovePreview,
+  type TaskMoveResult,
+  movedNumbers,
+  taskMoveNotes,
+  taskMovesLine,
+  tasksMovedLine,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import {
   allPlaced,
   canMoveTasks,
-  movesLine,
   movesToBoard,
   movingName,
   placed,
-  previewNotes,
-  resultLine,
-  resultNumbers,
   skippedLine,
   targetHint,
   tooManyLine,
@@ -100,14 +105,14 @@ describe("the dialog", () => {
   });
 
   it("says nothing else when nothing is lost", () => {
-    expect(movesLine(preview())).toBe("2 tasks");
-    expect(movesLine(preview({ images: 1 }))).toBe("2 tasks and 1 image");
-    expect(previewNotes(preview())).toEqual([]);
+    expect(taskMovesLine(preview())).toBe("2 tasks");
+    expect(taskMovesLine(preview({ images: 1 }))).toBe("2 tasks and 1 image");
+    expect(taskMoveNotes(preview())).toEqual([]);
   });
 
   it("lists what changes, epics apart from the other links", () => {
     const link = { task: "#12 Fix login", other: "#4 Checkout", otherProject: "shop" };
-    const notes = previewNotes(
+    const notes = taskMoveNotes(
       preview({
         renumbered: [{ taskId: "t1", title: "Fix login", from: "#12", to: "#57", back: false }],
         lostLinks: [
@@ -147,7 +152,7 @@ describe("the dialog", () => {
 describe("the numbers they get", () => {
   const task = (from: string, to: string, back = false) => ({ taskId: from, title: "Fix login", from, to, back });
   const titles = (tasks: string[], renumbered: TaskMovePreview["renumbered"]) =>
-    previewNotes(preview({ tasks, renumbered })).map((note) => note.title);
+    taskMoveNotes(preview({ tasks, renumbered })).map((note) => note.title);
 
   it("says how many change, and which come back to the one they had", () => {
     const [one, two] = [task("#12", "#57"), task("#13", "#58")];
@@ -173,9 +178,9 @@ describe("the result", () => {
   });
 
   it("says where one task is now", () => {
-    expect(resultLine(result([["#12", "#57"]]))).toBe("#12 is #57 on “Personal” now.");
-    expect(resultLine(result([["#12", "#12"]]))).toBe("#12 is on “Personal” now, with the same number.");
-    expect(resultNumbers(result([["#12", "#57"]]))).toBeNull();
+    expect(tasksMovedLine(result([["#12", "#57"]]))).toBe("#12 is #57 on “Personal” now.");
+    expect(tasksMovedLine(result([["#12", "#12"]]))).toBe("#12 is on “Personal” now, with the same number.");
+    expect(movedNumbers(result([["#12", "#57"]]))).toBeNull();
   });
 
   it("counts several, with the new numbers first", () => {
@@ -186,8 +191,8 @@ describe("the result", () => {
       ],
       2,
     );
-    expect(resultLine(several)).toBe("Moved 2 tasks to “Personal”. 2 images had no file to copy.");
-    expect(resultNumbers(several)).toEqual({
+    expect(tasksMovedLine(several)).toBe("Moved 2 tasks to “Personal”. 2 images had no file to copy.");
+    expect(movedNumbers(several)).toEqual({
       title: "1 of them got a new number.",
       rows: [
         { number: "#13 → #57", title: "Task 1" },
@@ -198,6 +203,6 @@ describe("the result", () => {
       ["#12", "#56"],
       ["#13", "#57"],
     ]);
-    expect(resultNumbers(all)?.title).toBe("Both got new numbers.");
+    expect(movedNumbers(all)?.title).toBe("Both got new numbers.");
   });
 });

@@ -1,9 +1,37 @@
 import { z } from "zod";
 import { BoardName } from "../boards.ts";
-import { command } from "./define.ts";
-import { boardRefField } from "./fields.ts";
+import { command, type CommandFlag } from "./define.ts";
+import { TASK_MOVE_MAX } from "../moves/taskMoves.ts";
+import { boardRefField, projectRefField, taskField, typedTask } from "./fields.ts";
 
 const name = BoardName.describe("The board's name.");
+
+/** What moves and where it goes, for the move and its preview. */
+const moveInput = {
+  to: boardRefField.optional().describe("The board they go to, by name or id."),
+  newBoard: BoardName.optional().describe("Make a board of this name for the project, in place of --to."),
+  projectId: projectRefField.optional().describe("The project to move, whole: by its name, repository or id."),
+  tasks: z
+    .array(taskField)
+    .min(1)
+    .max(TASK_MOVE_MAX)
+    .optional()
+    .describe("The tasks to move without their project, by their numbers."),
+  into: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe("The project on that board to put the tasks into, by its name, repository or id."),
+};
+const moveFlags = {
+  to: { value: "board" },
+  newBoard: { value: "name" },
+  projectId: { name: "project", value: "project" },
+  tasks: { name: "task", value: "task", about: `A task to move without its project. ${typedTask} Repeat it for more.` },
+  into: { value: "project" },
+} as const satisfies Record<string, CommandFlag>;
 
 export const BOARD_COMMANDS = [
   command({
@@ -90,6 +118,40 @@ export const BOARD_COMMANDS = [
     positionals: ["board"],
     right: "alwaysAsks",
     changes: true,
+  }),
+  command({
+    name: "boards move preview",
+    group: "boards",
+    summary: "Show what moving a project or tasks to another board would do",
+    details: "Takes what `boards move` takes, and changes nothing.",
+    keywords: ["check", "plan"],
+    examples: [
+      { run: "boards move preview --project App --to Personal", does: "What moves, and what stands in the way" },
+    ],
+    input: moveInput,
+    flags: moveFlags,
+    board: "one",
+  }),
+  command({
+    name: "boards move",
+    group: "boards",
+    summary: "Move a project, or single tasks, to another board",
+    details:
+      "A project goes whole, with its tasks and their history, to another board or to a new one. Tasks go into a project the other board has: the same one where there is one, else the one --into names. They need approving again there. Old numbers and links lead to where each task is now. `boards move preview` shows what it would do.",
+    keywords: ["transfer", "split", "project", "task"],
+    examples: [
+      { run: "boards move --project App --to Personal", does: "The project App with all its tasks" },
+      { run: 'boards move --project App --new-board "Side projects"', does: "The same, to a board made for it" },
+      {
+        run: "boards move --task 12 --task 15 --to Personal --into Home",
+        does: "Two tasks, into the project Home there",
+      },
+    ],
+    input: moveInput,
+    flags: moveFlags,
+    right: "agentAsks",
+    changes: true,
+    board: "one",
   }),
   command({
     name: "boards export",

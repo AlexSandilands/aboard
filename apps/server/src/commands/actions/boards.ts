@@ -22,7 +22,7 @@ import { broughtLines } from "../../oldBoards/words.ts";
 import { serverOf } from "./server.ts";
 
 /** A board by its id, its name, or its name as an address has it, whatever state it is in. */
-function boardNamed(on: CommandOn, named: string): ListedBoard {
+export function boardNamed(on: CommandOn, named: string): ListedBoard {
   const { boards } = serverOf(on);
   const found = findBoard(boards, named);
   if (!found) throw notFound("Board", named);
@@ -38,7 +38,7 @@ function bringingOf(on: CommandOn): BoardBringing {
 }
 
 /** The address of its pages, for whoever opens them in a browser. */
-const urlOf = (on: CommandOn, board: Pick<ListedBoard, "path">): string =>
+export const urlOf = (on: CommandOn, board: Pick<ListedBoard, "path">): string =>
   boardUrlOf({ ...on.ctx.config, pagePath: () => board.path.replace(/\/$/, "") });
 
 const stateOf = ({ state, moved }: ListedBoard): string =>
