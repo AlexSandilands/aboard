@@ -423,6 +423,25 @@ describe("a command from a computer's command line", () => {
     expect(body.result?.text).not.toContain("/api/attachments");
   });
 
+  it("clears a task's labels and suggested model, and names the board in what it says to type", async () => {
+    const s = await start();
+    const services = servicesOf(s);
+    const project = services.projects.create({ title: "App", repository: "github.com/acme/app" });
+    const made = services.tasks.create({ projectId: project.id, title: "One", labels: ["ui"] });
+    const cli = as(s, keyOf(s).token);
+    const edit = (args: Record<string, unknown>) =>
+      cli(COMMANDS_PATH, { command: "tasks edit", args: { task: made.id, ...args } });
+    await edit({ tier: "deep", tierReason: "Risky" });
+    expect(services.tasks.summary(made.id)).toMatchObject({ labels: ["ui"], suggestedModel: { tier: "deep" } });
+    expect((await edit({ labels: null, tier: null })).body.run?.state).toBe("done");
+    expect(services.tasks.summary(made.id)).toMatchObject({ labels: [], suggestedModel: null });
+
+    await s.add("Side");
+    const mailed = services.tasks.create({ projectId: project.id, title: "Two", cameFrom: "email" });
+    const { body } = await cli(COMMANDS_PATH, { command: "tasks show", args: { task: mailed.id } });
+    expect(body.result?.text).toMatch(/Approval: needed\..* `tasks approve 2 --board \S+`/);
+  });
+
   it("says why Sail isn't starting a task, and leaves out what an agent may do about it", async () => {
     const s = await start();
     const { services } = s.host.contexts()[0]!;

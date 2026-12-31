@@ -298,10 +298,17 @@ export const TASK_CHANGING_COMMANDS = [
     keywords: ["update", "rename", "archive", "label", "priority", "due", "sail"],
     examples: [
       { run: "tasks edit 42 --label ui --label bug", does: "Give it these two labels, in place of those it has" },
+      { run: "tasks edit 42 --label none --tier none", does: "Take its labels and its suggested model away" },
       { run: "tasks edit 42 --due 2027-01-15 --priority", does: "Give it a due date, and put it first" },
       { run: "tasks edit 42 --priority=false", does: "Take it out of the priority lane" },
     ],
-    input: { ...updateInput, ...tierInput },
+    input: {
+      ...updateInput,
+      ...tierInput,
+      // A terminal has no empty list to give, nor the null that `suggestedModel` takes.
+      labels: labelsField.nullable().optional(),
+      tier: tierInput.tier.unwrap().nullable().optional(),
+    },
     positionals: ["task"],
     flags: {
       ...taskFlags,
@@ -338,9 +345,12 @@ export const TASK_CHANGING_COMMANDS = [
         about: 'The models Sail works on it with, such as `{"taskRun":"deep"}`. `none` clears them.',
       },
       suggestedModel: { hidden: true },
-      tier: { about: planFlags.tier.about },
+      tier: { about: `${planFlags.tier.about} \`none\` clears it.` },
       tierReason: planFlags.tierReason,
-      labels: { ...taskFlags.labels, about: "A label. Those given take the place of those it has." },
+      labels: {
+        ...taskFlags.labels,
+        about: "A label. Those given take the place of those it has, and `none` clears them.",
+      },
       epic: { value: "task", about: "The epic to put it in. `none` takes it out of its epic." },
       targetBranch: {
         value: "branch",

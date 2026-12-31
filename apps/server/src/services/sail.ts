@@ -263,6 +263,8 @@ export interface SailService {
   ownOn(): ReadonlyMap<string, { preview: boolean }>;
   /** The same on the server's other boards that run (ADR 0050). */
   elsewhere(): SailElsewhere[];
+  /** The first setting in `config` that the automation doesn't take the value of, by its key; null when it takes all. */
+  refusedSetting(automation: string, config: AutomationConfig): string | null;
   /** Sets one automation's mode and/or config at a scope. Inherit with no config removes the row. */
   setScope(
     kind: SailScopeKind,
@@ -1404,6 +1406,10 @@ export function createSailService(
     },
     ownOn,
     elsewhere,
+    refusedSetting(key, config) {
+      const parsed = parseConfig(automationOf(key), config);
+      return parsed.success ? null : String(parsed.error.issues[0]?.path[0] ?? "");
+    },
     setScope(kind, id, key, input, projectId) {
       const scopeId = checkScope(kind, id, projectId);
       const automation = automationOf(key);

@@ -10,7 +10,14 @@ export const flagOf = (command: Pick<Command, "flags">, argument: string): strin
   command.flags?.[argument]?.name ?? kebab(argument);
 
 /** The arguments that name a project, by its repository too. */
-const PROJECT_ARGUMENTS = new Set(["repository", "projectId", "projects", "moveToProjectId", "moveToRepository"]);
+const PROJECT_ARGUMENTS = new Set([
+  "repository",
+  "newRepository",
+  "projectId",
+  "projects",
+  "moveToProjectId",
+  "moveToRepository",
+]);
 
 /**
  * `args` with no login in a repository's URL. The command line sends them so, and Cortex takes any others so: what a

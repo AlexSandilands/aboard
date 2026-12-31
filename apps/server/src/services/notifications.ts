@@ -57,11 +57,14 @@ export interface NotificationsService {
   /** Gives a notification another dedupe key: it stays as it is, read or not, and stands for something else. */
   rekey(from: string, to: string): void;
   /** Newest first, with the unread count across all of them (not just this page). */
-  list(opts?: { kind?: NotificationKind; limit?: number }): NotificationList;
+  list(opts?: { kind?: NotificationKind; unread?: boolean; idStart?: string; limit?: number }): NotificationList;
+  /** How many of these kinds the inbox has unread, about one task or in all. */
+  unreadOf(kinds: readonly NotificationKind[], taskId?: string | null): number;
   markRead(id: string): InboxNotification;
-  markAllRead(): number;
+  /** Those of the `but` kinds stay unread. */
+  markAllRead(but?: readonly NotificationKind[]): number;
   /** Marks the unread notifications about one task read, for when its panel is opened. Returns how many changed. */
-  markTaskRead(taskId: string): number;
+  markTaskRead(taskId: string, but?: readonly NotificationKind[]): number;
   /**
    * Marks read what its cause no longer stands behind: a producer calls it when the thing it told the user about
    * has resolved (the thread moved on, the checks passed, the request was cleared). Matches by dedupe-key prefix,
@@ -91,6 +94,8 @@ export function createNotificationsService(
         since: cutoff(now),
         readSince: daysAgo(now, READ_VISIBLE_DAYS),
         ...(opts.kind ? { kind: opts.kind } : {}),
+        ...(opts.unread ? { unread: true } : {}),
+        ...(opts.idStart ? { idStart: opts.idStart } : {}),
         limit: opts.limit ?? LIST_LIMIT,
       }),
       unread: unreadNotifications(repos, now),
@@ -125,6 +130,7 @@ export function createNotificationsService(
     },
 
     list,
+    unreadOf: (kinds, taskId = null) => repos.notifications.unreadOf(kinds, cutoff(core.now()), taskId),
 
     has: (dedupeKey) => repos.notifications.hasKey(dedupeKey),
     openKey: (prefix) => repos.notifications.openKey(prefix),
@@ -140,9 +146,9 @@ export function createNotificationsService(
       });
     },
 
-    markAllRead() {
+    markAllRead(but = []) {
       return core.write((fx) => {
-        const changed = repos.notifications.markAllRead(core.now().toISOString());
+        const changed = repos.notifications.markAllRead(core.now().toISOString(), but);
         if (changed > 0) fx.notificationsChanged();
         return changed;
       });
@@ -161,10 +167,10 @@ export function createNotificationsService(
       });
     },
 
-    markTaskRead(taskId) {
+    markTaskRead(taskId, but = []) {
       return core.write((fx) => {
         const at = core.now().toISOString();
-        let changed = repos.notifications.markTaskRead(taskId, at);
+        let changed = repos.notifications.markTaskRead(taskId, at, but);
         // A thread or session several tasks share notifies once, under the first of them: opening any of them has seen it.
         for (const link of repos.links.forTasks([taskId])) {
           const ref = link.kind === "t3_thread" ? parseJson<T3ThreadRef>(link.ref_json) : null;

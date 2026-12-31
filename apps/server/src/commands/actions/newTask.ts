@@ -151,11 +151,12 @@ export const needsApprovalNote = (task: TaskSummary, { over }: Pick<CommandOn, "
 /** The suggested model as the CLI takes it, in two flags. Undefined when neither was given. */
 export function suggestedModelOf(args: {
   suggestedModel?: SuggestedModelInput | null | undefined;
-  tier?: SuggestedModelInput["tier"] | undefined;
+  tier?: SuggestedModelInput["tier"] | null | undefined;
   tierReason?: string | undefined;
 }): SuggestedModelInput | null | undefined {
   if (args.suggestedModel !== undefined) return args.suggestedModel;
   if (args.tier) return { tier: args.tier, ...(args.tierReason ? { reason: args.tierReason } : {}) };
+  if (args.tier === null && !args.tierReason) return null;
   if (args.tierReason) throw new AppError("VALIDATION", "Say which tier the reason is for, with --tier");
   return undefined;
 }

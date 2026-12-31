@@ -39,6 +39,8 @@ export interface SkillsService {
    * without a name and CONFLICT for one the board has (a built-in's included).
    */
   add(input: SaveSkillInput): BoardSkill;
+  /** The name a `SKILL.md` gives itself. Throws VALIDATION when it gives none, or one a skill can't have. */
+  nameIn(body: string): string;
   /** Replaces a skill's text, on every machine. A built-in changes with the app only (VALIDATION). */
   update(name: string, body: string): BoardSkill;
   /** Deletes the user's or an automation's skill. Not a built-in. */
@@ -147,6 +149,16 @@ export function createSkillsService(core: Core): SkillsService {
     return skill;
   };
 
+  const nameIn = (body: string): string => {
+    const named = parseSkillFrontmatter(body).name;
+    if (!named) {
+      throw new AppError("VALIDATION", "Name the skill: give its SKILL.md a `name:` in its frontmatter, or a name");
+    }
+    const parsed = SkillName.safeParse(named);
+    if (!parsed.success) throw new AppError("VALIDATION", `${named}: ${parsed.error.issues[0]?.message}`);
+    return parsed.data;
+  };
+
   /** The text kept for `name`: its frontmatter names it, which may make it longer than the board keeps or sends. */
   const textFor = (body: string, name: string): string => {
     const text = withFrontmatterName(body, name);
@@ -183,16 +195,11 @@ export function createSkillsService(core: Core): SkillsService {
     list,
     find,
     get,
+    nameIn,
 
     add(input) {
       const { name: given, body } = SaveSkillInput.parse(input);
-      const named = given ?? parseSkillFrontmatter(body).name;
-      if (!named) {
-        throw new AppError("VALIDATION", "Name the skill: give its SKILL.md a `name:` in its frontmatter, or a name");
-      }
-      const parsed = SkillName.safeParse(named);
-      if (!parsed.success) throw new AppError("VALIDATION", `${named}: ${parsed.error.issues[0]?.message}`);
-      const name = parsed.data;
+      const name = given ?? nameIn(body);
       const taken = find(name);
       if (taken) throw new AppError("CONFLICT", `The board has a skill called ${taken.name} already`);
       roomForOne();

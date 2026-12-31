@@ -167,7 +167,8 @@ implementing the task. `set_plan` keeps the current one when it's omitted; `upda
 
 `add_to_backlog`, `create_task` and `update_task` take `sail: "default" | "on" | "off"`, the task's
 Sail flag (stored as null, 1 or 0). Agents may set it, but only after the user has said so, and no tool
-changes Sail's own settings. See [sail.md](sail.md#the-per-task-flag).
+changes Sail's own settings: that is `sail set` on [the command line](cli.md#projects-sail-and-settings), which waits for a yes. See
+[sail.md](sail.md#the-per-task-flag).
 
 `add_to_backlog`, `create_task` and `update_task` take `priority: true | false`, which puts the task in the board's
 priority lane and makes Sail start it first ([board-layout.md](board-layout.md#the-priority-lane)). Agents set it

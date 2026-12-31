@@ -31,6 +31,7 @@ import {
   TicketSystem,
   localTimeZone,
   sameTimeZone,
+  type UpdateSettingsInput,
 } from "@repo/contracts";
 import { PROVIDERS_DETECT_SEED_KEY } from "../db/codeMigrations.ts";
 import type { Repos } from "../db/repos/index.ts";
@@ -371,6 +372,9 @@ const uniqueViews = (views: SavedViews): SavedViews => {
   return kept;
 };
 
+/** Thrown to take a write back that was only made to see what it comes to. */
+const UNDONE = new Error("Only a preview");
+
 /** App settings stored as key/value JSON. The T3 token never leaves the server. */
 export function createSettingsService(
   core: Core,
@@ -433,94 +437,111 @@ export function createSettingsService(
     };
   };
 
+  /** Writes all of `input` but the time zone, which is the server's. */
+  const save = (input: UpdateSettingsInput, fx: Effects): void => {
+    fx.settings();
+    const blankToNull = (v: string | null) => (v ? v : null);
+    if (input.ticketSystems !== undefined) {
+      repos.settings.set("ticketSystems", input.ticketSystems.map(normalizeTicketSystem));
+    }
+    if (input.githubPolling !== undefined) repos.settings.set("githubPolling", input.githubPolling);
+    if (input.t3LinkTarget !== undefined) repos.settings.set("t3LinkTarget", input.t3LinkTarget);
+    if (input.agentT3Threads !== undefined) repos.settings.set("agentT3Threads", input.agentT3Threads);
+    if (input.t3Token !== undefined) {
+      const token = blankToNull(input.t3Token);
+      // What the old token allowed says nothing about a new one.
+      if (token !== load().t3Token) repos.settings.delete(T3_ACCESS_KEY);
+      repos.settings.set("t3Token", token);
+    }
+    if (input.autoReview !== undefined) repos.settings.set("autoReview", input.autoReview);
+    if (input.reviewSkill !== undefined) repos.settings.set("reviewSkill", input.reviewSkill);
+    if (input.planSkill !== undefined) repos.settings.set("planSkill", input.planSkill);
+    if (input.reviewMaxRounds !== undefined && input.reviewMaxRounds !== load().reviewMaxRounds) {
+      repos.settings.set("reviewMaxRounds", input.reviewMaxRounds);
+      // Whether a review is stuck depends on the limit, so reviewed cards change with it.
+      for (const taskId of repos.reviews.taskIds()) fx.task(taskId);
+    }
+    if (input.headlessReviewEnabled !== undefined) {
+      repos.settings.set("headlessReviewEnabled", input.headlessReviewEnabled);
+    }
+    if (input.providers !== undefined) {
+      const before = load();
+      const providers = offeredProviderList(input.providers, before.providers).map(normalizeProvider);
+      repos.settings.set("providers", providers);
+      const auto = repos.settings.all().get(BOARD_ACCESS_AUTO_KEY);
+      repos.settings.set(BOARD_ACCESS_AUTO_KEY, autoAfter(auto, before, { providers }));
+      fx.providers();
+    }
+    if (input.handoffMenus !== undefined) {
+      repos.settings.set("handoffMenus", { ...load().handoffMenus, ...input.handoffMenus });
+    }
+    if (input.customHandoffs !== undefined) {
+      repos.settings.set("customHandoffs", input.customHandoffs.map(normalizeHandoff));
+    }
+    if (input.issueImportEnabled !== undefined) repos.settings.set("issueImportEnabled", input.issueImportEnabled);
+    if (input.operationModels !== undefined) {
+      const next = { ...load().operationModels };
+      for (const [op, choice] of Object.entries(input.operationModels)) {
+        if (choice === null) delete next[op as keyof typeof next];
+        else if (choice !== undefined) next[op as keyof typeof next] = choice;
+      }
+      repos.settings.set("operationModels", next);
+    }
+    if (input.machineName !== undefined) repos.settings.set("machineName", input.machineName);
+    if (input.terminal !== undefined) repos.settings.set("terminal", input.terminal);
+    if (input.terminalOpenIn !== undefined) repos.settings.set("terminalOpenIn", input.terminalOpenIn);
+    if (input.modelTiers !== undefined)
+      repos.settings.set("modelTiers", mergeModelTiers(load().modelTiers, input.modelTiers));
+    if (input.modelProfiles !== undefined) {
+      repos.settings.set("modelProfiles", storedProfiles(input.modelProfiles));
+    }
+    if (input.savedViews !== undefined) repos.settings.set("savedViews", uniqueViews(input.savedViews));
+    if (input.keybindings !== undefined) repos.settings.set("keybindings", input.keybindings);
+    if (input.socialNetwork !== undefined) repos.settings.set("socialNetwork", input.socialNetwork);
+    if (input.trashRetentionDays !== undefined) repos.settings.set("trashRetentionDays", input.trashRetentionDays);
+    if (input.checkForUpdates !== undefined) repos.settings.set("checkForUpdates", input.checkForUpdates);
+    if (input.setupGuide !== undefined) {
+      const before = load().setupGuide;
+      repos.settings.set("setupGuide", {
+        ...before,
+        ...input.setupGuide,
+        quiet: { ...before.quiet, ...input.setupGuide.quiet },
+      } satisfies SetupGuide);
+    }
+    if (input.notifications !== undefined) {
+      // Only the switches the user set are stored, not the merged record: one that isn't there follows the
+      // default, so changing a default later reaches everyone who never touched that switch.
+      const stored = repos.settings.all().get("notifications") as StoredNotificationSettings | undefined;
+      repos.settings.set("notifications", {
+        switches: { ...stored?.switches, ...input.notifications.switches },
+      } satisfies StoredNotificationSettings);
+    }
+  };
+
   return {
     get,
     update(input) {
-      const save = (fx: Effects) => {
-        fx.settings();
-        const blankToNull = (v: string | null) => (v ? v : null);
-        if (input.ticketSystems !== undefined) {
-          repos.settings.set("ticketSystems", input.ticketSystems.map(normalizeTicketSystem));
-        }
-        if (input.githubPolling !== undefined) repos.settings.set("githubPolling", input.githubPolling);
-        if (input.t3LinkTarget !== undefined) repos.settings.set("t3LinkTarget", input.t3LinkTarget);
-        if (input.agentT3Threads !== undefined) repos.settings.set("agentT3Threads", input.agentT3Threads);
-        if (input.t3Token !== undefined) {
-          const token = blankToNull(input.t3Token);
-          // What the old token allowed says nothing about a new one.
-          if (token !== load().t3Token) repos.settings.delete(T3_ACCESS_KEY);
-          repos.settings.set("t3Token", token);
-        }
-        if (input.autoReview !== undefined) repos.settings.set("autoReview", input.autoReview);
-        if (input.reviewSkill !== undefined) repos.settings.set("reviewSkill", input.reviewSkill);
-        if (input.planSkill !== undefined) repos.settings.set("planSkill", input.planSkill);
-        if (input.reviewMaxRounds !== undefined && input.reviewMaxRounds !== load().reviewMaxRounds) {
-          repos.settings.set("reviewMaxRounds", input.reviewMaxRounds);
-          // Whether a review is stuck depends on the limit, so reviewed cards change with it.
-          for (const taskId of repos.reviews.taskIds()) fx.task(taskId);
-        }
-        if (input.headlessReviewEnabled !== undefined) {
-          repos.settings.set("headlessReviewEnabled", input.headlessReviewEnabled);
-        }
-        if (input.providers !== undefined) {
-          const before = load();
-          const providers = offeredProviderList(input.providers, before.providers).map(normalizeProvider);
-          repos.settings.set("providers", providers);
-          const auto = repos.settings.all().get(BOARD_ACCESS_AUTO_KEY);
-          repos.settings.set(BOARD_ACCESS_AUTO_KEY, autoAfter(auto, before, { providers }));
-          fx.providers();
-        }
-        if (input.handoffMenus !== undefined) {
-          repos.settings.set("handoffMenus", { ...load().handoffMenus, ...input.handoffMenus });
-        }
-        if (input.customHandoffs !== undefined) {
-          repos.settings.set("customHandoffs", input.customHandoffs.map(normalizeHandoff));
-        }
-        if (input.issueImportEnabled !== undefined) repos.settings.set("issueImportEnabled", input.issueImportEnabled);
-        if (input.operationModels !== undefined) {
-          const next = { ...load().operationModels };
-          for (const [op, choice] of Object.entries(input.operationModels)) {
-            if (choice === null) delete next[op as keyof typeof next];
-            else if (choice !== undefined) next[op as keyof typeof next] = choice;
-          }
-          repos.settings.set("operationModels", next);
-        }
-        if (input.machineName !== undefined) repos.settings.set("machineName", input.machineName);
-        if (input.terminal !== undefined) repos.settings.set("terminal", input.terminal);
-        if (input.terminalOpenIn !== undefined) repos.settings.set("terminalOpenIn", input.terminalOpenIn);
-        if (input.modelTiers !== undefined)
-          repos.settings.set("modelTiers", mergeModelTiers(load().modelTiers, input.modelTiers));
-        if (input.modelProfiles !== undefined) {
-          repos.settings.set("modelProfiles", storedProfiles(input.modelProfiles));
-        }
-        if (input.savedViews !== undefined) repos.settings.set("savedViews", uniqueViews(input.savedViews));
-        if (input.keybindings !== undefined) repos.settings.set("keybindings", input.keybindings);
-        if (input.socialNetwork !== undefined) repos.settings.set("socialNetwork", input.socialNetwork);
-        if (input.trashRetentionDays !== undefined) repos.settings.set("trashRetentionDays", input.trashRetentionDays);
-        if (input.checkForUpdates !== undefined) repos.settings.set("checkForUpdates", input.checkForUpdates);
-        if (input.setupGuide !== undefined) {
-          const before = load().setupGuide;
-          repos.settings.set("setupGuide", {
-            ...before,
-            ...input.setupGuide,
-            quiet: { ...before.quiet, ...input.setupGuide.quiet },
-          } satisfies SetupGuide);
-        }
-        if (input.notifications !== undefined) {
-          // Only the switches the user set are stored, not the merged record: one that isn't there follows the
-          // default, so changing a default later reaches everyone who never touched that switch.
-          const stored = repos.settings.all().get("notifications") as StoredNotificationSettings | undefined;
-          repos.settings.set("notifications", {
-            switches: { ...stored?.switches, ...input.notifications.switches },
-          } satisfies StoredNotificationSettings);
-        }
-      };
       if (input.timeZone !== undefined) zoneNeedsCloud();
       // The zone is the server's, kept apart from this board's: last, so nothing refused above has moved the clock.
       const { timeZone, ...own } = input;
-      if (Object.keys(own).length > 0) core.write(save);
+      if (Object.keys(own).length > 0) core.write((fx) => save(own, fx));
       if (timeZone !== undefined) setTimeZone(timeZone);
       return get();
+    },
+    preview(input) {
+      if (input.timeZone !== undefined) zoneNeedsCloud();
+      const { timeZone, ...own } = input;
+      let after = get();
+      try {
+        core.write((fx) => {
+          save(own, fx);
+          after = get();
+          throw UNDONE;
+        });
+      } catch (error) {
+        if (error !== UNDONE) throw error;
+      }
+      return timeZone === undefined ? after : { ...after, timeZone };
     },
     timeZoneIs,
     fillTimeZone(zone) {

@@ -60,8 +60,8 @@ export const generalHelp = (): string =>
     ),
   ].join("\n\n");
 
-export const groupHelp = (noun: string): string => {
-  const commands = commandsUnder(noun);
+export const groupHelp = (words: readonly string[]): string => {
+  const commands = commandsUnder(words);
   return [
     `${COMMAND_GROUPS[commands[0]!.group]}\n${listed(commands)}`,
     `\`${BRAND.id} help <command>\` explains one.`,
@@ -102,6 +102,10 @@ const RIGHTS: Record<Command["right"], string | null> = {
   alwaysAsks: "Waits for your yes on the board, whoever runs it. No flag skips that.",
 };
 
+/** Where a yes given in chat counts too, which no command that always asks lets it. */
+const SPOKEN =
+  "An agent on a machine whose agents may pass on your yes can run it with `--said-yes` once you said yes to it in your conversation. Some changes wait for your yes on the board whoever asks: the question says so.";
+
 function stdinLine(args: readonly Arg[]): string[] {
   const words = [...new Set(args.filter(takesText).map((a) => `\`<${a.value}>\``))];
   return words.length > 0 ? [`${words.join(" and ")} can be \`-\`, to read it from the standard input.`] : [];
@@ -117,6 +121,7 @@ export function commandHelp(command: Command): string {
     `Usage: ${usageOf(command)}`,
     ...(command.details ? [wrap(command.details)] : []),
     ...(right ? [right] : []),
+    ...(command.spokenYes ? [wrap(SPOKEN)] : []),
     ...(places.length > 0 ? [`Words\n${rows(places.map((a) => [`<${a.value}>`, about(a)]))}`] : []),
     ...(flags.length > 0
       ? [`Flags\n${rows(flags.map((a) => [flagRow({ ...a, value: a.type === "switch" ? null : a.value }), about(a)]))}`]
@@ -169,8 +174,8 @@ export function help(words: readonly string[]): Helped {
   if (named && named.length === words.length) {
     return { text: commandHelp(named.command), commands: [named.command], found: true };
   }
-  if (words.length === 1 && commandsUnder(words[0]!).length > 0) {
-    return { text: groupHelp(words[0]!), commands: commandsUnder(words[0]!), found: true };
+  if (commandsUnder(words).length > 0) {
+    return { text: groupHelp(words), commands: commandsUnder(words), found: true };
   }
   const commands = searchCommands(words);
   return commands.length > 0

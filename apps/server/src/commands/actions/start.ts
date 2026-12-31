@@ -1,5 +1,6 @@
 import { BRAND, commandNamed, type CommandRun, taskLabel, typedCommand } from "@repo/contracts";
 import { boardUrlOf } from "../../config.ts";
+import { AppError } from "../../errors.ts";
 import { ago, columns, facts, inTime, lines, plural } from "../text.ts";
 import { action, type CommandOn } from "../types.ts";
 import { sailRunning } from "./sail.ts";
@@ -42,6 +43,25 @@ const runRow = (run: CommandRun): string[] => [
   run.state === "waiting" && run.expiresAt ? `${STATES.waiting}, runs out ${inTime(run.expiresAt)}` : STATES[run.state],
   run.error ? `${typed(run)}: ${run.error.split("\n")[0]}` : typed(run),
 ];
+
+/** One with all that was asked: what a setting was before is read here, to change it back. */
+const runText = (run: CommandRun): string =>
+  lines(
+    typed(run),
+    facts([
+      ["Id", run.id],
+      ["Run by", `${run.by.name}, ${ago(run.createdAt)}`],
+      ["State", STATES[run.state]],
+      ["Answered by", run.answeredBy],
+      ["Board", run.board?.name],
+      ["Error", run.error],
+    ]),
+    run.question && `\n${run.question.title}`,
+    run.question && facts(run.question.facts.map(({ label, value }) => [label, value])),
+    ...(run.question?.texts ?? []).map(({ label, before, after }) =>
+      lines(before !== null && `\n${label}, before:\n${before}`, `\n${label}, after:\n${after}`),
+    ),
+  );
 
 export const startActions = [
   action("whoami", {
@@ -202,11 +222,21 @@ export const startActions = [
   }),
 
   action("history", {
-    run: ({ limit = 20, command, state }, on) => ({
-      runs: serverOf(on)
-        .commands()
-        .history({ limit, ...(command ? { prefix: command } : {}), ...(state ? { state } : {}) }, on.caller),
-    }),
-    text: ({ runs }) => (runs.length === 0 ? "No command has changed anything yet." : columns(runs.map(runRow))),
+    run: ({ id, limit, command, state }, on) => {
+      const commands = serverOf(on).commands();
+      if (id !== undefined) {
+        if (limit ?? command ?? state)
+          throw new AppError("VALIDATION", "Name a command, or say which to list, not both");
+        return { runs: [commands.inFull(id, on.caller)], one: true as const };
+      }
+      return {
+        runs: commands.history(
+          { limit: limit ?? 20, ...(command ? { prefix: command } : {}), ...(state ? { state } : {}) },
+          on.caller,
+        ),
+      };
+    },
+    text: ({ runs, one = false }) =>
+      one ? runText(runs[0]!) : runs.length === 0 ? "No command has changed anything yet." : columns(runs.map(runRow)),
   }),
 ];

@@ -39,10 +39,24 @@ export const RunCommandInput = z.object({
   agent: z.string().trim().min(1).max(MAX_AGENT_NAME).optional(),
   /** False to be answered as soon as it is clear that it takes long, and not to wait for how it ends. */
   wait: z.boolean().optional(),
+  /**
+   * The agent passes on a yes the user gave in their conversation. Cortex decides whether it counts (ADR 0056); where it
+   * doesn't, the command waits for one on the board as it would have.
+   */
+  saidYes: z.boolean().optional(),
   /** The files its arguments name on the caller's computer. */
   files: z.array(CarriedFile).max(10).optional(),
 });
 export type RunCommandInput = z.infer<typeof RunCommandInput>;
+
+/** A text the yes is for, in full: what a skill will say, or the script an automation will run. */
+export const CommandText = z.object({
+  label: z.string(),
+  /** What is there now, to show what changes; null for a new one. */
+  before: z.string().nullable(),
+  after: z.string(),
+});
+export type CommandText = z.infer<typeof CommandText>;
 
 /** What a yes is asked for: read by a person who may be on a phone, so each line says one thing. */
 export const CommandQuestion = z.object({
@@ -52,6 +66,10 @@ export const CommandQuestion = z.object({
   body: z.string(),
   /** What it is about, each a name and a value. */
   facts: z.array(z.object({ label: z.string(), value: z.string() })).default([]),
+  /** The texts it is about, which the owner reads before they answer. */
+  texts: z.array(CommandText).optional(),
+  /** It waits for a yes whoever asks, by what it is given. */
+  always: z.boolean().optional(),
   /** What the button says: "Delete board". */
   yes: z.string(),
 });

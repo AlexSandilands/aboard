@@ -372,7 +372,7 @@ Automations, with the link's filters (`OpenRunsWindow`), and a link in it that g
   section has them too: Retry on the run's row, the thread link and session in what the row opens to.
 
 - **The list.** `GET /api/sail/runs/history` (`ListSailRunsQuery`, `SailRunPage` in
-  `packages/contracts/src/sail/sailRunHistory.ts`) takes `automation` (a key or `all`) and optionally `projectId`,
+  `packages/contracts/src/sail/sailRunHistory.ts`) takes `automation` (a key or `all`) and optionally `projectId`, `taskId`,
   `since` (included) and `until` (excluded) as ISO times on `created_at`, `q`, `cursor` and `limit` (default 50,
   at most 100). `q` is a case-insensitive text search over the run id, its project's title, its summary, the
   summary and handover of a scheduled agent's answer and, for a query that is just `#N`, the task with that number

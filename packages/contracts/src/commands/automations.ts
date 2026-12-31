@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { AUTOMATION_DRAFT_NOTE_MAX } from "../sail/automationDrafts.ts";
 import { SUGGESTION_EVIDENCE_MAX, SUGGESTION_RATIONALE_MAX, SUGGESTION_TEXT_MAX } from "../suggestions.ts";
+import { RECURRING_EVERY_DAYS_MAX, RECURRING_NAME_MAX, WEEKDAY_NAMES } from "../sail/recurring.ts";
 import { command } from "./define.ts";
-import { actorField } from "./fields.ts";
+import { actorField, projectRefField } from "./fields.ts";
 import { AUTOMATION_FIELDS, automationField, machineNames } from "./toolFields.ts";
 
 const automationRef = z
@@ -29,7 +30,76 @@ const approveInput = {
 
 const target = { value: "target", about: "Which text, by its key: `suggestions list` has them." };
 
+const ownAutomation = { value: "name", about: "One of your own automations, by its name or id." };
+
+const WEEKDAYS = WEEKDAY_NAMES.map((day) => day.toLowerCase() as Lowercase<typeof day>);
+const rule = z.string().trim().min(1).max(200).describe("The rule, by its name or id. `recurring list` has them.");
+/** What a rule makes, and when. */
+const ruleFields = {
+  title: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .describe("The title of each task. `{{date}}` and `{{project}}` are filled in."),
+  details: z.string().max(50_000).optional().describe("Each task's description, with the same words filled in."),
+  labels: z.array(z.string().trim().min(1)).max(20).optional().describe("A label for each task."),
+  on: z.array(z.enum(WEEKDAYS)).min(1).max(7).optional().describe("A day of the week it makes one."),
+  every: z
+    .number()
+    .int()
+    .min(1)
+    .max(RECURRING_EVERY_DAYS_MAX)
+    .optional()
+    .describe("Makes one every so many days, in place of days of the week."),
+  from: z
+    .string()
+    .max(10)
+    .optional()
+    .describe("With `--every`, the day to count from, as 2027-01-31. Today unless set."),
+  at: z.string().max(5).optional().describe("When, as 09:00, by Cortex's clock."),
+  sail: z
+    .boolean()
+    .optional()
+    .describe("Flag each task for Sail and put it in Planned, so that Sail starts it once it is approved."),
+};
+const ruleFlags = {
+  title: { value: "text" },
+  details: { value: "text", file: "details-file" },
+  labels: { name: "label", short: "l", value: "label" },
+  on: { value: "day" },
+  every: { value: "days" },
+  from: { value: "date" },
+  at: { value: "time" },
+} as const;
+
 export const AUTOMATION_COMMANDS = [
+  command({
+    name: "automations list",
+    group: "automations",
+    summary: "List every automation and whether it is on, or show the settings of one",
+    keywords: ["sail", "built-in", "switch", "settings", "enabled"],
+    examples: [
+      { run: "automations list --project Aboard", does: "What is on in one project" },
+      { run: 'automations list "Review PRs"', does: "Its settings, by the names `sail set` takes" },
+    ],
+    input: {
+      automation: z.string().trim().min(1).max(200).optional().describe("Only this one, by its title or key, in full."),
+      projectId: projectRefField.optional(),
+      epic: z.string().min(1).optional().describe("As it is for this epic's tasks, by its number."),
+    },
+    positionals: ["automation"],
+    flags: {
+      automation: { value: "name" },
+      projectId: {
+        name: "project",
+        value: "project",
+        about: "As it is in this project, by its name, repository or id.",
+      },
+      epic: { value: "epic" },
+    },
+    board: "one",
+  }),
   command({
     name: "automations show",
     group: "automations",
@@ -49,7 +119,7 @@ export const AUTOMATION_COMMANDS = [
         "With no argument: lists the user's custom automations, whether each is on, and what waits for their yes. With " +
         "one: shows all of it as it is written (trigger, filters, the whole prompt, command or script, its tools), any " +
         "proposed change beside it, the projects and machines it runs on, and the version a yes is given to, or why none " +
-        "is taken: one that was switched off goes back on only in Settings → Automations, by the user. Read it before " +
+        "is taken: one that was switched off isn't switched back on by a yes to a draft: the user does it in Settings → Automations. Read it before " +
         "you change one, and before you ask the user about one.",
       agents: "unlisted",
       apps: true,
@@ -201,6 +271,133 @@ export const AUTOMATION_COMMANDS = [
       apps: true,
       askFirst: true,
     },
+  }),
+  command({
+    name: "automations export",
+    group: "automations",
+    summary: "Print one of your own automations as a file to share",
+    details:
+      "The file has what it does and when, and the skill it names when the board holds that. It leaves out your projects, and the tools you chose for its slots. `automations import` and `automations draft` read it.",
+    keywords: ["share", "file", "json", "download"],
+    examples: [{ run: 'automations export "Morning triage"', does: "Print it; `> triage.json` after it saves it" }],
+    input: { automation: automationRef },
+    positionals: ["automation"],
+    flags: { automation: ownAutomation },
+    board: "one",
+  }),
+  command({
+    name: "automations import",
+    group: "automations",
+    summary: "Add an automation from a shared file, in Preview",
+    details:
+      "What it does is shown with the question, its scripts and its skill in full. In Preview it only records what it would do, but a check script runs for real there too. `automations approve` switches it on where it is in Preview.",
+    keywords: ["file", "json", "share", "add"],
+    examples: [{ run: "automations import --file triage.json --project Aboard", does: "Add it for one project" }],
+    input: {
+      automation: z.record(z.string(), z.unknown()).describe("The automation, as its file has it."),
+      inputs: z.record(z.string(), z.string()).optional().describe("Values for its inputs, by name."),
+      slots: z.record(z.string(), z.array(z.string())).optional().describe("The tools for its tool slots, by name."),
+      projects: z.array(z.string().trim().min(1)).max(100).optional().describe("A project it is for."),
+    },
+    flags: {
+      automation: { value: "json", file: "file", about: "The automation as JSON." },
+      inputs: { value: "json", about: 'Values for its inputs, such as `{"hours":"24"}`.' },
+      slots: { value: "json", about: "The tools for its tool slots, as a list for each slot's name." },
+      projects: {
+        name: "project",
+        value: "project",
+        about: "A project it runs in, by name, repository or id. Every project unless set.",
+      },
+    },
+    right: "alwaysAsks",
+    changes: true,
+    board: "one",
+  }),
+  command({
+    name: "automations delete",
+    group: "automations",
+    summary: "Delete one of your own automations for good",
+    details: "Its switches go with it. What it did stays in `sail runs`. `automations export` keeps a copy.",
+    input: { automation: automationRef },
+    positionals: ["automation"],
+    flags: { automation: ownAutomation },
+    right: "alwaysAsks",
+    changes: true,
+    board: "one",
+  }),
+  command({
+    name: "recurring list",
+    group: "automations",
+    summary: "List the rules that make a task again and again, and when each is next due",
+    keywords: ["schedule", "repeat", "weekly", "cron"],
+    input: { projectId: projectRefField.optional() },
+    flags: {
+      projectId: { name: "project", value: "project", about: "Only this project's, by its name, repository or id." },
+    },
+    board: "one",
+  }),
+  command({
+    name: "recurring add",
+    group: "automations",
+    summary: "Have a task made on a schedule",
+    details: "Nothing starts by itself on what it makes: each task waits for your approval as any other does.",
+    keywords: ["schedule", "repeat", "weekly", "daily", "create"],
+    examples: [
+      {
+        run: 'recurring add "Audit" --project Aboard --title "Audit {{date}}" --on monday --at 09:00',
+        does: "Every Monday morning",
+      },
+      { run: 'recurring add "Tidy" --project Aboard --title "Tidy up" --every 14 --at 08:00', does: "Every two weeks" },
+    ],
+    input: {
+      name: z.string().trim().min(1).max(RECURRING_NAME_MAX).describe("What the rule is called."),
+      projectId: projectRefField,
+      ...ruleFields,
+    },
+    positionals: ["name"],
+    flags: {
+      name: { value: "name" },
+      projectId: {
+        name: "project",
+        value: "project",
+        about: "The project its tasks are in, by its name, repository or id.",
+      },
+      ...ruleFlags,
+    },
+    changes: true,
+    board: "one",
+  }),
+  command({
+    name: "recurring edit",
+    group: "automations",
+    summary: "Change a rule that makes tasks, or switch it on or off",
+    details: "What isn't given stays as it is. A rule that is switched on, or has a new schedule, starts from now.",
+    keywords: ["schedule", "enable", "disable"],
+    examples: [
+      { run: 'recurring edit "Audit" off', does: "Stop it for now" },
+      { run: 'recurring edit "Audit" --on tuesday --on friday --at 07:30', does: "On other days" },
+    ],
+    input: {
+      rule,
+      switch: z.enum(["on", "off"]).optional().describe("Whether it makes tasks."),
+      name: z.string().trim().min(1).max(RECURRING_NAME_MAX).optional().describe("What to call it."),
+      ...ruleFields,
+      title: ruleFields.title.optional(),
+    },
+    positionals: ["rule", "switch"],
+    flags: { rule: { value: "rule" }, switch: { value: "on|off" }, name: { value: "name" }, ...ruleFlags },
+    changes: true,
+    board: "one",
+  }),
+  command({
+    name: "recurring delete",
+    group: "automations",
+    summary: "Delete a rule that makes tasks; the tasks it made stay",
+    input: { rule },
+    positionals: ["rule"],
+    flags: { rule: { value: "rule" } },
+    changes: true,
+    board: "one",
   }),
   command({
     name: "suggestions list",

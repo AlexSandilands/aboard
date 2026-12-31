@@ -1,5 +1,9 @@
+import { accountActions } from "./accounts.ts";
+import { insightActions } from "./insight.ts";
+import { modelActions } from "./models.ts";
 import type { CommandName } from "@repo/contracts";
 import type { AnyAction } from "../types.ts";
+import { automationFileActions } from "./automationFiles.ts";
 import { automationActions } from "./automations.ts";
 import { backupActions } from "./backup.ts";
 import { boardActions } from "./boards.ts";
@@ -8,8 +12,14 @@ import { epicActions } from "./epics.ts";
 import { linkActions } from "./links.ts";
 import { lookActions } from "./look.ts";
 import { planActions } from "./plans.ts";
+import { projectActions } from "./projects.ts";
+import { recurringActions } from "./recurring.ts";
+import { settingsActions } from "./settings.ts";
+import { skillActions } from "./skills.ts";
 import { reviewActions } from "./reviews.ts";
 import { sailActions } from "./sail.ts";
+import { sailRunActions } from "./sailRuns.ts";
+import { sailSetActions } from "./sailSet.ts";
 import { startActions } from "./start.ts";
 import { suggestionActions } from "./suggestions.ts";
 import { taskChangingActions } from "./taskChanges.ts";
@@ -21,6 +31,11 @@ import { taskWorkActions } from "./taskWork.ts";
 export const ACTIONS: ReadonlyMap<CommandName, AnyAction> = new Map<CommandName, AnyAction>([
   ...startActions,
   ...lookActions,
+  ...projectActions,
+  ...settingsActions,
+  ...modelActions,
+  ...accountActions,
+  ...insightActions,
   ...taskActions,
   ...taskReadingActions,
   ...taskChangingActions,
@@ -30,10 +45,15 @@ export const ACTIONS: ReadonlyMap<CommandName, AnyAction> = new Map<CommandName,
   ...linkActions,
   ...reviewActions,
   ...automationActions,
+  ...automationFileActions,
+  ...recurringActions,
   ...suggestionActions,
+  ...skillActions,
   ...boardActions,
   ...backupActions,
   ...sailActions,
+  ...sailRunActions,
+  ...sailSetActions,
   ...cortexActions,
 ]);
 

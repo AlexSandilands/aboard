@@ -372,7 +372,7 @@ function PassesOnYes({ machine }: { machine: Machine }) {
   return (
     <SettingsRow
       title="Agents here can pass on your yes"
-      description="Tell an agent here to start a task and it approves the task for you. The board takes the agent's word for it, and agents Sail starts here can do it too. You're notified each time."
+      description="Tell an agent here to start a task or change a setting, and it does so with your yes. The board takes the agent's word for it, and agents Sail starts here can do it too. You're notified each time."
       control={
         <Switch
           aria-label="Agents here can pass on your yes"
