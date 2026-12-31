@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   ACTIVE_COMMAND_LIMITS,
   AGENT_HARNESSES,
@@ -74,7 +74,10 @@ describe("board files from a terminal", { timeout: DISK_TEST_TIMEOUT }, () => {
     expect(readFileSync(join(t.home, "it.boards")).equals(bytes)).toBe(true);
     // In this folder, under its own name.
     const own = JSON.parse((await t.type("boards", "export", "--all", "--json")).out) as { savedTo: string };
-    expect(own.savedTo).toMatch(new RegExp(`${t.home}.*-\\d{4}-\\d\\d-\\d\\d\\.boards$`));
+    expect([dirname(own.savedTo), basename(own.savedTo)]).toEqual([
+      t.home,
+      expect.stringMatching(/-\d{4}-\d\d-\d\d\.boards$/),
+    ]);
 
     const other = await boardsServer({ signIn: LOCAL_SIGN_IN });
     const there = terminal(other);
