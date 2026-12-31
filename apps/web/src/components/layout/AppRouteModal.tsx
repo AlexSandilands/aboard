@@ -154,9 +154,12 @@ export function AppWindowViewport({
   );
 }
 
-/** A window's size, corners and surface, for the popup in an `AppWindowViewport`. */
+/**
+ * A window's size, corners and surface, for the popup in an `AppWindowViewport`. From `sm` up it starts below the desktop
+ * shell's native controls, so nothing in it has to make room for them.
+ */
 export const APP_WINDOW_FRAME_CLASS =
-  "relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background max-sm:pt-[env(safe-area-inset-top)] max-sm:pb-[env(safe-area-inset-bottom)] text-foreground outline-none [-webkit-app-region:no-drag] sm:max-h-[60rem] sm:max-w-[80rem] sm:rounded-2xl sm:border";
+  "relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background max-sm:pt-[env(safe-area-inset-top)] max-sm:pb-[env(safe-area-inset-bottom)] text-foreground outline-none [-webkit-app-region:no-drag] sm:[--workspace-native-controls-inset:0px] sm:[--workspace-native-controls-lead:0px] sm:max-h-[60rem] sm:max-w-[80rem] sm:rounded-2xl sm:border";
 
 /**
  * The window appears and goes in place unless Panel animations is on: `data-panel-animations` on <html> already

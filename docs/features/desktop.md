@@ -197,7 +197,8 @@ elsewhere ([Where the server runs](#where-the-server-runs)).
 
 ### Window and tray
 
-- Closing the window hides it to the tray, so agents keep their MCP endpoint. **Quit** in the tray stops
+- Closing the window hides it to the tray, so agents keep their MCP endpoint. On a Mac a window in full screen leaves that
+  first (`hideWindow.ts`), as hiding it there would leave its space behind, black. **Quit** in the tray stops
   an owned server first. The page stays loaded, as pop-ups, the badge and text not yet saved are in it, but
   does [next to nothing](live-sync.md#hidden-pages) until it is shown. That goes for a window that starts in the tray too:
   `paintWhenInitiallyHidden` is off for it, as its page would otherwise count as visible until it had been shown and
@@ -343,7 +344,7 @@ The window is frameless with the native controls painted over the page (`titleBa
   drags the window again after that. Browser checks can't show this; it takes real pointer input on the shell.
 - The Settings and Stats windows (`AppRouteModal`) are not drag regions. Their viewport starts below the title bar
   overlay, so the window's close button stays clear of the native controls, and full screen (below `sm`) their
-  header pads past them instead.
+  header pads past them instead. So do the offline and archived banners (`BANNER_ROOM`), which stand above the top bar.
 - The web app reports its theme through `window.desktopBridge.setTheme` (`DesktopBridge` in
   `packages/contracts/src/desktop.ts`, exposed by `preload.ts`). The main process checks the sender's
   origin, sets `nativeTheme` and recolours the overlay. It also sends the theme's background as `#rrggbb` through

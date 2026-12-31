@@ -52,8 +52,8 @@ const THEME: AppResult<"app theme"> = {
 };
 
 /** An app that answers every request the same, and what it was asked. */
-async function withApp(answer: AppAnswer | string, dir?: string) {
-  const t = testCli();
+async function withApp(answer: AppAnswer | string, dir?: string, platform = process.platform) {
+  const t = testCli({ platform });
   const place = appPlaceIn(dir ? `${t.home}/${dir}` : appHome(t.home));
   if (dir) t.cli.env[APP_HOME_ENV] = place.dir;
   mkdirSync(place.dir, { recursive: true });
@@ -120,22 +120,22 @@ describe("the desktop app's commands", () => {
 });
 
 describe("app status", () => {
+  const running = says("app status", {
+    version: "1.0.0",
+    server: "https://board.example.com",
+    boards: [
+      { id: "home0001", name: "Home", shown: true },
+      { id: "work0001", name: "My work", shown: false },
+    ],
+    notShown: null,
+    windowOpen: false,
+    trayIcon: "white",
+    releaseNotes: true,
+    update: UPDATE,
+  });
+
   it("shows the app at a glance", async () => {
-    const { type } = await withApp(
-      says("app status", {
-        version: "1.0.0",
-        server: "https://board.example.com",
-        boards: [
-          { id: "home0001", name: "Home", shown: true },
-          { id: "work0001", name: "My work", shown: false },
-        ],
-        notShown: null,
-        windowOpen: false,
-        trayIcon: "white",
-        releaseNotes: true,
-        update: UPDATE,
-      }),
-    );
+    const { type } = await withApp(running, undefined, "linux");
     expect((await type("app", "status")).out).toBe(
       [
         `${BRAND.name} v1.0.0 runs, in the tray.`,
@@ -152,6 +152,14 @@ describe("app status", () => {
         "  My work",
       ].join("\n"),
     );
+  });
+
+  it("calls the tray the menu bar on a Mac", async () => {
+    const { type } = await withApp(running, undefined, "darwin");
+    const { out } = await type("app", "status");
+    expect(out).toContain(`${BRAND.name} v1.0.0 runs, in the menu bar.`);
+    expect(out).toMatch(/^Menu bar icon +white$/m);
+    expect(out).not.toMatch(/tray/i);
   });
 });
 

@@ -7,6 +7,13 @@ import { useConnection, useOffline } from "~/state/connection";
 import { editingControlsState } from "~/state/connection.logic";
 import { useCanManage } from "~/state/queries";
 
+/**
+ * The room at the ends of a banner over the board. It is at the very top of the window there, so it keeps clear of the
+ * desktop app's native controls, as the top bar below it does.
+ */
+export const BANNER_ROOM =
+  "ps-[max(0.75rem,var(--workspace-native-controls-lead))] pe-[max(0.75rem,var(--workspace-native-controls-inset,0px))] sm:ps-[max(1rem,var(--workspace-native-controls-lead))] sm:pe-[max(1rem,var(--workspace-native-controls-inset,0px))]";
+
 /** Says that the board has lost its server, over the board and in the Settings window. Nothing while it is there. */
 export function OfflineBanner() {
   const offline = useOffline();
@@ -14,7 +21,12 @@ export function OfflineBanner() {
     // Always there, so that a screen reader hears it fill and empty.
     <div role="status" className="shrink-0">
       {offline ? (
-        <div className="flex items-center gap-2 border-b border-warning/32 bg-warning-surface px-3 py-2 text-sm text-warning-foreground sm:px-4">
+        <div
+          className={cn(
+            "flex items-center gap-2 border-b border-warning/32 bg-warning-surface py-2 text-sm text-warning-foreground",
+            BANNER_ROOM,
+          )}
+        >
           <WifiOffIcon aria-hidden className="size-4 shrink-0" />
           <p className="min-w-0 flex-1">
             <span className="font-medium">Offline.</span> Read only until it reconnects.

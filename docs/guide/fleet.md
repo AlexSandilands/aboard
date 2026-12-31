@@ -37,7 +37,7 @@ It also has the code by itself, for a command that asks for it, such as `aboard-
 **In the desktop app**, showing a board that runs elsewhere, the page asks **Run agents on this computer too?** at the top:
 click **Use this computer**, and the app asks you before this computer joins. A computer works for one Cortex at a time.
 If this one already works for another, the line names it and has the command that ends that. The computer then works while the app
-is open; on Linux, you can [keep it connected when the app is closed](install.md#keep-this-computer-connected) too.
+is open; on a Mac or Linux, you can [keep it connected when the app is closed](install.md#keep-this-computer-connected) too.
 
 ## A machine that connects by itself
 
@@ -381,7 +381,7 @@ connected too. The machine you pick has to be connected, with the project set up
 
 ## A board on a machine without the app
 
-With the desktop app on Linux, use [its switch](install.md#keep-this-computer-connected) instead, which does this for you.
+With the desktop app on a Mac or Linux, use [its switch](install.md#keep-this-computer-connected) instead, which does this for you.
 
 The runner's background service can also run the board itself, Cortex, with the machine's runner inside it, so that the
 machine's agents have a board with no desktop app open. It is off until you switch it on there:

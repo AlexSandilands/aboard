@@ -66,6 +66,7 @@ import {
 } from "./boards.logic.ts";
 import { contextMenuItems } from "./contextMenu.logic.ts";
 import { signInThroughBrowser, type BrowserSignIn } from "./cortexSignIn.ts";
+import { hideWindow } from "./hideWindow.ts";
 import { appIcon, menuIcon, trayIcon } from "./icon.ts";
 import {
   APPEARANCE_ANSWER_CHANNEL,
@@ -619,7 +620,7 @@ function createWindow(show: boolean): BrowserWindow {
   win.on("close", (event) => {
     if (quitting) return;
     event.preventDefault();
-    win.hide();
+    hideWindow(win);
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (shellPage === null && decideNavigation(url, shownOrigin()) === "allow") void win.loadURL(url);
@@ -2148,7 +2149,7 @@ if (app.requestSingleInstanceLock()) {
       app.commandLine.appendSwitch("no-zygote");
       app.commandLine.appendSwitch("disable-gpu-process-crash-limit");
       // The graceful stop can take a few seconds; don't leave a window that looks frozen meanwhile.
-      window?.hide();
+      if (window) hideWindow(window);
       void work.finally(() => app.quit());
     };
     // A restart in flight stops the server it started once it sees we're quitting; wait for that.

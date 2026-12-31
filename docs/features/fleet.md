@@ -562,7 +562,7 @@ match dim. The funnel, off at first, takes them off it instead.
   ([transcripts](#sessions-usage-and-transcripts)); and **Can manage Cortex** for each desktop app signed in on that machine
   ([who can](cortex.md#who-can-manage-cortex)). The app says which runner it is beside and nothing checks it, so the row says
   that and names the device it changes. There is no row where no app is signed in.
-- **This computer**, in the desktop app on Linux and only on the machine it runs on: **Keep this computer connected when the app is
+- **This computer**, in the desktop app on Linux or a Mac and only on the machine it runs on: **Keep this computer connected when the app is
   closed** ([desktop.md](desktop.md#when-the-app-is-closed)). It is the app's, not the board's.
 - **On this machine**: a line each for what is set elsewhere, its Providers and its [projects](#projects-on-a-machine), and
   its T3 Code, which opens the window that [connects it](#connecting-it-from-the-board).

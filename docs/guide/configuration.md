@@ -120,7 +120,7 @@ The desktop app, for Windows, Macs with Apple silicon and Linux, starts Cortex f
 [README](../../README.md#install)).
 
 - Closing the window hides it to the tray; agents can still reach MCP. **Quit** from the tray stops the server the
-  app started. On Linux you can have it [go on without the app](install.md#keep-this-computer-connected).
+  app started. On a Mac or Linux you can have it [go on without the app](install.md#keep-this-computer-connected).
 - The tray menu has **Copy MCP URL** (this computer's runner's `/mcp`, which agents here register), **Where the server runs…** (also
   **Change…** under **Settings › Cortex**), **Start at login** (starts hidden in the tray) and **Restart server**.
 - If Cortex is already running on its port, the app uses it instead of starting a second one.
