@@ -43,7 +43,8 @@ const testFeed = process.env[brandEnv("UPDATE_FEED_URL")];
 for (const name of ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_ID", "APPLE_APP_SPECIFIC_PASSWORD", "APPLE_TEAM_ID"]) {
   if (process.env[name]?.trim() === "") delete process.env[name];
 }
-const macSigning = process.env.CSC_LINK ? {} : { identity: "-", hardenedRuntime: false, notarize: false };
+const adHoc = process.platform === "darwin" && !process.env.CSC_LINK;
+const macSigning = adHoc ? { identity: "-", hardenedRuntime: false, notarize: false } : {};
 
 /** Every install carries the license and the third-party notices. */
 const licenses = [
@@ -120,7 +121,10 @@ await build({
       runAsNode: false,
       enableNodeOptionsEnvironmentVariable: false,
       enableNodeCliInspectArguments: false,
-      enableCookieEncryption: true,
+      // The key is in the user's keychain, which knows an ad-hoc app only by its exact build: after each update macOS
+      // would ask for the user's password, and the app reaches no server until it is given. Its cookies are then kept
+      // as they are, in a file only the user can read. A certificate turns this on, and existing cookies stay valid.
+      enableCookieEncryption: !adHoc,
       onlyLoadAppFromAsar: true,
       grantFileProtocolExtraPrivileges: false,
     },
