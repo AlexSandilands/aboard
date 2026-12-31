@@ -43,6 +43,29 @@ const view = (over: Partial<ListedDevice>, current: string | null = null) =>
 beforeEach(() => void vi.useFakeTimers({ now: NOW }));
 afterEach(() => void vi.useRealTimers());
 
+describe("a command line's key", () => {
+  const cli = { kind: "cli", name: "shuttle", expiresAt: new Date(2027, 2, 15, 12).toISOString() } as const;
+
+  it("is listed on its own, and its last day doesn't make it one that waits", () => {
+    const devices = [device({ id: "a1" }), device({ id: "c1", ...cli })];
+    const groups = deviceGroups({ devices, current: null });
+    expect(groups.commandLines.map((d) => d.id)).toEqual(["c1"]);
+    expect(groups.apps.map((d) => d.id)).toEqual(["a1"]);
+    expect(isWaiting(device(cli))).toBe(false);
+  });
+
+  it("says when it was used and when it ends, and how to sign in again", () => {
+    expect(view({ ...cli, lastUsedAt: FIVE_AGO })).toEqual({
+      tag: null,
+      line: "Last used 5m ago · Ends 15 Mar 2027 unless it's used",
+    });
+    expect(revokeQuestion(device(cli), null, true)).toMatchObject({
+      title: "Sign out the command line on shuttle?",
+      text: expect.stringContaining("aboard login"),
+    });
+  });
+});
+
 describe("deviceGroups", () => {
   it("sorts devices by what they are, this browser first and then the ones used last", () => {
     const devices = [
@@ -73,7 +96,13 @@ describe("deviceGroups", () => {
   });
 
   it("leaves a group nobody is in empty", () => {
-    expect(deviceGroups({ devices: [], current: null })).toEqual({ browsers: [], asking: [], apps: [], machines: [] });
+    expect(deviceGroups({ devices: [], current: null })).toEqual({
+      browsers: [],
+      asking: [],
+      apps: [],
+      commandLines: [],
+      machines: [],
+    });
   });
 });
 

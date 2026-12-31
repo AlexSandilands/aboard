@@ -1,13 +1,16 @@
 import { taskLabel } from "@repo/contracts";
 // Row styling adapted from T3 Code's SidebarThreadRow (Sidebar.tsx), MIT — see NOTICE.
-import type { AttentionReason, Project, TaskSummary } from "@repo/contracts";
+import type { AttentionReason, CommandRun, Project, TaskSummary } from "@repo/contracts";
+import { TerminalIcon } from "lucide-react";
 import { memo, useCallback, useMemo, useState } from "react";
+import { askedBy, askTitle } from "~/components/commands/commandAsks.logic";
 import { ProjectFavicon } from "~/components/project/ProjectFavicon";
 import { CollapsibleSectionHeader } from "~/components/ui/collapsible-section-header";
 import { SailIcon } from "~/components/sail/SailIcon";
 import { tasksToStart, waitingTitle } from "~/components/sail/startTasks.logic";
 import { SidebarGroup, useSidebar } from "~/components/ui/sidebar";
 import { cn } from "~/lib/utils";
+import { useCommandAsks } from "~/state/queries";
 import { useDialogs } from "~/state/ui";
 import { AttentionIcon, ATTENTION_TONE } from "~/components/board/attention";
 import {
@@ -21,7 +24,8 @@ import { useOpenTask, useSelectedTaskId } from "~/components/board/boardNavigati
 
 /**
  * "Needs attention": every task with an attention reason, errors first, with tasks sharing a waiting or failed T3
- * thread (a bulk planning session) collapsed into one row. The tasks that wait for a yes to start are one row above them.
+ * thread (a bulk planning session) collapsed into one row. The commands that wait for a yes come first,
+ * then the tasks that wait for one to start, as one row.
  * Hidden when empty.
  */
 export function AttentionSection({
@@ -53,21 +57,25 @@ export function AttentionSection({
 export function useAttention(tasks: ReadonlyArray<TaskSummary>) {
   const items = useMemo(() => attentionItems(tasks), [tasks]);
   const waiting = useMemo(() => tasksToStart(tasks).length, [tasks]);
+  const commands = useCommandAsks();
   const failed = tasks.some((task) => topAttention(task.attention)?.severity === "error");
   const severity: AttentionReason["severity"] = failed ? "error" : "warning";
-  return { items, waiting, severity, count: items.length + (waiting > 0 ? 1 : 0) };
+  return { items, waiting, commands, severity, count: commands.length + items.length + (waiting > 0 ? 1 : 0) };
 }
 
 /** The rows of "Needs attention", in the sidebar or in the panel beside the rail. */
 export function AttentionList({
   items,
   waiting,
+  commands,
   projects,
   onPick,
 }: {
   items: ReadonlyArray<AttentionItem>;
   /** How many tasks wait for a yes to start. */
   waiting: number;
+  /** The commands that wait for the owner's yes. */
+  commands: readonly CommandRun[];
   projects: ReadonlyArray<Project>;
   onPick?: () => void;
 }) {
@@ -83,6 +91,9 @@ export function AttentionList({
   );
   return (
     <ul className="flex flex-col">
+      {commands.map((ask) => (
+        <CommandAskRow key={ask.id} ask={ask} onPick={onPick} />
+      ))}
       {waiting > 0 ? <StartTasksRow waiting={waiting} onPick={onPick} /> : null}
       {items.map((item) =>
         item.type === "thread" ? (
@@ -105,6 +116,35 @@ export function AttentionList({
         ),
       )}
     </ul>
+  );
+}
+
+/** A command that waits for the owner's yes (ADR 0061), which opens its window. */
+function CommandAskRow({ ask, onPick }: { ask: CommandRun; onPick: (() => void) | undefined }) {
+  const { setOpenMobile } = useSidebar();
+  return (
+    <li className="list-none py-0.5">
+      <button
+        type="button"
+        className="w-full cursor-pointer rounded-md px-(--sidebar-row-content-inset) py-(--sidebar-content-inset) text-left outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        onClick={() => {
+          setOpenMobile(false);
+          onPick?.();
+          useDialogs.getState().openCommandAsk(ask.id);
+        }}
+      >
+        <span className="flex h-5 min-w-0 items-center gap-1.5 text-xs font-medium">
+          <TerminalIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate text-secondary-label">Command</span>
+          <span className={cn("inline-flex shrink-0 items-center gap-1", ATTENTION_TONE.warning)}>
+            <AttentionIcon severity="warning" className="size-4" />
+            Needs your yes
+          </span>
+        </span>
+        <span className="mt-1 block text-sm text-label-faint-90 wrap-anywhere">{askTitle(ask)}</span>
+        <span className="mt-0.5 block truncate text-xs text-faint-60">{askedBy(ask)}</span>
+      </button>
+    </li>
   );
 }
 

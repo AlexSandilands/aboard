@@ -25,6 +25,7 @@ import {
   type IntegrationsStatus,
   type PrFixInfo,
   type MergeWarning,
+  type CommandRun,
   type ManageAsk,
   type NotificationList,
   type SkillInfo,
@@ -232,6 +233,11 @@ const NO_ASKS: ManageAsk[] = [];
 
 /** The devices that ask to manage Cortex: only for one that can answer, and none for the others. */
 export const useManageAsks = (): readonly ManageAsk[] => useSessionInfo().data?.asks ?? NO_ASKS;
+
+const NO_COMMAND_ASKS: CommandRun[] = [];
+
+/** The commands that wait for the owner's yes, the oldest first: only for a device that can answer (ADR 0061). */
+export const useCommandAsks = (): readonly CommandRun[] => useSessionInfo().data?.commandAsks ?? NO_COMMAND_ASKS;
 
 /** Whether what only such a device changes is switched off: until the server has said that this one can. */
 export const useCantManage = (): boolean => useManageState() !== "yes";

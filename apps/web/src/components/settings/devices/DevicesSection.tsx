@@ -1,4 +1,4 @@
-import { SIGN_OUT_PATH, type DeviceList, type ListedDevice } from "@repo/contracts";
+import { BRAND, SIGN_OUT_PATH, type DeviceList, type ListedDevice } from "@repo/contracts";
 import {
   BotIcon,
   GlobeIcon,
@@ -219,7 +219,7 @@ function AppsPart({ apps, onAdd, ...row }: { apps: ListedDevice[]; onAdd: () => 
 function DeviceLists({ list, onAdd, windows }: { list: DeviceList; onAdd: () => void; windows: DeviceWindows }) {
   // Every second for a countdown; otherwise so "5m ago" doesn't stand still.
   const now = useNow(list.devices.some(isWaiting) ? 1_000 : 30_000);
-  const { browsers, asking, apps, machines } = deviceGroups(list);
+  const { browsers, asking, apps, commandLines, machines } = deviceGroups(list);
   const row = { current: list.current, othersManage: list.othersManage, now, windows };
   return (
     <>
@@ -228,6 +228,19 @@ function DeviceLists({ list, onAdd, windows }: { list: DeviceList; onAdd: () => 
         <SignedInPart browsers={browsers} asking={asking} {...row} />
       ) : null}
       <AppsPart apps={apps} onAdd={onAdd} {...row} />
+      {commandLines.length > 0 ? (
+        <SettingsSection title="Command lines">
+          <ListRows label="Command lines">
+            {commandLines.map((device) => (
+              <DeviceRow key={device.id} device={device} {...row} />
+            ))}
+          </ListRows>
+          <SettingsNote>
+            Computers where you ran <code className="font-mono">{BRAND.id} login</code>. What can&apos;t be taken back
+            still waits for your yes on the board.
+          </SettingsNote>
+        </SettingsSection>
+      ) : null}
       {/* Made by hand for a script, from Add machine; a machine that joined is on the Cortex page. */}
       {machines.length > 0 ? (
         <SettingsSection title="Machine credentials not used yet">
