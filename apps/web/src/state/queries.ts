@@ -814,6 +814,7 @@ export function useBoardEvents() {
     let attemptTimer: ReturnType<typeof setTimeout> | undefined;
     /** When the stream was noticed to be broken, until the next `ready`. A new wait counts from its own start. */
     let downSince: number | null = null;
+    const downFor = () => (downSince === null ? 0 : Date.now() - downSince);
     /** When the stream that is open said `ready`. */
     let readyAt: number | null = null;
     /** By the clock, not a timer: a hidden page's timers are slowed or stopped. */
@@ -966,7 +967,7 @@ export function useBoardEvents() {
       }
       source?.close();
       clearTimeout(retryTimer);
-      retryTimer = setTimeout(connect, wasOpen ? reopenDelay(shortStreams) : reconnectDelay(failures));
+      retryTimer = setTimeout(connect, wasOpen ? reopenDelay(shortStreams) : reconnectDelay(failures, downFor()));
       if (!wasOpen) failures += 1;
     };
     // A request on a network that just changed can hang for minutes before the browser gives up on it.
@@ -1016,7 +1017,7 @@ export function useBoardEvents() {
         if (stopped) return;
         lost();
         clearTimeout(retryTimer);
-        retryTimer = setTimeout(connect, reconnectDelay(failures));
+        retryTimer = setTimeout(connect, reconnectDelay(failures, downFor()));
         failures += 1;
       });
     };

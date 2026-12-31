@@ -364,7 +364,7 @@ describe("a board that loses its stream", () => {
     await pass(58_000);
     setHidden(false);
     expect(FakeSource.opened).toHaveLength(2);
-    await pass(3_500);
+    await pass(2_500);
     expect(FakeSource.opened).toHaveLength(2);
     await pass(1_000);
     expect(FakeSource.opened).toHaveLength(3);
@@ -389,15 +389,16 @@ describe("a board that loses its stream", () => {
   it("gives up on a later attempt that gets no answer in 10 seconds", async () => {
     const { source, pass } = await start();
     network.get("online")!();
-    await pass(4_500);
-    expect(FakeSource.opened).toHaveLength(3);
-    await pass(9_000);
-    expect(FakeSource.opened).toHaveLength(3);
-    await pass(1_000);
+    // Three seconds each, while another still fits in the wait.
+    await pass(6_500);
     expect(FakeSource.opened).toHaveLength(4);
+    await pass(9_000);
+    expect(FakeSource.opened).toHaveLength(4);
+    await pass(1_000);
+    expect(FakeSource.opened).toHaveLength(5);
     source().emit("ready");
     await pass(20_000);
-    expect(FakeSource.opened).toHaveLength(4);
+    expect(FakeSource.opened).toHaveLength(5);
   });
 
   it("opens a dropped stream again by itself, without asking whether the board or the session is gone", async () => {
@@ -435,13 +436,26 @@ describe("a board that loses its stream", () => {
     expect(isOffline()).toBe(true);
     await pass(15_000);
     expect(asked.map((at) => Math.round(at / 500) * 500)).toEqual([
-      500, 1_000, 2_000, 4_000, 8_000, 13_000, 18_000, 23_000,
+      500, 1_000, 2_000, 3_000, 4_000, 5_000, 6_000, 7_000, 8_000, 13_000, 18_000, 23_000,
     ]);
 
     FakeSource.network = null;
     await pass(5_000);
     source().emit("ready");
     expect(isOffline()).toBe(false);
+  });
+
+  it.each([3_000, 5_000, 6_500])("shows nothing of a server that refuses for %i ms", async (away) => {
+    const { source, isOffline, pass } = await start();
+    await pass(2_500);
+    const back = Date.now() + away;
+    FakeSource.network = (asking) => void setTimeout(() => asking.emit(Date.now() < back ? "error" : "ready"), 50);
+    source().emit("error");
+    for (let i = 0; i < 120; i++) {
+      await pass(100);
+      expect(isOffline()).toBe(false);
+    }
+    expect(source().readyState).toBe(FakeSource.OPEN);
   });
 
   it("asks a server that accepts streams and ends them at once every 2 seconds at most", async () => {
@@ -568,6 +582,20 @@ describe("a computer whose addresses keep changing", () => {
     expect(wentOffline()).toBe(false);
     expect(source().readyState).toBe(FakeSource.OPEN);
   });
+
+  // Two changes in a row can each cut off an attempt, and a rhythm that does it once does it again.
+  it.each([2_000, 2_100, 2_150, 2_180, 2_300, 2_600, 3_000])(
+    "never goes offline while the addresses change every %i ms and cut off attempts hang",
+    async (gap) => {
+      const { addressesChange, wentOffline, pass } = await start("hangs");
+      for (let i = 0; i < 20; i++) {
+        addressesChange();
+        await pass(gap);
+      }
+      await pass(10_000);
+      expect(wentOffline()).toBe(false);
+    },
+  );
 
   // As measured in Chromium with a container started and removed in turn: hardly a stream lasts 2 seconds.
   it("never goes offline while the addresses change every second and a half for a minute", async () => {

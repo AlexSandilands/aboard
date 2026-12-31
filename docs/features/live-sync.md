@@ -144,9 +144,9 @@ also end long requests: Railway does after 15 minutes. So several attempts have 
 
 | What happened                     | Next attempt                                                                       |
 | --------------------------------- | ---------------------------------------------------------------------------------- |
-| An open stream was lost           | After 500 ms, doubling to 2 s while streams keep lasting under 2 seconds (`reopenDelay`) |
-| An attempt failed                 | After 500 ms, doubling to 5 s until the next `ready` (`reconnectDelay`)            |
-| An attempt hangs without a `ready` | At once, after 4 seconds while another still fits in the wait, else after 10 (`connectTimeout`) |
+| An open stream was lost           | After 500 ms, doubling to 2 s while streams keep lasting under half a second (`reopenDelay`) |
+| An attempt failed                 | After 500 ms, then every second during the 8 seconds; after them doubling to 5 s (`reconnectDelay`)            |
+| An attempt hangs without a `ready` | At once, after 3 seconds while another still fits in the wait, else after 10 (`connectTimeout`) |
 
 The first row's delay grows so that a server that accepts streams and ends them at once isn't asked twice a second for
 ever. Each reconnect cancels the reads the one before it started, so drops in a row don't pile them up.
