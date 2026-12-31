@@ -30,6 +30,7 @@ import { registerBoardRoutes, registerBoardRules } from "./http/routes/boards.ts
 import { registerOldBoardRoutes } from "./http/routes/oldBoards.ts";
 import { registerServerMoveRoutes } from "./http/routes/serverMoves.ts";
 import { registerProjectMoveRoutes } from "./http/routes/projectMoves.ts";
+import { registerCommandRoutes } from "./http/routes/commands.ts";
 import { registerDeviceRoutes } from "./http/routes/devices.ts";
 import { machinesByDevice } from "./fleet/cortex/deviceMachines.ts";
 import { createSignInProvider } from "./integrations/signIn/index.ts";
@@ -213,9 +214,11 @@ export function createApp(ctx: AppContext): Hono {
       },
       redirectOf: (id) => ctx.services.connectorAccess.redirectOf(id),
       passkeys: ctx.services.passkeys,
+      commandAsks: () => ctx.server?.commands().waiting() ?? [],
       refusal: (change) => ctx.server?.serverMoves()?.devicesRefusal(change) ?? null,
       revoked: () => ctx.server?.serverMoves()?.revoked(),
     });
+    registerCommandRoutes(app, ctx);
     registerFleetConnectRoute(app, ctx);
     registerFleetJoinRoutes(app, ctx);
   }

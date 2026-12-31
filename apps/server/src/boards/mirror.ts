@@ -83,7 +83,8 @@ export function takeIn(store: ServerStore, first: { id: string; dbPath: string }
 function writeCopy(store: ServerStore, first: { id: string; dbPath: string }): void {
   const { db, devices, settings } = reposAt(first.dbPath);
   try {
-    const ours = store.devices.list().filter((d) => d.boardId === null || d.boardId === first.id);
+    // A board's own table takes no command line's (ADR 0061): no version that reads the copy knows of them.
+    const ours = store.devices.list().filter((d) => d.kind !== "cli" && (d.boardId === null || d.boardId === first.id));
     transaction(db, () => {
       for (const { id } of devices.list()) devices.delete(id);
       for (const device of ours) devices.add(device);

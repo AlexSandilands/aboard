@@ -57,7 +57,14 @@ export function asRequester<T>(requester: Requester, fn: () => T): T {
   return result;
 }
 
-const KINDS = { browser: "owner", client: "client", connector: "connector", runner: "runner" } as const;
+/** A computer's command line is a program's to the approval gate: a task made there waits for the owner's yes too. */
+const KINDS = {
+  browser: "owner",
+  client: "client",
+  connector: "connector",
+  runner: "runner",
+  cli: "client",
+} as const;
 
 /** A request without a credential is the server's own (a tool it runs for a machine). */
 export const requesterOf = (device: Device | null): Requester =>

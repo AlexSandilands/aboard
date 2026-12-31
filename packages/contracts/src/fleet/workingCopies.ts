@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CarriedFile } from "../carriedFile.ts";
 import { BoardId } from "../boards.ts";
 import { CarriedTask } from "./carriedTask.ts";
 import { ApprovingVersion } from "../access/approvals.ts";
@@ -231,17 +232,6 @@ export const BridgeRequestMethod = z.enum([
   "startGrant",
 ]);
 export type BridgeRequestMethod = z.infer<typeof BridgeRequestMethod>;
-
-/** An image file an agent on a machine named by its path there, read by the machine and sent with its call. */
-export const CarriedFile = z.object({
-  /** The path the agent gave, which the call's arguments still name. */
-  path: z.string(),
-  filename: z.string(),
-  mime: z.string(),
-  /** The file's bytes, base64. */
-  data: z.string(),
-});
-export type CarriedFile = z.infer<typeof CarriedFile>;
 
 /**
  * A tool call a runner passes to its board: for a task it doesn't hold, or, to a Cortex, every call (ADR 0042), with

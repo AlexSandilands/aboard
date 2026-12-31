@@ -1,6 +1,6 @@
-import { taskLabel } from "@repo/contracts";
+import { taskLabel, taskField } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
-import { isConnector, run, taskField, textResult, type ToolRegistrar } from "../shared.ts";
+import { isConnector, run, textResult, type ToolRegistrar } from "../shared.ts";
 
 /**
  * stop_task: the user asks the app they talk to to stop a task that is running (docs/features/fleet.md#stopping-a-running-task).

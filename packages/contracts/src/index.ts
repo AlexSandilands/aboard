@@ -120,5 +120,7 @@ export * from "./taskNumbers.ts";
 export * from "./taskSearch.ts";
 export * from "./fleet/runOn.ts";
 export * from "./fleet/workPlace.ts";
+export * from "./carriedFile.ts";
 export * from "./fleet/workingCopies.ts";
 export * from "./fleet/runnerInstall.ts";
+export * from "./commands/index.ts";

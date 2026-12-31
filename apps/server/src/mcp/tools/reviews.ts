@@ -11,9 +11,11 @@ import {
   reviewWantsAnotherRound,
   SubmitReviewInput,
   type TaskDetail,
+  taskField,
+  actorField,
 } from "@repo/contracts";
 import type { Services } from "../../services/types.ts";
-import { actorField, run, taskField, taskResult, textResult, type ToolRegistrar } from "../shared.ts";
+import { run, taskResult, textResult, type ToolRegistrar } from "../shared.ts";
 
 /** The loop instructions for the task's open round, or null when no round is waiting for a reviewer. */
 export function openRoundInstructions(services: Services, taskId: string): string | null {

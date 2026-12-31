@@ -14,10 +14,13 @@ export const BROWSER_SESSION_MS = 90 * 24 * 60 * 60 * 1000;
 /** How long a new credential of an agent or a machine waits for its first use, as a join code does. */
 export const UNUSED_CREDENTIAL_MS = 10 * 60 * 1000;
 
+/** How long a computer's command line stays signed in after it was last used (ADR 0061). */
+export const CLI_IDLE_MS = BROWSER_SESSION_MS;
+
 export interface DevicesService {
   /**
-   * Issues a credential. `token` is returned this once. A browser's expires; the others do too until `keep` says they
-   * are in use, unless `inUse` says it already is. With an `instanceId`, only that install can connect with it (ADR 0031).
+   * Issues a credential. `token` is returned this once. A browser's expires, and a command line's once it isn't used for
+   * as long; the others do too until `keep` says they are in use, unless `inUse` says it already is. With an `instanceId`, only that install can connect with it (ADR 0031).
    */
   add(input: {
     kind: DeviceKind;
@@ -46,7 +49,7 @@ export interface DevicesService {
   signedInBefore(token: string): Device | null;
   /**
    * The credential of an agent or a machine is in use: it lasts until it is revoked from now on. Not `verify`'s to say,
-   * as a machine can still be refused after its credential was checked. Nothing happens for a browser's.
+   * as a machine can still be refused after its credential was checked. Nothing happens for a browser's or a command line's.
    */
   keep(id: string): void;
   /** Whether a device let in earlier still is: what a long-lived connection asks before it sends more. */
@@ -98,6 +101,9 @@ export interface DevicesService {
   /** Revokes every browser's credential but that of `keeping`. Returns the ids that went. */
   signOutOthers(keeping: string): string[];
 }
+
+/** How long the kinds last that always end: the others do once `keep` was said of them. */
+const LIFETIME_MS: Partial<Record<DeviceKind, number>> = { browser: BROWSER_SESSION_MS, cli: CLI_IDLE_MS };
 
 /** Field by field, so a column added later isn't sent to the browser by itself. */
 const deviceOf = ({ id, kind, name, createdAt, lastUsedAt, expiresAt, canManage }: DeviceRecord): Device => ({
@@ -170,9 +176,9 @@ export function createDevicesService(
         createdAt: now.toISOString(),
         lastUsedAt: null,
         expiresAt:
-          inUse && kind !== "browser"
+          inUse && kind !== "browser" && kind !== "cli"
             ? null
-            : new Date(now.getTime() + (kind === "browser" ? BROWSER_SESSION_MS : UNUSED_CREDENTIAL_MS)).toISOString(),
+            : new Date(now.getTime() + (LIFETIME_MS[kind] ?? UNUSED_CREDENTIAL_MS)).toISOString(),
         instanceId: instanceId ?? null,
         boardId: kind === "runner" ? boardId : null,
         trust: "ask",
@@ -212,7 +218,14 @@ export function createDevicesService(
       const now = core.now();
       if (!record.lastUsedAt || now.getTime() - Date.parse(record.lastUsedAt) > TOUCH_INTERVAL_MS) {
         record.lastUsedAt = now.toISOString();
-        write(() => changes.quietly(() => repo.touch(record.id, now.toISOString())));
+        const until = record.kind === "cli" ? new Date(now.getTime() + CLI_IDLE_MS).toISOString() : null;
+        if (until) record.expiresAt = until;
+        write(() =>
+          changes.quietly(() => {
+            repo.touch(record.id, now.toISOString());
+            if (until) repo.setExpiry(record.id, until);
+          }),
+        );
       }
       // Its cookie was read, so it is from the setup in use, whatever was thought of it.
       if (record.kind === "browser" && sessionMark !== null && record.sessionMark !== sessionMark) {
@@ -228,7 +241,7 @@ export function createDevicesService(
 
     keep(id) {
       const record = repo.get(id);
-      if (!record || record.kind === "browser" || record.expiresAt === null) return;
+      if (!record || LIFETIME_MS[record.kind] !== undefined || record.expiresAt === null) return;
       write(() => repo.clearExpiry(id));
     },
 

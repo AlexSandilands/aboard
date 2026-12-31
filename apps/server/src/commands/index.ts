@@ -1,0 +1,402 @@
+import { randomBytes } from "node:crypto";
+import {
+  ACTIVE_COMMAND_LIMITS,
+  COMMAND_ASK_MS,
+  commandEnded,
+  commandNamed,
+  type Command,
+  type CommandArgs,
+  type CommandName,
+  type CommandReply,
+  type CommandResult,
+  type CommandRun,
+  type CommandRunState,
+  type Requester,
+  type RunCommandInput,
+} from "@repo/contracts";
+import { z } from "zod";
+import type { Boards, ReadableBoard } from "../boards/types.ts";
+import type { CommandRunRecord } from "../db/repos/commandRuns.ts";
+import type { ServerStore } from "../boards/store.ts";
+import { AppError, notFound } from "../errors.ts";
+import { messageOf, type Logger } from "../integrations/util.ts";
+import { chooseBoard } from "../mcp/boardRouting.ts";
+import type { PassedOnCall } from "../mcp/shared.ts";
+import { asRequester } from "../services/requester.ts";
+import { actionOf } from "./actions/index.ts";
+import type { CommandCaller, CommandOn } from "./types.ts";
+
+// The one way in for commands (docs/features/cli.md, ADR 0061): who may run what, the owner's yes and the record are
+// here and nowhere else. `POST /api/commands` and a machine's ask both come through `run`.
+
+/** How long a call waits for a command to end before it answers that it is still running. */
+const ANSWER_WITHIN_MS = 20 * 1000;
+/** What one that ended gave is kept this long, for a terminal that lost its connection. */
+const KEEP_RESULT_MS = 24 * 60 * 60 * 1000;
+const KEEP_RUNS_MS = 365 * 24 * 60 * 60 * 1000;
+const KEEP_RUNS = 5000;
+/** Longer results aren't kept: whoever waits for one gets it at once. */
+const MAX_KEPT_RESULT = 200_000;
+/** What the record keeps of a text or a list among the arguments. */
+const MAX_KEPT_TEXT = 300;
+const MAX_KEPT_ITEMS = 50;
+
+export interface Commands {
+  /** Runs one, or has it wait for the owner's yes. Throws what is wrong with it. */
+  run(input: RunCommandInput, caller: CommandCaller): Promise<CommandReply>;
+  /** How a run is doing, once it changed or `waitMs` went by. NOT_FOUND for one this caller may not see. */
+  look(id: string, caller: CommandCaller, waitMs?: number): Promise<CommandReply>;
+  /** The owner's yes or no, given at `by`. A yes runs what was asked, and this doesn't wait for it to end. */
+  answer(id: string, yes: boolean, by: Requester): CommandRun;
+  /** Takes back one that waits. An agent takes back only what came with its own credential. */
+  cancel(id: string, caller: CommandCaller): CommandRun;
+  /** Those that wait for a yes, oldest first. */
+  waiting(): CommandRun[];
+  history(filter: { limit: number; prefix?: string; state?: CommandRunState | null }): CommandRun[];
+  close(): void;
+}
+
+export interface CommandsDeps {
+  store: Pick<ServerStore, "commandRuns" | "write" | "devicesChanged" | "devices">;
+  boards: Boards;
+  now: () => Date;
+  log: Logger;
+  /** Shorter in tests. */
+  answerWithinMs?: number;
+}
+
+/** Eight letters and digits that are hard to take for one another, as it may be typed. */
+const newId = (): string => {
+  const letters = "abcdefghjkmnpqrstuvwxyz23456789";
+  return [...randomBytes(8)].map((byte) => letters[byte % letters.length]).join("");
+};
+
+/** The arguments as the record keeps them: long texts and lists cut short. */
+function cut(value: unknown): unknown {
+  if (typeof value === "string") return value.length > MAX_KEPT_TEXT ? `${value.slice(0, MAX_KEPT_TEXT)}…` : value;
+  if (Array.isArray(value)) return value.slice(0, MAX_KEPT_ITEMS).map(cut);
+  if (value !== null && typeof value === "object") return cutArgs(value as Record<string, unknown>);
+  return value;
+}
+const cutArgs = (args: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(args).map(([name, value]) => [name, cut(value)]));
+
+const shown = (r: CommandRunRecord): CommandRun => ({
+  id: r.id,
+  command: r.command,
+  args: r.args,
+  board: r.board,
+  by: r.by,
+  state: r.state,
+  question: r.question,
+  createdAt: r.createdAt,
+  expiresAt: r.expiresAt,
+  answeredAt: r.answeredAt,
+  answeredBy: r.answeredBy,
+  endedAt: r.endedAt,
+  error: r.error,
+});
+
+const failureOf = (error: unknown): string => {
+  if (error instanceof AppError) return error.message;
+  if (error instanceof z.ZodError) return issuesOf(error);
+  return messageOf(error);
+};
+
+const issuesOf = (error: z.ZodError): string =>
+  error.issues.map((i) => `${i.path.join(".") || "arguments"}: ${i.message}`).join("; ");
+
+/** Whether this command, asked for by `caller`, waits for the owner's yes. */
+export const needsYes = (command: Pick<Command, "right">, caller: Pick<CommandCaller, "agent">): boolean =>
+  command.right === "alwaysAsks" || (command.right === "agentAsks" && caller.agent);
+
+/** `chooseBoard` answers an agent's tool call: its code, and what it says to pass, are said as the CLI has them. */
+const refusedBoard = (refused: string): AppError => {
+  const [, code, text] = /^([A-Z_]+): ([\s\S]*)$/.exec(refused) ?? [null, "CONFLICT", refused];
+  return new AppError(code as AppError["code"], text.replaceAll(/\b(pass) board\b/gi, "$1 --board"));
+};
+
+export function createCommands({ store, boards, now, log, answerWithinMs = ANSWER_WITHIN_MS }: CommandsDeps): Commands {
+  const { commandRuns: runs } = store;
+  let closed = false;
+  let expiry: NodeJS.Timeout | undefined;
+  const watching = new Map<string, Set<() => void>>();
+  /** What a command gave that is too long to keep, for whoever waits for it now. */
+  const long = new Map<string, CommandResult>();
+
+  /** A run changed: whoever waits for it looks again, and pages show who waits for a yes. */
+  const changed = (id: string, asks: boolean): void => {
+    for (const look of watching.get(id) ?? []) look();
+    if (asks) store.devicesChanged();
+  };
+
+  const recordOf = (id: string): CommandRunRecord => {
+    expire();
+    const record = runs.get(id.trim().toLowerCase());
+    if (!record) throw notFound("Request", id);
+    return record;
+  };
+
+  const end = (
+    record: CommandRunRecord,
+    state: CommandRunState,
+    { error = null, result = null }: { error?: string | null; result?: CommandResult | null } = {},
+  ): void => {
+    if (closed) return;
+    const at = now().toISOString();
+    const kept = result && JSON.stringify(result).length > MAX_KEPT_RESULT ? null : result;
+    if (result && !kept) {
+      long.set(record.id, result);
+      setTimeout(() => long.delete(record.id), COMMAND_ASK_MS).unref();
+    }
+    store.write(() => {
+      runs.ended(record.id, { state, at, error, result: kept });
+      runs.prune({
+        resultsBefore: new Date(now().getTime() - KEEP_RESULT_MS).toISOString(),
+        before: new Date(now().getTime() - KEEP_RUNS_MS).toISOString(),
+        keep: KEEP_RUNS,
+      });
+    });
+    changed(record.id, record.state === "waiting");
+  };
+
+  /** Ends the asks nobody answered in time, and looks again when the next one runs out. */
+  function expire(): void {
+    if (closed) return;
+    clearTimeout(expiry);
+    const at = now().toISOString();
+    const waiting = runs.waiting();
+    for (const record of waiting) if (record.expiresAt! <= at) end(record, "expired");
+    const next = waiting.find((r) => r.expiresAt! > at);
+    if (next) expiry = setTimeout(expire, Date.parse(next.expiresAt!) - now().getTime() + 50).unref();
+  }
+
+  const boardOf = (command: Command, input: RunCommandInput, args: Record<string, unknown>): ReadableBoard => {
+    if (command.board === "none") {
+      if (input.board !== undefined) {
+        throw new AppError("VALIDATION", `\`${command.name}\` is about the whole server, so it takes no --board`);
+      }
+      const [any] = boards.readable();
+      if (!any) throw new AppError("CONFLICT", "No board here can be opened");
+      return any;
+    }
+    const choice = chooseBoard(
+      boards,
+      {
+        name: command.name,
+        args: {
+          ...(input.board === undefined ? {} : { board: input.board }),
+          ...(args.task ? { task: args.task } : {}),
+        },
+      },
+      { writes: command.changes },
+    );
+    if ("refused" in choice) throw refusedBoard(choice.refused);
+    const refused = command.changes ? (choice.board.ctx.server?.readOnly() ?? null) : null;
+    if (refused) throw new AppError("CONFLICT", refused);
+    return choice.board;
+  };
+
+  const onFor = (board: ReadableBoard, caller: CommandCaller, files: PassedOnCall["files"]): CommandOn => ({
+    ctx: board.ctx,
+    services: board.ctx.services,
+    // What the owner does in a terminal is the owner's in the Logbook, as at the board.
+    actor: () => (caller.agent ? caller.name : "user"),
+    client: () => undefined,
+    caller,
+    over: "cli",
+    files,
+  });
+
+  /** Runs one that is on the record, and puts down how it ended. */
+  const execute = async (
+    record: CommandRunRecord,
+    args: CommandArgs<CommandName>,
+    on: CommandOn,
+    requester: Requester,
+  ): Promise<void> => {
+    const action = actionOf(record.command as CommandName);
+    try {
+      const result = await asRequester(requester, async () => {
+        const data = await action.run(args, on);
+        return { data, text: action.text(data, on) };
+      });
+      end(record, "done", { result });
+    } catch (error) {
+      if (!(error instanceof AppError)) log.warn(`[commands] ${record.command} failed: ${messageOf(error)}`);
+      end(record, "failed", { error: failureOf(error) });
+    }
+  };
+
+  const replyOf = (record: CommandRunRecord): CommandReply => ({
+    run: shown(record),
+    result: long.get(record.id) ?? record.result,
+  });
+
+  /** Until the run is in another state than `from`, or `ms` went by. */
+  const settled = async (id: string, from: CommandRunState, ms: number): Promise<CommandRunRecord> => {
+    const until = Date.now() + ms;
+    for (;;) {
+      const record = runs.get(id)!;
+      const left = until - Date.now();
+      if (closed || record.state !== from || left <= 0) return record;
+      await new Promise<void>((resolve) => {
+        const looks = watching.get(id) ?? new Set();
+        watching.set(id, looks);
+        const done = () => {
+          clearTimeout(timer);
+          looks.delete(done);
+          if (looks.size === 0) watching.delete(id);
+          resolve();
+        };
+        const timer = setTimeout(done, left);
+        looks.add(done);
+      });
+      if (closed) return record;
+    }
+  };
+
+  const refuseTooMany = (caller: CommandCaller): void => {
+    const waiting = runs.waiting();
+    const own = waiting.filter((r) => r.deviceId === caller.deviceId);
+    if (own.length >= ACTIVE_COMMAND_LIMITS.waitingPerDevice || waiting.length >= ACTIVE_COMMAND_LIMITS.waiting) {
+      throw new AppError(
+        "CONFLICT",
+        "Too many commands wait for a yes already. Have them answered on the board, or take some back with `requests cancel`",
+      );
+    }
+  };
+
+  // What a stop of the server cut off never tells how it ended.
+  for (const record of runs.running()) end(record, "failed", { error: "Cortex restarted while this ran" });
+  expire();
+
+  return {
+    async run(input, caller) {
+      const command = commandNamed(input.command);
+      if (!command || command.runs !== "cortex" || !command.cli) {
+        throw new AppError(
+          "NOT_FOUND",
+          `Cortex has no command \`${input.command}\`. If your command line is newer than Cortex, update Cortex first`,
+        );
+      }
+      const parsed = z.strictObject(command.input).safeParse(input.args);
+      if (!parsed.success) throw new AppError("VALIDATION", issuesOf(parsed.error));
+      const given = parsed.data as CommandArgs<CommandName>;
+      const board = boardOf(command, input, given);
+      const files = (input.files ?? []).map((f) => ({ ...f, bytes: new Uint8Array(Buffer.from(f.data, "base64")) }));
+      const on = onFor(board, caller, files);
+      const action = actionOf(command.name);
+      const args = action.prepare ? await asRequester(caller.requester, async () => action.prepare!(given, on)) : given;
+
+      if (!command.changes) {
+        const result = await asRequester(caller.requester, async () => {
+          const data = await action.run(args, on);
+          return { data, text: action.text(data, on) };
+        });
+        return { run: null, result };
+      }
+
+      const waits = needsYes(command, caller);
+      if (waits) refuseTooMany(caller);
+      const question = waits ? await action.ask!(args, on) : null;
+      const createdAt = now();
+      const record: CommandRunRecord = {
+        id: newId(),
+        command: command.name,
+        args: cutArgs(given),
+        settled: args,
+        board: command.board === "none" ? null : { id: board.id, name: board.name },
+        by: { agent: caller.agent, name: caller.name },
+        deviceId: caller.deviceId,
+        requester: caller.requester,
+        state: waits ? "waiting" : "running",
+        question,
+        createdAt: createdAt.toISOString(),
+        expiresAt: waits ? new Date(createdAt.getTime() + COMMAND_ASK_MS).toISOString() : null,
+        answeredAt: null,
+        answeredBy: null,
+        endedAt: null,
+        error: null,
+        result: null,
+      };
+      store.write(() => runs.add(record));
+      if (waits) {
+        expire();
+        changed(record.id, true);
+        return replyOf(record);
+      }
+      void execute(record, args, on, caller.requester);
+      return replyOf(await settled(record.id, "running", answerWithinMs));
+    },
+
+    async look(id, caller, waitMs = 0) {
+      const record = recordOf(id);
+      // An agent hears only of its own: another's arguments and result may be about what it has nothing to do with.
+      if (caller.agent && record.deviceId !== caller.deviceId) throw notFound("Request", id);
+      return replyOf(commandEnded(record.state) ? record : await settled(record.id, record.state, waitMs));
+    },
+
+    answer(id, yes, by) {
+      const record = recordOf(id);
+      if (record.state !== "waiting") {
+        const how =
+          record.state === "expired" ? "ran out" : record.state === "cancelled" ? "was taken back" : "was answered";
+        throw new AppError("CONFLICT", `This request ${how} already`);
+      }
+      const answeredBy = by.name ?? "the board";
+      const at = now().toISOString();
+      if (!yes) {
+        store.write(() => runs.answered(record.id, "refused", at, answeredBy));
+        end(record, "refused");
+        return shown(runs.get(record.id)!);
+      }
+      const device = record.deviceId === null ? null : store.devices.get(record.deviceId);
+      if (record.deviceId !== null && (!device || (device.expiresAt !== null && device.expiresAt <= at))) {
+        end(record, "cancelled");
+        throw new AppError("CONFLICT", `The key of ${record.by.name} was ended since, so this wasn't run`);
+      }
+      const board = record.board ? boards.readable().find((b) => b.id === record.board!.id) : boards.readable()[0];
+      if (!board) {
+        end(record, "failed", { error: "The board can't be opened any more" });
+        throw new AppError("CONFLICT", "The board this was for can't be opened any more");
+      }
+      store.write(() => runs.answered(record.id, "running", at, answeredBy));
+      changed(record.id, true);
+      const caller = {
+        agent: record.by.agent,
+        name: record.by.name,
+        requester: record.requester,
+        deviceId: record.deviceId,
+      };
+      const args = record.settled as CommandArgs<CommandName>;
+      // The owner's own from here on: it is their yes that runs it.
+      void execute({ ...record, state: "running" }, args, onFor(board, caller, []), by);
+      return shown(runs.get(record.id)!);
+    },
+
+    cancel(id, caller) {
+      const record = recordOf(id);
+      if (caller.agent && record.deviceId !== caller.deviceId) throw notFound("Request", id);
+      if (record.state !== "waiting") throw new AppError("CONFLICT", "This request doesn't wait for a yes any more");
+      end(record, "cancelled");
+      return shown(runs.get(record.id)!);
+    },
+
+    waiting() {
+      expire();
+      return runs.waiting().map(shown);
+    },
+
+    history: ({ limit, prefix = "", state = null }) => {
+      expire();
+      return runs.latest({ limit, prefix, state }).map(shown);
+    },
+
+    close() {
+      closed = true;
+      clearTimeout(expiry);
+      for (const looks of watching.values()) for (const look of looks) look();
+    },
+  };
+}

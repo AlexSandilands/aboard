@@ -10,11 +10,12 @@ import {
   taskLabel,
   type TaskDetail,
   type TaskSummary,
+  taskField,
 } from "@repo/contracts";
 import { AppError } from "../../errors.ts";
 import type { YesAnswer, YesPassedOn } from "../../services/approvals.ts";
 import { harnessOfClient } from "../format.ts";
-import { errorResult, isConnector, run, taskField, taskResult, textResult, type ToolRegistrar } from "../shared.ts";
+import { errorResult, isConnector, run, taskResult, textResult, type ToolRegistrar } from "../shared.ts";
 
 /** `cameFrom` on the tools that create a task. */
 export const cameFromField = () =>

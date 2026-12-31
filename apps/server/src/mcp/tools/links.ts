@@ -17,18 +17,18 @@ import {
   SELF_LINK_T3_REFUSED,
   SELF_LINK_WHEN,
   selfLinkHostLine,
+  taskField,
+  actorField,
 } from "@repo/contracts";
 import { z } from "zod";
 import { AppError } from "../../errors.ts";
 import { linkText } from "../format.ts";
 import {
   NO_SELF_LINK_ON_CORTEX,
-  actorField,
   directOnCortex,
   run,
   t3ThreadField,
   t3ThreadFieldOnCortex,
-  taskField,
   textResult,
   type ToolRegistrar,
 } from "../shared.ts";

@@ -40,6 +40,7 @@ import { registerReadTools } from "./tools/read.ts";
 import { registerTaskTools } from "./tools/tasks.ts";
 import { registerMachineTools } from "./tools/machines.ts";
 import { registerPlanTools } from "./tools/plans.ts";
+import { registerCommandTools } from "./commandTools.ts";
 import { registerLinkTools } from "./tools/links.ts";
 import { registerMergeTools } from "./tools/merge.ts";
 import { registerReviewTools } from "./tools/reviews.ts";
@@ -187,6 +188,7 @@ export function registerBoardTools(server: McpServer, tc: ToolContext): void {
   registerTaskTools(server, tc);
   registerMachineTools(server, tc);
   registerPlanTools(server, tc);
+  registerCommandTools(server, tc);
   registerLinkTools(server, tc);
   registerMergeTools(server, tc);
   registerReviewTools(server, tc);

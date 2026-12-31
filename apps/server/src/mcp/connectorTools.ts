@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
-import { BRAND } from "@repo/contracts";
+import { APP_COMMAND_TOOLS, BRAND } from "@repo/contracts";
 import type { AppContext } from "../app.ts";
 import { boardNames, READ_TOOLS } from "./boardRouting.ts";
 
@@ -10,12 +10,13 @@ import { boardNames, READ_TOOLS } from "./boardRouting.ts";
 
 /** Offered to the connector. */
 export const CONNECTOR_TOOLS: ReadonlySet<string> = new Set([
+  // A tool with a command behind it says so itself, in the list of commands (contracts' commands/).
+  ...APP_COMMAND_TOOLS,
   "board_overview",
   "board_logbook",
   "list_boards",
   "list_projects",
   "list_tasks",
-  "get_task",
   "epic_overview",
   "list_machines",
   "add_to_backlog",
@@ -28,7 +29,6 @@ export const CONNECTOR_TOOLS: ReadonlySet<string> = new Set([
   "set_plan",
   "update_plan",
   "add_steps",
-  "update_step",
   "approve_task",
   "merge_task_pr",
   "stop_task",

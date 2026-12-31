@@ -156,13 +156,6 @@ export const generalField = z
       "update, something to review). Use it instead of workspacePath, repository and projectId, never with them.",
   );
 
-export const taskField = z
-  .string()
-  .min(1)
-  .describe(
-    'Task reference: "#42", "42", or the task uuid. An older task may have a machine\'s prefix, "#E7": pass it as written.',
-  );
-
 export const epicField = z
   .string()
   .min(1)
@@ -174,11 +167,6 @@ export const blockedByField = z
     'Tasks that must be Done before this one is ready: "#42", "42" or uuids. They may be in other ' +
       "projects; a relation that would make a cycle is refused.",
   );
-
-export const actorField = z
-  .string()
-  .optional()
-  .describe("Who is acting, shown in the Logbook. Defaults to your MCP client name.");
 
 export const labelsField = z
   .array(z.string().min(1))
@@ -513,10 +501,6 @@ export const NO_SELF_LINK_ON_CORTEX =
   "Don't link your own session or T3 thread here: this server can't tell which one is yours. Link it through the " +
   "runner on your machine, if you have one.";
 
-/** What a tool's text says in place of attaching screenshots by path, for an agent calling Cortex itself. */
-export const NO_IMAGE_PATHS_ON_CORTEX =
-  "This server reads no files, so `images` answers NEEDS_RUNNER here: put screenshots in the PR's description instead.";
-
 /** What the caller named the project by, for a result that says there is none. */
 export const projectRefText = (args: ProjectRefArgs): string =>
   args.projectId ?? args.workspacePath ?? args.repository ?? "";
@@ -801,7 +785,11 @@ export function epicDeliveryHint(ctx: AppContext, epicId: string | null): string
  * capture step) is only for a call a runner passed on (`passedOn`): its agent is on a machine, where the board opens a
  * linked session or thread and the runner reads the screenshots it names. An agent calling Cortex itself has neither.
  */
-export function taskResult(
+export const taskResult = (...args: Parameters<typeof taskResultText>): CallToolResult =>
+  textResult(taskResultText(...args));
+
+/** `taskResult`'s text alone. */
+export function taskResultText(
   ctx: AppContext,
   taskId: string,
   headline: string,
@@ -819,7 +807,7 @@ export function taskResult(
     /** The caller is starting work: the result says how to link its own session or thread, by this label. */
     selfLink?: string;
   } = {},
-): CallToolResult {
+): string {
   const { services } = ctx;
   const task = services.tasks.detail(taskId);
   const project = safeProject(services, task.projectId);
@@ -864,7 +852,7 @@ export function taskResult(
         pickHint: opts.pickHint ?? false,
         working: opts.working ?? false,
       });
-  return textResult(`${headline}\n\n${body}`);
+  return `${headline}\n\n${body}`;
 }
 
 /** set_plan / create_task accept a structured plan or markdown; returns null when neither was given. */

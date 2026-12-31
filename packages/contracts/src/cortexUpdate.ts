@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isPrereleaseVersion } from "./releases.ts";
 
 // Whether a newer version of Cortex is out, and what its owner does to get it (docs/features/cortex.md#new-versions).
 
@@ -114,3 +115,57 @@ export const CortexUpdate = z.object({
   hostUrl: z.string().nullable(),
 });
 export type CortexUpdate = z.infer<typeof CortexUpdate>;
+
+export interface UpdateStep {
+  /** What is between backticks is code. */
+  text: string;
+  command?: string;
+  link?: { label: string; href: string };
+}
+
+const COMPOSE = "docker compose pull && docker compose up -d";
+
+/** How to install `update.release` on the kind of host it runs on, after the backup every one of them starts with. */
+export function updateSteps({ runBy, version, release, installCommand, hostUrl }: CortexUpdate): UpdateStep[] {
+  if (!release) return [];
+  const tag = `\`:${release.version}\``;
+  // `latest` is never a pre-release, so an image that is one, or is to be, names its version.
+  const named = release.prerelease
+    ? `to ${tag}: \`latest\` is never a pre-release`
+    : isPrereleaseVersion(version)
+      ? `to \`:latest\`, or to ${tag} to stay on that version`
+      : null;
+  switch (runBy) {
+    case "service":
+      return [
+        {
+          text: "On the computer Cortex runs on, run this in a terminal. It installs the new version and restarts Cortex, which ends the agents running on that computer, so let them finish first.",
+          ...(installCommand ? { command: installCommand } : {}),
+        },
+      ];
+    case "docker":
+      return [
+        {
+          text: named
+            ? `In your Compose file, change the image's tag ${named}.`
+            : `If your Compose file names a version, change it to ${tag}. With \`latest\` there is nothing to change.`,
+        },
+        { text: "In that file's folder, run:", command: COMPOSE },
+      ];
+    case "railway":
+      return [
+        {
+          text: named
+            ? `On Railway, under the service's Settings → Source, change the image's tag ${named}.`
+            : `On Railway, redeploy the service. If its image names a version, under Settings → Source, change that to ${tag} instead.`,
+          ...(hostUrl ? { link: { label: "Open the service on Railway", href: hostUrl } } : {}),
+        },
+      ];
+    case "other":
+      return [{ text: "Install it the way you installed this version. The release page has its files." }];
+    // The app updates its own, and a build from source has no release to go to.
+    case "desktop":
+    case "source":
+      return [];
+  }
+}
