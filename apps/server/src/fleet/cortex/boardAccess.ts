@@ -59,7 +59,7 @@ export interface BoardAccesses {
   connected(machineId: string): void;
   /** The providers switched on changed, or what a machine has: only that machine when it is named. */
   changed(machineId?: string): void;
-  /** Something about the machines changed: ends Don't remind me for each provider that is fine again. */
+  /** Something about the machines changed: ends Don't remind me for each trouble that is over. */
   forgetQuiet(): void;
   /** Settles once nothing is under way; for tests. */
   idle(): Promise<void>;
@@ -112,9 +112,9 @@ export function createBoardAccesses(deps: {
     reported(machineId)?.providers.find((p) => p.id === provider)?.cli?.found ?? false;
 
   /** Each harness' login as a machine reports it. Antigravity's isn't reported. */
-  const loggedOut = (machine: MachineRecord, provider: AgentHarness) => {
+  const loginOf = (machine: MachineRecord, provider: AgentHarness) => {
     const login = provider === "claude-code" ? "claude" : provider;
-    return machine.logins?.some((l) => l.name === login && l.state === "logged-out") ?? false;
+    return machine.logins?.find((l) => l.name === login)?.state;
   };
 
   /** From what is held already, as every open window asks: nothing while the machine is away or hasn't said. */
@@ -130,7 +130,7 @@ export function createBoardAccesses(deps: {
     if (!cli.found) {
       return cli.path !== null || deps.services().fleet.cliPaths(machine.id)?.[provider] ? "cli" : null;
     }
-    if (loggedOut(machine, provider)) return "login";
+    if (loginOf(machine, provider) === "logged-out") return "login";
     return state === "not-connected" || state === "failed" ? "board" : null;
   };
 
@@ -177,7 +177,7 @@ export function createBoardAccesses(deps: {
       nameUnchecked: free === undefined,
       attention,
       // Only for what it was said about: another trouble with it is news.
-      quiet: attention !== null && store().quiet(machine.instanceId, provider) === attention,
+      quiet: attention !== null && store().quiet(machine.instanceId, provider).includes(attention),
     };
   };
 
@@ -292,20 +292,22 @@ export function createBoardAccesses(deps: {
     }
   };
 
-  /** Don't remind me is over once the provider is fine there, so the next trouble with it shows. */
+  /** Whether a trouble is known to be over: a login that couldn't be checked, or a machine that hasn't said, isn't. */
+  const isOver = (machine: MachineRecord, provider: AgentHarness, trouble: ProviderAttention): boolean => {
+    if (trouble === "login") return loginOf(machine, provider) === "ok";
+    if (trouble === "cli") return cliFound(machine.id, provider);
+    return providerView(machine, provider).state === "connected";
+  };
+
+  /** Don't remind me ends with the trouble it was for, so the next one shows. */
   const forgetQuiet = (): void => {
     if (!store().anyQuiet()) return;
-    for (const machine of machines()) {
-      if (!isConnected(machine.id)) continue;
-      for (const { provider, state, attention } of viewOf(machine).providers) {
-        const harness = AgentHarness.safeParse(provider).data;
-        if (
-          harness &&
-          state === "connected" &&
-          attention === null &&
-          providerActive(deps.services().settings.get(), provider)
-        )
-          store().setQuiet(machine.instanceId, harness, null);
+    const settings = deps.services().settings.get();
+    for (const machine of machines().filter((m) => isConnected(m.id))) {
+      for (const provider of AgentHarness.options.filter((p) => providerActive(settings, p))) {
+        const quiet = store().quiet(machine.instanceId, provider);
+        const left = quiet.filter((trouble) => !isOver(machine, provider, trouble));
+        if (left.length < quiet.length) store().setQuiet(machine.instanceId, provider, left);
       }
     }
   };
@@ -330,7 +332,7 @@ export function createBoardAccesses(deps: {
       }
       if (!isConnected(machineId)) throw new AppError("CONFLICT", `${machine.name} isn't connected`);
       if (held(machineId)) throw new AppError("CONFLICT", heldForUpdateReason(machine.name));
-      store().setQuiet(machine.instanceId, provider, null);
+      store().setQuiet(machine.instanceId, provider, []);
       await connectOn(machine, provider);
       return viewOf(machine);
     },
@@ -341,7 +343,11 @@ export function createBoardAccesses(deps: {
       if (!provider || !providerOffered(provider)) {
         throw new AppError("VALIDATION", `Nothing reminds of ${PROVIDERS[id].label}`);
       }
-      store().setQuiet(machine.instanceId, provider, quiet ? providerView(machine, provider).attention : null);
+      const { attention } = providerView(machine, provider);
+      const others = store()
+        .quiet(machine.instanceId, provider)
+        .filter((trouble) => trouble !== attention);
+      store().setQuiet(machine.instanceId, provider, quiet && attention ? [...others, attention] : others);
       changed();
       return viewOf(machine);
     },

@@ -688,7 +688,8 @@ one too old to say has no path shown.
   worked out from what Cortex holds already, as every open window asks. The Providers page and
   [Settings' dots](setup-guide.md#what-reminds-of-it) both go by it, so they can't disagree. **Don't remind me** on the
   machine's row silences one provider on one machine (`PATCH` on the same path, `boardAccessQuiet`): the row still says what is
-  wrong. It is for that one trouble (`login` doesn't silence `board`), and ends with **Remind me again**, Connect, or once the provider is fine there (`forgetQuiet`).
+  wrong. It is for that one trouble (`login` doesn't silence `board`), and ends with **Remind me again**, Connect, or once
+  that trouble is known to be over (`forgetQuiet`): a login that couldn't be checked doesn't end it.
 - **T3 Code threads** need one agent there with board access (`threadsBlocked` in the same answer): without one, or with a
   problem in the machine's T3 Code, [its Status on the Cortex page and `list_machines` say so](fleet.md#t3-code-threads-from-sail).
 - **T3 Code** has no entry of its own: a thread uses the access of the agent it runs.

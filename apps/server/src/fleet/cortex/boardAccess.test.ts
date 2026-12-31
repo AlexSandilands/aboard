@@ -477,6 +477,37 @@ describe("board access", () => {
     expect(t.stateOf("codex")).toMatchObject({ attention: "board", quiet: false });
   });
 
+  it("stays quiet about a signed-out agent until its login is known to be fine, whatever else is silenced", async () => {
+    const t = await pair();
+    await wereOn(t, "codex");
+    const machines = t.board.services.fleet.list();
+    let state: "logged-out" | "unknown" | "ok" = "ok";
+    vi.spyOn(t.board.services.fleet, "list").mockImplementation(() =>
+      machines.map((m) => ({ ...m, logins: [{ name: "codex" as const, state, detail: null }] })),
+    );
+    vi.spyOn(t.board.services.fleet, "get").mockImplementation((id) =>
+      t.board.services.fleet.list().find((m) => m.id === id)!,
+    );
+    const login = (now: typeof state) => {
+      state = now;
+      t.access.forgetQuiet();
+      return t.stateOf("codex");
+    };
+    t.access.setQuiet(t.machine.id, "codex", true);
+    expect(login("logged-out")).toMatchObject({ attention: "login", quiet: false });
+    t.access.setQuiet(t.machine.id, "codex", true);
+    // A check that ran out of time says nothing about the login.
+    login("unknown");
+    expect(login("logged-out")).toMatchObject({ attention: "login", quiet: true });
+    // Signed in: the board, silenced before it, still is, and the next sign-out shows.
+    expect(login("ok")).toMatchObject({ attention: "board", quiet: true });
+    expect(login("logged-out")).toMatchObject({ attention: "login", quiet: false });
+    // Remind me again is for the trouble that shows.
+    login("ok");
+    t.access.setQuiet(t.machine.id, "codex", false);
+    expect(t.stateOf("codex")).toMatchObject({ attention: "board", quiet: false });
+  });
+
   it("says why T3 Code threads can't start on a machine, while T3 Code is on", async () => {
     const t = await pair(["codex"]);
     await wereOn(t, "codex", "t3-code");

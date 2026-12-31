@@ -122,7 +122,7 @@ Switch on the ones you use. Until one is on, Sail starts no task. Pick one to se
   - A machine you add gets it for every provider that is on.
   - **Connect** does it where that hasn't happened: the provider was on before an update, or you took the board out by hand.
     The command it runs is under **Or run the command yourself**.
-  - **Don't remind me** stops the orange dot for that agent on that machine. It ends with **Connect** or **Remind me again**, or once the agent is fine there.
+  - **Don't remind me** stops the orange dot for that agent on that machine. It ends with **Connect** or **Remind me again**, or once that problem is gone. Another problem with the same agent still shows.
   - A board you switched off in the provider's own config doesn't count as connected; the page says how to switch it on again.
   - Switching the provider off takes out what the board put in, never your own entries.
   - A T3 Code thread uses the access of the agent it runs.

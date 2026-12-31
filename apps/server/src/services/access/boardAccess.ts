@@ -15,7 +15,7 @@ export const BOARD_ACCESS_AUTO_KEY = "boardAccessAuto";
 
 /** The installs that joined since Cortex connects a new machine's agents, by instance id: every provider that is on counts. */
 export const BOARD_ACCESS_JOINED_KEY = "boardAccessJoined";
-/** What Don't remind me was chosen about for a provider, by `instanceId|provider`. */
+/** The troubles Don't remind me was chosen about for a provider, by `instanceId|provider`. */
 export const BOARD_ACCESS_QUIET_KEY = "boardAccessQuiet";
 
 const BoardAccessRow = z.object({
@@ -33,7 +33,7 @@ const Rows = z.record(z.string(), BoardAccessRow);
 const Auto = z.array(AgentHarness);
 const Keys = z.array(z.string());
 /** By machine and provider, as the rows are. */
-const Quiets = z.record(z.string(), ProviderAttention);
+const Quiets = z.record(z.string(), z.array(ProviderAttention));
 
 export interface BoardAccessService {
   get(instanceId: string, provider: AgentHarness): BoardAccessRow | null;
@@ -43,9 +43,9 @@ export interface BoardAccessService {
   auto(): AgentHarness[];
   /** Whether the install joined since Cortex connects every provider that is on where a machine joins. */
   joined(instanceId: string): boolean;
-  /** What is wrong with the provider on the machine that the user doesn't want to be reminded of; null for nothing. */
-  quiet(instanceId: string, provider: AgentHarness): ProviderAttention | null;
-  setQuiet(instanceId: string, provider: AgentHarness, about: ProviderAttention | null): void;
+  /** What is wrong with the provider on the machine that the user doesn't want to be reminded of. */
+  quiet(instanceId: string, provider: AgentHarness): ProviderAttention[];
+  setQuiet(instanceId: string, provider: AgentHarness, about: ProviderAttention[]): void;
   /** Whether anything is silenced at all. */
   anyQuiet(): boolean;
   /** The one thing all the server's boards share, by which what one has under way is known to the others. */
@@ -85,13 +85,13 @@ export function createBoardAccessService(core: Pick<Core, "server" | "repos">): 
     },
     auto: () => Auto.safeParse(core.repos.settings.all().get(BOARD_ACCESS_AUTO_KEY)).data ?? [],
     joined: (instanceId) => (Keys.safeParse(settings.get(BOARD_ACCESS_JOINED_KEY)).data ?? []).includes(instanceId),
-    quiet: (instanceId, provider) => quiets()[keyOf(instanceId, provider)] ?? null,
+    quiet: (instanceId, provider) => quiets()[keyOf(instanceId, provider)] ?? [],
     anyQuiet: () => Object.keys(quiets()).length > 0,
     setQuiet(instanceId, provider, about) {
       const key = keyOf(instanceId, provider);
-      const { [key]: was, ...others } = quiets();
-      if ((was ?? null) === about) return;
-      const next = about === null ? others : { ...others, [key]: about };
+      const { [key]: was = [], ...others } = quiets();
+      if (was.length === about.length && about.every((each) => was.includes(each))) return;
+      const next = about.length === 0 ? others : { ...others, [key]: about };
       core.server.write(() => settings.set(BOARD_ACCESS_QUIET_KEY, next));
     },
     server: core.server.settings,
