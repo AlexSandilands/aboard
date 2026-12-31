@@ -1,0 +1,124 @@
+import type { UpdateProjectInput } from "@repo/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { stopServers } from "../test/boards.ts";
+import { commandLine } from "../test/commandLine.ts";
+
+afterEach(stopServers);
+
+const start = async () => {
+  const line = await commandLine();
+  const { services } = line;
+  const add = (name: string) => services.projects.create({ title: name, repository: `github.com/acme/${name}` });
+  return { ...line, app: add("App"), site: add("Site") };
+};
+
+describe("projects set", () => {
+  it("changes it at once for the owner, and shows both sides", async () => {
+    const { services, own, app } = await start();
+    const did = await own("projects set", { projectId: "app", name: "Shop", icon: "🛒", reviewModel: "tier:deep" });
+    expect(did).toMatchObject({ state: "done", error: null });
+    expect(did.text).toBe(
+      "Changed Shop:\n  Name: App → Shop\n  Reviewer's model: the board's → tier:deep\n  Icon: none → 🛒",
+    );
+    expect(services.projects.get(app.id)).toMatchObject({ title: "Shop", reviewModel: { tier: "deep" } });
+    expect((await own("projects set", { projectId: "Shop", reviewModel: null })).text).toContain("→ the board's");
+  });
+
+  it("asks for another branch as the board does, and keeps no login of an address", async () => {
+    const { server, own, app } = await start();
+    const { integrations } = server.host.contexts()[0]!;
+    const update = vi.spyOn(integrations, "updateProject");
+    const { state } = await own("projects set", {
+      projectId: "App",
+      newRepository: "https://me:t0ken@github.com/acme/shop.git",
+    });
+    expect(state).toBe("done");
+    expect(JSON.stringify(update.mock.calls satisfies Array<[string, UpdateProjectInput]>)).not.toContain("t0ken");
+    expect(JSON.stringify((await own("history")).data)).not.toContain("t0ken");
+    update.mockRejectedValueOnce(new Error("no such branch"));
+    expect((await own("projects set", { projectId: app.id, targetBranch: "develop" })).error).toContain(
+      "no such branch",
+    );
+  });
+
+  it("has an agent's wait, and refuses it when the project was changed since", async () => {
+    const { services, own, agent, answer, app } = await start();
+    const asked = await agent("projects set", { projectId: "App", name: "Shop" });
+    expect(asked.run?.question).toMatchObject({
+      title: "Change the project App?",
+      facts: [{ label: "Name", value: "App → Shop" }],
+    });
+    await own("projects set", { projectId: "App", name: "Till" });
+    expect((await answer(asked)).error).toContain("was changed since this was asked");
+    expect(services.projects.get(app.id).title).toBe("Till");
+    expect((await answer(await agent("projects set", { projectId: "Till", archive: true }))).state).toBe("done");
+    expect(services.projects.list().map((p) => p.title)).toEqual(["Site", "General"]);
+  });
+
+  it("refuses what names nothing to change, or no model, skill or machine", async () => {
+    const { own } = await start();
+    const refusal = async (args: Record<string, unknown>) =>
+      (await own("projects set", { projectId: "App", ...args })).error;
+    expect(await refusal({})).toBe("Say what to change");
+    expect(await refusal({ name: "App" })).toContain("already");
+    expect(await refusal({ reviewModel: "clever" })).toContain('"clever" is no model');
+    expect(await refusal({ reviewSkill: "clever" })).toContain("There is no skill clever");
+    expect(await refusal({ machine: "mars" })).toContain('No connected machine is called "mars"');
+  });
+});
+
+describe("the other project commands", () => {
+  it("orders them, and deletes one with its tasks only on a yes", async () => {
+    const { services, own, answer, app } = await start();
+    services.tasks.create({ projectId: app.id, title: "Ship it" });
+    expect((await own("projects order", { projects: ["Site"] })).text).toMatch(/Site, .*App|Site, App/);
+    const asked = await own("projects delete", { projectId: "App" });
+    expect(asked.run?.question?.facts).toEqual([{ label: "Tasks", value: "1, 1 of them open" }]);
+    expect((await answer(asked)).text).toBe("Deleted App and its tasks.");
+    expect(services.projects.list().map((p) => p.title)).toEqual(["Site", "General"]);
+  });
+
+  it("lists its branches", async () => {
+    const { server, own } = await start();
+    vi.spyOn(server.host.contexts()[0]!.integrations, "targetBranches").mockResolvedValue({
+      defaultBranch: "main",
+      branches: ["main", "develop"],
+      more: false,
+    });
+    expect((await own("projects branches", { projectId: "App" })).text).toBe(
+      "App's tasks go into main.\n  main (default)\n  develop",
+    );
+  });
+
+  it("takes checks from a list, accepts and removes them, and has an agent's wait with both lists", async () => {
+    const { services, own, agent, answer, app } = await start();
+    const pnpm = { label: "pnpm 11", program: "pnpm", args: ["--version"], expect: { minVersion: "11" } };
+    const set = await own("projects checks set", {
+      projectId: "App",
+      checks: [pnpm, { ...pnpm, label: "Draft", program: "node", accepted: false }],
+    });
+    expect(set.error).toBeNull();
+    const [first, draft] = services.projects.get(app.id).checklist!.checks;
+    expect(first).toMatchObject({ accepted: true, expect: { exitCode: 0, minVersion: "11" } });
+
+    const asked = await agent("projects checks set", { projectId: "App", accept: [draft!.id], remove: [first!.id] });
+    expect(asked.run?.question?.texts?.[0]).toEqual({
+      label: "Checks",
+      before:
+        "Checks are on\npnpm 11: pnpm --version, 11 or later\nDraft: node --version, 11 or later [proposed, doesn't run]",
+      after: "Checks are on\nDraft: node --version, 11 or later",
+    });
+    await answer(asked);
+    expect(services.projects.get(app.id).checklist!.checks).toMatchObject([{ label: "Draft", accepted: true }]);
+    expect((await own("projects checks show", { projectId: "App" })).text).toContain("node --version");
+    expect((await agent("projects checks run", { projectId: "App" })).state).toBe("done");
+    expect((await own("projects checks set", { projectId: "App", switch: "off" })).text).toContain("are off");
+    expect((await own("projects checks set", { projectId: "App", accept: ["nope"] })).error).toContain("no check nope");
+  });
+
+  it("refuses a check that would run something", async () => {
+    const { own } = await start();
+    const checks = [{ label: "Tests", program: "make", args: ["test"] }];
+    expect((await own("projects checks set", { projectId: "App", checks })).error).toContain("can only ask a tool");
+  });
+});

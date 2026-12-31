@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { AGENT_HARNESSES, brandEnv, COMMAND_TOOLS, COMMANDS } from "@repo/contracts";
+import { AGENT_HARNESSES, AUTOMATION_BUNDLE_FORMAT, brandEnv, COMMAND_TOOLS, COMMANDS } from "@repo/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { boardsServer, stopServers } from "../../server/src/test/boards.ts";
 import { LOCAL_SIGN_IN } from "../../server/src/test/serverConfig.ts";
@@ -40,6 +40,20 @@ const setup = async (agent: boolean) => {
       trigger: { kind: "schedule", schedule: { kind: "hourly", everyHours: 24 } },
       action: { kind: "script", language: "node", body: "console.log('done')" },
     }),
+  );
+  writeFileSync(
+    join(t.home, "bundle.json"),
+    JSON.stringify({
+      format: AUTOMATION_BUNDLE_FORMAT,
+      version: 2,
+      name: "Weekly",
+      trigger: { kind: "schedule", schedule: { kind: "weekly", days: [1], time: "09:00" } },
+      action: { kind: "script", language: "node", body: "console.log('done')" },
+    }),
+  );
+  writeFileSync(
+    join(t.home, "checks.json"),
+    JSON.stringify([{ label: "Node 24", program: "node", args: ["--version"], expect: { minVersion: "24" } }]),
   );
   return { s, services, integrations, t };
 };
@@ -181,6 +195,33 @@ const WALK: ReadonlyArray<readonly [words: readonly string[], ends?: Ends | null
   [["suggestions", "list"]],
   [["suggestions", "show", "skill:aboard-review"]],
   [["tasks", "close", "1", "wont_do"]],
+  [["automations", "list", "--project", "App"]],
+  [["automations", "export", "Tidy"]],
+  [
+    ["automations", "import", "--file", "bundle.json", "--project", "App"],
+    [3, "Weekly"],
+  ],
+  [
+    ["automations", "delete", "Tidy"],
+    [3, "Tidy"],
+  ],
+  [["recurring", "add", "Audit", "--project", "App", "--title", "Audit {{date}}", "--on", "monday", "--at", "09:00"]],
+  [["recurring", "list"]],
+  [["recurring", "edit", "Audit", "off"]],
+  [["recurring", "delete", "Audit"]],
+  [["projects", "set", "App", "--review-model", "tier:deep"], null, [3, "Change the project App?"]],
+  [["projects", "order", "Other"], null, [3, "Put the projects in another order?"]],
+  [
+    ["projects", "branches", "App"],
+    [1, "GitHub"],
+  ],
+  [["projects", "checks", "set", "App", "--file", "checks.json"], null, [3, "Change what App is checked for?"]],
+  [["projects", "checks", "show", "App"]],
+  [["projects", "checks", "run", "App"]],
+  [
+    ["projects", "delete", "Other"],
+    [3, "Delete the project Other for good?"],
+  ],
 ];
 
 describe("the commands for tasks", { timeout: DISK_TEST_TIMEOUT }, () => {
@@ -364,8 +405,8 @@ describe("the commands for tasks", { timeout: DISK_TEST_TIMEOUT }, () => {
   });
 
   it("are all in that walk", () => {
-    const walked = new Set(WALK.flatMap(([words]) => [words[0], words.slice(0, 2).join(" ")]));
-    const missing = COMMANDS.filter((c) => c.cli && BOARD_GROUPS.has(c.group) && !walked.has(c.name));
+    const walked = (name: string) => WALK.some(([words]) => `${words.join(" ")} `.startsWith(`${name} `));
+    const missing = COMMANDS.filter((c) => c.cli && BOARD_GROUPS.has(c.group) && !walked(c.name));
     expect(missing.map((c) => c.name)).toEqual(["suggestions write"]);
   });
 });

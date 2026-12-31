@@ -9,6 +9,7 @@ import { epicActions } from "./epics.ts";
 import { linkActions } from "./links.ts";
 import { lookActions } from "./look.ts";
 import { planActions } from "./plans.ts";
+import { projectActions } from "./projects.ts";
 import { recurringActions } from "./recurring.ts";
 import { reviewActions } from "./reviews.ts";
 import { sailActions } from "./sail.ts";
@@ -25,6 +26,7 @@ import { taskWorkActions } from "./taskWork.ts";
 export const ACTIONS: ReadonlyMap<CommandName, AnyAction> = new Map<CommandName, AnyAction>([
   ...startActions,
   ...lookActions,
+  ...projectActions,
   ...taskActions,
   ...taskReadingActions,
   ...taskChangingActions,

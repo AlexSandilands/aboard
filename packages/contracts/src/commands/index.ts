@@ -6,6 +6,7 @@ import { BOARD_COMMANDS } from "./boards.ts";
 import { COMMAND_GROUPS, type Command, type CommandTool } from "./define.ts";
 import { LOOK_COMMANDS } from "./look.ts";
 import { PLAN_COMMANDS } from "./plans.ts";
+import { PROJECT_COMMANDS } from "./projects.ts";
 import { REVIEW_COMMANDS } from "./reviews.ts";
 import { SAIL_COMMANDS } from "./sail.ts";
 import { SERVER_COMMANDS } from "./server.ts";
@@ -32,6 +33,7 @@ export { LOG_LINES_KEPT } from "./server.ts";
 const LIST = [
   ...START_COMMANDS,
   ...LOOK_COMMANDS,
+  ...PROJECT_COMMANDS,
   ...TASK_COMMANDS,
   ...PLAN_COMMANDS,
   ...REVIEW_COMMANDS,
