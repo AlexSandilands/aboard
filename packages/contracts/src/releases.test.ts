@@ -9,6 +9,7 @@ import {
   parseServerReleases,
   RELEASE_SETTLES_MS,
   releaseNotesUrl,
+  upcomingServerRelease,
 } from "./releases.ts";
 
 describe("versions", () => {
@@ -168,6 +169,32 @@ describe("newestServerRelease", () => {
     expect(newest([entry("v1.7.0"), before], "1.5.0")?.version).toBe("1.6.0");
     expect(newest([entry("v1.7.0", { ...built, published_at: later }), before], "1.5.0")?.version).toBe("1.6.0");
     expect(newest([entry("v1.7.0", { ...built, published_at: null }), before], "1.5.0")?.version).toBe("1.6.0");
+  });
+
+  it("names the one that is too new, with when it can be installed", () => {
+    const at = (ms: number) => ({ ...built, published_at: new Date(PUBLISHED + ms).toISOString() });
+    const upcoming = (list: unknown, { now = PUBLISHED, current = "1.5.0", prereleases = false } = {}) =>
+      upcomingServerRelease(parseServerReleases(list) ?? [], { current, prereleases, now });
+    const list = [entry("v1.7.0", at(0)), entry("v1.6.0", at(-RELEASE_SETTLES_MS))];
+    expect(upcoming(list)).toEqual({
+      version: "1.7.0",
+      prerelease: false,
+      url: "https://github.com/o/r/releases/tag/v1.7.0",
+      publishedAt: new Date(PUBLISHED).toISOString(),
+      installableAt: new Date(PUBLISHED + RELEASE_SETTLES_MS).toISOString(),
+    });
+    // Either that or on offer, never both.
+    expect(upcoming(list, { now: PUBLISHED + RELEASE_SETTLES_MS - 1 })?.version).toBe("1.7.0");
+    expect(upcoming(list, { now: PUBLISHED + RELEASE_SETTLES_MS })).toBeNull();
+    expect(upcoming(list, { current: "1.7.0" })).toBeNull();
+    // An older one than what is on offer is no news.
+    expect(upcoming([entry("v1.7.0", at(-RELEASE_SETTLES_MS)), entry("v1.6.0", at(0))])).toBeNull();
+    // Without its server files nothing says when it can be.
+    expect(upcoming([entry("v1.7.0", { ...at(0), assets: [] })])).toBeNull();
+    expect(upcoming([entry("v1.7.0", { ...built, published_at: "soon" })])).toBeNull();
+    const pre = [entry("v1.7.0-rc.1", { ...at(0), prerelease: true })];
+    expect(upcoming(pre)).toBeNull();
+    expect(upcoming(pre, { prereleases: true })?.version).toBe("1.7.0-rc.1");
   });
 
   it("is null for an answer that isn't a list", () => {

@@ -1,6 +1,6 @@
 import type { CortexUpdate } from "@repo/contracts";
 import type { BoardScope } from "../boards/types.ts";
-import { startDemoUpdate } from "../dev/cortexUpdateDemo.ts";
+import { checkDemoUpdate, startDemoUpdate } from "../dev/cortexUpdateDemo.ts";
 import { AppError } from "../errors.ts";
 import type { ReleaseCheck } from "../integrations/updateCheck.ts";
 
@@ -9,6 +9,8 @@ import type { ReleaseCheck } from "../integrations/updateCheck.ts";
 type Server = Pick<BoardScope, "updates" | "updater">;
 
 const NONE = "This server doesn't look for new versions";
+
+const NO_ANSWER = "GitHub didn't answer. Try again in a minute.";
 
 const whole = (server: Server, check: ReleaseCheck | CortexUpdate): CortexUpdate => {
   const updater = server.updater();
@@ -26,6 +28,17 @@ export async function cortexUpdate(server: Server, { insiders }: { insiders: boo
   if (!updates) throw new AppError("NOT_FOUND", NONE);
   await updates.settled();
   return whole(server, updates.state({ insiders }));
+}
+
+/** The same, once GitHub has been asked now. Throws when it didn't answer: what it said before is still what is known. */
+export async function checkCortexUpdate(server: Server, by: { insiders: boolean }): Promise<CortexUpdate> {
+  const updates = server.updates();
+  if (!updates) throw new AppError("NOT_FOUND", NONE);
+  const example = updates.example();
+  const checked = example && checkDemoUpdate(example, Date.now());
+  if (checked) updates.demo(checked);
+  else if (example || !(await updates.askNow())) throw new AppError("CONFLICT", NO_ANSWER);
+  return cortexUpdate(server, by);
 }
 
 /** Starts updating to `version`, which has to be one GitHub's list has: its files are downloaded and run. */

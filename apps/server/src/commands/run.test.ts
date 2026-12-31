@@ -600,6 +600,34 @@ describe("what a command does", { timeout: DISK_TEST_TIMEOUT }, () => {
     await vi.waitFor(() => expect(apply).toHaveBeenCalledExactlyOnceWith("1.6.0"), SERVER_WAIT);
   });
 
+  it("names a version that is too new to install, and when it can be", async () => {
+    const release = {
+      tag_name: "v1.6.0",
+      published_at: new Date(Date.now() - 35 * 60_000).toISOString(),
+      html_url: releaseNotesUrl(BRAND_REPOSITORY!, "1.6.0"),
+      assets: [{ name: SERVER_CHECKSUMS }],
+    };
+    const s = await boardsServer(
+      {
+        signIn: LOCAL_SIGN_IN,
+        startedBy: "docker",
+        pollers: true,
+        image: { version: "1.4.0", level: 1, volume: true },
+      },
+      { updateFetch: () => Promise.resolve(Response.json([release])), appVersion: "1.5.0" },
+    );
+    await s.json("/api/settings", { method: "PATCH", json: { checkForUpdates: false } });
+    await s.json("/api/settings", { method: "PATCH", json: { checkForUpdates: true } });
+    const cli = as(s, keyOf(s).token);
+    const told = `v1.6.0 is out: ${release.html_url}\nIt can be installed in 1 hour 25 minutes.`;
+    await vi.waitFor(
+      async () => expect((await cli(COMMANDS_PATH, { command: "cortex version" })).body.result?.text).toContain(told),
+      SERVER_WAIT,
+    );
+    const { error } = (await cli(COMMANDS_PATH, { command: "cortex update" })).body;
+    expect(error).toMatchObject({ code: "CONFLICT", message: expect.stringContaining(told) });
+  });
+
   it("asks which board when a name is also another one's address", async () => {
     const s = await start();
     const cli = as(s, keyOf(s).token);

@@ -1,8 +1,10 @@
 import { type CortexRunBy, type CortexUpdate, type DesktopUpdateState, updateSteps } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { updateStatusView } from "~/components/desktop/desktopUpdate.logic";
+import { nextReadMs } from "~/state/cortexUpdate";
 import {
   appUpdateOffer,
+  canCheckNow,
   cortexUpdateView,
   imageNote,
   pageIsOld,
@@ -23,6 +25,7 @@ const update = (over: Partial<CortexUpdate> = {}): CortexUpdate => ({
   runBy: "docker",
   checkedAt: "2026-12-27T09:00:00Z",
   release: release("1.5.0"),
+  upcoming: null,
   installCommand: null,
   updatesItself: false,
   progress: null,
@@ -32,7 +35,7 @@ const update = (over: Partial<CortexUpdate> = {}): CortexUpdate => ({
   ...over,
 });
 const view = (over: Partial<CortexUpdate>, { on = true, checking = false } = {}) => {
-  const { badge, text } = cortexUpdateView(update(over), { on, checking, now: NOW });
+  const { badge, text } = cortexUpdateView(update(over), { on, checking, now: NOW, locale: "en-US" });
   return [badge?.label ?? null, text];
 };
 
@@ -50,6 +53,19 @@ describe("cortexUpdateView", () => {
     expect(view({}, { on: false })).toEqual([null, "Not checked while Check for new versions is off."]);
   });
 
+  it("says which version is out and from when, while it is too new to install", () => {
+    const soon = NOW + 50 * 60_000;
+    const upcoming = { ...release("1.5.0"), installableAt: new Date(soon).toISOString() };
+    const [badge, text] = view({ release: null, upcoming });
+    expect(badge).toBeNull();
+    // In the reader's own zone, wherever this runs.
+    const time = new Date(soon).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    expect(text).toBe(`v1.5.0 is out. You can install it from ${time}.`);
+    // One that can be installed now comes first.
+    expect(view({ upcoming })[0]).toBe("Update available");
+    expect(view({ release: null, upcoming }, { on: false })[1]).toContain("Not checked");
+  });
+
   it("doesn't call an old answer up to date", () => {
     const daysAgo = (days: number) => new Date(NOW - days * 24 * 60 * 60_000).toISOString();
     expect(view({ release: null, checkedAt: daysAgo(1) })[0]).toBe("Up to date");
@@ -64,6 +80,34 @@ describe("cortexUpdateView", () => {
       "Updates with the desktop app, on the computer it runs on.",
     ]);
   });
+});
+
+it("has Check now where this Cortex asks GitHub itself, until it updates", () => {
+  for (const runBy of ["service", "docker", "railway", "other"] as const) {
+    expect(canCheckNow(update({ runBy }), true)).toBe(true);
+    expect(canCheckNow(update({ runBy, release: null, checkedAt: null }), true)).toBe(true);
+  }
+  expect(canCheckNow(update(), false)).toBe(false);
+  expect(canCheckNow(update({ runBy: "desktop" }), true)).toBe(false);
+  expect(canCheckNow(update({ runBy: "source" }), true)).toBe(false);
+  const progress = { state: "downloading" as const, version: "1.5.0", waitingFor: [] };
+  expect(canCheckNow(update({ progress }), true)).toBe(false);
+});
+
+it("reads again as soon as a version that was too new can be installed", () => {
+  const usual = nextReadMs(update(), NOW);
+  const inMinutes = (minutes: number) =>
+    nextReadMs(
+      update({
+        release: null,
+        upcoming: { ...release("1.5.0"), installableAt: new Date(NOW + minutes * 60_000).toISOString() },
+      }),
+      NOW,
+    );
+  expect(inMinutes(90)).toBe(usual);
+  expect(inMinutes(3)).toBe(3 * 60_000 + 1_000);
+  // This computer's clock is ahead of the server's: not at once, over and over.
+  expect(inMinutes(-1)).toBe(60_000);
 });
 
 describe("updateSteps", () => {

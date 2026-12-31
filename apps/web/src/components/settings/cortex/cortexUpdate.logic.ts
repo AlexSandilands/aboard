@@ -12,8 +12,13 @@ export interface CortexUpdateView {
 }
 
 export function cortexUpdateView(
-  { runBy, checkedAt, release }: CortexUpdate,
-  { on, checking, now }: { /** Whether Check for new versions is on. */ on: boolean; checking: boolean; now: number },
+  { runBy, checkedAt, release, upcoming }: CortexUpdate,
+  {
+    on,
+    checking,
+    now,
+    locale,
+  }: { /** Whether Check for new versions is on. */ on: boolean; checking: boolean; now: number; locale?: string },
 ): CortexUpdateView {
   if (runBy === "desktop") return { badge: null, text: "Updates with the desktop app, on the computer it runs on." };
   if (!on) return { badge: null, text: "Not checked while Check for new versions is off." };
@@ -22,6 +27,11 @@ export function cortexUpdateView(
       badge: { label: "Update available", tone: "info" },
       text: `v${release.version}, released ${agoText(Date.parse(release.publishedAt), now)}.`,
     };
+  }
+  if (upcoming) {
+    // At most two hours from now, so the time alone says when.
+    const from = new Date(upcoming.installableAt).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+    return { badge: null, text: `v${upcoming.version} is out. You can install it from ${from}.` };
   }
   if (!checkedAt) {
     return checking
@@ -37,6 +47,10 @@ export function cortexUpdateView(
   }
   return { badge: { label: "Up to date", tone: "success" }, text: `Checked ${agoText(checked, now)}.` };
 }
+
+/** Whether Check now is there: where this Cortex asks GitHub itself, and isn't updating already. */
+export const canCheckNow = ({ runBy, progress }: CortexUpdate, on: boolean): boolean =>
+  on && !progress && runBy !== "desktop" && runBy !== "source";
 
 /** An outcome is news for this long. A failure stays until the next try, as it says why this version still runs. */
 const DONE_SHOWN_MS = 24 * 60 * 60_000;

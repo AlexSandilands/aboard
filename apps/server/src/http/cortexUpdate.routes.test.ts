@@ -1,5 +1,6 @@
 import {
   BRAND_REPOSITORY,
+  CORTEX_UPDATE_CHECK_PATH,
   CORTEX_UPDATE_PATH,
   CortexUpdate,
   releaseNotesUrl,
@@ -71,6 +72,33 @@ describe("GET /api/cortex-update", () => {
     expect((await s.json<CortexUpdate>(`${CORTEX_UPDATE_PATH}?insiders=1`)).release?.version).toBe("1.7.0-rc.1");
   });
 
+  it("asks when Check now is pressed, and says when GitHub doesn't answer", async () => {
+    const rc = { ...newer, tag_name: "v1.7.0-rc.1", prerelease: true, published_at: new Date().toISOString() };
+    const { s, updateFetch } = await cortex({ pollers: true }, [rc, newer]);
+    updateFetch.mockResolvedValueOnce(Response.json({}, { status: 403 }));
+    const press = (query = "") => s.request(`${CORTEX_UPDATE_CHECK_PATH}${query}`, { method: "POST" });
+    const refused = await press();
+    expect([refused.status, await refused.text()]).toEqual([409, expect.stringContaining("GitHub didn't answer")]);
+    // Not again within a minute, and off it asks nothing.
+    expect((await press()).status).toBe(409);
+    expect(updateFetch).toHaveBeenCalledTimes(1);
+    await set(s, false);
+    expect(await (await press()).json()).toMatchObject({ checkedAt: null, release: null });
+    expect(updateFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers Check now with what the page reads", async () => {
+    const rc = { ...newer, tag_name: "v1.7.0-rc.1", prerelease: true, published_at: new Date().toISOString() };
+    const { s, updateFetch } = await cortex({ pollers: true }, [rc, newer]);
+    const press = async (query = "") =>
+      CortexUpdate.parse(await s.json(`${CORTEX_UPDATE_CHECK_PATH}${query}`, { method: "POST" }));
+    const first = await press();
+    expect(first).toMatchObject({ release: { version: "1.6.0" }, upcoming: null });
+    expect(await read(s)).toEqual(first);
+    expect((await press("?insiders=1")).upcoming?.version).toBe("1.7.0-rc.1");
+    expect(updateFetch).toHaveBeenCalledTimes(1);
+  });
+
   it("is only for a device that can manage Cortex, and isn't a runner's", async () => {
     const h = createTestHarness({ role: "cortex" });
     await signInBrowser(h);
@@ -78,6 +106,10 @@ describe("GET /api/cortex-update", () => {
     for (const method of ["GET", "POST", "DELETE"]) {
       expect((await other.request(CORTEX_UPDATE_PATH, { method })).status).toBe(403);
     }
+    const check = { method: "POST" };
+    expect((await other.request(CORTEX_UPDATE_CHECK_PATH, check)).status).toBe(403);
+    // The harness's own requests are an agent's.
+    expect((await h.request(CORTEX_UPDATE_CHECK_PATH, check)).status).toBe(403);
     const runner = createTestHarness({ role: "runner" });
     expect((await runner.request(CORTEX_UPDATE_PATH)).status).toBe(404);
   });
@@ -128,6 +160,11 @@ describe("GET /api/cortex-update", () => {
     expect((await read(s)).progress).toMatchObject({ state: "waiting", waitingFor: { length: 2 } });
     expect((await press("DELETE")).status).toBe(204);
     expect((await read(s)).progress).toBeNull();
+    await show("too-new");
+    const checked = await s.json<CortexUpdate>(CORTEX_UPDATE_CHECK_PATH, { method: "POST" });
+    expect(checked).toMatchObject({ release: null, upcoming: { version: "1.5.0" } });
+    await show("no-answer");
+    expect((await s.request(CORTEX_UPDATE_CHECK_PATH, { method: "POST" })).status).toBe(409);
     await show("service-no-space");
     const refused = await press("POST");
     expect([refused.status, await refused.text()]).toEqual([409, expect.stringContaining("isn't enough disk space")]);
